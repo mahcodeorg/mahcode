@@ -1,0 +1,15 @@
+# Rust build artifacts
+/target/
+
+# Dependency lockfiles are intentionally committed for reproducible builds
+# /Cargo.lock
+
+# macOS
+.DS_Store
+*.hvc
+
+# Editor / IDE
+.idea/
+.vscode/
+*.swp
+*.swo

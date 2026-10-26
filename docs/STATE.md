@@ -42,8 +42,8 @@
 - [x] **Unit 0.6**: Establish specialized subagent roster (`rust-coder`, `rust-build-resolver`, `rust-reviewer`, etc.) backed by WireLLM.
 - [x] **Unit 0.7**: Mandate commit-and-push to GitHub after every work unit.
 
-### Phase 1: Workspace & Core Contracts (Planned)
-- [ ] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies.
+### Phase 1: Workspace & Core Contracts (In Execution)
+- [x] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies.
 - [ ] **Unit 1.2**: Implement `mahcode-core` session, message, and role models (with separate `*_tests.rs`).
 - [ ] **Unit 1.3**: Implement event bus (tokio broadcast channel) and system event types.
 - [ ] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context.
@@ -54,9 +54,9 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | Pending Workspace Init |
-| Test Suite | `cargo test --workspace` | Pending Workspace Init |
-| Linter | `cargo clippy --workspace -- -D warnings` | Pending Workspace Init |
+| Compilation | `cargo check --workspace` | Passed |
+| Test Suite | `cargo test --workspace` | Passed |
+| Linter | `cargo clippy --workspace -- -D warnings` | Passed |
 | Max File Size (<1000 lines) | Script check | Compliant (docs only) |
 
 ---
