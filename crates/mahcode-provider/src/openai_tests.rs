@@ -30,18 +30,9 @@ fn config_with_base_url() {
 }
 
 #[test]
-fn config_wirellm_defaults_to_localhost() {
-    let config = OpenAiConfig::wirellm(None);
-    assert_eq!(config.base_url, "http://127.0.0.1:8765/v1");
-    assert_eq!(config.api_key, "wirellm-dummy-key");
-    assert_eq!(config.organization, None);
-}
-
-#[test]
-fn config_wirellm_override_base_url() {
-    let config = OpenAiConfig::wirellm(Some("http://custom:9999/v1"));
-    assert_eq!(config.base_url, "http://custom:9999/v1");
-    assert_eq!(config.api_key, "wirellm-dummy-key");
+fn config_with_organization() {
+    let config = OpenAiConfig::new("sk-test-123".to_string()).with_organization("org-mahcode-99");
+    assert_eq!(config.organization.as_deref(), Some("org-mahcode-99"));
 }
 
 // ---------------------------------------------------------------------------

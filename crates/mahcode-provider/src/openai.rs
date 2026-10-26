@@ -25,12 +25,6 @@ use mahcode_core::{Message, Role, TokenUsage};
 /// Default OpenAI API base URL.
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 
-/// Default WireLLM-compatible base URL.
-const WIRELLM_BASE_URL: &str = "http://127.0.0.1:8765/v1";
-
-/// Dummy API key used when configuring for WireLLM without a real key.
-const WIRELLM_DUMMY_KEY: &str = "wirellm-dummy-key";
-
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
@@ -56,23 +50,16 @@ impl OpenAiConfig {
         }
     }
 
-    /// Override the base URL.
+    /// Override the base URL (e.g. for custom proxies, local models, or OpenAI-compatible gateways).
     pub fn with_base_url(mut self, url: impl Into<String>) -> Self {
         self.base_url = url.into();
         self
     }
 
-    /// Configure for a WireLLM-compatible endpoint.
-    ///
-    /// When `base_url_override` is `None`, defaults to
-    /// `http://127.0.0.1:8765/v1` with a dummy key.
-    pub fn wirellm(base_url_override: Option<&str>) -> Self {
-        let base_url = base_url_override.unwrap_or(WIRELLM_BASE_URL).to_string();
-        Self {
-            api_key: WIRELLM_DUMMY_KEY.to_string(),
-            base_url,
-            organization: None,
-        }
+    /// Set an optional organization id.
+    pub fn with_organization(mut self, organization: impl Into<String>) -> Self {
+        self.organization = Some(organization.into());
+        self
     }
 }
 
