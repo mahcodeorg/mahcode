@@ -28,5 +28,9 @@
 /// Crate version, mirrored from `Cargo.toml` at build time.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod model;
+
+pub use model::*;
+
 #[cfg(test)]
 mod lib_tests;
