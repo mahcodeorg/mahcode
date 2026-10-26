@@ -159,21 +159,28 @@ All tools implement the standard `AsyncTool` trait in `mahcode-core`.
 
 ---
 
-## 5. Terminal User Interface (TUI) & Visual Polish
+## 5. User Interface (UI) Strategy: Web UI First, TUI Client Second
 
-Aesthetics and visual clarity are primary design requirements.
+Aesthetics, precision padding, and visual clarity are paramount. To achieve pixel-perfect fidelity without being limited by terminal cell constraints during initial development, **`mahcode` implements a modern Web UI first, followed by the TUI terminal client**:
 
-### Visual Invariants
-1. **Layout & Padding:**
-   - Clean margin padding around main view (1-2 cells).
-   - Solid, subtle borders with clean junction characters.
-   - Model info, token usage, and latency badges formatted elegantly in the header/status bar.
-2. **Markdown Presentation:**
-   - Full Syntect syntax highlighting for code blocks with theme support.
-   - Clean blockquotes, headers, bullet points, and tables.
-3. **Subagent View:**
-   - In J-Code, subagents intermingled with main chat sessions, causing confusion and state corruption.
-   - In `mahcode`, subagents are displayed as distinct running cards in the main chat. The user can hit a shortcut (e.g. `Tab` or click) to open a side drawer/inspector to watch the subagent's live tool execution in **view-only** mode without any input interference.
+### A. Primary Interface: High-Fidelity Web UI (`frontend/`)
+- **Tech Stack:** React, TypeScript, Tailwind CSS, Lucide icons, Vite.
+- **Embedded in Daemon:** The built single-page web assets are embedded into `mahcode-server` using `rust-embed`. When the user runs `mahcode` or `mahcode serve`, the daemon serves the UI directly at `http://localhost:4040`.
+- **Key UI Components:**
+  1. **Main Chat Workspace:**
+     - Clean typography and spacing matching OpenCode's visual elegance.
+     - Streaming markdown renderer with code highlighting and copy buttons.
+     - Tool invocation cards displaying input arguments, status badges, and expandable outputs.
+  2. **Subagent Inspector Drawer:**
+     - Clicking on an active or completed subagent badge slides out an inspection drawer.
+     - Streams the subagent's internal reasoning, tool calls, and outputs in **view-only mode**. The user cannot type into or disrupt the child session.
+  3. **Interactive Modals:**
+     - Multi-choice clarification dialogs for the `question` tool.
+     - Model selection palette with provider search and shortcuts.
+
+### B. Secondary Interface: Terminal TUI (`mahcode-tui`)
+- Once the backend engine and Web UI are proven, `mahcode-tui` provides a terminal-native client built on `ratatui` and `crossterm`.
+- Reuses the salvaged markdown and syntax highlighting capabilities from `jcode-tui-markdown`, connecting over the daemon's WebSocket API.
 
 ---
 

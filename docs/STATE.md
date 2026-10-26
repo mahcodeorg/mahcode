@@ -24,9 +24,10 @@
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | TODO | 0% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo` |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
-| **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, session persistence, event stream |
-| **Phase 6** | High-Fidelity TUI (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, subagent inspection, layout |
-| **Phase 7** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
+| **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, SQLite persistence, MCP |
+| **Phase 6** | High-Fidelity Web UI (`frontend/`) | TODO | 0% | React/Tailwind, OpenCode polish, subagent drawer |
+| **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
+| **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
 ---
 
@@ -37,7 +38,8 @@
 - [x] **Unit 0.2**: Author root `AGENTS.md` (autonomy directive, file limit rules, test separation, subagent principles).
 - [x] **Unit 0.3**: Initialize `docs/STATE.md` and `docs/planning/` documentation.
 - [x] **Unit 0.4**: Incorporate Client-Server Daemon architecture with auto-spawn lifecycle.
-- [x] **Unit 0.5**: Commit documentation baseline.
+- [x] **Unit 0.5**: Adopt "Web UI First, TUI Second" roadmap strategy.
+- [x] **Unit 0.6**: Commit documentation baseline.
 
 ### Phase 1: Workspace & Core Contracts (Planned)
 - [ ] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies.
@@ -91,3 +93,7 @@
 - **ADR-008: Checkpoint-Based Context Compaction with Precomputation.**  
   *Context:* Naive truncation loses critical decisions and file state, while unbounded conversations crash provider token limits.  
   *Decision:* Implement OpenCode's structured checkpoint model: summarize older turns into a `<conversation-checkpoint>` adhering to strict template sections (Objective, Requirements, Decisions, Work State, Important Context), while preserving a verbatim tail of recent messages. Trigger precomputation in the background at 85% context usage to eliminate user-perceived latency.
+
+- **ADR-009: Headless Daemon + Web UI First, TUI Client Second.**  
+  *Context:* OpenCode's visual fidelity (precise padding, smooth streaming markdown, collapsible tool cards, view-only subagent drawer) is essential. Terminal grid limitations (Ratatui character cells) make early UI experimentation slow and prone to layout bugs.  
+  *Decision:* Build the pure Rust backend engine (`mahcode-core`, `mahcode-tools`, `mahcode-provider`, `mahcode-agent`, `mahcode-server`) first, then build a modern, high-polish Web UI (`frontend/`) served directly by the daemon. Once the core engine and subagent inspection are validated, implement the `mahcode-tui` terminal client over the same WebSocket protocol.

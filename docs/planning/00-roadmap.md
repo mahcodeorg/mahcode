@@ -63,27 +63,33 @@ Implement tools matching OpenCode's interfaces:
 - Axum-based local HTTP & WebSocket/SSE server:
   - Session management endpoints (create, list, get history, send message).
   - Real-time WebSocket streaming of agent execution events, token deltas, and tool lifecycle.
-  - Multi-client capability (allows CLI, TUI, and future Web/Mobile clients to attach simultaneously).
+  - Multi-client capability (allows CLI, Web UI, and TUI to attach simultaneously).
   - Background daemon lifecycle (PID file, healthcheck endpoint, graceful shutdown).
+  - Static asset serving (`rust-embed`) to serve the built Web UI at `http://localhost:4040`.
 - Embedded MCP (Model Context Protocol) Server:
   - Expose `/mcp` (SSE) and CLI `mahcode mcp` (stdio).
   - Provide debugging resources (`mahcode://sessions`, `mahcode://transcript`) and debugging tools (`debug_inspect_session`, `debug_inject_message`, `debug_cancel_subagent`).
 
-## Phase 6: High-Polish Terminal UI (`mahcode-tui`)
-- Built on `ratatui` and `crossterm`, connected to `mahcode-server` over WebSocket.
-- Salvaged and cleanly modularized components from `jcode-tui-markdown`:
-  - Beautiful syntax-highlighted code blocks (`syntect`).
-  - Terminal markdown layout, headers, bullet lists, and tables.
-  - Responsive padding and border chrome replicating OpenCode's visual elegance.
-- Chat view with:
-  - Streaming token rendering.
-  - Tool call cards (collapsible parameters and outputs).
-  - Status indicator (spinner, model badge, active tokens).
-  - Subagent inspection pane: Clickable/navigable view showing child agent execution in real time (view-only, no input interference).
-  - Multi-line prompt input box with history and keybindings.
+## Phase 6: High-Fidelity Web UI (`frontend/`)
+- Modern React + TypeScript + Tailwind CSS workspace:
+  - Clean OpenCode-inspired typography, subtle borders, and precise paddings.
+  - Streaming markdown rendering with syntax highlighting and KaTeX LaTeX support.
+  - Collapsible tool invocation cards showing execution arguments and streaming output.
+  - Real-time status indicators (model badge, token counter, latency metrics).
+- Subagent Inspector Drawer:
+  - Side panel opening on subagent click.
+  - Displays real-time child session logs and tool actions in **view-only** mode (no direct input).
+- Interactive Modals:
+  - Interactive multi-choice modal for the `question` tool.
+  - Model selection modal with provider filtering.
 
-## Phase 7: CLI Integration & Polish (`mahcode-cli`)
-- CLI command line interface (`mahcode`, flags: `--model`, `--continue`, `--agent`, `run`, `serve`).
-- Daemon auto-spawn: Checks if server is running; if not, outputs `Launching mahcode daemon...`, starts the process, and connects the TUI.
+## Phase 7: Terminal TUI Client (`mahcode-tui`)
+- Built on `ratatui` and `crossterm`, connecting as a client over the daemon's WebSocket API.
+- Ported terminal markdown rendering (salvaged and modularized from `jcode-tui-markdown`).
+- Terminal-native split panes for subagent inspection and keyboard-driven navigation.
+
+## Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`)
+- CLI command line interface (`mahcode`, flags: `--model`, `--continue`, `--agent`, `run`, `serve`, `web`).
+- Daemon auto-spawn: Checks if server is running; if not, outputs `Launching mahcode daemon...`, starts the process, and automatically opens the Web UI (or connects TUI).
 - Context auto-discovery (`AGENTS.md` upward walk).
-- Integration test suite and packaging.
+- End-to-end integration test suite and packaging.
