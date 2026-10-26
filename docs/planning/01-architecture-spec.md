@@ -81,9 +81,13 @@ In `mahcode`:
    }
    ```
 3. **Execution Modes:**
-   - **Foreground (`background = false`):** The subagent executes to completion. The subagent's final output is returned directly as the tool result to the parent session.
-   - **Background (`background = true`):** The subagent executes asynchronously. The tool returns a `sessionID` immediately. When the subagent finishes, a completion notification is queued into the parent session's inbox.
-4. **Context Isolation:** Every subagent starts with a clean, focused context consisting only of its system prompt, relevant instructions, and the explicit task prompt. It does not inherit bloated parent chat history.
+   - **Foreground (`background = false`):** The subagent executes to completion. The subagent's final output is returned directly as the tool result to the parent session. If the model returns multiple subagent calls in a single turn, they are executed **in parallel concurrently** via `tokio::spawn` and joined via `join_all`.
+   - **Background (`background = true`):** The subagent executes asynchronously. The tool returns a `session_id` immediately. The agent can spawn 2 or more background subagents simultaneously (e.g. one researching documentation, one running long tests, one writing code). When each finishes, its completion notification and structured summary are queued into the parent session's inbox.
+4. **Parallel Subagent Architecture:**
+   - **Full Concurrency:** Built natively on Tokio tasks. Subagents run on independent async green threads, streaming events concurrently to the shared broadcast `EventBus`.
+   - **Context Isolation:** Every subagent starts with a clean, focused context consisting only of its system prompt, relevant instructions, and the explicit task prompt. It does not inherit bloated parent chat history.
+   - **Live Telemetry & Sidebar Monitoring:** The Web UI and TUI right-hand sidebar tracks all concurrently active subagents with individual progress badges, elapsed execution timers, and active tool calls.
+   - **File Safety & Isolation:** When parallel subagents edit code, they should be targeted at non-overlapping file scopes (or separate git worktrees) to avoid concurrent write collisions.
 
 ---
 
