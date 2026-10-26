@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 3 Unit 3.3 complete — Anthropic (`/v1/messages`) HTTP/SSE client in `mahcode-provider`, with `AnthropicConfig`, `AnthropicProvider`, request serialization (system extraction, tool use/result content blocks, `input_schema` tools, thinking mode with `max_tokens` guard), pure `parse_anthropic_sse` SSE parser, HTTP error mapping (401/429/ApiError), and 31 unit tests in sibling `anthropic_tests.rs`. All gates pass.
-- **Next Step:** Phase 3 Unit 3.4 — Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
+- **Current Step:** Phase 3 Unit 3.4 complete — Multi-Channel Stream Accumulator and Event Bus Normalizer in `mahcode-provider` (`accumulator.rs` + `accumulator_tests.rs`): `StreamAccumulator` with `new`/`with_event_bus`, `process_chunk` demuxing `Thinking`/`Content`/`ToolCall`/`Usage`/`Done` into buffers and `SystemEvent::ThinkingDelta`/`TokenDelta`/`StepProgress` broadcasts, `into_message` building the assistant `Message` with index-ordered tool calls (JSON args with raw-string fallback), and async `consume_stream` propagating `ProviderError`. All gates pass.
+- **Next Step:** Phase 3 Unit 3.5 — Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
 
 ---
 
@@ -22,7 +22,7 @@
 | **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
 | **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core models, Thinking, Telemetry, Bus, Tool trait, Hooks |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | **DONE** | 100% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo`, `question` all done |
-| **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | IN PROGRESS | ~75% | Unit 3.1 provider foundation done; 3.2 OpenAI done; 3.3 Anthropic done; Gemini next |
+| **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | IN PROGRESS | ~85% | Unit 3.1 provider foundation done; 3.2 OpenAI done; 3.3 Anthropic done; 3.4 stream accumulator done; Gemini next |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, SQLite persistence, MCP |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | TODO | 0% | React/Tailwind, OpenCode polish, subagent drawer |
@@ -65,7 +65,8 @@
 - [x] **Unit 3.1**: Provider foundation — crate scaffolding, `ProviderError`, request/stream types, `LlmProvider` trait, sibling test files (`types_tests.rs`, `traits_tests.rs`), root workspace members updated, all gates pass.
 - [x] **Unit 3.2**: OpenAI + WireLLM client — `OpenAiConfig` (default base URL, `wirellm()` constructor), `OpenAiProvider` implementing `LlmProvider`, OpenAI chat-completions request serialization (messages, tools, `stream_options: {include_usage: true}`, `reasoning_effort` for thinking config), SSE parsing (`[DONE]`, `reasoning_content`, `content`, `tool_calls`, `usage`), HTTP error mapping (401/429/ApiError), pure `parse_chat_completion_chunk` helper, sibling test file (`openai_tests.rs`), all gates pass.
 - [x] **Unit 3.3**: Anthropic client (SSE streaming, `messages` API).
-- [ ] **Unit 3.4**: Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
+- [x] **Unit 3.4**: Multi-Channel Stream Accumulator and Event Bus Normalizer (`accumulator.rs` + `accumulator_tests.rs`, 6 unit tests).
+- [ ] **Unit 3.5**: Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
 
 ---
 
@@ -73,9 +74,9 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 3 Unit 3.3) |
-| Test Suite | `cargo test --workspace` | **Pass — 243/243 tests** (2026-10-26, Phase 3 Unit 3.3) |
-| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Unit 3.3) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 3 Unit 3.4) |
+| Test Suite | `cargo test --workspace` | **Pass — 248/248 tests** (2026-10-26, Phase 3 Unit 3.4; +6 vs Unit 3.3 baseline) |
+| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Unit 3.4) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — largest file anthropic.rs 552 lines (hard cap 1,000; target 350) |
 
 | Gate Check | Command | Status |

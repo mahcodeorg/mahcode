@@ -182,14 +182,85 @@ Aesthetics, precision padding, and visual clarity are paramount. To achieve pixe
 - **Key UI Components:**
   1. **Main Chat Workspace:**
      - Clean typography and spacing matching OpenCode's visual elegance.
-     - Streaming markdown renderer with code highlighting and copy buttons.
-     - Tool invocation cards displaying input arguments, status badges, and expandable outputs.
+     - Streaming markdown renderer with code highlighting and KaTeX KaTeX support.
+     - Tool invocation cards displaying input arguments, status badges, and expandable outputs strictly inline.
   2. **Subagent Inspector Drawer:**
      - Clicking on an active or completed subagent badge slides out an inspection drawer.
      - Streams the subagent's internal reasoning, tool calls, and outputs in **view-only mode**. The user cannot type into or disrupt the child session.
-  3. **Interactive Modals:**
-     - Multi-choice clarification dialogs for the `question` tool.
-     - Model selection palette with provider search and shortcuts.
+  3. **Centered Command Modals (OpenCode Aesthetic):**
+     - **Model Picker Modal (`/models`):**
+       - Triggered by `/models` or model chip click.
+       - Centered terminal-style palette with `esc` close indicator.
+       - Real-time search filter with keyboard navigation (Up/Down/Enter).
+       - Grouped sections: `Recent` models and grouped providers (e.g. `Anthropic`, `OpenAI`, custom endpoints).
+       - Active model highlighted with a cyan indicator dot (`●`).
+       - Provider status / badge tags on the right (e.g. `Free`, context size, pricing).
+       - Footer keyboard shortcuts: `Connect an integration (ctrl+a)`, `Favorite (ctrl+f)`.
+     - **Sessions Switcher Modal (`/sessions`):**
+       - Triggered by `/sessions` or session header.
+       - Centered modal with `esc` close indicator.
+       - Real-time search filter across session titles, summaries, and IDs.
+       - Date-grouped listing (`Today`, `Yesterday`, `Previous 7 days`).
+       - **Flexible Multi-Project Support:** Sessions are not strictly bound to the active workspace directory. By default, shows the current project's sessions, with a toggle shortcut:
+         - `all projects (ctrl+a)`: Toggles between Current Project and All Projects view, displaying directory tags/badges next to session names.
+       - Current active session marked with cyan indicator dot (`●`).
+       - Footer actions: `delete (ctrl+d)`, `rename (ctrl+r)`, `all projects (ctrl+a)`.
+  4. **Built-in Slash Commands:**
+     - `/models` — Spawn centered model picker modal.
+     - `/sessions` — Spawn centered session switcher modal (supports all projects).
+     - `/summary` — Trigger an immediate, structured progress summary of the current session and open work items.
+     - `/compact` — Manually invoke context compaction to synthesize a `<conversation-checkpoint>` and truncate message history.
+     - `/clear` — Clear current chat viewport buffer.
+     - `/help` — Display list of available slash commands and keybindings.
+  5. **Double ESC Cancellation & Resume Lifecycle:**
+     - **First `ESC`:** Triggers a visible warning banner: `Press ESC again to abort`.
+     - **Second `ESC` (within 1.5s):** Dispatches immediate cancellation token to the session and all active subagent child green threads.
+     - **Visual Feedback:** All executing tool calls, LLM streams, and running subagents immediately halt and render with **red warning borders and badges** (`Interrupted`).
+     - **Resume Capability:** Interrupted sessions preserve their state and transcripts up to the exact cancellation point. The UI presents an immediate `Resume` action button (or `/resume` command) allowing the user to unpause or re-dispatch interrupted agents cleanly without losing accumulated context.
+
+---
+
+## 5.1 Configuration Architecture: `config.toml`
+
+Where is configuration stored for `mahcode`?
+- **Global User Config:** `~/.config/mahcode/config.toml`
+- **Project-Local Config Override:** `<workspace>/.mahcode/config.toml`
+
+### Example `config.toml`:
+```toml
+# Default model used when starting a new session
+default_model = "anthropic/claude-3-7-sonnet"
+
+# Provider definitions
+[providers.anthropic]
+api_key = "env:ANTHROPIC_API_KEY"
+
+[providers.openai]
+api_key = "env:OPENAI_API_KEY"
+
+# Generic OpenAI-compatible custom endpoints (e.g. WireLLM, Ollama, vLLM, LocalAI)
+[providers.custom_proxy]
+type = "openai_compatible"
+base_url = "http://127.0.0.1:8765/v1"
+api_key = "none"
+
+[models."anthropic/claude-3-7-sonnet"]
+provider = "anthropic"
+thinking = { budget_tokens = 4096 }
+
+[models."openai/o3-mini"]
+provider = "openai"
+reasoning_effort = "medium"
+
+[models."custom/main"]
+provider = "custom_proxy"
+model_name = "main"
+
+[ui]
+theme = "dark"
+stream_thinking = true
+all_projects_sessions = false
+```
 
 ### B. Secondary Interface: Terminal TUI (`mahcode-tui`)
 - Once the backend engine and Web UI are proven, `mahcode-tui` provides a terminal-native client built on `ratatui` and `crossterm`.

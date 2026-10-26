@@ -13,18 +13,22 @@
 //! Concrete vendor clients live behind this trait and are wired up in
 //! later Phase 3 units.
 
+pub mod accumulator;
 pub mod anthropic;
 pub mod error;
 pub mod openai;
 pub mod traits;
 pub mod types;
 
+pub use accumulator::StreamAccumulator;
 pub use anthropic::{AnthropicConfig, AnthropicProvider};
 pub use error::ProviderError;
 pub use openai::{OpenAiConfig, OpenAiProvider};
 pub use traits::{BoxStreamChunk, LlmProvider};
 pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};
 
+#[cfg(test)]
+mod accumulator_tests;
 #[cfg(test)]
 mod anthropic_tests;
 #[cfg(test)]

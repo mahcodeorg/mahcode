@@ -54,11 +54,14 @@ Implement tools matching OpenCode's interfaces:
   - Parses agent profiles from YAML frontmatter in `~/.config/mahcode/agents/*.md` and `.mahcode/agents/*.md`.
   - Spawns isolated child `Session` instances.
   - Supports foreground mode (synchronously returns final output to caller) and background mode (async job that pushes completion event to parent inbox).
-- OpenCode-Style Context Compaction:
+- OpenCode-Style Context Compaction & Slash Commands:
   - Buffer-based auto-compaction and overflow triggers.
+  - Manual `/compact` invocation to force checkpoint generation on demand.
+  - `/summary` command for structured session progress synopsis.
   - Precomputation worker at 85% context ceiling.
   - Structured `<conversation-checkpoint>` (Objective, Requirements, Decisions, Work State, Important Context).
   - Preservation of verbatim recent message tail (`keep`).
+  - Double ESC cancellation: 1st ESC prompts confirmation (`Press ESC again to abort`), 2nd ESC cancels main session + all active child subagents, coloring them red (`Interrupted`) with resume capability.
 
 ## Phase 5: Daemon Server, Storage & MCP Debugger (`mahcode-server`)
 - SQLite Persistence Engine:
@@ -94,7 +97,12 @@ Implement tools matching OpenCode's interfaces:
   - Displays real-time child session logs, thinking traces, and tool actions in **view-only** mode (no direct input).
 - Interactive Modals:
   - Interactive multi-choice modal for the `question` tool.
-  - Model selection modal with provider filtering.
+- Centered Command Modals (Matching OpenCode Terminal Aesthetic):
+  - Model Picker Modal (`/models`): Centered modal with search filter, grouped by `Recent` and providers, cyan selected highlight, tags (`Free`, context), active model cyan dot (`●`), shortcuts `ctrl+a` (connect integration), `ctrl+f` (favorite).
+  - Sessions Switcher Modal (`/sessions`): Centered modal with search filter, date grouping (`Today`, `Yesterday`), project directory badges, toggle for all projects vs current project (`ctrl+a`), rename session (`ctrl+r`), delete session (`ctrl+d`).
+- Interactive Slash Commands & Cancellation:
+  - `/models`, `/sessions`, `/summary`, `/compact`, `/clear`, `/help`.
+  - Double `ESC` abort: 1st ESC shows `Press ESC again to abort`, 2nd ESC cancels execution and running subagents, showing red `Interrupted` status with one-click `Resume` capability.
 
 ## Phase 7: Terminal TUI Client (`mahcode-tui`)
 - Built on `ratatui` and `crossterm`, connecting as a client over the daemon's WebSocket API.
