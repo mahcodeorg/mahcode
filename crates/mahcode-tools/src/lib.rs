@@ -5,6 +5,9 @@
 //! defined in `mahcode-core`.
 //!
 //! Unit 2.1: `read` tool.
+//! Unit 2.2: `write` tool.
 
 pub mod read;
+pub mod write;
 pub use read::*;
+pub use write::*;
