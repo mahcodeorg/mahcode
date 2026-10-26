@@ -212,6 +212,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mahcode-tools"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mahcode-core",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

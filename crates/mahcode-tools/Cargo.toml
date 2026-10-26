@@ -1,0 +1,17 @@
+[package]
+name = "mahcode-tools"
+description = "Standard OpenCode-equivalent tooling suite for mahcode"
+edition = "2024"
+rust-version = "1.85"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mahcode-core = { path = "../mahcode-core" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+schemars = { workspace = true }

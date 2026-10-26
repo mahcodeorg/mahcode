@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/mahcode-core"]
-default-members = ["crates/mahcode-core"]
+members = ["crates/mahcode-core", "crates/mahcode-tools"]
+default-members = ["crates/mahcode-core", "crates/mahcode-tools"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
