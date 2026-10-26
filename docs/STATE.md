@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Unit 1.3 (Asynchronous Event Bus & System Events) implemented and verified.
-- **Next Step:** Implement Unit 1.4 (`tool.rs` + `tool_tests.rs`) AsyncTool trait & execution context.
+- **Current Step:** Unit 1.4 (Asynchronous Tool Trait & Execution Context) implemented and verified.
+- **Next Step:** Implement Unit 1.5 (`hook.rs` + `hook_tests.rs`) lifecycle hooks & watchdog architecture.
 
 ---
 
@@ -20,7 +20,7 @@
 | Phase | Description | Status | Progress | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
-| **Phase 1** | Workspace Setup & `mahcode-core` | IN PROGRESS | 50% | Core types, Session, Message, Bus, Tool trait |
+| **Phase 1** | Workspace Setup & `mahcode-core` | IN PROGRESS | 80% | Core types, Session, Message, Bus, Tool trait |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | TODO | 0% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo` |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
@@ -46,7 +46,7 @@
 - [x] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies. (`lib_tests.rs` line 6 verified: `use super::VERSION;` — correct import form for an internal test module.)
 - [x] **Unit 1.2**: Implement `mahcode-core` session, message, and role models (`model.rs` + separate `model_tests.rs`).
 - [x] **Unit 1.3**: Implement event bus (tokio broadcast channel) and system event types (`event.rs` + separate `event_tests.rs`).
-- [ ] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context (`tool.rs` + `tool_tests.rs`).
+- [x] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context (`tool.rs` + `tool_tests.rs`).
 - [ ] **Unit 1.5**: Define the lifecycle hooks system and watchdog slapping architecture (`hook.rs` + `hook_tests.rs`).
 
 ---
@@ -55,10 +55,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.3) |
-| Test Suite | `cargo test --workspace` | **Pass — 35/35 tests** (2026-10-26, Unit 1.3) |
-| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.3) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — event.rs 187, event_tests.rs 359, model.rs 265, model_tests.rs 219, lib.rs 36, lib_tests.rs 12 |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.4) |
+| Test Suite | `cargo test --workspace` | **Pass — 50/50 tests** (2026-10-26, Unit 1.4) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.4) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — tool.rs 230, tool_tests.rs 380, event.rs 187, event_tests.rs 359, model.rs 265, model_tests.rs 219, lib.rs 39, lib_tests.rs 12 |
 
 ---
 
