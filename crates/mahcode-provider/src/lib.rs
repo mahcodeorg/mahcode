@@ -14,13 +14,17 @@
 //! later Phase 3 units.
 
 pub mod error;
+pub mod openai;
 pub mod traits;
 pub mod types;
 
 pub use error::ProviderError;
+pub use openai::{OpenAiConfig, OpenAiProvider};
 pub use traits::{BoxStreamChunk, LlmProvider};
 pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};
 
+#[cfg(test)]
+mod openai_tests;
 #[cfg(test)]
 mod types_tests;
 #[cfg(test)]

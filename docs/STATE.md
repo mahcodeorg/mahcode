@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 3 Unit 3.1 complete — `mahcode-provider` crate foundation: `ProviderError`, `CompletionRequest`/`ThinkingConfig`/`ToolCallDelta`/`StreamChunk` types, `LlmProvider` trait with `BoxStreamChunk`, 21 unit tests in sibling test files. All gates pass (189/189 tests, clippy clean).
-- **Next Step:** Phase 3 Unit 3.2 — concrete vendor HTTP/SSE client implementations (Anthropic, OpenAI, Gemini).
+- **Current Step:** Phase 3 Unit 3.2 complete — OpenAI (`chat/completions`) + WireLLM-compatible HTTP/SSE client in `mahcode-provider`, with `OpenAiConfig`, `OpenAiProvider`, request serialization, SSE chunk parsing, and 23 unit tests in sibling `openai_tests.rs`. All gates pass.
+- **Next Step:** Phase 3 Unit 3.3 — Anthropic client (SSE streaming, `messages` API).
 
 ---
 
@@ -63,8 +63,8 @@
 
 ### Phase 3: Provider Client & Streaming (`mahcode-provider`)
 - [x] **Unit 3.1**: Provider foundation — crate scaffolding, `ProviderError`, request/stream types, `LlmProvider` trait, sibling test files (`types_tests.rs`, `traits_tests.rs`), root workspace members updated, all gates pass.
-- [ ] **Unit 3.2**: Anthropic client (SSE streaming, `messages` API).
-- [ ] **Unit 3.3**: OpenAI client (SSE streaming, `chat/completions` API).
+- [x] **Unit 3.2**: OpenAI + WireLLM client — `OpenAiConfig` (default base URL, `wirellm()` constructor), `OpenAiProvider` implementing `LlmProvider`, OpenAI chat-completions request serialization (messages, tools, `stream_options: {include_usage: true}`, `reasoning_effort` for thinking config), SSE parsing (`[DONE]`, `reasoning_content`, `content`, `tool_calls`, `usage`), HTTP error mapping (401/429/ApiError), pure `parse_chat_completion_chunk` helper, sibling test file (`openai_tests.rs`), all gates pass.
+- [ ] **Unit 3.3**: Anthropic client (SSE streaming, `messages` API).
 - [ ] **Unit 3.4**: Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
 
 ---
@@ -73,10 +73,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 3 Unit 3.1) |
-| Test Suite | `cargo test --workspace` | **Pass — 189/189 tests** (2026-10-26, Phase 3 Unit 3.1) |
-| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Unit 3.1) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — largest file patch_tests.rs 382 lines; provider's largest is types_tests.rs at 238 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 3 Unit 3.2) |
+| Test Suite | `cargo test --workspace` | **Pass — 212/212 tests** (2026-10-26, Phase 3 Unit 3.2) |
+| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Unit 3.2) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest file openai.rs 415 lines (hard cap 1,000; target 350) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

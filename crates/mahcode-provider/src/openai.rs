@@ -1,0 +1,415 @@
+//! OpenAI-compatible chat completions provider.
+//!
+//! Implements [`LlmProvider`] over OpenAI's `/v1/chat/completions` SSE
+//! endpoint, supporting both OpenAI proper and WireLLM-compatible base URLs.
+//!
+//! The SSE parsing logic lives in [`parse_chat_completion_chunk`], a pure
+//! function so it can be unit-tested deterministically without any network.
+
+use async_trait::async_trait;
+use eventsource_stream::{Eventsource};
+use futures_util::StreamExt;
+use reqwest::StatusCode;
+use serde::{Deserialize, Serialize};
+use tracing::{debug, warn};
+
+use crate::error::ProviderError;
+use crate::traits::{BoxStreamChunk, LlmProvider};
+use crate::types::{CompletionRequest, StreamChunk, ToolCallDelta};
+use mahcode_core::{Message, Role, TokenUsage};
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+/// Default OpenAI API base URL.
+const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+
+/// Default WireLLM-compatible base URL.
+const WIRELLM_BASE_URL: &str = "http://127.0.0.1:8765/v1";
+
+/// Dummy API key used when configuring for WireLLM without a real key.
+const WIRELLM_DUMMY_KEY: &str = "wirellm-dummy-key";
+
+// ---------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------
+
+/// Configuration for an OpenAI-compatible provider.
+#[derive(Clone, Debug)]
+pub struct OpenAiConfig {
+    /// API key used for bearer authentication.
+    pub api_key: String,
+    /// Base URL of the API, e.g. `https://api.openai.com/v1`.
+    pub base_url: String,
+    /// Optional organization id, sent as `OpenAI-Organization`.
+    pub organization: Option<String>,
+}
+
+impl OpenAiConfig {
+    /// Create a new config pointing at OpenAI's public API.
+    pub fn new(api_key: impl Into<String>) -> Self {
+        Self {
+            api_key: api_key.into(),
+            base_url: DEFAULT_BASE_URL.to_string(),
+            organization: None,
+        }
+    }
+
+    /// Override the base URL.
+    pub fn with_base_url(mut self, url: impl Into<String>) -> Self {
+        self.base_url = url.into();
+        self
+    }
+
+    /// Configure for a WireLLM-compatible endpoint.
+    ///
+    /// When `base_url_override` is `None`, defaults to
+    /// `http://127.0.0.1:8765/v1` with a dummy key.
+    pub fn wirellm(base_url_override: Option<&str>) -> Self {
+        let base_url = base_url_override.unwrap_or(WIRELLM_BASE_URL).to_string();
+        Self {
+            api_key: WIRELLM_DUMMY_KEY.to_string(),
+            base_url,
+            organization: None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Provider
+// ---------------------------------------------------------------------------
+
+/// OpenAI-compatible chat completions provider.
+pub struct OpenAiProvider {
+    config: OpenAiConfig,
+    client: reqwest::Client,
+}
+
+impl OpenAiProvider {
+    /// Create a provider with a default [`reqwest::Client`].
+    pub fn new(config: OpenAiConfig) -> Self {
+        let client = reqwest::Client::new();
+        Self { config, client }
+    }
+
+    /// Create a provider with a custom [`reqwest::Client`] (useful for tests).
+    pub fn with_client(config: OpenAiConfig, client: reqwest::Client) -> Self {
+        Self { config, client }
+    }
+
+    fn chat_completions_url(&self) -> String {
+        let base = self.config.base_url.trim_end_matches('/');
+        format!("{}/chat/completions", base)
+    }
+
+    /// Build the OpenAI chat-completions request body from a [`CompletionRequest`].
+    pub(crate) fn build_request_body(&self, req: &CompletionRequest) -> serde_json::Value {
+        let messages: Vec<ChatMessage> = req
+            .messages
+            .iter()
+            .map(ChatMessage::from_core)
+            .collect();
+
+        let tools: Vec<ChatTool> = req
+            .tools
+            .iter()
+            .map(|t| ChatTool {
+                r#type: "function".to_string(),
+                function: ChatFunction {
+                    name: t.name.clone(),
+                    description: t.description.clone(),
+                    parameters: t.parameters.clone(),
+                },
+            })
+            .collect();
+
+        let reasoning_effort = req
+            .thinking
+            .as_ref()
+            .and_then(|tc| tc.budget_tokens)
+            .map(reasoning_effort_for_budget);
+
+        serde_json::to_value(ChatCompletionRequest {
+            model: req.model.clone(),
+            messages,
+            tools,
+            stream: true,
+            stream_options: StreamOptions { include_usage: true },
+            temperature: req.temperature,
+            max_tokens: req.max_tokens,
+            reasoning_effort,
+        })
+        .expect("OpenAI request body is always serializable")
+    }
+
+    /// Map a non-success HTTP response to a [`ProviderError`].
+    pub(crate) fn handle_error_response(&self, status: StatusCode, body: &str) -> ProviderError {
+        let message = extract_error_message(body);
+        match status.as_u16() {
+            401 => ProviderError::Authentication(message),
+            429 => ProviderError::RateLimit(message),
+            code => ProviderError::ApiError {
+                status: code,
+                message,
+            },
+        }
+    }
+}
+
+#[async_trait]
+impl LlmProvider for OpenAiProvider {
+    fn provider_name(&self) -> &'static str {
+        "openai"
+    }
+
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+        let url = self.chat_completions_url();
+        let body = self.build_request_body(req);
+        debug!(
+            target: "mahcode-provider::openai",
+            url = %url,
+            body = %body,
+            "sending chat completion"
+        );
+
+        let api_key = self.config.api_key.clone();
+        let organization = self.config.organization.clone();
+
+        let mut request = self
+            .client
+            .post(&url)
+            .bearer_auth(api_key)
+            .header("Content-Type", "application/json")
+            .json(&body);
+
+        if let Some(org) = organization {
+            request = request.header("OpenAI-Organization", org);
+        }
+
+        let response = request.send().await.map_err(ProviderError::Http)?;
+        let status = response.status();
+
+        if !status.is_success() {
+            let body_text = response.text().await.unwrap_or_default();
+            warn!(
+                target: "mahcode-provider::openai",
+                status = %status,
+                body = %body_text,
+                "chat completion failed"
+            );
+            return Err(self.handle_error_response(status, &body_text));
+        }
+
+        let byte_stream = response.bytes_stream();
+        let event_stream = byte_stream.eventsource();
+
+        let chunk_stream = event_stream
+            .map(|event_result| match event_result {
+                Ok(event) => parse_chat_completion_chunk(&event.data),
+                Err(e) => vec![Err(ProviderError::Stream(e.to_string()))],
+            })
+            .flat_map(futures_util::stream::iter)
+            .boxed();
+
+        Ok(chunk_stream)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// OpenAI request serialization
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+struct ChatCompletionRequest {
+    model: String,
+    messages: Vec<ChatMessage>,
+    tools: Vec<ChatTool>,
+    stream: bool,
+    stream_options: StreamOptions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<String>,
+}
+
+#[derive(Serialize)]
+struct StreamOptions {
+    include_usage: bool,
+}
+
+#[derive(Serialize)]
+struct ChatMessage {
+    role: String,
+    content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_call_id: Option<String>,
+}
+
+impl ChatMessage {
+    fn from_core(message: &Message) -> Self {
+        let role = match message.role {
+            Role::System => "system",
+            Role::User => "user",
+            Role::Assistant => "assistant",
+            Role::Tool => "tool",
+        }
+        .to_string();
+        let tool_call_id = if message.role == Role::Tool {
+            message.tool_results.first().map(|r| r.call_id.clone())
+        } else {
+            None
+        };
+        Self {
+            role,
+            content: message.content.clone(),
+            tool_call_id,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct ChatTool {
+    r#type: String,
+    function: ChatFunction,
+}
+
+#[derive(Serialize)]
+struct ChatFunction {
+    name: String,
+    description: String,
+    parameters: serde_json::Value,
+}
+
+// ---------------------------------------------------------------------------
+// OpenAI response (SSE chunk) parsing
+// ---------------------------------------------------------------------------
+
+/// Parse a single SSE `data:` payload into zero or more stream chunks.
+///
+/// This is a pure function so it can be unit-tested without any network.
+pub(crate) fn parse_chat_completion_chunk(
+    data: &str,
+) -> Vec<Result<StreamChunk, ProviderError>> {
+    let trimmed = data.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed == "[DONE]" {
+        return vec![Ok(StreamChunk::Done)];
+    }
+
+    let chunk: ChatCompletionChunk = match serde_json::from_str(trimmed) {
+        Ok(c) => c,
+        Err(e) => return vec![Err(ProviderError::Json(e))],
+    };
+
+    let mut events: Vec<Result<StreamChunk, ProviderError>> = Vec::new();
+
+    for choice in chunk.choices {
+        let delta = choice.delta;
+        if let Some(reasoning) = delta.reasoning_content {
+            events.push(Ok(StreamChunk::Thinking(reasoning)));
+        }
+        if let Some(content) = delta.content {
+            events.push(Ok(StreamChunk::Content(content)));
+        }
+        if let Some(tool_calls) = delta.tool_calls {
+            for tc in tool_calls {
+                let function = tc.function;
+                events.push(Ok(StreamChunk::ToolCall(ToolCallDelta {
+                    index: tc.index,
+                    id: tc.id,
+                    name: function.as_ref().and_then(|f| f.name.clone()),
+                    arguments_delta: function
+                        .as_ref()
+                        .and_then(|f| f.arguments.as_deref())
+                        .unwrap_or_default()
+                        .to_string(),
+                })));
+            }
+        }
+    }
+
+    if let Some(usage) = chunk.usage {
+        events.push(Ok(StreamChunk::Usage(TokenUsage {
+            input_tokens: usage.prompt_tokens,
+            output_tokens: usage.completion_tokens,
+            reasoning_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+        })));
+    }
+
+    events
+}
+
+#[derive(Deserialize, Default)]
+struct ChatCompletionChunk {
+    choices: Vec<ChoiceDelta>,
+    #[serde(default)]
+    usage: Option<ChunkUsage>,
+}
+
+#[derive(Deserialize, Default)]
+struct ChoiceDelta {
+    delta: Delta,
+}
+
+#[derive(Deserialize, Default)]
+struct Delta {
+    #[serde(default)]
+    reasoning_content: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    tool_calls: Option<Vec<ToolCallChunk>>,
+}
+
+#[derive(Deserialize, Default)]
+struct ToolCallChunk {
+    index: usize,
+    id: Option<String>,
+    #[serde(default, rename = "function")]
+    function: Option<ToolFunctionChunk>,
+}
+
+#[derive(Deserialize, Default)]
+struct ToolFunctionChunk {
+    name: Option<String>,
+    arguments: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ChunkUsage {
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    #[allow(dead_code)]
+    total_tokens: u64,
+}
+
+/// Map a token budget to an OpenAI `reasoning_effort` value.
+fn reasoning_effort_for_budget(budget_tokens: u32) -> String {
+    match budget_tokens {
+        0..=2_048 => "low".to_string(),
+        2_049..=8_192 => "medium".to_string(),
+        _ => "high".to_string(),
+    }
+}
+
+/// Extract the human-readable message from an OpenAI error response body.
+pub(crate) fn extract_error_message(body: &str) -> String {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+        if let Some(msg) = value
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(|m| m.as_str())
+        {
+            return msg.to_string();
+        }
+    }
+    body.to_string()
+}
+

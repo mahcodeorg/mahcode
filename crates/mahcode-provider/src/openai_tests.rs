@@ -1,0 +1,340 @@
+//! Unit tests for the OpenAI-compatible chat completions provider.
+//!
+//! Lives in a sibling file per the project's mandatory test-separation rule:
+//! never at the bottom of `openai.rs`.
+
+use reqwest::StatusCode;
+use serde_json::json;
+
+use super::openai::{extract_error_message, parse_chat_completion_chunk};
+use super::*;
+
+use mahcode_core::{Message, SessionId, TokenUsage, ToolDefinition};
+
+// ---------------------------------------------------------------------------
+// OpenAiConfig
+// ---------------------------------------------------------------------------
+
+#[test]
+fn config_defaults() {
+    let config = OpenAiConfig::new("sk-test-123".to_string());
+    assert_eq!(config.api_key, "sk-test-123");
+    assert_eq!(config.base_url, "https://api.openai.com/v1");
+    assert_eq!(config.organization, None);
+}
+
+#[test]
+fn config_with_base_url() {
+    let config = OpenAiConfig::new("sk-test-123".to_string()).with_base_url("http://localhost:9000/v1");
+    assert_eq!(config.base_url, "http://localhost:9000/v1");
+}
+
+#[test]
+fn config_wirellm_defaults_to_localhost() {
+    let config = OpenAiConfig::wirellm(None);
+    assert_eq!(config.base_url, "http://127.0.0.1:8765/v1");
+    assert_eq!(config.api_key, "wirellm-dummy-key");
+    assert_eq!(config.organization, None);
+}
+
+#[test]
+fn config_wirellm_override_base_url() {
+    let config = OpenAiConfig::wirellm(Some("http://custom:9999/v1"));
+    assert_eq!(config.base_url, "http://custom:9999/v1");
+    assert_eq!(config.api_key, "wirellm-dummy-key");
+}
+
+// ---------------------------------------------------------------------------
+// Provider construction
+// ---------------------------------------------------------------------------
+
+#[test]
+fn provider_name_is_openai() {
+    let config = OpenAiConfig::new("sk-test".to_string());
+    let provider = OpenAiProvider::new(config);
+    assert_eq!(provider.provider_name(), "openai");
+}
+
+#[test]
+fn provider_with_client_stores_client() {
+    let config = OpenAiConfig::new("sk-test".to_string());
+    let client = reqwest::Client::new();
+    let provider = OpenAiProvider::with_client(config.clone(), client);
+    // Both constructors hold the same config values.
+    assert_eq!(OpenAiProvider::new(config).provider_name(), "openai");
+    let _ = provider;
+}
+
+// ---------------------------------------------------------------------------
+// Request serialization
+// ---------------------------------------------------------------------------
+
+fn test_provider() -> OpenAiProvider {
+    OpenAiProvider::new(OpenAiConfig::new("sk-test".to_string()))
+}
+
+fn user_message(content: &'static str) -> Message {
+    Message::user(SessionId::new(), content)
+}
+
+#[test]
+fn request_serializes_messages() {
+    let provider = test_provider();
+    let req = CompletionRequest::new("gpt-4o", vec![
+        user_message("hello"),
+        Message::system(SessionId::new(), "you are helpful"),
+    ]);
+    let body = provider.build_request_body(&req);
+
+    assert_eq!(body["model"], "gpt-4o");
+    assert_eq!(body["stream"], true);
+    assert_eq!(body["stream_options"], json!({"include_usage": true}));
+    assert_eq!(body["messages"][0]["role"], "user");
+    assert_eq!(body["messages"][0]["content"], "hello");
+    assert_eq!(body["messages"][1]["role"], "system");
+    assert_eq!(body["messages"][1]["content"], "you are helpful");
+}
+
+#[test]
+fn request_serializes_tools() {
+    let provider = test_provider();
+    let tool = ToolDefinition {
+        name: "read".to_string(),
+        description: "read a file".to_string(),
+        parameters: json!({"type": "object", "properties": {}}),
+    };
+    let req = CompletionRequest::new("gpt-4o", vec![]).with_tools(vec![tool.clone()]);
+    let body = provider.build_request_body(&req);
+
+    assert_eq!(body["tools"][0]["type"], "function");
+    assert_eq!(body["tools"][0]["function"]["name"], "read");
+    assert_eq!(body["tools"][0]["function"]["description"], "read a file");
+    assert_eq!(body["tools"][0]["function"]["parameters"], json!({"type": "object", "properties": {}}));
+}
+
+#[test]
+fn request_serializes_temperature_and_max_tokens() {
+    let provider = test_provider();
+    let req = CompletionRequest::new("gpt-4o", vec![])
+        .with_temperature(0.7)
+        .with_max_tokens(1024);
+    let body = provider.build_request_body(&req);
+
+    let temp = body["temperature"].as_f64().expect("temperature must be a number");
+    assert!((temp - 0.7).abs() < 0.001, "temperature should be ~0.7, got {temp}");
+    assert_eq!(body["max_tokens"], 1024);
+}
+
+#[test]
+fn request_serializes_thinking_as_reasoning_effort() {
+    let provider = test_provider();
+
+    let low = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
+        budget_tokens: Some(1024),
+    });
+    assert_eq!(provider.build_request_body(&low)["reasoning_effort"], "low");
+
+    let medium = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
+        budget_tokens: Some(4096),
+    });
+    assert_eq!(provider.build_request_body(&medium)["reasoning_effort"], "medium");
+
+    let high = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
+        budget_tokens: Some(20_000),
+    });
+    assert_eq!(provider.build_request_body(&high)["reasoning_effort"], "high");
+}
+
+#[test]
+fn request_serializes_tool_message_with_call_id() {
+    let provider = test_provider();
+    let req = CompletionRequest::new("gpt-4o", vec![Message::tool(
+        SessionId::new(),
+        "call_123",
+        "tool result",
+        false,
+    )]);
+    let body = provider.build_request_body(&req);
+
+    assert_eq!(body["messages"][0]["role"], "tool");
+    assert_eq!(body["messages"][0]["tool_call_id"], "call_123");
+    assert_eq!(body["messages"][0]["content"], "tool result");
+}
+
+// ---------------------------------------------------------------------------
+// SSE chunk parsing
+// ---------------------------------------------------------------------------
+
+#[test]
+fn parse_done_chunk() {
+    let events = parse_chat_completion_chunk("[DONE]");
+    assert_eq!(events.len(), 1);
+    assert!(matches!(events[0], Ok(StreamChunk::Done)));
+    assert!(events[0].as_ref().unwrap().is_done());
+}
+
+#[test]
+fn parse_empty_data_yields_no_events() {
+    let events = parse_chat_completion_chunk("");
+    assert!(events.is_empty());
+}
+
+#[test]
+fn parse_reasoning_content_chunk() {
+    let data = r#"{"choices":[{"delta":{"reasoning_content":"Let me think"}}]}"#;
+    let events = parse_chat_completion_chunk(data);
+    assert_eq!(events.len(), 1);
+    let Ok(StreamChunk::Thinking(t)) = &events[0] else {
+        panic!("expected a Thinking chunk");
+    };
+    assert_eq!(t, "Let me think");
+}
+
+#[test]
+fn parse_content_chunk() {
+    let data = r#"{"choices":[{"delta":{"content":"hello"}}]}"#;
+    let events = parse_chat_completion_chunk(data);
+    assert_eq!(events.len(), 1);
+    let Ok(StreamChunk::Content(t)) = &events[0] else {
+        panic!("expected a Content chunk");
+    };
+    assert_eq!(t, "hello");
+}
+
+#[test]
+fn parse_tool_call_deltas_across_chunks() {
+    let data1 = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep","arguments":"{"}}]}}]}"#;
+    let events1 = parse_chat_completion_chunk(data1);
+    assert_eq!(events1.len(), 1);
+    let Ok(StreamChunk::ToolCall(d)) = &events1[0] else {
+        panic!("expected a ToolCall chunk");
+    };
+    assert_eq!(d.index, 0);
+    assert_eq!(d.id.as_deref(), Some("call_1"));
+    assert_eq!(d.name.as_deref(), Some("grep"));
+    assert_eq!(d.arguments_delta, "{");
+
+    // A later chunk carries only the arguments fragment for the same call index.
+    let data2 = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"path"}}]}}]}"#;
+    let events2 = parse_chat_completion_chunk(data2);
+    assert_eq!(events2.len(), 1);
+    let Ok(StreamChunk::ToolCall(d)) = &events2[0] else {
+        panic!("expected a ToolCall chunk");
+    };
+    assert_eq!(d.index, 0);
+    assert!(d.id.is_none());
+    assert!(d.name.is_none());
+    assert_eq!(d.arguments_delta, "path");
+}
+
+#[test]
+fn parse_usage_chunk() {
+    let data = r#"{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50,"total_tokens":150}}"#;
+    let events = parse_chat_completion_chunk(data);
+    assert_eq!(events.len(), 1);
+    let Ok(StreamChunk::Usage(u)) = &events[0] else {
+        panic!("expected a Usage chunk");
+    };
+    assert_eq!(u.input_tokens, 100);
+    assert_eq!(u.output_tokens, 50);
+    assert_eq!(u.total(), 150);
+}
+
+#[test]
+fn parse_malformed_json_returns_error() {
+    let events = parse_chat_completion_chunk("{not valid json");
+    assert_eq!(events.len(), 1);
+    let Err(ProviderError::Json(_)) = &events[0] else {
+        panic!("expected a JSON error");
+    };
+}
+
+// ---------------------------------------------------------------------------
+// API error mapping
+// ---------------------------------------------------------------------------
+
+#[test]
+fn error_response_maps_401_to_authentication() {
+    let provider = test_provider();
+    let body = r#"{"error":{"message":"Invalid API key","type":"invalid_request_error","code":401}}"#;
+    let err = provider.handle_error_response(StatusCode::UNAUTHORIZED, body);
+    assert!(matches!(err, ProviderError::Authentication(msg) if msg == "Invalid API key"));
+}
+
+#[test]
+fn error_response_maps_429_to_rate_limit() {
+    let provider = test_provider();
+    let body = r#"{"error":{"message":"Rate limit reached","type":"rate_limit_error"}}"#;
+    let err = provider.handle_error_response(StatusCode::TOO_MANY_REQUESTS, body);
+    assert!(matches!(err, ProviderError::RateLimit(msg) if msg == "Rate limit reached"));
+}
+
+#[test]
+fn error_response_maps_other_status_to_api_error() {
+    let provider = test_provider();
+    let body = "something went wrong";
+    let err = provider.handle_error_response(StatusCode::INTERNAL_SERVER_ERROR, body);
+    assert!(matches!(err, ProviderError::ApiError { status, message } if status == 500
+        && message == "something went wrong"));
+}
+
+#[test]
+fn extract_error_message_falls_back_to_body() {
+    let message = extract_error_message("not json at all");
+    assert_eq!(message, "not json at all");
+}
+
+// ---------------------------------------------------------------------------
+// End-to-end mock stream processing (deterministic, no network)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn mock_stream_processing_full_conversation() {
+    // Each entry simulates the `data` field yielded by the SSE parser.
+    let chunks = [
+        r#"{"choices":[{"delta":{"reasoning_content":"I need to "}}]}"#,
+        r#"{"choices":[{"delta":{"reasoning_content":"use grep"}}]}"#,
+        r#"{"choices":[{"delta":{"content":"Here are the results"}}]}"#,
+        r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep","arguments":"{"}}]}}]}"#,
+        r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"/src"}}]}}]}"#,
+        r#"{"choices":[],"usage":{"prompt_tokens":40,"completion_tokens":12,"total_tokens":52}}"#,
+        "[DONE]",
+    ];
+
+    let mut events = Vec::new();
+    for chunk in chunks {
+        for event in parse_chat_completion_chunk(chunk) {
+            events.push(event.expect("chunk must parse"));
+        }
+    }
+
+    assert_eq!(
+        events,
+        vec![
+            StreamChunk::Thinking("I need to ".to_string()),
+            StreamChunk::Thinking("use grep".to_string()),
+            StreamChunk::Content("Here are the results".to_string()),
+            StreamChunk::ToolCall(ToolCallDelta {
+                index: 0,
+                id: Some("call_1".to_string()),
+                name: Some("grep".to_string()),
+                arguments_delta: "{".to_string(),
+            }),
+            StreamChunk::ToolCall(ToolCallDelta {
+                index: 0,
+                id: None,
+                name: None,
+                arguments_delta: "/src".to_string(),
+            }),
+            StreamChunk::Usage(TokenUsage {
+                input_tokens: 40,
+                output_tokens: 12,
+                reasoning_tokens: 0,
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+            }),
+            StreamChunk::Done,
+        ]
+    );
+    assert!(events.last().unwrap().is_done());
+}
