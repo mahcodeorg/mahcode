@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 3 reviewer nits complete — duplicate `extract_error_message` consolidated into `crate::error::parse_error_response(status, bytes) -> ProviderError` used by both OpenAI and Anthropic `handle_error_response`; OpenAI assistant messages serialize `tool_calls` as `[{id, type: "function", function: {name, arguments}}]` with a new unit test in `openai_tests.rs`; empty `[dev-dependencies]` removed from `mahcode-provider/Cargo.toml`. All gates pass.
-- **Next Step:** Phase 3 Unit 3.5 — Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
+- **Current Step:** Phase 3 reviewer nits complete. Architecture specs updated to include Overseer run debuggability, SQLite persistence (`overseer_runs`), header status indicator pill, and dedicated Overseer Inspector Drawer. All gates pass.
+- **Next Step:** Phase 4 planning / Unit 4.1 crate setup & context assembly.
 
 ---
 

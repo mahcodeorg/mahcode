@@ -420,6 +420,41 @@ Summarize the preceding conversation into a structured `<conversation-checkpoint
       - `[ ] compact.md (custom compaction rules)`
   - **Auto-Scaffolding:** When a user enables a recipe that does not yet exist on disk, `mahcode` automatically scaffolds `.mahcode/overseer/<name>.md` with production-ready defaults and comments.
 
+### D. Observability, Debugging & UI Experience
+Because Overseer runs are ephemeral background processes, **every run must be 100% debuggable, traceable, and inspectable in the UI**:
+
+1. **Structured Telemetry & Persistence:**
+   - Every Overseer invocation generates an `OverseerRunRecord`:
+     - `id`: Unique run ID.
+     - `session_id`: Monitored target session ID.
+     - `recipe`: E.g. `"watcher"`, `"onstop"`, or `"compact"`.
+     - `trigger`: E.g. `"message_count:30"`, `"interval:30m"`, `"idle_detected"`, `"post_compaction"`.
+     - `messages_digested`: Number of recent messages fed to the Overseer LLM.
+     - `thinking`: Model's reasoning trace / CoT.
+     - `action_taken`: E.g. `"none (on track)"`, `"send_message (poke)"`, `"interrupt"`, `"compact"`.
+     - `tool_calls`: JSON array of actual `AsyncTool` calls executed.
+     - `duration_ms`: Execution time in milliseconds.
+     - `created_at`: Timestamp.
+   - Persisted in SQLite table `overseer_runs` and recorded in `~/.local/share/mahcode/transcripts/<session_id>.overseer.jsonl`.
+
+2. **Web UI Status Pill & Inspector Drawer:**
+   - **Header Status Pill:**
+     - A subtle telemetry pill in the top header bar: `Overseer: Active (2m ago — OK)` or an animated pulsing dot during background evaluation.
+     - Clicking the pill opens the **Overseer Inspector Drawer**.
+   - **Overseer Inspector Drawer:**
+     - Slides in from the right (or toggles as a secondary tab alongside Subagent Inspector).
+     - Chronological timeline of all historical evaluations for the current session.
+     - Expandable accordion per run showing:
+       - Exact prompt and context slice evaluated.
+       - Full thinking trace / reasoning.
+       - Resulting action and tool call arguments.
+   - **Main Chat Inline Styling for Pokes:**
+     - If Overseer calls `send_message`, the injected message appears in the main chat feed with a clean supervisor badge (amber border, `[Overseer: onstop poke]`).
+     - Includes a `[Inspect Run]` quick-link button that directly opens the corresponding evaluation record in the Overseer Drawer.
+
+3. **MCP Debugging Endpoint:**
+   - Exposed as an MCP resource `mahcode://overseer/runs` and MCP tool `debug_inspect_overseer(session_id)`.
+
 ---
 
 ## 7. Database Architecture: Centralized SQLite
@@ -471,6 +506,19 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     result TEXT,
     is_error INTEGER NOT NULL DEFAULT 0,
     duration_ms INTEGER,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS overseer_runs (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    recipe TEXT NOT NULL, -- "watcher", "onstop", "compact"
+    trigger TEXT NOT NULL, -- "message_count:30", "interval:30m", "onstop", "post_compaction"
+    messages_digested INTEGER NOT NULL,
+    thinking TEXT,
+    action_taken TEXT NOT NULL, -- "none", "send_message", "interrupt", "compact"
+    tool_calls TEXT, -- JSON array of tool calls invoked
+    duration_ms INTEGER NOT NULL,
     created_at INTEGER NOT NULL
 );
 ```

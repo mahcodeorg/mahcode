@@ -55,9 +55,14 @@ Implement tools matching OpenCode's interfaces:
   - Spawns isolated child `Session` instances.
   - Supports foreground mode (synchronously returns final output to caller) and background mode (async job that pushes completion event to parent inbox).
 - Unopinionated Overseer Engine (`.mahcode/overseer/`):
-  - `watcher.md`: Periodic message/time drift supervisor emitting interventions (`slap`, `interrupt`, `inject_message`, `compact`).
+  - Ephemeral, parallel execution via Tokio background tasks triggered by message threshold, interval timer, or runner lifecycle events (`onstop`, post-compaction).
+  - Powered strictly by standard `AsyncTool` implementations (`send_message`, `compact`, `interrupt`, `inspect_session`, `terminate`).
+  - `watcher.md`: Periodic message/time drift supervisor emitting interventions (`interrupt`, `send_message`, `compact`).
   - `onstop.md`: Stall, error, and idle recovery ("poke" the manager to keep working; fires post-compaction).
   - `compact.md`: Custom compaction guidelines and threshold rules.
+  - Full Execution Debuggability & Tracing:
+    - Structured telemetry captured for every evaluation: trigger reason, message snapshot, thinking trace, model output, tools called, execution time, and outcome.
+    - Emits typed events on `EventBus`: `OverseerRunStarted`, `OverseerRunCompleted`, `OverseerActionTaken`.
   - `/overseer` centered modal with toggles (default disabled) and automatic file scaffolding on enable.
 - OpenCode-Style Context Compaction & Slash Commands:
   - Buffer-based auto-compaction and overflow triggers.
@@ -71,18 +76,20 @@ Implement tools matching OpenCode's interfaces:
 ## Phase 5: Daemon Server, Storage & MCP Debugger (`mahcode-server`)
 - SQLite Persistence Engine:
   - Central `~/.local/share/mahcode/mahcode.db` with WAL mode.
-  - Tables: `projects`, `sessions` (with `parent_session_id` subagent tree), `messages` (persisting content & thinking CoT), `tool_calls`.
+  - Tables: `projects`, `sessions` (with `parent_session_id` subagent tree), `messages` (persisting content & thinking CoT), `tool_calls`, `overseer_runs` (id, session_id, recipe, trigger, message_count, thinking, action_taken, tool_calls, duration_ms, created_at).
 - Structured Transcript Logging:
   - Append-only JSONL transcripts (`~/.local/share/mahcode/transcripts/<session_id>.jsonl`) capturing raw step trajectories (prompts, thinking trace, tool arguments, outputs, execution time, token metrics).
+  - Dedicated Overseer run logs (`~/.local/share/mahcode/transcripts/<session_id>.overseer.jsonl`).
 - Axum-based local HTTP & WebSocket/SSE server:
   - Session management endpoints (create, list, get history, send message).
+  - Overseer endpoints: `GET /api/sessions/:id/overseer/runs` and real-time streaming of overseer runs and evaluations.
   - Real-time WebSocket streaming of agent execution events, thinking deltas, token deltas, and tool lifecycle.
   - Multi-client capability (allows CLI, Web UI, and TUI to attach simultaneously).
   - Background daemon lifecycle (PID file, healthcheck endpoint, graceful shutdown).
   - Static asset serving (`rust-embed`) to serve the built Web UI at `http://localhost:4040`.
 - Embedded MCP (Model Context Protocol) Server:
   - Expose `/mcp` (SSE) and CLI `mahcode mcp` (stdio).
-  - Provide debugging resources (`mahcode://sessions`, `mahcode://transcript`) and debugging tools (`debug_inspect_session`, `debug_inject_message`, `debug_cancel_subagent`).
+  - Provide debugging resources (`mahcode://sessions`, `mahcode://transcript`, `mahcode://overseer/runs`) and debugging tools (`debug_inspect_session`, `debug_inspect_overseer`, `debug_inject_message`, `debug_cancel_subagent`).
 
 ## Phase 6: High-Fidelity Web UI (`frontend/`)
 - Modern React + TypeScript + Vite + Tailwind CSS workspace:
@@ -100,6 +107,12 @@ Implement tools matching OpenCode's interfaces:
 - Subagent Inspector Drawer:
   - Side panel opening on subagent click.
   - Displays real-time child session logs, thinking traces, and tool actions in **view-only** mode (no direct input).
+- Overseer Inspector Drawer & UI Status:
+  - Top header telemetry pill: `Overseer: Active (last run 2m ago — OK)` or pulse animation during evaluation.
+  - Dedicated Overseer Drawer (viewable via clicking header pill or `/overseer logs`):
+    - Chronological timeline of all evaluation runs with timestamps and recipe badges (`watcher`, `onstop`, `compact`).
+    - Collapsible details per run: trigger reason, snapshot slice evaluated, full thinking trace, model output, and any tool calls executed.
+    - Inline Main Chat Styling: If Overseer injects a message (`send_message`), it renders with a distinct amber badge (`[Overseer: onstop poke]`) and a `[Inspect Run]` button opening the exact evaluation trace in the drawer.
 - Interactive Modals:
   - Interactive multi-choice modal for the `question` tool.
 - Centered Command Modals (Matching OpenCode Terminal Aesthetic):
