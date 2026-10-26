@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Unit 1.4 (Asynchronous Tool Trait & Execution Context) implemented and verified.
-- **Next Step:** Implement Unit 1.5 (`hook.rs` + `hook_tests.rs`) lifecycle hooks & watchdog architecture.
+- **Current Step:** Unit 1.5 (Extensible Lifecycle Hooks System & Watchdog Slapping Architecture) implemented and verified.
+- **Next Step:** Begin Phase 2 (`mahcode-tools`) or continue core build-out per roadmap.
 
 ---
 
@@ -20,7 +20,7 @@
 | Phase | Description | Status | Progress | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
-| **Phase 1** | Workspace Setup & `mahcode-core` | IN PROGRESS | 80% | Core types, Session, Message, Bus, Tool trait |
+| **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core types, Session, Message, Bus, Tool trait, Hooks |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | TODO | 0% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo` |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |

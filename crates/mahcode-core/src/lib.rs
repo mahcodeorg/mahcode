@@ -35,5 +35,8 @@ pub use event::*;
 pub mod tool;
 pub use tool::*;
 
+pub mod hook;
+pub use hook::*;
+
 #[cfg(test)]
 mod lib_tests;
