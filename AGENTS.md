@@ -44,7 +44,7 @@ The **main chat is the Manager / Orchestrator, not a worker.** Its product is *d
 
 ### A. File Length & Separation of Concerns (Hard Rules)
 1. **Absolute Maximum File Size: 1,000 lines.** No file in the repository may exceed 1,000 lines under any circumstance.
-2. **Preferred Target: 200 – 400 lines per file.** If any file begins approaching 500 lines, immediately break it down into cohesive submodules.
+2. **Pragmatic Modular Design:** Keep code modular and split where it makes logical and architectural sense. Do NOT arbitrarily micro-split clean, cohesive files or test suites that are well under the 1,000-line hard cap.
 3. **Mandatory Separation of Tests from Implementation:**
    - **Never** put massive unit/integration test suites at the bottom of the implementation file.
    - For unit tests, use a sibling test module (e.g., `src/edit.rs` + `src/edit_tests.rs` or `src/edit/tests.rs`).

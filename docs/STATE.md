@@ -70,9 +70,9 @@
   *Context:* J-Code implemented a peer gossip swarm with complex DAGs and communication channels that proved unstable and confusing for models.  
   *Decision:* Adopt OpenCode's hierarchical session model where the main chat spawns isolated child subagent sessions via the `subagent` tool.
 
-- **ADR-002: Strict File Length & Test Separation.**  
+- **ADR-002: File Length Cap & Test Separation.**  
   *Context:* J-Code suffered from 3,000+ line monoliths (`ui.rs`, `ui_input.rs`, `todo.rs`) which overwhelmed LLM context windows and prevented efficient agent code editing.  
-  *Decision:* Enforce a 1,000-line hard cap (target 200–400 lines) and require tests to live in separate files (`*_tests.rs` or `tests/`).
+  *Decision:* Enforce a strict 1,000-line hard cap per file. Keep code modular where it makes logical and architectural sense, avoiding arbitrary micro-splitting of cohesive files under the cap. Require unit tests to live in separate sibling test files (`*_tests.rs` or `tests/`).
 
 - **ADR-003: 1:1 Parity with OpenCode Tooling.**  
   *Context:* Custom tool schemas confuse standard coding models.  
