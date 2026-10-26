@@ -22,15 +22,15 @@
 //!   backed `EventBus`.
 //! - Unit 1.4: `tool` — `AsyncTool` trait, `ToolContext`, `ToolRegistry`.
 //! - Unit 1.5: `hook` — `HookEvent`, `HookDecision`, `HookRegistry`.
-//!
-//! Until those modules exist, this crate exports only its version constant.
 
 /// Crate version, mirrored from `Cargo.toml` at build time.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod model;
-
 pub use model::*;
+
+pub mod event;
+pub use event::*;
 
 #[cfg(test)]
 mod lib_tests;

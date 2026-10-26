@@ -1,0 +1,187 @@
+//! Asynchronous system event bus for `mahcode-core`.
+//!
+//! [`EventBus`] is a thin, typed wrapper around a
+//! [`tokio::sync::broadcast`] channel carrying [`SystemEvent`] values.
+//! Producers (the session runner, the subagent manager, the provider SSE
+//! stream bridge) publish events; consumers (the daemon WebSocket bridge, the
+//! TUI client, the hook registry) subscribe and filter on the variants they
+//! care about.
+//!
+//! Broadcast semantics:
+//!
+//! - Every active receiver observes every published event.
+//! - Publishing to a bus without any receiver is an error
+//!   ([`EventBusError::NoReceivers`]) rather than a silent drop.
+//! - A receiver that falls behind the buffer is notified with
+//!   [`tokio::sync::broadcast::error::RecvError::Lagged`] instead of
+//!   stalling the publisher.
+//!
+//! ## Wire format
+//!
+//! [`SystemEvent`] serializes to JSON with an internally tagged `"type"`
+//! discriminator in snake_case, e.g.
+//! `{"type":"token_delta","session_id":"...","message_id":"...","delta":"tok"}`.
+//! The discriminator is stable for the daemon's WebSocket protocol.
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use tokio::sync::broadcast;
+
+use crate::model::{MessageId, SessionId, SessionStatus};
+
+// ---------------------------------------------------------------------------
+// SystemEvent
+// ---------------------------------------------------------------------------
+
+/// Lifecycle, streaming, and subagent notifications emitted by the harness.
+///
+/// Events are immutable value objects; every variant carries the identifiers
+/// needed by consumers to route the notification back to the originating
+/// session, message, or tool invocation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SystemEvent {
+    /// A streamed fragment of assistant output for a message.
+    TokenDelta {
+        /// Session the streamed message belongs to.
+        session_id: SessionId,
+        /// Message the streamed fragment belongs to.
+        message_id: MessageId,
+        /// Incremental text chunk produced by the model.
+        delta: String,
+    },
+    /// A tool invocation started executing.
+    ToolStarted {
+        /// Session owning the invocation.
+        session_id: SessionId,
+        /// Assistant message requesting the invocation.
+        message_id: MessageId,
+        /// Client-generated invocation identifier, echoed in the result.
+        call_id: String,
+        /// Tool name, e.g. `"read"`, `"grep"`, `"subagent"`.
+        tool_name: String,
+    },
+    /// A tool invocation finished executing.
+    ToolCompleted {
+        /// Session owning the invocation.
+        session_id: SessionId,
+        /// Assistant message requesting the invocation.
+        message_id: MessageId,
+        /// Client-generated invocation identifier.
+        call_id: String,
+        /// `true` when the invocation returned an error result.
+        is_error: bool,
+    },
+    /// A child subagent session was spawned from a parent session.
+    SubagentSpawned {
+        /// Parent (spawning) session.
+        parent_session_id: SessionId,
+        /// Newly created child session.
+        child_session_id: SessionId,
+        /// Agent definition name, e.g. `"rust-coder"`.
+        agent: String,
+    },
+    /// A child subagent session finished.
+    SubagentCompleted {
+        /// Parent session that spawned the child.
+        parent_session_id: SessionId,
+        /// Finished child session.
+        child_session_id: SessionId,
+        /// `true` when the child completed without error.
+        success: bool,
+    },
+    /// A session was created and is now tracked by the harness.
+    SessionCreated {
+        /// The newly created session.
+        session_id: SessionId,
+    },
+    /// A session transitioned between lifecycle statuses.
+    SessionStatusChanged {
+        /// Session whose status changed.
+        session_id: SessionId,
+        /// The new status.
+        status: SessionStatus,
+    },
+    /// A recoverable or fatal error was observed.
+    ErrorOccurred {
+        /// Session the error is associated with, if any.
+        session_id: Option<SessionId>,
+        /// Human-readable error description.
+        message: String,
+    },
+}
+
+// ---------------------------------------------------------------------------
+// EventBusError
+// ---------------------------------------------------------------------------
+
+/// Failure modes of [`EventBus`] operations.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+pub enum EventBusError {
+    /// The event could not be delivered because no receiver was subscribed.
+    #[error("failed to broadcast event: no active receivers")]
+    NoReceivers,
+}
+
+// ---------------------------------------------------------------------------
+// EventBus
+// ---------------------------------------------------------------------------
+
+/// Broadcast channel carrying [`SystemEvent`] values to any number of
+/// subscribers.
+///
+/// Cheap to clone: every clone is a handle onto the same underlying channel,
+/// so producers can hand it to spawned tasks without indirection.
+#[derive(Clone, Debug)]
+pub struct EventBus {
+    sender: broadcast::Sender<SystemEvent>,
+}
+
+impl EventBus {
+    /// Buffer depth used by [`EventBus::default`].
+    pub const DEFAULT_CAPACITY: usize = 1024;
+
+    /// Create a bus whose channel buffers `capacity` events per receiver.
+    ///
+    /// A `capacity` of `0` is clamped to `1` because
+    /// [`tokio::sync::broadcast::channel`] panics on a zero-sized buffer.
+    pub fn new(capacity: usize) -> Self {
+        let (sender, _receiver) = broadcast::channel(capacity.max(1));
+        Self { sender }
+    }
+
+    /// Publish `event` to every active subscriber.
+    ///
+    /// Returns the number of receivers the event was delivered to, or
+    /// [`EventBusError::NoReceivers`] when nobody is subscribed. Lagging
+    /// receivers never block the publisher; they observe
+    /// [`tokio::sync::broadcast::error::RecvError::Lagged`] on their own
+    /// receive side.
+    pub fn publish(&self, event: SystemEvent) -> Result<usize, EventBusError> {
+        self.sender
+            .send(event)
+            .map_err(|_send_error| EventBusError::NoReceivers)
+    }
+
+    /// Register a new subscriber.
+    ///
+    /// The receiver only observes events published *after* this call.
+    pub fn subscribe(&self) -> broadcast::Receiver<SystemEvent> {
+        self.sender.subscribe()
+    }
+
+    /// Number of currently active receivers.
+    pub fn receiver_count(&self) -> usize {
+        self.sender.receiver_count()
+    }
+}
+
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_CAPACITY)
+    }
+}
+
+#[cfg(test)]
+#[path = "event_tests.rs"]
+mod event_tests;

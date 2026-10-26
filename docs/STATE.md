@@ -2,7 +2,7 @@
 
 **Current Status:** Phase 1 (Workspace Setup & `mahcode-core`) in execution  
 **Last Updated:** 2026-10-26  
-**Active Lead Agent:** Orchestrator (Unit 1.2 implemented by `rust-coder` via WireLLM)  
+**Active Lead Agent:** Orchestrator (Unit 1.3 implemented by `mahcode-coder` via WireLLM)  
 
 ---
 
@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Unit 1.2 domain models implemented and verified; next is Unit 1.3 event bus.
-- **Next Step:** Implement `mahcode-core` event bus (`event.rs` + `event_tests.rs`).
+- **Current Step:** Unit 1.3 (Asynchronous Event Bus & System Events) implemented and verified.
+- **Next Step:** Implement Unit 1.4 (`tool.rs` + `tool_tests.rs`) AsyncTool trait & execution context.
 
 ---
 
@@ -45,8 +45,9 @@
 ### Phase 1: Workspace & Core Contracts (In Execution)
 - [x] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies. (`lib_tests.rs` line 6 verified: `use super::VERSION;` — correct import form for an internal test module.)
 - [x] **Unit 1.2**: Implement `mahcode-core` session, message, and role models (`model.rs` + separate `model_tests.rs`).
-- [ ] **Unit 1.3**: Implement event bus (tokio broadcast channel) and system event types.
-- [ ] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context.
+- [x] **Unit 1.3**: Implement event bus (tokio broadcast channel) and system event types (`event.rs` + separate `event_tests.rs`).
+- [ ] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context (`tool.rs` + `tool_tests.rs`).
+- [ ] **Unit 1.5**: Define the lifecycle hooks system and watchdog slapping architecture (`hook.rs` + `hook_tests.rs`).
 
 ---
 
@@ -54,10 +55,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.2) |
-| Test Suite | `cargo test --workspace` | **Pass — 17/17 tests** (2026-10-26, Unit 1.2) |
-| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.2) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — model.rs 265, model_tests.rs 219, lib.rs 36, lib_tests.rs 12 |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.3) |
+| Test Suite | `cargo test --workspace` | **Pass — 35/35 tests** (2026-10-26, Unit 1.3) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.3) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — event.rs 187, event_tests.rs 359, model.rs 265, model_tests.rs 219, lib.rs 36, lib_tests.rs 12 |
 
 ---
 
