@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 2 reviewer nits addressed — `resolve_path` centralized in `mahcode-tools/src/path.rs` (+ `path_tests.rs`), used by `read`, `write`, `edit`, `patch`; duplicate local implementations removed; `write` now stages to a sibling `.tmp.{nanos}` file and atomically renames over the target; `patch.rs` `#[allow(dead_code)]` removed from `HunkHeader`. Phase 2 tooling suite remains complete.
-- **Next Step:** Phase 3 — Provider Client & Streaming (`mahcode-provider`).
+- **Current Step:** Phase 3 Unit 3.1 complete — `mahcode-provider` crate foundation: `ProviderError`, `CompletionRequest`/`ThinkingConfig`/`ToolCallDelta`/`StreamChunk` types, `LlmProvider` trait with `BoxStreamChunk`, 21 unit tests in sibling test files. All gates pass (189/189 tests, clippy clean).
+- **Next Step:** Phase 3 Unit 3.2 — concrete vendor HTTP/SSE client implementations (Anthropic, OpenAI, Gemini).
 
 ---
 
@@ -22,7 +22,7 @@
 | **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
 | **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core models, Thinking, Telemetry, Bus, Tool trait, Hooks |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | **DONE** | 100% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo`, `question` all done |
-| **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
+| **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | IN PROGRESS | ~5% | Unit 3.1 provider foundation done; vendor HTTP/SSE clients next |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, SQLite persistence, MCP |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | TODO | 0% | React/Tailwind, OpenCode polish, subagent drawer |
@@ -61,16 +61,22 @@
 - [x] **Unit 2.7**: Implement `todo` and `question` tools (`todo.rs` + `todo_tests.rs`, `question.rs` + `question_tests.rs`, `lib.rs` module export). `TodoStore` backed by `Arc<tokio::sync::RwLock<Vec<TodoItem>>`; markdown checklist formatting; `QuestionTool` single/multi-select with `is_cancelled` polling and ≥2-option validation.
 - [x] **Reviewer nits**: Centralized path resolution (`path.rs` + `path_tests.rs`, exported from `lib.rs`) used by `read`, `write`, `edit`, `patch`; duplicate local `resolve_path` implementations removed; `write` performs atomic writes via sibling temp file (`.tmp.{nanos}`) + `tokio::fs::rename`; removed redundant `#[allow(dead_code)]` on `HunkHeader` in `patch.rs`.
 
+### Phase 3: Provider Client & Streaming (`mahcode-provider`)
+- [x] **Unit 3.1**: Provider foundation — crate scaffolding, `ProviderError`, request/stream types, `LlmProvider` trait, sibling test files (`types_tests.rs`, `traits_tests.rs`), root workspace members updated, all gates pass.
+- [ ] **Unit 3.2**: Anthropic client (SSE streaming, `messages` API).
+- [ ] **Unit 3.3**: OpenAI client (SSE streaming, `chat/completions` API).
+- [ ] **Unit 3.4**: Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
+
 ---
 
 ## 4. Verification Gates
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 2 Reviewer Nits) |
-| Test Suite | `cargo test --workspace` | **Pass — 168/168 tests** (2026-10-26, Phase 2 Reviewer Nits) |
-| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 2 Reviewer Nits) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — largest file patch_tests.rs 382 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 3 Unit 3.1) |
+| Test Suite | `cargo test --workspace` | **Pass — 189/189 tests** (2026-10-26, Phase 3 Unit 3.1) |
+| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Unit 3.1) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest file patch_tests.rs 382 lines; provider's largest is types_tests.rs at 238 lines (hard cap 1,000) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

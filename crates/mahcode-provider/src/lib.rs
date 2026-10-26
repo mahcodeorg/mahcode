@@ -1,0 +1,27 @@
+//! # `mahcode-provider`
+//!
+//! Unified LLM client layer for the `mahcode` agent harness.
+//!
+//! This crate defines the provider-agnostic contracts that every vendor
+//! backend (Anthropic, OpenAI, Gemini, …) implements:
+//!
+//! - [`error::ProviderError`] — unified error type
+//! - [`types::CompletionRequest`] — provider-agnostic completion request
+//! - [`types::StreamChunk`] — incremental stream events
+//! - [`traits::LlmProvider`] — the trait every backend implements
+//!
+//! Concrete vendor clients live behind this trait and are wired up in
+//! later Phase 3 units.
+
+pub mod error;
+pub mod traits;
+pub mod types;
+
+pub use error::ProviderError;
+pub use traits::{BoxStreamChunk, LlmProvider};
+pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};
+
+#[cfg(test)]
+mod types_tests;
+#[cfg(test)]
+mod traits_tests;
