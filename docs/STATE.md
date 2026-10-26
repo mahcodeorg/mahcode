@@ -20,7 +20,7 @@
 | Phase | Description | Status | Progress | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
-| **Phase 1** | Workspace Setup & `mahcode-core` | TODO | 0% | Core types, Session, Message, Bus, Tool trait |
+| **Phase 1** | Workspace Setup & `mahcode-core` | IN PROGRESS | 14% | Core types, Session, Message, Bus, Tool trait |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | TODO | 0% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo` |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
