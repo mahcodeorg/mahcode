@@ -43,8 +43,8 @@
 - [x] **Unit 0.7**: Mandate commit-and-push to GitHub after every work unit.
 
 ### Phase 1: Workspace & Core Contracts (In Execution)
-- [x] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies.
-- [x] **Unit 1.2**: Implement `mahcode-core` session, message, and role models (with separate `*_tests.rs`).
+- [x] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies. (`lib_tests.rs` line 6 verified: `use super::VERSION;` — correct import form for an internal test module.)
+- [x] **Unit 1.2**: Implement `mahcode-core` session, message, and role models (`model.rs` + separate `model_tests.rs`).
 - [ ] **Unit 1.3**: Implement event bus (tokio broadcast channel) and system event types.
 - [ ] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context.
 
@@ -54,10 +54,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | Passed |
-| Test Suite | `cargo test --workspace` | Passed |
-| Linter | `cargo clippy --workspace -- -D warnings` | Passed |
-| Max File Size (<1000 lines) | Script check | Compliant (docs only) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.2) |
+| Test Suite | `cargo test --workspace` | **Pass — 17/17 tests** (2026-10-26, Unit 1.2) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.2) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — model.rs 265, model_tests.rs 219, lib.rs 36, lib_tests.rs 12 |
 
 ---
 
