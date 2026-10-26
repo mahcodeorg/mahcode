@@ -5,9 +5,12 @@
 //! files are overwritten completely.
 
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::json;
+
+use crate::path::resolve_path;
 
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
@@ -92,9 +95,31 @@ impl AsyncTool for WriteTool {
                     .map_err(|e| ToolError::ExecutionFailed(format!("failed to create parent directories for '{}': {e}", args.path)))?;
             }
 
-            tokio::fs::write(&resolved, &args.content)
-                .await
-                .map_err(|e| ToolError::ExecutionFailed(format!("failed to write '{}': {e}", args.path)))?;
+            // Atomic write: stage the bytes in a sibling temporary file, then
+            // rename it over the target path so readers never observe a
+            // partially written file.
+            let temp_path = temp_file_path(&resolved)?;
+
+            if let Err(e) = tokio::fs::write(&temp_path, &args.content).await {
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(ToolError::ExecutionFailed(format!(
+                    "failed to write temporary file for '{}': {e}",
+                    args.path
+                )));
+            }
+
+            if ctx.is_cancelled() {
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(ToolError::Cancelled);
+            }
+
+            if let Err(e) = tokio::fs::rename(&temp_path, &resolved).await {
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(ToolError::ExecutionFailed(format!(
+                    "failed to commit temporary file for '{}': {e}",
+                    args.path
+                )));
+            }
 
             Ok(ToolResult {
                 call_id: call_id.to_string(),
@@ -105,59 +130,28 @@ impl AsyncTool for WriteTool {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Path resolution
-// ---------------------------------------------------------------------------
-
-/// Resolve `path` relative to `workspace_dir` and confirm it stays inside the
-/// workspace, rejecting path traversal attempts.
-///
-/// Unlike [`std::fs::canonicalize`]-only resolution, this tolerates a target
-/// path (or intermediate directories) that does not exist yet: it
-/// canonicalizes the longest existing ancestor and re-attaches the
-/// non-existent suffix, which is exactly what a write tool needs before
-/// creating parent directories.
-fn resolve_path(workspace_dir: &Path, path: &str) -> Result<PathBuf, String> {
-    let workspace = workspace_dir
-        .canonicalize()
-        .map_err(|e| format!("workspace directory is not accessible: {e}"))?;
-
-    let candidate = if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        workspace_dir.join(path)
+/// Build a sibling temporary path next to `target`, e.g.
+/// `<parent>/<file_name>.tmp.<nanos>`. Nothing is created on disk.
+fn temp_file_path(target: &Path) -> Result<PathBuf, ToolError> {
+    let (Some(parent), Some(file_name)) = (target.parent(), target.file_name()) else {
+        return Err(ToolError::ExecutionFailed(format!(
+            "cannot build a temporary path for '{}'",
+            target.display()
+        )));
     };
 
-    // Walk up to the longest existing ancestor so it can be canonicalized,
-    // collecting the non-existent suffix components to re-attach afterward.
-    let mut existing = candidate.clone();
-    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
-    while !existing.exists() {
-        let Some(parent) = existing.parent() else {
-            break;
-        };
-        let file_name = existing
-            .file_name()
-            .ok_or_else(|| format!("path '{path}' has no file name"))?
-            .to_owned();
-        existing = parent.to_path_buf();
-        suffix.push(file_name);
-    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| {
+            ToolError::ExecutionFailed(format!("failed to read system time: {e}"))
+        })?
+        .subsec_nanos();
 
-    let canonical = existing
-        .canonicalize()
-        .map_err(|e| format!("failed to resolve path '{path}': {e}"))?;
-
-    let mut normalized = canonical;
-    for component in suffix.iter().rev() {
-        normalized.push(component);
-    }
-
-    if !normalized.starts_with(&workspace) {
-        return Err(format!("path '{path}' escapes the workspace directory"));
-    }
-
-    Ok(normalized)
+    Ok(parent.join(format!(
+        "{}.tmp.{}",
+        file_name.to_string_lossy(),
+        nanos
+    )))
 }
 
 #[cfg(test)]

@@ -4,11 +4,13 @@
 //! directory, constrained to the caller's workspace directory.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::fmt::Write as FmtWrite;
 
 use serde::Deserialize;
 use serde_json::json;
+
+use crate::path::resolve_path;
 
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
@@ -131,48 +133,6 @@ impl AsyncTool for ReadTool {
             })
         })
     }
-}
-
-// ---------------------------------------------------------------------------
-// Path resolution
-// ---------------------------------------------------------------------------
-
-/// Resolve `path` relative to `workspace_dir` and confirm it stays inside the
-/// workspace, rejecting path traversal attempts.
-fn resolve_path(workspace_dir: &Path, path: &str) -> Result<PathBuf, String> {
-    let workspace = workspace_dir
-        .canonicalize()
-        .map_err(|e| format!("workspace directory is not accessible: {e}"))?;
-
-    let candidate = if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        workspace_dir.join(path)
-    };
-
-    let normalized = if candidate.exists() {
-        candidate
-            .canonicalize()
-            .map_err(|e| format!("failed to resolve path '{path}': {e}"))?
-    } else {
-        let parent = candidate
-            .parent()
-            .ok_or_else(|| format!("path '{path}' has no parent directory"))?;
-        let parent_canonical = parent
-            .canonicalize()
-            .map_err(|e| format!("failed to resolve parent directory of '{path}': {e}"))?;
-        parent_canonical.join(
-            candidate
-                .file_name()
-                .ok_or_else(|| format!("path '{path}' has no file name"))?,
-        )
-    };
-
-    if !normalized.starts_with(&workspace) {
-        return Err(format!("path '{path}' escapes the workspace directory"));
-    }
-
-    Ok(normalized)
 }
 
 // ---------------------------------------------------------------------------

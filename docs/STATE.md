@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 2 Unit 2.7 complete (`mahcode-tools` OpenCode-equivalent `todo` and `question` tools)  
+**Current Status:** Phase 2 Reviewer Nits complete — centralized path resolution (`path.rs` + `path_tests.rs`) and atomic writes in `mahcode-tools`  
 **Last Updated:** 2026-10-26  
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -10,7 +10,7 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 2 Unit 2.7 implemented and verified — OpenCode-equivalent `todo` tool (`todo.rs` + `todo_tests.rs`) and `question` tool (`question.rs` + `question_tests.rs`), both exported from `lib.rs`. Phase 2 tooling suite is complete.
+- **Current Step:** Phase 2 reviewer nits addressed — `resolve_path` centralized in `mahcode-tools/src/path.rs` (+ `path_tests.rs`), used by `read`, `write`, `edit`, `patch`; duplicate local implementations removed; `write` now stages to a sibling `.tmp.{nanos}` file and atomically renames over the target; `patch.rs` `#[allow(dead_code)]` removed from `HunkHeader`. Phase 2 tooling suite remains complete.
 - **Next Step:** Phase 3 — Provider Client & Streaming (`mahcode-provider`).
 
 ---
@@ -59,6 +59,7 @@
 - [x] **Unit 2.5**: Implement `shell` tool (`shell.rs` + `shell_tests.rs`, `lib.rs` module export).
 - [x] **Unit 2.6**: Implement `glob` and `grep` tools (`glob.rs` + `glob_tests.rs`, `grep.rs` + `grep_tests.rs`, `lib.rs` module export; `regex`, `ignore`, `glob` added to workspace dependencies).
 - [x] **Unit 2.7**: Implement `todo` and `question` tools (`todo.rs` + `todo_tests.rs`, `question.rs` + `question_tests.rs`, `lib.rs` module export). `TodoStore` backed by `Arc<tokio::sync::RwLock<Vec<TodoItem>>`; markdown checklist formatting; `QuestionTool` single/multi-select with `is_cancelled` polling and ≥2-option validation.
+- [x] **Reviewer nits**: Centralized path resolution (`path.rs` + `path_tests.rs`, exported from `lib.rs`) used by `read`, `write`, `edit`, `patch`; duplicate local `resolve_path` implementations removed; `write` performs atomic writes via sibling temp file (`.tmp.{nanos}`) + `tokio::fs::rename`; removed redundant `#[allow(dead_code)]` on `HunkHeader` in `patch.rs`.
 
 ---
 
@@ -66,10 +67,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 2.7) |
-| Test Suite | `cargo test --workspace` | **Pass — 162/162 tests** (2026-10-26, Unit 2.7) |
-| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Unit 2.7) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — largest file patch.rs 436 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 2 Reviewer Nits) |
+| Test Suite | `cargo test --workspace` | **Pass — 168/168 tests** (2026-10-26, Phase 2 Reviewer Nits) |
+| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 2 Reviewer Nits) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest file patch_tests.rs 382 lines (hard cap 1,000) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

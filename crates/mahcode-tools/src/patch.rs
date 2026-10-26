@@ -5,10 +5,10 @@
 //! the diff, with context lines verified against the current file content.
 //! Paths that escape the workspace are rejected.
 
-use std::path::{Path, PathBuf};
-
 use serde::Deserialize;
 use serde_json::json;
+
+use crate::path::resolve_path;
 
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
@@ -165,7 +165,6 @@ enum HunkLine {
 /// Counts default to 1 when omitted. All fields are retained so the parsed
 /// hunk shape can be validated and reported in error messages.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct HunkHeader {
     old_start: usize,
     old_count: usize,
@@ -375,60 +374,6 @@ fn apply_hunks(content: &str, hunks: &[Hunk]) -> Result<String, String> {
         result.push('\n');
     }
     Ok(result)
-}
-
-// ---------------------------------------------------------------------------
-// Path resolution
-// ---------------------------------------------------------------------------
-
-/// Resolve `path` relative to `workspace_dir` and confirm it stays inside
-/// the workspace, rejecting path traversal attempts.
-///
-/// Unlike [`std::fs::canonicalize`]-only resolution, this tolerates a
-/// target path (or intermediate directories) that does not exist yet: it
-/// canonicalizes the longest existing ancestor and re-attaches the
-/// non-existent suffix.
-fn resolve_path(workspace_dir: &Path, path: &str) -> Result<PathBuf, String> {
-    let workspace = workspace_dir
-        .canonicalize()
-        .map_err(|e| format!("workspace directory is not accessible: {e}"))?;
-
-    let candidate = if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        workspace_dir.join(path)
-    };
-
-    // Walk up to the longest existing ancestor so it can be canonicalized,
-    // collecting the non-existent suffix components to re-attach afterward.
-    let mut existing = candidate.clone();
-    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
-    while !existing.exists() {
-        let Some(parent) = existing.parent() else {
-            break;
-        };
-        let file_name = existing
-            .file_name()
-            .ok_or_else(|| format!("path '{path}' has no file name"))?
-            .to_owned();
-        existing = parent.to_path_buf();
-        suffix.push(file_name);
-    }
-
-    let canonical = existing
-        .canonicalize()
-        .map_err(|e| format!("failed to resolve path '{path}': {e}"))?;
-
-    let mut normalized = canonical;
-    for component in suffix.iter().rev() {
-        normalized.push(component);
-    }
-
-    if !normalized.starts_with(&workspace) {
-        return Err(format!("path '{path}' escapes the workspace directory"));
-    }
-
-    Ok(normalized)
 }
 
 #[cfg(test)]
