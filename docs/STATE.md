@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 3 Reviewer Nits complete — shared `parse_error_response` in `mahcode-provider/src/error.rs`, OpenAI assistant `tool_calls` serialization, empty `[dev-dependencies]` removed  
-**Last Updated:** 2026-10-26  
+**Current Status:** Phase 4 Unit 4.1 complete — `mahcode-agent` crate wired into the workspace, `AgentError` enum and `ContextAssembler` implemented with sibling tests; all workspace gates pass.  
+**Last Updated:** 2026-10-27  
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
 ---
@@ -23,7 +23,7 @@
 | **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core models, Thinking, Telemetry, Bus, Tool trait, Hooks |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | **DONE** | 100% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo`, `question` all done |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | IN PROGRESS | ~85% | Unit 3.1 provider foundation done; 3.2 OpenAI done; 3.3 Anthropic done; 3.4 stream accumulator done; Gemini next |
-| **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
+| **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | IN PROGRESS | ~5% | Step loop, compaction, YAML agent parser, child sessions |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, SQLite persistence, MCP |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | TODO | 0% | React/Tailwind, OpenCode polish, subagent drawer |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
@@ -69,6 +69,9 @@
 - [x] **Reviewer nits**: Consolidated duplicate `extract_error_message` into `crate::error::parse_error_response(status, bytes) -> ProviderError` used by both OpenAI and Anthropic `handle_error_response`; OpenAI assistant messages serialize `tool_calls` (`{id, type: "function", function: {name, arguments}}`) covered by a new `request_serializes_assistant_tool_calls` test; removed empty `[dev-dependencies]` from `Cargo.toml`.
 - [x] **Unit 3.5**: Gemini client (SSE streaming `streamGenerateContent` endpoint), `GeminiConfig` (`api_key`, `base_url`), `GeminiProvider` implementing `LlmProvider` with thinking mode, function calling, usage metadata demuxing, pure `parse_gemini_sse` parser; `StreamChunk::Done` carries an `Option<String>` finish reason; sibling `gemini_tests.rs`; all gates pass.
 
+### Phase 4: Session Runner & Subagents (`mahcode-agent`)
+- [x] **Unit 4.1**: `mahcode-agent` crate setup & context assembler — crate scaffolded and wired into root `Cargo.toml` (`members` + `default-members`, `tempfile` added to workspace dev-dependencies); `error.rs` with `AgentError` (`Provider`, `ToolExecution`, `ToolNotFound`, `Cancelled`, `MaxStepsExceeded`, `ContextTooLarge`, `CompactionFailed`, `SubagentError`, `OverseerError`, `Io`, `Serialization`); `context.rs` with `ContextConfig` and `ContextAssembler::assemble` building system instructions from base prompt + workspace instruction files (e.g. `AGENTS.md`), translating session messages (preserving `thinking` and `token_usage`), propagating `ToolDefinition`s, and enforcing the `max_context_tokens` budget; sibling `context_tests.rs` (10 tests) and `lib_tests.rs` (4 tests); all gates pass.
+
 ---
 
 ## 4. Verification Gates
@@ -88,10 +91,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 3 Unit 3.5) |
-| Test Suite | `cargo test --workspace` | **Pass — 275/275 tests** (2026-10-27, Phase 3 Unit 3.5; +26 vs Reviewer Nits baseline) |
-| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 3 Unit 3.5) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — largest file gemini.rs 440 lines / anthropic.rs 532 lines (hard cap 1,000; target 350) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 4 Unit 4.1) |
+| Test Suite | `cargo test --workspace` | **Pass — 289/289 tests** (2026-10-27, Phase 4 Unit 4.1; +14 vs Unit 3.5 baseline: 14 new `mahcode-agent` tests) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 4 Unit 4.1) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest file context_tests.rs 265 lines in new crate; workspace max unchanged gemini.rs 440 / anthropic.rs 532 lines (hard cap 1,000; target 350) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

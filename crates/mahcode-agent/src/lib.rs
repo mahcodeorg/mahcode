@@ -1,0 +1,22 @@
+//! # `mahcode-agent`
+//!
+//! Session runner loop, context assembler, and subagent manager for the
+//! `mahcode` agent harness.
+//!
+//! This crate turns a [`Session`](mahcode_core::Session) and its message
+//! history into provider [`CompletionRequest`](mahcode_provider::CompletionRequest)s,
+//! drives the step loop, manages child subagents, and coordinates the
+//! overseer. It depends only on [`mahcode-core`], [`mahcode-tools`], and
+//! [`mahcode-provider`] — never on a vendor SDK.
+
+pub mod context;
+pub mod error;
+
+pub use error::AgentError;
+
+pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage, ToolDefinition};
+
+#[cfg(test)]
+mod context_tests;
+#[cfg(test)]
+mod lib_tests;

@@ -1,0 +1,203 @@
+//! Context assembler for the `mahcode-agent` crate.
+//!
+//! [`ContextAssembler`] prepares the LLM prompt payload: it combines the
+//! base system prompt with workspace instruction files (e.g. `AGENTS.md`),
+//! translates session messages into provider messages, and attaches tool
+//! definitions — producing a provider-agnostic [`CompletionRequest`].
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tracing::trace;
+
+use crate::error::AgentError;
+use mahcode_core::{Message, Session, ToolDefinition};
+use mahcode_provider::CompletionRequest;
+
+// ---------------------------------------------------------------------------
+// ContextConfig
+// ---------------------------------------------------------------------------
+
+/// Configuration for the [`ContextAssembler`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ContextConfig {
+    /// Base system prompt prepended to the assembled system instruction.
+    pub system_prompt: Option<String>,
+    /// Workspace instruction files to load if present (e.g. `AGENTS.md`),
+    /// resolved relative to [`workspace_root`](Self::workspace_root).
+    pub instruction_files: Vec<PathBuf>,
+    /// Root of the workspace, used to resolve instruction files.
+    pub workspace_root: PathBuf,
+    /// Hard cap on estimated context tokens.
+    pub max_context_tokens: usize,
+}
+
+// ---------------------------------------------------------------------------
+// ContextAssembler
+// ---------------------------------------------------------------------------
+
+/// Assembles a [`CompletionRequest`] from a session, its message history,
+/// workspace instruction files, and tool definitions.
+///
+/// Messages are supplied separately from the [`Session`] (which carries
+/// metadata but no history) via [`with_messages`](Self::with_messages) /
+/// [`push_message`](Self::push_message) so the assembler can be rebuilt
+/// as the conversation grows.
+pub struct ContextAssembler {
+    config: ContextConfig,
+    messages: Vec<Message>,
+}
+
+impl ContextAssembler {
+    /// Create a new assembler with `config` and no messages.
+    pub fn new(config: ContextConfig) -> Self {
+        Self {
+            config,
+            messages: Vec::new(),
+        }
+    }
+
+    /// Replace the message history with `messages`.
+    pub fn with_messages(mut self, messages: Vec<Message>) -> Self {
+        self.messages = messages;
+        self
+    }
+
+    /// Append a single message to the history.
+    pub fn push_message(&mut self, message: Message) {
+        self.messages.push(message);
+    }
+
+    /// Returns the configured workspace root.
+    pub fn workspace_root(&self) -> &Path {
+        &self.config.workspace_root
+    }
+
+    /// Returns the configured max context token budget.
+    pub fn max_context_tokens(&self) -> usize {
+        self.config.max_context_tokens
+    }
+
+    /// Returns the number of messages currently staged for assembly.
+    pub fn message_count(&self) -> usize {
+        self.messages.len()
+    }
+
+    /// Load instruction files from disk relative to `workspace_root`.
+    ///
+    /// Files that do not exist are skipped (logged at `trace`), so callers
+    /// can list optional files like `AGENTS.md` without failing when absent.
+    /// Other I/O errors are propagated as [`AgentError::Io`].
+    fn load_instructions(&self) -> Result<String, AgentError> {
+        let mut parts = Vec::new();
+        for relative in &self.config.instruction_files {
+            let path = self.config.workspace_root.join(relative);
+            match std::fs::read_to_string(&path) {
+                Ok(content) => {
+                    trace!(path = %path.display(), "loaded instruction file");
+                    parts.push(format!("\n\n--- {} ---\n{content}", relative.display()));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    trace!(path = %path.display(), "instruction file not found, skipping");
+                }
+                Err(e) => return Err(AgentError::Io(e)),
+            }
+        }
+        Ok(parts.join(""))
+    }
+
+    /// Build the full system instruction from the base prompt and loaded files.
+    fn build_system_instruction(&self) -> Result<Option<String>, AgentError> {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(prompt) = &self.config.system_prompt {
+            parts.push(prompt.clone());
+        }
+        let file_contents = self.load_instructions()?;
+        if !file_contents.is_empty() {
+            parts.push(file_contents);
+        }
+        Ok(if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join("\n\n"))
+        })
+    }
+
+    /// Estimate the token count of a piece of text.
+    ///
+    /// Conservative heuristic: one token per 4 characters, rounded up.
+    fn estimate_tokens(text: &str) -> usize {
+        text.chars().count().div_ceil(4)
+    }
+
+    /// Estimate the token count of an entire [`CompletionRequest`].
+    fn estimate_request_tokens(&self, request: &CompletionRequest) -> usize {
+        let mut total = 0;
+        for message in &request.messages {
+            total += Self::estimate_tokens(&message.content);
+            for call in &message.tool_calls {
+                total += Self::estimate_tokens(&call.name);
+                total += Self::estimate_tokens(&call.arguments.to_string());
+            }
+            for result in &message.tool_results {
+                total += Self::estimate_tokens(&result.output);
+            }
+        }
+        total
+    }
+
+    /// Translate one session [`Message`] into a provider message.
+    ///
+    /// The provider reuses [`mahcode_core::Message`] directly, so this is a
+    /// field-preserving copy — reasoning traces (`thinking`) and token
+    /// accounting (`token_usage`) are carried across unchanged.
+    fn to_provider_message(message: &Message) -> Message {
+        Message {
+            id: message.id,
+            session_id: message.session_id,
+            role: message.role,
+            content: message.content.clone(),
+            tool_calls: message.tool_calls.clone(),
+            tool_results: message.tool_results.clone(),
+            thinking: message.thinking.clone(),
+            token_usage: message.token_usage,
+            created_at: message.created_at,
+        }
+    }
+
+    /// Assemble the [`CompletionRequest`] for `session` carrying `tools`.
+    ///
+    /// The system instruction (base prompt plus discovered instruction
+    /// files) is emitted as the first system message, followed by the
+    /// staged session messages in order. Tool definitions are passed
+    /// through unchanged. Returns [`AgentError::ContextTooLarge`] when
+    /// the estimated token count exceeds `max_context_tokens`.
+    pub fn assemble(
+        &self,
+        session: &Session,
+        tools: &[ToolDefinition],
+    ) -> Result<CompletionRequest, AgentError> {
+        let system_instruction = self.build_system_instruction()?;
+
+        let mut messages: Vec<Message> = Vec::new();
+        if let Some(instruction) = system_instruction {
+            messages.push(Message::system(session.id, instruction));
+        }
+        for message in &self.messages {
+            messages.push(Self::to_provider_message(message));
+        }
+
+        let request =
+            CompletionRequest::new(session.agent.clone(), messages).with_tools(tools.to_vec());
+
+        let estimated = self.estimate_request_tokens(&request);
+        if estimated > self.config.max_context_tokens {
+            return Err(AgentError::ContextTooLarge {
+                current_tokens: estimated,
+                max_tokens: self.config.max_context_tokens,
+            });
+        }
+
+        Ok(request)
+    }
+}
