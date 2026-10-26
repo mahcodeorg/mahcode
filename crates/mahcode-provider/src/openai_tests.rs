@@ -6,10 +6,11 @@
 use reqwest::StatusCode;
 use serde_json::json;
 
-use super::openai::{extract_error_message, parse_chat_completion_chunk};
+use super::error::parse_error_response;
+use super::openai::parse_chat_completion_chunk;
 use super::*;
 
-use mahcode_core::{Message, SessionId, TokenUsage, ToolDefinition};
+use mahcode_core::{Message, SessionId, TokenUsage, ToolCall, ToolDefinition};
 
 // ---------------------------------------------------------------------------
 // OpenAiConfig
@@ -152,6 +153,32 @@ fn request_serializes_tool_message_with_call_id() {
     assert_eq!(body["messages"][0]["content"], "tool result");
 }
 
+#[test]
+fn request_serializes_assistant_tool_calls() {
+    let provider = test_provider();
+    let mut message = Message::assistant(SessionId::new(), "I'll run grep for you");
+    message.tool_calls.push(ToolCall {
+        id: "call_grep_1".to_string(),
+        name: "grep".to_string(),
+        arguments: json!({"path": "/src"}),
+    });
+    let req = CompletionRequest::new("gpt-4o", vec![message]);
+    let body = provider.build_request_body(&req);
+
+    assert_eq!(body["messages"][0]["role"], "assistant");
+    assert_eq!(body["messages"][0]["content"], "I'll run grep for you");
+    assert_eq!(body["messages"][0]["tool_calls"][0]["id"], "call_grep_1");
+    assert_eq!(body["messages"][0]["tool_calls"][0]["type"], "function");
+    assert_eq!(
+        body["messages"][0]["tool_calls"][0]["function"]["name"],
+        "grep"
+    );
+    assert_eq!(
+        body["messages"][0]["tool_calls"][0]["function"]["arguments"],
+        r#"{"path":"/src"}"#
+    );
+}
+
 // ---------------------------------------------------------------------------
 // SSE chunk parsing
 // ---------------------------------------------------------------------------
@@ -270,9 +297,11 @@ fn error_response_maps_other_status_to_api_error() {
 }
 
 #[test]
-fn extract_error_message_falls_back_to_body() {
-    let message = extract_error_message("not json at all");
-    assert_eq!(message, "not json at all");
+fn error_response_falls_back_to_raw_body() {
+    let err =
+        parse_error_response(StatusCode::INTERNAL_SERVER_ERROR, b"not json at all");
+    assert!(matches!(err, ProviderError::ApiError { status, message } if status == 500
+        && message == "not json at all"));
 }
 
 // ---------------------------------------------------------------------------

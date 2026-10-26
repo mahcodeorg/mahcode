@@ -178,15 +178,7 @@ impl AnthropicProvider {
 
     /// Map a non-success HTTP response to a [`ProviderError`].
     pub(crate) fn handle_error_response(&self, status: StatusCode, body: &str) -> ProviderError {
-        let message = extract_error_message(body);
-        match status.as_u16() {
-            401 => ProviderError::Authentication(message),
-            429 => ProviderError::RateLimit(message),
-            code => ProviderError::ApiError {
-                status: code,
-                message,
-            },
-        }
+        crate::error::parse_error_response(status, body.as_bytes())
     }
 }
 
@@ -537,16 +529,4 @@ fn parse_error(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
     })
 }
 
-/// Extract the human-readable message from an Anthropic error response body.
-fn extract_error_message(body: &str) -> String {
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
-        if let Some(msg) = value
-            .get("error")
-            .and_then(|e| e.get("message"))
-            .and_then(|m| m.as_str())
-        {
-            return msg.to_string();
-        }
-    }
-    body.to_string()
-}
+

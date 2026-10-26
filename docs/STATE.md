@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 2 Reviewer Nits complete — centralized path resolution (`path.rs` + `path_tests.rs`) and atomic writes in `mahcode-tools`  
+**Current Status:** Phase 3 Reviewer Nits complete — shared `parse_error_response` in `mahcode-provider/src/error.rs`, OpenAI assistant `tool_calls` serialization, empty `[dev-dependencies]` removed  
 **Last Updated:** 2026-10-26  
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -10,7 +10,7 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 3 Unit 3.4 complete — Multi-Channel Stream Accumulator and Event Bus Normalizer in `mahcode-provider` (`accumulator.rs` + `accumulator_tests.rs`): `StreamAccumulator` with `new`/`with_event_bus`, `process_chunk` demuxing `Thinking`/`Content`/`ToolCall`/`Usage`/`Done` into buffers and `SystemEvent::ThinkingDelta`/`TokenDelta`/`StepProgress` broadcasts, `into_message` building the assistant `Message` with index-ordered tool calls (JSON args with raw-string fallback), and async `consume_stream` propagating `ProviderError`. All gates pass.
+- **Current Step:** Phase 3 reviewer nits complete — duplicate `extract_error_message` consolidated into `crate::error::parse_error_response(status, bytes) -> ProviderError` used by both OpenAI and Anthropic `handle_error_response`; OpenAI assistant messages serialize `tool_calls` as `[{id, type: "function", function: {name, arguments}}]` with a new unit test in `openai_tests.rs`; empty `[dev-dependencies]` removed from `mahcode-provider/Cargo.toml`. All gates pass.
 - **Next Step:** Phase 3 Unit 3.5 — Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
 
 ---
@@ -66,6 +66,7 @@
 - [x] **Unit 3.2**: OpenAI + WireLLM client — `OpenAiConfig` (default base URL, `wirellm()` constructor), `OpenAiProvider` implementing `LlmProvider`, OpenAI chat-completions request serialization (messages, tools, `stream_options: {include_usage: true}`, `reasoning_effort` for thinking config), SSE parsing (`[DONE]`, `reasoning_content`, `content`, `tool_calls`, `usage`), HTTP error mapping (401/429/ApiError), pure `parse_chat_completion_chunk` helper, sibling test file (`openai_tests.rs`), all gates pass.
 - [x] **Unit 3.3**: Anthropic client (SSE streaming, `messages` API).
 - [x] **Unit 3.4**: Multi-Channel Stream Accumulator and Event Bus Normalizer (`accumulator.rs` + `accumulator_tests.rs`, 6 unit tests).
+- [x] **Reviewer nits**: Consolidated duplicate `extract_error_message` into `crate::error::parse_error_response(status, bytes) -> ProviderError` used by both OpenAI and Anthropic `handle_error_response`; OpenAI assistant messages serialize `tool_calls` (`{id, type: "function", function: {name, arguments}}`) covered by a new `request_serializes_assistant_tool_calls` test; removed empty `[dev-dependencies]` from `Cargo.toml`.
 - [ ] **Unit 3.5**: Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
 
 ---
@@ -78,6 +79,12 @@
 | Test Suite | `cargo test --workspace` | **Pass — 248/248 tests** (2026-10-26, Phase 3 Unit 3.4; +6 vs Unit 3.3 baseline) |
 | Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Unit 3.4) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — largest file anthropic.rs 552 lines (hard cap 1,000; target 350) |
+
+| Gate Check | Command | Status |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 3 Reviewer Nits) |
+| Test Suite | `cargo test --workspace` | **Pass — 249/249 tests** (2026-10-26, Phase 3 Reviewer Nits; +1 vs Unit 3.4 baseline) |
+| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Reviewer Nits) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest file anthropic.rs 532 lines (hard cap 1,000; target 350) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

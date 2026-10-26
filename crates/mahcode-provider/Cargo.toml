@@ -17,5 +17,3 @@ reqwest = { workspace = true }
 futures-util = { workspace = true }
 eventsource-stream = { workspace = true }
 async-trait = { workspace = true }
-
-[dev-dependencies]

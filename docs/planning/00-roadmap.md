@@ -54,6 +54,11 @@ Implement tools matching OpenCode's interfaces:
   - Parses agent profiles from YAML frontmatter in `~/.config/mahcode/agents/*.md` and `.mahcode/agents/*.md`.
   - Spawns isolated child `Session` instances.
   - Supports foreground mode (synchronously returns final output to caller) and background mode (async job that pushes completion event to parent inbox).
+- Unopinionated Overseer Engine (`.mahcode/overseer/`):
+  - `watcher.md`: Periodic message/time drift supervisor emitting interventions (`slap`, `interrupt`, `inject_message`, `compact`).
+  - `onstop.md`: Stall, error, and idle recovery ("poke" the manager to keep working; fires post-compaction).
+  - `compact.md`: Custom compaction guidelines and threshold rules.
+  - `/overseer` centered modal with toggles (default disabled) and automatic file scaffolding on enable.
 - OpenCode-Style Context Compaction & Slash Commands:
   - Buffer-based auto-compaction and overflow triggers.
   - Manual `/compact` invocation to force checkpoint generation on demand.

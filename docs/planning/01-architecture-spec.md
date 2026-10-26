@@ -208,6 +208,7 @@ Aesthetics, precision padding, and visual clarity are paramount. To achieve pixe
   4. **Built-in Slash Commands:**
      - `/models` — Spawn centered model picker modal.
      - `/sessions` — Spawn centered session switcher modal (supports all projects).
+     - `/overseer` — Spawn interactive Overseer management modal (or `/overseer start|stop`).
      - `/summary` — Trigger an immediate, structured progress summary of the current session and open work items.
      - `/compact` — Manually invoke context compaction to synthesize a `<conversation-checkpoint>` and truncate message history.
      - `/clear` — Clear current chat viewport buffer.
@@ -310,6 +311,101 @@ pub enum HookDecision {
 ### C. Handlers: Internal Watchdogs & External Scripts
 - **Internal Handlers:** High-performance async Rust handlers registered on the `HookRegistry` (such as the drift detector or timeout monitor).
 - **External Handlers:** Shell scripts or executables configured in `config.toml` (e.g. `pre_tool = "scripts/lint_guard.sh"`) receiving JSON payload via stdin / env.
+
+---
+
+## 6.1 The Overseer Architecture: Unopinionated Meta-Supervision (`.mahcode/overseer/`)
+
+Sitting above the Manager is the **Overseer** — an unopinionated, user-programmable meta-supervisor. While the Manager is busy orchestrating tools and subagents, the Overseer observes the session from an elevated plane and intervenes whenever the Manager drifts, loops, stalls, or fails.
+
+### A. Discovery & File Format
+Overseer recipes are plain Markdown files with YAML frontmatter headers stored in:
+- **Project-Local:** `.mahcode/overseer/*.md`
+- **Global:** `~/.config/mahcode/overseer/*.md`
+
+### B. Core Overseer Recipes
+
+#### 1. `watcher.md` — Periodic & Frequency-Based Drift Guard
+Runs periodically in the background based on message counts or elapsed time:
+```markdown
+---
+frequency:
+  messages: 30       # Execute every 30 messages
+  interval: "30m"    # Or execute every 30 minutes of active session time
+context_window: 25   # Ingest the last 25 messages for analysis
+model: "openai/gpt-4o-mini" # Optional fast/cheap model override
+actions:
+  - slap             # Force restart current turn with corrective feedback
+  - interrupt        # Immediately halt session and alert channel
+  - inject_message   # Inject directive into Manager's history
+  - compact          # Force compaction
+  - terminate        # Abort session completely
+---
+
+Analyze the last N messages against the current project plan in STATE.md.
+Check for:
+1. Goal drift: Is the manager pursuing tasks unrelated to the current unit?
+2. Repetitive loops: Has the manager run the same failing tool command more than 3 times?
+3. Inactivity/paralysis: Is the manager producing non-actionable chatter?
+
+If drifting or looping, issue an `interrupt` or `slap` with the exact corrective instruction:
+"You have drifted from Unit X. Cease this investigation and refocus on..."
+```
+
+#### 2. `onstop.md` — Idle, Stall & Failure Recovery
+Triggered automatically when:
+- An upstream tool error or agent failure occurs.
+- The agent loop has concluded, all subagents have terminated, but unresolved tasks remain in `STATE.md` and the Manager is stalling ("derping" or asking routine permission contrary to AGENTS.md Standing Rule 1).
+- **Post-Compaction:** Automatically triggered immediately after context compaction completes, re-orienting the Manager with the freshly synthesized checkpoint.
+
+```markdown
+---
+context_window: 20
+actions:
+  - inject_message
+  - restart_turn
+---
+
+The session has stopped or finished its immediate turn.
+Inspect STATE.md and the last messages:
+- Did the manager stop prematurely while unfinished work units remain?
+- Is the manager asking the user for routine permission instead of executing autonomously?
+
+If so, "poke" the manager with an injected user/system directive:
+"Do not stop. You still have unfinished units in STATE.md. Proceed immediately to the next unit."
+```
+
+#### 3. `compact.md` — Custom Compaction Strategy
+Defines the custom schema, prompts, and token threshold limits for context compaction:
+```markdown
+---
+trigger:
+  token_threshold: 100000 # Compact when session context exceeds 100k tokens
+  keep_recent_messages: 10 # Preserve last 10 messages verbatim
+---
+
+Summarize the preceding conversation into a structured `<conversation-checkpoint>`:
+1. Objective & Current Goal
+2. Technical Constraints & Decisions
+3. Verified Gate Results
+4. Active Work Units & Open Blockers
+```
+*Chain Rule:* When `compact.md` completes compaction, `onstop.md` (if enabled) immediately fires on the newly compacted context to ensure smooth continuity!
+
+### C. Controls & UI Experience: `/overseer`
+- **Default State:** **Disabled by default** so standard workflows remain lightweight.
+- **CLI Commands:**
+  - `/overseer start` — Enables active overseer recipes.
+  - `/overseer stop` — Disables all overseer routines.
+  - `/overseer status` — Displays active overseer rules, frequencies, and next check countdown.
+- **Interactive Centered Modal (`/overseer`):**
+  - Typing `/overseer` without arguments pops up a centered configuration modal:
+    - Master toggle: `[ ] Enable Overseer`
+    - Checkbox list of available recipes:
+      - `[ ] watcher.md (every 30 msgs / 30m)`
+      - `[ ] onstop.md (stall recovery & post-compaction poke)`
+      - `[ ] compact.md (custom compaction rules)`
+  - **Auto-Scaffolding:** When a user enables a recipe that does not yet exist on disk, `mahcode` automatically scaffolds `.mahcode/overseer/<name>.md` with production-ready defaults and comments.
 
 ---
 

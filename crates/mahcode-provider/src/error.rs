@@ -5,6 +5,7 @@
 //! transport errors, JSON decode errors, provider-level API errors, and
 //! stream interruptions without string matching on messages.
 
+use reqwest::StatusCode;
 use thiserror::Error;
 
 /// All errors raised by the provider layer.
@@ -44,4 +45,44 @@ pub enum ProviderError {
     /// Catch-all for errors that do not fit any of the above.
     #[error("provider error: {0}")]
     Other(String),
+}
+
+// ---------------------------------------------------------------------------
+// Error response parsing
+// ---------------------------------------------------------------------------
+
+/// Parse a non-success provider error response into a [`ProviderError`].
+///
+/// Extracts the human-readable message from the JSON body (`.error.message`)
+/// when present, falling back to the raw body text, then maps the HTTP status
+/// to the appropriate error variant: 401 → [`Authentication`](ProviderError::Authentication),
+/// 429 → [`RateLimit`](ProviderError::RateLimit), anything else →
+/// [`ApiError`](ProviderError::ApiError).
+pub(crate) fn parse_error_response(status: StatusCode, bytes: &[u8]) -> ProviderError {
+    let message = extract_error_message_from_bytes(bytes);
+    match status.as_u16() {
+        401 => ProviderError::Authentication(message),
+        429 => ProviderError::RateLimit(message),
+        code => ProviderError::ApiError {
+            status: code,
+            message,
+        },
+    }
+}
+
+/// Extract the human-readable message from a provider error response body.
+///
+/// Parses the body as JSON and reads `.error.message` when available;
+/// otherwise falls back to the raw body as a lossy UTF-8 string.
+fn extract_error_message_from_bytes(bytes: &[u8]) -> String {
+    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) {
+        if let Some(msg) = value
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(|m| m.as_str())
+        {
+            return msg.to_string();
+        }
+    }
+    String::from_utf8_lossy(bytes).to_string()
 }

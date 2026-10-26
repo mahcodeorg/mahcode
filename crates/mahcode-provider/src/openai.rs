@@ -132,15 +132,7 @@ impl OpenAiProvider {
 
     /// Map a non-success HTTP response to a [`ProviderError`].
     pub(crate) fn handle_error_response(&self, status: StatusCode, body: &str) -> ProviderError {
-        let message = extract_error_message(body);
-        match status.as_u16() {
-            401 => ProviderError::Authentication(message),
-            429 => ProviderError::RateLimit(message),
-            code => ProviderError::ApiError {
-                status: code,
-                message,
-            },
-        }
+        crate::error::parse_error_response(status, body.as_bytes())
     }
 }
 
@@ -233,6 +225,8 @@ struct ChatMessage {
     content: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_call_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_calls: Option<Vec<OpenAiToolCallPayload>>,
 }
 
 impl ChatMessage {
@@ -249,12 +243,49 @@ impl ChatMessage {
         } else {
             None
         };
+        let tool_calls = if message.role == Role::Assistant && !message.tool_calls.is_empty() {
+            Some(
+                message
+                    .tool_calls
+                    .iter()
+                    .map(|tc| OpenAiToolCallPayload {
+                        id: tc.id.clone(),
+                        r#type: "function".to_string(),
+                        function: OpenAiFunctionCall {
+                            name: tc.name.clone(),
+                            arguments: serde_json::to_string(&tc.arguments)
+                                .expect("tool call arguments are always serializable"),
+                        },
+                    })
+                    .collect(),
+            )
+        } else {
+            None
+        };
         Self {
             role,
             content: message.content.clone(),
             tool_call_id,
+            tool_calls,
         }
     }
+}
+
+/// A single assistant tool call in OpenAI's request format:
+/// `{"id": "...", "type": "function", "function": {"name": "...", "arguments": "..."}}`.
+#[derive(Serialize)]
+struct OpenAiToolCallPayload {
+    id: String,
+    #[serde(rename = "type")]
+    r#type: String,
+    function: OpenAiFunctionCall,
+}
+
+/// The nested `function` object of an OpenAI assistant tool call.
+#[derive(Serialize)]
+struct OpenAiFunctionCall {
+    name: String,
+    arguments: String,
 }
 
 #[derive(Serialize)]
@@ -386,17 +417,5 @@ fn reasoning_effort_for_budget(budget_tokens: u32) -> String {
     }
 }
 
-/// Extract the human-readable message from an OpenAI error response body.
-pub(crate) fn extract_error_message(body: &str) -> String {
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
-        if let Some(msg) = value
-            .get("error")
-            .and_then(|e| e.get("message"))
-            .and_then(|m| m.as_str())
-        {
-            return msg.to_string();
-        }
-    }
-    body.to_string()
-}
+
 
