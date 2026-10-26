@@ -136,6 +136,128 @@ fn message_tool_constructor() {
 }
 
 // ---------------------------------------------------------------------------
+// TokenUsage
+// ---------------------------------------------------------------------------
+
+#[test]
+fn token_usage_default_is_zero() {
+    let usage = TokenUsage::default();
+    assert_eq!(usage.input_tokens, 0);
+    assert_eq!(usage.output_tokens, 0);
+    assert_eq!(usage.reasoning_tokens, 0);
+    assert_eq!(usage.cache_read_tokens, 0);
+    assert_eq!(usage.cache_write_tokens, 0);
+    assert_eq!(usage.total(), 0);
+}
+
+#[test]
+fn token_usage_total_is_input_plus_output() {
+    let usage = TokenUsage {
+        input_tokens: 100,
+        output_tokens: 250,
+        reasoning_tokens: 400,
+        cache_read_tokens: 50,
+        cache_write_tokens: 10,
+    };
+    assert_eq!(usage.total(), 350);
+}
+
+#[test]
+fn token_usage_serde_roundtrip() {
+    let usage = TokenUsage {
+        input_tokens: 123,
+        output_tokens: 456,
+        reasoning_tokens: 78,
+        cache_read_tokens: 9,
+        cache_write_tokens: 3,
+    };
+    let json = serde_json::to_string(&usage).unwrap();
+    let back: TokenUsage = serde_json::from_str(&json).unwrap();
+    assert_eq!(usage, back);
+}
+
+// ---------------------------------------------------------------------------
+// Message thinking / token_usage builders
+// ---------------------------------------------------------------------------
+
+#[test]
+fn message_with_thinking_chains() {
+    let session_id = SessionId::new();
+    let msg =
+        Message::assistant(session_id, "final answer").with_thinking("step-by-step reasoning");
+    assert_eq!(msg.thinking.as_deref(), Some("step-by-step reasoning"));
+    assert_eq!(msg.token_usage, None);
+}
+
+#[test]
+fn message_with_token_usage_chains() {
+    let session_id = SessionId::new();
+    let usage = TokenUsage {
+        input_tokens: 10,
+        output_tokens: 20,
+        ..TokenUsage::default()
+    };
+    let msg = Message::user(session_id, "prompt").with_token_usage(usage);
+    assert_eq!(msg.token_usage, Some(usage));
+    assert_eq!(msg.thinking, None);
+    assert_eq!(usage.total(), 30);
+}
+
+#[test]
+fn message_serde_roundtrip_with_thinking_and_usage() {
+    let session_id = SessionId::new();
+    let msg = Message::assistant(session_id, "done")
+        .with_thinking("hidden chain of thought")
+        .with_token_usage(TokenUsage {
+            input_tokens: 7,
+            output_tokens: 11,
+            ..TokenUsage::default()
+        });
+
+    let json = serde_json::to_string(&msg).unwrap();
+    let back: Message = serde_json::from_str(&json).unwrap();
+    assert_eq!(msg, back);
+    assert_eq!(back.thinking, Some("hidden chain of thought".to_string()));
+    assert_eq!(
+        back.token_usage,
+        Some(TokenUsage {
+            input_tokens: 7,
+            output_tokens: 11,
+            ..TokenUsage::default()
+        })
+    );
+}
+
+#[test]
+fn message_serde_roundtrip_without_thinking_and_usage() {
+    let session_id = SessionId::new();
+    let msg = Message::user(session_id, "plain prompt");
+
+    let json = serde_json::to_string(&msg).unwrap();
+    let back: Message = serde_json::from_str(&json).unwrap();
+    assert_eq!(msg, back);
+    assert_eq!(back.thinking, None);
+    assert_eq!(back.token_usage, None);
+}
+
+#[test]
+fn message_deserializes_legacy_json_without_new_fields() {
+    let session_id = SessionId::new();
+    let json = serde_json::json!({
+        "id": session_id.to_string(),
+        "session_id": session_id.to_string(),
+        "role": "user",
+        "content": "legacy message",
+        "tool_calls": [],
+        "tool_results": [],
+        "created_at": "2024-01-01T00:00:00Z",
+    });
+    let msg: Message = serde_json::from_str(&json.to_string()).unwrap();
+    assert_eq!(msg.thinking, None);
+    assert_eq!(msg.token_usage, None);
+}
+
+// ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
 

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::broadcast;
 
-use crate::model::{MessageId, SessionId, SessionStatus};
+use crate::model::{MessageId, SessionId, SessionStatus, TokenUsage};
 
 // ---------------------------------------------------------------------------
 // SystemEvent
@@ -109,6 +109,26 @@ pub enum SystemEvent {
         /// Human-readable error description.
         message: String,
     },
+    /// A streaming fragment of a model reasoning trace for a message.
+    ThinkingDelta {
+        /// Session the streaming message belongs to.
+        session_id: SessionId,
+        /// Message the fragment belongs to.
+        message_id: MessageId,
+        /// Incremental chunk of reasoning text produced by the model.
+        delta: String,
+    },
+    /// Progress marker emitted at the end of a step.
+    StepProgress {
+        /// Session the step belongs to.
+        session_id: SessionId,
+        /// Zero-based index of the step within the session run.
+        step_index: usize,
+        /// Token accounting for the step.
+        token_usage: TokenUsage,
+        /// Wall-clock duration of the step in milliseconds.
+        duration_ms: u64,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -185,3 +205,7 @@ impl Default for EventBus {
 #[cfg(test)]
 #[path = "event_tests.rs"]
 mod event_tests;
+
+#[cfg(test)]
+#[path = "event_serde_tests.rs"]
+mod event_serde_tests;

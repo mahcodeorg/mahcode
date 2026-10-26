@@ -125,6 +125,39 @@ pub struct ToolResult {
 }
 
 // ---------------------------------------------------------------------------
+// TokenUsage
+// ---------------------------------------------------------------------------
+
+/// Token accounting for a single model turn.
+///
+/// Mirrors the OpenCode `tokens` payload: input/output tokens are the
+/// billable prompt and completion volume, while reasoning and cache
+/// counters expose provider-specific detail.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenUsage {
+    /// Tokens consumed by the prompt (including cached prefix tokens).
+    pub input_tokens: u64,
+    /// Tokens produced by the model in its response.
+    pub output_tokens: u64,
+    /// Tokens spent on the model's internal reasoning, when reported.
+    pub reasoning_tokens: u64,
+    /// Prompt tokens served from the provider's cache.
+    pub cache_read_tokens: u64,
+    /// Prompt tokens written into the provider's cache.
+    pub cache_write_tokens: u64,
+}
+
+impl TokenUsage {
+    /// Total billable tokens for the turn: input plus output.
+    ///
+    /// Reasoning and cache counters are excluded because they are already
+    /// accounted for inside the provider's input/output figures.
+    pub fn total(&self) -> u64 {
+        self.input_tokens + self.output_tokens
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Message
 // ---------------------------------------------------------------------------
 
@@ -137,6 +170,12 @@ pub struct Message {
     pub content: String,
     pub tool_calls: Vec<ToolCall>,
     pub tool_results: Vec<ToolResult>,
+    /// Reasoning trace emitted by the model, when the provider exposes one.
+    #[serde(default)]
+    pub thinking: Option<String>,
+    /// Token accounting for the turn that produced this message.
+    #[serde(default)]
+    pub token_usage: Option<TokenUsage>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -150,6 +189,8 @@ impl Message {
             content: content.into(),
             tool_calls: Vec::new(),
             tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
             created_at: Utc::now(),
         }
     }
@@ -163,6 +204,8 @@ impl Message {
             content: content.into(),
             tool_calls: Vec::new(),
             tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
             created_at: Utc::now(),
         }
     }
@@ -176,6 +219,8 @@ impl Message {
             content: content.into(),
             tool_calls: Vec::new(),
             tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
             created_at: Utc::now(),
         }
     }
@@ -200,8 +245,26 @@ impl Message {
                 output: content,
                 is_error,
             }],
+            thinking: None,
+            token_usage: None,
             created_at: Utc::now(),
         }
+    }
+
+    /// Attach a reasoning trace to this message.
+    ///
+    /// Replaces any previously attached trace.
+    pub fn with_thinking(mut self, thinking: impl Into<String>) -> Self {
+        self.thinking = Some(thinking.into());
+        self
+    }
+
+    /// Attach token accounting to this message.
+    ///
+    /// Replaces any previously attached usage.
+    pub fn with_token_usage(mut self, usage: TokenUsage) -> Self {
+        self.token_usage = Some(usage);
+        self
     }
 }
 

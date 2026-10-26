@@ -5,17 +5,16 @@
 
 use super::*;
 
-use crate::model::{MessageId, SessionId, SessionStatus};
+use crate::model::{MessageId, SessionId, SessionStatus, TokenUsage};
 
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
-
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
-
-/// Build one instance of every [`SystemEvent`] variant.
-fn all_variants() -> Vec<SystemEvent> {
+/// Build one instance of every [`SystemEvent`] variant, reused by the sibling
+/// `event_serde_tests` module (`pub(super)`).
+pub(super) fn all_variants() -> Vec<SystemEvent> {
     let session_id = SessionId::new();
     let message_id = MessageId::new();
     let parent = SessionId::new();
@@ -58,13 +57,26 @@ fn all_variants() -> Vec<SystemEvent> {
             session_id: Some(session_id),
             message: "boom".to_string(),
         },
+        SystemEvent::ThinkingDelta {
+            session_id,
+            message_id,
+            delta: "hmm".to_string(),
+        },
+        SystemEvent::StepProgress {
+            session_id,
+            step_index: 2,
+            token_usage: TokenUsage {
+                input_tokens: 100,
+                output_tokens: 250,
+                ..TokenUsage::default()
+            },
+            duration_ms: 1500,
+        },
     ]
 }
-
 // ---------------------------------------------------------------------------
 // Construction
 // ---------------------------------------------------------------------------
-
 #[test]
 fn event_bus_new_starts_without_receivers() {
     let bus = EventBus::new(16);
@@ -80,7 +92,7 @@ fn event_bus_new_zero_capacity_does_not_panic() {
         bus.publish(SystemEvent::SessionCreated {
             session_id: SessionId::new()
         }),
-        Err(EventBusError::NoReceivers)
+        Err(EventBusError::NoReceivers),
     );
 }
 
@@ -128,11 +140,9 @@ fn event_bus_is_clonable_handle_to_shared_channel() {
         Ok(SystemEvent::SessionCreated { .. })
     ));
 }
-
 // ---------------------------------------------------------------------------
 // Publish / subscribe
 // ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn publish_and_receive_every_variant() {
     let bus = EventBus::new(64);
@@ -140,8 +150,7 @@ async fn publish_and_receive_every_variant() {
     let expected = all_variants();
 
     for event in &expected {
-        let delivered = bus.publish(event.clone()).expect("receiver subscribed");
-        assert_eq!(delivered, 1);
+        assert_eq!(bus.publish(event.clone()).expect("receiver subscribed"), 1);
         assert_eq!(rx.recv().await.expect("event received"), event.clone());
     }
 }
@@ -175,10 +184,10 @@ async fn multiple_subscribers_receive_the_same_event() {
     let mut rx_c = bus.subscribe();
 
     let session_id = SessionId::new();
-    let delivered = bus
-        .publish(SystemEvent::SessionCreated { session_id })
-        .expect("three receivers subscribed");
-    assert_eq!(delivered, 3);
+    assert_eq!(
+        bus.publish(SystemEvent::SessionCreated { session_id }),
+        Ok(3)
+    );
 
     let expected = SystemEvent::SessionCreated { session_id };
     assert_eq!(rx_a.recv().await.expect("event received"), expected);
@@ -204,11 +213,9 @@ async fn subscriber_sees_only_events_published_after_subscribing() {
 
     assert_eq!(rx.recv().await.expect("event received"), after);
 }
-
 // ---------------------------------------------------------------------------
 // Error handling
 // ---------------------------------------------------------------------------
-
 #[test]
 fn publish_without_receivers_returns_no_receivers_error() {
     let bus = EventBus::new(16);
@@ -257,80 +264,113 @@ async fn lagging_receiver_observes_lagged_error_without_blocking_publisher() {
 }
 
 // ---------------------------------------------------------------------------
-// Serde roundtrips
+// Thinking & StepProgress variant tests
 // ---------------------------------------------------------------------------
-
 #[test]
-fn system_event_serde_roundtrip_for_all_variants() {
-    for event in all_variants() {
-        let serialized = serde_json::to_string(&event).expect("event serializes");
-        assert!(serialized.contains("\"type\":"));
-
-        let deserialized: SystemEvent =
-            serde_json::from_str(&serialized).expect("event deserializes");
-        assert_eq!(event, deserialized);
-    }
-}
-
-#[test]
-fn system_event_json_shape_uses_snake_case_discriminator() {
+fn thinking_delta_serde_roundtrip() {
     let session_id = SessionId::new();
     let message_id = MessageId::new();
-
-    let token_delta = SystemEvent::TokenDelta {
+    let event = SystemEvent::ThinkingDelta {
         session_id,
         message_id,
-        delta: "tok".to_string(),
-    };
-    let value = serde_json::to_value(&token_delta).expect("serializes");
-    assert_eq!(value["type"], json!("token_delta"));
-    assert_eq!(value["delta"], json!("tok"));
-
-    let error = SystemEvent::ErrorOccurred {
-        session_id: None,
-        message: "no session".to_string(),
-    };
-    let value = serde_json::to_value(&error).expect("serializes");
-    assert_eq!(value["type"], json!("error_occurred"));
-    assert_eq!(value["message"], json!("no session"));
-    assert!(value["session_id"].is_null());
-}
-
-#[test]
-fn system_event_serde_roundtrip_with_unset_session_id() {
-    let event = SystemEvent::ErrorOccurred {
-        session_id: None,
-        message: "daemon offline".to_string(),
+        delta: "considering options".to_string(),
     };
 
-    let serialized = serde_json::to_string(&event).unwrap();
-    let back: SystemEvent = serde_json::from_str(&serialized).unwrap();
+    let serialized = serde_json::to_string(&event).expect("event serializes");
+    let back: SystemEvent = serde_json::from_str(&serialized).expect("event deserializes");
     assert_eq!(event, back);
-    assert!(matches!(back, SystemEvent::ErrorOccurred { session_id: None, .. }));
+
+    let value = serde_json::to_value(&event).expect("serializes");
+    assert_eq!(value["type"], json!("thinking_delta"));
+    assert_eq!(value["delta"], json!("considering options"));
+    assert_eq!(value["session_id"], json!(session_id.to_string()));
+    assert_eq!(value["message_id"], json!(message_id.to_string()));
 }
 
 #[test]
-fn system_event_deserializes_from_json_literal() {
+fn thinking_delta_deserializes_from_json_literal() {
+    let session_id = SessionId::new();
+    let message_id = MessageId::new();
     let json = json!({
-        "type": "session_status_changed",
-        "session_id": SessionId::new().to_string(),
-        "status": "faulted"
-    });
-    let serialized = json.to_string();
-    let event: SystemEvent = serde_json::from_str(&serialized).expect("valid event");
+        "type": "thinking_delta",
+        "session_id": session_id.to_string(),
+        "message_id": message_id.to_string(),
+        "delta": "hmm"
+    })
+    .to_string();
+
+    let event: SystemEvent = serde_json::from_str(&json).expect("valid event");
     assert!(matches!(
         event,
-        SystemEvent::SessionStatusChanged {
-            status: SessionStatus::Faulted,
-            ..
-        }
+        SystemEvent::ThinkingDelta { delta, .. } if delta == "hmm"
     ));
 }
 
 #[test]
-fn system_event_rejects_unknown_discriminator() {
-    let invalid = json!({ "type": "nonsense" }).to_string();
-    assert!(serde_json::from_str::<SystemEvent>(&invalid).is_err());
+fn step_progress_serde_roundtrip() {
+    let session_id = SessionId::new();
+    let token_usage = TokenUsage {
+        input_tokens: 120,
+        output_tokens: 340,
+        reasoning_tokens: 56,
+        cache_read_tokens: 16,
+        cache_write_tokens: 6,
+    };
+    let event = SystemEvent::StepProgress {
+        session_id,
+        step_index: 3,
+        token_usage,
+        duration_ms: 4321,
+    };
+
+    let serialized = serde_json::to_string(&event).expect("event serializes");
+    let back: SystemEvent = serde_json::from_str(&serialized).expect("event deserializes");
+    assert_eq!(event, back);
+
+    let value = serde_json::to_value(&event).expect("serializes");
+    assert_eq!(value["type"], json!("step_progress"));
+    assert_eq!(value["step_index"], json!(3));
+    assert_eq!(value["duration_ms"], json!(4321));
+    assert_eq!(value["token_usage"]["input_tokens"], json!(120));
+    assert_eq!(value["token_usage"]["output_tokens"], json!(340));
+    assert_eq!(value["token_usage"]["reasoning_tokens"], json!(56));
+    assert_eq!(value["token_usage"]["cache_read_tokens"], json!(16));
+    assert_eq!(value["token_usage"]["cache_write_tokens"], json!(6));
+}
+
+#[test]
+fn step_progress_deserializes_from_json_literal() {
+    let session_id = SessionId::new();
+    let json = json!({
+        "type": "step_progress",
+        "session_id": session_id.to_string(),
+        "step_index": 0,
+        "token_usage": {
+            "input_tokens": 5,
+            "output_tokens": 7,
+            "reasoning_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0
+        },
+        "duration_ms": 42
+    })
+    .to_string();
+
+    let event: SystemEvent = serde_json::from_str(&json).expect("valid event");
+    match event {
+        SystemEvent::StepProgress {
+            session_id: sid,
+            step_index,
+            token_usage,
+            duration_ms,
+        } => {
+            assert_eq!(sid, session_id);
+            assert_eq!(step_index, 0);
+            assert_eq!(duration_ms, 42);
+            assert_eq!(token_usage.total(), 12);
+        }
+        other => panic!("unexpected variant: {other:?}"),
+    }
 }
 
 #[test]

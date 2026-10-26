@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 1 (Workspace Setup & `mahcode-core`) in execution  
+**Current Status:** Phase 1 (Workspace Setup & `mahcode-core`) complete, ready for independent phase review  
 **Last Updated:** 2026-10-26  
-**Active Lead Agent:** Orchestrator (Unit 1.3 implemented by `mahcode-coder` via WireLLM)  
+**Active Lead Agent:** Orchestrator (Units 1.1–1.6 implemented by `mahcode-coder` via WireLLM)  
 
 ---
 
@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Unit 1.5 (Extensible Lifecycle Hooks System & Watchdog Slapping Architecture) implemented and verified.
-- **Next Step:** Begin Phase 2 (`mahcode-tools`) or continue core build-out per roadmap.
+- **Current Step:** Unit 1.6 (Thinking & Telemetry Domain Models) implemented and verified.
+- **Next Step:** Unit 1.7 Phase 1 Review (`mahcode-reviewer` / `rust-reviewer`), then transition to Phase 2 (`mahcode-tools`).
 
 ---
 
@@ -20,7 +20,7 @@
 | Phase | Description | Status | Progress | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
-| **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core types, Session, Message, Bus, Tool trait, Hooks |
+| **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core models, Thinking, Telemetry, Bus, Tool trait, Hooks |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | TODO | 0% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo` |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
@@ -42,12 +42,14 @@
 - [x] **Unit 0.6**: Establish specialized subagent roster (`rust-coder`, `rust-build-resolver`, `rust-reviewer`, etc.) backed by WireLLM.
 - [x] **Unit 0.7**: Mandate commit-and-push to GitHub after every work unit.
 
-### Phase 1: Workspace & Core Contracts (In Execution)
+### Phase 1: Workspace & Core Contracts (Complete)
 - [x] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies. (`lib_tests.rs` line 6 verified: `use super::VERSION;` — correct import form for an internal test module.)
 - [x] **Unit 1.2**: Implement `mahcode-core` session, message, and role models (`model.rs` + separate `model_tests.rs`).
 - [x] **Unit 1.3**: Implement event bus (tokio broadcast channel) and system event types (`event.rs` + separate `event_tests.rs`).
 - [x] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context (`tool.rs` + `tool_tests.rs`).
-- [ ] **Unit 1.5**: Define the lifecycle hooks system and watchdog slapping architecture (`hook.rs` + `hook_tests.rs`).
+- [x] **Unit 1.5**: Define the lifecycle hooks system and watchdog slapping architecture (`hook.rs` + `hook_tests.rs`).
+- [x] **Unit 1.6**: Implement Thinking & Telemetry domain models (`TokenUsage`, `Message.thinking`, `ThinkingDelta`, `StepProgress` across `model.rs`, `event.rs`, and sibling test files).
+- [ ] **Unit 1.7**: Phase 1 independent adversarial code review (`mahcode-reviewer` / `rust-reviewer`).
 
 ---
 
@@ -55,10 +57,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.4) |
-| Test Suite | `cargo test --workspace` | **Pass — 50/50 tests** (2026-10-26, Unit 1.4) |
-| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.4) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — tool.rs 230, tool_tests.rs 380, event.rs 187, event_tests.rs 359, model.rs 265, model_tests.rs 219, lib.rs 39, lib_tests.rs 12 |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.6) |
+| Test Suite | `cargo test --workspace` | **Pass — 75/75 tests** (2026-10-26, Unit 1.6) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.6) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — event.rs 211, event_serde_tests.rs 119, event_tests.rs 399, hook.rs 275, hook_tests.rs 398, model.rs 328, model_tests.rs 341, tool.rs 230, tool_tests.rs 380, lib.rs 42, lib_tests.rs 12 |
 
 ---
 
