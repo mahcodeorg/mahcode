@@ -93,30 +93,39 @@ In `mahcode`:
 
 ## 3. Agent Definition & YAML Frontmatter
 
-Specialized agents are defined as markdown files with YAML frontmatter headers located in:
-- Global: `~/.config/mahcode/agents/<name>.md`
-- Project-local: `.mahcode/agents/<name>.md`
+Specialized agents are defined as markdown files with YAML frontmatter headers. `mahcode` discovers agent profiles dynamically from:
+- **Project-Local:**
+  - `.mahcode/agents/*.md`
+  - `.opencode/agent/*.md` (backwards-compatible with OpenCode agent directories)
+- **Global:**
+  - `~/.config/mahcode/agents/*.md`
+  - `~/.config/opencode/agents/*.md`
 
-### Example Agent Spec (`coder.md`):
+### Example Agent Spec (`refactor-cleaner.md`):
 ```markdown
 ---
-name: coder
-description: Generalist software engineer for implementing features and fixing bugs
-model: anthropic/claude-3-7-sonnet
+description: Consolidates duplication and removes dead code.
+mode: subagent
+model: "wirellm/main"
 tools:
   - read
   - write
   - edit
-  - patch
   - shell
-  - grep
-  - glob
 ---
 
-You are an expert software engineer. Follow repository conventions, keep changes minimal and precise, and verify your changes by running tests.
+You are the refactor-cleaner. Eliminate duplication and dead code without changing behaviour.
+Read first: specs, AGENTS.md, and reviewer findings.
+Rules: Find duplicated blocks, extract shared helpers, and verify full test suite remains green.
 ```
 
-The `mahcode-agent` crate parses the YAML frontmatter at startup and registers available agents.
+### Context Assembly When a Subagent is Spawned:
+When the Manager calls `subagent(agent = "refactor-cleaner", prompt = "...")`:
+1. **System Prompt:** Constructed from the agent's markdown body (the role/instructions defined in the file) plus workspace ground rules (`AGENTS.md`).
+2. **Initial User Message:** Set strictly to the `prompt` parameter provided by the Manager.
+3. **Model Selection:** Uses the model defined in the agent's frontmatter (e.g. `wirellm/main`), falling back to the workspace default.
+4. **Tool Access:** Configures the toolset allowed by the agent's frontmatter `tools` list.
+5. **Session Isolation:** The child session starts with this clean, focused context. It does not inherit the Manager's chat history.
 
 ---
 
