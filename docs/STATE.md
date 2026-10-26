@@ -39,7 +39,8 @@
 - [x] **Unit 0.3**: Initialize `docs/STATE.md` and `docs/planning/` documentation.
 - [x] **Unit 0.4**: Incorporate Client-Server Daemon architecture with auto-spawn lifecycle.
 - [x] **Unit 0.5**: Adopt "Web UI First, TUI Second" roadmap strategy.
-- [x] **Unit 0.6**: Commit documentation baseline.
+- [x] **Unit 0.6**: Establish specialized subagent roster (`rust-coder`, `rust-build-resolver`, `rust-reviewer`, etc.) backed by WireLLM.
+- [x] **Unit 0.7**: Mandate commit-and-push to GitHub after every work unit.
 
 ### Phase 1: Workspace & Core Contracts (Planned)
 - [ ] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies.
@@ -97,3 +98,7 @@
 - **ADR-009: Headless Daemon + Web UI First, TUI Client Second.**  
   *Context:* OpenCode's visual fidelity (precise padding, smooth streaming markdown, collapsible tool cards, view-only subagent drawer) is essential. Terminal grid limitations (Ratatui character cells) make early UI experimentation slow and prone to layout bugs.  
   *Decision:* Build the pure Rust backend engine (`mahcode-core`, `mahcode-tools`, `mahcode-provider`, `mahcode-agent`, `mahcode-server`) first, then build a modern, high-polish Web UI (`frontend/`) served directly by the daemon. Once the core engine and subagent inspection are validated, implement the `mahcode-tui` terminal client over the same WebSocket protocol.
+
+- **ADR-010: Specialized Subagent Delegation with WireLLM & Atomic Commit-Push.**  
+  *Context:* Token conservation on Gemini 3.8 Flash is essential. Writing thousands of lines directly in the manager chat burns context and limits longevity.  
+  *Decision:* Establish a dedicated subagent team in `.opencode/agent/` (`rust-coder`, `rust-build-resolver`, `rust-reviewer`, `rust-idiomatic-reviewer`, `rust-tdd-guide`, `frontend-coder`, `frontend-reviewer`, `planner`, `plan-critic`, `security-reviewer`, `verifier`) backed by `wirellm/main`. The Manager solely plans and coordinates using Gemini, while code generation is delegated to `rust-coder`. After each completed unit, gates are checked, `STATE.md` is updated, and changes are committed and pushed immediately to GitHub.

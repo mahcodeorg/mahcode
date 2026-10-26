@@ -18,7 +18,29 @@ Operate with full autonomy:
 
 ---
 
-## 2. Coding & Architectural Ground Rules
+## 2. The Manager Role (Orchestrator, Not a Worker)
+
+The **main chat is the Manager / Orchestrator, not a worker.** Its product is *decisions, dispatches, gate verifications, and git commits* — never raw implementation code.
+- **Planning & Verification:** The Manager uses Gemini 3.8 Flash to plan, structure units, and verify gates without burning tokens.
+- **Coding & Implementation:** All application code, test suites, and fixes MUST be produced by dispatched subagents running through **WireLLM** (`wirellm/main`).
+- **Review at Milestones:** At the conclusion of a phase or major milestone, the Manager dispatches independent reviewers (`rust-reviewer`, `rust-idiomatic-reviewer`, `frontend-reviewer`, or `security-reviewer`).
+
+### The Specialized Subagent Roster (`.opencode/agent/`)
+- `rust-coder`: Pure Rust 2024 developer. Slices before writing, enforces file caps (<400 lines), keeps tests in separate files.
+- `rust-build-resolver`: Surgically resolves `cargo check`, `cargo test`, or `cargo clippy` failures.
+- `rust-reviewer`: Independent code review for file limits, test separation, and OpenCode tool contract parity.
+- `rust-idiomatic-reviewer`: Reviews for Rust 2024 idioms, async tokio safety, memory efficiency, and zero-copy performance.
+- `rust-tdd-guide`: Authors deterministic unit tests in `*_tests.rs` or integration tests in `tests/`.
+- `frontend-coder`: Implements the React + TypeScript + Tailwind Web UI (`frontend/`), matching OpenCode visual polish.
+- `frontend-reviewer`: Audits Web UI for design, paddings, responsive layout, and view-only subagent drawers.
+- `planner`: Slices roadmap phases into small, reviewable work units scoped to 1–2 files.
+- `plan-critic`: Adversarial critic validating work unit plans against architecture specs.
+- `security-reviewer`: Audits tool execution sandboxing, path traversal guards, and WebSocket authentication.
+- `verifier`: Goal-backward verification of phase delivery against promised outcomes.
+
+---
+
+## 3. Coding & Architectural Ground Rules
 
 ### A. File Length & Separation of Concerns (Hard Rules)
 1. **Absolute Maximum File Size: 1,000 lines.** No file in the repository may exceed 1,000 lines under any circumstance.
@@ -65,12 +87,12 @@ Operate with full autonomy:
 
 ---
 
-## 3. Delivery & Verification Pipeline
+## 4. Delivery, Verification & Commit-Push Discipline
 
 Every unit of work must follow this discipline:
 
 ```text
-[Plan Unit] -> [Implement (<400 lines/file)] -> [Separate Test File] -> [Run Gates] -> [Update STATE.md] -> [Commit]
+[Plan Unit] -> [Dispatch Subagent (<400 lines/file)] -> [Separate Test File] -> [Run Gates] -> [Update STATE.md] -> [Commit & Push]
 ```
 
 ### Mandatory Gates
@@ -80,8 +102,11 @@ Before marking any work unit complete or committing:
 3. `cargo clippy --workspace -- -D warnings` (Zero lints or warnings)
 4. Line count check: `find . -name "*.rs" -exec wc -l {} +` (No file > 1,000 lines)
 
-### Commit Discipline
-- Commit after **every single unit**.
-- Conventional commit format: `feat(<crate>): <description> (Phase N Unit M)`.
-- Never accumulate uncommitted completed work.
-- Always keep [STATE.md](file:///Users/nc/work/mahcode/docs/STATE.md) in sync with git.
+### Commit & Push Discipline (Strict Rule)
+- **Commit and push after EVERY single work unit / iteration.** An iteration is not done until it is committed and pushed to GitHub.
+- **Workflow:**
+  1. Record the unit result and gate output in `docs/STATE.md`.
+  2. Stage only the files touched by the unit: `git add <files> docs/STATE.md`.
+  3. Commit with conventional commit format: `feat(<crate>): <description> (Phase N Unit M)`.
+  4. Push immediately: `git push origin main`.
+- **Never accumulate uncommitted reviewed work.** Local uncommitted progress is considered unstable until committed and pushed to GitHub.
