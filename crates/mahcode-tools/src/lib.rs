@@ -9,14 +9,19 @@
 //! Unit 2.3: `edit` tool.
 //! Unit 2.4: `patch` tool.
 //! Unit 2.5: `shell` tool.
+//! Unit 2.6: `glob` and `grep` tools.
 
 pub mod read;
 pub mod write;
 pub mod edit;
 pub mod patch;
 pub mod shell;
+pub mod glob;
+pub mod grep;
 pub use read::*;
 pub use write::*;
 pub use edit::*;
 pub use patch::*;
 pub use shell::*;
+pub use glob::*;
+pub use grep::*;
