@@ -57,10 +57,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 1.6) |
-| Test Suite | `cargo test --workspace` | **Pass — 75/75 tests** (2026-10-26, Unit 1.6) |
-| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Unit 1.6) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — event.rs 211, event_serde_tests.rs 119, event_tests.rs 399, hook.rs 275, hook_tests.rs 398, model.rs 328, model_tests.rs 341, tool.rs 230, tool_tests.rs 380, lib.rs 42, lib_tests.rs 12 |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Phase 1 Reviewer Nits) |
+| Test Suite | `cargo test --workspace` | **Pass — 75/75 tests** (2026-10-26, Phase 1 Reviewer Nits) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Phase 1 Reviewer Nits) |
+| Max File Size (<350 lines) | Script check | **Compliant** — hook.rs 279, hook_tests.rs 308, hook_serde_tests.rs 107, event.rs 211, event_tests.rs 293, event_serde_tests.rs 226, model.rs 328, model_tests.rs 341, tool.rs 230, tool_tests.rs 380, lib.rs 42, lib_tests.rs 12 |
 
 ---
 

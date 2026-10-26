@@ -248,7 +248,7 @@ impl HookRegistry {
     /// Each handler is awaited in turn. A handler that returns
     /// [`HookDecision::Pass`] contributes nothing to the result; every other
     /// decision is collected and returned in the order it was produced, so
-    /// the first decision has the highest priority.
+    /// every handler still observes the event.
     ///
     /// A handler returning [`HookError`] aborts the dispatch and the error
     /// is propagated to the caller; later handlers are not invoked.
@@ -273,3 +273,7 @@ impl HookRegistry {
 #[cfg(test)]
 #[path = "hook_tests.rs"]
 mod hook_tests;
+
+#[cfg(test)]
+#[path = "hook_serde_tests.rs"]
+mod hook_serde_tests;

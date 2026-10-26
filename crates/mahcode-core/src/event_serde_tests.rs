@@ -6,7 +6,7 @@
 use super::event_tests::all_variants;
 use super::*;
 
-use crate::model::{SessionId, SessionStatus};
+use crate::model::{SessionId, SessionStatus, TokenUsage};
 
 use serde_json::json;
 
@@ -91,6 +91,113 @@ fn system_event_deserializes_from_json_literal() {
 fn system_event_rejects_unknown_discriminator() {
     let invalid = json!({ "type": "nonsense" }).to_string();
     assert!(serde_json::from_str::<SystemEvent>(&invalid).is_err());
+}
+
+#[test]
+fn thinking_delta_serde_roundtrip() {
+    let session_id = SessionId::new();
+    let message_id = MessageId::new();
+    let event = SystemEvent::ThinkingDelta {
+        session_id,
+        message_id,
+        delta: "considering options".to_string(),
+    };
+
+    let serialized = serde_json::to_string(&event).expect("event serializes");
+    let back: SystemEvent = serde_json::from_str(&serialized).expect("event deserializes");
+    assert_eq!(event, back);
+
+    let value = serde_json::to_value(&event).expect("serializes");
+    assert_eq!(value["type"], json!("thinking_delta"));
+    assert_eq!(value["delta"], json!("considering options"));
+    assert_eq!(value["session_id"], json!(session_id.to_string()));
+    assert_eq!(value["message_id"], json!(message_id.to_string()));
+}
+
+#[test]
+fn thinking_delta_deserializes_from_json_literal() {
+    let session_id = SessionId::new();
+    let message_id = MessageId::new();
+    let json = json!({
+        "type": "thinking_delta",
+        "session_id": session_id.to_string(),
+        "message_id": message_id.to_string(),
+        "delta": "hmm"
+    })
+    .to_string();
+
+    let event: SystemEvent = serde_json::from_str(&json).expect("valid event");
+    assert!(matches!(
+        event,
+        SystemEvent::ThinkingDelta { delta, .. } if delta == "hmm"
+    ));
+}
+
+#[test]
+fn step_progress_serde_roundtrip() {
+    let session_id = SessionId::new();
+    let token_usage = TokenUsage {
+        input_tokens: 120,
+        output_tokens: 340,
+        reasoning_tokens: 56,
+        cache_read_tokens: 16,
+        cache_write_tokens: 6,
+    };
+    let event = SystemEvent::StepProgress {
+        session_id,
+        step_index: 3,
+        token_usage,
+        duration_ms: 4321,
+    };
+
+    let serialized = serde_json::to_string(&event).expect("event serializes");
+    let back: SystemEvent = serde_json::from_str(&serialized).expect("event deserializes");
+    assert_eq!(event, back);
+
+    let value = serde_json::to_value(&event).expect("serializes");
+    assert_eq!(value["type"], json!("step_progress"));
+    assert_eq!(value["step_index"], json!(3));
+    assert_eq!(value["duration_ms"], json!(4321));
+    assert_eq!(value["token_usage"]["input_tokens"], json!(120));
+    assert_eq!(value["token_usage"]["output_tokens"], json!(340));
+    assert_eq!(value["token_usage"]["reasoning_tokens"], json!(56));
+    assert_eq!(value["token_usage"]["cache_read_tokens"], json!(16));
+    assert_eq!(value["token_usage"]["cache_write_tokens"], json!(6));
+}
+
+#[test]
+fn step_progress_deserializes_from_json_literal() {
+    let session_id = SessionId::new();
+    let json = json!({
+        "type": "step_progress",
+        "session_id": session_id.to_string(),
+        "step_index": 0,
+        "token_usage": {
+            "input_tokens": 5,
+            "output_tokens": 7,
+            "reasoning_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0
+        },
+        "duration_ms": 42
+    })
+    .to_string();
+
+    let event: SystemEvent = serde_json::from_str(&json).expect("valid event");
+    match event {
+        SystemEvent::StepProgress {
+            session_id: sid,
+            step_index,
+            token_usage,
+            duration_ms,
+        } => {
+            assert_eq!(sid, session_id);
+            assert_eq!(step_index, 0);
+            assert_eq!(duration_ms, 42);
+            assert_eq!(token_usage.total(), 12);
+        }
+        other => panic!("unexpected variant: {other:?}"),
+    }
 }
 
 #[test]
