@@ -51,12 +51,18 @@ Implement tools matching OpenCode's interfaces:
   - Spawns isolated child `Session` instances.
   - Supports foreground mode (synchronously returns final output to caller) and background mode (async job that pushes completion event to parent inbox).
 
-## Phase 5: Daemon Server & API Protocol (`mahcode-server`)
+## Phase 5: Daemon Server, Storage & MCP Debugger (`mahcode-server`)
+- SQLite Persistence Engine:
+  - Central `~/.local/share/mahcode/mahcode.db` with WAL mode.
+  - Tables: `projects`, `sessions` (with `parent_session_id` subagent tree), `messages`, `tool_calls`.
 - Axum-based local HTTP & WebSocket/SSE server:
   - Session management endpoints (create, list, get history, send message).
   - Real-time WebSocket streaming of agent execution events, token deltas, and tool lifecycle.
   - Multi-client capability (allows CLI, TUI, and future Web/Mobile clients to attach simultaneously).
   - Background daemon lifecycle (PID file, healthcheck endpoint, graceful shutdown).
+- Embedded MCP (Model Context Protocol) Server:
+  - Expose `/mcp` (SSE) and CLI `mahcode mcp` (stdio).
+  - Provide debugging resources (`mahcode://sessions`, `mahcode://transcript`) and debugging tools (`debug_inspect_session`, `debug_inject_message`, `debug_cancel_subagent`).
 
 ## Phase 6: High-Polish Terminal UI (`mahcode-tui`)
 - Built on `ratatui` and `crossterm`, connected to `mahcode-server` over WebSocket.

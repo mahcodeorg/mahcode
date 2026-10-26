@@ -222,7 +222,84 @@ pub enum HookDecision {
 
 ---
 
-## 7. Code Structure & Size Management
+## 7. Database Architecture: Centralized SQLite
+
+`mahcode` uses **SQLite** for robust, embedded, zero-dependency persistence:
+
+### Single Central Database vs. Per-Project Databases
+- **Decision:** **Single Central Database** at `~/.local/share/mahcode/mahcode.db` (following OpenCode's proven pattern).
+- **Why Centralized?**
+  1. **Clean Workspaces:** It never litters target project repositories with `.db`, `-wal`, or `-shm` lockfiles, avoiding git conflicts and accidental commits.
+  2. **Cross-Project Coordination:** The single background daemon can manage sessions across multiple workspaces without opening and locking dozens of different files.
+  3. **Global History & Search:** Enables fast session resumption, global token/cost metrics, and unified search across all historical agent runs.
+  4. **Performance:** Tuned with SQLite WAL mode (`PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, `busy_timeout = 5000`), allowing concurrent reader threads without blocking writes.
+
+### Core Schema Design
+```sql
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    parent_session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE, -- for subagents
+    agent TEXT NOT NULL,
+    title TEXT,
+    status TEXT NOT NULL, -- "running", "idle", "faulted", "completed"
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    role TEXT NOT NULL, -- "system", "user", "assistant", "tool"
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tool_calls (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    tool_name TEXT NOT NULL,
+    arguments TEXT NOT NULL,
+    result TEXT,
+    is_error INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER,
+    created_at INTEGER NOT NULL
+);
+```
+
+---
+
+## 8. Embedded MCP Debugging Server
+
+To enable instantaneous live debugging when an agent drifts, stalls, or throws unexpected faults, `mahcode` embeds an **MCP (Model Context Protocol) Server**:
+
+### Communication Transports
+1. **Daemon Endpoint:** `/mcp` (HTTP SSE) exposed on the local `mahcode-server`.
+2. **Direct CLI Stdio:** `mahcode mcp` command for seamless integration with Cursor, Claude Desktop, Antigravity, or custom inspection scripts.
+
+### Exposed MCP Capabilities
+- **Resources:**
+  - `mahcode://sessions`: Live list of active, idle, and faulted sessions.
+  - `mahcode://sessions/{id}/transcript`: Real-time formatted transcript of all messages and tool invocations.
+  - `mahcode://sessions/{id}/state`: Internal runner status (step counter, active model, token usage, subagent tree).
+  - `mahcode://agents`: Discovered agent definitions and loaded YAML prompts.
+- **Tools:**
+  - `debug_inspect_session`: Retrieve call stack, last tool execution error, and pending inputs.
+  - `debug_inject_message`: Force-inject an administrative steering message or slap instruction directly into a running session.
+  - `debug_cancel_subagent`: Instantly terminate a hung or runaway subagent process.
+  - `debug_resume_session`: Force-trigger the session runner to retry or resume execution after a fault.
+
+---
+
+## 9. Code Structure & Size Management
 
 - **File Limit:** Hard cap of 1,000 lines. Aim for 200–400 lines per file.
 - **Separation of Tests:** Unit test logic must live in sibling test files (`<module>_tests.rs`) or `tests/`.

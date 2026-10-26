@@ -79,3 +79,11 @@
 - **ADR-005: First-Class Lifecycle Hooks and Autonomous Watchdog ("Slap") Architecture.**  
   *Context:* Autonomous agents can stall, loop, drift from the plan in `STATE.md`, or encounter silent failures. J-Code attempted an ad-hoc watchdog in the TUI (`slap.rs`), but mixing watchdog logic with TUI state caused fragility.  
   *Decision:* Embed a decoupled `HookRegistry` directly into `mahcode-core` and the `SessionRunner` loop. Hook events cover `TurnStart`, `TurnEnd`, `AgentInterrupted`, `AgentTimedOut`, `AgentError`, `PreTool` (gating), `PostTool` (feedback), and `WatchdogTick` (periodic ticker). Hooks return actionable decisions (`Pass`, `BlockTool`, `InjectMessage`, `Slap`), allowing background watchers to steer or slap the manager back on track cleanly.
+
+- **ADR-006: Centralized SQLite Database Strategy.**  
+  *Context:* J-Code split state across multiple ad-hoc SQLite files and hundreds of loose disk files. Per-project databases dirty repositories and prevent unified multi-project session management.  
+  *Decision:* Follow OpenCode's architecture using a single, centralized SQLite database (`~/.local/share/mahcode/mahcode.db`) with WAL mode enabled. The `projects` and `sessions` tables map workspaces cleanly while keeping target project git repos pristine.
+
+- **ADR-007: Embedded MCP Debugging Server.**  
+  *Context:* When autonomous agents fail or drift in complex long-running tasks, developers or external supervisor agents need immediate, low-friction visibility and intervention tools.  
+  *Decision:* Embed a native MCP server inside `mahcode-server` (available via stdio `mahcode mcp` and HTTP `/mcp`). Expose live transcript resources and administrative tools (`debug_inspect_session`, `debug_inject_message`, `debug_cancel_subagent`) to enable instant live debugging from external tools (Cursor, Claude Desktop, Antigravity).
