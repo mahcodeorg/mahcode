@@ -350,7 +350,49 @@ Instead of naive truncation, the conversation is split into:
 
 ---
 
-## 10. Code Structure & Size Management
+## 10. Main Chat Streaming, Thinking Protocol & OpenCode Parity
+
+To match and exceed **OpenCode**'s user experience, `mahcode` treats reasoning, streaming telemetry, tool cards, and structured logging as core protocol invariants rather than UI afterthoughts.
+
+### A. Streaming Thinking & Reasoning Protocol
+Modern frontier models (Claude 3.7 Sonnet in thinking mode, OpenAI o1/o3-mini, Gemini Flash Thinking, DeepSeek-R1) generate distinct reasoning blocks before emitting text.
+1. **Multi-Channel SSE Demuxing:** The provider client (`mahcode-provider`) parses SSE streams and separates reasoning deltas from response text.
+2. **Real-Time Thinking Events:** Emits `SystemEvent::ThinkingDelta { session_id, message_id, delta }` over the broadcast event bus and WebSocket stream.
+3. **Collapsible Thinking Accordion in UI:**
+   - **Active State:** Displays an animated thinking spinner with real-time elapsed timer (`Thinking... (4.2s)`).
+   - **Streaming Content:** Streaming reasoning tokens render inside an expandable disclosure box with dimmed monospace styling.
+   - **Settled State:** On completion of reasoning, the accordion collapses to `Thought for 6 seconds` to keep the chat tidy, but remains fully expandable for auditability.
+4. **Domain Persistence:** The `Message` struct in `mahcode-core` persists `thinking: Option<String>` alongside `content: String`, guaranteeing complete provenance in SQLite and JSONL transcripts.
+
+### B. Live Token, Cost & Performance Telemetry
+OpenCode tracks real-time usage per step. `mahcode` emits:
+- `SystemEvent::StepProgress { step_index, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, duration_ms }`.
+- Live calculation of token accumulation, cost estimation, and percentage towards the context compaction threshold (85% precomputation trigger).
+- Displayed persistently in the chat footer / TUI status bar.
+
+### C. Collapsible Tool Execution Cards
+Tool invocations are never dumped as raw JSON into the transcript. Each tool call renders as a dedicated interactive card:
+- **Card Header:** Tool name (e.g. `read`, `write`, `edit`, `patch`, `shell`, `subagent`), target path or summary, status indicator (`Running`, `Success`, `Error`), and runtime in milliseconds.
+- **Diff View:** For `edit` and `patch`, displays syntax-highlighted unified diffs (red removals, green additions).
+- **Code Preview:** For `read` and `write`, displays syntax-highlighted code with line numbers.
+- **Scrollable Terminal:** For `shell`, displays an embedded terminal container with stderr/stdout separation and auto-scroll.
+
+### D. Structured Transcripts & JSONL Logging
+Following OpenCode's auditing architecture:
+1. **Central SQLite:** Stores relational metadata, session trees, messages, and tool executions.
+2. **Append-Only JSONL Transcripts:** Written to `~/.local/share/mahcode/transcripts/<session_id>.jsonl`.
+   - Records every step chronologically: prompt, thinking trace, tool arguments, stdout/stderr, token deltas, and hook events.
+   - Enables instant session replay, offline eval benchmarking, and MCP debugging.
+
+### E. View-Only Subagent Inspection Drawer
+When a primary agent executes the `subagent` tool:
+- The main chat renders a lightweight status badge showing the subagent role (e.g. `rust-coder`, `security-reviewer`) and activity spinner.
+- Clicking or focusing on the badge opens a **view-only inspection drawer** in both Web UI and TUI.
+- The drawer displays the child session's full isolated streaming transcript (thinking, tool cards, steps) in real time without polluting or cluttering the primary user conversation.
+
+---
+
+## 11. Code Structure & Size Management
 
 - **File Limit:** Hard cap of 1,000 lines. Aim for 200–400 lines per file.
 - **Separation of Tests:** Unit test logic must live in sibling test files (`<module>_tests.rs`) or `tests/`.
