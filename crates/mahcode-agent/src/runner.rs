@@ -1,0 +1,454 @@
+//! Step loop driving a multi-turn agent session.
+//!
+//! [`SessionRunner`] is the engine behind every `mahcode` session turn: it
+//! assembles a [`CompletionRequest`](mahcode_provider::CompletionRequest)
+//! from the session via the [`ContextAssembler`], streams the provider's
+//! response through a [`StreamAccumulator`](mahcode_provider::StreamAccumulator),
+//! publishes real-time [`SystemEvent`](mahcode_core::SystemEvent)s to the
+//! [`EventBus`](mahcode_core::EventBus), executes requested tool calls
+//! through the [`ToolRegistry`](mahcode_core::tool::ToolRegistry) either
+//! sequentially or concurrently, appends every message back to the session,
+//! and stops when the turn completes, the model asks an interactive
+//! question, the caller cancels, or the step budget is exhausted.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use futures_util::{future::join_all, StreamExt};
+use tracing::trace;
+
+use crate::context::ContextAssembler;
+use crate::error::AgentError;
+use mahcode_core::{
+    tool::{ToolContext, ToolError, ToolRegistry},
+    EventBus, Message, MessageId, Session, SystemEvent, TokenUsage, ToolCall, ToolDefinition,
+    ToolResult,
+};
+use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator, StreamChunk};
+
+// ---------------------------------------------------------------------------
+// CancellationToken
+// ---------------------------------------------------------------------------
+
+/// A shared cancellation flag for one agent turn.
+///
+/// The token is created by the caller (typically the UI or daemon loop) and
+/// handed to [`SessionRunner::run_turn`]. The runner polls
+/// [`CancellationToken::is_cancelled`] before each step and between every
+/// streamed chunk, so cancelling aborts a running turn as soon as the next
+/// checkpoint is reached. The same flag is shared with every
+/// [`ToolContext`](mahcode_core::tool::ToolContext) handed to tool
+/// executions via [`CancellationToken::flag`], so in-flight tools observe
+/// cancellation too.
+#[derive(Clone, Debug, Default)]
+pub struct CancellationToken {
+    flag: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    /// Create a token with cancellation not requested.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self {
+            flag: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Returns `true` when [`cancel`](Self::cancel) has been called.
+    pub fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::Relaxed)
+    }
+
+    /// Request cancellation of the in-flight turn.
+    pub fn cancel(&self) {
+        self.flag.store(true, Ordering::Relaxed);
+    }
+
+    /// Returns a handle to the underlying flag, for sharing with
+    /// [`ToolContext`](mahcode_core::tool::ToolContext).
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.flag)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RunnerConfig
+// ---------------------------------------------------------------------------
+
+/// Configuration for a [`SessionRunner`].
+#[derive(Clone, Debug)]
+pub struct RunnerConfig {
+    /// Maximum number of steps per turn before [`AgentError::MaxStepsExceeded`].
+    pub max_steps: usize,
+    /// When `true` and more than one tool call is requested in a step,
+    /// execute them concurrently via [`futures_util::future::join_all`].
+    pub parallel_tool_execution: bool,
+}
+
+impl Default for RunnerConfig {
+    fn default() -> Self {
+        Self {
+            max_steps: 50,
+            parallel_tool_execution: true,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TurnResult
+// ---------------------------------------------------------------------------
+
+/// Terminal outcome of a single [`SessionRunner::run_turn`] invocation.
+#[derive(Clone, Debug)]
+pub enum TurnResult {
+    /// The assistant produced a final message with no further tool calls.
+    Completed {
+        /// The final assistant message.
+        final_message: Message,
+        /// Number of steps taken.
+        steps: usize,
+        /// Aggregated token usage across every step of the turn.
+        total_usage: TokenUsage,
+    },
+    /// The assistant invoked the interactive `question` tool and is waiting
+    /// for the user's answer.
+    QuestionAsked {
+        /// The `question` tool call the assistant requested.
+        question_tool_call: ToolCall,
+        /// Number of steps taken.
+        steps: usize,
+    },
+}
+
+// ---------------------------------------------------------------------------
+// SessionRunner
+// ---------------------------------------------------------------------------
+
+/// Drives the multi-turn agent loop for one [`Session`].
+///
+/// The runner owns the session's message transcript (mirrored into the
+/// [`ContextAssembler`] so each step is assembled from the full history),
+/// the LLM provider, the tool registry, and the event bus.
+pub struct SessionRunner {
+    /// Session metadata (id, project, agent, status…).
+    session: Session,
+    /// LLM provider backend.
+    provider: Arc<dyn LlmProvider>,
+    /// Tool registry dispatching [`ToolCall`](mahcode_core::ToolCall)s.
+    tools: ToolRegistry,
+    /// Broadcast bus for real-time stream and lifecycle events.
+    event_bus: EventBus,
+    /// Assembles provider requests from session history + tool definitions.
+    context_assembler: ContextAssembler,
+    /// Runner behavior knobs.
+    config: RunnerConfig,
+    /// Message transcript appended turn by turn.
+    messages: Vec<Message>,
+}
+
+impl SessionRunner {
+    /// Create a new runner for `session`.
+    pub fn new(
+        session: Session,
+        provider: Arc<dyn LlmProvider>,
+        tools: ToolRegistry,
+        event_bus: EventBus,
+        context_assembler: ContextAssembler,
+        config: RunnerConfig,
+    ) -> Self {
+        Self {
+            session,
+            provider,
+            tools,
+            event_bus,
+            context_assembler,
+            config,
+            messages: Vec::new(),
+        }
+    }
+
+    /// Returns an immutable reference to the session.
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// Returns a mutable reference to the session.
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
+    /// Returns the message transcript accumulated so far this run.
+    pub fn messages(&self) -> &[Message] {
+        &self.messages
+    }
+
+    /// Returns the runner configuration.
+    pub fn config(&self) -> &RunnerConfig {
+        &self.config
+    }
+
+    /// Returns the tool definitions assembled from the registry.
+    pub fn tool_definitions(&self) -> Vec<ToolDefinition> {
+        self.tools.definitions()
+    }
+
+    /// Returns a reference to the tool registry.
+    pub fn tools(&self) -> &ToolRegistry {
+        &self.tools
+    }
+
+    /// Returns a mutable reference to the tool registry.
+    pub fn tools_mut(&mut self) -> &mut ToolRegistry {
+        &mut self.tools
+    }
+
+    /// Run one multi-step turn.
+    ///
+    /// # Behavior
+    ///
+    /// 1. If `cancel_token` is already cancelled, return
+    ///    [`AgentError::Cancelled`] immediately.
+    /// 2. If `user_input` is `Some`, append a user message to the session.
+    /// 3. Loop: assemble context, stream a completion from the provider,
+    ///    publish deltas to the event bus, append the assistant message,
+    ///    and — when tool calls were requested — execute them (sequentially
+    ///    or concurrently per [`RunnerConfig::parallel_tool_execution`]),
+    ///    publish lifecycle events, and append tool result messages.
+    /// 4. Return [`TurnResult::Completed`] when the assistant emits no tool
+    ///    calls, [`TurnResult::QuestionAsked`] when it invokes the
+    ///    interactive `question` tool, [`AgentError::Cancelled`] on
+    ///    cancellation, or [`AgentError::MaxStepsExceeded`] when the step
+    ///    budget is exhausted.
+    pub async fn run_turn(
+        &mut self,
+        user_input: Option<&str>,
+        cancel_token: CancellationToken,
+    ) -> Result<TurnResult, AgentError> {
+        if cancel_token.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+
+        if let Some(input) = user_input {
+            self.record_message(Message::user(self.session.id, input));
+        }
+
+        let mut step_count: usize = 0;
+        let mut total_usage = TokenUsage::default();
+
+        loop {
+            if cancel_token.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            if step_count >= self.config.max_steps {
+                return Err(AgentError::MaxStepsExceeded(step_count));
+            }
+
+            trace!(
+                session_id = %self.session.id,
+                step = step_count,
+                "starting runner step"
+            );
+
+            let request =
+                self.context_assembler
+                    .assemble(&self.session, &self.tool_definitions())?;
+
+            let message = self.run_step(&request, &cancel_token).await?;
+
+            if let Some(usage) = message.token_usage {
+                total_usage.input_tokens = total_usage.input_tokens.saturating_add(usage.input_tokens);
+                total_usage.output_tokens = total_usage.output_tokens.saturating_add(usage.output_tokens);
+                total_usage.reasoning_tokens = total_usage.reasoning_tokens.saturating_add(usage.reasoning_tokens);
+                total_usage.cache_read_tokens = total_usage.cache_read_tokens.saturating_add(usage.cache_read_tokens);
+                total_usage.cache_write_tokens = total_usage.cache_write_tokens.saturating_add(usage.cache_write_tokens);
+            }
+
+            self.record_message(message.clone());
+            step_count += 1;
+
+            let _ = self.event_bus.publish(SystemEvent::StepProgress {
+                session_id: self.session.id,
+                step_index: step_count.saturating_sub(1),
+                token_usage: message.token_usage.unwrap_or_default(),
+                duration_ms: 0,
+            });
+
+            // No tool calls -> the turn is complete.
+            if message.tool_calls.is_empty() {
+                return Ok(TurnResult::Completed {
+                    final_message: message,
+                    steps: step_count,
+                    total_usage,
+                });
+            }
+
+            // Interactive question -> hand control back to the caller without
+            // executing any tool calls.
+            if let Some(question_call) =
+                message.tool_calls.iter().find(|call| call.name == "question")
+            {
+                return Ok(TurnResult::QuestionAsked {
+                    question_tool_call: question_call.clone(),
+                    steps: step_count,
+                });
+            }
+
+            let results = self.execute_tool_calls(&message, &cancel_token).await?;
+            for (call, result) in &results {
+                let _ = self.event_bus.publish(SystemEvent::ToolCompleted {
+                    session_id: self.session.id,
+                    message_id: message.id,
+                    call_id: call.id.clone(),
+                    is_error: result.is_error,
+                });
+            }
+            for (call, result) in results {
+                self.record_message(Message::tool(
+                    self.session.id,
+                    &call.id,
+                    &result.output,
+                    result.is_error,
+                ));
+            }
+
+            if step_count >= self.config.max_steps {
+                return Err(AgentError::MaxStepsExceeded(step_count));
+            }
+        }
+    }
+
+    /// Record `message` in both the runner transcript and the context
+    /// assembler, so the next step is assembled from the full history.
+    fn record_message(&mut self, message: Message) {
+        self.context_assembler.push_message(message.clone());
+        self.messages.push(message);
+    }
+
+    /// Stream one provider turn and materialize it into an assistant
+    /// [`Message`].
+    ///
+    /// Thinking and content deltas are published to the event bus as they
+    /// arrive; cancellation is polled between chunks.
+    async fn run_step(
+        &self,
+        request: &CompletionRequest,
+        cancel_token: &CancellationToken,
+    ) -> Result<Message, AgentError> {
+        let message_id = MessageId::new();
+        let mut stream = self.provider.stream(request).await.map_err(AgentError::from)?;
+        let mut accumulator = StreamAccumulator::new(self.session.id);
+
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(AgentError::from)?;
+            if cancel_token.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            match &chunk {
+                StreamChunk::Thinking(delta) => {
+                    let _ = self.event_bus.publish(SystemEvent::ThinkingDelta {
+                        session_id: self.session.id,
+                        message_id,
+                        delta: delta.clone(),
+                    });
+                }
+                StreamChunk::Content(delta) => {
+                    let _ = self.event_bus.publish(SystemEvent::TokenDelta {
+                        session_id: self.session.id,
+                        message_id,
+                        delta: delta.clone(),
+                    });
+                }
+                StreamChunk::ToolCall(_) | StreamChunk::Usage(_) | StreamChunk::Done(_) => {}
+            }
+            accumulator.process_chunk(chunk)?;
+        }
+
+        let mut message = accumulator.into_message();
+        message.id = message_id;
+        trace!(
+            session_id = %self.session.id,
+            message_id = %message.id,
+            "assistant turn materialized"
+        );
+        Ok(message)
+    }
+
+    /// Execute every tool call in `assistant_message` and return the
+    /// results paired with their calls.
+    ///
+    /// Tool errors (except cancellation) are converted into error tool
+    /// results so the model can observe and recover from them; cancellation
+    /// aborts the whole turn immediately.
+    async fn execute_tool_calls(
+        &self,
+        assistant_message: &Message,
+        cancel_token: &CancellationToken,
+    ) -> Result<Vec<(ToolCall, ToolResult)>, AgentError> {
+        let message_id = assistant_message.id;
+        let workspace_dir = self.context_assembler.workspace_root().to_path_buf();
+        let call_count = assistant_message.tool_calls.len();
+
+        // Announce every invocation before any tool starts running.
+        for call in &assistant_message.tool_calls {
+            let _ = self.event_bus.publish(SystemEvent::ToolStarted {
+                session_id: self.session.id,
+                message_id,
+                call_id: call.id.clone(),
+                tool_name: call.name.clone(),
+            });
+        }
+
+        let base_ctx = ToolContext {
+            session_id: self.session.id,
+            message_id,
+            workspace_dir,
+            cancellation_flag: cancel_token.flag(),
+        };
+
+        let execute_one = |call: ToolCall| async {
+            let ctx = ToolContext {
+                session_id: base_ctx.session_id,
+                message_id: base_ctx.message_id,
+                workspace_dir: base_ctx.workspace_dir.clone(),
+                cancellation_flag: base_ctx.cancellation_flag.clone(),
+            };
+            match self.tools.execute(&ctx, &call).await {
+                Ok(result) => Ok((call, result)),
+                Err(ToolError::Cancelled) => Err(AgentError::Cancelled),
+                Err(error) => {
+                    let call_id = call.id.clone();
+                    Ok((
+                        call,
+                        ToolResult {
+                            call_id,
+                            output: error.to_string(),
+                            is_error: true,
+                        },
+                    ))
+                }
+            }
+        };
+
+        let mut results = Vec::with_capacity(call_count);
+        if self.config.parallel_tool_execution && call_count > 1 {
+            let futures: Vec<_> = assistant_message
+                .tool_calls
+                .iter()
+                .cloned()
+                .map(execute_one)
+                .collect();
+            for outcome in join_all(futures).await {
+                match outcome {
+                    Ok(pair) => results.push(pair),
+                    Err(AgentError::Cancelled) => return Err(AgentError::Cancelled),
+                    Err(other) => return Err(other),
+                }
+            }
+        } else {
+            for call in &assistant_message.tool_calls {
+                results.push(execute_one(call.clone()).await?);
+            }
+        }
+        Ok(results)
+    }
+}

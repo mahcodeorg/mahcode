@@ -650,6 +650,7 @@ name = "mahcode-agent"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "mahcode-core",
  "mahcode-provider",
  "mahcode-tools",

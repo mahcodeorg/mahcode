@@ -11,8 +11,10 @@
 
 pub mod context;
 pub mod error;
+pub mod runner;
 
 pub use error::AgentError;
+pub use runner::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};
 
 pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage, ToolDefinition};
 
@@ -20,3 +22,5 @@ pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage,
 mod context_tests;
 #[cfg(test)]
 mod lib_tests;
+#[cfg(test)]
+mod runner_tests;

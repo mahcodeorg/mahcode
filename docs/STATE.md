@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 4 Unit 4.1 complete — `mahcode-agent` crate wired into the workspace, `AgentError` enum and `ContextAssembler` implemented with sibling tests; all workspace gates pass.  
+**Current Status:** Phase 4 Unit 4.2 complete — `SessionRunner` step loop implemented in `runner.rs` with sibling `runner_tests.rs` (9 tests), re-exported from `mahcode-agent` lib root; all workspace gates pass.  
 **Last Updated:** 2026-10-27  
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -23,7 +23,7 @@
 | **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core models, Thinking, Telemetry, Bus, Tool trait, Hooks |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | **DONE** | 100% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo`, `question` all done |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | IN PROGRESS | ~85% | Unit 3.1 provider foundation done; 3.2 OpenAI done; 3.3 Anthropic done; 3.4 stream accumulator done; Gemini next |
-| **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | IN PROGRESS | ~5% | Step loop, compaction, YAML agent parser, child sessions |
+| **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | IN PROGRESS | ~25% | Unit 4.1 context assembly done; Unit 4.2 session runner step loop done; compaction, YAML agent parser, child sessions remaining |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, SQLite persistence, MCP |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | TODO | 0% | React/Tailwind, OpenCode polish, subagent drawer |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
@@ -71,6 +71,7 @@
 
 ### Phase 4: Session Runner & Subagents (`mahcode-agent`)
 - [x] **Unit 4.1**: `mahcode-agent` crate setup & context assembler — crate scaffolded and wired into root `Cargo.toml` (`members` + `default-members`, `tempfile` added to workspace dev-dependencies); `error.rs` with `AgentError` (`Provider`, `ToolExecution`, `ToolNotFound`, `Cancelled`, `MaxStepsExceeded`, `ContextTooLarge`, `CompactionFailed`, `SubagentError`, `OverseerError`, `Io`, `Serialization`); `context.rs` with `ContextConfig` and `ContextAssembler::assemble` building system instructions from base prompt + workspace instruction files (e.g. `AGENTS.md`), translating session messages (preserving `thinking` and `token_usage`), propagating `ToolDefinition`s, and enforcing the `max_context_tokens` budget; sibling `context_tests.rs` (10 tests) and `lib_tests.rs` (4 tests); all gates pass.
+- [x] **Unit 4.2**: Session runner step loop — `runner.rs` with `CancellationToken`, `RunnerConfig` (`max_steps` default 50, `parallel_tool_execution` default true), `TurnResult` (`Completed`/`QuestionAsked`), `SessionRunner` owning session, provider (`Arc<dyn LlmProvider>`), tool registry, event bus, context assembler, and message transcript; `run_turn` loops: cancel check → append user input → assemble context → stream via `StreamAccumulator` publishing `ThinkingDelta`/`TokenDelta` → append assistant message → return `Completed` on no tool calls, `QuestionAsked` on the `question` tool, else execute tool calls sequentially or concurrently via `join_all`, publish `ToolStarted`/`ToolCompleted`, append `Message::tool` results, enforce `MaxStepsExceeded`; `session()`, `session_mut()`, `messages()`, `tools()`, `tool_definitions()` accessors. Sibling `runner_tests.rs` (9 tests) with a scripted `MockProvider` and `MockTool`: text-only completion in 1 step, tool-calling chain across 2 turns, concurrent parallel execution, question-tool short-circuit, cancellation before start and mid-stream, max-steps boundary (1 and 0), and event-bus observability of thinking/token/tool lifecycle events; `lib.rs` gains `pub mod runner` and re-exports `CancellationToken`, `RunnerConfig`, `SessionRunner`, `TurnResult`; `futures-util` added to `mahcode-agent` dependencies; all gates pass.
 
 ---
 
@@ -91,9 +92,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 4 Unit 4.1) |
-| Test Suite | `cargo test --workspace` | **Pass — 289/289 tests** (2026-10-27, Phase 4 Unit 4.1; +14 vs Unit 3.5 baseline: 14 new `mahcode-agent` tests) |
-| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 4 Unit 4.1) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 4 Unit 4.2) |
+| Test Suite | `cargo test --workspace` | **Pass — 298/298 tests** (2026-10-27, Phase 4 Unit 4.2; +9 vs Unit 4.1 baseline: 9 new `mahcode-agent` runner tests) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 4 Unit 4.2) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest file runner_tests.rs 747 lines (hard cap 1,000; target 300–500); workspace max unchanged anthropic.rs 532 lines |
 | Max File Size (<1000 lines) | Script check | **Compliant** — largest file context_tests.rs 265 lines in new crate; workspace max unchanged gemini.rs 440 / anthropic.rs 532 lines (hard cap 1,000; target 350) |
 
 | Gate Check | Command | Status |
