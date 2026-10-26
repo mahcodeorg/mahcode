@@ -390,6 +390,19 @@ When a primary agent executes the `subagent` tool:
 - Clicking or focusing on the badge opens a **view-only inspection drawer** in both Web UI and TUI.
 - The drawer displays the child session's full isolated streaming transcript (thinking, tool cards, steps) in real time without polluting or cluttering the primary user conversation.
 
+### F. Layout Boundaries: Inline Chat Stream vs. Right-Hand Sidebar
+To avoid visual fragmentation and ensure chronological clarity, `mahcode` strictly partitions what renders in the main chat versus the right-hand sidebar:
+1. **Main Chat (The Single Source of Execution Truth):**
+   - All tool calls, bash commands, and command outputs live **strictly inline** within the main conversation stream.
+   - **Bash & Shell Invocations:** Rendered as terminal prompts (`$ <command>`) with mono typography, standard error/output separation, and collapsible previous output blocks (e.g. `(21 earlier lines)`).
+   - **File Edits & Diffs:** Rendered inline as syntax-highlighted diffs (`+` green, `-` red).
+   - **Thinking & CoT:** Rendered inline as collapsible accordions (`+ Thought · 21.2s`).
+   - Tool calls and bash execution are **never** hidden or relegated to sidebars.
+2. **Right-Hand Sidebar (Pure Telemetry & Overview — Zero Execution Clutter):**
+   - **Context Meter:** Token usage (`63,287 tokens, 6% used`) with compaction threshold gauge.
+   - **MCP Server Status:** Real-time health list (`● gsd Connected`, `● macos-mcp Connected`, etc.).
+   - **Running Subagents Panel:** High-level overview of active child sessions across the workspace (agent badge, elapsed duration `18m 2s`, active state `Running`). Clicking a subagent opens its isolated view drawer; it contains zero raw tool calls or terminal logs.
+
 ---
 
 ## 11. Code Structure & Size Management

@@ -77,12 +77,18 @@ Implement tools matching OpenCode's interfaces:
   - Provide debugging resources (`mahcode://sessions`, `mahcode://transcript`) and debugging tools (`debug_inspect_session`, `debug_inject_message`, `debug_cancel_subagent`).
 
 ## Phase 6: High-Fidelity Web UI (`frontend/`)
-- Modern React + TypeScript + Tailwind CSS workspace:
-  - Clean OpenCode-inspired typography, subtle borders, and precise paddings.
-  - Collapsible Thinking Accordion: live animated thinking spinner with elapsed timer (`Thinking... (4.2s)`), collapses to `Thought for 6s` when finished with expandable full CoT trace.
-  - Streaming markdown rendering with syntax highlighting and KaTeX LaTeX support.
-  - Collapsible tool invocation cards showing arguments, syntax-highlighted code previews, diffs, and streaming terminal output.
-  - Real-time status indicators (model badge, token counter, cache metrics, latency, cost).
+- Modern React + TypeScript + Vite + Tailwind CSS workspace:
+  - Clean OpenCode-inspired typography, subtle 1px borders, and pure terminal aesthetic.
+  - **Inline Main Chat Stream:**
+    - Tool calls and bash executions render strictly inline in the main chat (e.g. `$ <command>`, stdout/stderr, and `(N earlier lines)` collapsible logs).
+    - Collapsible Thinking Accordion: live animated thinking spinner with elapsed timer (`Thinking... (4.2s)`), collapses to `Thought for 6s` when finished with expandable full CoT trace.
+    - Streaming markdown rendering with syntax highlighting and KaTeX LaTeX support.
+    - Collapsible tool invocation cards showing arguments, syntax-highlighted code previews, diffs, and streaming terminal output.
+    - Real-time status indicators (model badge, token counter, cache metrics, latency, cost).
+  - **Right-Hand Sidebar (Telemetry & Management Only):**
+    - High-level running subagents panel (active badges, timers, inspect triggers — zero raw tool/bash clutter).
+    - Session context usage meter (`tokens, % used`).
+    - Connected MCP servers live status list.
 - Subagent Inspector Drawer:
   - Side panel opening on subagent click.
   - Displays real-time child session logs, thinking traces, and tool actions in **view-only** mode (no direct input).
