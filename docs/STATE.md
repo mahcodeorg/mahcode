@@ -1,0 +1,71 @@
+# Project State: `mahcode`
+
+**Current Status:** Phase 0 (Project Initialization & Architecture Blueprint)  
+**Last Updated:** 2026-10-26  
+**Active Lead Agent:** Orchestrator  
+
+---
+
+## 1. Quick Resume Summary
+
+`mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
+
+- **Current Step:** Establishing project foundation, planning documents, and rules.
+- **Next Step:** Workspace Cargo configuration and `mahcode-core` type contracts.
+
+---
+
+## 2. Roadmap Execution Tracker
+
+| Phase | Description | Status | Progress | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 0** | Blueprint, Ground Rules & Planning | **IN PROGRESS** | 80% | `AGENTS.md`, `STATE.md`, roadmap established |
+| **Phase 1** | Workspace Setup & `mahcode-core` | TODO | 0% | Core types, Session, Message, Bus, Tool trait |
+| **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | TODO | 0% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo` |
+| **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
+| **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
+| **Phase 5** | High-Fidelity TUI (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, subagent inspection, layout |
+| **Phase 6** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, config discovery, interactive prompts |
+
+---
+
+## 3. Work Unit Granular Status
+
+### Phase 0: Project Blueprint
+- [x] **Unit 0.1**: Analyze OpenCode architecture and J-Code pitfalls.
+- [x] **Unit 0.2**: Author root `AGENTS.md` (autonomy directive, file limit rules, test separation, subagent principles).
+- [x] **Unit 0.3**: Initialize `docs/STATE.md` and `docs/planning/` documentation.
+- [ ] **Unit 0.4**: Initial commit of foundation documents.
+
+### Phase 1: Workspace & Core Contracts (Planned)
+- [ ] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies.
+- [ ] **Unit 1.2**: Implement `mahcode-core` session, message, and role models (with separate `*_tests.rs`).
+- [ ] **Unit 1.3**: Implement event bus (tokio broadcast channel) and system event types.
+- [ ] **Unit 1.4**: Define the `AsyncTool` trait, input/output schemas, and execution context.
+
+---
+
+## 4. Verification Gates
+
+| Gate Check | Command | Status |
+| :--- | :--- | :--- |
+| Compilation | `cargo check --workspace` | Pending Workspace Init |
+| Test Suite | `cargo test --workspace` | Pending Workspace Init |
+| Linter | `cargo clippy --workspace -- -D warnings` | Pending Workspace Init |
+| Max File Size (<1000 lines) | Script check | Compliant (docs only) |
+
+---
+
+## 5. Architectural Decision Log
+
+- **ADR-001: Abandon Swarm Protocol in Favor of Subagents.**  
+  *Context:* J-Code implemented a peer gossip swarm with complex DAGs and communication channels that proved unstable and confusing for models.  
+  *Decision:* Adopt OpenCode's hierarchical session model where the main chat spawns isolated child subagent sessions via the `subagent` tool.
+
+- **ADR-002: Strict File Length & Test Separation.**  
+  *Context:* J-Code suffered from 3,000+ line monoliths (`ui.rs`, `ui_input.rs`, `todo.rs`) which overwhelmed LLM context windows and prevented efficient agent code editing.  
+  *Decision:* Enforce a 1,000-line hard cap (target 200–400 lines) and require tests to live in separate files (`*_tests.rs` or `tests/`).
+
+- **ADR-003: 1:1 Parity with OpenCode Tooling.**  
+  *Context:* Custom tool schemas confuse standard coding models.  
+  *Decision:* Copy OpenCode's exact parameter names, schemas, and return conventions (`read`, `edit`, `write`, `patch`, `shell`, `grep`, `glob`, `todo`, `subagent`).

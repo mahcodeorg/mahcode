@@ -1,0 +1,69 @@
+# Project Roadmap & Execution Plan
+
+This document details the multi-phase implementation roadmap for `mahcode`.
+
+---
+
+## Phase 0: Foundations & Architecture Alignment (Current)
+- Establish ground rules, autonomy directive, and documentation framework.
+- Finalize architectural specification comparing OpenCode and J-Code.
+- Commit initial documentation baseline.
+
+## Phase 1: Workspace Skeleton & Core Domain (`mahcode-core`)
+- Root `Cargo.toml` configured with workspace inheritance (`tokio`, `serde`, `thiserror`, `anyhow`, `tracing`).
+- Define core domain entities:
+  - `SessionId`, `MessageId`, `Session`, `Message`, `Role`, `ToolCall`, `ToolResult`.
+  - Event Bus: Async pub/sub for decoupling the engine from terminal UIs.
+  - `AsyncTool` trait: Specification, parameter schema (JSON Schema via `schemars`), async execution, error handling.
+- Verification: Unit tests in dedicated `*_tests.rs` files; zero compiler warnings.
+
+## Phase 2: OpenCode-Equivalent Tooling Suite (`mahcode-tools`)
+Implement tools matching OpenCode's interfaces:
+1. `read`: File and directory reader with 1-based line numbering prefix `<line>: <content>`, offset, and line limit.
+2. `write`: File writer with recursive parent directory creation.
+3. `edit`: Exact string search & replace (`oldString`, `newString`, `replaceAll`), strictly verifying exact matches.
+4. `patch`: Unified diff application.
+5. `shell`: Sandboxed command execution with timeouts and output truncation guards.
+6. `grep`: Fast ripgrep-based search across workspace.
+7. `glob`: File pattern matching.
+8. `todo`: Task management tool maintaining structured checklists.
+- Verification: Test suite for each tool in separate `tool_name_tests.rs` files.
+
+## Phase 3: LLM Provider Client (`mahcode-provider`)
+- Unified interface for multi-model interactions:
+  - Anthropic (Claude 3.5 Sonnet, Haiku, Opus) with tool use & streaming.
+  - OpenAI (GPT-4o, o1, o3-mini) with tool use & streaming.
+  - OpenRouter / Gemini providers.
+- Server-Sent Events (SSE) streaming accumulator returning tokens, reasoning chunks, and parsed tool calls.
+- Verification: Mock SSE stream tests for all providers.
+
+## Phase 4: Agent Runner & Subagent Engine (`mahcode-agent`)
+- `SessionRunner` loop:
+  1. Assemble context (system prompt, instruction files, history, active tools).
+  2. Invoke model provider via streaming client.
+  3. Stream tokens to event bus.
+  4. If tool calls are generated: validate and execute tools concurrently or sequentially.
+  5. Append tool results to session history.
+  6. Check termination condition (max steps, assistant final response, or question asked).
+- `subagent` tool:
+  - Parses agent profiles from YAML frontmatter in `~/.config/mahcode/agents/*.md` and `.mahcode/agents/*.md`.
+  - Spawns isolated child `Session` instances.
+  - Supports foreground mode (synchronously returns final output to caller) and background mode (async job that pushes completion event to parent inbox).
+
+## Phase 5: High-Polish Terminal UI (`mahcode-tui`)
+- Built on `ratatui` and `crossterm`.
+- Salvaged and cleanly modularized components from `jcode-tui-markdown`:
+  - Beautiful syntax-highlighted code blocks (`syntect`).
+  - Terminal markdown layout, headers, bullet lists, and tables.
+  - Responsive padding and border chrome replicating OpenCode's visual elegance.
+- Chat view with:
+  - Streaming token rendering.
+  - Tool call cards (collapsible parameters and outputs).
+  - Status indicator (spinner, model badge, active tokens).
+  - Subagent inspection pane: Clickable/navigable view showing child agent execution in real time (view-only, no input interference).
+  - Multi-line prompt input box with history and keybindings.
+
+## Phase 6: CLI Integration & Polish (`mahcode-cli`)
+- CLI command line interface (flags, `--model`, `--continue`, `--agent`).
+- Context auto-discovery (`AGENTS.md` upward walk).
+- Integration test suite and packaging.
