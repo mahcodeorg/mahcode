@@ -316,14 +316,29 @@ pub enum HookDecision {
 
 ## 6.1 The Overseer Architecture: Unopinionated Meta-Supervision (`.mahcode/overseer/`)
 
-Sitting above the Manager is the **Overseer** — an unopinionated, user-programmable meta-supervisor. While the Manager is busy orchestrating tools and subagents, the Overseer observes the session from an elevated plane and intervenes whenever the Manager drifts, loops, stalls, or fails.
+Sitting above the Manager is the **Overseer** — an unopinionated, user-programmable meta-supervisor. Instead of hardcoding ad-hoc magical actions or brittle control DSLs, **the Overseer is built entirely on standard, reusable System & Session Tools (`AsyncTool`)**.
 
-### A. Discovery & File Format
+The exact same underlying tools are shared across:
+1. **The Overseer LLM** (via native tool calling in response to watcher/onstop prompts).
+2. **The User Interface & Slash Commands** (`/compact`, `/summary`, `/sessions`, double-ESC cancellation).
+3. **The Embedded MCP Debugger** (`/mcp` and `mahcode mcp` stdio tools).
+
+### A. Core Reusable Session Management Tools
+
+| Tool | Parameters | Description & Reusability |
+| :--- | :--- | :--- |
+| `send_message` | `session_id`, `text`, `role` (optional, default `"user"`) | Injects a message/directive into a session's history and awakens the runner if stalled. Used by Overseer "pokes", user inputs, and MCP injection. |
+| `compact` | `session_id`, `custom_prompt` (optional), `keep_recent` (optional) | Triggers context compaction, synthesizing a `<conversation-checkpoint>`. Identical logic used by manual `/compact`, auto-compactor at 85% ceiling, and Overseer. |
+| `interrupt` | `session_id`, `reason` | Signals the cancellation token for the active step and all running child subagents (coloring them red as `Interrupted`). Used by Overseer drift aborts, double-ESC keybinding, and MCP. |
+| `inspect_session` | `session_id`, `limit` (optional) | Retrieves structured history, thinking CoT, tool outputs, and status. Used by Overseer watcher, UI inspector drawer, and MCP. |
+| `terminate` | `session_id`, `reason` | Marks the session completed and cleanly stops background listeners. |
+
+### B. Discovery & Recipe File Format
 Overseer recipes are plain Markdown files with YAML frontmatter headers stored in:
 - **Project-Local:** `.mahcode/overseer/*.md`
 - **Global:** `~/.config/mahcode/overseer/*.md`
 
-### B. Core Overseer Recipes
+The frontmatter specifies execution triggers, context limits, and the tools the Overseer is allowed to call:
 
 #### 1. `watcher.md` — Periodic & Frequency-Based Drift Guard
 Runs periodically in the background based on message counts or elapsed time:
@@ -334,12 +349,11 @@ frequency:
   interval: "30m"    # Or execute every 30 minutes of active session time
 context_window: 25   # Ingest the last 25 messages for analysis
 model: "openai/gpt-4o-mini" # Optional fast/cheap model override
-actions:
-  - slap             # Force restart current turn with corrective feedback
-  - interrupt        # Immediately halt session and alert channel
-  - inject_message   # Inject directive into Manager's history
-  - compact          # Force compaction
-  - terminate        # Abort session completely
+tools:
+  - send_message     # Inject corrective guidance or poke
+  - interrupt        # Halt current runaway execution
+  - compact          # Trigger compaction
+  - inspect_session  # Examine detailed history if needed
 ---
 
 Analyze the last N messages against the current project plan in STATE.md.
@@ -348,7 +362,7 @@ Check for:
 2. Repetitive loops: Has the manager run the same failing tool command more than 3 times?
 3. Inactivity/paralysis: Is the manager producing non-actionable chatter?
 
-If drifting or looping, issue an `interrupt` or `slap` with the exact corrective instruction:
+If drifting or looping, call `interrupt(session_id, reason)` or call `send_message(session_id, text)` with corrective instruction:
 "You have drifted from Unit X. Cease this investigation and refocus on..."
 ```
 
@@ -361,9 +375,8 @@ Triggered automatically when:
 ```markdown
 ---
 context_window: 20
-actions:
-  - inject_message
-  - restart_turn
+tools:
+  - send_message
 ---
 
 The session has stopped or finished its immediate turn.
@@ -371,7 +384,7 @@ Inspect STATE.md and the last messages:
 - Did the manager stop prematurely while unfinished work units remain?
 - Is the manager asking the user for routine permission instead of executing autonomously?
 
-If so, "poke" the manager with an injected user/system directive:
+If so, "poke" the manager by calling `send_message(session_id, text)`:
 "Do not stop. You still have unfinished units in STATE.md. Proceed immediately to the next unit."
 ```
 
@@ -390,7 +403,7 @@ Summarize the preceding conversation into a structured `<conversation-checkpoint
 3. Verified Gate Results
 4. Active Work Units & Open Blockers
 ```
-*Chain Rule:* When `compact.md` completes compaction, `onstop.md` (if enabled) immediately fires on the newly compacted context to ensure smooth continuity!
+*Chain Rule:* When `compact.md` completes compaction, `onstop.md` (if enabled) immediately fires on the newly compacted context so the Manager is smoothly re-prompted.
 
 ### C. Controls & UI Experience: `/overseer`
 - **Default State:** **Disabled by default** so standard workflows remain lightweight.
