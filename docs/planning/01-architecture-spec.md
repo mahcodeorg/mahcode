@@ -177,7 +177,52 @@ Aesthetics and visual clarity are primary design requirements.
 
 ---
 
-## 6. Code Structure & Size Management
+## 6. Extensible Lifecycle Hooks & Autonomous Watchdog Engine
+
+`mahcode` embeds a first-class **Hooks & Watchdog architecture** into the core runtime. This allows external scripts, plugins, and background supervisors to intercept, observe, or steer the agent without hacking the main chat or UI loops.
+
+### A. Lifecycle Hook Points
+The engine fires typed hook events at distinct execution junctures:
+1. **Session Hooks:**
+   - `SessionStart` / `SessionEnd`
+   - `SessionIdle` (session went quiet with unresolved tasks)
+2. **Turn & Step Hooks:**
+   - `TurnStart` (new user prompt or subagent dispatch received)
+   - `TurnEnd` (agent finished its step or stream ended)
+   - `AgentInterrupted` (user aborted or connection severed)
+   - `AgentTimedOut` (step exceeded configured execution window)
+   - `AgentError` (upstream provider failure, rate limit, or model crash)
+3. **Tool Execution Hooks:**
+   - `PreTool` (gate hook: can inspect arguments, approve, modify, or block)
+   - `PostTool` (feedback hook: can append linting or compiler diagnostics to tool output)
+4. **Autonomous Watchdog ("Slap" & Drift Supervisor):**
+   - `WatchdogTick` (periodic ticker: e.g. every 10 seconds / 10 minutes)
+   - Can inspect the last $N$ messages, check against `STATE.md`, detect circular loops, paralysis, or drift, and intervene.
+
+### B. Hook Decisions & Intervention
+A hook does not merely log data; it can return an actionable `HookDecision`:
+```rust
+pub enum HookDecision {
+    /// Proceed normally with execution
+    Pass,
+    /// Block a proposed tool call with a concrete reason returned to the model
+    BlockTool { reason: String },
+    /// Append immediate synthetic feedback or linter errors into tool output
+    ToolFeedback { output: String },
+    /// Inject a corrective prompt or directive into session history
+    InjectMessage { role: Role, content: String },
+    /// Autonomous intervention ("Slap"): abort stalled action and force agent to refocus
+    Slap { corrective_prompt: String, restart_turn: bool },
+}
+```
+
+### C. Handlers: Internal Watchdogs & External Scripts
+- **Internal Handlers:** High-performance async Rust handlers registered on the `HookRegistry` (such as the drift detector or timeout monitor).
+- **External Handlers:** Shell scripts or executables configured in `config.toml` (e.g. `pre_tool = "scripts/lint_guard.sh"`) receiving JSON payload via stdin / env.
+
+---
+
+## 7. Code Structure & Size Management
 
 - **File Limit:** Hard cap of 1,000 lines. Aim for 200–400 lines per file.
 - **Separation of Tests:** Unit test logic must live in sibling test files (`<module>_tests.rs`) or `tests/`.

@@ -14,6 +14,7 @@ This document details the multi-phase implementation roadmap for `mahcode`.
 - Define core domain entities:
   - `SessionId`, `MessageId`, `Session`, `Message`, `Role`, `ToolCall`, `ToolResult`.
   - Event Bus: Async pub/sub for decoupling the engine from terminal UIs.
+  - Lifecycle Hooks: `HookRegistry`, `HookEvent` (TurnStart, TurnEnd, Interrupted, TimedOut, Error, PreTool, PostTool, WatchdogTick), and `HookDecision` (Pass, Block, InjectMessage, Slap).
   - `AsyncTool` trait: Specification, parameter schema (JSON Schema via `schemars`), async execution, error handling.
 - Verification: Unit tests in dedicated `*_tests.rs` files; zero compiler warnings.
 

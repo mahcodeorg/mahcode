@@ -75,3 +75,7 @@
 - **ADR-004: Client-Server Daemon Architecture with Auto-Spawn.**  
   *Context:* The agent harness needs to support CLI, TUI, and future Web or mobile clients interacting with long-running sessions and background subagents.  
   *Decision:* Implement `mahcode-server` as an Axum-powered background daemon exposing an HTTP/WebSocket API. When `mahcode` is invoked from the terminal, it checks daemon health; if absent, it displays `Launching mahcode daemon...`, starts the server, and immediately connects the TUI client.
+
+- **ADR-005: First-Class Lifecycle Hooks and Autonomous Watchdog ("Slap") Architecture.**  
+  *Context:* Autonomous agents can stall, loop, drift from the plan in `STATE.md`, or encounter silent failures. J-Code attempted an ad-hoc watchdog in the TUI (`slap.rs`), but mixing watchdog logic with TUI state caused fragility.  
+  *Decision:* Embed a decoupled `HookRegistry` directly into `mahcode-core` and the `SessionRunner` loop. Hook events cover `TurnStart`, `TurnEnd`, `AgentInterrupted`, `AgentTimedOut`, `AgentError`, `PreTool` (gating), `PostTool` (feedback), and `WatchdogTick` (periodic ticker). Hooks return actionable decisions (`Pass`, `BlockTool`, `InjectMessage`, `Slap`), allowing background watchers to steer or slap the manager back on track cleanly.
