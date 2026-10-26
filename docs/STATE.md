@@ -87,3 +87,7 @@
 - **ADR-007: Embedded MCP Debugging Server.**  
   *Context:* When autonomous agents fail or drift in complex long-running tasks, developers or external supervisor agents need immediate, low-friction visibility and intervention tools.  
   *Decision:* Embed a native MCP server inside `mahcode-server` (available via stdio `mahcode mcp` and HTTP `/mcp`). Expose live transcript resources and administrative tools (`debug_inspect_session`, `debug_inject_message`, `debug_cancel_subagent`) to enable instant live debugging from external tools (Cursor, Claude Desktop, Antigravity).
+
+- **ADR-008: Checkpoint-Based Context Compaction with Precomputation.**  
+  *Context:* Naive truncation loses critical decisions and file state, while unbounded conversations crash provider token limits.  
+  *Decision:* Implement OpenCode's structured checkpoint model: summarize older turns into a `<conversation-checkpoint>` adhering to strict template sections (Objective, Requirements, Decisions, Work State, Important Context), while preserving a verbatim tail of recent messages. Trigger precomputation in the background at 85% context usage to eliminate user-perceived latency.

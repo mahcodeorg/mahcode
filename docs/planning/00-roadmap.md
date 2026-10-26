@@ -50,6 +50,11 @@ Implement tools matching OpenCode's interfaces:
   - Parses agent profiles from YAML frontmatter in `~/.config/mahcode/agents/*.md` and `.mahcode/agents/*.md`.
   - Spawns isolated child `Session` instances.
   - Supports foreground mode (synchronously returns final output to caller) and background mode (async job that pushes completion event to parent inbox).
+- OpenCode-Style Context Compaction:
+  - Buffer-based auto-compaction and overflow triggers.
+  - Precomputation worker at 85% context ceiling.
+  - Structured `<conversation-checkpoint>` (Objective, Requirements, Decisions, Work State, Important Context).
+  - Preservation of verbatim recent message tail (`keep`).
 
 ## Phase 5: Daemon Server, Storage & MCP Debugger (`mahcode-server`)
 - SQLite Persistence Engine:

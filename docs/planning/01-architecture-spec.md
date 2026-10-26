@@ -299,7 +299,51 @@ To enable instantaneous live debugging when an agent drifts, stalls, or throws u
 
 ---
 
-## 9. Code Structure & Size Management
+## 9. Context Management & OpenCode-Style Compaction
+
+Long-running autonomous workflows inevitably exceed LLM context windows (or degrade model attention). `mahcode` replicates OpenCode's battle-tested **Checkpoint Compaction Architecture**:
+
+### A. Triggers
+1. **Auto-Compaction (`auto`):** Fires when active prompt tokens reach the compaction ceiling (keeping a configured `buffer` free, default: 15% or $\ge 16k$ tokens).
+2. **Context Overflow (`overflow`):** Triggered reactively if an upstream LLM provider returns a context window overflow error.
+3. **Manual Command (`manual`):** User triggers `/compact` in the chat or CLI.
+
+### B. Background Precomputation
+- When token usage crosses **85%** of the compaction threshold (and $\ge 64k$ tokens), a background worker generates a precomputed summary off the critical path.
+- When the threshold is reached, the precomputed checkpoint is swapped in instantaneously with zero user-facing latency.
+
+### C. Conversation Checkpoint Structure
+Instead of naive truncation, the conversation is split into:
+1. **Summarized History:** Older turns before `keepID` are compacted into a structured `<conversation-checkpoint>`.
+2. **Verbatim Tail (`keep`):** The most recent turns (default: ~20k–30k tokens) are preserved **verbatim** beside the checkpoint to maintain immediate conversational nuance.
+
+```xml
+<conversation-checkpoint>
+  <summary>
+    ## Objective
+    ...
+    ## Requirements
+    ...
+    ## Decisions
+    ...
+    ## Work State
+    ### Completed
+    ### In Progress
+    ### Blocked
+    ## Important Context (exact paths, symbols, commit/branch state)
+  </summary>
+</conversation-checkpoint>
+<!-- Verbatim recent messages follow directly -->
+```
+
+### D. Strict Summary Invariants
+- **Do not restate static instructions:** Excludes `AGENTS.md`, environment specs, or tool docs (which are injected freshly on every turn anyway).
+- **Preserve exact technical tokens:** Exact file paths, git status (staged/uncommitted), error traces, and function signatures must never be paraphrased or hallucinated.
+- **Recursive updates:** When a checkpoint already exists, subsequent compactions consolidate into a single clean checkpoint rather than nesting summaries inside summaries.
+
+---
+
+## 10. Code Structure & Size Management
 
 - **File Limit:** Hard cap of 1,000 lines. Aim for 200–400 lines per file.
 - **Separation of Tests:** Unit test logic must live in sibling test files (`<module>_tests.rs`) or `tests/`.
