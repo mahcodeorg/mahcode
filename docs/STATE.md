@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 2 Unit 2.2 complete (`mahcode-tools` OpenCode-equivalent `write` tool)  
+**Current Status:** Phase 2 Unit 2.3 complete (`mahcode-tools` OpenCode-equivalent `edit` tool)  
 **Last Updated:** 2026-10-26  
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 2 Unit 2.2 implemented and verified — OpenCode-equivalent `write` tool (`write.rs` + `write_tests.rs`).
-- **Next Step:** Phase 2 continues with remaining tools (`write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo`).
+- **Current Step:** Phase 2 Unit 2.3 implemented and verified — OpenCode-equivalent `edit` tool (`edit.rs` + `edit_tests.rs`).
+- **Next Step:** Phase 2 continues with remaining tools (`patch`, `shell`, `glob`, `grep`, `todo`).
 
 ---
 
@@ -21,7 +21,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
 | **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core models, Thinking, Telemetry, Bus, Tool trait, Hooks |
-| **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | IN PROGRESS | 14% | `read` done; `write` done; `edit`, `patch`, `shell`, `glob`, `grep`, `todo` remaining |
+| **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | IN PROGRESS | 29% | `read`, `write`, `edit` done; `patch`, `shell`, `glob`, `grep`, `todo` remaining |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, SQLite persistence, MCP |
@@ -54,6 +54,7 @@
 ### Phase 2: OpenCode Tooling Suite (`mahcode-tools`)
 - [x] **Unit 2.1**: `mahcode-tools` crate setup + OpenCode-equivalent `read` tool (`read.rs` + `read_tests.rs`), root workspace members updated.
 - [x] **Unit 2.2**: Implement `write` tool (`write.rs` + `write_tests.rs`).
+- [x] **Unit 2.3**: Implement `edit` tool (`edit.rs` + `edit_tests.rs`, `lib.rs` module export).
 
 ---
 
@@ -61,10 +62,10 @@
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 2.2) |
-| Test Suite | `cargo test --workspace` | **Pass — 95/95 tests** (2026-10-26, Unit 2.2) |
-| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Unit 2.2) |
-| Max File Size (<1000 lines) | Script check | **Compliant** — all files under 380 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-26, Unit 2.3) |
+| Test Suite | `cargo test --workspace` | **Pass — 107/107 tests** (2026-10-26, Unit 2.3) |
+| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Unit 2.3) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — edit.rs 231, edit_tests.rs 399, lib.rs 16 (hard cap 1,000) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

@@ -6,8 +6,11 @@
 //!
 //! Unit 2.1: `read` tool.
 //! Unit 2.2: `write` tool.
+//! Unit 2.3: `edit` tool.
 
 pub mod read;
 pub mod write;
+pub mod edit;
 pub use read::*;
 pub use write::*;
+pub use edit::*;
