@@ -397,7 +397,7 @@ pub fn parse_anthropic_sse(
         "content_block_start" => parse_content_block_start(data),
         "content_block_delta" => parse_content_block_delta(data),
         "message_delta" => parse_message_delta(data),
-        "message_stop" => Ok(vec![StreamChunk::Done]),
+        "message_stop" => Ok(vec![StreamChunk::Done(None)]),
         "error" => parse_error(data),
         // Unknown events (e.g. `ping`) are silently ignored.
         _ => Ok(Vec::new()),

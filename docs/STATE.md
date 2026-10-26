@@ -10,7 +10,7 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 3 reviewer nits complete. Architecture specs updated to include Overseer run debuggability, SQLite persistence (`overseer_runs`), header status indicator pill, and dedicated Overseer Inspector Drawer. All gates pass.
+- **Current Step:** Phase 3 Unit 3.5 Gemini provider complete (`gemini.rs`, `gemini_tests.rs`, `StreamChunk::Done` finish-reason payload). All gates pass.
 - **Next Step:** Phase 4 planning / Unit 4.1 crate setup & context assembly.
 
 ---
@@ -67,7 +67,7 @@
 - [x] **Unit 3.3**: Anthropic client (SSE streaming, `messages` API).
 - [x] **Unit 3.4**: Multi-Channel Stream Accumulator and Event Bus Normalizer (`accumulator.rs` + `accumulator_tests.rs`, 6 unit tests).
 - [x] **Reviewer nits**: Consolidated duplicate `extract_error_message` into `crate::error::parse_error_response(status, bytes) -> ProviderError` used by both OpenAI and Anthropic `handle_error_response`; OpenAI assistant messages serialize `tool_calls` (`{id, type: "function", function: {name, arguments}}`) covered by a new `request_serializes_assistant_tool_calls` test; removed empty `[dev-dependencies]` from `Cargo.toml`.
-- [ ] **Unit 3.5**: Gemini client (SSE streaming, `generateContent`/`streamGenerateContent`).
+- [x] **Unit 3.5**: Gemini client (SSE streaming `streamGenerateContent` endpoint), `GeminiConfig` (`api_key`, `base_url`), `GeminiProvider` implementing `LlmProvider` with thinking mode, function calling, usage metadata demuxing, pure `parse_gemini_sse` parser; `StreamChunk::Done` carries an `Option<String>` finish reason; sibling `gemini_tests.rs`; all gates pass.
 
 ---
 
@@ -85,6 +85,13 @@
 | Test Suite | `cargo test --workspace` | **Pass — 249/249 tests** (2026-10-26, Phase 3 Reviewer Nits; +1 vs Unit 3.4 baseline) |
 | Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-26, Phase 3 Reviewer Nits) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — largest file anthropic.rs 532 lines (hard cap 1,000; target 350) |
+
+| Gate Check | Command | Status |
+| :--- | :--- | :--- |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 3 Unit 3.5) |
+| Test Suite | `cargo test --workspace` | **Pass — 275/275 tests** (2026-10-27, Phase 3 Unit 3.5; +26 vs Reviewer Nits baseline) |
+| Linter | `cargo clippy --workspace --tests -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 3 Unit 3.5) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest file gemini.rs 440 lines / anthropic.rs 532 lines (hard cap 1,000; target 350) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

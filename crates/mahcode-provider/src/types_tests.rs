@@ -220,7 +220,7 @@ fn stream_chunk_usage() {
 
 #[test]
 fn stream_chunk_done_and_is_done() {
-    let done = StreamChunk::Done;
+    let done = StreamChunk::Done(None);
     assert!(done.is_done());
 
     let content = StreamChunk::Content("x".to_string());
@@ -234,5 +234,5 @@ fn stream_chunk_equality_across_variants() {
     let c = StreamChunk::Content("other".to_string());
     assert_eq!(a, b);
     assert_ne!(a, c);
-    assert_ne!(a, StreamChunk::Done);
+    assert_ne!(a, StreamChunk::Done(None));
 }

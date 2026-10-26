@@ -124,7 +124,7 @@ impl StreamAccumulator {
                     });
                 }
             }
-            StreamChunk::Done => {}
+            StreamChunk::Done(_) => {}
         }
         Ok(())
     }

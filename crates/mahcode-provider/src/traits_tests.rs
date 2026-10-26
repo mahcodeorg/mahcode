@@ -42,7 +42,7 @@ impl LlmProvider for MockProvider {
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
             })),
-            Ok(StreamChunk::Done),
+            Ok(StreamChunk::Done(None)),
         ];
         Ok(Box::pin(futures_util::stream::iter(chunks)))
     }
@@ -105,7 +105,7 @@ async fn mock_stream_emits_expected_chunk_sequence() {
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
             }),
-            StreamChunk::Done,
+            StreamChunk::Done(None),
         ]
     );
     assert!(collected.last().unwrap().is_done());

@@ -114,12 +114,16 @@ pub enum StreamChunk {
     /// Final token accounting for the completed turn.
     Usage(TokenUsage),
     /// Stream terminated successfully.
-    Done,
+    ///
+    /// Carries the provider's finish reason when the provider reports one
+    /// (e.g. `"stop"`, `"max_tokens"`, `"safety"`); `None` when the provider
+    /// does not report a reason.
+    Done(Option<String>),
 }
 
 impl StreamChunk {
     /// `true` when the chunk signals end of stream.
     pub fn is_done(&self) -> bool {
-        matches!(self, StreamChunk::Done)
+        matches!(self, StreamChunk::Done(_))
     }
 }

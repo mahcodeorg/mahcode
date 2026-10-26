@@ -189,7 +189,7 @@ async fn stream_error_propagates_after_partial_accumulation() {
     let stream = futures_util::stream::iter(vec![
         Ok(StreamChunk::Content("partial ".into())),
         Err(ProviderError::Stream("upstream hung up".into())),
-        Ok(StreamChunk::Done),
+        Ok(StreamChunk::Done(None)),
     ])
     .boxed();
 
@@ -222,7 +222,7 @@ async fn consume_stream_builds_complete_message_and_broadcasts_events() {
             arguments_delta: r#"{"text": "hi"}"#.into(),
         })),
         Ok(StreamChunk::Usage(test_usage())),
-        Ok(StreamChunk::Done),
+        Ok(StreamChunk::Done(None)),
     ])
     .boxed();
 

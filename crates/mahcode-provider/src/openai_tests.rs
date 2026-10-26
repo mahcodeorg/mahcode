@@ -187,7 +187,7 @@ fn request_serializes_assistant_tool_calls() {
 fn parse_done_chunk() {
     let events = parse_chat_completion_chunk("[DONE]");
     assert_eq!(events.len(), 1);
-    assert!(matches!(events[0], Ok(StreamChunk::Done)));
+    assert!(matches!(events[0], Ok(StreamChunk::Done(None))));
     assert!(events[0].as_ref().unwrap().is_done());
 }
 
@@ -353,7 +353,7 @@ fn mock_stream_processing_full_conversation() {
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
             }),
-            StreamChunk::Done,
+            StreamChunk::Done(None),
         ]
     );
     assert!(events.last().unwrap().is_done());

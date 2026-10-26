@@ -351,7 +351,7 @@ fn parse_message_delta_emits_output_usage() {
 #[test]
 fn parse_message_stop_emits_done() {
     let chunks = parse_anthropic_sse("message_stop", r#"{"type":"message_stop"}"#).expect("must parse");
-    assert_eq!(chunks, vec![StreamChunk::Done]);
+    assert_eq!(chunks, vec![StreamChunk::Done(None)]);
     assert!(chunks[0].is_done());
 }
 
@@ -489,7 +489,7 @@ fn mock_sse_stream_full_conversation() {
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
             }),
-            StreamChunk::Done,
+            StreamChunk::Done(None),
         ]
     );
     assert!(chunks.last().unwrap().is_done());

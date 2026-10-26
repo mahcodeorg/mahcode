@@ -316,7 +316,7 @@ pub(crate) fn parse_chat_completion_chunk(
         return Vec::new();
     }
     if trimmed == "[DONE]" {
-        return vec![Ok(StreamChunk::Done)];
+        return vec![Ok(StreamChunk::Done(None))];
     }
 
     let chunk: ChatCompletionChunk = match serde_json::from_str(trimmed) {
