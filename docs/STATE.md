@@ -19,13 +19,14 @@
 
 | Phase | Description | Status | Progress | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Phase 0** | Blueprint, Ground Rules & Planning | **IN PROGRESS** | 80% | `AGENTS.md`, `STATE.md`, roadmap established |
+| **Phase 0** | Blueprint, Ground Rules & Planning | **DONE** | 100% | `AGENTS.md`, `STATE.md`, roadmap established |
 | **Phase 1** | Workspace Setup & `mahcode-core` | TODO | 0% | Core types, Session, Message, Bus, Tool trait |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | TODO | 0% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo` |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | TODO | 0% | Anthropic, OpenAI, Gemini SSE streaming |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | TODO | 0% | Step loop, compaction, YAML agent parser, child sessions |
-| **Phase 5** | High-Fidelity TUI (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, subagent inspection, layout |
-| **Phase 6** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, config discovery, interactive prompts |
+| **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, session persistence, event stream |
+| **Phase 6** | High-Fidelity TUI (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, subagent inspection, layout |
+| **Phase 7** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
 ---
 
@@ -35,7 +36,8 @@
 - [x] **Unit 0.1**: Analyze OpenCode architecture and J-Code pitfalls.
 - [x] **Unit 0.2**: Author root `AGENTS.md` (autonomy directive, file limit rules, test separation, subagent principles).
 - [x] **Unit 0.3**: Initialize `docs/STATE.md` and `docs/planning/` documentation.
-- [ ] **Unit 0.4**: Initial commit of foundation documents.
+- [x] **Unit 0.4**: Incorporate Client-Server Daemon architecture with auto-spawn lifecycle.
+- [x] **Unit 0.5**: Commit documentation baseline.
 
 ### Phase 1: Workspace & Core Contracts (Planned)
 - [ ] **Unit 1.1**: Initialize root `Cargo.toml` with workspace members and unified dependencies.
@@ -69,3 +71,7 @@
 - **ADR-003: 1:1 Parity with OpenCode Tooling.**  
   *Context:* Custom tool schemas confuse standard coding models.  
   *Decision:* Copy OpenCode's exact parameter names, schemas, and return conventions (`read`, `edit`, `write`, `patch`, `shell`, `grep`, `glob`, `todo`, `subagent`).
+
+- **ADR-004: Client-Server Daemon Architecture with Auto-Spawn.**  
+  *Context:* The agent harness needs to support CLI, TUI, and future Web or mobile clients interacting with long-running sessions and background subagents.  
+  *Decision:* Implement `mahcode-server` as an Axum-powered background daemon exposing an HTTP/WebSocket API. When `mahcode` is invoked from the terminal, it checks daemon health; if absent, it displays `Launching mahcode daemon...`, starts the server, and immediately connects the TUI client.

@@ -1,44 +1,61 @@
 # Architecture Specification: `mahcode`
 
-## 1. System Overview
+## 1. System Overview & Client-Server Architecture
 
 `mahcode` is an autonomous coding agent harness designed in pure Rust. It combines the clean, battle-tested agent session model of **OpenCode** with the rich terminal UI and rendering techniques of **J-Code**.
 
+Crucially, **`mahcode` is architected as a Client-Server system with a background service daemon**:
+- The agent execution engine, session state, background subagents, and tools live in the **`mahcode-server`** daemon.
+- The daemon exposes a local HTTP / WebSocket / SSE API.
+- The Terminal UI (**`mahcode-tui`**) is a client that connects to the server over WebSocket.
+- This decoupling allows multiple frontends (CLI one-shot commands, TUI, future Web UI, or mobile client) to connect to the same persistent sessions.
+- **Auto-Launch Lifecycle:** When a user types `mahcode`, the CLI checks if the background daemon is running; if not, it outputs `Launching mahcode daemon...`, starts the server in the background, waits for readiness, and immediately connects the TUI.
+
 ```text
-+--------------------------------------------------------------------------+
-|                               mahcode TUI                                |
-|   +------------------------------------+  +--------------------------+   |
-|   |            Main Chat               |  |  Subagent Inspector      |   |
-|   |  - User inputs & instructions      |  |  (View-only real-time)   |   |
-|   |  - Assistant stream & tool cards   |  |  - Active subagent logs  |   |
-|   +------------------------------------+  +--------------------------+   |
-+-------------------------------------+------------------------------------+
-                                      | Async Events (Bus)
-                                      v
-+--------------------------------------------------------------------------+
-|                             mahcode-agent                                |
-|   +------------------------------------------------------------------+   |
-|   |                         SessionRunner                            |   |
-|   |   Context Builder -> Provider Stream -> Tool Dispatcher -> Loop  |   |
-|   +---------------------------------+--------------------------------+   |
-|                                     | Calls 'subagent' tool              |
-|                                     v                                    |
-|   +------------------------------------------------------------------+   |
-|   |                        Subagent Manager                          |   |
-|   |   Discovers ~/.config/mahcode/agents/*.md or .mahcode/agents/    |   |
-|   |   Parses YAML Header -> Spawns Child Session (Isolated Context)  |   |
-|   +------------------------------------------------------------------+   |
-+-------------------------------------+------------------------------------+
-                                      |
-                    +-----------------+-----------------+
-                    |                                   |
-                    v                                   v
-+-----------------------+                   +-----------------------+
-|   mahcode-provider    |                   |     mahcode-tools     |
-| - Anthropic Client    |                   | - read / write / edit |
-| - OpenAI Client       |                   | - patch / shell / grep|
-| - Gemini Client       |                   | - glob / todo / etc.  |
-+-----------------------+                   +-----------------------+
++-------------------------------------------------------------------------------+
+|                                Frontends & Clients                            |
+|   +--------------------------+   +-------------------+   +----------------+   |
+|   |       mahcode TUI        |   |    mahcode CLI    |   | Web / Mobile   |   |
+|   |  - Ratatui / Syntect     |   |  - One-shot tasks |   |  (Future API   |   |
+|   |  - Subagent Inspector    |   |  - Automation     |   |   clients)     |   |
+|   +------------+-------------+   +---------+---------+   +-------+--------+   |
++----------------|---------------------------|---------------------|------------+
+                 |                           |                     |
+                 +-------------------+-------+---------------------+
+                                     |
+                                     v Local WebSocket / HTTP SSE
++-------------------------------------------------------------------------------+
+|                            mahcode-server (Daemon)                            |
+|   - Axum HTTP/WebSocket API server                                            |
+|   - Session Manager & Persistence                                             |
+|   - Event Bus (Tokio broadcast channel)                                       |
++------------------------------------+------------------------------------------+
+                                     |
+                                     v
++-------------------------------------------------------------------------------+
+|                             mahcode-agent                                     |
+|   +-----------------------------------------------------------------------+   |
+|   |                         SessionRunner                                 |   |
+|   |   Context Builder -> Provider Stream -> Tool Dispatcher -> Loop       |   |
+|   +-----------------------------------+-----------------------------------+   |
+|                                       | Calls 'subagent' tool                 |
+|                                       v                                       |
+|   +-----------------------------------------------------------------------+   |
+|   |                        Subagent Manager                               |   |
+|   |   Discovers ~/.config/mahcode/agents/*.md or .mahcode/agents/         |   |
+|   |   Parses YAML Header -> Spawns Child Session (Isolated Context)       |   |
+|   +-----------------------------------------------------------------------+   |
++---------------------------------------+---------------------------------------+
+                                        |
+                      +-----------------+-----------------+
+                      |                                   |
+                      v                                   v
++-------------------------+                   +-------------------------+
+|    mahcode-provider     |                   |      mahcode-tools      |
+| - Anthropic Client      |                   | - read / write / edit   |
+| - OpenAI Client         |                   | - patch / shell / grep  |
+| - Gemini Client         |                   | - glob / todo / etc.    |
++-------------------------+                   +-------------------------+
 ```
 
 ---

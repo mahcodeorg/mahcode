@@ -50,8 +50,15 @@ Implement tools matching OpenCode's interfaces:
   - Spawns isolated child `Session` instances.
   - Supports foreground mode (synchronously returns final output to caller) and background mode (async job that pushes completion event to parent inbox).
 
-## Phase 5: High-Polish Terminal UI (`mahcode-tui`)
-- Built on `ratatui` and `crossterm`.
+## Phase 5: Daemon Server & API Protocol (`mahcode-server`)
+- Axum-based local HTTP & WebSocket/SSE server:
+  - Session management endpoints (create, list, get history, send message).
+  - Real-time WebSocket streaming of agent execution events, token deltas, and tool lifecycle.
+  - Multi-client capability (allows CLI, TUI, and future Web/Mobile clients to attach simultaneously).
+  - Background daemon lifecycle (PID file, healthcheck endpoint, graceful shutdown).
+
+## Phase 6: High-Polish Terminal UI (`mahcode-tui`)
+- Built on `ratatui` and `crossterm`, connected to `mahcode-server` over WebSocket.
 - Salvaged and cleanly modularized components from `jcode-tui-markdown`:
   - Beautiful syntax-highlighted code blocks (`syntect`).
   - Terminal markdown layout, headers, bullet lists, and tables.
@@ -63,7 +70,8 @@ Implement tools matching OpenCode's interfaces:
   - Subagent inspection pane: Clickable/navigable view showing child agent execution in real time (view-only, no input interference).
   - Multi-line prompt input box with history and keybindings.
 
-## Phase 6: CLI Integration & Polish (`mahcode-cli`)
-- CLI command line interface (flags, `--model`, `--continue`, `--agent`).
+## Phase 7: CLI Integration & Polish (`mahcode-cli`)
+- CLI command line interface (`mahcode`, flags: `--model`, `--continue`, `--agent`, `run`, `serve`).
+- Daemon auto-spawn: Checks if server is running; if not, outputs `Launching mahcode daemon...`, starts the process, and connects the TUI.
 - Context auto-discovery (`AGENTS.md` upward walk).
 - Integration test suite and packaging.
