@@ -97,6 +97,9 @@
 | Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 4 Unit 4.2) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — largest file runner_tests.rs 747 lines (hard cap 1,000; target 300–500); workspace max unchanged anthropic.rs 532 lines |
 | Max File Size (<1000 lines) | Script check | **Compliant** — largest file context_tests.rs 265 lines in new crate; workspace max unchanged gemini.rs 440 / anthropic.rs 532 lines (hard cap 1,000; target 350) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 4 Unit 4.2 clippy warning fix) |
+| Test Suite | `cargo test --workspace` | **Pass - 298/298 tests** (2026-10-27, Phase 4 Unit 4.2 clippy warning fix) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 4 Unit 4.2 clippy warning fix: converted `loop { match ... { _ => break } }` to `while let Ok(Ok(event)) = ...` in `collect_events`, `crates/mahcode-agent/src/runner_tests.rs:253`) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

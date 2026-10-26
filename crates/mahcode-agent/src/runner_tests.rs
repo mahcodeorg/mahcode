@@ -250,11 +250,8 @@ async fn collect_events(
     rx: &mut tokio::sync::broadcast::Receiver<SystemEvent>,
 ) -> Vec<SystemEvent> {
     let mut events = Vec::new();
-    loop {
-        match tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
-            Ok(Ok(event)) => events.push(event),
-            _ => break,
-        }
+    while let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+        events.push(event);
     }
     events
 }
