@@ -37,25 +37,20 @@ get_pid() {
 }
 
 stop() {
-    local pid
-    pid=$(get_pid)
-    if [[ -n "$pid" ]]; then
-        echo "==> Stopping mahcode daemon (PID $pid)..."
-        kill "$pid" 2>/dev/null || true
-        for _ in {1..20}; do
-            if ! ps -p "$pid" > /dev/null 2>&1; then
-                break
-            fi
-            sleep 0.1
-        done
-        if ps -p "$pid" > /dev/null 2>&1; then
-            kill -9 "$pid" 2>/dev/null || true
+    echo "==> Stopping any running mahcode daemon processes..."
+    # Kill by pid file
+    if [[ -f "$PID_FILE" ]]; then
+        local pid
+        pid=$(cat "$PID_FILE" 2>/dev/null || true)
+        if [[ -n "$pid" ]]; then
+            kill "$pid" 2>/dev/null || true
         fi
         rm -f "$PID_FILE"
-        echo "==> Daemon stopped."
-    else
-        echo "==> Daemon is not running."
     fi
+    # Ensure any background serve instances on PORT are terminated
+    pkill -f "mahcode serve.*$PORT" 2>/dev/null || true
+    sleep 0.5
+    echo "==> Daemon stopped."
 }
 
 start() {
