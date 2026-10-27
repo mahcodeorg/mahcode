@@ -9,6 +9,7 @@
 //! throwaway temp directory, then shut it down cleanly when the test ends.
 //! No browser is ever opened and no detached child process is spawned.
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ use tokio::net::TcpListener;
 
 use crate::daemon_mgr::check_daemon_health;
 use mahcode_server::{DaemonConfig, ProjectRecord, SessionRecord, start_server};
+use mahcode_tui::TuiModal;
 
 use super::*;
 
@@ -391,4 +393,77 @@ async fn resolve_or_create_session_reuses_existing_project() {
         .expect("project list decodes");
     assert_eq!(projects.len(), 1, "no duplicate project is registered");
     assert_eq!(projects[0].id, project.id);
+}
+
+// ---------------------------------------------------------------------------
+// `tui` — Ctrl+C / q exit guard
+// ---------------------------------------------------------------------------
+
+fn ctrl_c() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)
+}
+
+fn quit_key() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)
+}
+
+#[test]
+fn tui_quit_key_exits_with_empty_buffer() {
+    let app = App::new();
+    assert!(tui_should_quit(ctrl_c(), &app), "Ctrl+C on an empty buffer quits");
+    assert!(
+        tui_should_quit(quit_key(), &app),
+        "`q` on an empty buffer quits"
+    );
+}
+
+#[test]
+fn tui_quit_key_exits_when_outside_modals() {
+    // Outside a modal, `q`/`Ctrl+C` quit even if the buffer is non-empty.
+    let mut app = App::new();
+    app.input.insert_char('x');
+    assert!(
+        tui_should_quit(ctrl_c(), &app),
+        "Ctrl+C quits outside modals"
+    );
+    assert!(
+        tui_should_quit(quit_key(), &app),
+        "`q` quits outside modals"
+    );
+}
+
+#[test]
+fn tui_quit_key_exits_with_modal_open_but_empty_buffer() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Help);
+    assert!(
+        tui_should_quit(ctrl_c(), &app),
+        "Ctrl+C quits with an empty buffer even inside a modal"
+    );
+    assert!(
+        tui_should_quit(quit_key(), &app),
+        "`q` quits with an empty buffer even inside a modal"
+    );
+}
+
+#[test]
+fn tui_quit_key_ignored_with_modal_open_and_non_empty_buffer() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Help);
+    app.input.insert_char('x');
+    assert!(!tui_should_quit(ctrl_c(), &app));
+    assert!(!tui_should_quit(quit_key(), &app));
+}
+
+#[test]
+fn non_quit_keys_never_exit() {
+    let app = App::new();
+    for key in [
+        KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE), // plain `c`, no Ctrl
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    ] {
+        assert!(!tui_should_quit(key, &app), "{key:?} should not quit the TUI");
+    }
 }

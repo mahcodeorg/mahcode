@@ -311,15 +311,14 @@ fn render_draws_header_and_input_without_panicking() {
     let mut app = App::new();
     app.cwd = "/work/mahcode".to_string();
     app.git_branch = "main".to_string();
-    // Hide the blinking cursor so the placeholder is fully visible.
-    app.input.tick = 8;
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
 
     assert!(text.contains("○ Disconnected"));
     assert!(text.contains("Model: claude-3-7-sonnet"));
     assert!(text.contains("Overseer: idle"));
-    assert!(text.contains("Type a message..."));
+    // No placeholder text is rendered on the input card.
+    assert!(!text.contains("Type a message..."));
     assert!(text.contains("/work/mahcode:main"));
     assert!(text.contains("0.0K (0%)"));
     assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
@@ -358,23 +357,6 @@ fn status_line_shows_abort_message_instead_of_cwd() {
     app.handle_key_event(esc(), &ws_sender());
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     assert!(buf_text(&buf).contains("Run aborted"));
-}
-
-#[test]
-fn tick_toggles_input_cursor_blink() {
-    let mut app = App::new();
-    app.handle_key_event(char_key('a'), &ws_sender());
-    assert!(app.input.cursor_visible());
-
-    for _ in 0..8 {
-        app.tick();
-    }
-    assert!(!app.input.cursor_visible());
-
-    for _ in 0..8 {
-        app.tick();
-    }
-    assert!(app.input.cursor_visible());
 }
 
 #[test]

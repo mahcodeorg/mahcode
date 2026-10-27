@@ -24,9 +24,9 @@ pub struct LayoutAreas {
     /// Optional right-hand side drawer, 30% of the body width. Present when a
     /// side panel mode is active.
     pub side_drawer: Option<Rect>,
-    /// Bottom input box: four rows tall — one bordered row for the prompt and
-    /// buffer, one row for the `<agent> · <model> · <reasoning>` subline,
-    /// plus top and bottom borders.
+    /// Bottom input box: four rows tall — a dark-surface card with a single
+    /// left accent border holding the prompt and buffer, plus the
+    /// `<agent> · <model> · <reasoning>` subline on the bottom row.
     pub input: Rect,
     /// Keybinding status line beneath the input, one row tall.
     pub keybind_status: Rect,
@@ -35,8 +35,8 @@ pub struct LayoutAreas {
 /// Split `area` into header / body / input bands, then split the body into
 /// the transcript viewport and an optional 30% side drawer.
 ///
-/// The header is 3 rows tall, the input band 5 rows (a 4-row bordered input
-/// box including the subline plus the keybinding status line), and the body
+/// The header is 3 rows tall, the input band 5 rows (a 4-row input card
+/// including the subline plus the keybinding status line), and the body
 /// takes every remaining row.
 ///
 /// # Panics

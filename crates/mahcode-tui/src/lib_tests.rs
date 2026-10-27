@@ -124,7 +124,6 @@ fn widgets_render_without_panicking() {
         InputWidget {
             state: &input,
             theme: &theme,
-            placeholder: "Type a message...",
         },
         area,
         &mut buf,

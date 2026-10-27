@@ -1,11 +1,19 @@
 //! Interactive command & message input bar.
 //!
-//! [`InputWidget`] renders a bordered input container with a magenta left
-//! accent bar, a prompt (`> `), an editable text buffer, and a blinking
-//! block cursor (`█`). Under the buffer it renders the
-//! `<agent> · <model> · <reasoning>` subline. [`InputState`] owns the
-//! buffer, cursor position, command history, the tick counter that drives
-//! the cursor blink, and the subline labels.
+//! [`InputWidget`] renders a dark-surface input card: a single left accent
+//! border (theme accent, bold) over a `box_bg` surface, the `> ` prompt, an
+//! editable text buffer, and a steady vivid-cyan block caret (`█`). Under the
+//! buffer it renders the `<agent> · <model> · <reasoning>` subline on the
+//! bottom row inside the card. [`InputState`] owns the buffer, cursor
+//! position, command history, and the subline labels.
+//!
+//! Design notes (mirrors JCode's input card):
+//! - Left border only (`Borders::LEFT`), never a full 4-sided rectangle.
+//! - Card background is a dark surface (`rgb(18, 18, 20)`).
+//! - Left padding: 2 columns. Top padding: 1 row when height >= 4; bottom
+//!   padding: 1 row when height >= 5.
+//! - No placeholder text ("Type a message...") is ever rendered.
+//! - The caret is a steady cyan block, not a blinking cursor.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -15,19 +23,15 @@ use ratatui::widgets::{Block, Borders, Widget};
 
 use crate::theme::TuiTheme;
 
-/// Magenta used for the input box's left accent bar, its border, and the
-/// agent name in the subline (`rgb(217, 70, 239)` per the OpenCode visual
-/// spec).
-const INPUT_ACCENT: Color = Color::Rgb(217, 70, 239);
+/// Dark surface background for the input card body (`rgb(18, 18, 20)`), per
+/// the JCode reference (`Color::Rgb(24, 24, 27)` or `Color::Rgb(18, 18, 20)`).
+const BOX_BG: Color = Color::Rgb(18, 18, 20);
 
-/// One full cursor blink cycle in ticks. The cursor is visible for the first
-/// half of the cycle and hidden for the second half. At the default 250ms
-/// tick rate, a cycle of 16 ticks blinks once every four seconds.
-const CURSOR_BLINK_CYCLE: u64 = 16;
+/// Left inner padding in columns, inside the left border.
+const LEFT_PAD: u16 = 2;
 
-/// Columns reserved inside the input block for the left accent bar. The
-/// block border itself is drawn by [`Block`] outside the inner area.
-const INNER_OFFSET_X: u16 = 1;
+/// Agent name in the subline: magenta bold (`rgb(217, 70, 239)`).
+const AGENT_NAME_COLOR: Color = Color::Rgb(217, 70, 239);
 
 #[cfg(test)]
 #[path = "input_tests.rs"]
@@ -45,9 +49,6 @@ pub struct InputState {
     pub history: Vec<String>,
     /// Index into `history` while navigating (`None` = editing live buffer).
     pub history_index: Option<usize>,
-    /// Tick counter advanced once per UI tick. Drives the blinking block
-    /// cursor: visible while `tick % CURSOR_BLINK_CYCLE < CURSOR_BLINK_CYCLE / 2`.
-    pub tick: u64,
     /// Agent name shown in the input subline (e.g. `"Mahcode-Coder"`).
     pub agent_label: String,
     /// Model shown in the input subline (e.g. `"WireLLM: Main"`).
@@ -63,7 +64,6 @@ impl Default for InputState {
             cursor: 0,
             history: Vec::new(),
             history_index: None,
-            tick: 0,
             agent_label: "Mahcode-Coder".to_string(),
             model_label: "WireLLM: Main".to_string(),
             reasoning_label: "high".to_string(),
@@ -216,17 +216,6 @@ impl InputState {
         self.cursor = 0;
         self.history_index = None;
     }
-
-    /// Advances the tick counter by one. Call once per
-    /// [`crate::TuiEvent::Tick`] so the block cursor blinks.
-    pub fn tick(&mut self) {
-        self.tick = self.tick.saturating_add(1);
-    }
-
-    /// Returns `true` when the block cursor should be drawn on this frame.
-    pub fn cursor_visible(&self) -> bool {
-        self.tick % CURSOR_BLINK_CYCLE < CURSOR_BLINK_CYCLE / 2
-    }
 }
 
 /// The input bar widget.
@@ -235,13 +224,12 @@ pub struct InputWidget<'a> {
     pub state: &'a InputState,
     /// Theme used for all colors.
     pub theme: &'a TuiTheme,
-    /// Placeholder shown when the buffer is empty.
-    pub placeholder: &'a str,
 }
 
 impl<'a> InputWidget<'a> {
-    /// Renders the widget into two lines at `width` inner columns: line 0 is
-    /// the prompt plus the buffer, line 1 is the
+    /// Builds the two lines rendered by the widget: line 0 is the `> `
+    /// prompt plus the buffer (nothing is rendered when the buffer is empty
+    /// — there is no placeholder text), line 1 is the
     /// `<agent> · <model> · <reasoning>` subline. `width` is reserved for
     /// future wrapping and is currently unused.
     pub fn render_lines(&self, _width: u16) -> Vec<Line<'_>> {
@@ -249,20 +237,19 @@ impl<'a> InputWidget<'a> {
             "> ",
             Style::default()
                 .fg(self.theme.border_active)
-                .add_modifier(Modifier::BOLD),
+                .add_modifier(Modifier::BOLD)
+                .bg(BOX_BG),
         );
 
         let buffer_span = if self.state.buffer.is_empty() {
-            Span::styled(
-                self.placeholder,
-                Style::default().fg(self.theme.text_muted),
-            )
+            // No placeholder text: render nothing on an empty buffer.
+            Span::styled("", Style::default().bg(BOX_BG))
         } else {
             Span::styled(
                 &self.state.buffer,
                 Style::default()
                     .fg(self.theme.text_primary)
-                    .bg(self.theme.bg),
+                    .bg(BOX_BG),
             )
         };
 
@@ -270,20 +257,28 @@ impl<'a> InputWidget<'a> {
             Span::styled(
                 &self.state.agent_label,
                 Style::default()
-                    .fg(INPUT_ACCENT)
-                    .add_modifier(Modifier::BOLD),
+                    .fg(AGENT_NAME_COLOR)
+                    .add_modifier(Modifier::BOLD)
+                    .bg(BOX_BG),
             ),
-            Span::styled(" · ", Style::default().fg(self.theme.text_muted)),
+            Span::styled(
+                " · ",
+                Style::default().fg(self.theme.text_muted).bg(BOX_BG),
+            ),
             Span::styled(
                 &self.state.model_label,
                 Style::default()
                     .fg(self.theme.text_primary)
-                    .add_modifier(Modifier::BOLD),
+                    .add_modifier(Modifier::BOLD)
+                    .bg(BOX_BG),
             ),
-            Span::styled(" · ", Style::default().fg(self.theme.text_muted)),
+            Span::styled(
+                " · ",
+                Style::default().fg(self.theme.text_muted).bg(BOX_BG),
+            ),
             Span::styled(
                 &self.state.reasoning_label,
-                Style::default().fg(self.theme.warning),
+                Style::default().fg(self.theme.warning).bg(BOX_BG),
             ),
         ]);
 
@@ -296,64 +291,81 @@ impl<'a> InputWidget<'a> {
 
 impl<'a> Widget for InputWidget<'a> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(INPUT_ACCENT));
-        let inner = block.inner(area);
-        block.render(area, buf);
-
-        // Left accent bar: a vertical magenta bar inside the left border,
-        // spanning the full height of the input container.
-        if inner.height > 0 && inner.width > INNER_OFFSET_X {
-            let accent = Style::default().fg(INPUT_ACCENT);
-            let accent_x = inner.x;
-            let accent_bottom = inner.y.saturating_add(inner.height);
-            for y in inner.y..accent_bottom {
-                let cell = &mut buf[(accent_x, y)];
-                cell.set_symbol("│");
-                cell.set_style(accent);
-            }
-        }
-
-        if inner.height == 0 || inner.width <= INNER_OFFSET_X {
+        if area.height < 3
+            || (area.width as usize) < 1 + usize::from(LEFT_PAD) + 1
+        {
             return;
         }
 
-        let text_x = inner.x + INNER_OFFSET_X;
+        // 1. The card: a dark surface fill plus a single left accent border.
+        //    No top, right, or bottom border — the card is open on three
+        //    sides.
+        let block = Block::default()
+            .borders(Borders::LEFT)
+            .border_style(
+                Style::default()
+                    .fg(self.theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .style(Style::default().bg(BOX_BG));
+        block.render(area, buf);
+
+        let content_x = area.x + 1 + LEFT_PAD;
+        let content_width = area.width.saturating_sub(1 + LEFT_PAD);
+        if content_width == 0 {
+            return;
+        }
         let max_x = area.x.saturating_add(area.width);
-        let lines = self.render_lines(inner.width.saturating_sub(INNER_OFFSET_X));
 
-        // Line 0: prompt and buffer. The prompt occupies two columns.
-        let input_y = inner.y;
-        write_line(buf, text_x, input_y, max_x, &lines[0]);
+        // 2. Inner geometry: top padding when the card is tall enough, one
+        //    row reserved for the subline, and bottom padding so the subline
+        //    never touches the bottom edge (height >= 5).
+        let top_pad: u16 = if area.height >= 4 { 1 } else { 0 };
+        let bottom_pad: u16 = if area.height >= 5 { 1 } else { 0 };
+        let model_height: u16 = 1;
 
-        // Blinking block cursor at the current cursor position.
-        if self.state.cursor_visible() {
-            let cursor_x = text_x
-                .saturating_add(2) // prompt width
-                .saturating_add(self.state.cursor as u16);
-            if cursor_x < max_x {
-                let cell = &mut buf[(cursor_x, input_y)];
-                cell.set_symbol("█");
-                // Inverted block: background is the text foreground so the
-                // cursor stands out as a solid block over the cell under it.
-                cell.set_style(
-                    Style::default()
-                        .bg(self.theme.text_primary)
-                        .fg(self.theme.bg),
-                );
-            }
+        let text_height = area
+            .height
+            .saturating_sub(top_pad)
+            .saturating_sub(model_height)
+            .saturating_sub(bottom_pad)
+            .max(1);
+        let text_area = Rect::new(content_x, area.y + top_pad, content_width, text_height);
+
+        // 3. Line 0: the `> ` prompt plus the editable buffer. No placeholder
+        //    text is ever rendered.
+        let input_y = text_area.y;
+        let lines = self.render_lines(text_area.width);
+        write_line(buf, content_x, input_y, max_x, &lines[0]);
+
+        // 4. Steady vivid-cyan block caret at the cursor position. The caret
+        //    never blinks: it is drawn on every frame as a full block in the
+        //    theme accent color (`rgb(34, 211, 238)`).
+        let cursor_x = content_x
+            .saturating_add(2) // prompt width
+            .saturating_add(self.state.cursor as u16);
+        if cursor_x < max_x {
+            let cell = &mut buf[(cursor_x, input_y)];
+            cell.set_symbol("█");
+            cell.set_style(
+                Style::default()
+                    .fg(self.theme.accent) // vivid cyan block
+                    .bg(BOX_BG),
+            );
         }
 
-        // Line 1: the `<agent> · <model> · <reasoning>` subline.
-        if inner.height > 1 && lines.len() > 1 {
-            write_line(buf, text_x, input_y.saturating_add(1), max_x, &lines[1]);
+        // 5. Bottom row inside the card: the
+        //    `<agent> · <model> · <reasoning>` subline.
+        let subline_y = area.y + area.height.saturating_sub(model_height + bottom_pad);
+        if lines.len() > 1 && subline_y > input_y {
+            write_line(buf, content_x, subline_y, max_x, &lines[1]);
         }
     }
 }
 
 /// Writes `line` into `buf` starting at column `x` on row `y`, never writing
-/// past `max_x`. Returns nothing; cells past the edge are dropped.
+/// past `max_x`. The card's surface background (`BOX_BG`) is preserved:
+/// span styles only overlay their foreground/modifier onto the existing cell.
 fn write_line(buf: &mut Buffer, mut x: u16, y: u16, max_x: u16, line: &Line<'_>) {
     for span in line.spans.iter() {
         for ch in span.content.chars() {
@@ -361,9 +373,8 @@ fn write_line(buf: &mut Buffer, mut x: u16, y: u16, max_x: u16, line: &Line<'_>)
                 return;
             }
             let cell = &mut buf[(x, y)];
-            let symbol = ch.to_string();
-            cell.set_symbol(&symbol);
-            cell.set_style(span.style);
+            cell.set_symbol(&ch.to_string());
+            cell.set_style(cell.style().patch(span.style));
             x = x.saturating_add(1);
         }
     }

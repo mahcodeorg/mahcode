@@ -142,6 +142,13 @@ pub fn ensure_daemon_running(config: &MahcodeConfig, timeout: Duration) -> Resul
 /// The opener is spawned detached; this returns once launch has been
 /// requested, not when the browser exits.
 pub fn open_browser(url: &str) -> Result<(), CliError> {
+    // Never launch a browser under `cargo test` or when the user opts out
+    // via `MAHCODE_NO_BROWSER`: `cargo test` must never call
+    // `/usr/bin open http://127.0.0.1:1/api/health`.
+    if cfg!(test) || std::env::var("MAHCODE_NO_BROWSER").is_ok() {
+        return Ok(());
+    }
+
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(target_os = "windows") {

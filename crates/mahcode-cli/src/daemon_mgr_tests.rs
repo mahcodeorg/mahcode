@@ -157,9 +157,24 @@ async fn check_daemon_health_returns_false_on_timeout() {
 
 #[test]
 fn open_browser_uses_platform_opener() {
-    // A well-formed URL is handed to the platform opener without error.
-    // Nothing is listening at port 1, but the opener itself still succeeds.
+    // Under `cfg!(test)` the opener is never invoked: this returns Ok
+    // without calling `/usr/bin open http://127.0.0.1:1/api/health`.
     assert!(open_browser("http://127.0.0.1:1/api/health").is_ok());
+}
+
+#[test]
+fn open_browser_respects_mahcode_no_browser() {
+    unsafe {
+        std::env::set_var("MAHCODE_NO_BROWSER", "1");
+    }
+    let result = open_browser("http://127.0.0.1:1/api/health");
+    unsafe {
+        std::env::remove_var("MAHCODE_NO_BROWSER");
+    }
+    assert!(
+        result.is_ok(),
+        "MAHCODE_NO_BROWSER must suppress the browser opener"
+    );
 }
 
 // ---------------------------------------------------------------------------

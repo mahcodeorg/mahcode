@@ -224,14 +224,6 @@ impl App {
         Self::default()
     }
 
-    /// Advances per-tick animated state: the blinking input cursor.
-    ///
-    /// Call this once per [`crate::TuiEvent::Tick`] from the event loop so
-    /// the block cursor in [`crate::widgets::InputWidget`] blinks.
-    pub fn tick(&mut self) {
-        self.input.tick();
-    }
-
     /// Footer right-hand token metric, e.g. `"33.5K (3%)"` or `"0.0K (0%)"`.
     fn token_metric(&self) -> String {
         let used_k = self.context_tokens_used as f64 / 1_000.0;
@@ -670,7 +662,6 @@ impl App {
         InputWidget {
             state: &self.input,
             theme: &self.theme,
-            placeholder: "Type a message...",
         }
         .render(areas.input, buf);
 

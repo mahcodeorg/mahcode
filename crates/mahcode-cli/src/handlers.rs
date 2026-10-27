@@ -17,7 +17,7 @@ use std::process::Command;
 use std::str::FromStr;
 use std::time::Duration;
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::SessionId;
 use mahcode_server::{DaemonConfig, ProjectRecord, SessionRecord, start_server};
 use mahcode_tui::{
@@ -124,9 +124,19 @@ pub async fn handle_web(
 // `tui` — terminal user interface
 // ---------------------------------------------------------------------------
 
+/// Returns `true` when a key press should quit the TUI event loop: `Ctrl+C`
+/// or `q`, but only when the input buffer is empty (so `Ctrl+C` never
+/// discards an in-progress message) or when no modal is open.
+fn tui_should_quit(key: KeyEvent, app: &App) -> bool {
+    let is_ctrl_c = key.modifiers.contains(KeyModifiers::CONTROL)
+        && key.code == KeyCode::Char('c');
+    let is_quit = key.code == KeyCode::Char('q');
+    (is_ctrl_c || is_quit) && (app.input.is_empty() || app.active_modal.is_none())
+}
+
 /// Ensure a daemon is running, then enter terminal raw mode, connect the
 /// WebSocket client to the daemon, and run the [`App`] event loop until the
-/// user quits (`q`) or the connection drops.
+/// user quits (`q` or `Ctrl+C`) or the connection drops.
 ///
 /// The terminal is restored on exit (including on error) via
 /// [`TerminalGuard`] RAII.
@@ -202,9 +212,15 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 None => break, // client shut down: the daemon is gone
             },
             event = events.next() => match event {
-                Ok(TuiEvent::Key(key)) if key.code == KeyCode::Char('q') => break,
-                Ok(TuiEvent::Key(key)) => app.handle_key_event(key, &sender),
-                Ok(TuiEvent::Tick) => app.tick(), // advance the blinking cursor
+                Ok(TuiEvent::Key(key)) => {
+                    if tui_should_quit(key, &app) {
+                        break; // Clean exit: `guard` is dropped on scope exit,
+                               // and `TerminalGuard` restores the terminal
+                               // (raw mode, alternate screen) via RAII.
+                    }
+                    app.handle_key_event(key, &sender);
+                }
+                Ok(TuiEvent::Tick) => {} // no animated state: the input caret is steady
                 Ok(_) => {} // mouse, resize: no dedicated handling yet
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
