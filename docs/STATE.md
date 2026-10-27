@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **IN PROGRESS** | 71% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **IN PROGRESS** | 86% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
 
 ---
 
@@ -139,7 +139,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
   - `crates/mahcode-tui/src/widgets/mod.rs`: `commands` module exported.
   - Tests: `widgets/commands_tests.rs` (filtering incl. alias/case-insensitive/substring-fallback, widget rendering and accent style) and `app_commands_tests.rs` (activation, filtering, navigation, tab autocomplete, enter execution, esc dismissal, unknown-hint fallback, render above input); test helpers in `app_tests.rs` widened to `pub(crate)`.
   - Gates: `cargo check --workspace` pass; `cargo test --workspace` 675/675; `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; all files ≤ 1,000 lines (max `app_tests.rs` 949).
-- [ ] **Unit 9.6**: Model Picker & Sessions Focused Search Modal (OpenCode Style) —
+- [x] **Unit 9.6**: Model Picker & Sessions Focused Search Modal (OpenCode Style) —
+  - `crates/mahcode-tui/src/modals.rs` rewritten: `ModalRow`/`ModalSection` catalog model (`Recent`, `WireLLM Gateway`, `Anthropic`, `OpenAI`, `Gemini` with provider detail tags) and demo sessions with project tags + status badges; focused-search header (`Select model`/`Select session` left, `esc` right), `Search <filter>█` row with steady cyan block caret (`theme.accent`), bold cyan section headings, full-width inverted selection bar (`bg: theme.accent`, `fg: theme.bg`, bold, `● ` prefix), and a muted bottom action bar (`Connect an integration ctrl+a    Favorite ctrl+f`); live case-insensitive filtering on label/detail/project; `modal_rows`/`modal_row_count` feed `App` selection.
+  - `crates/mahcode-tui/src/app.rs`: model selection reads structured rows from `modal_rows` and sets `active_model`/`input.model_label`.
+  - `crates/mahcode-tui/src/modals_tests.rs`: 30 tests covering sections, header, search caret, inverted selection bar, detail alignment, bottom bar, filtering, sessions badges.
+  - `crates/mahcode-tui/src/app_tests.rs` + new `crates/mahcode-tui/src/app_modals_tests.rs`: modal navigation, selection, filtering, and esc reset; `app_tests.rs` slimmed to 874 lines.
   - Upgrade `ModelPicker` and `Sessions` modals to match OpenCode (user Screenshot 3):
   - Centered floating modal with `Select model` on left and `esc` on right.
   - Dedicated search input line at top: `Search █` with interactive focused cursor and live filtering.
@@ -344,6 +348,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 675/675 tests** (2026-10-27, Phase 9 Unit 9.5; +15 vs Unit 9.4 baseline: 25 new `mahcode-tui` tests) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.5) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 890 / `app_tests.rs` 949 lines (hard cap 1,000; target ≤400) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.6) |
+| Test Suite | `cargo test --workspace` | **Pass — 683/683 tests** (2026-10-27, Phase 9 Unit 9.6; +8 vs Unit 9.5 baseline: `mahcode-tui` 198/198 incl. 30 new modals tests + 6 new app modal tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.6) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 892 / `app_tests.rs` 874 lines; new `app_modals_tests.rs` 123 lines (hard cap 1,000) |
 
 ---
 

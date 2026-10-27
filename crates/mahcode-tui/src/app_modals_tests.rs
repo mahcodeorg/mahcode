@@ -1,0 +1,129 @@
+//! Tests for modal interaction on [`App`]: opening modals, navigating their
+//! lists, live filtering, and selecting a model or session.
+//!
+//! Shared helpers live in `app_tests.rs`.
+
+use super::app_tests::{down, enter, esc, type_text, up};
+use super::{App, TuiModal};
+use crate::modals::modal_row_count;
+use crate::TuiWsSender;
+
+#[test]
+fn modal_navigates_and_selects_model() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::ModelPicker);
+
+    // Up from the top stays at the top.
+    app.handle_key_event(up(), &sender);
+    assert_eq!(app.modal_selected, 0);
+
+    app.handle_key_event(down(), &sender);
+    app.handle_key_event(down(), &sender);
+    app.handle_key_event(down(), &sender);
+    assert_eq!(app.modal_selected, 3);
+
+    app.handle_key_event(up(), &sender);
+    assert_eq!(app.modal_selected, 2);
+
+    // Enter selects the highlighted model and closes the modal.
+    app.handle_key_event(enter(), &sender);
+    assert_eq!(app.active_model, Some("Claude 3.7 Sonnet".to_string()));
+    assert_eq!(app.input.model_label, "Claude 3.7 Sonnet");
+    assert_eq!(app.active_modal, None);
+    assert_eq!(app.modal_selected, 0);
+    assert!(app.modal_filter.is_empty());
+}
+
+#[test]
+fn modal_down_is_capped_at_items_length() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::ModelPicker);
+
+    let total = modal_row_count(&TuiModal::ModelPicker, "");
+
+    // Well past the bottom: selected stops at the number of rows, never
+    // panicking even though that index is out of range for `.get()`.
+    for _ in 0..100 {
+        app.handle_key_event(down(), &sender);
+    }
+    assert_eq!(app.modal_selected, total);
+
+    // Walking back into range still works (saturating at zero).
+    for _ in 0..10 {
+        app.handle_key_event(up(), &sender);
+    }
+    assert_eq!(app.modal_selected, 0);
+
+    // Down once and Enter selects the second row.
+    app.handle_key_event(down(), &sender);
+    app.handle_key_event(enter(), &sender);
+    assert_eq!(app.active_model, Some("WireLLM: Main".to_string()));
+    assert_eq!(app.active_modal, None);
+
+    // Reopen with an out-of-range selection: Enter selects nothing.
+    app.active_modal = Some(TuiModal::ModelPicker);
+    app.modal_selected = total;
+    app.handle_key_event(enter(), &sender);
+    assert_eq!(app.active_model, Some("WireLLM: Main".to_string()));
+    assert_eq!(app.active_modal, None);
+}
+
+#[test]
+fn modal_filter_applies_before_selecting_model() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::ModelPicker);
+
+    // Typing into the filter resets the selection and filters rows live.
+    type_text(&mut app, "claude", &sender);
+    assert_eq!(app.modal_filter, "claude");
+    assert_eq!(app.modal_selected, 0);
+
+    // Two claude models: 0 = Claude 3.7 Sonnet, 1 = Claude 3.5 Sonnet.
+    app.handle_key_event(down(), &sender);
+    assert_eq!(app.modal_selected, 1);
+
+    app.handle_key_event(enter(), &sender);
+    assert_eq!(app.active_model, Some("Claude 3.5 Sonnet".to_string()));
+    assert_eq!(app.input.model_label, "Claude 3.5 Sonnet");
+    assert_eq!(app.active_modal, None);
+    assert!(app.modal_filter.is_empty());
+}
+
+#[test]
+fn modal_navigates_and_closes_sessions() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Sessions);
+
+    app.handle_key_event(down(), &sender);
+    app.handle_key_event(down(), &sender);
+    assert_eq!(app.modal_selected, 2);
+
+    app.handle_key_event(enter(), &sender);
+    assert_eq!(app.active_modal, None);
+    assert_eq!(app.modal_selected, 0);
+    assert!(app.modal_filter.is_empty());
+}
+
+#[test]
+fn modal_esc_closes_and_resets_selection_and_filter() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::ModelPicker);
+    app.modal_selected = 5;
+    app.modal_filter = "claude".to_string();
+
+    app.handle_key_event(esc(), &sender);
+
+    assert_eq!(app.active_modal, None);
+    assert_eq!(app.modal_selected, 0);
+    assert!(app.modal_filter.is_empty());
+}

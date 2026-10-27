@@ -3,6 +3,12 @@
 //! [`TuiModal`] enumerates the popups the TUI can show. [`ModalWidget`]
 //! renders the active modal over a centered floating block with a [`Clear`]
 //! backdrop, so the underlying UI shows through blank space around it.
+//!
+//! [`TuiModal::ModelPicker`] and [`TuiModal::Sessions`] use an OpenCode-style
+//! focused-search layout: a header with the modal title on the left and an
+//! `esc` hint on the right, a dedicated `Search <filter>█` row with a live
+//! cyan block caret, categorized rows with an inverted cyan selection bar,
+//! and a bottom action bar pinned to the last inner row.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
@@ -26,6 +32,70 @@ pub enum TuiModal {
     Overseer,
     /// Interactive single/multi-choice selection with write-in buffer.
     Question(QuestionState),
+}
+
+/// A single selectable row inside a list-based modal.
+///
+/// `label` is the primary (bold) text. `detail` is the muted secondary text
+/// shown on the same line, e.g. a provider tag or project directory.
+/// `badge` is an optional right-aligned status badge, e.g. `[active]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModalRow {
+    /// Primary display text.
+    pub label: String,
+    /// Muted secondary text shown on the same row.
+    pub detail: String,
+    /// Optional right-aligned status badge.
+    pub badge: String,
+}
+
+impl ModalRow {
+    /// Creates a row with `label` and `detail` and no badge.
+    pub fn new(label: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            detail: detail.into(),
+            badge: String::new(),
+        }
+    }
+
+    /// Attaches a right-aligned status badge to the row.
+    pub fn with_badge(mut self, badge: impl Into<String>) -> Self {
+        self.badge = badge.into();
+        self
+    }
+}
+
+/// A categorized section inside a list-based modal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModalSection {
+    /// Section heading shown in bold accent (`theme.accent`). Empty headings
+    /// are not rendered, which keeps uncategorized lists (such as sessions)
+    /// clean.
+    pub heading: String,
+    /// Rows in this section.
+    pub rows: Vec<ModalRow>,
+}
+
+/// A demo session row for the sessions modal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionRow {
+    /// Session title shown as the row label.
+    pub title: String,
+    /// Project directory shown as the muted detail tag.
+    pub project: String,
+    /// Session status shown as the right-aligned badge.
+    pub status: String,
+}
+
+impl SessionRow {
+    pub fn new(title: impl Into<String>, project: impl Into<String>, status: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            project: project.into(),
+            status: status.into(),
+        }
+    }
 }
 
 /// State for [`TuiModal::Question`]: a title and prompt, selectable options,
@@ -86,7 +156,7 @@ pub struct ModalWidget<'a> {
     pub modal: &'a TuiModal,
     /// Theme used for all colors.
     pub theme: &'a TuiTheme,
-    /// Optional filter text applied to list-based modals.
+    /// Filter text typed into the active list-based modal.
     pub filter: &'a str,
     /// Zero-based selected row within the modal's list.
     pub selected: usize,
@@ -99,15 +169,14 @@ impl<'a> ModalWidget<'a> {
         modal_rect(area, 80, 65, 40, area.width, 10, area.height)
     }
 
-    /// Title shown in the modal's header block.
+    /// Title shown in the modal's header block (non-list modals only).
     fn title(&self) -> String {
         match self.modal {
             TuiModal::Help => "Help".to_string(),
-            TuiModal::ModelPicker => "Model Picker".to_string(),
-            TuiModal::Sessions => "Sessions".to_string(),
             TuiModal::Overseer => "Overseer Recipes".to_string(),
             TuiModal::Question(q) if !q.title.is_empty() => q.title.clone(),
             TuiModal::Question(_) => "Question".to_string(),
+            _ => String::new(),
         }
     }
 }
@@ -119,40 +188,43 @@ impl<'a> Widget for ModalWidget<'a> {
         // Clear backdrop: blank out the area underneath the floating block.
         Clear.render(popup, buf);
 
-        let title = self.title();
-        let block = Block::default()
+        let mut block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(self.theme.border_active))
-            .title(Line::from(Span::styled(
-                title.as_str(),
-                Style::default().add_modifier(Modifier::BOLD),
-            )))
-            .title_alignment(Alignment::Center);
+            .border_style(Style::default().fg(self.theme.border_active));
+        // List-based modals draw their own header line (title left, `esc`
+        // right); the remaining variants use the block title.
+        if !matches!(self.modal, TuiModal::ModelPicker | TuiModal::Sessions) {
+            block = block.title(self.title()).title_alignment(Alignment::Center);
+        }
         let inner = block.inner(popup);
         block.render(popup, buf);
 
         match self.modal {
             TuiModal::Help => render_help(inner, buf, self.theme),
-            TuiModal::ModelPicker => {
-                render_list(
-                    inner,
-                    buf,
-                    self.theme,
-                    &filtered_models(self.filter),
-                    self.selected,
-                    self.filter,
-                )
-            }
-            TuiModal::Sessions => {
-                render_list(
-                    inner,
-                    buf,
-                    self.theme,
-                    &filtered_rows(&session_rows(), self.filter),
-                    self.selected,
-                    self.filter,
-                )
-            }
+            TuiModal::ModelPicker => render_list_modal(
+                inner,
+                buf,
+                self.theme,
+                ListModalContent {
+                    sections: &filter_sections(&model_picker_sections(), self.filter),
+                    filter: self.filter,
+                    selected: self.selected,
+                    header_title: "Select model",
+                    bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+                },
+            ),
+            TuiModal::Sessions => render_list_modal(
+                inner,
+                buf,
+                self.theme,
+                ListModalContent {
+                    sections: &filter_sessions(&session_items(), self.filter),
+                    filter: self.filter,
+                    selected: self.selected,
+                    header_title: "Select session",
+                    bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+                },
+            ),
             TuiModal::Overseer => render_overseer(inner, buf, self.theme),
             TuiModal::Question(q) => render_question(inner, buf, self.theme, q),
         }
@@ -189,101 +261,352 @@ fn key_line<'a>(key: &'a str, action: &'a str, theme: &'a TuiTheme) -> Line<'a> 
     ])
 }
 
-/// Render a list of rows with an optional highlight on the selected row.
-fn render_list(
+/// Content of a focused-search list modal.
+struct ListModalContent<'a> {
+    /// Pre-filtered sections to render.
+    sections: &'a [ModalSection],
+    /// Filter text shown in the search row.
+    filter: &'a str,
+    /// Index of the selected row, over all selectable rows in display order.
+    selected: usize,
+    /// Header title shown bold on the left.
+    header_title: &'a str,
+    /// Bottom action bar hint pinned to the last inner row.
+    bottom_hint: &'a str,
+}
+
+/// Render a categorized, focused-search list modal in the OpenCode style.
+///
+/// Layout inside `inner`:
+/// - header line: title bold on the left, `esc` muted on the right
+/// - `Search <filter>█` row with a steady cyan block caret
+/// - sections with bold cyan headings and rows
+/// - bottom action bar pinned to the last inner row
+///
+/// The selected row renders with a full-width inverted cyan background
+/// (`bg: theme.accent`, `fg: theme.bg`, bold) prefixed with `● `.
+fn render_list_modal(
     inner: Rect,
     buf: &mut Buffer,
     theme: &TuiTheme,
-    rows: &[String],
-    selected: usize,
-    filter: &str,
+    content: ListModalContent<'_>,
 ) {
-    let mut lines: Vec<Line> = Vec::new();
-    if !filter.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!("Filter: {filter}"),
-            Style::default().fg(theme.text_muted),
-        )));
-        lines.push(Line::from(""));
+    let ListModalContent {
+        sections,
+        filter,
+        selected,
+        header_title,
+        bottom_hint,
+    } = content;
+    let max_x = inner.x.saturating_add(inner.width);
+    let bottom_y = inner.y.saturating_add(inner.height.saturating_sub(1));
+    let mut y = inner.y;
+
+    // 1. Header: title on the left, `esc` hint on the right.
+    write_text(
+        buf,
+        inner.x,
+        y,
+        max_x,
+        header_title,
+        Style::default()
+            .fg(theme.text_primary)
+            .add_modifier(Modifier::BOLD),
+    );
+    write_right_aligned(buf, inner, y, "esc", Style::default().fg(theme.text_muted));
+    y += 1;
+
+    // 2. Focused search row: `Search <filter>█` with a steady cyan block
+    //    caret immediately after the filter text.
+    write_text(buf, inner.x, y, max_x, "Search ", Style::default().fg(theme.text_primary));
+    let search_label_x = inner.x.saturating_add(7); // len("Search ")
+    write_text(
+        buf,
+        search_label_x,
+        y,
+        max_x,
+        filter,
+        Style::default().fg(theme.text_primary),
+    );
+    let caret_x = search_label_x.saturating_add(filter.len() as u16);
+    if caret_x < max_x {
+        let cell = &mut buf[(caret_x, y)];
+        cell.set_symbol("█");
+        cell.set_style(Style::default().fg(theme.accent));
     }
-    for (index, row) in rows.iter().enumerate() {
-        let selected_style = Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD);
-        let style = if index == selected {
-            selected_style
-        } else {
-            Style::default().fg(theme.text_primary)
-        };
-        let prefix = if index == selected { "▶ " } else { "  " };
-        lines.push(Line::from(vec![
-            Span::styled(prefix, style),
-            Span::styled(row.as_str(), style),
-        ]));
+    y += 1;
+
+    // 3. Gap before the sections.
+    y += 1;
+
+    // 4. Sections: bold cyan headings, then rows.
+    let mut flat_index = 0usize;
+    for section in sections {
+        if y >= bottom_y {
+            break;
+        }
+        if !section.heading.is_empty() {
+            write_text(
+                buf,
+                inner.x,
+                y,
+                max_x,
+                &section.heading,
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            );
+            y += 1;
+        }
+        for row in &section.rows {
+            if y >= bottom_y {
+                break;
+            }
+            render_list_row(buf, theme, inner, y, row, flat_index == selected);
+            flat_index += 1;
+            y += 1;
+        }
+        if y >= bottom_y {
+            break;
+        }
+        y += 1; // gap between sections
     }
-    if rows.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "(no matches)",
-            Style::default().fg(theme.text_muted),
-        )));
-    }
-    Paragraph::new(Text::from(lines)).render(inner, buf);
+
+    // 5. Bottom action bar pinned to the last inner row.
+    write_text(
+        buf,
+        inner.x,
+        bottom_y,
+        max_x,
+        bottom_hint,
+        Style::default().fg(theme.text_muted),
+    );
 }
 
-/// The model catalog offered by the model picker modal.
+/// Render one selectable row.
 ///
-/// Rows are `"{name} ({provider})"` strings and are filtered by the user's
-/// typed filter before rendering. Wired to a live provider catalog in a
-/// later unit.
-pub fn model_picker_rows() -> Vec<String> {
+/// Selected rows get a full-width inverted cyan background with a `● `
+/// prefix; non-selected rows render the label in primary text with muted
+/// detail/badge. Without a badge, `detail` is right-aligned after a ` · `
+/// separator. With a badge (sessions), `detail` follows the label and the
+/// badge sits at the inner edge; neither overlaps the other.
+fn render_list_row(
+    buf: &mut Buffer,
+    theme: &TuiTheme,
+    inner: Rect,
+    y: u16,
+    row: &ModalRow,
+    selected: bool,
+) {
+    let max_x = inner.x.saturating_add(inner.width);
+
+    if selected {
+        // Full-width inverted bar: bg accent, fg bg, bold.
+        let inv = Style::default()
+            .bg(theme.accent)
+            .fg(theme.bg)
+            .add_modifier(Modifier::BOLD);
+        for cx in inner.x..max_x {
+            let cell = &mut buf[(cx, y)];
+            cell.set_symbol(" ");
+            cell.set_style(inv);
+        }
+        let mut x = write_text(buf, inner.x, y, max_x, "● ", inv);
+        x = write_text(buf, x, y, max_x, &row.label, inv);
+        if !row.detail.is_empty() && !row.badge.is_empty() {
+            // Detail sits between the label and the right-aligned badge.
+            let after_label = x.saturating_add(2);
+            let badge_x = max_x.saturating_sub(row.badge.len() as u16);
+            if let Some(detail_x) = badge_x.checked_sub(row.detail.len() as u16) {
+                if detail_x >= after_label {
+                    write_text(buf, detail_x, y, max_x, &row.detail, inv);
+                }
+            }
+        } else if !row.detail.is_empty() {
+            // Right-align the detail at the inner edge.
+            let detail_x = max_x.saturating_sub(row.detail.len() as u16);
+            let after_label = x.saturating_add(2);
+            if detail_x > after_label {
+                write_text(buf, detail_x, y, max_x, &row.detail, inv);
+            }
+        }
+        if !row.badge.is_empty() {
+            let badge_x = max_x.saturating_sub(row.badge.len() as u16);
+            write_text(buf, badge_x, y, max_x, &row.badge, inv);
+        }
+        return;
+    }
+
+    let primary = Style::default().fg(theme.text_primary);
+    let muted = Style::default().fg(theme.text_muted);
+
+    let mut x = write_text(buf, inner.x, y, max_x, "  ", primary);
+    x = write_text(buf, x, y, max_x, &row.label, primary);
+    if !row.badge.is_empty() {
+        // Detail follows the label; the badge is right-aligned at the edge.
+        if !row.detail.is_empty() {
+            let after_label = x.saturating_add(2);
+            let badge_x = max_x.saturating_sub(row.badge.len() as u16);
+            if after_label + row.detail.len() as u16 <= badge_x {
+                write_text(buf, after_label, y, max_x, &row.detail, muted);
+            }
+        }
+        let badge_color = if row.badge == "[active]" {
+            theme.success
+        } else {
+            theme.text_muted
+        };
+        let badge_x = max_x.saturating_sub(row.badge.len() as u16);
+        if badge_x > x {
+            write_text(buf, badge_x, y, max_x, &row.badge, Style::default().fg(badge_color));
+        }
+    } else if !row.detail.is_empty() {
+        // Right-align ` · detail` at the inner edge.
+        let suffix = format!(" · {}", row.detail);
+        let suffix_x = max_x.saturating_sub(suffix.len() as u16).max(inner.x);
+        if suffix_x > x {
+            write_text(buf, suffix_x, y, max_x, &suffix, muted);
+        }
+    }
+}
+
+/// Writes `text` into `buf` starting at column `x` on row `y`, never writing
+/// past `max_x`. Returns the column after the last written character.
+fn write_text(buf: &mut Buffer, mut x: u16, y: u16, max_x: u16, text: &str, style: Style) -> u16 {
+    for ch in text.chars() {
+        if x >= max_x {
+            break;
+        }
+        let cell = &mut buf[(x, y)];
+        cell.set_symbol(&ch.to_string());
+        cell.set_style(style);
+        x = x.saturating_add(1);
+    }
+    x
+}
+
+/// Writes `text` right-aligned at the inner edge of `inner` on row `y`.
+fn write_right_aligned(buf: &mut Buffer, inner: Rect, y: u16, text: &str, style: Style) {
+    let max_x = inner.x.saturating_add(inner.width);
+    let x = max_x.saturating_sub(text.len() as u16).max(inner.x);
+    write_text(buf, x, y, max_x, text, style);
+}
+
+/// The model catalog offered by the model picker modal, organized into
+/// categorized sections with provider detail tags.
+///
+/// Wired to a live provider catalog in a later unit.
+pub fn model_picker_sections() -> Vec<ModalSection> {
     vec![
-        "claude-3-7-sonnet (Anthropic)".to_string(),
-        "claude-3-5-sonnet (Anthropic)".to_string(),
-        "gpt-4o (OpenAI)".to_string(),
-        "o3-mini (OpenAI)".to_string(),
-        "gemini-2.5-pro (Gemini)".to_string(),
-        "gemini-2.5-flash (Gemini)".to_string(),
-        "wirellm/main (WireLLM Gateway)".to_string(),
+        ModalSection {
+            heading: "Recent".to_string(),
+            rows: vec![ModalRow::new("WireLLM: Main", "WireLLM Proxy (Local)")],
+        },
+        ModalSection {
+            heading: "WireLLM Gateway".to_string(),
+            rows: vec![ModalRow::new("WireLLM: Main", "WireLLM Proxy (Local)")],
+        },
+        ModalSection {
+            heading: "Anthropic".to_string(),
+            rows: vec![
+                ModalRow::new("Claude 3.7 Sonnet", "Hybrid Reasoning & Coding"),
+                ModalRow::new("Claude 3.5 Sonnet", "Fast Coding"),
+            ],
+        },
+        ModalSection {
+            heading: "OpenAI".to_string(),
+            rows: vec![
+                ModalRow::new("GPT-4o", "Multimodal Intelligence"),
+                ModalRow::new("o3-mini", "Advanced STEM Reasoning"),
+            ],
+        },
+        ModalSection {
+            heading: "Gemini".to_string(),
+            rows: vec![
+                ModalRow::new("Gemini 2.5 Pro", "1M+ Context Thinking"),
+                ModalRow::new("Gemini 2.5 Flash", "Ultra-Fast Lightweight"),
+            ],
+        },
     ]
 }
 
-/// Returns `rows` filtered to those containing `filter` as a case
-/// insensitive substring. An empty filter returns every row.
-pub fn filtered_rows(rows: &[String], filter: &str) -> Vec<String> {
+/// Demo session rows (title · project · status). Wired to the session store
+/// in a later unit.
+pub fn session_items() -> Vec<SessionRow> {
+    vec![
+        SessionRow::new("mahcode", "~/work/mahcode", "active"),
+        SessionRow::new("web app", "~/work/web", "idle"),
+        SessionRow::new("docs", "~/work/docs", "idle"),
+    ]
+}
+
+/// Returns `sections` filtered to rows whose label or detail contains
+/// `filter` as a case-insensitive substring. Sections with no matching rows
+/// are dropped. An empty filter returns every section unchanged.
+fn filter_sections(sections: &[ModalSection], filter: &str) -> Vec<ModalSection> {
     if filter.is_empty() {
-        return rows.to_vec();
+        return sections.to_vec();
     }
     let needle = filter.to_lowercase();
-    rows.iter()
-        .filter(|row| row.to_lowercase().contains(&needle))
-        .cloned()
+    sections
+        .iter()
+        .filter_map(|section| {
+            let rows: Vec<ModalRow> = section
+                .rows
+                .iter()
+                .filter(|row| {
+                    row.label.to_lowercase().contains(&needle)
+                        || row.detail.to_lowercase().contains(&needle)
+                })
+                .cloned()
+                .collect();
+            (!rows.is_empty()).then_some(ModalSection {
+                heading: section.heading.clone(),
+                rows,
+            })
+        })
         .collect()
 }
 
-/// Returns the model picker rows matching `filter` (case insensitive
-/// substring match on the full `"{name} ({provider})"` row).
-pub fn filtered_models(filter: &str) -> Vec<String> {
-    filtered_rows(&model_picker_rows(), filter)
+/// All selectable rows of `modal` matching `filter`, in display order — the
+/// order [`modal_selected`](crate::App::modal_selected) indexes into.
+pub fn modal_rows(modal: &TuiModal, filter: &str) -> Vec<ModalRow> {
+    match modal {
+        TuiModal::ModelPicker => filter_sections(&model_picker_sections(), filter)
+            .into_iter()
+            .flat_map(|section| section.rows)
+            .collect(),
+        TuiModal::Sessions => filter_sessions(&session_items(), filter)
+            .into_iter()
+            .flat_map(|section| section.rows)
+            .collect(),
+        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) => Vec::new(),
+    }
+}
+
+/// Session rows matched by title or project (case-insensitive substring).
+fn filter_sessions(items: &[SessionRow], filter: &str) -> Vec<ModalSection> {
+    let needle = filter.to_lowercase();
+    let rows: Vec<ModalRow> = items
+        .iter()
+        .filter(|item| {
+            item.title.to_lowercase().contains(&needle)
+                || item.project.to_lowercase().contains(&needle)
+        })
+        .map(|item| {
+            ModalRow::new(&item.title, &item.project).with_badge(format!("[{}]", item.status))
+        })
+        .collect();
+    vec![ModalSection {
+        heading: String::new(),
+        rows,
+    }]
 }
 
 /// Returns the number of rows a list-based modal shows for `filter`, or
 /// `0` for non-list modals such as [`TuiModal::Help`].
 pub fn modal_row_count(modal: &TuiModal, filter: &str) -> usize {
-    match modal {
-        TuiModal::ModelPicker => filtered_models(filter).len(),
-        TuiModal::Sessions => filtered_rows(&session_rows(), filter).len(),
-        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) => 0,
-    }
-}
-
-/// Demo session rows (id · project tag). Wired to the session store in a
-/// later unit.
-fn session_rows() -> Vec<String> {
-    vec![
-        "sess-0001 · project mahcode".to_string(),
-        "sess-0002 · project web".to_string(),
-        "sess-0003 · project docs".to_string(),
-    ]
+    modal_rows(modal, filter).len()
 }
 
 /// Render overseer recipe toggle checkboxes.

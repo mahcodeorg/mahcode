@@ -13,7 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
 use crate::layout::{header_chunks, layout, modal_rect};
-use crate::modals::{filtered_models, modal_row_count, ModalWidget, TuiModal};
+use crate::modals::{modal_row_count, modal_rows, ModalWidget, TuiModal};
 use crate::widgets::{
     CommandSuggestionState, COMMAND_CATALOG, CommandSuggestionsWidget, filter_commands,
     InputState, InputWidget, ThinkingState, ToolCardState, TranscriptState, TranscriptWidget,
@@ -416,12 +416,10 @@ impl App {
             KeyCode::Enter => {
                 match self.active_modal {
                     Some(TuiModal::ModelPicker) => {
-                        let items = filtered_models(&self.modal_filter);
-                        if let Some(row) = items.get(self.modal_selected) {
-                            // Keep just the model name, dropping the " (Provider)" suffix.
-                            let model = row.split(" (").next().unwrap_or(row);
-                            self.active_model = Some(model.to_string());
-                            self.input.model_label = model.to_string();
+                        let rows = modal_rows(&TuiModal::ModelPicker, &self.modal_filter);
+                        if let Some(row) = rows.get(self.modal_selected) {
+                            self.active_model = Some(row.label.clone());
+                            self.input.model_label = row.label.clone();
                         }
                     }
                     Some(TuiModal::Sessions) => {
@@ -888,3 +886,7 @@ mod app_tests;
 #[cfg(test)]
 #[path = "app_commands_tests.rs"]
 mod app_commands_tests;
+
+#[cfg(test)]
+#[path = "app_modals_tests.rs"]
+mod app_modals_tests;
