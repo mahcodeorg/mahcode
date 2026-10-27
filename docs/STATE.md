@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** ALL PHASES COMPLETE (100%) — Full Autonomous End-to-End Delivery Achieved!
+**Current Status:** Phase 9 in progress — Unit 9.12 delivered; Units 9.13–9.15 planned.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,7 +12,7 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 
 All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **718/718 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 128 Rust files ≤ 898 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
-**Last Updated:** 2026-10-27 (Unit 9.11)
+**Last Updated:** 2026-10-27 (Unit 9.12)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8), model name decoupling & bracketed paste (9.9), top bar header, telemetry polish, transcript padding, scrollable sessions modal & switching (9.10), 2-column responsive layout, clean header, telemetry sections, wide centered modal (9.11) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **IN PROGRESS** | 80% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8), model name decoupling & bracketed paste (9.9), top bar header, telemetry polish, transcript padding, scrollable sessions modal & switching (9.10), 2-column responsive layout, clean header, telemetry sections, wide centered modal (9.11), config-driven provider routing, WireLLM default & transcript line wrapping (9.12), stream interruption, reconnection loader & auto-resume (9.13), session lifecycle — startup picker, lazy creation, background LLM titling, /rename & Ctrl+R, no tabs (9.14), internal clipboard copy on 'c' with flash toast (9.15) |
 
 ---
 
@@ -122,7 +122,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 
 ---
 
-### Phase 9: TUI OpenCode Polish & End-to-End Live Harness (DONE)
+### Phase 9: TUI OpenCode Polish & End-to-End Live Harness (IN PROGRESS)
 
 - [x] **Unit 9.1**: TUI Connection Handshake & Auto-Session Creation — `mahcode tui` with no `--session` auto-resolves the most recent session via `GET /api/sessions`, or registers a project via `POST /api/projects` and creates a new "Interactive Session" via `POST /api/sessions`, then binds the WebSocket client to it (`WsClientConfig { session_id: Some(resolved_id) }`) and sets `app.active_session_id`. `TuiWsClient` always sends `Subscribe` on connect, even with `session_id: None`; `App` keeps `active_session_id` when `Subscribed` carries `None` and sets `connected` on `Pong`. (Committed: `82e09c9`).
 - [x] **Unit 9.2**: TUI Slash Commands, Modal Navigation & SendMessage Dispatch — `App` gains `active_model` (default `Some("claude-3-7-sonnet")`), `modal_selected`, and `modal_filter`. Enter on the input bar parses slash commands: `/model`/`/models` open `TuiModal::ModelPicker`, `/sessions` opens `TuiModal::Sessions`, `/overseer` opens `TuiModal::Overseer`, `/help` opens `TuiModal::Help`, `/clear` clears transcript, unknown slashes push `TranscriptItem::System` hint; normal messages push `TranscriptItem::User` and dispatch `WsCommand::SendMessage` when `active_session_id` is set. Modal keyboard navigation: `Esc` (close/reset), `Up`/`Down` (navigate), `Enter` (select model/close), filter typing and backspace. Exposes `model_picker_rows()` with 7 rich models + substring filtering. (Committed: `104576f`).
@@ -183,6 +183,10 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
   - `crates/mahcode-tui/src/app.rs`: new `App::handle_paste(text)` — inserts into `self.input` when no modal is active.
   - `crates/mahcode-tui/src/event_tests.rs`, `app_tests.rs`: new tests verifying paste mapping and paste-into-input (including ignored-while-modal).
   - Gates: `cargo check --workspace` pass; `cargo test --workspace` **711/711**; `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; max file size 898 lines.
+- [x] **Unit 9.12**: Config-driven provider routing, WireLLM default & transcript line wrapping — `mahcode-cli` config gains `wirellm_key` and `provider` with defaults `default_model = "wirellm/main"`, `wirellm_url = "http://127.0.0.1:8765/v1"`; `mahcode-server` provider resolution is strictly config-driven (explicit `state.provider` instance → WireLLM gateway from `wirellm_url`/`WIRELLM_BASE_URL` → explicit `OPENAI_API_BASE`/`OPENAI_API_KEY` → `EchoProvider` fallback; ambient `ANTHROPIC_API_KEY`/`GEMINI_API_KEY` scanning removed); `resolve_default_model()` always returns `"wirellm/main"`. `mahcode-tui` `active_model` and `input.model_label` default to `"wirellm/main"`, and `TranscriptItem::System` hints now wrap via `markdown_lines(hint, width)` (styled with `theme.danger` for `"Error:"` hints, `theme.text_muted` otherwise) so they never get truncated at the right boundary. All gates pass: `cargo check --workspace`, `cargo test --workspace` **721/721** (+3 vs Unit 9.11: 1 new dispatch test, 2 new transcript widget tests), `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; max file 898 lines. (Committed: `7da7350`.)
+- [ ] **Unit 9.13**: Stream interruption, reconnection loader & auto-resume
+- [ ] **Unit 9.14**: Session lifecycle (startup picker, lazy creation, background LLM titling, /rename & Ctrl+R, NO tabs)
+- [ ] **Unit 9.15**: Internal clipboard copy (arboard/pbcopy on 'c', flash toast)
 
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
@@ -405,6 +409,10 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.11) |
 | Test Suite | `cargo test --workspace` | **Pass — 718/718 tests** (2026-10-27, Phase 9 Unit 9.11; +1 vs Unit 9.10 baseline: new wide-terminal layout test) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.11) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 898 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.12) |
+| Test Suite | `cargo test --workspace` | **Pass — 721/721 tests** (2026-10-27, Phase 9 Unit 9.12; +3 vs Unit 9.11 baseline: 1 new dispatch test, 2 new transcript widget tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.12) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 898 lines (hard cap 1,000) |
 
 ---
