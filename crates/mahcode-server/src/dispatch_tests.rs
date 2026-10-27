@@ -624,4 +624,45 @@ async fn wirellm_prefix_is_stripped_from_client_model() {
     assert_eq!(requests[0].model, "main");
 }
 
+#[tokio::test]
+async fn subagent_tool_is_registered_in_tool_registry() {
+    // The `subagent` tool must be present in the tool registry handed to the
+    // runner so the model can request it via `CompletionRequest::tools`.
+    let Fixture {
+        mut state,
+        session_id,
+        ..
+    } = fixture();
+
+    let provider = Arc::new(ScriptedProvider::new(vec![vec![
+        StreamChunk::Content("ok".to_string()),
+        StreamChunk::Done(None),
+    ]]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(state.clone(), session_id, "say ok".to_string(), None).await;
+
+    let session = state
+        .db
+        .get_session(&session_id)
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.status, SessionStatus::Idle);
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        requests[0]
+            .tools
+            .iter()
+            .any(|definition| definition.name == "subagent"),
+        "expected `subagent` in registered tool definitions, got: {:?}",
+        requests[0]
+            .tools
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect::<Vec<&str>>()
+    );
+}
+
 

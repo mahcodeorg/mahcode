@@ -21,6 +21,7 @@ use uuid::Uuid;
 use mahcode_agent::{
     context::{ContextAssembler, ContextConfig},
     runner::{CancellationToken, RunnerConfig, SessionRunner},
+    AgentRegistry, SubagentTool,
 };
 use mahcode_core::{
     tool::ToolRegistry, EventBus, Message, Role, Session, SessionId, SessionStatus, SystemEvent,
@@ -395,8 +396,47 @@ pub async fn dispatch_turn(
     tools.register(Arc::new(TodoTool::default()));
     tools.register(Arc::new(QuestionTool));
 
+    // Discover agent profiles across the standard search paths for the
+    // `subagent` tool: ~/.config/mahcode/agents (global, when it exists) plus
+    // project-local .mahcode/agents and .opencode/agent relative to the
+    // workspace root. Directories that do not exist are skipped; when none
+    // exist the registry stays empty (the default).
+    let mut registry = AgentRegistry::default();
+    let global_agents = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".config").join("mahcode").join("agents"))
+        .unwrap_or_default();
+    let project_mahcode_agents = workspace_root.join(".mahcode").join("agents");
+    let project_opencode_agent = workspace_root.join(".opencode").join("agent");
+    if global_agents.is_dir() || project_mahcode_agents.is_dir() || project_opencode_agent.is_dir() {
+        registry = AgentRegistry::discover(&workspace_root, Some(&global_agents));
+    }
+
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider(&state);
+
+    // A parent registry for the `subagent` tool: every base tool is available
+    // to child agents (the tool builds filtered child registries from it based
+    // on each profile's allowed tools). `subagent` itself is deliberately
+    // excluded so child agents cannot recursively spawn subagents.
+    let mut tools_for_subagent = ToolRegistry::new();
+    tools_for_subagent.register(Arc::new(ReadTool));
+    tools_for_subagent.register(Arc::new(WriteTool));
+    tools_for_subagent.register(Arc::new(EditTool));
+    tools_for_subagent.register(Arc::new(PatchTool));
+    tools_for_subagent.register(Arc::new(ShellTool));
+    tools_for_subagent.register(Arc::new(GlobTool));
+    tools_for_subagent.register(Arc::new(GrepTool));
+    tools_for_subagent.register(Arc::new(TodoTool::default()));
+    tools_for_subagent.register(Arc::new(QuestionTool));
+
+    let subagent_tool = SubagentTool::new(
+        registry,
+        Arc::clone(&provider),
+        tools_for_subagent,
+        state.event_bus.clone(),
+        workspace_root.clone(),
+    );
+    tools.register(Arc::new(subagent_tool));
     let chosen_model = model.unwrap_or_else(resolve_default_model);
     // Strip the `wirellm/` provider prefix so providers receive the bare model
     // id (e.g. `wirellm/main` -> `main`), whether it comes from the client or

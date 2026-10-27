@@ -8,6 +8,7 @@ use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 use ratatui::widgets::Widget;
+use serde_json::json;
 
 fn theme() -> TuiTheme {
     TuiTheme::dark()
@@ -333,4 +334,85 @@ fn tool_card_widget_renders_subagent() {
     assert!(text.contains("subagent"));
     assert!(text.contains("researcher"));
     assert!(text.contains("find bugs"));
+}
+
+#[test]
+fn tool_card_state_command_reads_command_or_cmd() {
+    // `command()` prefers `command` and falls back to `cmd`.
+    let state = ToolCardState {
+        tool_name: "shell".to_string(),
+        arguments: json!({ "command": "cargo test" }),
+        ..Default::default()
+    };
+    assert_eq!(state.command(), Some("cargo test"));
+
+    let state = ToolCardState {
+        tool_name: "shell".to_string(),
+        arguments: json!({ "cmd": "cargo test" }),
+        ..Default::default()
+    };
+    assert_eq!(state.command(), Some("cargo test"));
+
+    // Missing both keys yields None.
+    let state = ToolCardState::default();
+    assert_eq!(state.command(), None);
+}
+
+#[test]
+fn tool_card_widget_renders_shell_card() {
+    let state = ToolCardState {
+        tool_name: "shell".to_string(),
+        arguments: json!({ "command": "cargo test" }),
+        ..Default::default()
+    };
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let area = Rect::new(0, 0, 60, 6);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(text.contains("shell"));
+    assert!(text.contains("cargo test"));
+    assert!(text.contains("● shell cargo test"));
+    assert!(!text.contains("null"));
+}
+
+#[test]
+fn tool_card_title_shows_shell_command_when_completed() {
+    let state = ToolCardState {
+        tool_name: "shell".to_string(),
+        arguments: json!({ "cmd": "cargo test" }),
+        output: Some("ok".to_string()),
+        ..Default::default()
+    };
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
+    let text = all_text(&buf);
+    assert!(text.contains("✓ shell cargo test"));
+    assert!(!text.contains("null"));
+}
+
+#[test]
+fn tool_card_render_generic_handles_null_arguments() {
+    let state = ToolCardState {
+        tool_name: "unknown".to_string(),
+        arguments: serde_json::Value::Null,
+        ..Default::default()
+    };
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 5));
+    let text = all_text(&buf);
+    assert!(text.contains("unknown"));
+    assert!(!text.contains("null"));
 }

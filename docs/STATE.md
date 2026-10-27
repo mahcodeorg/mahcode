@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Units 9.12 through 9.16B delivered.
+**Current Status:** Phase 9 complete — Units 9.12 through 9.16C delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -189,6 +189,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 - [x] **Unit 9.14**: Session lifecycle (startup picker, lazy creation, background LLM titling, /rename & Ctrl+R, NO tabs)
 - [x] **Unit 9.15**: Fix 'q' key crash (Ctrl+C only; plain 'q' types into the input buffer), single-line tool card checkbox headers, markdown table rendering, header top gap & OpenCode diff viewer (`crates/mahcode-cli/src/handlers.rs`, `crates/mahcode-tui/src/widgets/tool_card.rs`, `crates/mahcode-tui/src/markdown.rs`, `crates/mahcode-tui/src/layout.rs` + sibling tests).
 - [x] **Unit 9.16B**: Fix transcript scrolling anchor (`TranscriptState::scroll_up` anchors `scroll_offset` to `max_scroll - lines` instead of subtracting from `u16::MAX`; `render_user_card` safely handles partially scrolled cards where `start > 0`) and tight paragraph line spacing (zero blank lines between lines wrapped within one paragraph; exactly 1 blank line between distinct paragraphs, headings, and code blocks) in `crates/mahcode-tui/src/widgets/transcript.rs`, `crates/mahcode-tui/src/markdown.rs`, plus tests in `transcript_tests.rs`, `markdown_tests.rs`, `app_tests.rs`.
+- [x] **Unit 9.16C**: Register `SubagentTool` in `mahcode-server` — `dispatch_turn` discovers agents across `~/.config/mahcode/agents` (global), `.mahcode/agents` and `.opencode/agent` (project-local, relative to the workspace root) via `AgentRegistry::discover`, builds `SubagentTool` with a parent registry of the base tools, and registers `Arc::new(subagent_tool)` in the turn's `ToolRegistry` (new `dispatch_tests` asserts `subagent` appears in `CompletionRequest::tools`). TUI: `ToolCardWidget` supports the `shell` tool name — `ToolCardState::command()` reads `command` then falls back to `cmd`, `render_lines`/`title_line` route `"bash" | "shell"` to `render_bash`, and `render_generic` skips `null` arguments instead of printing raw `"null"` (new `tool_card_tests` assert shell renders `● shell cargo test` / `✓ shell cargo test` without `null`).
 - [x] **Unit 9.16A**: Un-hijack '?' key, 30 FPS tick rate & clean running animation — `'?'` now falls through to `input.insert_char(c)` so users can type question marks freely (help moved to `/help`) in `crates/mahcode-tui/src/app.rs` (+ `app_tests.rs`); `TUI_TICK_RATE` 250 ms → 33 ms (30 FPS) in `crates/mahcode-cli/src/handlers.rs` (+ `handlers_tests.rs`); running animation repositioned to the last transcript row at `areas.transcript.x + 2` / width `areas.transcript.width - 4` with a `Clear` backdrop so it never overlaps the input card border in `crates/mahcode-tui/src/render.rs` (+ `app_render_tests.rs`).
 
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)

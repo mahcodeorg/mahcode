@@ -119,9 +119,13 @@ impl ToolCardState {
         self.is_expanded = !self.is_expanded;
     }
 
-    /// The command string, for `bash` cards.
+    /// The command string, for `bash`/`shell` cards. Reads `command` and
+    /// falls back to `cmd`.
     pub fn command(&self) -> Option<&str> {
-        self.arguments.get("command").and_then(Value::as_str)
+        self.arguments
+            .get("command")
+            .or_else(|| self.arguments.get("cmd"))
+            .and_then(Value::as_str)
     }
 
     /// The path string, for `read`/`write`/`edit` cards.
@@ -148,7 +152,7 @@ impl<'a> ToolCardWidget<'a> {
         let mut lines = Vec::new();
         lines.push(self.title_line());
         match self.state.tool_name.as_str() {
-            "bash" => self.render_bash(&mut lines),
+            "bash" | "shell" => self.render_bash(&mut lines),
             "read" | "write" => self.render_file(&mut lines),
             "edit" | "patch" => self.render_diff(&mut lines, width),
             "subagent" => self.render_subagent(&mut lines),
@@ -172,7 +176,7 @@ impl<'a> ToolCardWidget<'a> {
         };
         let name = self.state.tool_name.as_str();
         let arg = match name {
-            "bash" => self
+            "bash" | "shell" => self
                 .state
                 .command()
                 .map(|command| format!(" {command}"))
@@ -376,7 +380,13 @@ impl<'a> ToolCardWidget<'a> {
     }
 
     /// Fallback body for unknown tools: pretty-printed arguments.
+    ///
+    /// `null` arguments (or anything that fails to serialize) render nothing
+    /// instead of a raw `"null"` line.
     fn render_generic(&self, lines: &mut Vec<Line<'static>>) {
+        if self.state.arguments.is_null() {
+            return;
+        }
         if let Ok(pretty) = serde_json::to_string_pretty(&self.state.arguments) {
             for line in pretty.split('\n') {
                 lines.push(Span::styled(
