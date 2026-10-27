@@ -102,6 +102,8 @@ async fn connection_task(socket: WebSocket, state: AppState) {
     let (mut sink, mut stream) = socket.split();
     let mut bus_rx = state.event_bus.subscribe();
     let mut subscribed_session: Option<SessionId> = None;
+    let mut child_sessions: std::collections::HashSet<SessionId> =
+        std::collections::HashSet::new();
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
 
@@ -120,6 +122,18 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                 event = bus_rx.recv() => {
                     match event {
                         Ok(event) => {
+                            if let SystemEvent::SubagentSpawned {
+                                parent_session_id,
+                                child_session_id,
+                                ..
+                            } = &event
+                            {
+                                if subscribed_session == Some(*parent_session_id)
+                                    || child_sessions.contains(parent_session_id)
+                                {
+                                    child_sessions.insert(*child_session_id);
+                                }
+                            }
                             let is_global_session_meta = matches!(
                                 event,
                                 SystemEvent::SessionCreated { .. }
@@ -127,7 +141,11 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                             );
                             if !is_global_session_meta {
                                 if let Some(session_id) = subscribed_session.as_ref() {
-                                    if event_session_id(&event) != Some(*session_id) {
+                                    let ev_sid = event_session_id(&event);
+                                    let matches_parent = ev_sid == Some(*session_id);
+                                    let matches_child =
+                                        ev_sid.is_some_and(|sid| child_sessions.contains(&sid));
+                                    if !matches_parent && !matches_child {
                                         continue;
                                     }
                                 }

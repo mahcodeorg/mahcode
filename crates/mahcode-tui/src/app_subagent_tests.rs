@@ -123,3 +123,92 @@ fn subagent_status_updates_on_completed_and_failed_events() {
     }), &ws_sender());
     assert_eq!(app.subagents[1].status, "failed");
 }
+
+#[test]
+fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_chat() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use mahcode_core::{MessageId, TokenUsage};
+
+    let mut app = App::new();
+    let parent = SessionId::new();
+    let child = SessionId::new();
+    let parent_msg = MessageId::new();
+    let child_msg = MessageId::new();
+
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(parent),
+        },
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ToolStarted {
+            session_id: parent,
+            message_id: parent_msg,
+            call_id: "call-1".to_string(),
+            tool_name: "spawn_agent".to_string(),
+            arguments: Some(serde_json::json!({
+                "name": "coder",
+                "prompt": "append AAA to hello.txt"
+            })),
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentSpawned {
+            parent_session_id: parent,
+            child_session_id: child,
+            agent: "coder".to_string(),
+        }),
+        &ws_sender(),
+    );
+    // Stream child token deltas and token usage.
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: child,
+            message_id: child_msg,
+            delta: "Working on hello.txt now...".to_string(),
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::StepProgress {
+            session_id: child,
+            step_index: 0,
+            token_usage: TokenUsage {
+                input_tokens: 120,
+                output_tokens: 45,
+                ..Default::default()
+            },
+            duration_ms: 50,
+        }),
+        &ws_sender(),
+    );
+
+    // Render main chat so viewport coordinates are recorded.
+    let buf = render_app(&app, Rect::new(0, 0, 100, 30));
+    let main_text = buf_text(&buf);
+    assert!(main_text.contains("delegate agent - coder"));
+    assert!(main_text.contains("running agent - coder"));
+    assert!(!main_text.contains("append AAA to hello.txt"));
+
+    // Click on the subagent block (row 1 or 2 inside the transcript viewport).
+    app.handle_mouse_event(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 10,
+        row: 2,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.side_panel, SidePanelMode::Subagent(0));
+
+    // Render the opened subagent session: shows child streaming output, tokens, and view-only input.
+    let sub_buf = render_app(&app, Rect::new(0, 0, 100, 30));
+    let sub_text = buf_text(&sub_buf);
+    assert!(sub_text.contains("Working on hello.txt now..."));
+    assert!(sub_text.contains("Tokens: 165"));
+    assert!(sub_text.contains("[Subagent session: view-only]"));
+
+    // Press Arrow Up to return to the main chat.
+    app.handle_key_event(up(), &ws_sender());
+    assert_eq!(app.side_panel, SidePanelMode::None);
+}

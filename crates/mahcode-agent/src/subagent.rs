@@ -558,9 +558,31 @@ impl SubagentTool {
         cancel_token: CancellationToken,
         call_id: &str,
     ) -> Result<ToolResult, ToolError> {
+        let child_session_id = child_session.id;
+        let parent_session_id = child_session.parent_session_id;
+        if let Some(parent_session_id) = parent_session_id {
+            let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
+                parent_session_id,
+                child_session_id,
+                agent: profile.name.clone(),
+            });
+        }
+
         let mut runner = self.build_child_runner(profile, child_session, child_tools);
 
         let result = runner.run_turn(Some(task), cancel_token).await;
+
+        let success = matches!(
+            result,
+            Ok(crate::runner::TurnResult::Completed { .. })
+        );
+        if let Some(parent_session_id) = parent_session_id {
+            let _ = self.event_bus.publish(SystemEvent::SubagentCompleted {
+                parent_session_id,
+                child_session_id,
+                success,
+            });
+        }
 
         match result {
             Ok(crate::runner::TurnResult::Completed {

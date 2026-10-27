@@ -362,40 +362,364 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
     }
 }
 
-/// Handles terminal mouse events: scroll wheel scrolls the transcript, and
-/// left-clicking on `+ Thought` / `- Thought` toggles its expanded state.
+/// Handles terminal mouse events: scroll wheel scrolls the transcript,
+/// left-clicking on `+ Thought` / `- Thought` toggles its expanded state, and
+/// left-clicking on a subagent delegation block opens that subagent session.
 pub(crate) fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
     if app.active_modal.is_some() {
         return;
     }
     match mouse.kind {
         MouseEventKind::ScrollUp => {
+            if let SidePanelMode::Subagent(idx) = app.side_panel {
+                if let Some(sub) = app.subagents.get(idx).cloned() {
+                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
+                        view.transcript.scroll_up(3);
+                        return;
+                    }
+                }
+            }
             app.transcript.scroll_up(3);
         }
         MouseEventKind::ScrollDown => {
+            if let SidePanelMode::Subagent(idx) = app.side_panel {
+                if let Some(sub) = app.subagents.get(idx).cloned() {
+                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
+                        view.transcript.scroll_down(3);
+                        return;
+                    }
+                }
+            }
             app.transcript.scroll_down(3);
         }
         MouseEventKind::Down(MouseButton::Left) => {
-            let mut widget = TranscriptWidget {
-                state: &mut app.transcript,
-                theme: &app.theme,
-                renderer: &app.renderer,
-                width: 80,
-                agent_label: &app.input.agent_label,
-                model_label: &app.input.model_label,
+            // If currently inspecting a subagent, allow clicking `+ Thought`
+            // inside the subagent's own transcript.
+            if let SidePanelMode::Subagent(idx) = app.side_panel {
+                if let Some(sub) = app.subagents.get(idx).cloned() {
+                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
+                        let mut widget = TranscriptWidget {
+                            state: &mut view.transcript,
+                            theme: &app.theme,
+                            renderer: &app.renderer,
+                            width: 80,
+                            agent_label: &sub.agent,
+                            model_label: &app.input.model_label,
+                        };
+                        if let Some(crate::widgets::transcript::TranscriptClick::ThinkingToggled(
+                            t_idx,
+                        )) = widget.handle_click_action(mouse.column, mouse.row)
+                        {
+                            if let Some(pending) = &mut view.pending_assistant {
+                                if pending.transcript_index == t_idx {
+                                    if let Some(thinking) = &mut pending.thinking {
+                                        thinking.toggle_expand();
+                                    }
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
+
+            let action = {
+                let mut widget = TranscriptWidget {
+                    state: &mut app.transcript,
+                    theme: &app.theme,
+                    renderer: &app.renderer,
+                    width: 80,
+                    agent_label: &app.input.agent_label,
+                    model_label: &app.input.model_label,
+                };
+                widget.handle_click_action(mouse.column, mouse.row)
             };
-            if let Some(idx) = widget.handle_click(mouse.column, mouse.row) {
-                if let Some(pending) = &mut app.pending_assistant {
-                    if pending.transcript_index == idx {
-                        if let Some(thinking) = &mut pending.thinking {
-                            thinking.toggle_expand();
+            match action {
+                Some(crate::widgets::transcript::TranscriptClick::ThinkingToggled(idx)) => {
+                    if let Some(pending) = &mut app.pending_assistant {
+                        if pending.transcript_index == idx {
+                            if let Some(thinking) = &mut pending.thinking {
+                                thinking.toggle_expand();
+                            }
                         }
                     }
                 }
+                Some(crate::widgets::transcript::TranscriptClick::SubagentClicked {
+                    agent_name,
+                    prompt,
+                    output,
+                    is_error,
+                    completed,
+                    ordinal,
+                }) => {
+                    let target_idx = if ordinal < app.subagents.len() {
+                        ordinal
+                    } else if let Some(pos) = app
+                        .subagents
+                        .iter()
+                        .rposition(|s| s.agent == agent_name)
+                    {
+                        pos
+                    } else {
+                        let sid = mahcode_core::SessionId::new();
+                        let status = if is_error {
+                            "failed"
+                        } else if completed {
+                            "completed"
+                        } else {
+                            "running"
+                        };
+                        app.subagents.push(super::SubagentInfo {
+                            session_id: sid,
+                            agent: agent_name.clone(),
+                            status: status.to_string(),
+                        });
+                        app.subagents.len() - 1
+                    };
+                    let sid = app.subagents[target_idx].session_id;
+                    let view = app.subagent_views.entry(sid).or_default();
+                    if view.transcript.items().is_empty() {
+                        if let Some(p) = prompt.filter(|s| !s.trim().is_empty()) {
+                            view.transcript.push(TranscriptItem::User(p));
+                        }
+                        if let Some(out) = output.filter(|s| !s.trim().is_empty()) {
+                            view.transcript.push(TranscriptItem::Assistant {
+                                content: out,
+                                thinking: None,
+                                tools: Vec::new(),
+                                duration: None,
+                            });
+                        }
+                    }
+                    app.side_panel = SidePanelMode::Subagent(target_idx);
+                }
+                None => {}
             }
         }
         _ => {}
     }
+}
+
+/// Records a newly spawned child subagent and initializes its view-only
+/// transcript with the delegated task prompt when available.
+pub(crate) fn record_subagent_spawned(
+    app: &mut App,
+    child_session_id: mahcode_core::SessionId,
+    agent: String,
+) {
+    app.subagents.push(super::SubagentInfo {
+        session_id: child_session_id,
+        agent: agent.clone(),
+        status: "running".to_string(),
+    });
+    let mut prompt_text = None;
+    if let Some(pending) = &app.pending_assistant {
+        for tool in pending.tools.iter().rev() {
+            if matches!(tool.card.tool_name.as_str(), "subagent" | "spawn_agent") {
+                prompt_text = tool.card.subagent_prompt().map(str::to_string);
+                break;
+            }
+        }
+    }
+    let view = app.subagent_views.entry(child_session_id).or_default();
+    view.is_running = true;
+    if view.transcript.items().is_empty() {
+        if let Some(p) = prompt_text.filter(|s| !s.trim().is_empty()) {
+            view.transcript.push(TranscriptItem::User(p));
+        }
+    }
+}
+
+/// Records completion of a child subagent.
+pub(crate) fn record_subagent_completed(
+    app: &mut App,
+    child_session_id: mahcode_core::SessionId,
+    success: bool,
+) {
+    if let Some(agent) = app
+        .subagents
+        .iter_mut()
+        .find(|agent| agent.session_id == child_session_id)
+    {
+        agent.status = if success {
+            "completed".to_string()
+        } else {
+            "failed".to_string()
+        };
+    }
+    if let Some(view) = app.subagent_views.get_mut(&child_session_id) {
+        view.is_running = false;
+    }
+}
+
+/// Routes live streaming events (`ThinkingDelta`, `TokenDelta`, `ToolStarted`,
+/// `ToolCompleted`, `StepProgress`, `TurnCompleted`) belonging to a tracked
+/// child subagent into its [`super::SubagentViewState`]. Returns `true` when
+/// the event belonged to a child subagent and was consumed.
+pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool {
+    let Some(sid) = super::event_session_id(event) else {
+        return false;
+    };
+    if Some(sid) == app.active_session_id {
+        return false;
+    }
+    if !app.subagents.iter().any(|s| s.session_id == sid) {
+        return false;
+    }
+    let view = app.subagent_views.entry(sid).or_default();
+    let ensure_child_pending =
+        |view: &mut super::SubagentViewState, message_id: mahcode_core::MessageId| {
+            if view
+                .pending_assistant
+                .as_ref()
+                .map(|p| p.message_id != message_id)
+                .unwrap_or(true)
+            {
+                if let Some(prev) = view.pending_assistant.as_mut() {
+                    if let Some(thinking) = prev.thinking.take() {
+                        prev.thinking = Some(thinking.finish());
+                    }
+                    let item = TranscriptItem::Assistant {
+                        content: prev.content.clone(),
+                        thinking: prev.thinking.clone(),
+                        tools: prev.tools.iter().map(|t| t.card.clone()).collect(),
+                        duration: None,
+                    };
+                    view.transcript.replace_at(prev.transcript_index, item);
+                }
+                view.transcript.push(TranscriptItem::Assistant {
+                    content: String::new(),
+                    thinking: None,
+                    tools: Vec::new(),
+                    duration: None,
+                });
+                let idx = view.transcript.items().len().saturating_sub(1);
+                view.pending_assistant = Some(super::PendingAssistant {
+                    message_id,
+                    content: String::new(),
+                    thinking: None,
+                    tools: Vec::new(),
+                    transcript_index: idx,
+                    started_at: std::time::Instant::now(),
+                });
+            }
+        };
+    let refresh_child_pending = |view: &mut super::SubagentViewState| {
+        if let Some(pending) = &view.pending_assistant {
+            let item = TranscriptItem::Assistant {
+                content: pending.content.clone(),
+                thinking: pending.thinking.clone(),
+                tools: pending.tools.iter().map(|t| t.card.clone()).collect(),
+                duration: None,
+            };
+            view.transcript.replace_at(pending.transcript_index, item);
+        }
+    };
+
+    match event {
+        SystemEvent::ThinkingDelta {
+            message_id, delta, ..
+        } => {
+            ensure_child_pending(view, *message_id);
+            if let Some(pending) = &mut view.pending_assistant {
+                match &mut pending.thinking {
+                    Some(thinking) => thinking.thinking.push_str(delta),
+                    None => pending.thinking = Some(crate::widgets::ThinkingState::new(delta.clone())),
+                }
+            }
+            refresh_child_pending(view);
+        }
+        SystemEvent::TokenDelta {
+            message_id, delta, ..
+        } => {
+            if !delta.is_empty() {
+                ensure_child_pending(view, *message_id);
+                if let Some(pending) = &mut view.pending_assistant {
+                    pending.thinking = match pending.thinking.take() {
+                        Some(t) if t.is_active => Some(t.finish()),
+                        other => other,
+                    };
+                    pending.content.push_str(delta);
+                }
+                refresh_child_pending(view);
+            }
+        }
+        SystemEvent::ToolStarted {
+            message_id,
+            call_id,
+            tool_name,
+            arguments,
+            ..
+        } => {
+            ensure_child_pending(view, *message_id);
+            if let Some(pending) = &mut view.pending_assistant {
+                pending.thinking = match pending.thinking.take() {
+                    Some(t) if t.is_active => Some(t.finish()),
+                    other => other,
+                };
+                pending.tools.push(super::PendingTool {
+                    call_id: call_id.clone(),
+                    card: crate::widgets::ToolCardState {
+                        tool_name: tool_name.clone(),
+                        arguments: arguments.clone().unwrap_or(serde_json::Value::Null),
+                        ..Default::default()
+                    },
+                });
+            }
+            refresh_child_pending(view);
+        }
+        SystemEvent::ToolCompleted {
+            call_id,
+            is_error,
+            output,
+            ..
+        } => {
+            if let Some(pending) = &mut view.pending_assistant {
+                if let Some(tool) = pending.tools.iter_mut().find(|t| &t.call_id == call_id) {
+                    tool.card.is_error = *is_error;
+                    tool.card.completed = true;
+                    if let Some(out) = output {
+                        tool.card.output = Some(out.clone());
+                    }
+                }
+            }
+            refresh_child_pending(view);
+        }
+        SystemEvent::StepProgress { token_usage, .. } => {
+            view.token_usage.input_tokens = view
+                .token_usage
+                .input_tokens
+                .saturating_add(token_usage.input_tokens);
+            view.token_usage.output_tokens = view
+                .token_usage
+                .output_tokens
+                .saturating_add(token_usage.output_tokens);
+            view.token_usage.reasoning_tokens = view
+                .token_usage
+                .reasoning_tokens
+                .saturating_add(token_usage.reasoning_tokens);
+        }
+        SystemEvent::TurnCompleted { .. } => {
+            view.is_running = false;
+            if let Some(pending) = view.pending_assistant.take() {
+                let thinking = pending.thinking.map(|t| t.finish());
+                let item = TranscriptItem::Assistant {
+                    content: pending.content,
+                    thinking,
+                    tools: pending.tools.into_iter().map(|t| t.card).collect(),
+                    duration: Some(pending.started_at.elapsed()),
+                };
+                view.transcript.replace_at(pending.transcript_index, item);
+            }
+        }
+        SystemEvent::ErrorOccurred { message, .. } => {
+            view.is_running = false;
+            view.transcript
+                .push(TranscriptItem::System(format!("Error: {message}")));
+        }
+        _ => {}
+    }
+    true
 }
 
 /// Renames the active session (or just the displayed title when no session

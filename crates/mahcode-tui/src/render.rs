@@ -82,10 +82,20 @@ impl App {
         // ---- central transcript viewport ----
         // While a turn is running the bottom row of the transcript area is
         // reserved for the OpenCode running animation. A one-column left
-        // margin keeps the transcript text off the window's left edge.
+        // margin and right margin keep the transcript text off the window edges.
         let transcript_x = areas.transcript.x.saturating_add(1);
-        let transcript_width = areas.transcript.width.saturating_sub(1);
-        let transcript_area = if self.is_running && areas.transcript.height > 1 {
+        let transcript_width = areas.transcript.width.saturating_sub(2).max(1);
+        let inspected_subagent = match self.side_panel {
+            SidePanelMode::Subagent(idx) => self
+                .subagents
+                .get(idx)
+                .and_then(|sub| self.subagent_views.get(&sub.session_id).map(|v| (sub, v))),
+            _ => None,
+        };
+        let effective_running = inspected_subagent
+            .map(|(_, view)| view.is_running)
+            .unwrap_or(self.is_running);
+        let transcript_area = if effective_running && areas.transcript.height > 1 {
             Rect::new(
                 transcript_x,
                 areas.transcript.y,
@@ -97,44 +107,65 @@ impl App {
         };
         // `TranscriptWidget` normalizes scrolling while rendering, so render
         // onto a clone and keep `&self` on this method.
-        let mut transcript = self.transcript.clone();
-        TranscriptWidget {
-            state: &mut transcript,
-            theme: &self.theme,
-            renderer: &self.renderer,
-            width: transcript_width,
-            agent_label: &self.input.agent_label,
-            model_label: &self.input.model_label,
+        if let Some((sub, view)) = inspected_subagent {
+            let mut transcript = view.transcript.clone();
+            TranscriptWidget {
+                state: &mut transcript,
+                theme: &self.theme,
+                renderer: &self.renderer,
+                width: transcript_width,
+                agent_label: &sub.agent,
+                model_label: &self.input.model_label,
+            }
+            .render(transcript_area, buf);
+            view.transcript
+                .content_height
+                .store(transcript.content_height.load(Ordering::Relaxed), Ordering::Relaxed);
+            view.transcript
+                .viewport_height
+                .store(transcript.viewport_height.load(Ordering::Relaxed), Ordering::Relaxed);
+            view.transcript
+                .viewport_width
+                .store(transcript.viewport_width.load(Ordering::Relaxed), Ordering::Relaxed);
+            view.transcript
+                .viewport_x
+                .store(transcript.viewport_x.load(Ordering::Relaxed), Ordering::Relaxed);
+            view.transcript
+                .viewport_y
+                .store(transcript.viewport_y.load(Ordering::Relaxed), Ordering::Relaxed);
+        } else {
+            let mut transcript = self.transcript.clone();
+            TranscriptWidget {
+                state: &mut transcript,
+                theme: &self.theme,
+                renderer: &self.renderer,
+                width: transcript_width,
+                agent_label: &self.input.agent_label,
+                model_label: &self.input.model_label,
+            }
+            .render(transcript_area, buf);
+            // Mirror the rendered content/viewport dimensions onto the real
+            // state so key-driven scrolling can detect when the viewport reaches
+            // the bottom and re-enable auto-scroll.
+            self.transcript
+                .content_height
+                .store(transcript.content_height.load(Ordering::Relaxed), Ordering::Relaxed);
+            self.transcript
+                .viewport_height
+                .store(transcript.viewport_height.load(Ordering::Relaxed), Ordering::Relaxed);
+            self.transcript
+                .viewport_width
+                .store(transcript.viewport_width.load(Ordering::Relaxed), Ordering::Relaxed);
+            self.transcript
+                .viewport_x
+                .store(transcript.viewport_x.load(Ordering::Relaxed), Ordering::Relaxed);
+            self.transcript
+                .viewport_y
+                .store(transcript.viewport_y.load(Ordering::Relaxed), Ordering::Relaxed);
         }
-        .render(transcript_area, buf);
-        // Mirror the rendered content/viewport dimensions onto the real
-        // state so key-driven scrolling can detect when the viewport reaches
-        // the bottom and re-enable auto-scroll. `Cell` lets us update these
-        // even though `render` borrows `self` immutably.
-        self.transcript
-            .content_height
-            .store(transcript.content_height.load(Ordering::Relaxed), Ordering::Relaxed);
-        self.transcript
-            .viewport_height
-            .store(transcript.viewport_height.load(Ordering::Relaxed), Ordering::Relaxed);
-        self.transcript
-            .viewport_width
-            .store(transcript.viewport_width.load(Ordering::Relaxed), Ordering::Relaxed);
-        self.transcript
-            .viewport_x
-            .store(transcript.viewport_x.load(Ordering::Relaxed), Ordering::Relaxed);
-        self.transcript
-            .viewport_y
-            .store(transcript.viewport_y.load(Ordering::Relaxed), Ordering::Relaxed);
 
         // ---- running animation at the bottom of the transcript ----
-        //
-        // The animation lives on the last row of the transcript area,
-        // indented by 2 columns, and never renders when `!self.is_running`.
-        // `Clear` blots out the row first so nothing from a previous frame
-        // bleeds through. The animation is one row above the input card, so
-        // it can never collide with the input card's cyan left border.
-        if self.is_running {
+        if effective_running {
             let anim_area = Rect::new(
                 areas.transcript.x.saturating_add(2),
                 areas.transcript.y.saturating_add(areas.transcript.height.saturating_sub(1)),
@@ -181,38 +212,56 @@ impl App {
                     .render(drawer_inner, buf);
                 }
                 SidePanelMode::Subagent(index) => {
-                    let mut spans: Vec<Span> = Vec::new();
+                    let mut drawer_lines: Vec<Line> = Vec::new();
                     if let Some(agent) = self.subagents.get(index) {
                         let (icon, icon_style) = match agent.status.as_str() {
                             "completed" => ("✓", self.theme.success),
                             "failed" => ("✗", self.theme.danger),
                             _ => ("⚡", self.theme.warning),
                         };
-                        spans.push(Span::styled(
-                            icon,
+                        drawer_lines.push(Line::from(vec![
+                            Span::styled(
+                                icon,
+                                Style::default()
+                                    .fg(icon_style)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(" ", Style::default()),
+                            Span::styled(
+                                agent.agent.to_string(),
+                                Style::default()
+                                    .fg(self.theme.text_primary)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(
+                                format!(" — {}", agent.status),
+                                Style::default().fg(self.theme.text_muted),
+                            ),
+                        ]));
+                        let tokens = self
+                            .subagent_views
+                            .get(&agent.session_id)
+                            .map(|v| v.token_usage.total())
+                            .unwrap_or(0);
+                        drawer_lines.push(Line::from(""));
+                        drawer_lines.push(Line::from(Span::styled(
+                            format!("Tokens: {tokens}"),
+                            Style::default().fg(self.theme.text_primary),
+                        )));
+                        drawer_lines.push(Line::from(""));
+                        drawer_lines.push(Line::from(Span::styled(
+                            "Press ↑ or Esc to return",
                             Style::default()
-                                .fg(icon_style)
+                                .fg(self.theme.accent)
                                 .add_modifier(Modifier::BOLD),
-                        ));
-                        spans.push(Span::styled(" ", Style::default()));
-                        spans.push(Span::styled(
-                            agent.agent.to_string(),
-                            Style::default()
-                                .fg(self.theme.text_primary)
-                                .add_modifier(Modifier::BOLD),
-                        ));
-                        let status_suffix = format!(" — {}", agent.status);
-                        spans.push(Span::styled(
-                            status_suffix,
-                            Style::default().fg(self.theme.text_muted),
-                        ));
+                        )));
                     } else {
-                        spans.push(Span::styled(
+                        drawer_lines.push(Line::from(Span::styled(
                             "—",
                             Style::default().fg(self.theme.text_muted),
-                        ));
+                        )));
                     }
-                    Paragraph::new(Line::from(spans)).render(drawer_inner, buf);
+                    Paragraph::new(Text::from(drawer_lines)).render(drawer_inner, buf);
                 }
                 SidePanelMode::Overseer(_) => {
                     let body = self

@@ -143,6 +143,24 @@ impl ToolCardState {
     pub fn path(&self) -> Option<&str> {
         self.arguments.get("path").and_then(Value::as_str)
     }
+
+    /// The agent name for `subagent` / `spawn_agent` cards.
+    pub fn subagent_name(&self) -> &str {
+        self.arguments
+            .get("name")
+            .or_else(|| self.arguments.get("agent"))
+            .or_else(|| self.arguments.get("path"))
+            .and_then(Value::as_str)
+            .unwrap_or("agent")
+    }
+
+    /// The task/prompt string for `subagent` / `spawn_agent` cards.
+    pub fn subagent_prompt(&self) -> Option<&str> {
+        self.arguments
+            .get("prompt")
+            .or_else(|| self.arguments.get("task"))
+            .and_then(Value::as_str)
+    }
 }
 
 /// A single tool card widget.
@@ -165,12 +183,15 @@ impl<'a> ToolCardWidget<'a> {
             self.render_opencode_edit_block(&mut lines, width);
             return lines;
         }
+        if matches!(self.state.tool_name.as_str(), "subagent" | "spawn_agent") {
+            self.render_subagent_block(&mut lines, width);
+            return lines;
+        }
         lines.push(self.title_line());
         match self.state.tool_name.as_str() {
             "bash" | "shell" => self.render_bash(&mut lines),
             "read" | "write" => self.render_file(&mut lines),
             "edit" | "patch" => self.render_diff(&mut lines, width),
-            "subagent" | "spawn_agent" => self.render_subagent(&mut lines),
             _ => self.render_generic(&mut lines),
         }
         lines
@@ -555,10 +576,84 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Subagent body: intentionally empty — the title bar already carries the
-    /// full `⚡ <agent> — <task>` / `✓ <agent> — <task>` header, so there is
-    /// nothing to repeat under it.
-    fn render_subagent(&self, _lines: &mut Vec<Line<'static>>) {}
+    /// Renders a colorful 2-line background-agent block for `subagent` / `spawn_agent`
+    /// without showing the raw prompt text.
+    fn render_subagent_block(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+        let agent = self.state.subagent_name();
+        let block_bg = Color::Rgb(28, 20, 48);
+        let (accent_fg, status_icon, status_text) = if self.state.is_error {
+            (
+                Color::Rgb(248, 113, 113),
+                "✗",
+                format!("running agent - {agent} (failed)"),
+            )
+        } else if self.state.completed || self.state.output.is_some() {
+            (
+                Color::Rgb(52, 211, 153),
+                "✓",
+                format!("running agent - {agent} (done)"),
+            )
+        } else {
+            (
+                Color::Rgb(250, 204, 21),
+                "⚡",
+                format!("running agent - {agent}"),
+            )
+        };
+        let border_style = Style::default()
+            .fg(Color::Rgb(168, 85, 247))
+            .bg(block_bg)
+            .add_modifier(Modifier::BOLD);
+        let block_w = (width as usize).saturating_sub(2).clamp(24, 72);
+
+        let delegate_label = format!("delegate agent - {agent}");
+        let row1_used = 5 + delegate_label.chars().count();
+        let row1_pad = " ".repeat(block_w.saturating_sub(row1_used));
+        lines.push(Line::from(vec![
+            Span::styled("┃  ", border_style),
+            Span::styled(
+                "◆ ",
+                Style::default()
+                    .fg(Color::Rgb(56, 189, 248))
+                    .bg(block_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                delegate_label,
+                Style::default()
+                    .fg(Color::Rgb(233, 213, 255))
+                    .bg(block_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(row1_pad, Style::default().bg(block_bg)),
+        ]));
+
+        let hint = "   [click to open]";
+        let row2_used = 3
+            + status_icon.chars().count()
+            + 1
+            + status_text.chars().count()
+            + hint.chars().count();
+        let row2_pad = " ".repeat(block_w.saturating_sub(row2_used));
+        lines.push(Line::from(vec![
+            Span::styled("┃  ", border_style),
+            Span::styled(
+                format!("{status_icon} {status_text}"),
+                Style::default()
+                    .fg(accent_fg)
+                    .bg(block_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                hint,
+                Style::default()
+                    .fg(Color::Rgb(167, 139, 250))
+                    .bg(block_bg)
+                    .add_modifier(Modifier::DIM),
+            ),
+            Span::styled(row2_pad, Style::default().bg(block_bg)),
+        ]));
+    }
 
     /// Fallback body for unknown tools: pretty-printed arguments.
     ///

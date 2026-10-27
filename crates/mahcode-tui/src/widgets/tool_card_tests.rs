@@ -321,7 +321,8 @@ fn tool_card_diff_truncates_after_eight_lines() {
 
 #[test]
 fn tool_card_widget_renders_subagent_delegation_header() {
-    // Running subagent: the OpenCode delegation header `⚡ <agent> — <task>`.
+    // Running subagent: colorful block showing `delegate agent - <name>` and
+    // `running agent - <name>`, never the raw prompt.
     let running = ToolCardState::subagent("researcher", "find bugs".to_string());
     let widget = ToolCardWidget {
         state: &running,
@@ -330,10 +331,11 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("⚡") && text.contains("researcher — find bugs"));
-    assert!(!text.contains("subagent"));
+    assert!(text.contains("delegate agent - researcher"));
+    assert!(text.contains("⚡") && text.contains("running agent - researcher"));
+    assert!(!text.contains("find bugs"));
 
-    // Completed subagent: `✓ <agent> — <task>`.
+    // Completed subagent: `✓ running agent - researcher (done)`.
     let mut completed = ToolCardState::subagent("researcher", "find bugs".to_string());
     completed.completed = true;
     let widget = ToolCardWidget {
@@ -343,9 +345,11 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("✓ researcher — find bugs"));
+    assert!(text.contains("delegate agent - researcher"));
+    assert!(text.contains("✓ running agent - researcher (done)"));
+    assert!(!text.contains("find bugs"));
 
-    // Failed subagent: `✗ <agent> — <task>`.
+    // Failed subagent: `✗ running agent - researcher (failed)`.
     let failed = ToolCardState::subagent("researcher", "find bugs".to_string()).with_error();
     let widget = ToolCardWidget {
         state: &failed,
@@ -354,11 +358,9 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("✗ researcher — find bugs"));
-
-    // The title row carries everything: no duplicate agent/task body row.
-    assert!(!text.contains("  find bugs"));
-    assert!(!text.contains("researcher  "));
+    assert!(text.contains("delegate agent - researcher"));
+    assert!(text.contains("✗ running agent - researcher (failed)"));
+    assert!(!text.contains("find bugs"));
 }
 
 #[test]

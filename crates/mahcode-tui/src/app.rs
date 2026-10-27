@@ -75,27 +75,37 @@ pub enum AbortState {
 /// until [`SystemEvent::TurnCompleted`] finalizes the item into the
 /// transcript.
 #[derive(Clone, Debug)]
-struct PendingAssistant {
+pub(crate) struct PendingAssistant {
     /// The assistant message being streamed.
-    message_id: MessageId,
+    pub(crate) message_id: MessageId,
     /// Streamed text content.
-    content: String,
+    pub(crate) content: String,
     /// Streamed reasoning trace, once the first delta arrives.
-    thinking: Option<ThinkingState>,
+    pub(crate) thinking: Option<ThinkingState>,
     /// Tool invocations announced during this turn.
-    tools: Vec<PendingTool>,
+    pub(crate) tools: Vec<PendingTool>,
     /// Position of this turn's item inside [`TranscriptState::items`].
-    transcript_index: usize,
+    pub(crate) transcript_index: usize,
     /// When the first delta of this turn arrived, used to compute the turn
     /// duration shown in the turn footer.
-    started_at: Instant,
+    pub(crate) started_at: Instant,
 }
 
 /// A tool invocation tracked while its turn streams.
 #[derive(Clone, Debug)]
-struct PendingTool {
-    call_id: String,
-    card: ToolCardState,
+pub(crate) struct PendingTool {
+    pub(crate) call_id: String,
+    pub(crate) card: ToolCardState,
+}
+
+/// Live view-only state (transcript, streaming turn, and token usage) for a
+/// spawned child subagent session.
+#[derive(Clone, Debug, Default)]
+pub struct SubagentViewState {
+    pub transcript: TranscriptState,
+    pub(crate) pending_assistant: Option<PendingAssistant>,
+    pub token_usage: TokenUsage,
+    pub is_running: bool,
 }
 
 /// The full-screen TUI application.
@@ -160,9 +170,11 @@ pub struct App {
     /// Session id queued for history reload by the CLI event loop after a
     /// selection in the `/sessions` modal.
     pub pending_session_switch: Option<SessionId>,
+    /// Live transcript and token usage per spawned child subagent session.
+    pub subagent_views: std::collections::HashMap<SessionId, SubagentViewState>,
     /// The assistant turn currently being streamed for the active session,
     /// if any.
-    pending_assistant: Option<PendingAssistant>,
+    pub(crate) pending_assistant: Option<PendingAssistant>,
 }
 
 impl Default for App {
@@ -196,6 +208,7 @@ impl Default for App {
             queued_next_id: 0,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_session_switch: None,
+            subagent_views: std::collections::HashMap::new(),
             pending_assistant: None,
         }
     }
@@ -232,6 +245,7 @@ impl Clone for App {
             queued_next_id: self.queued_next_id,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_session_switch: self.pending_session_switch,
+            subagent_views: self.subagent_views.clone(),
             pending_assistant: self.pending_assistant.clone(),
         }
     }
@@ -410,11 +424,9 @@ impl App {
             match key.code {
                 KeyCode::Up => {
                     // While inspecting a child subagent the input bar is
-                    // view-only: `Up` at the top of the transcript (or with an
-                    // empty input) exits back to the main chat session.
-                    if matches!(self.side_panel, SidePanelMode::Subagent(_))
-                        && (self.transcript.scroll_offset() == 0 || self.input.is_empty())
-                    {
+                    // view-only: pressing `Up` immediately returns to the main
+                    // chat session.
+                    if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                         self.side_panel = SidePanelMode::None;
                     } else {
                         self.transcript.scroll_up(3);
@@ -558,9 +570,6 @@ impl App {
                                     // first message.
                                     let id = SessionId::new();
                                     self.active_session_id = Some(id);
-                                    ws_sender.send(WsCommand::Subscribe {
-                                        session_id: Some(id),
-                                    });
                                     id
                                 }
                             };
@@ -734,6 +743,9 @@ impl App {
                 // Keep the sessions switcher list updated across all sessions
                 // whenever a session is created or renamed.
                 app_modal::record_session_meta_event(self, &event);
+                if app_modal::handle_subagent_event(self, &event) {
+                    return;
+                }
 
                 // Events are routed to the active session; a global error
                 // (ErrorOccurred with no session) is shown regardless.
@@ -852,28 +864,14 @@ impl App {
                         agent,
                         ..
                     } => {
-                        self.subagents.push(SubagentInfo {
-                            session_id: child_session_id,
-                            agent,
-                            status: "running".to_string(),
-                        });
+                        app_modal::record_subagent_spawned(self, child_session_id, agent);
                     }
                     SystemEvent::SubagentCompleted {
                         child_session_id,
                         success,
                         ..
                     } => {
-                        if let Some(agent) = self
-                            .subagents
-                            .iter_mut()
-                            .find(|agent| agent.session_id == child_session_id)
-                        {
-                            agent.status = if success {
-                                "completed".to_string()
-                            } else {
-                                "failed".to_string()
-                            };
-                        }
+                        app_modal::record_subagent_completed(self, child_session_id, success);
                     }
                     SystemEvent::OverseerRunCompleted {
                         session_id,

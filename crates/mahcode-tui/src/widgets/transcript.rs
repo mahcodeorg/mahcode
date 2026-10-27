@@ -63,6 +63,22 @@ pub enum TranscriptItem {
     System(String),
 }
 
+/// Outcome of a mouse left-click inside the [`TranscriptWidget`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TranscriptClick {
+    /// Toggled the thinking block on the assistant item at `item_index`.
+    ThinkingToggled(usize),
+    /// Clicked a spawned subagent card (`spawn_agent` / `subagent`).
+    SubagentClicked {
+        agent_name: String,
+        prompt: Option<String>,
+        output: Option<String>,
+        is_error: bool,
+        completed: bool,
+        ordinal: usize,
+    },
+}
+
 /// State for the transcript viewport.
 #[derive(Debug, Default)]
 pub struct TranscriptState {
@@ -320,6 +336,9 @@ impl<'a> TranscriptWidget<'a> {
                 duration,
             } => {
                 let mut lines = Vec::new();
+                // Reserve 3 columns (1 left margin + 2 right margin) so lines
+                // never clip at the right edge of the viewport.
+                let inner_w = width.saturating_sub(3).max(1);
 
                 // Render the thinking header and optional expanded body whenever
                 // a thinking trace exists (both while active and after completion,
@@ -344,7 +363,7 @@ impl<'a> TranscriptWidget<'a> {
                         if let Some(preview_span) = self.thinking_preview_span(
                             &thinking.thinking,
                             header_text.chars().count(),
-                            width,
+                            inner_w,
                         ) {
                             header_spans.push(preview_span);
                         }
@@ -352,7 +371,7 @@ impl<'a> TranscriptWidget<'a> {
                     lines.push(Line::from(header_spans));
                     if thinking.transcript_expanded && !thinking.thinking.trim().is_empty() {
                         lines.push(Line::from(""));
-                        let body_width = width.saturating_sub(6).max(12) as usize;
+                        let body_width = inner_w.saturating_sub(5).max(12) as usize;
                         let border_style = Style::default().fg(Color::Rgb(58, 58, 66));
                         let thought_text_style = Style::default().fg(Color::Rgb(150, 150, 160));
                         for raw_line in thinking.thinking.trim().split('\n') {
@@ -379,7 +398,7 @@ impl<'a> TranscriptWidget<'a> {
                         // the assistant Markdown so they do not collide.
                         lines.push(Line::from(""));
                     }
-                    lines.extend(self.markdown_lines(content, width));
+                    lines.extend(self.markdown_lines(content, inner_w));
                 }
 
                 if !tools.is_empty() {
@@ -399,7 +418,7 @@ impl<'a> TranscriptWidget<'a> {
                                 theme: self.theme,
                                 renderer: self.renderer,
                             }
-                            .render_lines(width.saturating_sub(1).max(1)),
+                            .render_lines(inner_w),
                         );
                     }
                 }
@@ -416,6 +435,7 @@ impl<'a> TranscriptWidget<'a> {
                 action,
                 content,
             } => {
+                let inner_w = width.saturating_sub(3).max(1);
                 let mut lines = Vec::new();
                 lines.push(
                     Span::styled(
@@ -426,16 +446,17 @@ impl<'a> TranscriptWidget<'a> {
                     )
                     .into(),
                 );
-                lines.extend(self.markdown_lines(content, width));
+                lines.extend(self.markdown_lines(content, inner_w));
                 lines
             }
             TranscriptItem::System(hint) => {
+                let inner_w = width.saturating_sub(3).max(1);
                 let base = Style::default().fg(if hint.starts_with("Error:") {
                     self.theme.danger
                 } else {
                     self.theme.text_muted
                 });
-                self.markdown_lines(hint, width)
+                self.markdown_lines(hint, inner_w)
                     .into_iter()
                     .map(|line| {
                         Line::from(
@@ -466,9 +487,11 @@ impl<'a> TranscriptWidget<'a> {
         if flattened.is_empty() {
             return None;
         }
-        let max_avail = (width as usize)
-            .saturating_sub(header_len.saturating_add(11))
-            .clamp(8, 200);
+        let avail = (width as usize).saturating_sub(header_len.saturating_add(11));
+        if avail < 6 {
+            return None;
+        }
+        let max_avail = avail.min(200);
         let chars: Vec<char> = flattened.chars().collect();
         let tail: String = if chars.len() > max_avail {
             chars[chars.len() - max_avail..].iter().collect()
@@ -483,10 +506,20 @@ impl<'a> TranscriptWidget<'a> {
         ))
     }
 
-    /// Toggles expansion of a thinking block or tool card when the user left-clicks
-    /// at terminal coordinates `(col, row)`. Returns `Some(item_index)` when an
+    /// Toggles expansion of a thinking block when the user left-clicks at
+    /// terminal coordinates `(col, row)`. Returns `Some(item_index)` when an
     /// assistant item's thinking block was toggled.
     pub fn handle_click(&mut self, col: u16, row: u16) -> Option<usize> {
+        match self.handle_click_action(col, row) {
+            Some(TranscriptClick::ThinkingToggled(idx)) => Some(idx),
+            _ => None,
+        }
+    }
+
+    /// Handles a mouse left-click at `(col, row)` inside the transcript:
+    /// toggles thinking blocks (`+ Thought` / `- Thought`) or activates a
+    /// clicked subagent delegation block (`spawn_agent` / `subagent`).
+    pub fn handle_click_action(&mut self, col: u16, row: u16) -> Option<TranscriptClick> {
         let vx = self.state.viewport_x.load(Ordering::Relaxed);
         let vy = self.state.viewport_y.load(Ordering::Relaxed);
         let vw = {
@@ -508,8 +541,10 @@ impl<'a> TranscriptWidget<'a> {
             self.state.scroll_offset.min(max_scroll)
         };
         let target_line = offset.saturating_add(row.saturating_sub(vy));
+        let inner_w = vw.saturating_sub(3).max(1);
 
         let mut current_line: u16 = 0;
+        let mut subagent_ordinal: usize = 0;
         let len = self.state.items.len();
         for index in 0..len {
             if index > 0 {
@@ -523,19 +558,25 @@ impl<'a> TranscriptWidget<'a> {
             if target_line >= current_line && target_line < current_line.saturating_add(item_height)
             {
                 let rel_line = (target_line - current_line) as usize;
+                let mut cursor = 0usize;
+                let mut toggle_thinking = false;
+                let mut clicked_subagent = None;
+
                 if let TranscriptItem::Assistant {
-                    thinking: Some(thinking),
+                    content,
+                    thinking,
+                    tools,
                     ..
-                } = &mut self.state.items[index]
+                } = &self.state.items[index]
                 {
-                    if thinking.is_active || !thinking.thinking.trim().is_empty() {
-                        // Clicking the `+ Thought` / `- Thought` header row (or inside
-                        // the expanded thinking block) toggles its expansion.
-                        let thinking_rows = if thinking.transcript_expanded
-                            && !thinking.thinking.trim().is_empty()
+                    if let Some(t) = thinking.as_ref().filter(|t| {
+                        t.is_active || !t.thinking.trim().is_empty()
+                    }) {
+                        let thinking_rows = if t.transcript_expanded
+                            && !t.thinking.trim().is_empty()
                         {
-                            let bw = vw.saturating_sub(6).max(12) as usize;
-                            let body_rows: usize = thinking
+                            let bw = inner_w.saturating_sub(5).max(12) as usize;
+                            let body_rows: usize = t
                                 .thinking
                                 .trim()
                                 .split('\n')
@@ -552,12 +593,69 @@ impl<'a> TranscriptWidget<'a> {
                             1
                         };
                         if rel_line < thinking_rows {
-                            thinking.toggle_expand();
-                            return Some(index);
+                            toggle_thinking = true;
+                        }
+                        cursor += thinking_rows;
+                    }
+                    if !toggle_thinking && !content.trim().is_empty() {
+                        if cursor > 0 {
+                            cursor += 1;
+                        }
+                        cursor += self.markdown_lines(content, inner_w).len();
+                    }
+                    if !toggle_thinking && !tools.is_empty() {
+                        if cursor > 0 {
+                            cursor += 1;
+                        }
+                        for (t_idx, tool) in tools.iter().enumerate() {
+                            if t_idx > 0 {
+                                cursor += 1;
+                            }
+                            let t_rows = ToolCardWidget {
+                                state: tool,
+                                theme: self.theme,
+                                renderer: self.renderer,
+                            }
+                            .render_lines(inner_w)
+                            .len();
+                            let is_subagent =
+                                matches!(tool.tool_name.as_str(), "subagent" | "spawn_agent");
+                            if is_subagent && rel_line >= cursor && rel_line < cursor + t_rows {
+                                clicked_subagent = Some(TranscriptClick::SubagentClicked {
+                                    agent_name: tool.subagent_name().to_string(),
+                                    prompt: tool.subagent_prompt().map(str::to_string),
+                                    output: tool.output.clone(),
+                                    is_error: tool.is_error,
+                                    completed: tool.completed || tool.output.is_some(),
+                                    ordinal: subagent_ordinal,
+                                });
+                                break;
+                            }
+                            if is_subagent {
+                                subagent_ordinal += 1;
+                            }
+                            cursor += t_rows;
                         }
                     }
                 }
-                return None;
+
+                if toggle_thinking {
+                    if let TranscriptItem::Assistant {
+                        thinking: Some(thinking),
+                        ..
+                    } = &mut self.state.items[index]
+                    {
+                        thinking.toggle_expand();
+                        return Some(TranscriptClick::ThinkingToggled(index));
+                    }
+                }
+                return clicked_subagent;
+            }
+            if let TranscriptItem::Assistant { tools, .. } = &self.state.items[index] {
+                subagent_ordinal += tools
+                    .iter()
+                    .filter(|t| matches!(t.tool_name.as_str(), "subagent" | "spawn_agent"))
+                    .count();
             }
             current_line = current_line.saturating_add(item_height);
         }
