@@ -17,6 +17,7 @@
 
 pub mod db;
 pub mod error;
+pub mod mcp;
 pub mod routes;
 pub mod transcript;
 pub mod ws;
@@ -25,6 +26,7 @@ pub use db::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
 };
 pub use error::ServerError;
+pub use mcp::{handle_mcp_request, mcp_handler, JsonRpcRequest, JsonRpcResponse};
 pub use routes::{AppState, build_router};
 pub use transcript::{TranscriptEntry, TranscriptManager};
 pub use ws::{ClientCommand, ServerMessage, ws_handler};
@@ -33,6 +35,8 @@ pub use ws::{ClientCommand, ServerMessage, ws_handler};
 mod lib_tests;
 #[cfg(test)]
 mod db_tests;
+#[cfg(test)]
+mod mcp_tests;
 #[cfg(test)]
 mod routes_tests;
 #[cfg(test)]
