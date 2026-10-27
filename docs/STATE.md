@@ -490,6 +490,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 312/312 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.25) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.25) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 990 / `app_tests.rs` 976 / `transcript.rs` 971 lines (hard cap 1,000) |
+| Phase 9 Unit 9.26 | Markdown Table Borders, Bold Headings & Tight-List Inline Formatting | **DONE** | 100% | Rendered Markdown headings (`#`–`######`) as clean bold text without raw `#` markers; added full dim box borders (`┌───┬───┐`, `│`, `├───┼───┤`, `└───┴───┘`, `Rgb(82, 82, 91)`), inline cell styling (`**bold**`, `*italic*`, `` `code` ``), and Unicode display-width alignment (for wide glyphs like `✅`) to `render_table` and `draw_lines`; fixed `render_blocks` and `wrap_inlines` so tight list items starting with `**bold**` / `*italic*` / `` `code` `` retain their styles without inserting phantom spaces before punctuation or bleeding code backgrounds onto preceding spaces |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.26) |
+| Test Suite | `cargo test --workspace` | **Pass — 313/313 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.26) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.26) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 990 / `transcript.rs` 979 / `app_tests.rs` 976 / `markdown.rs` 941 lines (hard cap 1,000) |
 
 ---
 

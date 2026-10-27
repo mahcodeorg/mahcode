@@ -143,6 +143,26 @@ impl RenderState<'_> {
             if matches!(event, Event::End(_)) {
                 break;
             }
+            // Tight list items yield bare inline events without a paragraph
+            // wrapper; consume the full inline run without dropping the opening
+            // `Strong` / `Emphasis` / `Code` / `Link` event.
+            if matches!(
+                event,
+                Event::Text(_)
+                    | Event::Code(_)
+                    | Event::Start(
+                        Tag::Strong
+                            | Tag::Emphasis
+                            | Tag::Strikethrough
+                            | Tag::Link { .. }
+                            | Tag::Image { .. }
+                    )
+            ) {
+                let mut inlines = Vec::new();
+                self.render_inlines(events, TagEnd::Paragraph, &mut inlines);
+                self.render_paragraph(&inlines);
+                continue;
+            }
             let Some(event) = events.next() else { break };
             match event {
                 Event::Start(Tag::Paragraph) => {
@@ -159,7 +179,7 @@ impl RenderState<'_> {
                     self.separate_block();
                     let mut inlines = Vec::new();
                     self.render_inlines(events, TagEnd::Heading(level), &mut inlines);
-                    self.render_heading(level, &inlines);
+                    self.render_heading(&inlines);
                 }
                 Event::Start(Tag::BlockQuote(_)) => {
                     self.separate_block();
@@ -206,14 +226,6 @@ impl RenderState<'_> {
                     if let Some(Event::End(TagEnd::CodeBlock)) = events.next() {
                     }
                     self.render_code_block(&lang, &code);
-                }
-                // Tight list items yield bare inline text without a paragraph
-                // wrapper; treat it as an implicit paragraph.
-                Event::Text(text) => {
-                    let mut inlines = Vec::new();
-                    self.push_inline(&mut inlines, text.to_string(), self.inline_style());
-                    self.render_inlines(events, TagEnd::Paragraph, &mut inlines);
-                    self.render_paragraph(&inlines);
                 }
                 Event::Rule => {
                     self.separate_block();
@@ -376,48 +388,97 @@ impl RenderState<'_> {
             }
         };
 
+        // Flatten inlines into hard-break lines of styled tokens so adjacent
+        // inline segments without whitespace (e.g. `` `depth < n`, ``) stay
+        // glued together and spaces outside inline code keep the normal background.
+        let mut hard_lines: Vec<Vec<(String, Style)>> = vec![Vec::new()];
         for inline in inlines {
-            let chunks: Vec<&str> = inline.text.split('\n').collect();
-            for (index, chunk) in chunks.iter().enumerate() {
-                if index > 0 {
-                    // Hard break: end the current line first.
+            for (idx, chunk) in inline.text.split('\n').enumerate() {
+                if idx > 0 {
+                    hard_lines.push(Vec::new());
+                }
+                if !chunk.is_empty() {
+                    hard_lines
+                        .last_mut()
+                        .expect("at least one hard line")
+                        .push((chunk.to_string(), inline.style));
+                }
+            }
+        }
+
+        for (line_idx, segments) in hard_lines.iter().enumerate() {
+            if line_idx > 0 {
+                let prefix = prefix_of(is_first);
+                self.flush_line(prefix, &mut cur, &mut cur_len, &mut lines);
+                is_first = false;
+            }
+            // Group into compound words separated by whitespace, keeping the
+            // style of the whitespace preceding each word.
+            type StyledWord = (Option<Style>, Vec<(String, Style)>);
+            let mut words: Vec<StyledWord> = Vec::new();
+            let mut pending_space: Option<Style> = None;
+            let mut current_word: Vec<(String, Style)> = Vec::new();
+            for (text, style) in segments {
+                let mut buf = String::new();
+                for ch in text.chars() {
+                    if ch.is_ascii_whitespace() {
+                        if !buf.is_empty() {
+                            current_word.push((std::mem::take(&mut buf), *style));
+                        }
+                        if !current_word.is_empty() {
+                            words.push((pending_space.take(), std::mem::take(&mut current_word)));
+                        }
+                        if pending_space.is_none() {
+                            pending_space = Some(*style);
+                        }
+                    } else {
+                        buf.push(ch);
+                    }
+                }
+                if !buf.is_empty() {
+                    current_word.push((buf, *style));
+                }
+            }
+            if !current_word.is_empty() {
+                words.push((pending_space.take(), current_word));
+            }
+
+            for (space_style, word_parts) in words {
+                let word_len: usize = word_parts
+                    .iter()
+                    .map(|(s, _)| Span::raw(s.as_str()).width())
+                    .sum();
+                let separator = if cur_len > 0 { 1 } else { 0 };
+                if cur_len + separator + word_len > avail && cur_len > 0 {
                     let prefix = prefix_of(is_first);
                     self.flush_line(prefix, &mut cur, &mut cur_len, &mut lines);
                     is_first = false;
                 }
-                for word in chunk.split_ascii_whitespace() {
-                    let separator = if cur_len > 0 { 1 } else { 0 };
-                    let needed = cur_len + separator + word.len();
-                    if needed > avail && cur_len > 0 {
-                        let prefix = prefix_of(is_first);
-                        self.flush_line(prefix, &mut cur, &mut cur_len, &mut lines);
-                        is_first = false;
-                    }
-                    if word.len() > avail {
-                        let mut remaining = word;
+                if word_len > avail && avail > 0 {
+                    for (part_text, part_style) in word_parts {
+                        let mut remaining = part_text.as_str();
                         while !remaining.is_empty() {
-                            // Cut at a char boundary: take at most `avail`
-                            // characters so a multi-byte character is never
-                            // split across lines.
                             let cut = remaining
                                 .char_indices()
                                 .nth(avail)
                                 .map_or_else(|| remaining.len(), |(byte_idx, _)| byte_idx);
-                            let piece = &remaining[..cut];
-                            cur.push((piece.to_string(), inline.style));
+                            cur.push((remaining[..cut].to_string(), part_style));
                             let prefix = prefix_of(is_first);
                             self.flush_line(prefix, &mut cur, &mut cur_len, &mut lines);
                             is_first = false;
                             remaining = &remaining[cut..];
                         }
-                    } else {
-                        if cur_len > 0 {
-                            cur.push((" ".to_string(), inline.style));
-                            cur_len += 1;
-                        }
-                        cur.push((word.to_string(), inline.style));
-                        cur_len += word.len();
                     }
+                } else {
+                    if cur_len > 0 {
+                        let sp_style = space_style.unwrap_or_else(|| self.inline_style());
+                        cur.push((" ".to_string(), sp_style));
+                        cur_len += 1;
+                    }
+                    for (part_text, part_style) in word_parts {
+                        cur.push((part_text, part_style));
+                    }
+                    cur_len += word_len;
                 }
             }
         }
@@ -507,28 +568,11 @@ impl RenderState<'_> {
         self.text.lines.append(&mut lines);
     }
 
-    fn render_heading(&mut self, level: pulldown_cmark::HeadingLevel, inlines: &[Inline]) {
+    fn render_heading(&mut self, inlines: &[Inline]) {
         if inlines.is_empty() {
             return;
         }
-        let marker = match level {
-            pulldown_cmark::HeadingLevel::H1 => "# ",
-            pulldown_cmark::HeadingLevel::H2 => "## ",
-            pulldown_cmark::HeadingLevel::H3 => "### ",
-            pulldown_cmark::HeadingLevel::H4 => "#### ",
-            pulldown_cmark::HeadingLevel::H5 => "##### ",
-            pulldown_cmark::HeadingLevel::H6 => "###### ",
-        };
-        let mut line_prefix = self.block_indent_spans();
-        line_prefix.push(Span::raw(" ".repeat(marker.len())));
-        let mut first_prefix = self.block_indent_spans();
-        first_prefix.push(Span::styled(
-            marker.to_string(),
-            Style::default()
-                .bg(self.theme.bg)
-                .fg(self.theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ));
+        let line_prefix = self.block_indent_spans();
         let inlines: Vec<Inline> = inlines
             .iter()
             .map(|inline| Inline {
@@ -536,7 +580,7 @@ impl RenderState<'_> {
                 style: inline.style.add_modifier(Modifier::BOLD),
             })
             .collect();
-        let mut lines = self.wrap_inlines(&inlines, &line_prefix, Some(&first_prefix));
+        let mut lines = self.wrap_inlines(&inlines, &line_prefix, None);
         if lines.is_empty() {
             return;
         }
@@ -699,19 +743,17 @@ impl RenderState<'_> {
         ));
     }
 
-    /// Render a table block: accumulate the header and body cells, compute
-    /// per-column widths from the widest cell in each column, and draw
-    /// aligned columns separated by `│` with a `┼` separator line under the
-    /// header. The table is clamped to the available width so it never
-    /// overflows or dumps raw pipe markup as plain text.
+    /// Render a table block: accumulate the header and body cells (with full
+    /// inline styling), compute per-column display widths from the widest cell
+    /// in each column, and draw a full dim-bordered table (`┌───┬───┐`,
+    /// `├───┼───┤`, `└───┴───┘`) with bold header cells.
     fn render_table(&mut self, events: &mut std::iter::Peekable<Parser<'_>>) {
-        let mut header: Option<Vec<String>> = None;
-        let mut rows: Vec<Vec<String>> = Vec::new();
-        let mut current_row: Option<Vec<String>> = None;
-        let mut current_cell: Option<String> = None;
+        let mut header: Option<Vec<Vec<Inline>>> = None;
+        let mut rows: Vec<Vec<Vec<Inline>>> = Vec::new();
+        let mut current_row: Option<Vec<Vec<Inline>>> = None;
         let mut in_head = false;
 
-        for event in events.by_ref() {
+        while let Some(event) = events.next() {
             match event {
                 Event::Start(Tag::TableHead) => {
                     in_head = true;
@@ -724,18 +766,13 @@ impl RenderState<'_> {
                     }
                 }
                 Event::Start(Tag::TableRow) => current_row = Some(Vec::new()),
-                Event::Start(Tag::TableCell) => current_cell = Some(String::new()),
-                Event::Text(text) => {
-                    if let Some(cell) = current_cell.as_mut() {
-                        cell.push_str(&text);
-                    }
-                }
-                Event::End(TagEnd::TableCell) => {
-                    let cell = current_cell.take().unwrap_or_default();
+                Event::Start(Tag::TableCell) => {
+                    let mut cell_inlines = Vec::new();
+                    self.render_inlines(events, TagEnd::TableCell, &mut cell_inlines);
                     current_row
                         .as_mut()
                         .expect("table cell outside of a row")
-                        .push(cell);
+                        .push(cell_inlines);
                 }
                 Event::End(TagEnd::TableRow) => {
                     let row = current_row.take().expect("table row end without a row");
@@ -746,20 +783,24 @@ impl RenderState<'_> {
                     }
                 }
                 Event::End(TagEnd::Table) => break,
-                Event::Start(_) | Event::End(_) => {}
                 _ => {}
             }
         }
 
         let Some(header) = header else { return };
+        let cell_width = |cell: &[Inline]| -> usize {
+            cell.iter()
+                .map(|inl| Span::raw(inl.text.as_str()).width())
+                .sum()
+        };
         let ncols = header
             .len()
             .max(rows.iter().map(Vec::len).max().unwrap_or(0));
-        let mut widths: Vec<usize> = header.iter().map(|cell| cell.chars().count()).collect();
+        let mut widths: Vec<usize> = header.iter().map(|c| cell_width(c)).collect();
         widths.resize(ncols, 0);
         for row in &rows {
             for (index, cell) in row.iter().enumerate() {
-                let width = cell.chars().count();
+                let width = cell_width(cell);
                 if let Some(column) = widths.get_mut(index) {
                     *column = (*column).max(width);
                 } else {
@@ -793,58 +834,76 @@ impl RenderState<'_> {
             }
         }
 
-        let border_style = Style::default().fg(self.theme.border);
-        let header_style = Style::default()
-            .fg(self.theme.text_primary)
-            .add_modifier(Modifier::BOLD);
-        let cell_style = Style::default().fg(self.theme.text_primary);
+        let border_style = Style::default().fg(Color::Rgb(82, 82, 91));
+        let cell_pad_style = Style::default().fg(self.theme.text_primary);
         let line_prefix = self.block_indent_spans();
 
-        let row_line = |row: &[String], prefix: &[Span<'static>], widths: &[usize], style: Style| -> Line<'static>
-        {
-            let mut spans: Vec<Span<'static>> = prefix.to_vec();
+        let hrule = |left: char, mid: char, right: char| -> Line<'static> {
+            let mut s = String::from(left);
+            for (index, width) in widths.iter().enumerate() {
+                if index > 0 {
+                    s.push(mid);
+                }
+                s.push_str(&"─".repeat(width + 2));
+            }
+            s.push(right);
+            Line::from(
+                line_prefix
+                    .iter()
+                    .cloned()
+                    .chain(std::iter::once(Span::styled(s, border_style)))
+                    .collect::<Vec<_>>(),
+            )
+        };
+
+        let row_line = |row: &[Vec<Inline>], is_header: bool| -> Line<'static> {
+            let mut spans: Vec<Span<'static>> = line_prefix.clone();
             spans.push(Span::styled("│ ", border_style));
-            for (index, cell) in row.iter().enumerate() {
+            for (index, col_width) in widths.iter().copied().enumerate() {
                 if index > 0 {
                     spans.push(Span::styled(" │ ", border_style));
                 }
-                let text = Self::truncate_to(cell, widths[index]);
-                let padded = format!("{text:<width$}", width = widths[index]);
-                spans.push(Span::styled(padded, style));
+                let mut used = 0usize;
+                if let Some(cell) = row.get(index) {
+                    for inline in cell {
+                        if used >= col_width {
+                            break;
+                        }
+                        let mut piece = String::new();
+                        for ch in inline.text.chars() {
+                            let cw = Span::raw(ch.to_string()).width();
+                            if used + cw > col_width {
+                                break;
+                            }
+                            piece.push(ch);
+                            used += cw;
+                        }
+                        if !piece.is_empty() {
+                            let style = if is_header {
+                                inline.style.add_modifier(Modifier::BOLD)
+                            } else {
+                                inline.style
+                            };
+                            spans.push(Span::styled(piece, style));
+                        }
+                    }
+                }
+                let pad = col_width.saturating_sub(used);
+                if pad > 0 {
+                    spans.push(Span::styled(" ".repeat(pad), cell_pad_style));
+                }
             }
             spans.push(Span::styled(" │", border_style));
             Line::from(spans)
         };
 
-        self.text.lines.push(row_line(&header, &line_prefix, &widths, header_style));
-
-        let mut separator = String::from("├");
-        for (index, width) in widths.iter().enumerate() {
-            if index > 0 {
-                separator.push('┼');
-            }
-            separator.push_str(&"─".repeat(width + 2));
-        }
-        separator.push('┤');
-        self.text.lines.push(Line::from(
-            line_prefix
-                .iter()
-                .cloned()
-                .chain(std::iter::once(Span::styled(separator, border_style)))
-                .collect::<Vec<_>>(),
-        ));
-
+        self.text.lines.push(hrule('┌', '┬', '┐'));
+        self.text.lines.push(row_line(&header, true));
+        self.text.lines.push(hrule('├', '┼', '┤'));
         for row in &rows {
-            self.text.lines.push(row_line(row, &line_prefix, &widths, cell_style));
+            self.text.lines.push(row_line(row, false));
         }
-    }
-
-    /// Truncates `text` to at most `width` columns, cutting on a character
-    /// boundary so multi-byte characters are never split.
-    fn truncate_to(text: &str, width: usize) -> String {
-        text.char_indices()
-            .nth(width)
-            .map_or_else(|| text.to_string(), |(byte, _)| text[..byte].to_string())
+        self.text.lines.push(hrule('└', '┴', '┘'));
     }
 
     /// Pushes a blank line between consecutive blocks, unless the output is

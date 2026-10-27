@@ -97,7 +97,7 @@ fn single_blank_line_between_paragraph_and_heading() {
     let text = render("a short paragraph\n\n# Heading");
     assert_eq!(blank_lines(&text), vec![1], "one blank between blocks");
     assert_eq!(line_text(&text.lines[0]), "a short paragraph");
-    assert_eq!(line_text(&text.lines[2]), "# Heading");
+    assert_eq!(line_text(&text.lines[2]), "Heading");
 }
 
 #[test]
@@ -115,41 +115,31 @@ fn single_blank_line_between_paragraph_and_code_block() {
 fn single_blank_line_between_two_headings() {
     let text = render("# First\n\n## Second");
     assert_eq!(blank_lines(&text), vec![1], "one blank between blocks");
-    assert_eq!(line_text(&text.lines[0]), "# First");
-    assert_eq!(line_text(&text.lines[2]), "## Second");
+    assert_eq!(line_text(&text.lines[0]), "First");
+    assert_eq!(line_text(&text.lines[2]), "Second");
 }
 
 #[test]
-fn headings_render_markers_with_bold_accent_style() {
+fn headings_render_as_bold_text_without_hash_markers() {
     let theme = TuiTheme::dark();
-    let expected_prefix = Style::default()
-        .bg(theme.bg)
-        .fg(theme.accent)
-        .add_modifier(Modifier::BOLD);
     let expected_body = base_style(&theme).add_modifier(Modifier::BOLD);
 
     for (marker, body) in [("# ", "Title one"), ("## ", "Title two"), ("### ", "Title three")] {
         let text = render(&format!("{marker}{body}"));
         assert_eq!(text.lines.len(), 1, "{marker}heading is a single line");
         let line = &text.lines[0];
-        assert_eq!(line.spans.len(), 2);
-        assert_eq!(line.spans[0].content, marker);
+        assert_eq!(line_text(line), body);
+        assert!(!line_text(line).contains('#'));
         assert_eq!(
             line.spans[0].style,
-            expected_prefix,
-            "{marker}marker is accent+bold on bg"
-        );
-        assert_eq!(line.spans[1].content, body);
-        assert_eq!(
-            line.spans[1].style,
             expected_body,
             "{marker}body is bold primary text"
         );
     }
 
-    // Deeper headings still render a marker.
+    // Deeper headings also convert cleanly to bold text without `#`.
     let text = render("#### Deep");
-    assert_eq!(line_text(&text.lines[0]), "#### Deep");
+    assert_eq!(line_text(&text.lines[0]), "Deep");
 }
 
 #[test]
@@ -310,49 +300,78 @@ fn horizontal_rule_renders_filler_line() {
 fn markdown_table_renders_aligned_columns() {
     let text = render("| Entry | Type |\n|-------|-------|\n| foo   | bar   |\n| longentry | baz |");
     let lines: Vec<String> = text.lines.iter().map(line_text).collect();
-    assert_eq!(text.lines.len(), 4);
-    let line_width = |line: &Line| {
-        line.spans
-            .iter()
-            .map(|span| span.content.chars().count())
-            .sum::<usize>()
-    };
+    assert_eq!(text.lines.len(), 6);
+    let line_width = |line: &Line| line.width();
 
-    // Header row.
-    assert!(lines[0].starts_with("│ "));
-    assert!(lines[0].ends_with(" │"));
-    assert!(lines[0].contains("Entry"));
-    assert!(lines[0].contains("Type"));
+    // Top border (`┌───┬───┐`).
+    assert!(lines[0].starts_with('┌') && lines[0].ends_with('┐'));
+    assert_eq!(lines[0].matches('┬').count(), 1);
 
-    // Separator line under the header: box-drawing only, with a single `┼`,
-    // and the same total width as the rows.
-    let sep = &lines[1];
+    // Header row (`│ Entry     │ Type │`).
+    assert!(lines[1].starts_with("│ "));
+    assert!(lines[1].ends_with(" │"));
+    assert!(lines[1].contains("Entry"));
+    assert!(lines[1].contains("Type"));
+
+    // Separator line under the header (`├───┼───┤`).
+    let sep = &lines[2];
     assert!(sep.starts_with('├') && sep.ends_with('┤'));
     assert_eq!(sep.matches('┼').count(), 1);
     assert!(sep.chars().all(|c| c == '─' || c == '┼' || c == '├' || c == '┤'));
-    assert_eq!(sep.chars().count(), line_width(&text.lines[0]));
+    assert_eq!(line_width(&text.lines[2]), line_width(&text.lines[1]));
 
-    // `str::find` returns byte indices; convert to char indices since the
-    // box-drawing "│" is multi-byte.
+    // Bottom border (`└───┴───┘`).
+    assert!(lines[5].starts_with('└') && lines[5].ends_with('┘'));
+    assert_eq!(lines[5].matches('┴').count(), 1);
+
     let char_find = |line: &str, pat: &str| {
         line.find(pat).map(|byte_idx| line[..byte_idx].chars().count())
     };
-    let type_col = char_find(&lines[0], "Type").expect("header cell `Type`");
+    let type_col = char_find(&lines[1], "Type").expect("header cell `Type`");
 
     // Body rows: every column starts at the same visual column as in the
-    // header, and every line has the same total width.
-    assert_eq!(char_find(&lines[0], "Entry"), Some(2));
-    assert_eq!(char_find(&lines[2], "foo"), Some(2));
-    assert_eq!(char_find(&lines[3], "longentry"), Some(2));
-    assert_eq!(char_find(&lines[2], "bar"), Some(type_col));
-    assert_eq!(char_find(&lines[3], "baz"), Some(type_col));
+    // header, and every line has the same total display width.
+    assert_eq!(char_find(&lines[1], "Entry"), Some(2));
+    assert_eq!(char_find(&lines[3], "foo"), Some(2));
+    assert_eq!(char_find(&lines[4], "longentry"), Some(2));
+    assert_eq!(char_find(&lines[3], "bar"), Some(type_col));
+    assert_eq!(char_find(&lines[4], "baz"), Some(type_col));
     for line in &text.lines {
-        assert_eq!(line_width(line), line_width(&text.lines[0]));
+        assert_eq!(line_width(line), line_width(&text.lines[1]));
     }
 
     // Columns are separated by `│`, the separator carries `┼`, and raw pipe
     // markup is never dumped as plain text.
     assert!(lines.iter().all(|line| !line.contains('|')));
+}
+
+#[test]
+fn tight_list_items_keep_bold_italic_and_no_phantom_punctuation_spaces() {
+    let md = "- **New signature:** `fibonacci(n, depth)`\n- *Fallback:* if `depth < n`, computes (`fibonacci(n)`)";
+    let text = render(md);
+    assert_eq!(text.lines.len(), 2);
+    assert_eq!(
+        line_text(&text.lines[0]),
+        "• New signature: fibonacci(n, depth)"
+    );
+    assert_eq!(
+        line_text(&text.lines[1]),
+        "• Fallback: if depth < n, computes (fibonacci(n))"
+    );
+    assert!(
+        text.lines[0]
+            .spans
+            .iter()
+            .any(|s| s.content.contains("New signature:") && s.style.add_modifier.contains(Modifier::BOLD)),
+        "opening **bold** in tight list item must stay bold"
+    );
+    assert!(
+        text.lines[1]
+            .spans
+            .iter()
+            .any(|s| s.content.contains("Fallback:") && s.style.add_modifier.contains(Modifier::ITALIC)),
+        "opening *italic* in tight list item must stay italic"
+    );
 }
 
 #[test]

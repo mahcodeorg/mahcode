@@ -949,19 +949,27 @@ fn wrap_plain_line(line: &str, max_width: usize) -> Vec<String> {
 }
 
 /// Writes `lines` into `buf` starting at column `x` on row `y`, never writing
-/// past `max_x`. Each line advances to the next row.
+/// past `max_x`. Each line advances to the next row, accounting for the
+/// display width of multi-column Unicode glyphs (such as `✅`).
 fn draw_lines(buf: &mut Buffer, x: u16, mut y: u16, max_x: u16, lines: &[Line<'static>]) {
     for line in lines {
         let mut cx = x;
         'spans: for span in &line.spans {
             for ch in span.content.chars() {
-                if cx >= max_x {
+                let s = ch.to_string();
+                let w = Span::raw(s.as_str()).width().max(1) as u16;
+                if cx.saturating_add(w) > max_x {
                     break 'spans;
                 }
                 let cell = &mut buf[(cx, y)];
-                cell.set_symbol(&ch.to_string());
+                cell.set_symbol(&s);
                 cell.set_style(cell.style().patch(span.style));
-                cx = cx.saturating_add(1);
+                for extra in 1..w {
+                    let trailing = &mut buf[(cx + extra, y)];
+                    trailing.set_symbol("");
+                    trailing.set_style(trailing.style().patch(span.style));
+                }
+                cx = cx.saturating_add(w);
             }
         }
         y = y.saturating_add(1);
