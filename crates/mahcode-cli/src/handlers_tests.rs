@@ -156,30 +156,24 @@ async fn handle_run_rejects_invalid_continue_session() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn handle_run_without_prompt_delegates_to_tui() {
-    let port = free_port().await;
-    let dir = test_tmp_dir("run-tui");
-    let shutdown = spawn_daemon(port, &dir).await;
-    wait_for_health(port).await;
+    let config = MahcodeConfig::default();
 
-    let config = test_config(port);
-
-    // On a TTY (e.g. a macOS interactive shell) `TerminalGuard::new()` succeeds,
-    // so `handle_tui` enters the event loop and nothing here types `q`. Drop the
-    // daemon shutdown sender after 100ms: the WebSocket stream ends,
-    // `client.next()` yields `None`, and the loop exits instead of hanging for
-    // the full 10s timeout. On a non-TTY `TerminalGuard::new()` fails first,
-    // so either outcome is valid.
-    let _ = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        drop(shutdown);
-    });
-
-    let outcome = tokio::time::timeout(Duration::from_secs(10), handle_run(None, None, &config))
-        .await
-        .expect("tui delegation must not hang");
+    // No daemon is running and there is no TTY: an invalid `continue_session`
+    // must fail inside `handle_tui` during session-id validation — before
+    // `ensure_daemon_running` is invoked and before the TUI event loop ever
+    // starts. That proves `handle_run(None, ...)` delegates to `handle_tui`
+    // (passing the session through) instead of running an inline agent turn.
+    let err = handle_run(
+        None,
+        Some("invalid-session-uuid".into()),
+        &config,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, CliError::Config(_)), "{err:?}");
     assert!(
-        matches!(outcome, Ok(()) | Err(CliError::Tui(_))),
-        "{outcome:?}"
+        err.to_string().contains("invalid session id 'invalid-session-uuid'"),
+        "{err:?}"
     );
 }
 

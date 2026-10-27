@@ -128,10 +128,7 @@ pub async fn handle_web(
 /// The terminal is restored on exit (including on error) via
 /// [`TerminalGuard`] RAII.
 pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Result<(), CliError> {
-    let host = config.server_host();
-    let port = config.server_port();
-    ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
-
+    // Fail fast on a malformed session id before involving the daemon or the TTY.
     let session_id = match session.as_deref() {
         Some(s) => Some(
             SessionId::from_str(s)
@@ -139,6 +136,10 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         ),
         None => None,
     };
+
+    let host = config.server_host();
+    let port = config.server_port();
+    ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
 
     let ws_url = format!("ws://{host}:{port}/api/ws");
     let ws_config = WsClientConfig {
@@ -201,7 +202,7 @@ pub async fn handle_run(
     config: &MahcodeConfig,
 ) -> Result<(), CliError> {
     let Some(prompt) = prompt else {
-        return handle_tui(None, config).await;
+        return handle_tui(continue_session, config).await;
     };
 
     // Fail fast on a malformed session id before involving the daemon.

@@ -27,7 +27,7 @@
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | In progress | 50% | Units 7.1–7.5 complete: theme/event/terminal/markdown modules, widgets, WebSocket client (7.1–7.4), plus `layout.rs` (header/body/input bands, 30% side drawer, centered modal rect with min/max bounds), `modals.rs` (`TuiModal` enum + `ModalWidget` with `Clear` backdrop), `app.rs` (`App` with `SidePanelMode`/`AbortState` double-ESC abort, key/server-message handling, render), wired into `lib.rs` re-exports (Unit 7.5). |
-| **Phase 8** | CLI & Polish (`mahcode-cli`) | In progress | 50% | Unit 8.1 DONE: crate scaffolded, CLI args (`clap` derive), layered config loading, `CliError`; Unit 8.2 DONE: daemon health check, auto-spawn, browser opener; Unit 8.3 DONE: `handlers.rs`/`main.rs`, `[[bin]]` + `web-ui` feature, `dispatch` router; 44 tests, zero clippy warnings |
+| **Phase 8** | CLI & Polish (`mahcode-cli`) | In progress | 50% | Unit 8.1 DONE: crate scaffolded, CLI args (`clap` derive), layered config loading, `CliError`; Unit 8.2 DONE: daemon health check, auto-spawn, browser opener; Unit 8.3 DONE: `handlers.rs`/`main.rs`, `[[bin]]` + `web-ui` feature, `dispatch` router; `handle_tui` validates `session_id` before `ensure_daemon_running`; `handle_run(None, ...)` delegates `continue_session` through to `handle_tui`; 44 tests, zero clippy warnings |
 
 ---
 
@@ -265,6 +265,10 @@
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 8 Unit 8.3 TTY hang fix) |
 | Test Suite | `cargo test -p mahcode-cli` | **Pass — 44/44 `mahcode-cli` tests** (2026-10-27, Phase 8 Unit 8.3 TTY hang fix: `handle_run_without_prompt_delegates_to_tui` drops the daemon shutdown sender after 100ms so `client.next()` yields `None` on TTY stdout instead of hanging for 10s; accepts `Ok(())` or `Err(CliError::Tui(_))`) |
 | Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.3 TTY hang fix) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 8 Unit 8.3 session_id validation moved to top of `handle_tui`) |
+| Test Suite | `cargo test --workspace` | **Pass — 602/602 tests** (2026-10-27, Phase 8 Unit 8.3 session_id validation moved to top of `handle_tui`; `cargo test -p mahcode-cli`: 44/44) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.3 session_id validation moved to top of `handle_tui`) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `handlers.rs` 330 / `handlers_tests.rs` 234 (hard cap 1,000; target ≤350) |
 
 ---
 
