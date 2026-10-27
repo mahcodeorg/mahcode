@@ -18,6 +18,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use crate::markdown::MarkdownRenderer;
@@ -56,7 +57,7 @@ pub enum TranscriptItem {
 }
 
 /// State for the transcript viewport.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct TranscriptState {
     /// The transcript items, oldest first.
     pub items: Vec<TranscriptItem>,
@@ -64,6 +65,31 @@ pub struct TranscriptState {
     pub scroll_offset: u16,
     /// Whether the viewport auto-scrolls to the bottom.
     pub auto_scroll: bool,
+    /// Total rendered height of all content in lines (updated at render
+    /// time), used to detect when a manual scroll-down reaches the bottom.
+    ///
+    /// Stored in an [`AtomicU16`] so [`TranscriptWidget::render`] can update
+    /// it even though [`App::render`] borrows the app immutably (`AtomicU16`
+    /// is `Sync`, unlike [`Cell`]).
+    pub content_height: AtomicU16,
+    /// Viewport height in lines from the last render pass (updated at
+    /// render time), used together with `content_height` to detect the
+    /// bottom of the scrollable area.
+    ///
+    /// Stored in an [`AtomicU16`] for the same reason as `content_height`.
+    pub viewport_height: AtomicU16,
+}
+
+impl Clone for TranscriptState {
+    fn clone(&self) -> Self {
+        Self {
+            items: self.items.clone(),
+            scroll_offset: self.scroll_offset,
+            auto_scroll: self.auto_scroll,
+            content_height: AtomicU16::new(self.content_height.load(Ordering::Relaxed)),
+            viewport_height: AtomicU16::new(self.viewport_height.load(Ordering::Relaxed)),
+        }
+    }
 }
 
 impl TranscriptState {
@@ -97,13 +123,27 @@ impl TranscriptState {
     }
 
     /// Scrolls the viewport up by `lines` lines, clamped at zero.
+    ///
+    /// Scrolling up manually disables auto-scroll so the user can read
+    /// backlog without the viewport jumping back to the bottom.
     pub fn scroll_up(&mut self, lines: u16) {
         self.scroll_offset = self.scroll_offset.saturating_sub(lines);
+        self.auto_scroll = false;
     }
 
     /// Scrolls the viewport down by `lines` lines; clamped at render time.
+    ///
+    /// When the scroll reaches the very bottom of the content, auto-scroll
+    /// is re-enabled so new output keeps pushing the viewport down.
     pub fn scroll_down(&mut self, lines: u16) {
         self.scroll_offset = self.scroll_offset.saturating_add(lines);
+        let max_scroll = self
+            .content_height
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.viewport_height.load(Ordering::Relaxed));
+        if self.scroll_offset >= max_scroll {
+            self.auto_scroll = true;
+        }
     }
 
     /// Scrolls the viewport to the bottom.
@@ -120,6 +160,8 @@ impl TranscriptState {
     pub fn clear(&mut self) {
         self.items.clear();
         self.scroll_offset = 0;
+        self.content_height.store(0, Ordering::Relaxed);
+        self.viewport_height.store(0, Ordering::Relaxed);
     }
 
     /// Replaces the item at `index` when it exists, otherwise appends it.
@@ -215,7 +257,9 @@ impl<'a> TranscriptWidget<'a> {
                 let mut lines = Vec::new();
 
                 // Thinking indicator while the model is still thinking.
-                if matches!(thinking, Some(thinking) if thinking.is_active) {
+                let thinking_active =
+                    matches!(thinking, Some(thinking) if thinking.is_active);
+                if thinking_active {
                     let elapsed = thinking
                         .as_ref()
                         .expect("thinking presence was just checked")
@@ -232,17 +276,34 @@ impl<'a> TranscriptWidget<'a> {
                 }
 
                 if !content.trim().is_empty() {
+                    if thinking_active {
+                        // Blank separator between the thinking indicator and
+                        // the assistant Markdown so they do not collide.
+                        lines.push(Line::from(""));
+                    }
                     lines.extend(self.markdown_lines(content, width));
                 }
-                for tool in tools {
-                    lines.extend(
-                        ToolCardWidget {
-                            state: tool,
-                            theme: self.theme,
-                            renderer: self.renderer,
+
+                if !tools.is_empty() {
+                    if !content.trim().is_empty() {
+                        // Blank separator between assistant Markdown and tool
+                        // cards.
+                        lines.push(Line::from(""));
+                    }
+                    for (index, tool) in tools.iter().enumerate() {
+                        if index > 0 {
+                            // Blank separator between multiple tool cards.
+                            lines.push(Line::from(""));
                         }
-                        .render_lines(width),
-                    );
+                        lines.extend(
+                            ToolCardWidget {
+                                state: tool,
+                                theme: self.theme,
+                                renderer: self.renderer,
+                            }
+                            .render_lines(width),
+                        );
+                    }
                 }
                 // Turn footer only once the turn has completed.
                 if let Some(duration) = duration {
@@ -441,6 +502,8 @@ impl<'a> Widget for TranscriptWidget<'a> {
             self.state.scroll_offset.min(max_scroll)
         };
         self.state.scroll_offset = offset;
+        self.state.content_height.store(total, Ordering::Relaxed);
+        self.state.viewport_height.store(area.height, Ordering::Relaxed);
 
         // Render every group that intersects the visible window. Blank
         // separator groups (item == None) draw nothing but still consume

@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent};
-use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
+use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
@@ -331,6 +331,26 @@ impl App {
                             (self.command_suggestions.selected + 1).min(last);
                     }
                     return;
+                }
+                _ => {}
+            }
+        }
+
+        // Scroll the transcript with the arrow/page keys unless the
+        // suggestions popup is open (arrow keys navigate it there).
+        if !self.command_suggestions.active {
+            match key.code {
+                KeyCode::Up => {
+                    self.transcript.scroll_up(3);
+                }
+                KeyCode::Down => {
+                    self.transcript.scroll_down(3);
+                }
+                KeyCode::PageUp => {
+                    self.transcript.scroll_up(15);
+                }
+                KeyCode::PageDown => {
+                    self.transcript.scroll_down(15);
                 }
                 _ => {}
             }
@@ -664,6 +684,12 @@ impl App {
                     }
                     SystemEvent::TokenDelta { message_id, delta, .. } => {
                         let pending = self.ensure_pending(message_id);
+                        // As soon as content tokens stream, the thinking trace
+                        // is done: freeze the `+ Thought` timer.
+                        pending.thinking = match pending.thinking.take() {
+                            Some(thinking) if thinking.is_active => Some(thinking.finish()),
+                            other => other,
+                        };
                         pending.content.push_str(&delta);
                         self.refresh_pending();
                     }
@@ -693,6 +719,11 @@ impl App {
                                 tool.card.is_error = is_error;
                             }
                             self.refresh_pending();
+                        }
+                    }
+                    SystemEvent::SessionStatusChanged { status, .. } => {
+                        if status == SessionStatus::Idle {
+                            self.is_running = false;
                         }
                     }
                     SystemEvent::TurnCompleted { .. } => {

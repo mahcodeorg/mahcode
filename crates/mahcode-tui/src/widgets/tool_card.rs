@@ -128,18 +128,6 @@ impl ToolCardState {
     pub fn path(&self) -> Option<&str> {
         self.arguments.get("path").and_then(Value::as_str)
     }
-
-    /// The status chip text: `✗ 1` on error, `✓ 0` when output was
-    /// captured, `⟳` while running.
-    pub fn status_chip_text(&self) -> &'static str {
-        if self.is_error {
-            "✗ 1"
-        } else if self.output.is_some() {
-            "✓ 0"
-        } else {
-            "⟳"
-        }
-    }
 }
 
 /// A single tool card widget.
@@ -156,9 +144,9 @@ impl<'a> ToolCardWidget<'a> {
     /// Renders the widget into lines at `width` inner columns, without an
     /// outer block. Used by [`Widget::render`] and by the transcript widget
     /// for inline rendering.
-    pub fn render_lines(&self, width: u16) -> Vec<Line<'static>> {
+    pub fn render_lines(&self, _width: u16) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
-        lines.push(self.title_line(width));
+        lines.push(self.title_line());
         match self.state.tool_name.as_str() {
             "bash" => self.render_bash(&mut lines),
             "read" | "write" => self.render_file(&mut lines),
@@ -169,43 +157,58 @@ impl<'a> ToolCardWidget<'a> {
         lines
     }
 
-    /// The title bar: icon, tool name, and right-aligned status chip.
-    fn title_line(&self, width: u16) -> Line<'static> {
-        let icon = match self.state.tool_name.as_str() {
-            "bash" => "$",
-            "read" => "r",
-            "write" => "w",
-            "edit" => "e",
-            "subagent" => "s",
-            _ => "?",
-        };
-        let name = self.state.tool_name.as_str();
-        let mut spans: Vec<Span<'static>> = Vec::new();
-        spans.push(Span::styled(
-            format!("{icon} {name}"),
-            Style::default()
-                .fg(self.theme.text_primary)
-                .add_modifier(Modifier::BOLD),
-        ));
-        let used = icon.chars().count() + 1 + name.chars().count();
-        let chip = self.state.status_chip_text();
-        let chip_cells = chip.chars().count();
-        let chip_style = Style::default().fg(if self.state.is_error {
-            self.theme.danger
-        } else if self.state.output.is_some() {
-            self.theme.success
+    /// The title bar: status icon, tool name, and the path or command.
+    ///
+    /// Completed: `✓ read /path/to/file`. Running: `● read`. Error: `✗ read`.
+    fn title_line(&self) -> Line<'static> {
+        let (icon, icon_style, label) = if self.state.is_error {
+            (
+                "✗",
+                self.theme.danger,
+                self.state.tool_name.clone(),
+            )
+        } else if self.state.output.is_none() {
+            (
+                "●",
+                self.theme.accent,
+                self.state.tool_name.clone(),
+            )
         } else {
-            self.theme.accent
-        });
-        let remaining = width.saturating_sub(used as u16 + 2).saturating_sub(chip_cells as u16);
-        if remaining > 0 {
-            spans.push(Span::raw(" ".repeat(remaining as usize)));
-        }
-        spans.push(Span::styled(chip, chip_style.add_modifier(Modifier::BOLD)));
-        Line::from(spans)
+            let name = self.state.tool_name.as_str();
+            let arg = match name {
+                "bash" => self
+                    .state
+                    .command()
+                    .map(|command| format!(" {command}"))
+                    .unwrap_or_default(),
+                "read" | "write" | "edit" => self
+                    .state
+                    .path()
+                    .map(|path| format!(" {path}"))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
+            ("✓", self.theme.success, format!("{name}{arg}"))
+        };
+        Line::from(vec![
+            Span::styled(
+                icon,
+                Style::default()
+                    .fg(icon_style)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" ", Style::default()),
+            Span::styled(
+                label,
+                Style::default()
+                    .fg(self.theme.text_primary)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
     }
 
-    /// Bash body: the `$ <command>` line and optional stdout.
+    /// Bash body: the `$ <command>` line and optional stdout, truncated to
+    /// the first 5 output lines with a muted `... (+N more lines)` line.
     fn render_bash(&self, lines: &mut Vec<Line<'static>>) {
         let command = self.state.command().unwrap_or("");
         lines.push(Span::styled(
@@ -222,9 +225,13 @@ impl<'a> ToolCardWidget<'a> {
                         .add_modifier(Modifier::BOLD),
                 )
                 .into());
-                for output_line in output.split('\n') {
-                    lines.push(Line::from(Span::raw(output_line.to_string())));
-                }
+                append_output_lines(
+                    output.split('\n').map(|line| {
+                        (line.to_string(), Style::default().fg(self.theme.text_primary))
+                    }),
+                    Style::default().fg(self.theme.text_muted),
+                    lines,
+                );
             }
             Some(_) => {
                 lines.push(Span::styled(
@@ -237,7 +244,8 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// File read/write body: path plus optional content preview.
+    /// File read/write body: path plus optional content preview, truncated
+    /// to the first 5 content lines with a muted `... (+N more lines)` line.
     fn render_file(&self, lines: &mut Vec<Line<'static>>) {
         let verb = if self.state.tool_name == "read" { "Read" } else { "Write" };
         let path = self.state.path().unwrap_or("");
@@ -255,9 +263,13 @@ impl<'a> ToolCardWidget<'a> {
                         .add_modifier(Modifier::BOLD),
                 )
                 .into());
-                for output_line in output.split('\n') {
-                    lines.push(Line::from(Span::raw(output_line.to_string())));
-                }
+                append_output_lines(
+                    output.split('\n').map(|line| {
+                        (line.to_string(), Style::default().fg(self.theme.text_primary))
+                    }),
+                    Style::default().fg(self.theme.text_muted),
+                    lines,
+                );
             }
             Some(_) => {
                 lines.push(Span::styled(
@@ -270,19 +282,27 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Edit / patch body: unified diff with `-` red and `+` green lines.
+    /// Edit / patch body: unified diff with `-` red and `+` green lines,
+    /// truncated to the first 5 lines with a muted `... (+N more lines)` line.
     fn render_diff(&self, lines: &mut Vec<Line<'static>>) {
         let patch = self.state.output.as_deref().unwrap_or("");
-        for patch_line in patch.split('\n') {
-            let style = if patch_line.starts_with('+') {
-                self.theme.success
-            } else if patch_line.starts_with('-') {
-                self.theme.danger
-            } else {
-                self.theme.text_primary
-            };
-            lines.push(Span::styled(patch_line.to_string(), style).into());
-        }
+        append_output_lines(
+            patch.split('\n').map(|patch_line| {
+                let style = if patch_line.starts_with('+') {
+                    self.theme.success
+                } else if patch_line.starts_with('-') {
+                    self.theme.danger
+                } else {
+                    self.theme.text_primary
+                };
+                (
+                    patch_line.to_string(),
+                    Style::default().fg(style),
+                )
+            }),
+            Style::default().fg(self.theme.text_muted),
+            lines,
+        );
     }
 
     /// Subagent body: agent name and task.
@@ -324,6 +344,28 @@ impl<'a> ToolCardWidget<'a> {
                 .into());
             }
         }
+    }
+}
+
+/// Appends output lines to `lines`, truncating to the first 5 lines and
+/// appending a muted `... (+N more lines)` line when output is longer.
+fn append_output_lines<I>(
+    lines_iter: I,
+    muted_style: Style,
+    lines: &mut Vec<Line<'static>>,
+) where
+    I: Iterator<Item = (String, Style)>,
+{
+    let items: Vec<(String, Style)> = lines_iter.collect();
+    let total = items.len();
+    for (line, style) in items.into_iter().take(5) {
+        lines.push(Line::from(Span::styled(line, style)));
+    }
+    if total > 5 {
+        lines.push(Line::from(Span::styled(
+            format!("... (+{} more lines)", total - 5),
+            muted_style,
+        )));
     }
 }
 

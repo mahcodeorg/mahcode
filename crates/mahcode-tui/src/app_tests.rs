@@ -642,7 +642,6 @@ fn tool_started_renders_running_tool_card() {
         TranscriptItem::Assistant { tools, .. } => {
             assert_eq!(tools.len(), 1);
             assert_eq!(tools[0].tool_name, "read");
-            assert_eq!(tools[0].status_chip_text(), "⟳");
         }
         other => panic!("expected assistant item, got {other:?}"),
     }
@@ -694,7 +693,7 @@ fn tool_completed_marks_tool_card() {
         TranscriptItem::Assistant { tools, .. } => {
             assert_eq!(tools.len(), 2);
             assert!(tools[1].is_error);
-            assert_eq!(tools[1].status_chip_text(), "✗ 1");
+            assert_eq!(tools[1].tool_name, "shell");
         }
         other => panic!("expected assistant item, got {other:?}"),
     }
@@ -733,7 +732,7 @@ fn turn_completed_pushes_finalized_assistant_message() {
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
-        message_count: 4,
+        duration_ms: 42,
     }));
 
     let items = app.transcript.items();
@@ -765,7 +764,7 @@ fn turn_completed_with_no_pending_turn_is_no_op() {
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
-        message_count: 0,
+        duration_ms: 0,
     }));
 
     assert!(app.transcript.items().is_empty());
@@ -838,7 +837,7 @@ fn is_running_true_while_turn_streams_and_false_on_completion() {
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
-        message_count: 2,
+        duration_ms: 5,
     }));
     assert!(!app.is_running);
 }
@@ -894,5 +893,102 @@ fn esc_while_running_does_not_arm_abort_state() {
     // confirming an abort.
     app.handle_key_event(esc(), &ws_sender());
     assert_eq!(app.abort_state, AbortState::Armed);
+}
+
+#[test]
+fn token_delta_finishes_active_thinking() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    let message_id = MessageId::new();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
+        session_id: session,
+        message_id,
+        delta: "planning the edit".into(),
+    }));
+    let pending = app.pending_assistant.clone().expect("pending assistant tracked");
+    let thinking = pending.thinking.expect("thinking state created");
+    assert!(thinking.is_active);
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
+        session_id: session,
+        message_id,
+        delta: "Done.".into(),
+    }));
+    let pending = app.pending_assistant.expect("pending assistant tracked");
+    let thinking = pending.thinking.expect("thinking state still present");
+    assert!(!thinking.is_active, "thinking should freeze once tokens stream");
+    assert_eq!(pending.content, "Done.");
+}
+
+#[test]
+fn session_status_changed_idle_stops_running() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.is_running = true;
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionStatusChanged {
+        session_id: session,
+        status: SessionStatus::Idle,
+    }));
+    assert!(!app.is_running);
+}
+
+#[test]
+fn session_status_changed_running_keeps_running() {
+    let mut app = App::new();
+    app.is_running = true;
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionStatusChanged {
+        session_id: SessionId::new(),
+        status: SessionStatus::Running,
+    }));
+    assert!(app.is_running);
+}
+
+#[test]
+fn transcript_scroll_up_disables_auto_scroll() {
+    let mut app = App::new();
+    app.transcript.set_auto_scroll(true);
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    assert!(!app.transcript.auto_scroll);
+}
+
+#[test]
+fn transcript_scroll_down_to_bottom_reenables_auto_scroll() {
+    let mut app = App::new();
+    for i in 0..3 {
+        app.transcript.push(TranscriptItem::User(format!("line {i}")));
+    }
+    // Render once so content_height/viewport_height are tracked on the real
+    // state (the widget renders onto a clone and copies the dims back).
+    let _buf = render_app(&app, Rect::new(0, 0, 40, 10));
+    app.transcript.auto_scroll = false;
+    app.transcript.scroll_offset = 0;
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    assert!(app.transcript.auto_scroll);
+}
+
+#[test]
+fn transcript_scroll_up_moves_offset() {
+    let mut app = App::new();
+    for i in 0..10 {
+        app.transcript.push(TranscriptItem::User(format!("line {i}")));
+    }
+    app.transcript.set_auto_scroll(true);
+    let _buf = render_app(&app, Rect::new(0, 0, 40, 10));
+    let before = app.transcript.scroll_offset;
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    assert_eq!(app.transcript.scroll_offset, before.saturating_sub(3));
+    assert!(!app.transcript.auto_scroll);
 }
 

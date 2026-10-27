@@ -165,12 +165,12 @@ pub enum SystemEvent {
         action: String,
     },
     /// A runner turn completed for a session: consumed by the overseer's
-    /// background listener to drive message-count based triggers (`watcher`).
+    /// background listener and the TUI to finalize the running animation.
     TurnCompleted {
         /// Session whose turn completed.
         session_id: SessionId,
-        /// Total messages in the session transcript after the turn.
-        message_count: usize,
+        /// Wall-clock duration of the turn in milliseconds.
+        duration_ms: u64,
     },
     /// A session has been idle with no activity: consumed by the overseer's
     /// background listener to trigger `onstop.md` recovery.

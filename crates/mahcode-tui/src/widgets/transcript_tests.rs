@@ -233,6 +233,104 @@ fn transcript_widget_inlines_thinking_and_tools() {
     assert!(text.contains("b.txt"));
 }
 
+fn blank_line_count(lines: &[Line<'static>]) -> usize {
+    lines
+        .iter()
+        .filter(|line| {
+            line.spans
+                .iter()
+                .all(|span| span.content.is_empty())
+        })
+        .count()
+}
+
+fn line_text(line: &Line<'static>) -> String {
+    line.spans.iter().map(|span| span.content.as_ref()).collect()
+}
+
+#[test]
+fn transcript_widget_inserts_blank_line_between_thinking_and_content() {
+    let mut state = TranscriptState::new();
+    let item = TranscriptItem::Assistant {
+        content: "Here is the answer".to_string(),
+        thinking: Some(ThinkingState::new("planning".to_string())),
+        tools: Vec::new(),
+        duration: None,
+    };
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    let lines = widget.item_lines(&item, 80);
+    assert_eq!(blank_line_count(&lines), 1);
+    assert!(lines.iter().any(|line| {
+        line.spans
+            .iter()
+            .any(|span| span.content.contains("+ Thought ·"))
+    }));
+    assert!(lines.iter().any(|line| {
+        line.spans
+            .iter()
+            .any(|span| span.content.contains("Here is the answer"))
+    }));
+}
+
+#[test]
+fn transcript_widget_inserts_blank_lines_between_content_and_tools() {
+    let mut state = TranscriptState::new();
+    let item = TranscriptItem::Assistant {
+        content: "Here is the answer".to_string(),
+        thinking: None,
+        tools: vec![
+            ToolCardState::read("a.txt").with_output("content a".to_string()),
+            ToolCardState::read("b.txt").with_output("content b".to_string()),
+        ],
+        duration: None,
+    };
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    let lines = widget.item_lines(&item, 80);
+    // One blank between content and first card, one blank between cards.
+    assert_eq!(blank_line_count(&lines), 2);
+    assert!(lines.iter().any(|line| line_text(line).contains("✓ read a.txt")));
+    assert!(lines.iter().any(|line| line_text(line).contains("✓ read b.txt")));
+}
+
+#[test]
+fn transcript_widget_no_blank_before_first_tool_without_content() {
+    let mut state = TranscriptState::new();
+    let item = TranscriptItem::Assistant {
+        content: String::new(),
+        thinking: None,
+        tools: vec![
+            ToolCardState::read("a.txt").with_output("content a".to_string()),
+            ToolCardState::read("b.txt").with_output("content b".to_string()),
+        ],
+        duration: None,
+    };
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    let lines = widget.item_lines(&item, 80);
+    // No content: no blank before the first card; one blank between cards.
+    assert_eq!(blank_line_count(&lines), 1);
+}
+
 #[test]
 fn transcript_widget_renders_thinking_indicator_while_active() {
     let mut state = TranscriptState::new();

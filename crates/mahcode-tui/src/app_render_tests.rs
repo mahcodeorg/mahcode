@@ -29,7 +29,7 @@ fn render_draws_body_input_and_status_without_panicking() {
     assert!(!text.contains("Type a message..."));
     assert!(text.contains("/work/mahcode:main"));
     assert!(text.contains("0.0K (0%)"));
-    assert!(text.contains("Code · main · high"));
+    assert!(text.contains("Code · WireLLM / main · high"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
 }
@@ -233,18 +233,21 @@ fn render_shows_running_animation_at_bottom_of_transcript() {
     assert!(text.contains("... █████ esc interrupt"));
 
     // The animation lives on the last row of the transcript body (row 34:
-    // the body is 35 rows tall and the animation takes the bottom one).
+    // the body is 35 rows tall and the animation takes the bottom one). The
+    // animation is indented by 2 columns to align with the transcript card.
     let anim_row = 34 * 100;
     let row: Vec<_> = buf.content()[anim_row..anim_row + 23].iter().collect();
-    assert_eq!(row[0].symbol(), ".");
-    assert_eq!(row[0].style().fg, Some(Color::Rgb(217, 70, 239))); // magenta dots
-    assert_eq!(row[3].symbol(), " "); // space after the dots
-    assert_eq!(row[4].symbol(), "█");
-    assert_eq!(row[4].style().fg, Some(Color::Rgb(58, 20, 60))); // gradient start
-    assert_eq!(row[8].style().fg, Some(Color::Rgb(217, 70, 239))); // gradient end
-    assert_eq!(row[9].symbol(), " "); // space before the hint
-    assert_eq!(row[10].symbol(), "e"); // "esc interrupt"
-    assert_eq!(row[10].style().fg, Some(Color::Rgb(200, 240, 255))); // light cyan
+    assert_eq!(row[0].symbol(), " "); // left of the indented animation
+    assert_eq!(row[1].symbol(), " "); // left of the indented animation
+    assert_eq!(row[2].symbol(), "."); // first magenta dot
+    assert_eq!(row[2].style().fg, Some(Color::Rgb(217, 70, 239))); // magenta dots
+    assert_eq!(row[5].symbol(), " "); // space after the dots
+    assert_eq!(row[6].symbol(), "█"); // first block
+    assert_eq!(row[6].style().fg, Some(Color::Rgb(58, 20, 60))); // gradient start
+    assert_eq!(row[10].style().fg, Some(Color::Rgb(217, 70, 239))); // gradient end
+    assert_eq!(row[11].symbol(), " "); // space before the hint
+    assert_eq!(row[12].symbol(), "e"); // "esc interrupt"
+    assert_eq!(row[12].style().fg, Some(Color::Rgb(200, 240, 255))); // light cyan
 }
 
 #[test]
@@ -253,17 +256,18 @@ fn render_running_animation_cycles_gradient_across_ticks() {
     app.is_running = true;
 
     let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf0.content()[(34 * 100) + 4];
+    // The animation is indented by 2 columns: blocks start at column 6.
+    let first_block = &buf0.content()[(34 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
 
     app.animation_tick = 1;
     let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf1.content()[(34 * 100) + 4];
+    let first_block = &buf1.content()[(34 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
 
     app.animation_tick = 4;
     let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf4.content()[(34 * 100) + 4];
+    let first_block = &buf4.content()[(34 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
 }
 
@@ -338,13 +342,13 @@ fn render_shows_turn_footer_after_completion() {
         .started_at = Instant::now() - Duration::from_secs_f64(1.2);
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
-        message_count: 2,
+        duration_ms: 1200,
     }));
 
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("Done."));
-    assert!(text.contains("Code · main · 1.2s"));
+    assert!(text.contains("Code · WireLLM / main · 1.2s"));
     assert!(!text.contains("+ Thought ·"));
     // Agent name: magenta bold ("Code").
     assert!(buf.content().iter().any(|cell| {

@@ -52,7 +52,7 @@ pub struct InputState {
     pub history_index: Option<usize>,
     /// Agent name shown in the input subline (e.g. `"Code"`).
     pub agent_label: String,
-    /// Model shown in the input subline (e.g. `"WireLLM: Main"`).
+    /// Model shown in the input subline (e.g. `"WireLLM / main"`).
     pub model_label: String,
     /// Reasoning-effort indicator shown in the input subline (e.g. `"high"`).
     pub reasoning_label: String,
@@ -66,7 +66,7 @@ impl Default for InputState {
             history: Vec::new(),
             history_index: None,
             agent_label: "Code".to_string(),
-            model_label: "main".to_string(),
+            model_label: "WireLLM / main".to_string(),
             reasoning_label: "high".to_string(),
         }
     }

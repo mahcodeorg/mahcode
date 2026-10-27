@@ -680,14 +680,18 @@ impl OverseerEngine {
         }
 
         match event {
-            SystemEvent::TurnCompleted {
-                session_id,
-                message_count,
-            } => {
-                message_counts
-                    .write()
-                    .expect("overseer lock poisoned")
-                    .insert(session_id, message_count);
+            SystemEvent::TurnCompleted { session_id, .. } => {
+                // Maintain a per-session message count from turn-completed
+                // events now that the event carries duration instead of a
+                // message count.
+                let count = {
+                    let mut counts = message_counts
+                        .write()
+                        .expect("overseer lock poisoned");
+                    let entry = counts.entry(session_id).or_insert(0);
+                    *entry += 1;
+                    *entry
+                };
 
                 let Some(recipe) = engine.recipes.get("watcher") else {
                     return Ok(());
@@ -698,7 +702,7 @@ impl OverseerEngine {
                 let Some(threshold) = frequency.messages else {
                     return Ok(());
                 };
-                if message_count < threshold {
+                if count < threshold {
                     return Ok(());
                 }
 
@@ -711,7 +715,7 @@ impl OverseerEngine {
                 let Some(session) = session else {
                     return Ok(());
                 };
-                let trigger = format!("message_count:{message_count}");
+                let trigger = format!("message_count:{count}");
                 let _ = engine
                     .evaluate_recipe(&session, "watcher", &trigger, CancellationToken::new())
                     .await;

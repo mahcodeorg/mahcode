@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 in progress — Units 9.12 & 9.12.1 delivered; Units 9.13–9.15 planned.
+**Current Status:** Phase 9 in progress — Units 9.12, 9.12.1 & 9.13 delivered; Units 9.14–9.15 planned.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -185,7 +185,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
   - Gates: `cargo check --workspace` pass; `cargo test --workspace` **711/711**; `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; max file size 898 lines.
 - [x] **Unit 9.12**: Config-driven provider routing, WireLLM default & transcript line wrapping — `mahcode-cli` config gains `wirellm_key` and `provider` with defaults `default_model = "wirellm/main"`, `wirellm_url = "http://127.0.0.1:8765/v1"`; `mahcode-server` provider resolution is strictly config-driven (explicit `state.provider` instance → WireLLM gateway from `wirellm_url`/`WIRELLM_BASE_URL` → explicit `OPENAI_API_BASE`/`OPENAI_API_KEY` → `EchoProvider` fallback; ambient `ANTHROPIC_API_KEY`/`GEMINI_API_KEY` scanning removed); `resolve_default_model()` always returns `"wirellm/main"`. `mahcode-tui` `active_model` and `input.model_label` default to `"wirellm/main"`, and `TranscriptItem::System` hints now wrap via `markdown_lines(hint, width)` (styled with `theme.danger` for `"Error:"` hints, `theme.text_muted` otherwise) so they never get truncated at the right boundary. All gates pass: `cargo check --workspace`, `cargo test --workspace` **721/721** (+3 vs Unit 9.11: 1 new dispatch test, 2 new transcript widget tests), `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; max file 898 lines. (Committed: `7da7350`.)
 - [x] **Unit 9.12.1**: Normalize WireLLM model ID to `"main"` & update default model — `crates/mahcode-server/src/dispatch.rs`: `resolve_default_model()` now returns `"main"` and `dispatch_turn` strips any `wirellm/` prefix from the chosen model (`chosen_model.strip_prefix("wirellm/").unwrap_or(&chosen_model).to_string()`) before passing the normalized model to `ContextConfig` (which flows into `CompletionRequest::model`); new `wirellm_prefix_is_stripped_from_client_model` dispatch test verifies `CompletionRequest.model == "main"`. `crates/mahcode-cli/src/config.rs`: `default_model` default changed to `Some("main")`. `crates/mahcode-tui/src/app.rs`: `App::default()` sets `active_model` to `Some("main")`. `crates/mahcode-tui/src/widgets/input.rs`: `InputState::default()` sets `model_label` to `"main"`. All corresponding test files updated (`dispatch_tests.rs`, `config_tests.rs`, `lib_tests.rs`, `app_tests.rs`, `app_render_tests.rs`, `input_tests.rs`, `transcript_tests.rs`, `client_tests.rs`). All gates pass: `cargo check --workspace`, `cargo test --workspace` **722/722**, `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; max file `app_tests.rs` 898 lines.
-- [ ] **Unit 9.13**: Stream interruption, reconnection loader & auto-resume
+- [x] **Unit 9.13**: Turn completion lifecycle, transcript scrolling, block spacing, tool truncation & subline format — server publishes `TurnCompleted { session_id, duration_ms }` at end of `dispatch_turn`; TUI stops `is_running` + freezes thinking timer on `TurnCompleted`, freezes thinking on first `TokenDelta`, handles `SessionStatusChanged::Idle`, scrolls transcript with Up/Down/PageUp/PageDown (auto-scroll toggles), aligns running animation at `transcript.x + 2`, adds blank-line separators between thinking/markdown/tools, truncates tool output to 5 lines with `... (+N more lines)`, titles tool cards as `✓/●/✗ <tool> <arg>`, and defaults `model_label` to `"WireLLM / main"`.
 - [ ] **Unit 9.14**: Session lifecycle (startup picker, lazy creation, background LLM titling, /rename & Ctrl+R, NO tabs)
 - [ ] **Unit 9.15**: Internal clipboard copy (arboard/pbcopy on 'c', flash toast)
 
@@ -419,6 +419,10 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 722/722 tests** (2026-10-27, Phase 9 Unit 9.12.1; +1 vs Unit 9.12 baseline: new `wirellm_prefix_is_stripped_from_client_model` dispatch test) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.12.1) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 898 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.13) |
+| Test Suite | `cargo test --workspace` | **Pass — 732/732 tests** (2026-10-27, Phase 9 Unit 9.13; +10 vs Unit 9.12.1 baseline: new scrolling, thinking-freeze, session-status, tool-title, truncation, and block-spacing tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.13) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 994 lines (hard cap 1,000) |
 
 ---
 

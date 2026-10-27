@@ -694,7 +694,7 @@ async fn test_background_listener_shuts_down_on_cancel() {
 
     let _ = bus.publish(SystemEvent::TurnCompleted {
         session_id: SessionId::new(),
-        message_count: 5,
+        duration_ms: 42,
     });
 
     cancel_clone.cancel();

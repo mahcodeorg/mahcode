@@ -91,7 +91,7 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
         },
         SystemEvent::TurnCompleted {
             session_id,
-            message_count: 30,
+            duration_ms: 1_234,
         },
         SystemEvent::SessionIdle { session_id },
     ]

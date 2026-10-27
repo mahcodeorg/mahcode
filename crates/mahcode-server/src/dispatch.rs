@@ -11,6 +11,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use futures_util::stream::iter;
@@ -366,10 +367,17 @@ pub async fn dispatch_turn(
     );
 
     // --- 9. Run the turn -----------------------------------------------------
+    let turn_start = Instant::now();
     let turn_result = runner.run_turn(Some(&user_content), cancel_token).await;
 
     // --- 10. Persist generated assistant messages and tool calls -------------
     let persist_result = persist_turn_messages(&state.db, session_id, &runner);
+
+    // --- 11. Publish turn completion -----------------------------------------
+    let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
+        session_id,
+        duration_ms: turn_start.elapsed().as_millis() as u64,
+    });
 
     let final_status = match (&turn_result, &persist_result) {
         (Ok(_), Ok(())) => SessionStatus::Idle,

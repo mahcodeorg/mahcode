@@ -10,6 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
+use std::sync::atomic::Ordering;
 
 use crate::app::{App, AbortState, SidePanelMode};
 use crate::layout::{layout, modal_rect};
@@ -102,13 +103,27 @@ impl App {
             model_label: &self.input.model_label,
         }
         .render(transcript_area, buf);
+        // Mirror the rendered content/viewport dimensions onto the real
+        // state so key-driven scrolling can detect when the viewport reaches
+        // the bottom and re-enable auto-scroll. `Cell` lets us update these
+        // even though `render` borrows `self` immutably.
+        self.transcript
+            .content_height
+            .store(transcript.content_height.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.transcript
+            .viewport_height
+            .store(transcript.viewport_height.load(Ordering::Relaxed), Ordering::Relaxed);
 
         // ---- running animation at the bottom of the transcript ----
+        //
+        // Indented by 2 columns so it aligns with the transcript card and
+        // text instead of sticking out at column 0. When not running nothing
+        // is rendered (0 rows).
         if self.is_running {
             let anim_area = Rect::new(
-                areas.transcript.x,
+                areas.transcript.x.saturating_add(2),
                 areas.transcript.y.saturating_add(areas.transcript.height.saturating_sub(1)),
-                areas.transcript.width,
+                areas.transcript.width.saturating_sub(2),
                 1,
             );
             render_running_animation(buf, anim_area, self.animation_tick);

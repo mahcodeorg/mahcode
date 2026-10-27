@@ -78,19 +78,61 @@ fn tool_card_state_chaining() {
         .with_error();
     assert_eq!(state.output.as_deref(), Some("ok"));
     assert!(state.is_error);
-    assert_eq!(state.status_chip_text(), "✗ 1");
 }
 
 #[test]
-fn tool_card_status_chip_text_by_state() {
-    let running = ToolCardState::bash("x");
-    assert_eq!(running.status_chip_text(), "⟳");
+fn tool_card_title_shows_status_icon_and_argument() {
+    // Completed read card shows the path.
+    let read = ToolCardState::read("Cargo.toml").with_output("content".to_string());
+    let widget = ToolCardWidget {
+        state: &read,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
+    let text = all_text(&buf);
+    assert!(text.contains("✓ read Cargo.toml"));
 
-    let done = ToolCardState::bash("x").with_output("out".to_string());
-    assert_eq!(done.status_chip_text(), "✓ 0");
+    // Running bash card shows just the tool name with the running icon.
+    let running = ToolCardState::bash("echo hi");
+    let widget = ToolCardWidget {
+        state: &running,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
+    let text = all_text(&buf);
+    assert!(text.contains("● bash"));
 
-    let errored = ToolCardState::bash("x").with_error();
-    assert_eq!(errored.status_chip_text(), "✗ 1");
+    // Error edit card shows the error icon.
+    let errored = ToolCardState::edit("a.txt", "".to_string()).with_error();
+    let widget = ToolCardWidget {
+        state: &errored,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
+    let text = all_text(&buf);
+    assert!(text.contains("✗ edit"));
+}
+
+#[test]
+fn tool_card_output_truncates_after_five_lines() {
+    let mut state = ToolCardState::bash("ls").with_output(
+        "a.txt\nb.txt\nc.txt\nd.txt\ne.txt\nf.txt\n".to_string(),
+    );
+    state.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 20));
+    let text = all_text(&buf);
+    assert!(text.contains("a.txt"));
+    assert!(text.contains("e.txt"));
+    assert!(!text.contains("f.txt"));
+    assert!(text.contains("... (+2 more lines)"));
 }
 
 #[test]
@@ -117,7 +159,7 @@ fn tool_card_widget_renders_bash_card() {
     let text = all_text(&buf);
     assert!(text.contains("bash"));
     assert!(text.contains("$ echo hello"));
-    assert!(text.contains("⟳"));
+    assert!(text.contains("● bash"));
 }
 
 #[test]
