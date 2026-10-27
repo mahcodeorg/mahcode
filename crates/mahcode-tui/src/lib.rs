@@ -43,13 +43,15 @@ pub mod widgets;
 pub use widgets::*;
 
 pub mod layout;
-pub use layout::{header_chunks, layout, LayoutAreas, modal_rect};
+pub use layout::{layout, LayoutAreas, modal_rect};
 
 pub mod modals;
 pub use modals::{ModalWidget, QuestionState, TuiModal};
 
 pub mod app;
 pub use app::{AbortState, App, OverseerRunInfo, SidePanelMode, SubagentInfo};
+
+pub mod render;
 
 pub mod telemetry;
 

@@ -4,6 +4,9 @@
 
 use super::*;
 
+use ratatui::style::{Modifier, Style};
+use std::env;
+
 fn all_span_text(lines: &[Line<'static>]) -> String {
     lines
         .iter()
@@ -23,67 +26,189 @@ fn format_tokens_inserts_thousands_separators() {
     assert_eq!(format_tokens(1_000), "1,000");
     assert_eq!(format_tokens(8_000), "8,000");
     assert_eq!(format_tokens(128_000), "128,000");
+    assert_eq!(format_tokens(187_932), "187,932");
     assert_eq!(format_tokens(1_234_567), "1,234,567");
 }
 
 #[test]
-fn telemetry_lines_renders_context_window_gauge() {
-    let theme = TuiTheme::dark();
+fn estimated_spend_matches_open_code_formula() {
+    // (input * 3 + output * 15) / 1,000,000 dollars.
     let usage = TokenUsage {
-        input_tokens: 5_000,
-        output_tokens: 3_000,
-        reasoning_tokens: 1_000,
-        cache_read_tokens: 400,
-        cache_write_tokens: 100,
+        input_tokens: 1_000_000,
+        output_tokens: 1_000_000,
+        ..Default::default()
     };
-    let lines = telemetry_lines(&usage, &Some("claude".to_string()), 2, &theme, 80);
+    assert!((estimated_spend(&usage) - 18.0).abs() < f64::EPSILON);
+
+    let usage = TokenUsage {
+        input_tokens: 64_000,
+        output_tokens: 0,
+        ..Default::default()
+    };
+    assert!((estimated_spend(&usage) - 0.192).abs() < f64::EPSILON);
+
+    let usage = TokenUsage::default();
+    assert_eq!(estimated_spend(&usage), 0.0);
+}
+
+#[test]
+fn telemetry_lines_renders_session_title() {
+    let theme = TuiTheme::dark();
+    let lines = telemetry_lines(
+        "Interactive Session",
+        &TokenUsage::default(),
+        "/Users/nc/work/mahcode",
+        &theme,
+        80,
+    );
     let text = all_span_text(&lines);
 
-    // total() is input + output = 8,000; / 128,000 limit = 6%.
-    assert!(text.contains("Context Window"));
-    assert!(text.contains("8,000 / 128,000 (6%)"));
-    // The gauge bar draws filled cells in the accent color.
-    assert!(text.contains('█'));
+    assert!(text.contains("Interactive Session"));
+    // Title: bold text-primary (white).
     assert!(lines.iter().any(|line| {
         line.spans.iter().any(|span| {
-            span.style.fg == Some(theme.accent) && span.content.contains('█')
+            span.content == "Interactive Session"
+                && span.style
+                    == Style::default()
+                        .fg(theme.text_primary)
+                        .add_modifier(Modifier::BOLD)
         })
     }));
+    // Empty row below the title.
+    assert_eq!(lines[1], Line::from(""));
 }
 
 #[test]
-fn telemetry_lines_renders_token_breakdown() {
+fn telemetry_lines_renders_context_section() {
     let theme = TuiTheme::dark();
     let usage = TokenUsage {
-        input_tokens: 5_000,
-        output_tokens: 3_000,
-        reasoning_tokens: 1_000,
-        cache_read_tokens: 400,
-        cache_write_tokens: 100,
+        input_tokens: 64_000,
+        output_tokens: 0,
+        ..Default::default()
     };
-    let lines = telemetry_lines(&usage, &None, 0, &theme, 80);
+    // 64,000 / 128,000 = 50%, spend = 64,000 * 3 / 1e6 = $0.192 → $0.19.
+    let lines = telemetry_lines("Interactive Session", &usage, "/tmp/proj", &theme, 80);
     let text = all_span_text(&lines);
 
-    assert!(text.contains("Token Breakdown"));
-    assert!(text.contains("Input tokens:     5,000"));
-    assert!(text.contains("Output tokens:    3,000"));
-    assert!(text.contains("Reasoning tokens: 1,000"));
-    assert!(text.contains("Cache read:       400"));
-    assert!(text.contains("Cache write:      100"));
+    assert!(text.contains("Context"));
+    // Context header: cyan bold.
+    assert!(lines.iter().any(|line| {
+        line.spans.iter().any(|span| {
+            span.content == "Context"
+                && span.style == Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+        })
+    }));
+    assert!(text.contains("64,000 tokens"));
+    assert!(text.contains("50% used"));
+    assert!(text.contains("$0.19 spent"));
 }
 
 #[test]
-fn telemetry_lines_renders_model_provider_and_subagents() {
+fn telemetry_lines_renders_zero_usage() {
     let theme = TuiTheme::dark();
-    let usage = TokenUsage::default();
     let lines =
-        telemetry_lines(&usage, &Some("claude-3-7-sonnet".to_string()), 3, &theme, 80);
+        telemetry_lines("Session", &TokenUsage::default(), "/tmp/proj", &theme, 80);
     let text = all_span_text(&lines);
 
-    assert!(text.contains("Active Model: claude-3-7-sonnet"));
-    assert!(text.contains("Provider: —"));
-    assert!(text.contains("Active Subagents: 3"));
+    assert!(text.contains("0 tokens"));
+    assert!(text.contains("0% used"));
+    assert!(text.contains("$0.00 spent"));
+}
 
-    // Zero usage renders a 0% context window and an empty gauge.
-    assert!(text.contains("0 / 128,000 (0%)"));
+#[test]
+fn telemetry_lines_renders_overseer_and_mcp_rows() {
+    let theme = TuiTheme::dark();
+    let lines = telemetry_lines(
+        "Interactive Session",
+        &TokenUsage::default(),
+        "/tmp/proj",
+        &theme,
+        80,
+    );
+    let text = all_span_text(&lines);
+
+    assert!(text.contains("▼ Overseer & MCP"));
+
+    // Each row: colored dot, name padded to STATUS_NAME_WIDTH, colored status.
+    let find_row = |name: &str| {
+        lines.iter().find(|line| {
+            line.spans.iter().any(|span| span.content.trim() == name)
+        })
+    };
+
+    let watcher = find_row("watcher").expect("watcher row present");
+    assert!(watcher.spans.iter().any(|span| {
+        span.content == "● " && span.style.fg == Some(theme.success)
+    }));
+    assert!(watcher.spans.iter().any(|span| {
+        span.content.starts_with("watcher") && span.style.fg == Some(theme.text_muted)
+    }));
+    assert!(watcher.spans.iter().any(|span| {
+        span.content == "Active" && span.style.fg == Some(theme.success)
+    }));
+
+    let compact = find_row("compact").expect("compact row present");
+    assert!(compact.spans.iter().any(|span| {
+        span.content == "● " && span.style.fg == Some(theme.text_muted)
+    }));
+    assert!(compact.spans.iter().any(|span| {
+        span.content == "Idle" && span.style.fg == Some(theme.text_muted)
+    }));
+
+    let gateway = find_row("wirellm-gateway").expect("wirellm-gateway row present");
+    assert!(gateway.spans.iter().any(|span| {
+        span.content == "Connected" && span.style.fg == Some(theme.success)
+    }));
+    assert!(text.contains("● watcher"));
+    assert!(text.contains("● onstop"));
+    assert!(text.contains("● compact"));
+    assert!(text.contains("● wirellm-gateway"));
+    assert!(text.contains("Active"));
+    assert!(text.contains("Idle"));
+    assert!(text.contains("Connected"));
+}
+
+#[test]
+fn telemetry_lines_shortens_home_directory() {
+    let theme = TuiTheme::dark();
+    let home = env::var("HOME").unwrap_or_default();
+    let cwd = if home.is_empty() {
+        "/tmp/work/mahcode".to_string()
+    } else {
+        format!("{home}/work/mahcode")
+    };
+    let expected = if home.is_empty() {
+        "/tmp/work/mahcode".to_string()
+    } else {
+        "~/work/mahcode".to_string()
+    };
+
+    let lines = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        &cwd,
+        &theme,
+        80,
+    );
+    let text = all_span_text(&lines);
+    assert!(text.contains(&expected));
+}
+
+#[test]
+fn telemetry_lines_ends_with_project_directory() {
+    let theme = TuiTheme::dark();
+    let lines = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        "/tmp/work/mahcode",
+        &theme,
+        80,
+    );
+    assert_eq!(
+        lines.last(),
+        Some(&Line::from(Span::styled(
+            "/tmp/work/mahcode",
+            Style::default().fg(theme.text_muted)
+        )))
+    );
 }

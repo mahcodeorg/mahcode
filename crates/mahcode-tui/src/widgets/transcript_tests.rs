@@ -6,7 +6,9 @@ use super::*;
 
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use ratatui::widgets::Widget;
+use std::time::Duration;
 
 fn theme() -> TuiTheme {
     TuiTheme::dark()
@@ -67,7 +69,7 @@ fn transcript_state_clear() {
 }
 
 #[test]
-fn transcript_widget_renders_user_message() {
+fn transcript_widget_renders_user_message_in_card() {
     let mut state = TranscriptState::new();
     state.push(TranscriptItem::User("hello **world**".to_string()));
     let widget = TranscriptWidget {
@@ -75,46 +77,65 @@ fn transcript_widget_renders_user_message() {
         theme: &theme(),
         renderer: &renderer(),
         width: 60,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 60, 10);
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    // The clunky "You" header is gone...
+    // No "You" header, no ">" prompt, no "›" prefix.
     assert!(!text.contains("You"));
-    // ...and the whole message is rendered in the user message color with a
-    // subtle prefix marking the turn.
-    assert!(text.contains("› "));
+    assert!(!text.contains(">"));
+    assert!(!text.contains("›"));
     assert!(text.contains("hello world"));
     assert!(!text.contains("**"));
+
+    // Every row of the card sits on the dark surface background.
     assert!(buf
         .content()
         .iter()
-        .any(|cell| cell.style().fg == Some(Color::Rgb(147, 197, 253))));
+        .any(|cell| cell.style().bg == Some(Color::Rgb(18, 18, 20))));
+    // Single magenta left border.
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "│"
+            && cell.style().fg == Some(Color::Rgb(217, 70, 239))
+            && cell.style().bg == Some(Color::Rgb(18, 18, 20))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
+    // Text starts two columns from the left bar: block border at col 0,
+    // inner area at col 1, bar at col 1, text at col 3.
+    let text_cell = &buf.content()[(area.width as usize) + 3];
+    assert_eq!(text_cell.symbol(), "h");
+    assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
 }
 
 #[test]
-fn transcript_widget_renders_user_message_in_user_color() {
+fn transcript_widget_user_message_card_wraps_within_card() {
     let mut state = TranscriptState::new();
-    state.push(TranscriptItem::User("thank you".to_string()));
+    state.push(TranscriptItem::User("a long line that should wrap inside the narrow card".to_string()));
     let widget = TranscriptWidget {
         state: &mut state,
         theme: &theme(),
         renderer: &renderer(),
-        width: 60,
+        width: 20,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
     };
-    let area = Rect::new(0, 0, 60, 10);
+    let area = Rect::new(0, 0, 20, 10);
     let buf = render_to_buffer(widget, area);
 
+    // Every non-empty row of the card begins with the magenta bar at col 1;
+    // no text bleeds past the card's right edge (inner width 18 minus the
+    // two-column pad leaves 16 columns of text).
     let text = all_text(&buf);
-    assert!(!text.contains("You"));
-    assert!(text.contains("› "));
-    assert!(text.contains("thank you"));
-    // Every cell of the user message carries the user message color.
-    assert!(buf
-        .content()
-        .iter()
-        .any(|cell| cell.style().fg == Some(Color::Rgb(147, 197, 253))));
+    assert!(text.contains("card"));
+    for row in 0..area.height {
+        let bar = &buf.content()[(row as usize) * (area.width as usize) + 1];
+        if bar.symbol() == "│" {
+            assert_eq!(bar.style().fg, Some(Color::Rgb(217, 70, 239)));
+        }
+    }
 }
 
 #[test]
@@ -130,6 +151,8 @@ fn transcript_widget_renders_overseer_poke() {
         theme: &theme(),
         renderer: &renderer(),
         width: 60,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 60, 10);
     let buf = render_to_buffer(widget, area);
@@ -157,22 +180,150 @@ fn transcript_widget_inlines_thinking_and_tools() {
             card.toggle_expand();
             vec![card]
         },
+        duration: None,
     });
     let widget = TranscriptWidget {
         state: &mut state,
         theme: &theme(),
         renderer: &renderer(),
         width: 80,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 80, 30);
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
     assert!(text.contains("Here is the answer"));
-    assert!(text.contains("thinking about it"));
+    // The active thinking trace renders as a yellow indicator line.
+    assert!(text.contains("+ Thought ·"));
     assert!(text.contains("$ ls"));
     assert!(text.contains("a.txt"));
     assert!(text.contains("b.txt"));
+}
+
+#[test]
+fn transcript_widget_renders_thinking_indicator_while_active() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::Assistant {
+        content: "Done".to_string(),
+        thinking: Some(ThinkingState::new("planning".to_string())),
+        tools: Vec::new(),
+        duration: None,
+    });
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
+    };
+    let area = Rect::new(0, 0, 80, 10);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(text.contains("+ Thought ·"));
+    // The indicator is yellow (rgb(234, 179, 8)) and bold.
+    assert!(buf.content().iter().any(|cell| {
+        cell.style().fg == Some(Color::Rgb(234, 179, 8))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
+}
+
+#[test]
+fn transcript_widget_no_thinking_indicator_when_thinking_finished() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::Assistant {
+        content: "Done".to_string(),
+        thinking: Some(ThinkingState::new("planning".to_string()).finish()),
+        tools: Vec::new(),
+        duration: None,
+    });
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
+    };
+    let area = Rect::new(0, 0, 80, 10);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(!text.contains("+ Thought ·"));
+    assert!(text.contains("Done"));
+}
+
+#[test]
+fn transcript_widget_renders_turn_footer() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::Assistant {
+        content: "Here is the answer".to_string(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: Some(Duration::from_secs_f64(1.2)),
+    });
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
+    };
+    let area = Rect::new(0, 0, 80, 10);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(text.contains("Mahcode-Coder · WireLLM: Main · 1.2s"));
+    // Agent name: magenta bold.
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "M"
+            && cell.style().fg == Some(Color::Rgb(217, 70, 239))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
+    // Model name: text primary.
+    assert!(buf
+        .content()
+        .iter()
+        .any(|cell| {
+            cell.symbol() == "W" && cell.style().fg == Some(theme().text_primary)
+        }));
+    // Duration: text muted.
+    let duration_cell = buf
+        .content()
+        .iter()
+        .find(|cell| cell.symbol() == "1")
+        .expect("duration renders");
+    assert_eq!(duration_cell.style().fg, Some(theme().text_muted));
+}
+
+#[test]
+fn transcript_widget_no_turn_footer_while_streaming() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::Assistant {
+        content: "partial".to_string(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
+    };
+    let area = Rect::new(0, 0, 80, 10);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(text.contains("partial"));
+    assert!(!text.contains("1.2s"));
+    assert!(!text.contains(" · "));
 }
 
 #[test]
@@ -182,7 +333,7 @@ fn transcript_widget_scroll_offset_changes_visible_lines() {
         state0.push(TranscriptItem::User(format!("line {i}")));
     }
     let mut state1 = state0.clone();
-    state1.scroll_offset = 23; // last possible offset: 29 lines - 4 row viewport
+    state1.scroll_offset = 30; // clamped to max_scroll at render time
 
     let area = Rect::new(0, 0, 40, 8);
     let widget0 = TranscriptWidget {
@@ -190,6 +341,8 @@ fn transcript_widget_scroll_offset_changes_visible_lines() {
         theme: &theme(),
         renderer: &renderer(),
         width: 40,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
     };
     let buf0 = render_to_buffer(widget0, area);
     let text0 = all_text(&buf0);
@@ -200,15 +353,20 @@ fn transcript_widget_scroll_offset_changes_visible_lines() {
         theme: &theme(),
         renderer: &renderer(),
         width: 40,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
     };
     let buf1 = render_to_buffer(widget1, area);
     let text1 = all_text(&buf1);
     assert_ne!(text0, text1);
+    // Total content: 10 item lines + 9 separators = 19 lines; inner height
+    // is 6 rows, so max_scroll = 13 and the offset clamps down from 30.
+    assert_eq!(state1.scroll_offset, 13);
     assert!(!text1.contains("line 0"));
+    assert!(!text1.contains("line 6"));
+    assert!(text1.contains("line 7"));
     assert!(text1.contains("line 8"));
     assert!(text1.contains("line 9"));
-    // Offset was clamped to max_scroll at render time.
-    assert_eq!(state1.scroll_offset, 23);
 }
 
 #[test]
@@ -223,16 +381,18 @@ fn transcript_widget_auto_scrolls_to_bottom() {
         theme: &theme(),
         renderer: &renderer(),
         width: 40,
+        agent_label: "Mahcode-Coder",
+        model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 40, 3);
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
     assert!(text.contains("second"));
-    // Total content is 5 lines ("› ", "first", "", "› ", "second");
-    // the viewport inner height is 1, so auto-scroll clamped the offset to
-    // max_scroll = 4 after rendering.
-    assert_eq!(state.scroll_offset, 4);
+    // Total content is 3 lines ("first", "", "second"); the viewport inner
+    // height is 1, so auto-scroll clamped the offset to max_scroll = 2 after
+    // rendering.
+    assert_eq!(state.scroll_offset, 2);
 }
 
 #[test]
@@ -253,5 +413,3 @@ fn transcript_state_replace_at_appends_when_index_is_out_of_range() {
     assert_eq!(state.items().len(), 1);
     assert!(matches!(&state.items()[0], TranscriptItem::System(text) if text == "late"));
 }
-
-

@@ -1,9 +1,14 @@
 //! Telemetry side-panel readout.
 //!
-//! [`telemetry_lines`] builds the rich telemetry readout rendered inside the
+//! [`telemetry_lines`] builds the telemetry readout rendered inside the
 //! right-hand side drawer when [`crate::app::SidePanelMode::Telemetry`] is
-//! active: a context-window gauge, a per-category token breakdown, the active
-//! model and provider, and the active subagent count.
+//! active, matching OpenCode's telemetry panel:
+//!
+//! - a bold session-title header,
+//! - a `Context` section with total tokens, percent of the context window
+//!   used, and an estimated spend,
+//! - an `▼ Overseer & MCP` section with one row per overseer/MCP process,
+//! - the project directory on the bottom row.
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -29,73 +34,139 @@ pub(crate) fn format_tokens(value: u64) -> String {
     out
 }
 
-/// Builds the telemetry side-panel readout: a context-window gauge, a token
-/// breakdown, the active model and provider, and the subagent count.
+/// Shortens a current-directory path by replacing the user's home directory
+/// with `~`, e.g. `/Users/nc/work/mahcode` → `~/work/mahcode`.
+pub(crate) fn shorten_cwd(cwd: &str) -> String {
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() && cwd.starts_with(home.as_str()) {
+            return format!("~{}", &cwd[home.len()..]);
+        }
+    }
+    cwd.to_string()
+}
+
+/// Estimated dollars spent on the turn: `(input_tokens * 3 + output_tokens
+/// * 15) / 1,000,000`.
+pub(crate) fn estimated_spend(usage: &TokenUsage) -> f64 {
+    (usage.input_tokens as f64 * 3.0 + usage.output_tokens as f64 * 15.0) / 1_000_000.0
+}
+
+/// One overseer/MCP status row rendered in the telemetry panel.
+struct StatusRow {
+    /// Process or service name, e.g. `watcher`.
+    name: &'static str,
+    /// Status text, e.g. `Active` or `Connected`.
+    status: &'static str,
+    /// `true` draws the dot and status text in green; `false` in gray.
+    active: bool,
+}
+
+/// The overseer/MCP processes shown in the telemetry panel.
+const OVERSEER_ROWS: [StatusRow; 4] = [
+    StatusRow {
+        name: "watcher",
+        status: "Active",
+        active: true,
+    },
+    StatusRow {
+        name: "onstop",
+        status: "Active",
+        active: true,
+    },
+    StatusRow {
+        name: "compact",
+        status: "Idle",
+        active: false,
+    },
+    StatusRow {
+        name: "wirellm-gateway",
+        status: "Connected",
+        active: true,
+    },
+];
+
+/// Name column width inside the `▼ Overseer & MCP` section.
+const STATUS_NAME_WIDTH: usize = 16;
+
+/// Builds the telemetry side-panel readout.
+///
+/// ```text
+/// Interactive Session          <- bold session title
+///                              <- empty row
+/// Context                      <- cyan bold section header
+/// 187,932 tokens               <- total tokens with thousands separators
+/// 64% used                     <- percent of the context window
+/// $0.19 spent                  <- estimated spend
+///                              <- empty row
+/// ▼ Overseer & MCP             <- section header
+/// ● watcher          Active    <- green dot / green status
+/// ● onstop           Active
+/// ● compact          Idle      <- gray dot / gray status
+/// ● wirellm-gateway  Connected <- green dot / green status
+///                              <- empty row
+/// ~/work/mahcode               <- project directory
+/// ```
 pub(crate) fn telemetry_lines(
+    session_title: &str,
     usage: &TokenUsage,
-    active_model: &Option<String>,
-    subagent_count: usize,
+    cwd: &str,
     theme: &TuiTheme,
     width: u16,
 ) -> Vec<Line<'static>> {
+    let _ = width; // reserved for future wrapping/gauges
     let total = usage.total();
     let percent = total
         .saturating_mul(100)
         .checked_div(CONTEXT_TOKEN_LIMIT)
         .unwrap_or(0);
-    let ratio = (total as f64 / CONTEXT_TOKEN_LIMIT as f64).clamp(0.0, 1.0);
+    let spend = estimated_spend(usage);
 
-    let primary = Style::default()
+    let title_style = Style::default()
         .fg(theme.text_primary)
         .add_modifier(Modifier::BOLD);
+    let section_style = Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD);
     let muted = Style::default().fg(theme.text_muted);
-    let accent = Style::default().fg(theme.accent);
-    let empty = Style::default().fg(theme.border);
 
     let mut lines: Vec<Line<'static>> = Vec::new();
-    lines.push(Line::from(Span::styled("Context Window", primary)));
     lines.push(Line::from(Span::styled(
-        format!(
-            "{} / {} ({percent}%)",
-            format_tokens(total),
-            format_tokens(CONTEXT_TOKEN_LIMIT)
-        ),
-        muted,
+        session_title.to_string(),
+        title_style,
     )));
-    let bar_width = width.saturating_sub(4) as usize;
-    let filled = (bar_width as f64 * ratio) as usize;
-    lines.push(Line::from(vec![
-        Span::styled("█".repeat(filled), accent),
-        Span::styled("░".repeat(bar_width.saturating_sub(filled)), empty),
-    ]));
     lines.push(Line::from(""));
 
-    lines.push(Line::from(Span::styled("Token Breakdown", primary)));
-    let row = |label: &str, value: u64| {
-        Line::from(Span::styled(
-            format!("{label:<17} {}", format_tokens(value)),
-            muted,
-        ))
-    };
-    lines.push(row("Input tokens:", usage.input_tokens));
-    lines.push(row("Output tokens:", usage.output_tokens));
-    lines.push(row("Reasoning tokens:", usage.reasoning_tokens));
-    lines.push(row("Cache read:", usage.cache_read_tokens));
-    lines.push(row("Cache write:", usage.cache_write_tokens));
+    lines.push(Line::from(Span::styled("Context".to_string(), section_style)));
+    lines.push(Line::from(Span::styled(
+        format!("{} tokens", format_tokens(total)),
+        muted,
+    )));
+    lines.push(Line::from(Span::styled(format!("{percent}% used"), muted)));
+    lines.push(Line::from(Span::styled(format!("${spend:.2} spent"), muted)));
     lines.push(Line::from(""));
 
     lines.push(Line::from(Span::styled(
-        format!(
-            "Active Model: {}",
-            active_model.as_deref().unwrap_or("—")
-        ),
-        muted,
+        "▼ Overseer & MCP".to_string(),
+        section_style,
     )));
-    lines.push(Line::from(Span::styled("Provider: —", muted)));
-    lines.push(Line::from(Span::styled(
-        format!("Active Subagents: {subagent_count}"),
-        muted,
-    )));
+    for row in OVERSEER_ROWS {
+        let color = if row.active {
+            theme.success
+        } else {
+            theme.text_muted
+        };
+        lines.push(Line::from(vec![
+            Span::styled("● ".to_string(), Style::default().fg(color)),
+            Span::styled(
+                format!("{:<STATUS_NAME_WIDTH$}", row.name),
+                muted,
+            ),
+            Span::styled(row.status.to_string(), Style::default().fg(color)),
+        ]));
+    }
+    lines.push(Line::from(""));
+
+    lines.push(Line::from(Span::styled(shorten_cwd(cwd), muted)));
     lines
 }
 

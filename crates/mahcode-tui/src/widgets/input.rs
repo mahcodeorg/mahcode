@@ -1,13 +1,14 @@
 //! Interactive command & message input bar.
 //!
 //! [`InputWidget`] renders a dark-surface input card: a single left accent
-//! border (theme accent, bold) over a `box_bg` surface, the `> ` prompt, an
-//! editable text buffer, and a steady vivid-cyan block caret (`█`). Under the
-//! buffer it renders the `<agent> · <model> · <reasoning>` subline on the
-//! bottom row inside the card. [`InputState`] owns the buffer, cursor
-//! position, command history, and the subline labels.
+//! border (theme accent, bold) over a `box_bg` surface, an editable text
+//! buffer starting at the left padding, and a steady vivid-cyan block caret
+//! (`█`). Under the buffer it renders the `<agent> · <model> · <reasoning>`
+//! subline on the bottom row inside the card. [`InputState`] owns the
+//! buffer, cursor position, command history, and the subline labels.
 //!
 //! Design notes (mirrors JCode's input card):
+//! - No `>` prompt: the buffer starts cleanly at the left padding.
 //! - Left border only (`Borders::LEFT`), never a full 4-sided rectangle.
 //! - Card background is a dark surface (`rgb(18, 18, 20)`).
 //! - Left padding: 2 columns. Top padding: 1 row when height >= 4; bottom
@@ -227,22 +228,15 @@ pub struct InputWidget<'a> {
 }
 
 impl<'a> InputWidget<'a> {
-    /// Builds the two lines rendered by the widget: line 0 is the `> `
-    /// prompt plus the buffer (nothing is rendered when the buffer is empty
-    /// — there is no placeholder text), line 1 is the
+    /// Builds the two lines rendered by the widget: line 0 is the buffer
+    /// starting at the left padding (nothing is rendered when the buffer is
+    /// empty — there is no prompt and no placeholder text), line 1 is the
     /// `<agent> · <model> · <reasoning>` subline. `width` is reserved for
     /// future wrapping and is currently unused.
     pub fn render_lines(&self, _width: u16) -> Vec<Line<'_>> {
-        let prompt = Span::styled(
-            "> ",
-            Style::default()
-                .fg(self.theme.border_active)
-                .add_modifier(Modifier::BOLD)
-                .bg(BOX_BG),
-        );
-
         let buffer_span = if self.state.buffer.is_empty() {
-            // No placeholder text: render nothing on an empty buffer.
+            // No prompt and no placeholder text: render nothing on an empty
+            // buffer.
             Span::styled("", Style::default().bg(BOX_BG))
         } else {
             Span::styled(
@@ -282,10 +276,7 @@ impl<'a> InputWidget<'a> {
             ),
         ]);
 
-        vec![
-            Line::from(vec![prompt, buffer_span]),
-            subline,
-        ]
+        vec![Line::from(vec![buffer_span]), subline]
     }
 }
 
@@ -340,10 +331,9 @@ impl<'a> Widget for InputWidget<'a> {
 
         // 4. Steady vivid-cyan block caret at the cursor position. The caret
         //    never blinks: it is drawn on every frame as a full block in the
-        //    theme accent color (`rgb(34, 211, 238)`).
-        let cursor_x = content_x
-            .saturating_add(2) // prompt width
-            .saturating_add(self.state.cursor as u16);
+        //    theme accent color (`rgb(34, 211, 238)`). There is no `>` prompt
+        //    anymore, so the caret sits at `content_x + cursor`.
+        let cursor_x = content_x.saturating_add(self.state.cursor as u16);
         if cursor_x < max_x {
             let cell = &mut buf[(cursor_x, input_y)];
             cell.set_symbol("█");

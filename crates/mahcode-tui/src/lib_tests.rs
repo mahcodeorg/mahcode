@@ -114,6 +114,8 @@ fn widgets_render_without_panicking() {
             theme: &theme,
             renderer: &renderer,
             width: 40,
+            agent_label: "Mahcode-Coder",
+            model_label: "WireLLM: Main",
         },
         area,
         &mut buf,

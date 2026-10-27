@@ -1,9 +1,11 @@
 //! Layout calculation for the full-screen terminal application.
 //!
 //! This module is pure geometry: it splits a terminal [`Rect`] into the
-//! header / transcript / side-drawer / input bands used by [`crate::App`]
-//! and computes centered modal popup rectangles. Nothing here touches
-//! rendering state, so every function is directly unit-testable.
+//! body / input / status bands used by [`crate::App`] and computes centered
+//! modal popup rectangles. The top header band is gone: the transcript
+//! (plus an optional right-hand side drawer) now takes the full top height.
+//! Nothing here touches rendering state, so every function is directly
+//! unit-testable.
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
@@ -11,33 +13,32 @@ use crate::app::SidePanelMode;
 
 /// Computed areas for one full render pass of the TUI.
 ///
-/// The screen divides into a top header band, a central body holding the
-/// transcript viewport plus an optional right-hand side drawer, and a bottom
-/// band holding the input widget and a keybinding status line.
+/// The screen divides into a central body holding the transcript viewport
+/// plus an optional right-hand side drawer (taking every row above the
+/// input band), a bottom input card, and a one-row status line at the very
+/// bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutAreas {
-    /// Top header strip: connection status chip, active model tag, overseer
-    /// status pill.
-    pub header: Rect,
-    /// Main transcript viewport (center/left column).
+    /// Main transcript viewport (center/left column), spanning the full
+    /// top height of the screen.
     pub transcript: Rect,
     /// Optional right-hand side drawer, 30% of the body width. Present when a
     /// side panel mode is active.
     pub side_drawer: Option<Rect>,
-    /// Bottom input box: four rows tall — a dark-surface card with a single
-    /// left accent border holding the prompt and buffer, plus the
+    /// Bottom input card: four rows tall — a dark-surface card with a single
+    /// left accent border holding the buffer and the
     /// `<agent> · <model> · <reasoning>` subline on the bottom row.
     pub input: Rect,
-    /// Keybinding status line beneath the input, one row tall.
-    pub keybind_status: Rect,
+    /// Bottom status line, one row tall: cwd/git branch on the left, token
+    /// metric and keybinding hints on the right.
+    pub status: Rect,
 }
 
-/// Split `area` into header / body / input bands, then split the body into
+/// Split `area` into body / input / status bands, then split the body into
 /// the transcript viewport and an optional 30% side drawer.
 ///
-/// The header is 3 rows tall, the input band 5 rows (a 4-row input card
-/// including the subline plus the keybinding status line), and the body
-/// takes every remaining row.
+/// The body takes every remaining row above the input band (4 rows) and the
+/// status line (1 row).
 ///
 /// # Panics
 ///
@@ -46,14 +47,14 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
     let bands = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3), // header
-            Constraint::Min(0),    // body
-            Constraint::Length(5), // input box (4 rows with border incl. subline) + keybinding status (1 row)
+            Constraint::Min(0),    // body: transcript (+ optional side drawer)
+            Constraint::Length(4), // input card
+            Constraint::Length(1), // status line
         ])
         .split(area);
-    let header = bands[0];
-    let body = bands[1];
-    let bottom = bands[2];
+    let body = bands[0];
+    let bottom = bands[1];
+    let status = bands[2];
 
     let (transcript, side_drawer) = match side_panel {
         Some(_) => {
@@ -66,38 +67,14 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
         None => (body, None),
     };
 
-    let bottom_parts = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(4), Constraint::Length(1)])
-        .split(bottom);
-    let input = bottom_parts[0];
-    let keybind_status = bottom_parts[1];
+    let input = bottom;
 
     LayoutAreas {
-        header,
         transcript,
         side_drawer,
         input,
-        keybind_status,
+        status,
     }
-}
-
-/// Split the header area into three chips laid out left to right: connection
-/// status, active model tag, overseer status pill.
-///
-/// # Panics
-///
-/// Never: [`Layout::split`] returns exactly one rectangle per constraint.
-pub fn header_chunks(area: Rect) -> [Rect; 3] {
-    let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(33),
-            Constraint::Percentage(33),
-            Constraint::Percentage(34),
-        ])
-        .split(area);
-    [chunks[0], chunks[1], chunks[2]]
 }
 
 /// Compute a centered rectangular chunk for a modal popup inside `area`.

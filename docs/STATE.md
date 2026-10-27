@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8) |
 
 ---
 
@@ -122,7 +122,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 
 ---
 
-### Phase 9: TUI OpenCode Polish & End-to-End Live Harness (IN PROGRESS)
+### Phase 9: TUI OpenCode Polish & End-to-End Live Harness (DONE)
 
 - [x] **Unit 9.1**: TUI Connection Handshake & Auto-Session Creation — `mahcode tui` with no `--session` auto-resolves the most recent session via `GET /api/sessions`, or registers a project via `POST /api/projects` and creates a new "Interactive Session" via `POST /api/sessions`, then binds the WebSocket client to it (`WsClientConfig { session_id: Some(resolved_id) }`) and sets `app.active_session_id`. `TuiWsClient` always sends `Subscribe` on connect, even with `session_id: None`; `App` keeps `active_session_id` when `Subscribed` carries `None` and sets `connected` on `Pong`. (Committed: `82e09c9`).
 - [x] **Unit 9.2**: TUI Slash Commands, Modal Navigation & SendMessage Dispatch — `App` gains `active_model` (default `Some("claude-3-7-sonnet")`), `modal_selected`, and `modal_filter`. Enter on the input bar parses slash commands: `/model`/`/models` open `TuiModal::ModelPicker`, `/sessions` opens `TuiModal::Sessions`, `/overseer` opens `TuiModal::Overseer`, `/help` opens `TuiModal::Help`, `/clear` clears transcript, unknown slashes push `TranscriptItem::System` hint; normal messages push `TranscriptItem::User` and dispatch `WsCommand::SendMessage` when `active_session_id` is set. Modal keyboard navigation: `Esc` (close/reset), `Up`/`Down` (navigate), `Enter` (select model/close), filter typing and backspace. Exposes `model_picker_rows()` with 7 rich models + substring filtering. (Committed: `104576f`).
@@ -158,6 +158,16 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
   - The `Tab`-toggled telemetry side panel now renders a rich readout: context-window gauge (`{total} / 128,000 ({percent}%)` with a filled bar), token breakdown (input/output/reasoning/cache read/write), active model and provider, and active subagent count.
   - Telemetry rendering lives in the new `crates/mahcode-tui/src/telemetry.rs` (+ `telemetry_tests.rs`) to keep `app.rs` under the 1,000-line cap (937 lines).
   - Tests: `transcript_tests.rs` verifies `"You"` is gone and user text carries the user color; `app_tests.rs` verifies `StepProgress` accumulation, `token_metric()`, session filtering, and the telemetry drawer readout; `dispatch_tests.rs` verifies `StepProgress` bus emission.
+- [x] **Unit 9.8**: Full OpenCode TUI Visual Parity Pass —
+  - `crates/mahcode-tui/src/layout.rs`: dropped the top header band; the screen now splits into body (transcript + optional side drawer, full top height), input card, and bottom status line.
+  - `crates/mahcode-tui/src/app.rs`: gained `is_running`, `animation_tick`, and `session_title` state; `Esc` while a turn is running sends `WsCommand::Cancel` and stops the animation; `TurnCompleted`/`ErrorOccurred` stop it; `render` moved to the new `render.rs` module.
+  - `crates/mahcode-tui/src/render.rs` (new): `App::render` and the OpenCode running animation — `... ▇▇▇▇▇ esc interrupt` with magenta dots, five blocks cycling through a dark-purple→bright-magenta gradient on each tick, and a light-cyan `esc interrupt` hint — rendered at the bottom of the transcript while a turn streams.
+  - `crates/mahcode-tui/src/widgets/transcript.rs`: user messages render in a dark-surface card (`#121214`) with a single magenta left border (`rgb(217, 70, 239)`) and text two columns from the bar (no `"You"`, no `>`); a yellow `+ Thought · {elapsed}` indicator (`rgb(234, 179, 8)`) shows while thinking is active; a `<Agent> · <Model> · {duration}s` turn footer (agent magenta bold, model primary, duration muted) renders on completion.
+  - `crates/mahcode-tui/src/widgets/input.rs`: the `>` prompt is removed; the buffer starts at the left padding; bottom padding keeps the subline off the bottom edge; steady cyan block caret.
+  - `crates/mahcode-tui/src/telemetry.rs`: the `Tab`-toggled panel now matches OpenCode — bold session title, `Context` section with comma-formatted tokens, percent used, and estimated spend (`(input*3 + output*15)/1e6` dollars), `▼ Overseer & MCP` rows (green dot/green text for Active/Connected, gray for Idle), and the project directory (`~/…`) on the bottom row.
+  - `crates/mahcode-cli/src/handlers.rs`: the event loop increments `animation_tick` on ticks while a turn is running.
+  - Tests: rewritten `layout_tests.rs`, `input_tests.rs`, `transcript_tests.rs`, `telemetry_tests.rs`, `app_tests.rs`; new `app_render_tests.rs`; render tests moved out of `app_tests.rs`.
+  - Gates: `cargo check --workspace`, `cargo test --workspace` (708/708), `cargo clippy --workspace --all-targets -- -D warnings` all pass; max file size 875 lines.
 
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
@@ -360,6 +370,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.7) |
 | Test Suite | `cargo test --workspace` | **Pass — 692/692 tests** (2026-10-27, Phase 9 Unit 9.7; +9 vs Unit 9.6 baseline: 2 new transcript tests, 4 new app tests, 3 new telemetry tests, 1 new dispatch test) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.7) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.8) |
+| Test Suite | `cargo test --workspace` | **Pass — 708/708 tests** (2026-10-27, Phase 9 Unit 9.8; +16 vs Unit 9.7 baseline: rewritten layout/input/transcript/telemetry tests, new app_render_tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.8) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 875 / `app.rs` 801 lines (hard cap 1,000) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 937 / `app_tests.rs` 994 lines; new `telemetry.rs` 91 / `telemetry_tests.rs` 97 lines (hard cap 1,000) |
 
 ---

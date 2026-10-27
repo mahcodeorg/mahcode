@@ -1,19 +1,28 @@
 //! Auto-scrolling chat viewport.
 //!
 //! [`TranscriptWidget`] renders the full transcript viewport: user messages,
-//! assistant messages with Markdown content, inline thinking accordions and
+//! assistant messages with Markdown content, inline thinking indicators and
 //! tool cards, and amber Overseer poke banners. [`TranscriptState`] tracks
 //! the scroll offset and auto-scroll-to-bottom behavior.
+//!
+//! User messages render in their own card: a dark surface (`#121214`) with a
+//! single magenta left border (`rgb(217, 70, 239)`), no `"You"` header, no
+//! `>` prefix, and the text starting two columns from the left bar. While a
+//! turn's thinking trace is active a yellow `+ Thought · {duration}`
+//! indicator renders above the assistant's Markdown output, and once the
+//! turn completes a `<Agent> · <Model> · {duration}s` footer renders below
+//! it.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Paragraph, Widget};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Widget};
+use std::time::Duration;
 
 use crate::markdown::MarkdownRenderer;
 use crate::theme::TuiTheme;
-use crate::widgets::thinking::{ThinkingState, ThinkingWidget};
+use crate::widgets::thinking::ThinkingState;
 use crate::widgets::tool_card::{ToolCardState, ToolCardWidget};
 
 #[cfg(test)]
@@ -26,10 +35,14 @@ pub enum TranscriptItem {
     /// A user message.
     User(String),
     /// An assistant message with optional thinking and tool calls.
+    ///
+    /// `duration` is `None` while the turn is still streaming and `Some`
+    /// once [`crate::app::SystemEvent::TurnCompleted`] finalized it.
     Assistant {
         content: String,
         thinking: Option<ThinkingState>,
         tools: Vec<ToolCardState>,
+        duration: Option<Duration>,
     },
     /// An Overseer poke banner (recipe + action + content).
     OverseerPoke {
@@ -122,12 +135,21 @@ impl TranscriptState {
     }
 }
 
-/// High-contrast color used for the whole text of user messages, so they
-/// stand out from assistant output without a clunky `"You"` header.
-const USER_MESSAGE_COLOR: Color = Color::Rgb(147, 197, 253);
+/// Magenta left border of user-message cards (`rgb(217, 70, 239)`).
+const USER_CARD_BORDER: Color = Color::Rgb(217, 70, 239);
+/// Dark surface background of user-message cards (`#121214`).
+const USER_CARD_BG: Color = Color::Rgb(18, 18, 20);
+/// Yellow thinking indicator (`rgb(234, 179, 8)`).
+const THINKING_INDICATOR: Color = Color::Rgb(234, 179, 8);
 
-/// Subtle prefix printed before each user message.
-const USER_MESSAGE_PREFIX: &str = "› ";
+/// One rendered group of lines: either one transcript item's lines or a
+/// blank separator row between items.
+struct RenderGroup<'a> {
+    /// `None` for a blank separator row.
+    item: Option<&'a TranscriptItem>,
+    /// The pre-rendered lines of the group, already wrapped to `width`.
+    lines: Vec<Line<'static>>,
+}
 
 /// The transcript viewport widget.
 pub struct TranscriptWidget<'a> {
@@ -139,87 +161,134 @@ pub struct TranscriptWidget<'a> {
     pub renderer: &'a MarkdownRenderer,
     /// Viewport width in columns (used to wrap Markdown).
     pub width: u16,
+    /// Agent name rendered in the turn footer (magenta bold).
+    pub agent_label: &'a str,
+    /// Model name rendered in the turn footer (text primary).
+    pub model_label: &'a str,
 }
 
 impl<'a> TranscriptWidget<'a> {
-    /// Renders the whole transcript into lines at `width` inner columns,
-    /// without an outer block. Used by [`Widget::render`].
-    fn build_lines(&self, width: u16) -> Vec<Line<'static>> {
-        let mut lines: Vec<Line<'static>> = Vec::new();
-
-        for (index, item) in self.state.items.iter().enumerate() {
-            if index > 0 {
-                lines.push(Line::from(""));
+    /// Renders one transcript item into lines at `width` inner columns,
+    /// without an outer block.
+    fn item_lines(&self, item: &TranscriptItem, width: u16) -> Vec<Line<'static>> {
+        match item {
+            TranscriptItem::User(content) => {
+                if content.trim().is_empty() {
+                    return Vec::new();
+                }
+                // Two columns are reserved for the gap between the magenta
+                // left bar and the text.
+                let text_width = width.saturating_sub(2);
+                self.markdown_lines(content, text_width)
+                    .into_iter()
+                    .map(|line| {
+                        Line::from(
+                            line.spans
+                                .into_iter()
+                                .map(|mut span| {
+                                    // User text inherits the card's surface
+                                    // background; only the foreground is
+                                    // restyled.
+                                    span.style.fg = Some(self.theme.text_primary);
+                                    span.style.bg = None;
+                                    span
+                                })
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect()
             }
-            match item {
-                TranscriptItem::User(content) => {
-                    let user_style = Style::default()
-                        .fg(USER_MESSAGE_COLOR)
-                        .add_modifier(Modifier::BOLD);
-                    lines.push(Span::styled(USER_MESSAGE_PREFIX, user_style).into());
-                    lines.extend(self.user_message_lines(content, width));
-                }
-                TranscriptItem::Assistant {
-                    content,
-                    thinking,
-                    tools,
-                } => {
-                    if !content.trim().is_empty() {
-                        lines.extend(self.markdown_lines(content, width));
-                    }
-                    if let Some(thinking_state) = thinking {
-                        lines.extend(
-                            ThinkingWidget {
-                                state: thinking_state,
-                                theme: self.theme,
-                                renderer: self.renderer,
-                            }
-                            .render_lines(width),
-                        );
-                    }
-                    for tool in tools {
-                        lines.extend(
-                            ToolCardWidget {
-                                state: tool,
-                                theme: self.theme,
-                                renderer: self.renderer,
-                            }
-                            .render_lines(width),
-                        );
-                    }
-                }
-                TranscriptItem::OverseerPoke {
-                    recipe,
-                    action,
-                    content,
-                } => {
+            TranscriptItem::Assistant {
+                content,
+                thinking,
+                tools,
+                duration,
+            } => {
+                let mut lines = Vec::new();
+
+                // Thinking indicator while the model is still thinking.
+                if matches!(thinking, Some(thinking) if thinking.is_active) {
+                    let elapsed = thinking
+                        .as_ref()
+                        .expect("thinking presence was just checked")
+                        .elapsed_text();
                     lines.push(
                         Span::styled(
-                            format!(
-                                "⚡ Overseer: {} — {}",
-                                recipe, action
-                            ),
+                            format!("+ Thought · {elapsed}"),
                             Style::default()
-                                .fg(self.theme.warning)
+                                .fg(THINKING_INDICATOR)
                                 .add_modifier(Modifier::BOLD),
                         )
                         .into(),
                     );
+                }
+
+                if !content.trim().is_empty() {
                     lines.extend(self.markdown_lines(content, width));
                 }
-                TranscriptItem::System(hint) => {
-                    lines.push(
-                        Span::styled(
-                            hint.clone(),
-                            Style::default().fg(self.theme.text_muted),
-                        )
-                        .into(),
+                for tool in tools {
+                    lines.extend(
+                        ToolCardWidget {
+                            state: tool,
+                            theme: self.theme,
+                            renderer: self.renderer,
+                        }
+                        .render_lines(width),
                     );
                 }
+                // Turn footer only once the turn has completed.
+                if let Some(duration) = duration {
+                    lines.push(self.turn_footer(*duration));
+                }
+                lines
+            }
+            TranscriptItem::OverseerPoke {
+                recipe,
+                action,
+                content,
+            } => {
+                let mut lines = Vec::new();
+                lines.push(
+                    Span::styled(
+                        format!("⚡ Overseer: {} — {}", recipe, action),
+                        Style::default()
+                            .fg(self.theme.warning)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                    .into(),
+                );
+                lines.extend(self.markdown_lines(content, width));
+                lines
+            }
+            TranscriptItem::System(hint) => {
+                vec![Span::styled(
+                    hint.clone(),
+                    Style::default().fg(self.theme.text_muted),
+                )
+                .into()]
             }
         }
+    }
 
-        lines
+    /// The turn footer: `<Agent> · <Model> · {duration}s`.
+    fn turn_footer(&self, duration: Duration) -> Line<'static> {
+        let secs = duration.as_secs_f64();
+        let muted = Style::default().fg(self.theme.text_muted);
+        Line::from(vec![
+            Span::styled(
+                self.agent_label.to_string(),
+                Style::default()
+                    .fg(USER_CARD_BORDER)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" · ".to_string(), muted),
+            Span::styled(
+                self.model_label.to_string(),
+                Style::default().fg(self.theme.text_primary),
+            ),
+            Span::styled(" · ".to_string(), muted),
+            Span::styled(format!("{secs:.1}s"), muted),
+        ])
     }
 
     /// Renders Markdown content into lines at `width` columns.
@@ -230,29 +299,85 @@ impl<'a> TranscriptWidget<'a> {
         self.renderer.render(content, self.theme, width).lines
     }
 
-    /// Renders Markdown content into lines where every span is restyled to
-    /// the user message color, so the whole message reads in one distinct,
-    /// high-contrast voice.
-    fn user_message_lines(&self, content: &str, width: u16) -> Vec<Line<'static>> {
-        if content.trim().is_empty() {
-            return Vec::new();
+    /// Builds one [`RenderGroup`] per transcript item (plus blank separator
+    /// rows between items), already wrapped to `width`.
+    fn build_groups(&self, width: u16) -> Vec<RenderGroup<'_>> {
+        let mut groups: Vec<RenderGroup<'_>> = Vec::new();
+        for (index, item) in self.state.items().iter().enumerate() {
+            if index > 0 {
+                groups.push(RenderGroup {
+                    item: None,
+                    lines: vec![Line::from("")],
+                });
+            }
+            let item_lines = self.item_lines(item, width);
+            if !item_lines.is_empty() {
+                groups.push(RenderGroup {
+                    item: Some(item),
+                    lines: item_lines,
+                });
+            }
         }
-        self.renderer
-            .render(content, self.theme, width)
-            .lines
-            .into_iter()
-            .map(|line| {
-                Line::from(
-                    line.spans
-                        .into_iter()
-                        .map(|mut span| {
-                            span.style.fg = Some(USER_MESSAGE_COLOR);
-                            span
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect()
+        groups
+    }
+
+    /// Total rendered height of the transcript in lines, used to clamp the
+    /// scroll offset. Borrows `self` only long enough to compute the sum.
+    fn content_height(&self, width: u16) -> u16 {
+        self.build_groups(width)
+            .iter()
+            .map(|group| group.lines.len() as u16)
+            .sum()
+    }
+
+    /// Renders one group of lines into the buffer at `(x, y)`. User-message
+    /// groups are drawn inside a dark card with a magenta left border;
+    /// everything else is drawn at the left edge of the inner area.
+    fn render_group(
+        &self,
+        buf: &mut Buffer,
+        lines: &[Line<'static>],
+        x: u16,
+        y: u16,
+        width: u16,
+        is_user: bool,
+    ) {
+        let right = x.saturating_add(width);
+        if is_user {
+            self.render_user_card(buf, lines, x, y, width);
+        } else {
+            draw_lines(buf, x, y, right, lines);
+        }
+    }
+
+    /// Renders a user-message card: dark surface background, a single magenta
+    /// left border, and the text starting two columns from the left bar.
+    fn render_user_card(
+        &self,
+        buf: &mut Buffer,
+        lines: &[Line<'static>],
+        x: u16,
+        y: u16,
+        width: u16,
+    ) {
+        let right = x.saturating_add(width);
+        let bottom = y.saturating_add(lines.len() as u16);
+        for row in y..bottom {
+            for col in x..right {
+                let cell = &mut buf[(col, row)];
+                cell.set_symbol(" ");
+                cell.set_style(Style::default().bg(USER_CARD_BG));
+            }
+            let border = &mut buf[(x, row)];
+            border.set_symbol("│");
+            border.set_style(
+                Style::default()
+                    .fg(USER_CARD_BORDER)
+                    .bg(USER_CARD_BG)
+                    .add_modifier(Modifier::BOLD),
+            );
+        }
+        draw_lines(buf, x.saturating_add(2), y, right, lines);
     }
 }
 
@@ -263,24 +388,72 @@ impl<'a> Widget for TranscriptWidget<'a> {
             .border_style(self.theme.border)
             .title("Transcript");
         let inner = block.inner(area);
-        let lines = self.build_lines(inner.width);
-        let total = lines.len() as u16;
+        block.render(area, buf);
+
+        // Clamp the scroll offset to the total content height first, while
+        // the borrow on `self` is still temporary.
+        let total = self.content_height(inner.width);
         let max_scroll = total.saturating_sub(inner.height);
-
-        if self.state.auto_scroll {
-            self.state.scroll_offset = max_scroll;
+        let offset = if self.state.auto_scroll {
+            max_scroll
         } else {
-            self.state.scroll_offset = self.state.scroll_offset.min(max_scroll);
+            self.state.scroll_offset.min(max_scroll)
+        };
+        self.state.scroll_offset = offset;
+
+        // Render every group that intersects the visible window. Blank
+        // separator groups (item == None) draw nothing but still consume
+        // rows, which the line-index arithmetic below accounts for.
+        let groups = self.build_groups(inner.width);
+        let mut line_index: u16 = 0;
+        for group in &groups {
+            let group_height = group.lines.len() as u16;
+            let group_end = line_index.saturating_add(group_height);
+            if group_end <= offset {
+                // Entirely above the viewport.
+                line_index = group_end;
+                continue;
+            }
+            if line_index >= offset.saturating_add(inner.height) {
+                // Entirely below the viewport.
+                break;
+            }
+            let start = offset.saturating_sub(line_index);
+            let end = offset
+                .saturating_add(inner.height)
+                .saturating_sub(line_index)
+                .min(group_height);
+            let visible = &group.lines[start as usize..end as usize];
+            let render_y = inner
+                .y
+                .saturating_add(line_index)
+                .saturating_add(start)
+                .saturating_sub(offset);
+            let is_user = matches!(group.item, Some(TranscriptItem::User(_)));
+            self.render_group(buf, visible, inner.x, render_y, inner.width, is_user);
+            line_index = group_end;
         }
-
-        let visible: Vec<Line<'static>> = lines
-            .into_iter()
-            .skip(self.state.scroll_offset as usize)
-            .take(inner.height as usize)
-            .collect();
-
-        Paragraph::new(Text::from(visible))
-            .block(block)
-            .render(area, buf);
     }
 }
+
+/// Writes `lines` into `buf` starting at column `x` on row `y`, never writing
+/// past `max_x`. Each line advances to the next row.
+fn draw_lines(buf: &mut Buffer, x: u16, mut y: u16, max_x: u16, lines: &[Line<'static>]) {
+    for line in lines {
+        let mut cx = x;
+        'spans: for span in &line.spans {
+            for ch in span.content.chars() {
+                if cx >= max_x {
+                    break 'spans;
+                }
+                let cell = &mut buf[(cx, y)];
+                cell.set_symbol(&ch.to_string());
+                cell.set_style(cell.style().patch(span.style));
+                cx = cx.saturating_add(1);
+            }
+        }
+        y = y.saturating_add(1);
+    }
+}
+
+

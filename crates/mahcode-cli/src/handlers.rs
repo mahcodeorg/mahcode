@@ -220,7 +220,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                     app.handle_key_event(key, &sender);
                 }
-                Ok(TuiEvent::Tick) => {} // no animated state: the input caret is steady
+                Ok(TuiEvent::Tick) => {
+                    if app.is_running {
+                        app.animation_tick = app.animation_tick.wrapping_add(1);
+                    }
+                }
                 Ok(_) => {} // mouse, resize: no dedicated handling yet
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },

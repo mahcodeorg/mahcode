@@ -5,24 +5,19 @@
 //! key events and server messages, and renders one frame at a time with
 //! Ratatui.
 
-use crossterm::event::{KeyCode, KeyEvent};
-use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
+use std::time::Instant;
 
-use crate::layout::{header_chunks, layout, modal_rect};
-use crate::modals::{modal_row_count, modal_rows, ModalWidget, TuiModal};
-use crate::widgets::{
-    CommandSuggestionState, COMMAND_CATALOG, CommandSuggestionsWidget, filter_commands,
-    InputState, InputWidget, ThinkingState, ToolCardState, TranscriptState, TranscriptWidget,
-};
-use crate::widgets::commands::suggestion_popup_rect;
+use crossterm::event::{KeyCode, KeyEvent};
+use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
+
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
-use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
+use crate::modals::{modal_row_count, modal_rows, TuiModal};
+use crate::widgets::{
+    CommandSuggestionState, COMMAND_CATALOG, filter_commands, InputState, ThinkingState,
+    ToolCardState, TranscriptState,
+};
 
 /// Context window size used for telemetry percentages and gauges.
 pub(crate) const CONTEXT_TOKEN_LIMIT: u64 = 128_000;
@@ -88,6 +83,9 @@ struct PendingAssistant {
     tools: Vec<PendingTool>,
     /// Position of this turn's item inside [`TranscriptState::items`].
     transcript_index: usize,
+    /// When the first delta of this turn arrived, used to compute the turn
+    /// duration shown in the turn footer.
+    started_at: Instant,
 }
 
 /// A tool invocation tracked while its turn streams.
@@ -137,6 +135,15 @@ pub struct App {
     /// Live token accounting for the active session, accumulated from
     /// [`SystemEvent::StepProgress`] events streamed by the daemon.
     pub session_token_usage: TokenUsage,
+    /// Whether a turn is currently streaming for the active session. While
+    /// `true` the OpenCode running animation shows at the bottom of the
+    /// transcript.
+    pub is_running: bool,
+    /// Render tick counter, incremented on every tick while `is_running`,
+    /// used to cycle the running animation gradient.
+    pub animation_tick: u64,
+    /// Active session title, shown in the telemetry panel header.
+    pub session_title: String,
     /// Current working directory for the bottom status line.
     pub cwd: String,
     /// Current git branch for the bottom status line.
@@ -165,6 +172,9 @@ impl Default for App {
             modal_selected: 0,
             modal_filter: String::new(),
             session_token_usage: TokenUsage::default(),
+            is_running: false,
+            animation_tick: 0,
+            session_title: "Interactive Session".to_string(),
             cwd: String::new(),
             git_branch: String::new(),
             pending_assistant: None,
@@ -191,6 +201,9 @@ impl Clone for App {
             modal_selected: self.modal_selected,
             modal_filter: self.modal_filter.clone(),
             session_token_usage: self.session_token_usage,
+            is_running: self.is_running,
+            animation_tick: self.animation_tick,
+            session_title: self.session_title.clone(),
             cwd: self.cwd.clone(),
             git_branch: self.git_branch.clone(),
             pending_assistant: self.pending_assistant.clone(),
@@ -217,6 +230,9 @@ impl std::fmt::Debug for App {
             .field("modal_selected", &self.modal_selected)
             .field("modal_filter", &self.modal_filter)
             .field("session_token_usage", &self.session_token_usage)
+            .field("is_running", &self.is_running)
+            .field("animation_tick", &self.animation_tick)
+            .field("session_title", &self.session_title)
             .field("cwd", &self.cwd)
             .field("git_branch", &self.git_branch)
             .field("pending_assistant", &self.pending_assistant)
@@ -236,7 +252,7 @@ impl App {
     /// Computed dynamically from [`App::session_token_usage`]: total billable
     /// tokens (input + output) as a kilo value, plus the percent of the
     /// `CONTEXT_TOKEN_LIMIT` context window consumed.
-    fn token_metric(&self) -> String {
+    pub(crate) fn token_metric(&self) -> String {
         let total = self.session_token_usage.total();
         let used_k = total as f64 / 1_000.0;
         let percent = total
@@ -314,16 +330,28 @@ impl App {
         }
 
         match key.code {
-            KeyCode::Esc => match self.abort_state {
-                AbortState::Idle => self.abort_state = AbortState::Armed,
-                AbortState::Armed => {
-                    self.abort_state = AbortState::Aborted;
+            KeyCode::Esc => {
+                if self.is_running {
+                    // Cancel the in-flight turn and stop the running
+                    // animation immediately.
                     if let Some(session_id) = self.active_session_id {
                         ws_sender.send(crate::WsCommand::Cancel { session_id });
                     }
+                    self.is_running = false;
+                    self.abort_state = AbortState::Idle;
+                } else {
+                    match self.abort_state {
+                        AbortState::Idle => self.abort_state = AbortState::Armed,
+                        AbortState::Armed => {
+                            self.abort_state = AbortState::Aborted;
+                            if let Some(session_id) = self.active_session_id {
+                                ws_sender.send(crate::WsCommand::Cancel { session_id });
+                            }
+                        }
+                        AbortState::Aborted => self.abort_state = AbortState::Idle,
+                    }
                 }
-                AbortState::Aborted => self.abort_state = AbortState::Idle,
-            },
+            }
             KeyCode::Char('?') => {
                 self.active_modal = Some(TuiModal::Help);
             }
@@ -377,6 +405,7 @@ impl App {
                                     session_id,
                                     content,
                                 });
+                                self.is_running = true;
                             }
                         }
                     }
@@ -536,6 +565,7 @@ impl App {
             content: String::new(),
             thinking: None,
             tools: Vec::new(),
+            duration: None,
         };
         self.transcript.push(item);
         let index = self.transcript.items().len().saturating_sub(1);
@@ -545,6 +575,7 @@ impl App {
             thinking: None,
             tools: Vec::new(),
             transcript_index: index,
+            started_at: Instant::now(),
         });
         self.pending_assistant
             .as_mut()
@@ -560,6 +591,7 @@ impl App {
             content: pending.content.clone(),
             thinking: pending.thinking.clone(),
             tools: pending.tools.iter().map(|tool| tool.card.clone()).collect(),
+            duration: None,
         };
         self.transcript.replace_at(pending.transcript_index, item);
     }
@@ -634,6 +666,7 @@ impl App {
                         }
                     }
                     SystemEvent::TurnCompleted { .. } => {
+                        self.is_running = false;
                         let Some(pending) = self.pending_assistant.take() else {
                             return;
                         };
@@ -642,10 +675,13 @@ impl App {
                             content: pending.content,
                             thinking,
                             tools: pending.tools.into_iter().map(|tool| tool.card).collect(),
+                            duration: Some(pending.started_at.elapsed()),
                         };
+
                         self.transcript.replace_at(pending.transcript_index, item);
                     }
                     SystemEvent::ErrorOccurred { message, .. } => {
+                        self.is_running = false;
                         self.transcript.push(TranscriptItem::System(format!("Error: {message}")));
                     }
                     SystemEvent::SubagentSpawned {
@@ -723,182 +759,6 @@ impl App {
         }
     }
 
-    /// Renders one full frame: layout bands, header chips, transcript,
-    /// side drawer, input bar, keybinding status line, and any active modal
-    /// overlay.
-    ///
-    /// # Panics
-    ///
-    /// Never: the side drawer is only computed for an open side panel, so
-    /// the drawer match arm is exhaustive in practice.
-    pub fn render(&self, frame: &mut Frame) {
-        let area = frame.area();
-        let buf = frame.buffer_mut();
-        let areas = layout(
-            area,
-            (self.side_panel != SidePanelMode::None).then_some(self.side_panel),
-        );
-
-        // ---- header ----
-        let header = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(self.theme.border));
-        header.render(areas.header, buf);
-
-        let [connection, model, overseer] = header_chunks(areas.header);
-        let status = if self.connected { "● Connected" } else { "○ Disconnected" };
-        let status_color = if self.connected { self.theme.success } else { self.theme.danger };
-        Paragraph::new(Line::from(Span::styled(status, Style::default().fg(status_color))))
-            .render(connection, buf);
-        Paragraph::new(Line::from(Span::styled(
-            format!(
-                "Model: {}",
-                self.active_model.as_deref().unwrap_or("—")
-            ),
-            Style::default().fg(self.theme.text_muted),
-        )))
-        .render(model, buf);
-        let overseer_label = match self.side_panel {
-            SidePanelMode::Overseer(_) => "Overseer: active",
-            _ => "Overseer: idle",
-        };
-        Paragraph::new(Line::from(Span::styled(overseer_label, Style::default().fg(self.theme.text_muted))))
-            .render(overseer, buf);
-
-        // ---- central transcript viewport ----
-        // `TranscriptWidget` normalizes scrolling while rendering, so render
-        // onto a clone and keep `&self` on this method.
-        let mut transcript = self.transcript.clone();
-        TranscriptWidget {
-            state: &mut transcript,
-            theme: &self.theme,
-            renderer: &self.renderer,
-            width: areas.transcript.width,
-        }
-        .render(areas.transcript, buf);
-
-        // ---- optional right-hand side drawer ----
-        if let Some(drawer) = areas.side_drawer {
-            let (title, body) = match self.side_panel {
-                SidePanelMode::Telemetry => ("Telemetry".to_string(), String::new()),
-                SidePanelMode::Subagent(index) => (
-                    format!("Subagent {index}"),
-                    self.subagents
-                        .get(index)
-                        .map(|agent| format!("{} — {}", agent.agent, agent.status))
-                        .unwrap_or_else(|| "—".to_string()),
-                ),
-                SidePanelMode::Overseer(_) => (
-                    "Overseer".to_string(),
-                    self.overseer_runs
-                        .last()
-                        .map(|run| {
-                            format!(
-                                "{} — {} ({} ms)",
-                                run.recipe, run.action_taken, run.duration_ms
-                            )
-                        })
-                        .unwrap_or_else(|| "—".to_string()),
-                ),
-                SidePanelMode::None => ("—".to_string(), "—".to_string()),
-            };
-            let drawer_block = Block::default().borders(Borders::ALL).title(title);
-            let drawer_inner = drawer_block.inner(drawer);
-            drawer_block.render(drawer, buf);
-            match self.side_panel {
-                SidePanelMode::Telemetry => {
-                    // Rich telemetry readout: context-window gauge, token
-                    // breakdown, active model/provider, and subagent count.
-                    Paragraph::new(Text::from(crate::telemetry::telemetry_lines(
-                        &self.session_token_usage,
-                        &self.active_model,
-                        self.subagents.len(),
-                        &self.theme,
-                        drawer_inner.width,
-                    )))
-                    .render(drawer_inner, buf);
-                }
-                _ => {
-                    Paragraph::new(Line::from(Span::styled(
-                        body,
-                        Style::default().fg(self.theme.text_muted),
-                    )))
-                    .render(drawer_inner, buf);
-                }
-            }
-        }
-
-        // ---- bottom input bar, subline, and status line ----
-        InputWidget {
-            state: &self.input,
-            theme: &self.theme,
-        }
-        .render(areas.input, buf);
-
-        // ---- floating command suggestions above the input bar ----
-        if self.command_suggestions.active && !self.command_suggestions.matches.is_empty() {
-            if let Some(popup) = suggestion_popup_rect(
-                areas.input,
-                self.command_suggestions.matches.len(),
-                areas.transcript.y,
-            ) {
-                CommandSuggestionsWidget {
-                    state: &self.command_suggestions,
-                    theme: &self.theme,
-                }
-                .render(popup, buf);
-            }
-        }
-
-        // Left: cwd + git branch (superseded by the abort hint while
-        // armed/aborted). Right: token metric and keybinding hints.
-        let left = match self.abort_state {
-            AbortState::Armed => "Press ESC again to abort".to_string(),
-            AbortState::Aborted => "Run aborted".to_string(),
-            _ => format!("{}:{}", self.cwd, self.git_branch),
-        };
-        Paragraph::new(Line::from(Span::styled(
-            &left,
-            Style::default().fg(self.theme.text_muted),
-        )))
-        .render(areas.keybind_status, buf);
-
-        let right = format!(
-            "{}   ctrl+p commands   ?: help   tab: side panel",
-            self.token_metric()
-        );
-        let right_width = right.len().min(areas.keybind_status.width as usize) as u16;
-        let right_x = areas
-            .keybind_status
-            .x
-            .saturating_add(areas.keybind_status.width.saturating_sub(right_width));
-        Paragraph::new(Line::from(Span::styled(
-            &right,
-            Style::default().fg(self.theme.text_muted),
-        )))
-        .render(
-            Rect::new(
-                right_x,
-                areas.keybind_status.y,
-                right_width,
-                areas.keybind_status.height,
-            ),
-            buf,
-        );
-
-        // ---- modal overlay ----
-        if let Some(modal) = &self.active_modal {
-            let popup = modal_rect(area, 80, 65, 40, area.width, 10, area.height);
-            Clear.render(popup, buf);
-            ModalWidget {
-                modal,
-                theme: &self.theme,
-                filter: &self.modal_filter,
-                selected: self.modal_selected,
-            }
-            .render(popup, buf);
-        }
-    }
 }
 
 /// The session that `event` is about, if any. Mirrors the server-side
@@ -935,3 +795,7 @@ mod app_commands_tests;
 #[cfg(test)]
 #[path = "app_modals_tests.rs"]
 mod app_modals_tests;
+
+#[cfg(test)]
+#[path = "app_render_tests.rs"]
+mod app_render_tests;

@@ -6,7 +6,6 @@ use super::*;
 
 use crate::{QuestionState, TuiModal, TranscriptItem, WsCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::style::Color;
 use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect};
 use ratatui::Terminal;
@@ -82,6 +81,9 @@ fn app_new_defaults() {
     assert_eq!(app.active_model, Some("claude-3-7-sonnet".to_string()));
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
+    assert!(!app.is_running);
+    assert_eq!(app.animation_tick, 0);
+    assert_eq!(app.session_title, "Interactive Session");
 }
 
 #[test]
@@ -307,66 +309,6 @@ fn keys_are_consumed_by_modal_instead_of_abort_or_input() {
 }
 
 #[test]
-fn render_draws_header_and_input_without_panicking() {
-    let mut app = App::new();
-    app.cwd = "/work/mahcode".to_string();
-    app.git_branch = "main".to_string();
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    let text = buf_text(&buf);
-
-    assert!(text.contains("○ Disconnected"));
-    assert!(text.contains("Model: claude-3-7-sonnet"));
-    assert!(text.contains("Overseer: idle"));
-    // No placeholder text is rendered on the input card.
-    assert!(!text.contains("Type a message..."));
-    assert!(text.contains("/work/mahcode:main"));
-    assert!(text.contains("0.0K (0%)"));
-    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
-    assert!(text.contains("?: help"));
-    assert!(text.contains("tab: side panel"));
-}
-
-#[test]
-fn status_line_shows_session_token_metric() {
-    let mut app = App::new();
-    app.cwd = "/Users/nc/work/mahcode".to_string();
-    app.git_branch = "feature-input-box".to_string();
-    let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
-        session_id: session,
-        step_index: 0,
-        token_usage: TokenUsage {
-            input_tokens: 33_500,
-            ..Default::default()
-        },
-        duration_ms: 0,
-    }));
-
-    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
-    let text = buf_text(&buf);
-
-    assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
-    // 33,500 total tokens out of the 128,000 context window: "33.5K (26%)".
-    assert!(text.contains("33.5K (26%)"));
-    assert!(text.contains("ctrl+p commands"));
-    assert!(text.contains("?: help"));
-    assert!(text.contains("tab: side panel"));
-}
-
-#[test]
-fn status_line_shows_zero_token_metric_before_any_usage() {
-    let mut app = App::new();
-    app.cwd = "/Users/nc/work/mahcode".to_string();
-    app.git_branch = "main".to_string();
-    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
-    let text = buf_text(&buf);
-
-    assert!(text.contains("0.0K (0%)"));
-    assert_eq!(app.session_token_usage.total(), 0);
-}
-
-#[test]
 fn step_progress_accumulates_token_usage() {
     let mut app = App::new();
     let session = SessionId::new();
@@ -414,143 +356,6 @@ fn step_progress_accumulates_token_usage() {
     }));
     assert_eq!(app.session_token_usage.input_tokens, 20_000);
     assert_eq!(app.token_metric(), "28.0K (21%)");
-}
-
-#[test]
-fn telemetry_drawer_renders_readout() {
-    let mut app = App::new();
-    let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
-        session_id: session,
-        step_index: 0,
-        token_usage: TokenUsage {
-            input_tokens: 5_000,
-            output_tokens: 3_000,
-            ..Default::default()
-        },
-        duration_ms: 0,
-    }));
-    app.subagents.push(SubagentInfo {
-        session_id: session,
-        agent: "rust-coder".to_string(),
-        status: "running".to_string(),
-    });
-    app.side_panel = SidePanelMode::Telemetry;
-
-    app.active_model = Some("claude".to_string());
-    // Render wide enough that the side drawer does not clip readout lines.
-    let buf = render_app(&app, Rect::new(0, 0, 200, 60));
-    let text = buf_text(&buf);
-
-    assert!(text.contains("Telemetry"));
-    assert!(text.contains("Context Window"));
-    assert!(text.contains("8,000 / 128,000 (6%)"));
-    assert!(text.contains("Token Breakdown"));
-    assert!(text.contains("Input tokens:"));
-    assert!(text.contains("Output tokens:"));
-    assert!(text.contains("Reasoning tokens:"));
-    assert!(text.contains("Cache read:"));
-    assert!(text.contains("Cache write:"));
-    assert!(text.contains("Active Model: claude"));
-    assert!(text.contains("Provider: —"));
-    assert!(text.contains("Active Subagents: 1"));
-}
-
-#[test]
-fn status_line_shows_abort_message_instead_of_cwd() {
-    let mut app = App::new();
-    app.cwd = "/Users/nc/work/mahcode".to_string();
-    app.git_branch = "main".to_string();
-    app.handle_key_event(esc(), &ws_sender());
-    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
-    let text = buf_text(&buf);
-    assert!(text.contains("Press ESC again to abort"));
-    assert!(!text.contains("/Users/nc/work/mahcode:main"));
-
-    app.handle_key_event(esc(), &ws_sender());
-    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
-    assert!(buf_text(&buf).contains("Run aborted"));
-}
-
-#[test]
-fn render_shows_agent_model_reasoning_subline() {
-    let mut app = App::new();
-    app.input.model_label = "claude-3-7-sonnet".to_string();
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Mahcode-Coder · claude-3-7-sonnet · high"));
-}
-
-#[test]
-fn render_shows_connected_chip_after_subscribed() {
-    let mut app = App::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("● Connected"));
-}
-
-#[test]
-fn render_shows_transcript_items() {
-    let mut app = App::new();
-    app.transcript.push(TranscriptItem::User("ping".to_string()));
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    let text = buf_text(&buf);
-    // No "You" header; the user message is styled in the user color.
-    assert!(!text.contains("You"));
-    assert!(text.contains("ping"));
-    assert!(buf
-        .content()
-        .iter()
-        .any(|cell| cell.style().fg == Some(Color::Rgb(147, 197, 253))));
-}
-
-#[test]
-fn render_shows_side_drawer() {
-    let mut app = App::new();
-    app.side_panel = SidePanelMode::Telemetry;
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Telemetry"));
-
-    app.subagents.push(SubagentInfo {
-        session_id: SessionId::new(),
-        agent: "rust-coder".to_string(),
-        status: "running".to_string(),
-    });
-    app.side_panel = SidePanelMode::Subagent(0);
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Subagent 0"));
-    assert!(buf_text(&buf).contains("rust-coder — running"));
-
-    app.overseer_runs.push(OverseerRunInfo {
-        session_id: SessionId::new(),
-        recipe: "watcher".to_string(),
-        action_taken: "poke".to_string(),
-        duration_ms: 100,
-    });
-    app.side_panel = SidePanelMode::Overseer(Some(0));
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Overseer"));
-    assert!(buf_text(&buf).contains("watcher"));
-}
-
-#[test]
-fn render_draws_active_modal_overlay() {
-    let mut app = App::new();
-    app.handle_key_event(char_key('?'), &ws_sender());
-    let buf = render_app(&app, Rect::new(0, 0, 80, 24));
-    assert!(buf_text(&buf).contains("Keybindings"));
-}
-
-#[test]
-fn render_shows_abort_status_line() {
-    let mut app = App::new();
-    app.handle_key_event(esc(), &ws_sender());
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Press ESC again to abort"));
-
-    app.handle_key_event(esc(), &ws_sender());
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Run aborted"));
 }
 
 #[test]
@@ -782,6 +587,7 @@ fn token_delta_streams_content_without_thinking() {
             content,
             thinking,
             tools,
+            ..
         } => {
             assert_eq!(content, "Hello world");
             assert!(thinking.is_none());
@@ -912,6 +718,7 @@ fn turn_completed_pushes_finalized_assistant_message() {
             content,
             thinking,
             tools,
+            ..
         } => {
             assert_eq!(content, "Done.");
             let thinking = thinking.as_ref().expect("thinking was finalized");
@@ -992,3 +799,75 @@ fn events_for_other_sessions_are_ignored() {
     assert!(app.transcript.items().is_empty());
     assert!(app.pending_assistant.is_none());
 }
+
+#[test]
+fn is_running_true_while_turn_streams_and_false_on_completion() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    assert!(!app.is_running);
+
+    type_text(&mut app, "ping", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    assert!(app.is_running);
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
+        session_id: session,
+        message_count: 2,
+    }));
+    assert!(!app.is_running);
+}
+
+#[test]
+fn is_running_cleared_on_error_occurred() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.is_running = true;
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
+        session_id: Some(session),
+        message: "boom".to_string(),
+    }));
+    assert!(!app.is_running);
+    match app.transcript.items().last() {
+        Some(TranscriptItem::System(text)) => assert_eq!(text, "Error: boom"),
+        other => panic!("expected system error item, got {other:?}"),
+    }
+}
+
+#[test]
+fn esc_while_running_sends_cancel_and_stops_running() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    let session_id = SessionId::new();
+    app.active_session_id = Some(session_id);
+    app.is_running = true;
+
+    app.handle_key_event(esc(), &sender);
+
+    assert!(!app.is_running);
+    assert_eq!(app.abort_state, AbortState::Idle);
+    let command = rx.try_recv().expect("a Cancel command should be dispatched");
+    assert!(matches!(
+        command,
+        WsCommand::Cancel { session_id: canceled } if canceled == session_id
+    ));
+}
+
+#[test]
+fn esc_while_running_does_not_arm_abort_state() {
+    let mut app = App::new();
+    app.is_running = true;
+
+    app.handle_key_event(esc(), &ws_sender());
+
+    assert!(!app.is_running);
+    assert_eq!(app.abort_state, AbortState::Idle);
+    // A second ESC starts the abort machine from Idle rather than
+    // confirming an abort.
+    app.handle_key_event(esc(), &ws_sender());
+    assert_eq!(app.abort_state, AbortState::Armed);
+}
+

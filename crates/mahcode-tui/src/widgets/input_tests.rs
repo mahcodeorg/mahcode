@@ -178,7 +178,7 @@ fn input_clear_cancels_history_navigation() {
 }
 
 #[test]
-fn input_widget_renders_prompt_and_buffer() {
+fn input_widget_renders_buffer_without_prompt() {
     let state = InputState {
         buffer: "echo hello".to_string(),
         cursor: 5,
@@ -192,24 +192,22 @@ fn input_widget_renders_prompt_and_buffer() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("> echo")); // caret block covers the char at byte 5
+    // No `>` prompt and no placeholder text.
+    assert!(!text.contains("> "));
+    assert!(!text.contains("Type a message..."));
+    // The cursor overwrites the character at byte 5 ('l').
+    assert!(text.contains("echo █ello"));
 
     // Card geometry: left border at col 0, LEFT_PAD=2 padding columns, so
-    // "> " starts at absolute col 3 on row 1 (top padding row 0).
-    let prompt_cell = &buf.content()[(area.width as usize) + 3];
-    assert_eq!(prompt_cell.symbol(), ">");
-    assert_eq!(prompt_cell.fg, theme().border_active);
-    assert!(prompt_cell.modifier.contains(Modifier::BOLD));
+    // the buffer starts at absolute col 3 on row 1 (top padding row 0).
+    let first_char = &buf.content()[(area.width as usize) + 3];
+    assert_eq!(first_char.symbol(), "e");
 
-    // Buffer text starts at absolute col 5; cursor at byte 5 -> col 10, row 1.
-    let buffer_cell = &buf.content()[(area.width as usize) + 5];
-    assert_eq!(buffer_cell.symbol(), "e");
-    let cursor_cell = &buf.content()[(area.width as usize) + 10];
+    // Buffer text starts at absolute col 3; cursor at byte 5 -> col 8, row 1.
+    let cursor_cell = &buf.content()[(area.width as usize) + 8];
     assert_eq!(cursor_cell.symbol(), "█");
     // Steady vivid-cyan caret: foreground is the theme accent color.
     assert_eq!(cursor_cell.fg, theme().accent);
-    let regular_cell = &buf.content()[(area.width as usize) + 11];
-    assert_ne!(cursor_cell.fg, regular_cell.fg);
 }
 
 #[test]
@@ -226,11 +224,11 @@ fn input_widget_caret_at_end_of_buffer() {
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
 
-    // text_x(3) + prompt(2) + cursor(2) = col 7, row 1.
-    let cursor_cell = &buf.content()[(area.width as usize) + 7];
+    // text_x(3) + cursor(2) = col 5, row 1.
+    let cursor_cell = &buf.content()[(area.width as usize) + 5];
     assert_eq!(cursor_cell.symbol(), "█");
     assert_eq!(cursor_cell.fg, theme().accent);
-    assert!(all_text(&buf).contains("> hi█"));
+    assert!(all_text(&buf).contains("hi█"));
 }
 
 #[test]
@@ -243,26 +241,10 @@ fn input_widget_caret_on_empty_buffer() {
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
 
-    // The caret sits right after the prompt even with an empty buffer.
-    let cursor_cell = &buf.content()[(area.width as usize) + 5];
+    // The caret sits at the left padding even with an empty buffer.
+    let cursor_cell = &buf.content()[(area.width as usize) + 3];
     assert_eq!(cursor_cell.symbol(), "█");
     assert_eq!(cursor_cell.fg, theme().accent);
-}
-
-#[test]
-fn input_widget_renders_no_placeholder_when_empty() {
-    let state = InputState::default();
-    let widget = InputWidget {
-        state: &state,
-        theme: &theme(),
-    };
-    let area = Rect::new(0, 0, 40, 5);
-    let buf = render_to_buffer(widget, area);
-
-    let text = all_text(&buf);
-    assert!(!text.contains("Type a message..."));
-    // Only the prompt survives on the text row.
-    assert!(text.contains("> "));
 }
 
 #[test]
@@ -343,6 +325,27 @@ fn input_widget_renders_agent_model_reasoning_subline() {
     let reasoning_cell = &buf.content()[subline_row + reasoning_col];
     assert_eq!(reasoning_cell.symbol(), "h");
     assert_eq!(reasoning_cell.fg, theme().warning);
+}
+
+#[test]
+fn input_widget_subline_has_bottom_padding() {
+    let state = InputState::default();
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+    };
+    let area = Rect::new(0, 0, 80, 5);
+    let buf = render_to_buffer(widget, area);
+
+    // Row 4 is bottom padding: nothing but the left border and blank cells.
+    let bottom_pad_row = 4 * area.width as usize;
+    for col in 1..area.width as usize {
+        let cell = &buf.content()[bottom_pad_row + col];
+        assert_eq!(cell.symbol(), " ");
+        assert_eq!(cell.bg, BOX_BG);
+    }
+    let text = all_text(&buf);
+    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
 }
 
 #[test]

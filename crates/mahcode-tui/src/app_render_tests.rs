@@ -1,0 +1,344 @@
+//! Tests for rendering on [`App`].
+//! Tests live in this sibling file per the project's mandatory test-separation
+//! rule: never at the bottom of `app.rs`.
+
+use super::app_tests::{buf_text, char_key, esc, render_app, ws_sender};
+use super::App;
+use crate::{TuiTheme, TranscriptItem, WsServerMessage};
+use crate::app::{OverseerRunInfo, SidePanelMode, SubagentInfo};
+use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
+use ratatui::style::{Color, Modifier};
+use ratatui::layout::Rect;
+use std::time::{Duration, Instant};
+
+#[test]
+fn render_draws_body_input_and_status_without_panicking() {
+    let mut app = App::new();
+    app.cwd = "/work/mahcode".to_string();
+    app.git_branch = "main".to_string();
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+
+    // The top header band is gone: no connection chip, model tag, or
+    // overseer pill at the top of the screen.
+    assert!(!text.contains("○ Disconnected"));
+    assert!(!text.contains("● Connected"));
+    assert!(!text.contains("Model:"));
+    assert!(!text.contains("Overseer:"));
+    // No placeholder text is rendered on the input card.
+    assert!(!text.contains("Type a message..."));
+    assert!(text.contains("/work/mahcode:main"));
+    assert!(text.contains("0.0K (0%)"));
+    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
+    assert!(text.contains("?: help"));
+    assert!(text.contains("tab: side panel"));
+}
+
+#[test]
+fn status_line_shows_session_token_metric() {
+    let mut app = App::new();
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.git_branch = "feature-input-box".to_string();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
+        session_id: session,
+        step_index: 0,
+        token_usage: TokenUsage {
+            input_tokens: 33_500,
+            ..Default::default()
+        },
+        duration_ms: 0,
+    }));
+
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let text = buf_text(&buf);
+
+    assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
+    // 33,500 total tokens out of the 128,000 context window: "33.5K (26%)".
+    assert!(text.contains("33.5K (26%)"));
+    assert!(text.contains("ctrl+p commands"));
+    assert!(text.contains("?: help"));
+    assert!(text.contains("tab: side panel"));
+}
+
+#[test]
+fn status_line_shows_zero_token_metric_before_any_usage() {
+    let mut app = App::new();
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.git_branch = "main".to_string();
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let text = buf_text(&buf);
+
+    assert!(text.contains("0.0K (0%)"));
+    assert_eq!(app.session_token_usage.total(), 0);
+}
+
+#[test]
+fn telemetry_drawer_renders_open_code_readout() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
+        session_id: session,
+        step_index: 0,
+        token_usage: TokenUsage {
+            input_tokens: 5_000,
+            output_tokens: 3_000,
+            ..Default::default()
+        },
+        duration_ms: 0,
+    }));
+    app.side_panel = SidePanelMode::Telemetry;
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+
+    let buf = render_app(&app, Rect::new(0, 0, 200, 60));
+    let text = buf_text(&buf);
+
+    // Session-title header (bold white).
+    assert!(text.contains("Interactive Session"));
+    // Context section.
+    assert!(text.contains("Context"));
+    // 8,000 total tokens / 128,000 window = 6%; spend = (5,000*3 + 3,000*15)/1e6 = $0.06.
+    assert!(text.contains("8,000 tokens"));
+    assert!(text.contains("6% used"));
+    assert!(text.contains("$0.06 spent"));
+    // Overseer & MCP section.
+    assert!(text.contains("▼ Overseer & MCP"));
+    assert!(text.contains("● watcher"));
+    assert!(text.contains("● onstop"));
+    assert!(text.contains("● compact"));
+    assert!(text.contains("● wirellm-gateway"));
+    assert!(text.contains("Active"));
+    assert!(text.contains("Idle"));
+    assert!(text.contains("Connected"));
+    // Project directory on the bottom row.
+    assert!(text.contains("~/work/mahcode"));
+
+    // Green dots for Active/Connected rows, gray dot for Idle.
+    let theme = TuiTheme::dark();
+    let buf = render_app(&app, Rect::new(0, 0, 200, 60));
+    assert!(buf
+        .content()
+        .iter()
+        .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.success)));
+    assert!(buf
+        .content()
+        .iter()
+        .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.text_muted)));
+}
+
+#[test]
+fn status_line_shows_abort_message_instead_of_cwd() {
+    let mut app = App::new();
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.git_branch = "main".to_string();
+    app.handle_key_event(esc(), &ws_sender());
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let text = buf_text(&buf);
+    assert!(text.contains("Press ESC again to abort"));
+    assert!(!text.contains("/Users/nc/work/mahcode:main"));
+
+    app.handle_key_event(esc(), &ws_sender());
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    assert!(buf_text(&buf).contains("Run aborted"));
+}
+
+#[test]
+fn render_shows_agent_model_reasoning_subline() {
+    let mut app = App::new();
+    app.input.model_label = "claude-3-7-sonnet".to_string();
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    assert!(buf_text(&buf).contains("Mahcode-Coder · claude-3-7-sonnet · high"));
+}
+
+#[test]
+fn render_shows_transcript_items() {
+    let mut app = App::new();
+    app.transcript.push(TranscriptItem::User("ping".to_string()));
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+    // No "You" header; no ">" prompt; the user message lives in its card.
+    assert!(!text.contains("You"));
+    assert!(!text.contains(">"));
+    assert!(text.contains("ping"));
+    // The card carries a magenta left border on a dark surface.
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "│"
+            && cell.style().fg == Some(Color::Rgb(217, 70, 239))
+            && cell.style().bg == Some(Color::Rgb(18, 18, 20))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
+}
+
+#[test]
+fn render_shows_side_drawer() {
+    let mut app = App::new();
+    app.side_panel = SidePanelMode::Telemetry;
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    assert!(buf_text(&buf).contains("Telemetry"));
+
+    app.subagents.push(SubagentInfo {
+        session_id: SessionId::new(),
+        agent: "rust-coder".to_string(),
+        status: "running".to_string(),
+    });
+    app.side_panel = SidePanelMode::Subagent(0);
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    assert!(buf_text(&buf).contains("Subagent 0"));
+    assert!(buf_text(&buf).contains("rust-coder — running"));
+
+    app.overseer_runs.push(OverseerRunInfo {
+        session_id: SessionId::new(),
+        recipe: "watcher".to_string(),
+        action_taken: "poke".to_string(),
+        duration_ms: 100,
+    });
+    app.side_panel = SidePanelMode::Overseer(Some(0));
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    assert!(buf_text(&buf).contains("Overseer"));
+    assert!(buf_text(&buf).contains("watcher"));
+}
+
+#[test]
+fn render_draws_active_modal_overlay() {
+    let mut app = App::new();
+    app.handle_key_event(char_key('?'), &ws_sender());
+    let buf = render_app(&app, Rect::new(0, 0, 80, 24));
+    assert!(buf_text(&buf).contains("Keybindings"));
+}
+
+#[test]
+fn render_shows_abort_status_line() {
+    let mut app = App::new();
+    app.handle_key_event(esc(), &ws_sender());
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    assert!(buf_text(&buf).contains("Press ESC again to abort"));
+
+    app.handle_key_event(esc(), &ws_sender());
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    assert!(buf_text(&buf).contains("Run aborted"));
+}
+
+#[test]
+fn render_shows_running_animation_at_bottom_of_transcript() {
+    let mut app = App::new();
+    app.is_running = true;
+    // animation_tick 0: the five blocks run dark purple → bright magenta.
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+    assert!(text.contains("... █████ esc interrupt"));
+
+    // The animation lives on the last row of the transcript body (row 34:
+    // the body is 35 rows tall and the animation takes the bottom one).
+    let anim_row = 34 * 100;
+    let row: Vec<_> = buf.content()[anim_row..anim_row + 23].iter().collect();
+    assert_eq!(row[0].symbol(), ".");
+    assert_eq!(row[0].style().fg, Some(Color::Rgb(217, 70, 239))); // magenta dots
+    assert_eq!(row[3].symbol(), " "); // space after the dots
+    assert_eq!(row[4].symbol(), "█");
+    assert_eq!(row[4].style().fg, Some(Color::Rgb(58, 20, 60))); // gradient start
+    assert_eq!(row[8].style().fg, Some(Color::Rgb(217, 70, 239))); // gradient end
+    assert_eq!(row[9].symbol(), " "); // space before the hint
+    assert_eq!(row[10].symbol(), "e"); // "esc interrupt"
+    assert_eq!(row[10].style().fg, Some(Color::Rgb(200, 240, 255))); // light cyan
+}
+
+#[test]
+fn render_running_animation_cycles_gradient_across_ticks() {
+    let mut app = App::new();
+    app.is_running = true;
+
+    let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
+    let first_block = &buf0.content()[(34 * 100) + 4];
+    assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
+
+    app.animation_tick = 1;
+    let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
+    let first_block = &buf1.content()[(34 * 100) + 4];
+    assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
+
+    app.animation_tick = 4;
+    let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
+    let first_block = &buf4.content()[(34 * 100) + 4];
+    assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
+}
+
+#[test]
+fn render_shows_user_message_card() {
+    let mut app = App::new();
+    app.transcript.push(TranscriptItem::User("ping".to_string()));
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+
+    assert!(!text.contains("You"));
+    assert!(!text.contains(">"));
+    assert!(text.contains("ping"));
+    // Single magenta left border on a dark surface card.
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "│"
+            && cell.style().fg == Some(Color::Rgb(217, 70, 239))
+            && cell.style().bg == Some(Color::Rgb(18, 18, 20))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
+    // Text starts two columns from the left bar: block border at col 0,
+    // inner at col 1, bar at col 1, text at col 3.
+    let text_cell = &buf.content()[103];
+    assert_eq!(text_cell.symbol(), "p");
+    assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
+}
+
+#[test]
+fn render_shows_thinking_indicator_while_turn_streams() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    let message_id = MessageId::new();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
+        session_id: session,
+        message_id,
+        delta: "planning the edit".into(),
+    }));
+
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+    assert!(text.contains("+ Thought ·"));
+    assert!(buf.content().iter().any(|cell| {
+        cell.style().fg == Some(Color::Rgb(234, 179, 8))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
+}
+
+#[test]
+fn render_shows_turn_footer_after_completion() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    let message_id = MessageId::new();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
+        session_id: session,
+        message_id,
+        delta: "Done.".into(),
+    }));
+    // Backdate the turn start so the footer shows 1.2s.
+    app.pending_assistant
+        .as_mut()
+        .expect("pending assistant is tracked")
+        .started_at = Instant::now() - Duration::from_secs_f64(1.2);
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
+        session_id: session,
+        message_count: 2,
+    }));
+
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+    assert!(text.contains("Done."));
+    assert!(text.contains("Mahcode-Coder · WireLLM: Main · 1.2s"));
+    assert!(!text.contains("+ Thought ·"));
+    // Agent name: magenta bold.
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "M"
+            && cell.style().fg == Some(Color::Rgb(217, 70, 239))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
+}
