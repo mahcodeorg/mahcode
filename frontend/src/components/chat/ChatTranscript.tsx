@@ -96,7 +96,11 @@ export function ChatTranscript({
       )}
 
       {error !== null && (
-        <div className="rounded border border-terminal-danger/40 bg-terminal-danger/10 p-3">
+        <div
+          className="rounded border border-terminal-danger/40 bg-terminal-danger/10 p-3"
+          role="status"
+          aria-live="polite"
+        >
           <p className="text-[11px] font-mono text-terminal-danger">{error}</p>
         </div>
       )}

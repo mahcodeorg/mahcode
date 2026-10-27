@@ -28,6 +28,8 @@ export function Toast({
 
   return (
     <div
+      role="status"
+      aria-live="polite"
       className={`
         flex items-center gap-2 px-3 py-2 rounded border text-[10px] font-mono
         ${isError

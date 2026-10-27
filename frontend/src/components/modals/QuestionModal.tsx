@@ -178,6 +178,7 @@ export function QuestionModal({
                 onKeyDown={handleKeyDown}
                 className="flex w-full bg-transparent border-none font-mono text-sm text-terminal-text placeholder-terminal-muted focus:outline-none focus:ring-0"
                 placeholder="write in your own answer… (included on submit)"
+                aria-label="Write in your own answer"
               />
             </div>
           )}

@@ -118,7 +118,7 @@ export function App(): JSX.Element {
 
   const handleResume = useCallback((): void => {
     clearInterruptedSubagents()
-  }, [])
+  }, [clearInterruptedSubagents])
 
   const {
     showModelPicker,

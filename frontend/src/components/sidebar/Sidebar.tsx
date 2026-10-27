@@ -243,6 +243,8 @@ export function Sidebar({
             size="sm"
             onClick={onToggleCollapse}
             className="text-[10px] px-2 py-1"
+            aria-label={collapsed ? "Expand telemetry sidebar" : "Collapse telemetry sidebar"}
+            aria-expanded={!collapsed}
           >
             collapse
           </Button>

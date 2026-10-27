@@ -193,6 +193,7 @@ export function ModelPickerModal({
             onKeyDown={handleKeyDown}
             className="flex w-full pl-9 pr-3 py-1.5 rounded border border-terminal-border bg-terminal-bg font-mono text-sm text-terminal-text placeholder-terminal-muted focus:outline-none focus:ring-1 focus:ring-terminal-accent"
             placeholder="search models or providers…"
+            aria-label="Search models or providers"
           />
         </div>
 
