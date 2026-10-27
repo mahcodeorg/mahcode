@@ -298,6 +298,11 @@ pub struct Session {
     pub agent: String,
     pub title: Option<String>,
     pub status: SessionStatus,
+    /// Conversation history, oldest first. Owned as the session transcript:
+    /// context compaction rewrites this in place, replacing older turns with
+    /// a single synthesized `<conversation-checkpoint>` message while
+    /// preserving the recent tail verbatim.
+    pub messages: Vec<Message>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -317,6 +322,7 @@ impl Session {
             agent: agent.into(),
             title: None,
             status: SessionStatus::Running,
+            messages: Vec::new(),
             created_at: now,
             updated_at: now,
         }

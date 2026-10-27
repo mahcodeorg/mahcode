@@ -9,17 +9,21 @@
 //! overseer. It depends only on [`mahcode-core`], [`mahcode-tools`], and
 //! [`mahcode-provider`] — never on a vendor SDK.
 
+pub mod compactor;
 pub mod context;
 pub mod error;
 pub mod runner;
 pub mod subagent;
 
+pub use compactor::{CompactorConfig, CompactionResult, ContextCompactor};
 pub use error::AgentError;
 pub use runner::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};
 pub use subagent::{AgentProfile, AgentRegistry, SubagentTool};
 
 pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage, ToolDefinition};
 
+#[cfg(test)]
+mod compactor_tests;
 #[cfg(test)]
 mod context_tests;
 #[cfg(test)]

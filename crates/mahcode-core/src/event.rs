@@ -129,6 +129,21 @@ pub enum SystemEvent {
         /// Wall-clock duration of the step in milliseconds.
         duration_ms: u64,
     },
+    /// Context compaction completed for a session: older turns were
+    /// synthesized into a `<conversation-checkpoint>` while the recent
+    /// tail was preserved verbatim.
+    CompactionCompleted {
+        /// Session whose context was compacted.
+        session_id: SessionId,
+        /// Number of messages before compaction.
+        original_message_count: usize,
+        /// Number of messages after compaction.
+        compacted_message_count: usize,
+        /// Estimated token count before compaction.
+        tokens_before: usize,
+        /// Estimated token count after compaction.
+        tokens_after: usize,
+    },
 }
 
 // ---------------------------------------------------------------------------

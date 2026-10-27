@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 4 Unit 4.3 complete — Subagent engine (`subagent.rs` + `subagent_tests.rs`, 16 tests) implemented with `AgentProfile` YAML frontmatter parsing, `AgentRegistry` discovery, and `SubagentTool` (foreground + background), re-exported from `mahcode-agent` lib root; all workspace gates pass.  
+**Current Status:** Phase 4 Unit 4.4 complete — Context compactor & checkpoint engine (`compactor.rs` + `compactor_tests.rs`, 9 tests) implemented with `CompactorConfig`, `CompactionResult`, `ContextCompactor` (`estimate_tokens`, `should_compact`, `compact`), `<conversation-checkpoint>` synthesis with verbatim tail preservation, `SystemEvent::CompactionCompleted` publication, and `CancellationToken` abort support; re-exported from `mahcode-agent` lib root; all workspace gates pass.  
 **Last Updated:** 2026-10-27  
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -11,7 +11,7 @@
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
 - **Current Step:** Phase 4 Unit 4.3 Subagent engine complete — `subagent.rs` + `subagent_tests.rs` (16 tests): `AgentProfile` YAML frontmatter parsing, `AgentRegistry` discovery across `.mahcode/agents`, `.opencode/agent`, and `~/.config/mahcode/agents`, plus `SubagentTool` with foreground (synchronous completion) and background (`tokio::spawn` + `SubagentCompleted` event) modes.
-- **Next Step:** Phase 4 compaction / Unit 4.4 context compaction engine.
+- **Next Step:** Phase 4 Unit 4.5 (TBD) — wire compaction into `SessionRunner` turn loop / `/compact` invocation.
 
 ---
 
@@ -23,7 +23,7 @@
 | **Phase 1** | Workspace Setup & `mahcode-core` | **DONE** | 100% | Core models, Thinking, Telemetry, Bus, Tool trait, Hooks |
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | **DONE** | 100% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo`, `question` all done |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | IN PROGRESS | ~85% | Unit 3.1 provider foundation done; 3.2 OpenAI done; 3.3 Anthropic done; 3.4 stream accumulator done; Gemini next |
-| **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | IN PROGRESS | ~45% | Unit 4.1 context assembly done; Unit 4.2 session runner step loop done; Unit 4.3 subagent engine done (YAML agent parser, `AgentRegistry`, `SubagentTool` foreground+background); compaction remaining |
+| **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | IN PROGRESS | ~65% | Unit 4.1 context assembly done; Unit 4.2 session runner step loop done; Unit 4.3 subagent engine done; Unit 4.4 context compactor & checkpoint engine done (compactor.rs + compactor_tests.rs); compaction wired into runner loop remaining |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | TODO | 0% | Axum HTTP/WebSocket API, SQLite persistence, MCP |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | TODO | 0% | React/Tailwind, OpenCode polish, subagent drawer |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
@@ -74,7 +74,7 @@
 - [x] **Unit 4.2**: Session runner step loop — `runner.rs` with `CancellationToken`, `RunnerConfig` (`max_steps` default 50, `parallel_tool_execution` default true), `TurnResult` (`Completed`/`QuestionAsked`), `SessionRunner` owning session, provider (`Arc<dyn LlmProvider>`), tool registry, event bus, context assembler, and message transcript; `run_turn` loops: cancel check → append user input → assemble context → stream via `StreamAccumulator` publishing `ThinkingDelta`/`TokenDelta` → append assistant message → return `Completed` on no tool calls, `QuestionAsked` on the `question` tool, else execute tool calls sequentially or concurrently via `join_all`, publish `ToolStarted`/`ToolCompleted`, append `Message::tool` results, enforce `MaxStepsExceeded`; `session()`, `session_mut()`, `messages()`, `tools()`, `tool_definitions()` accessors. Sibling `runner_tests.rs` (9 tests) with a scripted `MockProvider` and `MockTool`: text-only completion in 1 step, tool-calling chain across 2 turns, concurrent parallel execution, question-tool short-circuit, cancellation before start and mid-stream, max-steps boundary (1 and 0), and event-bus observability of thinking/token/tool lifecycle events; `lib.rs` gains `pub mod runner` and re-exports `CancellationToken`, `RunnerConfig`, `SessionRunner`, `TurnResult`; `futures-util` added to `mahcode-agent` dependencies; all gates pass.
 
 - [x] **Unit 4.3**: Subagent engine — `subagent.rs` + `subagent_tests.rs` (16 tests): `AgentProfile` YAML frontmatter parsing, `AgentRegistry` discovery across `.mahcode/agents`, `.opencode/agent`, `~/.config/mahcode/agents`, and `SubagentTool` with foreground (synchronous completion) and background (`tokio::spawn` + `SubagentCompleted` event) modes. Supporting changes: `AsyncTool: Send + Sync` bound in `mahcode-core`, `CancellationToken::shared`, `AgentError::Serialization(String)` + `From<serde_json::Error>`, `ToolRegistry::Debug`; `serde_yaml` added to `mahcode-agent` dependencies; all gates pass.
-- [ ] **Unit 4.4**: Context compaction engine.
+- [x] **Unit 4.4**: Context compaction engine — `ContextCompactor` (`estimate_tokens`, `should_compact`, `compact`) with `CompactorConfig`/`CompactionResult`, `<conversation-checkpoint>` synthesis preserving the verbatim tail, `SystemEvent::CompactionCompleted` publication, cancellation-safe; sibling `compactor_tests.rs` (9 tests); `Session.messages` added to `mahcode-core`; all gates pass.
 
 ---
 
@@ -114,7 +114,10 @@
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 4 Unit 4.3 clippy warning fix) |
-| Test Suite | `cargo test --workspace` | **Pass — all workspace tests pass (93 passed)** (2026-10-27, Phase 4 Unit 4.3 clippy warning fix) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 4 Unit 4.4) |
+| Test Suite | `cargo test --workspace` | **Pass — 331/331 tests** (2026-10-27, Phase 4 Unit 4.4; +9 `mahcode-agent` compactor tests + core event variant coverage) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 4 Unit 4.4) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — largest files compactor_tests.rs 437 / subagent_tests.rs 638 / subagent.rs 572 (hard cap 1,000; target 300–500); workspace max unchanged anthropic.rs 532 lines |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 4 Unit 4.3 clippy warning fix: removed unnecessary `&` borrows on `profile_md(...)` in 5 `std::fs::write` calls in `crates/mahcode-agent/src/subagent_tests.rs` lines 278, 292, 313, 325, 329; `parse_markdown(&str)` call sites keep their required borrow) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — largest files subagent_tests.rs 638 / subagent.rs 572 (hard cap 1,000; target 300–500); workspace max unchanged anthropic.rs 532 lines |
 
