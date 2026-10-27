@@ -56,6 +56,8 @@ pub struct InputState {
     pub model_label: String,
     /// Reasoning-effort indicator shown in the input subline (e.g. `"high"`).
     pub reasoning_label: String,
+    /// Animation tick for blinking caret.
+    pub tick: u64,
 }
 
 impl Default for InputState {
@@ -68,6 +70,7 @@ impl Default for InputState {
             agent_label: "Code".to_string(),
             model_label: "WireLLM / main".to_string(),
             reasoning_label: "high".to_string(),
+            tick: 0,
         }
     }
 }
@@ -328,11 +331,9 @@ impl<'a> Widget for InputWidget<'a> {
         }
         let max_x = area.x.saturating_add(area.width);
 
-        // 2. Inner geometry: top padding when the card is tall enough, one
-        //    row reserved for the subline, and bottom padding so the subline
-        //    never touches the bottom edge (height >= 4).
+        // 2. Inner geometry: top padding, buffer line, subline, bottom padding.
         let top_pad: u16 = if area.height >= 4 { 1 } else { 0 };
-        let bottom_pad: u16 = if area.height >= 4 { 1 } else { 0 };
+        let bottom_pad: u16 = if area.height >= 5 { 1 } else { 0 };
         let model_height: u16 = 1;
 
         let text_height = area
@@ -349,12 +350,11 @@ impl<'a> Widget for InputWidget<'a> {
         let lines = self.render_lines(text_area.width);
         write_line(buf, content_x, input_y, max_x, &lines[0]);
 
-        // 4. Steady vivid-cyan block caret at the cursor position. The caret
-        //    never blinks: it is drawn on every frame as a full block in the
-        //    theme accent color (`rgb(34, 211, 238)`). There is no `>` prompt
-        //    anymore, so the caret sits at `content_x + cursor`. No caret is
-        //    drawn while view-only.
-        if !self.view_only {
+        // 4. Blinking vivid-cyan block caret at the cursor position.
+        //    Blinks at ~2 Hz (visible for 16 ticks, hidden for 14 ticks out of 30 FPS).
+        //    No caret is drawn while view-only.
+        let caret_visible = !self.view_only && (self.state.tick % 30 < 18);
+        if caret_visible {
             let cursor_x = content_x.saturating_add(self.state.cursor as u16);
             if cursor_x < max_x {
                 let cell = &mut buf[(cursor_x, input_y)];

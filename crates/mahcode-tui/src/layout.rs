@@ -61,7 +61,7 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
             Constraint::Length(1), // gap below the header
             Constraint::Min(0),    // body: transcript (+ optional side drawer)
             Constraint::Length(1), // vertical gap between transcript and input card
-            Constraint::Length(4), // input card
+            Constraint::Length(5), // input card (5 rows: top padding, buffer, subline, bottom padding)
             Constraint::Length(1), // status line
         ])
         .split(area);

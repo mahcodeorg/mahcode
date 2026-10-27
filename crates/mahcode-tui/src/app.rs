@@ -328,6 +328,7 @@ impl App {
     /// TTL ([`STATUS_HINT_TTL`]) elapses. Called by the CLI event loop on
     /// every [`crate::TuiEvent::Tick`].
     pub fn tick(&mut self) {
+        self.input.tick = self.input.tick.wrapping_add(1);
         self.status_hint_ttl = self.status_hint_ttl.saturating_sub(1);
         if self.status_hint_ttl == 0 {
             self.status_hint = None;
