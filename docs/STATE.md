@@ -2,7 +2,7 @@
 
 **Current Status:** Phase 5 (`mahcode-server`) COMPLETE — Unit 5.6 daemon lifecycle & static Web UI serving: `daemon.rs` (`PidFile` acquire with live-pid detection via `kill -0`, current-PID write, `Drop`-removes-file guard; `DaemonConfig` with `127.0.0.1:4040` defaults; `start_server` acquiring the PID file, opening `Database` + `TranscriptManager`, building the Axum router, binding `TcpListener`, and graceful shutdown on a `oneshot` channel or SIGINT/SIGTERM), `assets.rs` (`rust_embed` of `frontend/dist` behind the opt-in `web-ui` feature; `static_handler(uri)` with extension-based MIME detection for HTML/JS/CSS/PNG/SVG/JSON, SPA fallback to embedded `index.html` for client-router paths, built-in "daemon running" status page with `200 OK` when nothing is embedded, and `/api` paths preserved as `404`), `routes.rs` gains `.fallback(static_handler)` on `build_router`, `daemon_tests.rs` (4 tests: PID write, Drop cleanup, live foreign PID rejected, stale dead PID overwritten) + `assets_tests.rs` (3 tests: root 200 OK HTML, SPA fallback 200 OK, non-API route via `build_router`); `lib.rs` gains `pub mod assets`/`pub mod daemon`, `DaemonConfig`/`PidFile`/`start_server` re-exports and `#[cfg(test)]` test modules. Also hardened `db.rs` `list_messages` ordering tie-break to `rowid` so same-second inserts stay deterministic. All gates green; 422/422 tests passing across the workspace; zero clippy warnings.
 **Last Updated:** 2026-10-27
-**Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
+**Active Lead Agent:** `frontend-coder` via WireLLM (dispatched by Orchestrator)
 
 ---
 
@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 5 Review & Sign-Off complete — `mahcode-server` audited by `mahcode-reviewer` (verdict: PASS-WITH-NITS); nits resolved (accurate lib.rs doc comments reflecting all implemented modules, optimized `update_session` single-query without redundant DB lookup). All gates green; 422/422 tests passing across all 5 workspace crates.
-- **Next Step:** Phase 6 — High-Fidelity Web UI (`frontend/`).
+- **Current Step:** Phase 6 — High-Fidelity Web UI complete — all units 6.1–6.5 shipped, including the Overseer Inspector Drawer with live WebSocket event integration; `npm run build` and `npm run lint` pass with zero errors.
+- **Next Step:** Phase 7 — Terminal TUI Client (`mahcode-tui`).
 
 ---
 
@@ -25,7 +25,7 @@
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | **DONE** | 100% | OpenAI, Anthropic, Gemini providers with thinking + SSE accumulator (107 tests) |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
-| **Phase 6** | High-Fidelity Web UI (`frontend/`) | DONE | 100% | Unit 6.1 scaffold complete; 6.2 inline chat stream complete; 6.3 telemetry sidebar & subagent drawer complete; 6.4 command modals & slash commands complete |
+| **Phase 6** | High-Fidelity Web UI (`frontend/`) | DONE | 100% | Unit 6.1 scaffold complete; 6.2 inline chat stream complete; 6.3 telemetry sidebar & subagent drawer complete; 6.4 command modals & slash commands complete; 6.5 overseer inspector drawer & UI integration complete |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
@@ -92,6 +92,7 @@
 - [x] **Unit 6.2**: Inline chat stream.
 - [x] **Unit 6.3**: Telemetry sidebar & subagent drawer.
 - [x] **Unit 6.4**: Centered command modals + slash commands + double-ESC abort (`frontend/src/components/modals/` with ModelPickerModal, SessionsModal, OverseerModal, QuestionModal, HelpModal + ModalsHost presenter; `useCommandModals`, `useAbortWorkflow`, `useSessionActions` hooks; slash commands `/models` `/sessions` `/overseer` `/summary` `/compact` `/clear` `/help` and double-ESC cancellation in ChatView; interrupted subagent badges in Sidebar & SubagentDrawer). `npm run build` and `npm run lint` pass with zero errors; all files ≤ 500 lines.
+- [x] **Unit 6.5**: Overseer inspector drawer & UI integration (`frontend/src/components/sidebar/OverseerDrawer.tsx`, `frontend/src/components/sidebar/OverseerPill.tsx`, `frontend/src/hooks/useOverseer.ts`, `frontend/src/hooks/useSubagents.ts`). Right-hand slide-out drawer with backdrop + Esc-to-close, "Overseer Inspection" header, recipe filter chips, run timeline cards (recipe badge, trigger chip, action badge, duration ms, timestamp), collapsible per-run details (messages digested, Thinking CoT trace via ThinkingAccordion, tool calls via ToolCard), amber-border highlight for the run opened from [Inspect Run]. Top header pill shows "Overseer: Idle"/"Overseer: Active" with pulse animation and opens the drawer; chat [Inspect Run] opens the drawer focused on the run. `GET /api/sessions/:id/overseer/runs` fetched on session change; `overseer_run_completed` WebSocket events refetch history and pulse the pill. App state/events split into `useOverseer` / `useSubagents` hooks to keep App.tsx under the 500-line hard cap. `npm run build` and `npm run lint` pass with zero errors; all files ≤ 500 lines.
 - [x] **Unit 6.1**: Frontend workspace scaffolding & design system — Vite + React + TypeScript + Tailwind workspace in `frontend/`, terminal dark theme (zinc/neutral-950 background, cyan accents, subtle 1px borders), UI primitives (`Button`, `Badge`, `Modal`, `Spinner`), typed REST API client (`src/api/client.ts`) mirroring the Rust route contracts, `useWebSocket` hook with auto-reconnect and `SystemEvent` dispatching, and the dark-mode App shell (top nav bar, session list, chat-stream placeholder for Unit 6.2, telemetry/subagent placeholder for Unit 6.3). `npm run build` (`tsc && vite build`) and `npm run lint` pass with zero errors.
 
 ---
@@ -182,6 +183,9 @@
 | Compilation | `npm run build` (`tsc && vite build`) in `frontend/` | **Pass — zero TypeScript errors** (2026-10-27, Phase 6 Unit 6.4) |
 | Linter | `npm run lint` in `frontend/` | **Pass — zero errors** (2026-10-27, Phase 6 Unit 6.4) |
 | Max File Size (<500 lines) | Script check | **Compliant** — largest frontend file App.tsx 494 lines (hard cap 500; target 350) (2026-10-27, Phase 6 Unit 6.4) |
+| Compilation | `npm run build` (`tsc && vite build`) in `frontend/` | **Pass — zero TypeScript errors** (2026-10-27, Phase 6 Unit 6.5) |
+| Linter | `npm run lint` in `frontend/` | **Pass — zero errors** (2026-10-27, Phase 6 Unit 6.5) |
+| Max File Size (<500 lines) | Script check | **Compliant** — largest frontend file App.tsx 421 / OverseerDrawer.tsx 294 / ChatView.tsx 356 lines (hard cap 500; target 350) (2026-10-27, Phase 6 Unit 6.5) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

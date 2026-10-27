@@ -16,6 +16,8 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { api } from "./api/client"
+import { useOverseer } from "./hooks/useOverseer"
+import { useSubagents } from "./hooks/useSubagents"
 import { useWebSocket } from "./hooks/useWebSocket"
 import { useCommandModals } from "./hooks/useCommandModals"
 import { useSessionActions } from "./hooks/useSessionActions"
@@ -24,6 +26,8 @@ import { Badge } from "@/components/ui/Badge"
 import { Spinner } from "@/components/ui/Spinner"
 import { Sidebar } from "@/components/sidebar/Sidebar"
 import { SubagentDrawer } from "@/components/sidebar/SubagentDrawer"
+import { OverseerDrawer } from "@/components/sidebar/OverseerDrawer"
+import { OverseerPill } from "@/components/sidebar/OverseerPill"
 import { ChatView } from "@/components/chat/ChatView"
 import { ModalsHost } from "@/components/modals/ModalsHost"
 import type {
@@ -31,7 +35,6 @@ import type {
   Project,
   Session,
   SessionId,
-  SystemEvent,
 } from "./types"
 import { SessionStatus } from "./types"
 
@@ -43,16 +46,10 @@ export function App(): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  /** Child subagent sessions of the active session. */
-  const [subagents, setSubagents] = useState<Session[]>([])
   /** Child session currently opened in the view-only inspector drawer. */
   const [selectedSubagentSessionId, setSelectedSubagentSessionId] = useState<SessionId | null>(null)
   /** Whether the right-hand telemetry sidebar is collapsed. */
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  /** Latest tool name observed per tracked subagent session. */
-  const [subagentCurrentTool, setSubagentCurrentTool] = useState<Record<SessionId, string>>({})
-  /** Subagent sessions marked interrupted by an abort (red badge). */
-  const [interruptedSubagents, setInterruptedSubagents] = useState<SessionId[]>([])
 
   const {
     status: wsStatus,
@@ -64,6 +61,24 @@ export function App(): JSX.Element {
   } = useWebSocket()
   const connected = wsStatus === "open"
   const activeModel = models.find((model) => model.isActive) ?? models[0] ?? null
+
+  const {
+    runs: overseerRuns,
+    open: overseerDrawerOpen,
+    openDrawer: openOverseerDrawer,
+    closeDrawer: closeOverseerDrawer,
+    highlightedRunId,
+    setHighlightedRunId,
+    active: overseerActive,
+  } = useOverseer({ activeSession, onEvent })
+
+  const {
+    subagents,
+    subagentCurrentTool,
+    interruptedSubagents,
+    setInterruptedSubagents,
+    clearInterruptedSubagents,
+  } = useSubagents({ activeSession, onEvent })
 
   const {
     handleCreateSession,
@@ -102,7 +117,7 @@ export function App(): JSX.Element {
   }, [activeSession, cancelSession, subagents])
 
   const handleResume = useCallback((): void => {
-    setInterruptedSubagents([])
+    clearInterruptedSubagents()
   }, [])
 
   const {
@@ -172,104 +187,6 @@ export function App(): JSX.Element {
     return () => clearInterval(pingTimer)
   }, [subscribe, ping, activeSession?.id])
 
-  // Refresh the child subagent list whenever the active session changes.
-  useEffect(() => {
-    let mounted = true
-    const refresh = async (): Promise<void> => {
-      if (activeSession === null) {
-        if (mounted) setSubagents([])
-        return
-      }
-      try {
-        const list = await api.fetchSessions()
-        if (!mounted) return
-        setSubagents(
-          list.filter((session) => session.parent_session_id === activeSession.id),
-        )
-      } catch {
-        if (mounted) setSubagents([])
-      }
-    }
-    refresh()
-    return () => {
-      mounted = false
-    }
-  }, [activeSession?.id])
-
-  // Dispatch live SystemEvent variants into subagent state.
-  const handleEvent = useCallback((event: SystemEvent): void => {
-    switch (event.type) {
-      case "subagent_spawned": {
-        if (event.parent_session_id !== activeSession?.id) {
-          return
-        }
-        void api
-          .fetchSession(event.child_session_id)
-          .then((child): void => {
-            setSubagents((prev) =>
-              prev.some((session) => session.id === child.id)
-                ? prev
-                : [child, ...prev],
-            )
-          })
-        return
-      }
-      case "subagent_completed": {
-        if (event.parent_session_id !== activeSession?.id) {
-          return
-        }
-        setSubagents((prev) =>
-          prev.map((session) =>
-            session.id === event.child_session_id
-              ? {
-                  ...session,
-                  status: event.success
-                    ? SessionStatus.Completed
-                    : SessionStatus.Faulted,
-                }
-              : session,
-          ),
-        )
-        setSubagentCurrentTool((prev) => {
-          const next = { ...prev }
-          delete next[event.child_session_id]
-          return next
-        })
-        return
-      }
-      case "tool_started": {
-        if (!subagents.some((session) => session.id === event.session_id)) {
-          return
-        }
-        setSubagentCurrentTool((prev) => ({
-          ...prev,
-          [event.session_id]: event.tool_name,
-        }))
-        return
-      }
-      case "tool_completed": {
-        if (!subagents.some((session) => session.id === event.session_id)) {
-          return
-        }
-        setSubagentCurrentTool((prev) => {
-          const next = { ...prev }
-          delete next[event.session_id]
-          return next
-        })
-        return
-      }
-      default:
-        return
-    }
-  }, [activeSession?.id, subagents])
-
-  useEffect(() => {
-    const unsubscribe = onEvent(handleEvent)
-    return () => {
-      unsubscribe()
-    }
-  }, [onEvent, handleEvent])
-
   const hasOpenModal =
     showModelPicker || showSessions || showOverseer || showHelp || questionPayload !== null
 
@@ -322,9 +239,7 @@ export function App(): JSX.Element {
           >
             {models[0]?.provider ?? "model"}
           </Button>
-          <Badge variant="overseer" size="sm">
-            overseer
-          </Badge>
+          <OverseerPill active={overseerActive} onClick={openOverseerDrawer} />
           <div className="flex items-center gap-1">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
@@ -410,6 +325,11 @@ export function App(): JSX.Element {
               onAbort={handleAbort}
               onResume={handleResume}
               hasOpenModal={hasOpenModal}
+              onInspectRun={(runId?: string): void => {
+                setHighlightedRunId(runId ?? null)
+                openOverseerDrawer()
+              }}
+              latestOverseerRunId={overseerRuns[0]?.id ?? null}
             />
           ) : (
             <div className="absolute inset-0 z-0 flex flex-col items-center justify-center text-terminal-muted pointer-events-none">
@@ -459,6 +379,13 @@ export function App(): JSX.Element {
           open={selectedSubagentSessionId !== null}
           onClose={(): void => setSelectedSubagentSessionId(null)}
           interruptedIds={interruptedSubagents}
+        />
+
+        <OverseerDrawer
+          open={overseerDrawerOpen}
+          onClose={closeOverseerDrawer}
+          runs={overseerRuns}
+          highlightedRunId={highlightedRunId}
         />
 
         <ModalsHost

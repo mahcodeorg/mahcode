@@ -29,6 +29,10 @@ interface ChatTranscriptProps {
   error: string | null
   tokenUsage: TokenUsage | null
   overseerPokeFor: (message: Message) => { action: string } | null
+  /** Fired when the user clicks [Inspect Run] on an overseer poke. */
+  onInspectRun?: (runId?: string) => void
+  /** Id of the most recent overseer run, used to highlight on inspect. */
+  latestOverseerRunId?: string | null
 }
 
 export function ChatTranscript({
@@ -39,6 +43,8 @@ export function ChatTranscript({
   error,
   tokenUsage,
   overseerPokeFor,
+  onInspectRun,
+  latestOverseerRunId = null,
 }: ChatTranscriptProps): JSX.Element {
   const assistantMessage: Message | null =
     compose === null || session === null
@@ -72,6 +78,11 @@ export function ChatTranscript({
           message={message}
           isStreaming={false}
           overseerPoke={overseerPokeFor(message)}
+          onInspectRun={
+            latestOverseerRunId !== null
+              ? (): void => onInspectRun?.(latestOverseerRunId)
+              : onInspectRun
+          }
         />
       ))}
 

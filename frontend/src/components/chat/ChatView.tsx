@@ -44,6 +44,10 @@ interface ChatViewProps {
   onResume: () => void
   /** Whether a command modal is currently open (abort keys + input disabled). */
   hasOpenModal?: boolean
+  /** Fired when the user clicks [Inspect Run] on an overseer poke. */
+  onInspectRun?: (runId?: string) => void
+  /** Id of the most recent overseer run, used to highlight on inspect. */
+  latestOverseerRunId?: string | null
 }
 
 const KNOWN_COMMANDS = ["models", "sessions", "overseer", "summary", "compact", "clear", "help"]
@@ -59,6 +63,8 @@ export function ChatView({
   onAbort,
   onResume,
   hasOpenModal = false,
+  onInspectRun,
+  latestOverseerRunId = null,
 }: ChatViewProps): JSX.Element {
   const [messages, setMessages] = useState<Message[]>(session?.messages ?? [])
   const [draft, setDraft] = useState("")
@@ -321,6 +327,8 @@ export function ChatView({
         error={error}
         tokenUsage={tokenUsage}
         overseerPokeFor={overseerPokeFor}
+        onInspectRun={onInspectRun}
+        latestOverseerRunId={latestOverseerRunId}
       />
 
       <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
