@@ -24,7 +24,8 @@ use mahcode_agent::{
     AgentRegistry, SubagentTool,
 };
 use mahcode_core::{
-    tool::ToolRegistry, EventBus, Message, Role, Session, SessionId, SessionStatus, SystemEvent,
+    tool::ToolRegistry, EventBus, Message, MessageId, Role, Session, SessionId, SessionStatus,
+    SystemEvent, ToolCall,
 };
 use mahcode_provider::{
     openai::{OpenAiConfig, OpenAiProvider},
@@ -36,7 +37,7 @@ use mahcode_tools::{
 };
 use tracing::debug;
 
-use crate::db::{Database, MessageRecord, ProjectRecord, SessionRecord, ToolCallRecord};
+use crate::db::{Database, ProjectRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
 use crate::AppState;
 
@@ -337,8 +338,8 @@ pub async fn dispatch_turn(
     let workspace_root = PathBuf::from(&project.path);
 
     // --- 3. Snapshot history before the user message is appended ------------
-    let history: Vec<Message> = match state.db.list_messages(&session_id) {
-        Ok(messages) => messages.into_iter().map(message_record_to_message).collect(),
+    let history: Vec<Message> = match load_session_history(&state.db, &session_id) {
+        Ok(messages) => messages,
         Err(error) => {
             publish_error(
                 &state.event_bus,
@@ -470,12 +471,16 @@ pub async fn dispatch_turn(
 
     let system_instructions = format!(
         concat!(
-            "You are mahcode, an autonomous pure-Rust coding assistant. Use the available tools to help the user.\n",
-            "Spawning Agents (`spawn_agent` / `subagent`):\n",
-            "- An agent is simply an isolated child/background process with its own context and tool loop.\n",
+            "You are mahcode, an interactive pure-Rust coding assistant.\n",
+            "Conversation & Tool Discipline:\n",
+            "- Treat every session as a fresh, isolated conversation. Do NOT assume leftover files or agent profiles on disk belong to the current conversation unless the user mentions them.\n",
+            "- When the user sends a greeting, asks a general question (e.g. \"can you help me?\"), or sends a brief/ambiguous follow-up (e.g. \"and\"), reply conversationally and ask what they would like to do. Do NOT autonomously scan the workspace, read files, or spawn agents unless the user asks you to inspect files or perform a task.\n",
+            "- Never call `spawn_agent` / `subagent` or modify files unless the user explicitly asks you to run an agent or make changes.\n",
+            "Spawning Agents (`spawn_agent` / `subagent`) when requested:\n",
+            "- An agent is an isolated child/background process with its own context and tool loop.\n",
             "- If a specific agent file exists (e.g. in `.mahcode/agents/<name>.md` or `.opencode/agent/<name>.md`, or specified via `path`), ",
             "`spawn_agent` loads its initial settings (`system_prompt`, `model`, `tools`) automatically.\n",
-            "- If no predefined agent profile is found, you MUST invent the agent on the fly by calling ",
+            "- If no predefined agent profile is found, invent the agent on the fly by calling ",
             "`spawn_agent({{ \"name\": \"<role-name>\", \"model\": \"{model}\", \"prompt\": \"<task instructions>\", \"system_prompt\": \"<agent persona/instructions>\" }})` ",
             "or `spawn_agent({{ \"path\": \"<path-to-agent.md>\", \"prompt\": \"<task instructions>\" }})`.\n",
             "- Always pass your current model (`\"{model}\"`) unless the user explicitly instructed you to use a specific model."
@@ -612,23 +617,70 @@ pub async fn dispatch_turn(
     }
 }
 
-/// Convert a persisted [`MessageRecord`] into a domain [`Message`].
-///
-/// Tool call attachments are not stored on the message row (they live in the
-/// `tool_calls` table), so they are rebuilt on demand by callers that need
-/// them; here the message is used for context assembly only.
-fn message_record_to_message(record: MessageRecord) -> Message {
-    Message {
-        id: record.id,
-        session_id: record.session_id,
-        role: record.role,
-        content: record.content,
-        tool_calls: Vec::new(),
-        tool_results: Vec::new(),
-        thinking: record.thinking,
-        token_usage: record.token_usage,
-        created_at: record.created_at,
+/// Reconstructs the full domain [`Message`] history for `session_id`,
+/// pairing persisted [`Role::Assistant`] messages with their [`ToolCall`]s
+/// and emitting matching [`Role::Tool`] result messages with valid `call_id`s
+/// so multi-turn provider requests retain complete tool context.
+fn load_session_history(db: &Database, session_id: &SessionId) -> Result<Vec<Message>, ServerError> {
+    let records = db.list_messages(session_id)?;
+    let tool_records = db.list_tool_calls(session_id)?;
+
+    let mut calls_by_message: std::collections::HashMap<MessageId, Vec<ToolCallRecord>> =
+        std::collections::HashMap::new();
+    for tc in tool_records {
+        if let Some(msg_id) = tc.message_id {
+            calls_by_message.entry(msg_id).or_default().push(tc);
+        }
     }
+
+    let mut history = Vec::with_capacity(records.len());
+    for record in records {
+        if record.role == Role::Tool {
+            // Reconstructed directly from `calls_by_message` below so every
+            // tool result carries its exact `call_id`.
+            continue;
+        }
+        let msg_tool_records = calls_by_message.remove(&record.id).unwrap_or_default();
+        let mut tool_calls = Vec::with_capacity(msg_tool_records.len());
+        let mut tool_messages = Vec::with_capacity(msg_tool_records.len());
+
+        let prefix = format!("{}:", record.id);
+        for tc in msg_tool_records {
+            let raw_call_id = tc
+                .id
+                .strip_prefix(&prefix)
+                .unwrap_or(&tc.id)
+                .to_string();
+            tool_calls.push(ToolCall {
+                id: raw_call_id.clone(),
+                name: tc.tool_name,
+                arguments: tc.arguments,
+            });
+            let output = tc
+                .result
+                .unwrap_or_else(|| "Interactive prompt presented to user.".to_string());
+            tool_messages.push(Message::tool(
+                record.session_id,
+                &raw_call_id,
+                &output,
+                tc.is_error,
+            ));
+        }
+
+        history.push(Message {
+            id: record.id,
+            session_id: record.session_id,
+            role: record.role,
+            content: record.content,
+            tool_calls,
+            tool_results: Vec::new(),
+            thinking: record.thinking,
+            token_usage: record.token_usage,
+            created_at: record.created_at,
+        });
+        history.extend(tool_messages);
+    }
+    Ok(history)
 }
 
 /// Persist every message a turn generated, skipping the user message (it was

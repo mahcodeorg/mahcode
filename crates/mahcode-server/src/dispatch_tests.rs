@@ -665,4 +665,61 @@ async fn subagent_tool_is_registered_in_tool_registry() {
     );
 }
 
+#[tokio::test]
+async fn second_turn_reconstructs_tool_calls_and_results_in_history() {
+    let Fixture {
+        mut state,
+        session_id,
+        _temp_dir,
+        ..
+    } = fixture();
+
+    std::fs::write(_temp_dir.path().join("note.txt"), "important note\n")
+        .expect("workspace file writes");
+
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        // Turn 1, Step 1: assistant calls `read`
+        vec![
+            StreamChunk::ToolCall(ToolCallDelta {
+                index: 0,
+                id: Some("call_note_1".to_string()),
+                name: Some("read".to_string()),
+                arguments_delta: r#"{"path": "note.txt"}"#.to_string(),
+            }),
+            StreamChunk::Done(None),
+        ],
+        // Turn 1, Step 2: assistant replies
+        vec![
+            StreamChunk::Content("Read note.txt.".to_string()),
+            StreamChunk::Done(None),
+        ],
+        // Turn 2, Step 1: assistant replies to follow-up
+        vec![
+            StreamChunk::Content("Still remember note.txt.".to_string()),
+            StreamChunk::Done(None),
+        ],
+    ]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(state.clone(), session_id, "read note".to_string(), None).await;
+    dispatch_turn(state.clone(), session_id, "what did you read?".to_string(), None).await;
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    // In Turn 2 (request index 2), the reconstructed history must include both
+    // the assistant message's `tool_calls` and the paired `Role::Tool` message
+    // with its `call_id` ("call_note_1").
+    let turn2_msgs = &requests[2].messages;
+    assert!(
+        turn2_msgs.iter().any(|m| m.role == Role::Assistant
+            && m.tool_calls.iter().any(|tc| tc.id == "call_note_1" && tc.name == "read")),
+        "expected reconstructed assistant tool_calls in Turn 2 history, got: {turn2_msgs:?}"
+    );
+    assert!(
+        turn2_msgs.iter().any(|m| m.role == Role::Tool
+            && m.tool_results.iter().any(|tr| tr.call_id == "call_note_1" && tr.output.contains("important note"))),
+        "expected reconstructed tool_results with call_id in Turn 2 history, got: {turn2_msgs:?}"
+    );
+}
+
 

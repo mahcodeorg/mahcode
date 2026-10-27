@@ -167,21 +167,24 @@ impl TranscriptState {
         self.auto_scroll
     }
 
-    /// Scrolls the viewport up by `lines` lines, anchored to the bottom of
-    /// the content.
+    /// Scrolls the viewport up by `lines` lines toward the top (`0`).
     ///
-    /// The offset is anchored to `max_scroll - lines`, where `max_scroll` is
-    /// the rendered content height minus the viewport height. This avoids
-    /// subtracting from a stale `u16::MAX` auto-scroll sentinel when
-    /// `push()` left `scroll_offset` at `u16::MAX`. Scrolling up manually
-    /// disables auto-scroll so the user can read backlog without the
-    /// viewport jumping back to the bottom.
+    /// When auto-scroll is active (or `scroll_offset` still holds the
+    /// `u16::MAX` sentinel), the first upward step anchors at `max_scroll`
+    /// (`content_height - viewport_height`) and subtracts `lines`. Subsequent
+    /// calls continue subtracting `lines` from the current `scroll_offset` so
+    /// the user can scroll all the way to the very top (`scroll_offset == 0`).
     pub fn scroll_up(&mut self, lines: u16) {
         let max_scroll = self
             .content_height
             .load(Ordering::Relaxed)
             .saturating_sub(self.viewport_height.load(Ordering::Relaxed));
-        self.scroll_offset = max_scroll.saturating_sub(lines);
+        let base = if self.auto_scroll || self.scroll_offset > max_scroll {
+            max_scroll
+        } else {
+            self.scroll_offset
+        };
+        self.scroll_offset = base.saturating_sub(lines);
         self.auto_scroll = false;
     }
 
@@ -190,11 +193,16 @@ impl TranscriptState {
     /// When the scroll reaches the very bottom of the content, auto-scroll
     /// is re-enabled so new output keeps pushing the viewport down.
     pub fn scroll_down(&mut self, lines: u16) {
-        self.scroll_offset = self.scroll_offset.saturating_add(lines);
         let max_scroll = self
             .content_height
             .load(Ordering::Relaxed)
             .saturating_sub(self.viewport_height.load(Ordering::Relaxed));
+        let base = if self.auto_scroll || self.scroll_offset > max_scroll {
+            max_scroll
+        } else {
+            self.scroll_offset
+        };
+        self.scroll_offset = base.saturating_add(lines).min(max_scroll);
         if self.scroll_offset >= max_scroll {
             self.auto_scroll = true;
         }
@@ -203,6 +211,7 @@ impl TranscriptState {
     /// Scrolls the viewport to the bottom.
     pub fn scroll_to_bottom(&mut self) {
         self.scroll_offset = u16::MAX;
+        self.auto_scroll = true;
     }
 
     /// Enables or disables auto-scroll to bottom.

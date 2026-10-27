@@ -82,20 +82,24 @@ fn transcript_selected_message_out_of_range_falls_back_to_last() {
 }
 
 #[test]
-fn transcript_state_scroll_up_anchors_to_content_bottom() {
+fn transcript_state_scroll_up_walks_all_the_way_to_top() {
     let mut state = TranscriptState::new();
+    state.set_auto_scroll(true);
     state.content_height.store(100, Ordering::Relaxed);
     state.viewport_height.store(20, Ordering::Relaxed);
-    // max_scroll = 80: scroll_up anchors at max_scroll - lines instead of
-    // subtracting from a stale u16::MAX auto-scroll sentinel.
+    // max_scroll = 80: first scroll_up anchors at max_scroll - lines (70).
     state.scroll_up(10);
     assert_eq!(state.scroll_offset, 70);
     assert!(!state.auto_scroll);
-    // Re-scrolling by the same amount re-anchors to the same offset; it does
-    // not keep walking up from the previous offset.
+    // Subsequent scroll_up calls continue walking up toward 0 instead of
+    // getting stuck at 70.
     state.scroll_up(10);
-    assert_eq!(state.scroll_offset, 70);
-    // Scrolling past the top clamps at zero.
+    assert_eq!(state.scroll_offset, 60);
+    for _ in 0..6 {
+        state.scroll_up(10);
+    }
+    assert_eq!(state.scroll_offset, 0);
+    // Scrolling past the top stays clamped at zero.
     state.scroll_up(1000);
     assert_eq!(state.scroll_offset, 0);
 }

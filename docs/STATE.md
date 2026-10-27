@@ -470,6 +470,12 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.19) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 979 / `app.rs` 976 / `tool_card.rs` 811 lines (hard cap 1,000) |
 
+| Phase 9 Unit 9.22 | Full-Session Top Scrolling & Multi-Turn Tool Context Reconstruction | **DONE** | 100% | Fixed `TranscriptState::scroll_up` and `scroll_down` so repeated upward scrolling walks all the way to `scroll_offset == 0` (the very top of the session) instead of re-anchoring at `max_scroll - lines`; reconstructed `tool_calls` and paired `Role::Tool` `tool_results` in `dispatch::load_session_history` across multi-turn sessions; refined `system_instructions` so conversational turns do not proactively scan leftover workspace files or spawn subagents unprompted |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.22) |
+| Test Suite | `cargo test --workspace` | **Pass — 312/312 `mahcode-tui` tests, all workspace tests passing** (2026-10-27, Phase 9 Unit 9.22) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.22) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 982 / `app_tests.rs` 979 / `transcript.rs` 958 lines (hard cap 1,000) |
+
 ---
 
 ## 5. Architectural Decision Log
