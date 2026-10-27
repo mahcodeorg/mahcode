@@ -185,7 +185,40 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 /// 7. Persist every generated assistant message and tool call, mark the session
 ///    `Idle` (or `Faulted` on failure), emit the status change, and release the
 ///    cancellation token.
-pub async fn dispatch_turn(state: AppState, session_id: SessionId, user_content: String) {
+// Resolve the default model name from the environment when the client did
+// not override it. Precedence: WIRELLM_BASE_URL maps to "wirellm/main",
+// ANTHROPIC_API_KEY maps to "claude-3-7-sonnet", OPENAI_API_KEY maps to
+// "gpt-4o", GEMINI_API_KEY maps to "gemini-2.5-flash", and when none are
+// set the model is "echo" (the built-in fallback provider).
+fn resolve_default_model() -> String {
+    if std::env::var("WIRELLM_BASE_URL").is_ok() {
+        return "wirellm/main".to_string();
+    }
+    if std::env::var("ANTHROPIC_API_KEY").is_ok() {
+        return "claude-3-7-sonnet".to_string();
+    }
+    if std::env::var("OPENAI_API_KEY").is_ok() {
+        return "gpt-4o".to_string();
+    }
+    if std::env::var("GEMINI_API_KEY").is_ok() {
+        return "gemini-2.5-flash".to_string();
+    }
+    "echo".to_string()
+}
+
+/// Execute one agent turn triggered by a client `SendMessage` command.
+///
+/// `model` is an optional client-supplied override (from
+/// [`ClientCommand::SendMessage`]). When `Some`, it wins over the
+/// environment-derived default; otherwise [`resolve_default_model`] picks the
+/// model name based on the configured credentials. The model name is passed
+/// to [`ContextConfig`] and is fully decoupled from the session's agent name.
+pub async fn dispatch_turn(
+    state: AppState,
+    session_id: SessionId,
+    user_content: String,
+    model: Option<String>,
+) {
     // --- 1. Load the session ------------------------------------------------
     let session_record = match state.db.get_session(&session_id) {
         Ok(Some(record)) => record,
@@ -291,6 +324,7 @@ pub async fn dispatch_turn(state: AppState, session_id: SessionId, user_content:
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider(&state);
+    let effective_model = model.unwrap_or_else(resolve_default_model);
     let config = ContextConfig {
         system_prompt: Some(
             "You are mahcode, an autonomous coding assistant. Use the available tools to help the user."
@@ -299,6 +333,7 @@ pub async fn dispatch_turn(state: AppState, session_id: SessionId, user_content:
         instruction_files: vec![PathBuf::from("AGENTS.md")],
         workspace_root,
         max_context_tokens: 128_000,
+        model: Some(effective_model),
     };
     let assembler = ContextAssembler::new(config).with_messages(history);
 

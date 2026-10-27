@@ -404,6 +404,7 @@ impl App {
                                 ws_sender.send(WsCommand::SendMessage {
                                     session_id,
                                     content,
+                                    model: self.active_model.clone(),
                                 });
                                 self.is_running = true;
                             }
@@ -418,6 +419,17 @@ impl App {
         }
 
         self.refresh_suggestions();
+    }
+
+    /// Handles a bracketed-paste event from the terminal: inserts `text` into
+    /// the input bar when no modal is active. Bracketed paste (together with
+    /// removing mouse capture) restores native OS text selection and Cmd+C in
+    /// Terminal/iTerm2.
+    pub fn handle_paste(&mut self, text: &str) {
+        if self.active_modal.is_none() {
+            self.input.insert_str(text);
+            self.refresh_suggestions();
+        }
     }
 
     /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate

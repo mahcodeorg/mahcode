@@ -30,6 +30,10 @@ pub struct ContextConfig {
     pub workspace_root: PathBuf,
     /// Hard cap on estimated context tokens.
     pub max_context_tokens: usize,
+    /// Model identifier used for the completion request, decoupled from the
+    /// session's agent name. Falls back to `"default"` in [`assemble`] when
+    /// `None`.
+    pub model: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -187,8 +191,13 @@ impl ContextAssembler {
             messages.push(Self::to_provider_message(message));
         }
 
+        let model = self
+            .config
+            .model
+            .clone()
+            .unwrap_or_else(|| "default".to_string());
         let request =
-            CompletionRequest::new(session.agent.clone(), messages).with_tools(tools.to_vec());
+            CompletionRequest::new(model, messages).with_tools(tools.to_vec());
 
         let estimated = self.estimate_request_tokens(&request);
         if estimated > self.config.max_context_tokens {

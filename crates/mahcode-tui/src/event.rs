@@ -25,16 +25,21 @@ pub enum TuiEvent {
     Resize(u16, u16),
     /// A scheduled tick from the handler's tick-rate interval.
     Tick,
+    /// A bracketed-paste payload from the terminal (e.g. Cmd+V or a drag
+    /// drop). Enabled by [`EnableBracketedPaste`](crossterm::event::EnableBracketedPaste)
+    /// in [`crate::terminal::TerminalGuard`].
+    Paste(String),
 }
 
 impl TuiEvent {
     /// Converts a crossterm [`Event`] into a [`TuiEvent`], returning `None` for
-    /// events the TUI does not handle (paste, focus, unknown sequences).
+    /// events the TUI does not handle (focus, unknown sequences).
     fn from_crossterm(event: Event) -> Option<Self> {
         match event {
             Event::Key(key) => Some(Self::Key(key)),
             Event::Mouse(mouse) => Some(Self::Mouse(mouse)),
             Event::Resize(columns, rows) => Some(Self::Resize(columns, rows)),
+            Event::Paste(text) => Some(Self::Paste(text)),
             _ => None,
         }
     }

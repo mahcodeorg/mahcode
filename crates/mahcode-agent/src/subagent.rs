@@ -357,6 +357,7 @@ impl SubagentTool {
             instruction_files: Vec::new(),
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
+            model: profile.model.clone(),
         };
         let context_assembler = ContextAssembler::new(context_config);
 
@@ -419,6 +420,7 @@ impl SubagentTool {
         let event_bus = self.event_bus.clone();
         let workspace_root = self.workspace_root.clone();
         let system_prompt = profile.system_prompt.clone();
+        let model = profile.model.clone();
         let agent_name = profile.name.clone();
 
         let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
@@ -433,6 +435,7 @@ impl SubagentTool {
                 instruction_files: Vec::new(),
                 workspace_root,
                 max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
+                model,
             };
             let context_assembler = ContextAssembler::new(context_config);
             let mut runner = SessionRunner::new(

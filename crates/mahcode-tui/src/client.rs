@@ -39,7 +39,15 @@ pub enum WsCommand {
     /// Request cancellation of the active cancellation token for a session.
     Cancel { session_id: SessionId },
     /// Append a user message to a session's transcript.
-    SendMessage { session_id: SessionId, content: String },
+    ///
+    /// When `model` is `Some`, it overrides the environment-derived default
+    /// model for this turn on the server (`dispatch_turn`).
+    SendMessage {
+        session_id: SessionId,
+        content: String,
+        #[serde(default)]
+        model: Option<String>,
+    },
 }
 
 /// Server-to-client message, received as a JSON text frame tagged with

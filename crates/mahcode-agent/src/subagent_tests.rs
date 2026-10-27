@@ -363,10 +363,12 @@ async fn test_foreground_subagent_returns_completion_text() {
     assert!(!result.is_error);
     assert_eq!(result.output, "The child says hello.");
 
-    // The provider received one request with the system prompt + task.
+    // The provider received one request with the system prompt + task. The
+    // profile declares no model, so the assembler falls back to "default"
+    // instead of deriving the model from the agent name.
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].model, "rust-coder");
+    assert_eq!(requests[0].model, "default");
     assert!(requests[0].messages.iter().any(|m| matches!(m.role, Role::System)));
     assert!(requests[0].messages.iter().any(|m| matches!(m.role, Role::User) && m.content == "say hello"));
 }

@@ -25,6 +25,7 @@ fn base_config(workspace_root: PathBuf) -> ContextConfig {
         instruction_files: vec![],
         workspace_root,
         max_context_tokens: usize::MAX,
+        model: Some("test-agent".to_string()),
     }
 }
 
@@ -92,6 +93,7 @@ fn test_loads_instruction_files_from_disk() {
         instruction_files: vec![PathBuf::from("AGENTS.md")],
         workspace_root: dir.path().to_path_buf(),
         max_context_tokens: usize::MAX,
+        model: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -112,6 +114,7 @@ fn test_missing_instruction_file_is_skipped() {
         instruction_files: vec![PathBuf::from("does-not-exist.md")],
         workspace_root: dir.path().to_path_buf(),
         max_context_tokens: usize::MAX,
+        model: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -134,6 +137,7 @@ fn test_multiple_instruction_files_are_concatenated_in_order() {
         instruction_files: vec![PathBuf::from("AGENTS.md"), PathBuf::from("RULES.md")],
         workspace_root: dir.path().to_path_buf(),
         max_context_tokens: usize::MAX,
+        model: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();

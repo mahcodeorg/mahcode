@@ -77,7 +77,7 @@ fn transcript_widget_renders_user_message_in_card() {
         theme: &theme(),
         renderer: &renderer(),
         width: 60,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 60, 10);
@@ -119,7 +119,7 @@ fn transcript_widget_user_message_card_wraps_within_card() {
         theme: &theme(),
         renderer: &renderer(),
         width: 20,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 20, 10);
@@ -151,7 +151,7 @@ fn transcript_widget_renders_overseer_poke() {
         theme: &theme(),
         renderer: &renderer(),
         width: 60,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 60, 10);
@@ -187,7 +187,7 @@ fn transcript_widget_inlines_thinking_and_tools() {
         theme: &theme(),
         renderer: &renderer(),
         width: 80,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 80, 30);
@@ -216,7 +216,7 @@ fn transcript_widget_renders_thinking_indicator_while_active() {
         theme: &theme(),
         renderer: &renderer(),
         width: 80,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 80, 10);
@@ -245,7 +245,7 @@ fn transcript_widget_no_thinking_indicator_when_thinking_finished() {
         theme: &theme(),
         renderer: &renderer(),
         width: 80,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 80, 10);
@@ -270,17 +270,17 @@ fn transcript_widget_renders_turn_footer() {
         theme: &theme(),
         renderer: &renderer(),
         width: 80,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 80, 10);
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("Mahcode-Coder · WireLLM: Main · 1.2s"));
-    // Agent name: magenta bold.
+    assert!(text.contains("Code · WireLLM: Main · 1.2s"));
+    // Agent name: magenta bold ("Code").
     assert!(buf.content().iter().any(|cell| {
-        cell.symbol() == "M"
+        cell.symbol() == "C"
             && cell.style().fg == Some(Color::Rgb(217, 70, 239))
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
@@ -314,7 +314,7 @@ fn transcript_widget_no_turn_footer_while_streaming() {
         theme: &theme(),
         renderer: &renderer(),
         width: 80,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 80, 10);
@@ -341,7 +341,7 @@ fn transcript_widget_scroll_offset_changes_visible_lines() {
         theme: &theme(),
         renderer: &renderer(),
         width: 40,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let buf0 = render_to_buffer(widget0, area);
@@ -353,7 +353,7 @@ fn transcript_widget_scroll_offset_changes_visible_lines() {
         theme: &theme(),
         renderer: &renderer(),
         width: 40,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let buf1 = render_to_buffer(widget1, area);
@@ -381,7 +381,7 @@ fn transcript_widget_auto_scrolls_to_bottom() {
         theme: &theme(),
         renderer: &renderer(),
         width: 40,
-        agent_label: "Mahcode-Coder",
+        agent_label: "Code",
         model_label: "WireLLM: Main",
     };
     let area = Rect::new(0, 0, 40, 3);

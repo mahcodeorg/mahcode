@@ -50,6 +50,10 @@ fn crossterm_events_map_to_tui_events() {
         TuiEvent::from_crossterm(crossterm::event::Event::Resize(80, 24)),
         Some(TuiEvent::Resize(80, 24))
     ));
+    assert!(matches!(
+        TuiEvent::from_crossterm(crossterm::event::Event::Paste("hello, world".into())),
+        Some(TuiEvent::Paste(text)) if text == "hello, world"
+    ));
 
     // Events the TUI does not handle map to None.
     assert_eq!(TuiEvent::from_crossterm(crossterm::event::Event::FocusGained), None);

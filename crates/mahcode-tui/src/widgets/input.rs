@@ -50,7 +50,7 @@ pub struct InputState {
     pub history: Vec<String>,
     /// Index into `history` while navigating (`None` = editing live buffer).
     pub history_index: Option<usize>,
-    /// Agent name shown in the input subline (e.g. `"Mahcode-Coder"`).
+    /// Agent name shown in the input subline (e.g. `"Code"`).
     pub agent_label: String,
     /// Model shown in the input subline (e.g. `"WireLLM: Main"`).
     pub model_label: String,
@@ -65,7 +65,7 @@ impl Default for InputState {
             cursor: 0,
             history: Vec::new(),
             history_index: None,
-            agent_label: "Mahcode-Coder".to_string(),
+            agent_label: "Code".to_string(),
             model_label: "WireLLM: Main".to_string(),
             reasoning_label: "high".to_string(),
         }

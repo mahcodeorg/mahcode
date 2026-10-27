@@ -11,7 +11,7 @@
 - Phase 7: Terminal TUI Client (`mahcode-tui`) (100%)
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **692/692 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 126 Rust files ≤ 994 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **711/711 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 128 Rust files ≤ 898 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
 **Last Updated:** 2026-10-27
 **Active Lead Agent:** Orchestrator / Manager
 
@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8), model name decoupling & bracketed paste (9.9) |
 
 ---
 
@@ -168,6 +168,21 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
   - `crates/mahcode-cli/src/handlers.rs`: the event loop increments `animation_tick` on ticks while a turn is running.
   - Tests: rewritten `layout_tests.rs`, `input_tests.rs`, `transcript_tests.rs`, `telemetry_tests.rs`, `app_tests.rs`; new `app_render_tests.rs`; render tests moved out of `app_tests.rs`.
   - Gates: `cargo check --workspace`, `cargo test --workspace` (708/708), `cargo clippy --workspace --all-targets -- -D warnings` all pass; max file size 875 lines.
+
+- [x] **Unit 9.9**: Model Name Decoupling, Provider Fix, Bracketed Paste & Native Mouse Selection —
+  - `crates/mahcode-agent/src/context.rs`: added `pub model: Option<String>` to `ContextConfig`; `assemble` uses `config.model.unwrap_or_else(|| "default")` instead of `session.agent.clone()`.
+  - `crates/mahcode-agent/src/context_tests.rs`, `runner_tests.rs`, `subagent.rs`, `subagent_tests.rs`: all `ContextConfig` constructions provide `model`; subagent model assertion updated to `"default"` fallback.
+  - `crates/mahcode-server/src/dispatch.rs`: `dispatch_turn(state, session_id, user_content, model)`; new `resolve_default_model()` (WIRELLM_BASE_URL → "wirellm/main", ANTHROPIC_API_KEY → "claude-3-7-sonnet", OPENAI_API_KEY → "gpt-4o", GEMINI_API_KEY → "gemini-2.5-flash", else "echo"); client `model` override wins; model passed to `ContextConfig`.
+  - `crates/mahcode-server/src/ws.rs`: `ClientCommand::SendMessage` gains `#[serde(default)] pub model: Option<String>`; forwarded to `dispatch_turn`.
+  - `crates/mahcode-tui/src/client.rs`: `WsCommand::SendMessage` gains `#[serde(default)] pub model: Option<String>`.
+  - `crates/mahcode-cli/src/handlers.rs`: TUI sends `model: app.active_model.clone()`; `handle_run` sends `model: None`; `resolve_or_create_session` default agent changed from `"coder"` to `"Code"`; event loop handles `TuiEvent::Paste`.
+  - `crates/mahcode-tui/src/widgets/input.rs`: default `agent_label` is now `"Code"`; subline renders `Code · <Model> · <reasoning>` (default reasoning `"high"`).
+  - `crates/mahcode-tui/src/widgets/input_tests.rs`, `app_tests.rs`, `app_render_tests.rs`, `widgets/transcript_tests.rs`, `lib_tests.rs`: `"Mahcode-Coder"` assertions/fixtures updated to `"Code"`.
+  - `crates/mahcode-tui/src/terminal.rs`: removed `EnableMouseCapture`/`DisableMouseCapture` (restores native OS text selection & Cmd+C); `TerminalGuard::new` enables `EnableBracketedPaste`, `restore` disables `DisableBracketedPaste`.
+  - `crates/mahcode-tui/src/event.rs`: new `TuiEvent::Paste(String)` variant; `from_crossterm` maps `Event::Paste(text)`.
+  - `crates/mahcode-tui/src/app.rs`: new `App::handle_paste(text)` — inserts into `self.input` when no modal is active.
+  - `crates/mahcode-tui/src/event_tests.rs`, `app_tests.rs`: new tests verifying paste mapping and paste-into-input (including ignored-while-modal).
+  - Gates: `cargo check --workspace` pass; `cargo test --workspace` **711/711**; `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; max file size 898 lines.
 
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
@@ -376,6 +391,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.8) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 875 / `app.rs` 801 lines (hard cap 1,000) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 937 / `app_tests.rs` 994 lines; new `telemetry.rs` 91 / `telemetry_tests.rs` 97 lines (hard cap 1,000) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.9) |
+| Test Suite | `cargo test --workspace` | **Pass — 711/711 tests** (2026-10-27, Phase 9 Unit 9.9; +3 vs Unit 9.8 baseline: 1 new event paste test, 3 new app paste tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.9) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 898 lines (hard cap 1,000) |
 
 ---
 

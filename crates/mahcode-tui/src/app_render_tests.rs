@@ -29,7 +29,7 @@ fn render_draws_body_input_and_status_without_panicking() {
     assert!(!text.contains("Type a message..."));
     assert!(text.contains("/work/mahcode:main"));
     assert!(text.contains("0.0K (0%)"));
-    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
+    assert!(text.contains("Code · WireLLM: Main · high"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
 }
@@ -149,7 +149,7 @@ fn render_shows_agent_model_reasoning_subline() {
     let mut app = App::new();
     app.input.model_label = "claude-3-7-sonnet".to_string();
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Mahcode-Coder · claude-3-7-sonnet · high"));
+    assert!(buf_text(&buf).contains("Code · claude-3-7-sonnet · high"));
 }
 
 #[test]
@@ -333,11 +333,11 @@ fn render_shows_turn_footer_after_completion() {
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("Done."));
-    assert!(text.contains("Mahcode-Coder · WireLLM: Main · 1.2s"));
+    assert!(text.contains("Code · WireLLM: Main · 1.2s"));
     assert!(!text.contains("+ Thought ·"));
-    // Agent name: magenta bold.
+    // Agent name: magenta bold ("Code").
     assert!(buf.content().iter().any(|cell| {
-        cell.symbol() == "M"
+        cell.symbol() == "C"
             && cell.style().fg == Some(Color::Rgb(217, 70, 239))
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));

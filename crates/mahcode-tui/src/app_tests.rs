@@ -471,7 +471,7 @@ fn enter_dispatches_send_message_to_ws_sender() {
     // ...and dispatched to the daemon over the WebSocket.
     let command = rx.try_recv().expect("a SendMessage command should be dispatched");
     assert!(
-        matches!(command, WsCommand::SendMessage { session_id: _, content } if content == "hello, world")
+        matches!(command, WsCommand::SendMessage { session_id: _, content, .. } if content == "hello, world")
     );
     assert!(app.input.is_empty());
 }
@@ -504,6 +504,31 @@ fn slash_command_without_session_still_opens_modal() {
     app.handle_key_event(enter(), &sender);
 
     assert!(matches!(app.active_modal, Some(TuiModal::ModelPicker)));
+}
+
+#[test]
+fn paste_inserts_text_into_input() {
+    let mut app = App::new();
+    app.handle_paste("hello, world");
+    assert_eq!(app.input.buffer, "hello, world");
+    assert_eq!(app.input.cursor, "hello, world".len());
+}
+
+#[test]
+fn paste_activates_slash_command_suggestions() {
+    let mut app = App::new();
+    app.handle_paste("/model");
+    assert!(app.command_suggestions.active);
+    assert_eq!(app.input.buffer, "/model");
+}
+
+#[test]
+fn paste_is_ignored_while_modal_is_active() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Help);
+    app.handle_paste("hello");
+    assert!(app.input.is_empty());
+    assert!(!app.command_suggestions.active);
 }
 
 

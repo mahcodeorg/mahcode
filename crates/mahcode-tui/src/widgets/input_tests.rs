@@ -34,7 +34,7 @@ fn input_state_defaults() {
     assert!(state.history.is_empty());
     assert_eq!(state.history_index, None);
     assert!(state.is_empty());
-    assert_eq!(state.agent_label, "Mahcode-Coder");
+    assert_eq!(state.agent_label, "Code");
     assert_eq!(state.model_label, "WireLLM: Main");
     assert_eq!(state.reasoning_label, "high");
 }
@@ -300,20 +300,20 @@ fn input_widget_renders_agent_model_reasoning_subline() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
+    assert!(text.contains("Code · WireLLM: Main · high"));
 
     // Subline sits on the bottom row inside the card (row 3 of a 5-row
     // area: top padding row 1, text rows 1-2, subline row 3, bottom pad
     // row 4), starting after the left border and LEFT_PAD columns (col 3).
     let subline_row = 3 * area.width as usize;
     let agent_cell = &buf.content()[subline_row + 3];
-    assert_eq!(agent_cell.symbol(), "M");
+    assert_eq!(agent_cell.symbol(), "C");
     // Agent name: magenta + bold.
     assert_eq!(agent_cell.fg, AGENT_NAME_COLOR);
     assert!(agent_cell.modifier.contains(Modifier::BOLD));
 
-    // Model name follows "Mahcode-Coder · ".
-    let model_col = 3 + "Mahcode-Coder · ".chars().count();
+    // Model name follows "Code · ".
+    let model_col = 3 + "Code · ".chars().count();
     let model_cell = &buf.content()[subline_row + model_col];
     assert_eq!(model_cell.symbol(), "W");
     // Model name: bright (bold primary) text.
@@ -345,7 +345,7 @@ fn input_widget_subline_has_bottom_padding() {
         assert_eq!(cell.bg, BOX_BG);
     }
     let text = all_text(&buf);
-    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
+    assert!(text.contains("Code · WireLLM: Main · high"));
 }
 
 #[test]

@@ -103,20 +103,35 @@ fn ws_command_serializes_with_command_tag() {
         serde_json::to_string(&WsCommand::SendMessage {
             session_id,
             content: "hello".into(),
+            model: None,
         })
         .expect("serializes"),
         format!(
-            r#"{{"command":"send_message","session_id":"{session_str}","content":"hello"}}"#
+            r#"{{"command":"send_message","session_id":"{session_str}","content":"hello","model":null}}"#
         )
     );
 
-    // Round-trip.
+    // Round-trip: explicit model survives serialization.
+    let command: WsCommand = serde_json::from_str(
+        r#"{"command":"send_message","session_id":"00000000-0000-0000-0000-000000000000","content":"hi","model":"wirellm/main"}"#,
+    )
+    .expect("deserializes");
+    assert!(
+        matches!(
+            command,
+            WsCommand::SendMessage { ref content, ref model, .. }
+                if content == "hi" && model.as_deref() == Some("wirellm/main")
+        ),
+        "unexpected: {command:?}"
+    );
+
+    // Round-trip: missing model defaults to None.
     let command: WsCommand = serde_json::from_str(
         r#"{"command":"send_message","session_id":"00000000-0000-0000-0000-000000000000","content":"hi"}"#,
     )
     .expect("deserializes");
     assert!(
-        matches!(command, WsCommand::SendMessage { ref content, .. } if content == "hi"),
+        matches!(command, WsCommand::SendMessage { ref content, ref model, .. } if content == "hi" && model.is_none()),
         "unexpected: {command:?}"
     );
 }

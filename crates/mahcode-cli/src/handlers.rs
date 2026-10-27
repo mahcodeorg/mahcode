@@ -225,6 +225,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         app.animation_tick = app.animation_tick.wrapping_add(1);
                     }
                 }
+                Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
                 Ok(_) => {} // mouse, resize: no dedicated handling yet
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
@@ -278,7 +279,7 @@ async fn resolve_or_create_session(base_url: &str) -> Result<SessionId, CliError
         &format!("{base_url}/api/sessions"),
         &json!({
             "project_id": project_id,
-            "agent": "coder",
+            "agent": "Code",
             "title": "Interactive Session",
         }),
     )
@@ -378,6 +379,7 @@ pub async fn handle_run(
     client.sender().send(WsCommand::SendMessage {
         session_id,
         content: prompt,
+        model: None,
     });
 
     if let Ok(Some(WsServerMessage::Error { message })) =

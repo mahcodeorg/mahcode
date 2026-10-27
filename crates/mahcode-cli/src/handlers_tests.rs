@@ -259,7 +259,7 @@ async fn resolve_or_create_session_creates_interactive_session_when_empty() {
         .expect("session list decodes");
     assert_eq!(sessions.len(), 1, "exactly one session must exist");
     assert_eq!(sessions[0].id, session_id);
-    assert_eq!(sessions[0].agent, "coder");
+    assert_eq!(sessions[0].agent, "Code");
     assert_eq!(sessions[0].title.as_deref(), Some("Interactive Session"));
     assert!(!sessions[0].project_id.is_empty());
 

@@ -231,6 +231,7 @@ fn test_runner_with_config(
         instruction_files: vec![],
         workspace_root: workspace_root.to_path_buf(),
         max_context_tokens: usize::MAX,
+        model: None,
     };
     let context_assembler = ContextAssembler::new(context_config);
     let runner = SessionRunner::new(

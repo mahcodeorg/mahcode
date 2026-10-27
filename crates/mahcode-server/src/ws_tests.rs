@@ -289,6 +289,7 @@ async fn send_message_appends_user_message() {
         &serde_json::to_string(&ClientCommand::SendMessage {
             session_id,
             content: "hello from the socket".into(),
+            model: None,
         })
         .expect("send_message serializes"),
     )
@@ -351,6 +352,7 @@ async fn send_message_to_unknown_session_receives_error() {
         &serde_json::to_string(&ClientCommand::SendMessage {
             session_id: SessionId::new(),
             content: "ghost message".into(),
+            model: None,
         })
         .expect("send_message serializes"),
     )

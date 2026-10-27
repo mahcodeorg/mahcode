@@ -238,7 +238,7 @@ async fn unknown_session_publishes_error_and_returns() {
     let mut rx = bus.subscribe();
     let missing = SessionId::new();
 
-    dispatch_turn(state.clone(), missing, "hello".to_string()).await;
+    dispatch_turn(state.clone(), missing, "hello".to_string(), None).await;
 
     let event = next_event(&mut rx).await;
     assert_error_event(&event, Some(missing), "not found");
@@ -263,7 +263,7 @@ async fn echo_mode_runs_full_turn_and_persists_messages() {
         } = fixture();
         let mut rx = bus.subscribe();
 
-        dispatch_turn(state.clone(), session_id, "help".to_string()).await;
+        dispatch_turn(state.clone(), session_id, "help".to_string(), None).await;
 
         // Session finished idle and released its cancellation token.
         let session = state
@@ -348,7 +348,7 @@ async fn tool_call_is_executed_and_persisted() {
     ]));
     state.provider = Some(provider.clone());
 
-    dispatch_turn(state.clone(), session_id, "read the readme".to_string()).await;
+    dispatch_turn(state.clone(), session_id, "read the readme".to_string(), None).await;
 
     let session = state
         .db
@@ -428,7 +428,7 @@ async fn provider_error_marks_session_faulted() {
 
     state.provider = Some(Arc::new(FailingProvider));
 
-    dispatch_turn(state.clone(), session_id, "crash me".to_string()).await;
+    dispatch_turn(state.clone(), session_id, "crash me".to_string(), None).await;
 
     let session = state
         .db
@@ -474,7 +474,7 @@ async fn step_progress_is_published_to_event_bus() {
         ]]));
         state.provider = Some(provider);
 
-        dispatch_turn(state.clone(), session_id, "say done".to_string()).await;
+        dispatch_turn(state.clone(), session_id, "say done".to_string(), None).await;
 
         let events = collect_events(&mut rx).await;
         assert!(

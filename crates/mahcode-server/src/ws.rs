@@ -49,7 +49,16 @@ pub enum ClientCommand {
     /// for a session.
     Cancel { session_id: SessionId },
     /// Append a user message to a session's transcript.
-    SendMessage { session_id: SessionId, content: String },
+    ///
+    /// When `model` is `Some`, it overrides the environment-derived default
+    /// model for this turn (`dispatch_turn`). Missing on the wire defaults to
+    /// `None`, which lets the server resolve the model from the environment.
+    SendMessage {
+        session_id: SessionId,
+        content: String,
+        #[serde(default)]
+        model: Option<String>,
+    },
 }
 
 /// Server-to-client message, sent as a JSON text frame.
@@ -223,13 +232,17 @@ fn process_command(
                 debug!(%session_id, "cancellation requested via websocket");
             }
         }
-        ClientCommand::SendMessage { session_id, content } => {
+        ClientCommand::SendMessage {
+            session_id,
+            content,
+            model,
+        } => {
             // The agent turn runs in the background so the command round trip
             // stays fast; progress and results stream back through the event
             // bus as [`SystemEvent`]s.
             let state = state.clone();
             tokio::spawn(async move {
-                crate::dispatch::dispatch_turn(state, session_id, content).await;
+                crate::dispatch::dispatch_turn(state, session_id, content, model).await;
             });
         }
     }
