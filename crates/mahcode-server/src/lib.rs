@@ -24,6 +24,7 @@ pub mod assets;
 pub mod db;
 pub mod daemon;
 pub mod dispatch;
+pub mod dispatch_compact;
 pub mod error;
 pub mod mcp;
 pub mod routes;
@@ -35,6 +36,7 @@ pub use db::{
 };
 pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use dispatch::dispatch_turn;
+pub use dispatch_compact::dispatch_compact;
 pub use error::ServerError;
 pub use mcp::{handle_mcp_request, mcp_handler, JsonRpcRequest, JsonRpcResponse};
 pub use routes::{AppState, build_router};

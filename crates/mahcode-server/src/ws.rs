@@ -59,6 +59,14 @@ pub enum ClientCommand {
         #[serde(default)]
         model: Option<String>,
     },
+    /// Synthesize a structured compaction checkpoint for `session_id`,
+    /// streaming `ThinkingDelta` and `TokenDelta` chunks to the client while
+    /// preserving earlier messages for visual history.
+    Compact {
+        session_id: SessionId,
+        #[serde(default)]
+        model: Option<String>,
+    },
 }
 
 /// Server-to-client message, sent as a JSON text frame.
@@ -272,6 +280,15 @@ fn process_command(
             let state = state.clone();
             tokio::spawn(async move {
                 crate::dispatch::dispatch_turn(state, session_id, content, model).await;
+            });
+        }
+        ClientCommand::Compact { session_id, model } => {
+            if subscribed_session.is_some() {
+                *subscribed_session = Some(session_id);
+            }
+            let state = state.clone();
+            tokio::spawn(async move {
+                crate::dispatch_compact::dispatch_compact(state, session_id, model).await;
             });
         }
     }

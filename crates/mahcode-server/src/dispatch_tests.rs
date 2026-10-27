@@ -722,4 +722,92 @@ async fn second_turn_reconstructs_tool_calls_and_results_in_history() {
     );
 }
 
+#[tokio::test]
+async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_next_turn_context() {
+    let Fixture {
+        mut state,
+        bus,
+        session_id,
+        ..
+    } = fixture();
+    let mut rx = bus.subscribe();
+
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        // Turn 1: initial conversation turn
+        vec![
+            StreamChunk::Content("Initial detailed response about architecture.".to_string()),
+            StreamChunk::Done(None),
+        ],
+        // Compaction turn: streams Thinking + Content
+        vec![
+            StreamChunk::Thinking("Summarizing key decisions...".to_string()),
+            StreamChunk::Content("### Objective & Current Goal\nArchitecture established.".to_string()),
+            StreamChunk::Done(None),
+        ],
+        // Turn 2 (after compaction): follow-up turn
+        vec![
+            StreamChunk::Content("Continuing from checkpoint.".to_string()),
+            StreamChunk::Done(None),
+        ],
+    ]));
+    state.provider = Some(provider.clone());
+
+    // 1. Run Turn 1
+    dispatch_turn(state.clone(), session_id, "explain the architecture".to_string(), None).await;
+    let _ = collect_events(&mut rx).await;
+
+    // 2. Run Compaction (`/compact`)
+    crate::dispatch_compact::dispatch_compact(state.clone(), session_id, None).await;
+    let compact_events = collect_events(&mut rx).await;
+
+    assert!(
+        compact_events.iter().any(|ev| matches!(
+            ev,
+            SystemEvent::ThinkingDelta { delta, .. } if delta.contains("Summarizing key decisions")
+        )),
+        "expected ThinkingDelta during compaction, got: {compact_events:?}"
+    );
+    assert!(
+        compact_events.iter().any(|ev| matches!(
+            ev,
+            SystemEvent::TokenDelta { delta, .. } if delta.contains("Architecture established")
+        )),
+        "expected TokenDelta during compaction, got: {compact_events:?}"
+    );
+    assert!(
+        compact_events.iter().any(|ev| matches!(
+            ev,
+            SystemEvent::CompactionCompleted { session_id: sid, original_message_count: 2, compacted_message_count: 1, .. }
+                if *sid == session_id
+        )),
+        "expected CompactionCompleted event, got: {compact_events:?}"
+    );
+
+    // 3. Visual history in SQLite still has Turn 1 User + Assistant AND the compaction Assistant message.
+    let db_messages = state.db.list_messages(&session_id).expect("messages load");
+    assert_eq!(db_messages.len(), 4);
+    assert_eq!(db_messages[0].role, Role::User);
+    assert_eq!(db_messages[0].content, "explain the architecture");
+    assert_eq!(db_messages[1].role, Role::Assistant);
+    assert_eq!(db_messages[2].role, Role::Assistant);
+    assert!(db_messages[2].content.contains("Architecture established."));
+    assert_eq!(db_messages[3].role, Role::System);
+    assert!(db_messages[3].content.starts_with("<conversation-checkpoint>"));
+
+    // 4. Run Turn 2: verify the LLM request starts from `<conversation-checkpoint>` and does NOT resend Turn 1!
+    dispatch_turn(state.clone(), session_id, "what is next?".to_string(), None).await;
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let post_compact_msgs = &requests[2].messages;
+    assert!(
+        post_compact_msgs.iter().any(|m| m.role == Role::System && m.content.starts_with("<conversation-checkpoint>")),
+        "expected `<conversation-checkpoint>` in post-compaction request, got: {post_compact_msgs:?}"
+    );
+    assert!(
+        !post_compact_msgs.iter().any(|m| m.content == "explain the architecture"),
+        "pre-compaction user message must NOT be resent to LLM after compaction, got: {post_compact_msgs:?}"
+    );
+}
+
 

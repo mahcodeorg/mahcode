@@ -48,6 +48,14 @@ pub enum WsCommand {
         #[serde(default)]
         model: Option<String>,
     },
+    /// Compact the session's conversation context into a structured checkpoint,
+    /// streaming thinking and summary deltas back to the client while keeping
+    /// the visual transcript history intact.
+    Compact {
+        session_id: SessionId,
+        #[serde(default)]
+        model: Option<String>,
+    },
 }
 
 /// Server-to-client message, received as a JSON text frame tagged with

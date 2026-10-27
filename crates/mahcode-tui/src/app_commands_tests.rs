@@ -255,3 +255,84 @@ fn command_suggestion_state_clone_and_default() {
     assert_eq!(clone, state);
     assert_eq!(CommandSuggestionState::default().selected, 0);
 }
+
+#[test]
+fn slash_compact_sends_compact_ws_command_streams_summary_and_recalculates_tokens() {
+    let mut app = App::new();
+    let sid = mahcode_core::SessionId::new();
+    app.active_session_id = Some(sid);
+    app.transcript
+        .push(crate::TranscriptItem::User("initial question".to_string()));
+    app.session_token_usage.input_tokens = 12_500;
+    app.session_token_usage.output_tokens = 3_200;
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = crate::TuiWsSender::test_new(tx);
+
+    type_text(&mut app, "/compact", &sender);
+    app.handle_key_event(enter(), &sender);
+
+    // 1. `/compact` sets `is_running = true` and dispatches `WsCommand::Compact`.
+    assert!(app.is_running);
+    let cmd = rx.try_recv().expect("Compact command sent");
+    assert_eq!(
+        cmd,
+        crate::WsCommand::Compact {
+            session_id: sid,
+            model: Some("main".to_string()),
+        }
+    );
+
+    // 2. Server streams ThinkingDelta + TokenDelta + CompactionCompleted + TurnCompleted.
+    let msg_id = mahcode_core::MessageId::new();
+    app.handle_server_message(
+        crate::WsServerMessage::Event(mahcode_core::SystemEvent::ThinkingDelta {
+            session_id: sid,
+            message_id: msg_id,
+            delta: "Analyzing conversation history...".to_string(),
+        }),
+        &sender,
+    );
+    app.handle_server_message(
+        crate::WsServerMessage::Event(mahcode_core::SystemEvent::TokenDelta {
+            session_id: sid,
+            message_id: msg_id,
+            delta: "### Objective & Current Goal\nCompacted summary.".to_string(),
+        }),
+        &sender,
+    );
+    app.handle_server_message(
+        crate::WsServerMessage::Event(mahcode_core::SystemEvent::CompactionCompleted {
+            session_id: sid,
+            original_message_count: 4,
+            compacted_message_count: 1,
+            tokens_before: 15_700,
+            tokens_after: 420,
+        }),
+        &sender,
+    );
+    app.handle_server_message(
+        crate::WsServerMessage::Event(mahcode_core::SystemEvent::TurnCompleted {
+            session_id: sid,
+            duration_ms: 850,
+        }),
+        &sender,
+    );
+
+    // 3. Visual history remains intact AND the streamed compaction result is appended.
+    assert!(!app.is_running);
+    assert_eq!(app.transcript.items().len(), 2);
+    assert!(matches!(
+        &app.transcript.items()[0],
+        crate::TranscriptItem::User(t) if t == "initial question"
+    ));
+    assert!(matches!(
+        &app.transcript.items()[1],
+        crate::TranscriptItem::Assistant { content, thinking: Some(_), .. }
+            if content.contains("Compacted summary.")
+    ));
+
+    // 4. Token usage is recalculated to the post-compaction token count.
+    assert_eq!(app.session_token_usage.input_tokens, 420);
+    assert_eq!(app.session_token_usage.output_tokens, 0);
+}

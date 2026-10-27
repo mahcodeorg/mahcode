@@ -399,8 +399,9 @@ impl App {
                         .command_suggestions
                         .matches
                         .get(self.command_suggestions.selected)
+                        .cloned()
                     {
-                        app_modal::execute_suggestion(self, suggestion.command);
+                        app_modal::execute_suggestion(self, suggestion.command, ws_sender);
                         return;
                     }
                     // No matches: fall through to the normal Enter handling
@@ -523,97 +524,45 @@ impl App {
                     return;
                 }
                 if let Some(content) = self.input.submit() {
-                    let command = content
-                        .split_whitespace()
-                        .next()
-                        .and_then(|word| word.strip_prefix('/'));
-                    let is_slash = content.trim_start().starts_with('/');
-                    match command {
-                        Some("model") | Some("models") => {
-                            self.active_modal = Some(TuiModal::ModelPicker);
-                            self.modal_selected = 0;
-                            self.modal_filter.clear();
-                        }
-                        Some("sessions") => {
-                            self.active_modal = Some(TuiModal::Sessions);
-                            self.modal_selected = 0;
-                            self.modal_filter.clear();
-                        }
-                        Some("new") => {
-                            app_modal::start_new_session(self);
-                        }
-                        Some("overseer") => {
-                            self.active_modal = Some(TuiModal::Overseer);
-                            self.modal_selected = 0;
-                            self.modal_filter.clear();
-                        }
-                        Some("help") => {
-                            self.active_modal = Some(TuiModal::Help);
-                        }
-                        Some("clear") => {
-                            self.transcript.clear();
-                        }
-                        Some("thinking") | Some("thoughts") => {
-                            app_modal::toggle_thinking_expanded(self);
-                        }
-                        Some("rename") => {
-                            let title = content
-                                .trim_start_matches('/')
-                                .strip_prefix("rename")
-                                .unwrap_or("")
-                                .trim()
-                                .to_string();
-                            if title.is_empty() {
-                                app_modal::open_rename_modal(self);
-                            } else {
-                                app_modal::rename_session(self, title);
+                    if !app_modal::handle_slash_command(self, &content, ws_sender) {
+                        let session_id = match self.active_session_id {
+                            Some(id) => id,
+                            None => {
+                                // No active session yet (e.g. "+ New
+                                // session" was just selected): allocate a
+                                // fresh session id optimistically so the
+                                // server lazily creates the session on the
+                                // first message.
+                                let id = SessionId::new();
+                                self.active_session_id = Some(id);
+                                id
                             }
-                        }
-                        Some(_) if is_slash => {
-                            self.transcript.push(TranscriptItem::System(format!(
-                                "Unknown command '{content}'. Type /help for available commands."
-                            )));
-                        }
-                        _ => {
-                            let session_id = match self.active_session_id {
-                                Some(id) => id,
-                                None => {
-                                    // No active session yet (e.g. "+ New
-                                    // session" was just selected): allocate a
-                                    // fresh session id optimistically so the
-                                    // server lazily creates the session on the
-                                    // first message.
-                                    let id = SessionId::new();
-                                    self.active_session_id = Some(id);
-                                    id
-                                }
-                            };
-                            if self.is_running {
-                                // A turn is already active: queue the message
-                                // instead of interrupting it. It renders at
-                                // once with a `[Queued]` badge and is
-                                // dispatched when the active turn completes.
-                                let id = self.queued_next_id;
-                                self.queued_next_id = id.wrapping_add(1);
-                                self.queued_messages.push(QueuedMessage {
-                                    id,
-                                    content: content.clone(),
-                                });
-                                self.transcript.scroll_to_bottom();
-                                self.transcript.push(TranscriptItem::QueuedUser {
-                                    text: content,
-                                    id,
-                                });
-                            } else {
-                                self.transcript.scroll_to_bottom();
-                                self.transcript.push(TranscriptItem::User(content.clone()));
-                                ws_sender.send(WsCommand::SendMessage {
-                                    session_id,
-                                    content,
-                                    model: self.active_model.clone(),
-                                });
-                                self.is_running = true;
-                            }
+                        };
+                        if self.is_running {
+                            // A turn is already active: queue the message
+                            // instead of interrupting it. It renders at
+                            // once with a `[Queued]` badge and is
+                            // dispatched when the active turn completes.
+                            let id = self.queued_next_id;
+                            self.queued_next_id = id.wrapping_add(1);
+                            self.queued_messages.push(QueuedMessage {
+                                id,
+                                content: content.clone(),
+                            });
+                            self.transcript.scroll_to_bottom();
+                            self.transcript.push(TranscriptItem::QueuedUser {
+                                text: content,
+                                id,
+                            });
+                        } else {
+                            self.transcript.scroll_to_bottom();
+                            self.transcript.push(TranscriptItem::User(content.clone()));
+                            ws_sender.send(WsCommand::SendMessage {
+                                session_id,
+                                content,
+                                model: self.active_model.clone(),
+                            });
+                            self.is_running = true;
                         }
                     }
                 }
@@ -924,6 +873,23 @@ impl App {
                             .session_token_usage
                             .cache_write_tokens
                             .saturating_add(token_usage.cache_write_tokens);
+                    }
+                    SystemEvent::CompactionCompleted {
+                        tokens_before,
+                        tokens_after,
+                        ..
+                    } => {
+                        self.session_token_usage = TokenUsage {
+                            input_tokens: tokens_after as u64,
+                            output_tokens: 0,
+                            reasoning_tokens: 0,
+                            cache_read_tokens: 0,
+                            cache_write_tokens: 0,
+                        };
+                        self.status_hint = Some(format!(
+                            "✓ Context compacted ({tokens_before} → {tokens_after} tokens)"
+                        ));
+                        self.status_hint_ttl = STATUS_HINT_TTL;
                     }
                     SystemEvent::SessionRenamed { title, .. } => {
                         self.session_title = title;

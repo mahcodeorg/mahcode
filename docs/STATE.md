@@ -505,6 +505,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 315/315 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.28) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.28) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 993 / `transcript.rs` 979 / `app_tests.rs` 976 / `tool_card.rs` 944 / `markdown.rs` 942 lines (hard cap 1,000) |
+| Phase 9 Unit 9.29 | OpenCode Streaming Compaction (`dispatch_compact`) & Token Recalculation | **DONE** | 100% | Added `WsCommand::Compact` / `ClientCommand::Compact` and dedicated `crates/mahcode-server/src/dispatch_compact.rs` module; wired `/compact` in TUI (`handle_slash_command` / `execute_suggestion`) to stream thinking (`ThinkingDelta`) and structured Markdown compaction summary (`TokenDelta`) live into the transcript; persisted both the visual assistant summary and a `<conversation-checkpoint>` system anchor so subsequent LLM turns start from the checkpoint while preserving full visual scrollback; recalculated `session_token_usage` on `CompactionCompleted` and session reload |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.29) |
+| Test Suite | `cargo test --workspace` | **Pass — 316/316 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.29) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.29) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `transcript.rs` 979 / `app_tests.rs` 976 / `app.rs` 959 / `tool_card.rs` 944 / `markdown.rs` 942 lines (hard cap 1,000) |
 
 ---
 

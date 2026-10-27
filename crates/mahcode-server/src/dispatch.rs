@@ -86,6 +86,17 @@ impl EchoProvider {
                 "Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or WIRELLM_BASE_URL and restart the daemon.",
             ]
             .join("\n"),
+            s if s.starts_with("summarize our conversation") => [
+                "### Objective & Current Goal",
+                "Interactive coding session compacted.",
+                "### Constraints & Technical Decisions",
+                "Retained active session context and decisions.",
+                "### Completed Work & Key Files",
+                "Previous turns summarized into this checkpoint.",
+                "### Active State & Next Steps",
+                "Ready to continue from the compacted checkpoint.",
+            ]
+            .join("\n"),
             _ => {
                 let mut message = Self::help_text();
                 message.push_str(
@@ -208,7 +219,7 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 ///
 /// The default model is `"main"` — the `wirellm/` provider prefix is stripped
 /// before the model id reaches the provider (see [`dispatch_turn`]).
-fn resolve_default_model() -> String {
+pub(crate) fn resolve_default_model() -> String {
     "main".to_string()
 }
 
@@ -246,7 +257,7 @@ fn provisional_title(user_content: &str) -> String {
 /// Load `session_id`, creating it (and a default project if the store is
 /// empty) on first reference. Returns the session record and whether it was
 /// just created lazily. The provisional title is derived from `user_content`.
-fn load_or_create_session(
+pub(crate) fn load_or_create_session(
     state: &AppState,
     session_id: SessionId,
     user_content: &str,
@@ -621,9 +632,23 @@ pub async fn dispatch_turn(
 /// pairing persisted [`Role::Assistant`] messages with their [`ToolCall`]s
 /// and emitting matching [`Role::Tool`] result messages with valid `call_id`s
 /// so multi-turn provider requests retain complete tool context.
-fn load_session_history(db: &Database, session_id: &SessionId) -> Result<Vec<Message>, ServerError> {
-    let records = db.list_messages(session_id)?;
+///
+/// When the session has been compacted via `/compact`, only messages starting
+/// from the most recent `<conversation-checkpoint>` system message are included
+/// in the returned LLM context, while earlier rows remain in SQLite so the
+/// user's visual transcript stays intact.
+pub(crate) fn load_session_history(
+    db: &Database,
+    session_id: &SessionId,
+) -> Result<Vec<Message>, ServerError> {
+    let all_records = db.list_messages(session_id)?;
     let tool_records = db.list_tool_calls(session_id)?;
+
+    let start_idx = all_records
+        .iter()
+        .rposition(|r| r.role == Role::System && r.content.starts_with("<conversation-checkpoint>"))
+        .unwrap_or(0);
+    let records = &all_records[start_idx..];
 
     let mut calls_by_message: std::collections::HashMap<MessageId, Vec<ToolCallRecord>> =
         std::collections::HashMap::new();
@@ -671,10 +696,10 @@ fn load_session_history(db: &Database, session_id: &SessionId) -> Result<Vec<Mes
             id: record.id,
             session_id: record.session_id,
             role: record.role,
-            content: record.content,
+            content: record.content.clone(),
             tool_calls,
             tool_results: Vec::new(),
-            thinking: record.thinking,
+            thinking: record.thinking.clone(),
             token_usage: record.token_usage,
             created_at: record.created_at,
         });
@@ -736,7 +761,7 @@ fn persist_turn_messages(
 }
 
 /// Best-effort publication of an error event for `session_id`.
-fn publish_error(bus: &EventBus, session_id: SessionId, message: String) {
+pub(crate) fn publish_error(bus: &EventBus, session_id: SessionId, message: String) {
     let _ = bus.publish(SystemEvent::ErrorOccurred {
         session_id: Some(session_id),
         message,

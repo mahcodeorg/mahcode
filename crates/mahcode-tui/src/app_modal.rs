@@ -145,49 +145,111 @@ pub(crate) fn refresh_suggestions(app: &mut App) {
 }
 
 /// Executes a command chosen from the suggestions popup: opens the
-/// corresponding modal or performs the local action, then clears the
+/// corresponding modal or performs the local/remote action, then clears the
 /// input buffer and dismisses the popup.
-pub(crate) fn execute_suggestion(app: &mut App, command: &str) {
+pub(crate) fn execute_suggestion(app: &mut App, command: &str, ws_sender: &crate::TuiWsSender) {
+    let _ = handle_slash_command(app, command, ws_sender);
+    app.input.clear();
+    app.command_suggestions = CommandSuggestionState::default();
+}
+
+/// Dispatches a slash command string (e.g. `"/model"`, `"/compact"`,
+/// `"/rename My Title"`). Returns `true` if `content` started with `'/'`
+/// (whether recognized or reported as an unknown command).
+pub(crate) fn handle_slash_command(
+    app: &mut App,
+    content: &str,
+    ws_sender: &crate::TuiWsSender,
+) -> bool {
+    let command = content
+        .split_whitespace()
+        .next()
+        .and_then(|word| word.strip_prefix('/'));
+    let is_slash = content.trim_start().starts_with('/');
     match command {
-        "/model" | "/models" => {
+        Some("model") | Some("models") => {
             app.active_modal = Some(TuiModal::ModelPicker);
             app.modal_selected = 0;
             app.modal_filter.clear();
+            true
         }
-        "/sessions" => {
+        Some("sessions") => {
             app.active_modal = Some(TuiModal::Sessions);
             app.modal_selected = 0;
             app.modal_filter.clear();
+            true
         }
-        "/new" => {
+        Some("new") => {
             start_new_session(app);
+            true
         }
-        "/rename" => {
-            open_rename_modal(app);
-        }
-        "/overseer" => {
+        Some("overseer") => {
             app.active_modal = Some(TuiModal::Overseer);
             app.modal_selected = 0;
             app.modal_filter.clear();
+            true
         }
-        "/help" => {
+        Some("help") => {
             app.active_modal = Some(TuiModal::Help);
+            true
         }
-        "/clear" => {
+        Some("clear") => {
             app.transcript.clear();
+            true
         }
-        "/compact" => {
-            app.transcript.push(TranscriptItem::System(
-                "Context compaction triggered.".to_string(),
-            ));
+        Some("compact") => {
+            trigger_compaction(app, ws_sender);
+            true
         }
-        "/thinking" | "/thoughts" => {
+        Some("thinking") | Some("thoughts") => {
             toggle_thinking_expanded(app);
+            true
         }
-        _ => {}
+        Some("rename") => {
+            let title = content
+                .trim_start_matches('/')
+                .strip_prefix("rename")
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if title.is_empty() {
+                open_rename_modal(app);
+            } else {
+                rename_session(app, title);
+            }
+            true
+        }
+        Some(_) if is_slash => {
+            app.transcript.push(TranscriptItem::System(format!(
+                "Unknown command '{content}'. Type /help for available commands."
+            )));
+            true
+        }
+        _ => false,
     }
-    app.input.clear();
-    app.command_suggestions = CommandSuggestionState::default();
+}
+
+/// Triggers an OpenCode-style context compaction turn on the daemon for the
+/// active session: sets the session running so the thinking indicator and
+/// streamed summary appear in the transcript.
+pub(crate) fn trigger_compaction(app: &mut App, ws_sender: &crate::TuiWsSender) {
+    if app.is_running {
+        return;
+    }
+    let session_id = match app.active_session_id {
+        Some(id) => id,
+        None => {
+            let id = mahcode_core::SessionId::new();
+            app.active_session_id = Some(id);
+            id
+        }
+    };
+    app.transcript.scroll_to_bottom();
+    ws_sender.send(crate::WsCommand::Compact {
+        session_id,
+        model: app.active_model.clone(),
+    });
+    app.is_running = true;
 }
 
 /// Toggles the expanded/collapsed state of all thinking blocks in the transcript
