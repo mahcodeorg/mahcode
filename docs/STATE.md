@@ -475,6 +475,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 312/312 `mahcode-tui` tests, all workspace tests passing** (2026-10-27, Phase 9 Unit 9.22) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.22) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 982 / `app_tests.rs` 979 / `transcript.rs` 958 lines (hard cap 1,000) |
+| Phase 9 Unit 9.23 | Persistent SQLite Storage in `~/.local/share/mahcode` | **DONE** | 100% | Moved daemon SQLite database (`mahcode.db`), transcripts (`transcripts/`), and PID file from `std::env::temp_dir()` (wiped by macOS on reboot) to `~/.local/share/mahcode/` per ADR-006; ensured `Database::open` and `PidFile::acquire` auto-create parent directories; validated listen address before touching PID/DB in `start_server` |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.23) |
+| Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.23) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.23) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 982 / `app_tests.rs` 979 / `transcript.rs` 958 lines (hard cap 1,000) |
 
 ---
 

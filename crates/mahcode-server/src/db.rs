@@ -334,9 +334,15 @@ impl Database {
     /// `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000`)
     /// and creates the schema if it does not yet exist.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ServerError> {
-        let conn = Connection::open(path.as_ref())?;
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let conn = Connection::open(path)?;
         let db = Self::initialize(conn)?;
-        debug!("opened mahcode-server database at {:?}", path.as_ref());
+        debug!("opened mahcode-server database at {:?}", path);
         Ok(db)
     }
 

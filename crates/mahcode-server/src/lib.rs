@@ -33,7 +33,7 @@ pub mod ws;
 pub use db::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
 };
-pub use daemon::{DaemonConfig, PidFile, start_server};
+pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use dispatch::dispatch_turn;
 pub use error::ServerError;
 pub use mcp::{handle_mcp_request, mcp_handler, JsonRpcRequest, JsonRpcResponse};

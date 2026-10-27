@@ -20,7 +20,9 @@ use std::time::Duration;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::size as terminal_size;
 use mahcode_core::{Role, SessionId, TokenUsage};
-use mahcode_server::{DaemonConfig, MessageRecord, ProjectRecord, SessionRecord, start_server};
+use mahcode_server::{
+    DaemonConfig, MessageRecord, ProjectRecord, SessionRecord, default_data_dir, start_server,
+};
 use mahcode_tui::{
     App, EventHandler, SidePanelMode, TerminalGuard, ThinkingState, ToolCardState, TranscriptItem,
     TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage, modals::SessionSummary,
@@ -42,13 +44,14 @@ const WS_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 const TUI_TICK_RATE: Duration = Duration::from_millis(33);
 
 /// Daemon paths shared by every handler; only host/port are overridden per
-/// invocation.
+/// invocation. Stored under `~/.local/share/mahcode/` (or `MAHCODE_DATA_DIR`)
+/// so sessions and transcripts survive OS reboots.
 fn daemon_paths() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
-    let tmp = std::env::temp_dir();
+    let dir = default_data_dir();
     (
-        tmp.join("mahcode-daemon.pid"),
-        tmp.join("mahcode-daemon.db"),
-        tmp.join("mahcode-daemon-transcripts"),
+        dir.join("mahcode-daemon.pid"),
+        dir.join("mahcode.db"),
+        dir.join("transcripts"),
     )
 }
 

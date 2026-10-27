@@ -86,3 +86,20 @@ fn acquire_overwrites_stale_dead_pid() {
         "stale pid is overwritten with ours"
     );
 }
+
+#[test]
+fn daemon_config_defaults_to_persistent_data_dir_not_temp_dir() {
+    let config = super::daemon::DaemonConfig::default();
+    assert!(
+        config.db_path.ends_with("mahcode.db"),
+        "expected db_path to end with mahcode.db, got {:?}",
+        config.db_path
+    );
+    if std::env::var_os("HOME").is_some() && std::env::var_os("MAHCODE_DATA_DIR").is_none() {
+        assert!(
+            config.db_path.to_string_lossy().contains(".local/share/mahcode"),
+            "expected persistent ~/.local/share/mahcode directory so sessions survive OS reboots, got {:?}",
+            config.db_path
+        );
+    }
+}

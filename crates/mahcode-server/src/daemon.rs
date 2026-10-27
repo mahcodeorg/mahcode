@@ -43,6 +43,11 @@ impl PidFile {
     /// Acquire the pid file at `path`.
     pub fn acquire(path: impl AsRef<Path>) -> Result<Self, ServerError> {
         let path = path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
         let pid = process::id();
 
         if let Some(contents) =
@@ -110,15 +115,30 @@ pub struct DaemonConfig {
     pub transcripts_dir: PathBuf,
 }
 
+/// Returns the persistent data directory (`~/.local/share/mahcode`), falling
+/// back to `std::env::temp_dir()` only when `HOME` is unset.
+pub fn default_data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("MAHCODE_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("mahcode");
+    }
+    std::env::temp_dir()
+}
+
 impl Default for DaemonConfig {
     fn default() -> Self {
-        let tmp = std::env::temp_dir();
+        let dir = default_data_dir();
         Self {
             host: "127.0.0.1".to_string(),
             port: 4040,
-            pid_file: tmp.join("mahcode-daemon.pid"),
-            db_path: tmp.join("mahcode-daemon.db"),
-            transcripts_dir: tmp.join("mahcode-daemon-transcripts"),
+            pid_file: dir.join("mahcode-daemon.pid"),
+            db_path: dir.join("mahcode.db"),
+            transcripts_dir: dir.join("transcripts"),
         }
     }
 }
@@ -151,6 +171,16 @@ pub async fn start_server(
     wirellm_url: Option<String>,
     wirellm_key: Option<String>,
 ) -> Result<(), ServerError> {
+    // 0. Validate listen address before touching PID file or SQLite.
+    let addr: SocketAddr = format!("{}:{}", config.host, config.port)
+        .parse()
+        .map_err(|e| {
+            ServerError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid listen address: {e}"),
+            ))
+        })?;
+
     // 1. PID file: held for the entire lifetime of this call.
     let _pid_file = PidFile::acquire(&config.pid_file)?;
 
@@ -169,14 +199,6 @@ pub async fn start_server(
     let router = build_router(state);
 
     // 3. Bind and serve.
-    let addr: SocketAddr = format!("{}:{}", config.host, config.port)
-        .parse()
-        .map_err(|e| {
-            ServerError::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("invalid listen address: {e}"),
-            ))
-        })?;
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "mahcode server listening");
 

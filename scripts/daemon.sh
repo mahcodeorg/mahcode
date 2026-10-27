@@ -10,8 +10,10 @@ DEBUG_BIN="$PROJECT_ROOT/target/debug/mahcode"
 CARGO_BIN="$HOME/.cargo/bin/mahcode"
 PORT="${PORT:-4040}"
 HOST="${HOST:-127.0.0.1}"
-PID_FILE="/tmp/mahcode-daemon.pid"
-LOG_FILE="/tmp/mahcode-daemon.log"
+DATA_DIR="${MAHCODE_DATA_DIR:-$HOME/.local/share/mahcode}"
+mkdir -p "$DATA_DIR"
+PID_FILE="$DATA_DIR/mahcode-daemon.pid"
+LOG_FILE="$DATA_DIR/mahcode-daemon.log"
 
 build() {
     echo "==> Building release binary..."
