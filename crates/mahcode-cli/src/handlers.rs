@@ -1,0 +1,330 @@
+//! Subcommand handlers for the `mahcode` CLI.
+//!
+//! Each handler maps one [`crate::cli::Commands`] variant to an action:
+//! starting the Axum daemon (`serve`), launching the embedded Web UI (`web`),
+//! entering the terminal TUI (`tui`), running an agent turn (`run`), or
+//! inspecting configuration (`config`). [`dispatch`] routes a resolved
+//! [`Commands`] value to the corresponding handler.
+//!
+//! All handlers are async: the daemon, the WebSocket client, and the TUI
+//! event loop are all driven by [`tokio`]. Handlers never spawn the daemon
+//! themselves — [`ensure_daemon_running`](crate::daemon_mgr::ensure_daemon_running)
+//! guarantees one is reachable first, auto-spawning a detached
+//! `mahcode serve` process when needed.
+
+use std::str::FromStr;
+use std::time::Duration;
+
+use crossterm::event::KeyCode;
+use mahcode_core::SessionId;
+use mahcode_server::{DaemonConfig, start_server};
+use mahcode_tui::{
+    App, EventHandler, TuiEvent, TuiWsClient, TerminalGuard, WsClientConfig, WsCommand,
+    WsServerMessage,
+};
+use tokio::time;
+
+use crate::cli::Commands;
+use crate::config::MahcodeConfig;
+use crate::daemon_mgr::{ensure_daemon_running, open_browser};
+use crate::error::CliError;
+
+/// How long to wait for an auto-spawned daemon to become healthy.
+const DAEMON_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long to wait for a daemon reply after submitting a user message.
+const WS_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+/// Tick rate of the TUI event loop.
+const TUI_TICK_RATE: Duration = Duration::from_millis(250);
+
+/// Daemon paths shared by every handler; only host/port are overridden per
+/// invocation.
+fn daemon_paths() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let tmp = std::env::temp_dir();
+    (
+        tmp.join("mahcode-daemon.pid"),
+        tmp.join("mahcode-daemon.db"),
+        tmp.join("mahcode-daemon-transcripts"),
+    )
+}
+
+/// Build the [`DaemonConfig`] for `serve` on `host:port`, reusing the
+/// standard daemon data directories from `config`'s defaults.
+fn daemon_config(host: &str, port: u16) -> DaemonConfig {
+    let (pid_file, db_path, transcripts_dir) = daemon_paths();
+    DaemonConfig {
+        host: host.to_string(),
+        port,
+        pid_file,
+        db_path,
+        transcripts_dir,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `serve` — run the Axum daemon in the foreground
+// ---------------------------------------------------------------------------
+
+/// Start the Axum daemon on `host:port` (overrides from CLI flags win over
+/// `config`) and run it in the foreground until a shutdown signal
+/// (SIGINT/SIGTERM) requests graceful shutdown.
+///
+/// Server failures are surfaced as [`CliError::Server`].
+pub async fn handle_serve(
+    port: Option<u16>,
+    host: Option<String>,
+    config: &MahcodeConfig,
+) -> Result<(), CliError> {
+    let port = port.unwrap_or_else(|| config.server_port());
+    let host = host.unwrap_or_else(|| config.server_host());
+
+    tracing::info!(%host, %port, "starting mahcode daemon in foreground");
+    start_server(daemon_config(&host, port), None)
+        .await
+        .map_err(|e| CliError::Server(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// `web` — launch the embedded Web UI
+// ---------------------------------------------------------------------------
+
+/// Ensure a daemon is reachable on `host:port`, print the active Web UI URL,
+/// and open it in the default browser unless `no_open` is set.
+///
+/// When the daemon is down it is auto-spawned detached (see
+/// [`ensure_daemon_running`]); CLI `port`/`host` overrides are honored by the
+/// spawned daemon.
+pub async fn handle_web(
+    port: Option<u16>,
+    no_open: bool,
+    config: &MahcodeConfig,
+) -> Result<(), CliError> {
+    let port = port.unwrap_or_else(|| config.server_port());
+    let host = config.server_host();
+    let url = format!("http://{host}:{port}/");
+
+    let mut runtime_config = config.clone();
+    runtime_config.server_port = Some(port);
+
+    ensure_daemon_running(&runtime_config, DAEMON_STARTUP_TIMEOUT)?;
+
+    if !no_open {
+        open_browser(&url).map_err(|e| {
+            CliError::Daemon(format!("failed to open browser at {url}: {e}"))
+        })?;
+    }
+
+    println!("mahcode Web UI: {url}");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// `tui` — terminal user interface
+// ---------------------------------------------------------------------------
+
+/// Ensure a daemon is running, then enter terminal raw mode, connect the
+/// WebSocket client to the daemon, and run the [`App`] event loop until the
+/// user quits (`q`) or the connection drops.
+///
+/// The terminal is restored on exit (including on error) via
+/// [`TerminalGuard`] RAII.
+pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Result<(), CliError> {
+    let host = config.server_host();
+    let port = config.server_port();
+    ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
+
+    let session_id = match session.as_deref() {
+        Some(s) => Some(
+            SessionId::from_str(s)
+                .map_err(|e| CliError::Config(format!("invalid session id '{s}': {e}")))?,
+        ),
+        None => None,
+    };
+
+    let ws_url = format!("ws://{host}:{port}/api/ws");
+    let ws_config = WsClientConfig {
+        url: ws_url.clone(),
+        session_id,
+        ..Default::default()
+    };
+
+    let mut client = TuiWsClient::connect(ws_config)
+        .await
+        .map_err(|e| CliError::Tui(format!("failed to connect to daemon at {ws_url}: {e}")))?;
+    let sender = client.sender();
+
+    let mut guard = TerminalGuard::new().map_err(|e| CliError::Tui(e.to_string()))?;
+    let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+    let mut terminal =
+        ratatui::Terminal::new(backend).map_err(|e| CliError::Tui(e.to_string()))?;
+    let mut events =
+        EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
+    let mut app = App::new();
+
+    loop {
+        terminal
+            .draw(|frame| app.render(frame))
+            .map_err(|e| CliError::Tui(e.to_string()))?;
+
+        tokio::select! {
+            msg = client.next() => match msg {
+                Some(msg) => app.handle_server_message(msg),
+                None => break, // client shut down: the daemon is gone
+            },
+            event = events.next() => match event {
+                Ok(TuiEvent::Key(key)) if key.code == KeyCode::Char('q') => break,
+                Ok(TuiEvent::Key(key)) => app.handle_key_event(key, &sender),
+                Ok(_) => {} // mouse, resize, tick: no dedicated handling yet
+                Err(e) => return Err(CliError::Tui(e.to_string())),
+            },
+        }
+    }
+
+    let _ = guard.restore();
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// `run` — run an agent turn
+// ---------------------------------------------------------------------------
+
+/// Run one agent turn.
+///
+/// With no `prompt`, delegates to [`handle_tui`]. With a prompt, ensures a
+/// daemon is running, connects the WebSocket client, and submits the message
+/// to `session_id` (from `--continue-session`, or a fresh session) via
+/// [`WsCommand::SendMessage`]. A best-effort short wait surfaces an immediate
+/// daemon error reply (for example "no such session") without blocking on a
+/// daemon that never acknowledges.
+pub async fn handle_run(
+    prompt: Option<String>,
+    continue_session: Option<String>,
+    config: &MahcodeConfig,
+) -> Result<(), CliError> {
+    let Some(prompt) = prompt else {
+        return handle_tui(None, config).await;
+    };
+
+    // Fail fast on a malformed session id before involving the daemon.
+    let session_id = match continue_session.as_deref() {
+        Some(s) => SessionId::from_str(s).map_err(|e| {
+            CliError::Config(format!("invalid session id '{s}': {e}"))
+        })?,
+        None => SessionId::new(),
+    };
+
+    ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
+
+    let host = config.server_host();
+    let port = config.server_port();
+    let ws_url = format!("ws://{host}:{port}/api/ws");
+
+    let mut client = TuiWsClient::connect(WsClientConfig {
+        url: ws_url.clone(),
+        session_id: Some(session_id),
+        ..Default::default()
+    })
+    .await
+    .map_err(|e| {
+        CliError::Tui(format!("failed to connect to daemon at {ws_url}: {e}"))
+    })?;
+    client.sender().send(WsCommand::SendMessage {
+        session_id,
+        content: prompt,
+    });
+
+    if let Ok(Some(WsServerMessage::Error { message })) =
+        time::timeout(WS_REPLY_TIMEOUT, client.next()).await
+    {
+        return Err(CliError::Daemon(format!("daemon rejected message: {message}")));
+    }
+
+    println!(
+        "mahcode: message submitted to session {session_id} \
+         (attach with `mahcode tui --session {session_id}`)"
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// `config` — inspect resolved configuration
+// ---------------------------------------------------------------------------
+
+/// Output the resolved configuration in TOML format, or the value of a single
+/// key when `key` is given.
+pub fn handle_config(key: Option<String>, config: &MahcodeConfig) -> Result<(), CliError> {
+    match key.as_deref() {
+        None => {
+            for (key, value) in config_entries(config) {
+                println!("{key} = {value}");
+            }
+        }
+        Some(key) => {
+            if !CONFIG_KEYS.contains(&key) {
+                return Err(CliError::Config(format!(
+                    "unknown configuration key: {key}"
+                )));
+            }
+            println!("{key} = {}", config_value(key, config));
+        }
+    }
+    Ok(())
+}
+
+/// Recognized configuration keys, in file order.
+const CONFIG_KEYS: &[&str] = &[
+    "default_model",
+    "default_agent",
+    "server_port",
+    "server_host",
+    "wirellm_url",
+];
+
+/// TOML literal for a configuration field: quoted strings, bare integers,
+/// empty string when unset.
+fn config_value(key: &str, config: &MahcodeConfig) -> String {
+    match key {
+        "default_model" => opt_string(config.default_model.as_deref()),
+        "default_agent" => opt_string(config.default_agent.as_deref()),
+        "server_port" => config.server_port().to_string(),
+        "server_host" => format!("{:?}", config.server_host()),
+        "wirellm_url" => opt_string(config.wirellm_url.as_deref()),
+        _ => String::new(),
+    }
+}
+
+/// `Some("v")` → `"v"` (quoted, TOML-valid); `None` → `""`.
+fn opt_string(value: Option<&str>) -> String {
+    match value {
+        Some(v) => format!("{v:?}"),
+        None => "".to_string(),
+    }
+}
+
+/// All configuration fields as `(key, toml_literal)` pairs, in file order.
+fn config_entries(config: &MahcodeConfig) -> Vec<(String, String)> {
+    CONFIG_KEYS
+        .iter()
+        .map(|key| (key.to_string(), config_value(key, config)))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Dispatch
+// ---------------------------------------------------------------------------
+
+/// Route a resolved [`Commands`] subcommand to its handler.
+pub async fn dispatch(
+    command: Commands,
+    config: &MahcodeConfig,
+) -> Result<(), CliError> {
+    match command {
+        Commands::Run {
+            prompt,
+            continue_session,
+        } => handle_run(prompt, continue_session, config).await,
+        Commands::Serve { port, host } => handle_serve(port, host, config).await,
+        Commands::Web { port, no_open } => handle_web(port, no_open, config).await,
+        Commands::Tui { session } => handle_tui(session, config).await,
+        Commands::Config { key } => handle_config(key, config),
+    }
+}

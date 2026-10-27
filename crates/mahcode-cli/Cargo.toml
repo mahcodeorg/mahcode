@@ -8,7 +8,7 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 mahcode-core = { path = "../mahcode-core" }
-mahcode-server = { path = "../mahcode-server" }
+mahcode-server = { path = "../mahcode-server", features = ["web-ui"] }
 mahcode-tui = { path = "../mahcode-tui" }
 mahcode-agent = { path = "../mahcode-agent" }
 mahcode-provider = { path = "../mahcode-provider" }
@@ -17,7 +17,13 @@ toml = { workspace = true }
 tokio = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
+crossterm = { workspace = true }
+ratatui = { workspace = true }
+
+[[bin]]
+name = "mahcode"
+path = "src/main.rs"

@@ -14,19 +14,28 @@
 //! - [`daemon_mgr`] — daemon health checking (`check_daemon_health`),
 //!   auto-spawning (`ensure_daemon_running`), and browser opening (`open_browser`)
 //! - [`error`] — `CliError`, the crate-wide error type
+//! - [`handlers`] — subcommand handlers (`handle_serve`, `handle_web`,
+//!   `handle_tui`, `handle_run`, `handle_config`) and [`dispatch`]
 
 pub mod cli;
 pub mod config;
 pub mod daemon_mgr;
 pub mod error;
+pub mod handlers;
 
 pub use cli::{Cli, Commands};
 pub use config::{load_config, MahcodeConfig};
 pub use daemon_mgr::{check_daemon_health, ensure_daemon_running, open_browser};
 pub use error::CliError;
+pub use handlers::{
+    dispatch, handle_config, handle_run, handle_serve, handle_tui, handle_web,
+};
 
 /// Crate version, mirrored from `Cargo.toml` at build time.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]
 mod lib_tests;
+#[cfg(test)]
+#[path = "handlers_tests.rs"]
+mod handlers_tests;
