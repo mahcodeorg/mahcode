@@ -1,0 +1,455 @@
+//! Unit tests for [`crate::dispatch::dispatch_turn`].
+//!
+//! Lives in a sibling file per the project's mandatory test-separation rule:
+//! never at the bottom of `dispatch.rs`.
+
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::Utc;
+use futures_util::stream::iter;
+use mahcode_core::{EventBus, Role, Session, SessionId, SessionStatus, SystemEvent, TokenUsage};
+use mahcode_provider::{
+    BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
+};
+use tempfile::TempDir;
+use tokio::sync::broadcast;
+use uuid::Uuid;
+
+use crate::{AppState, Database, TranscriptManager};
+use crate::db::{ProjectRecord, SessionRecord};
+use super::dispatch_turn;
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+/// Serializes process-wide environment mutation so concurrent tests never
+/// race on `env::var`/`env::set_var`/`env::remove_var`.
+async fn with_provider_env_removed<F, Fut>(f: F) -> Fut::Output
+where
+    F: FnOnce() -> Fut + Send,
+    Fut: std::future::Future<Output = ()> + Send,
+{
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    let mutex = LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
+    let _guard = mutex.lock().await;
+
+    let vars = [
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "WIRELLM_BASE_URL",
+    ];
+    let saved: Vec<Option<String>> = vars.iter().map(|var| std::env::var(var).ok()).collect();
+    for var in &vars {
+        unsafe { std::env::remove_var(var) };
+    }
+    let out = f().await;
+    for (var, value) in vars.iter().zip(saved) {
+        match value {
+            Some(contents) => {
+                unsafe { std::env::set_var(var, contents) };
+            }
+            None => {
+                unsafe { std::env::remove_var(var) };
+            }
+        }
+    }
+    out
+}
+
+/// Build `AppState` backed by an in-memory database and a fresh event bus.
+fn test_state() -> (AppState, EventBus) {
+    let db = Arc::new(Database::open_in_memory().expect("in-memory database opens"));
+    let temp_dir = TempDir::new().expect("transcript directory is created");
+    let transcript_mgr = Arc::new(TranscriptManager::new(temp_dir.path()));
+    let event_bus = EventBus::default();
+    let state = AppState {
+        db: Arc::clone(&db),
+        transcript_mgr: Arc::clone(&transcript_mgr),
+        active_cancellations: Arc::default(),
+        provider: None,
+        event_bus: event_bus.clone(),
+    };
+    (state, event_bus)
+}
+
+/// A fresh project + session in an in-memory database; the project path is a
+/// real temp directory so tools can read/write inside it.
+struct Fixture {
+    _temp_dir: TempDir,
+    state: AppState,
+    bus: EventBus,
+    session_id: SessionId,
+}
+
+fn fixture() -> Fixture {
+    let _temp_dir = TempDir::new().expect("temp dir creates");
+    let db = Arc::new(Database::open_in_memory().expect("database opens"));
+    let project =
+        create_project(db.as_ref(), _temp_dir.path().to_str().expect("path is utf-8"));
+    let (session_id, _record) = create_session(db.as_ref(), &project.id);
+    let bus = EventBus::default();
+    let state = AppState {
+        db: Arc::clone(&db),
+        transcript_mgr: Arc::new(TranscriptManager::new(_temp_dir.path())),
+        active_cancellations: Arc::default(),
+        provider: None,
+        event_bus: bus.clone(),
+    };
+    Fixture {
+        _temp_dir,
+        state,
+        bus,
+        session_id,
+    }
+}
+
+fn create_project(db: &Database, path: &str) -> ProjectRecord {
+    let project = ProjectRecord {
+        id: Uuid::new_v4().to_string(),
+        path: path.to_string(),
+        name: "test-project".to_string(),
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project).expect("project inserts");
+    project
+}
+
+fn create_session(db: &Database, project_id: &str) -> (SessionId, SessionRecord) {
+    let session = Session::new("test-agent", project_id, None);
+    db.insert_session(&session).expect("session inserts");
+    let record = SessionRecord {
+        id: session.id,
+        project_id: project_id.to_string(),
+        parent_session_id: None,
+        agent: session.agent,
+        title: session.title,
+        status: session.status,
+        created_at: session.created_at,
+        updated_at: session.updated_at,
+    };
+    (session.id, record)
+}
+
+/// Wait for the next event on the bus receiver.
+async fn next_event(rx: &mut broadcast::Receiver<SystemEvent>) -> SystemEvent {
+    tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .expect("event arrives within timeout")
+        .expect("no lagged events")
+}
+
+/// Drain every currently queued event from the bus receiver.
+async fn collect_events(rx: &mut broadcast::Receiver<SystemEvent>) -> Vec<SystemEvent> {
+    let mut events = Vec::new();
+    for _ in 0..128 {
+        match tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+            Ok(Ok(event)) => events.push(event),
+            Ok(Err(_)) | Err(_) => break,
+        }
+    }
+    events
+}
+
+fn assert_error_event(event: &SystemEvent, session_id: Option<SessionId>, contains: &str) {
+    match event {
+        SystemEvent::ErrorOccurred {
+            session_id: actual,
+            message,
+        } => {
+            assert_eq!(actual, &session_id);
+            assert!(
+                message.contains(contains),
+                "error message should contain {contains:?}, got: {message}"
+            );
+        }
+        other => panic!("expected ErrorOccurred, got {other:?}"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Mock providers
+// ---------------------------------------------------------------------------
+
+/// Scripted [`LlmProvider`] that replays queued turns (each a vector of
+/// [`StreamChunk`]s) in FIFO order and records every request it receives.
+#[derive(Clone)]
+struct ScriptedProvider {
+    turns: Arc<Mutex<Vec<Vec<StreamChunk>>>>,
+    requests: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+impl ScriptedProvider {
+    fn new(turns: Vec<Vec<StreamChunk>>) -> Self {
+        Self {
+            turns: Arc::new(Mutex::new(turns)),
+            requests: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn requests(&self) -> std::sync::MutexGuard<'_, Vec<CompletionRequest>> {
+        self.requests.lock().expect("requests lock not poisoned")
+    }
+}
+
+#[async_trait]
+impl LlmProvider for ScriptedProvider {
+    fn provider_name(&self) -> &'static str {
+        "scripted"
+    }
+
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+    ) -> Result<BoxStreamChunk, ProviderError> {
+        self.requests.lock().expect("lock").push(req.clone());
+        let turn = self.turns.lock().expect("lock").remove(0);
+        Ok(Box::pin(iter(turn.into_iter().map(Ok))) as BoxStreamChunk)
+    }
+}
+
+/// Provider that fails immediately.
+struct FailingProvider;
+
+#[async_trait]
+impl LlmProvider for FailingProvider {
+    fn provider_name(&self) -> &'static str {
+        "failing"
+    }
+
+    async fn stream(
+        &self,
+        _req: &CompletionRequest,
+    ) -> Result<BoxStreamChunk, ProviderError> {
+        Err(ProviderError::Other("boom".to_string()))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn unknown_session_publishes_error_and_returns() {
+    let (state, bus) = test_state();
+    let mut rx = bus.subscribe();
+    let missing = SessionId::new();
+
+    dispatch_turn(state.clone(), missing, "hello".to_string()).await;
+
+    let event = next_event(&mut rx).await;
+    assert_error_event(&event, Some(missing), "not found");
+    assert!(
+        state
+            .active_cancellations
+            .read()
+            .expect("lock not poisoned")
+            .get(&missing)
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn echo_mode_runs_full_turn_and_persists_messages() {
+    with_provider_env_removed(|| async {
+        let Fixture {
+            state,
+            bus,
+            session_id,
+            ..
+        } = fixture();
+        let mut rx = bus.subscribe();
+
+        dispatch_turn(state.clone(), session_id, "help".to_string()).await;
+
+        // Session finished idle and released its cancellation token.
+        let session = state
+            .db
+            .get_session(&session_id)
+            .expect("session loads")
+            .expect("session exists");
+        assert_eq!(session.status, SessionStatus::Idle);
+        assert!(
+            state
+                .active_cancellations
+                .read()
+                .expect("lock not poisoned")
+                .get(&session_id)
+                .is_none()
+        );
+
+        // Lifecycle events: running, then idle.
+        let events = collect_events(&mut rx).await;
+        let statuses: Vec<SessionStatus> = events
+            .iter()
+            .filter_map(|event| match event {
+                SystemEvent::SessionStatusChanged { status, .. } => Some(*status),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(statuses, vec![SessionStatus::Running, SessionStatus::Idle]);
+
+        // Persisted transcript: user message followed by the assistant's
+        // helpful configuration explanation.
+        let messages = state.db.list_messages(&session_id).expect("messages load");
+        let roles: Vec<Role> = messages.iter().map(|message| message.role).collect();
+        assert_eq!(roles, vec![Role::User, Role::Assistant]);
+        let assistant = messages.last().expect("assistant message");
+        assert!(
+            assistant.content.contains("ANTHROPIC_API_KEY")
+                || assistant.content.contains("WireLLM"),
+            "assistant should explain how to configure a provider, got: {}",
+            assistant.content,
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn tool_call_is_executed_and_persisted() {
+    let Fixture {
+        mut state,
+        bus,
+        session_id,
+        _temp_dir,
+    } = fixture();
+    let mut rx = bus.subscribe();
+
+    // A workspace file the `read` tool can actually read.
+    std::fs::write(
+        _temp_dir.path().join("README.md"),
+        "hello from the workspace\n",
+    )
+    .expect("workspace file writes");
+
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        vec![
+            StreamChunk::Content("I will read the README file. ".to_string()),
+            StreamChunk::ToolCall(ToolCallDelta {
+                index: 0,
+                id: Some("call_read_1".to_string()),
+                name: Some("read".to_string()),
+                arguments_delta: r#"{"path": "README.md"}"#.to_string(),
+            }),
+            StreamChunk::Usage(TokenUsage {
+                input_tokens: 12,
+                output_tokens: 6,
+                ..Default::default()
+            }),
+            StreamChunk::Done(None),
+        ],
+        vec![
+            StreamChunk::Content("The README says: hello from the workspace.".to_string()),
+            StreamChunk::Done(None),
+        ],
+    ]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(state.clone(), session_id, "read the readme".to_string()).await;
+
+    let session = state
+        .db
+        .get_session(&session_id)
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.status, SessionStatus::Idle);
+    assert!(
+        state
+            .active_cancellations
+            .read()
+            .expect("lock not poisoned")
+            .get(&session_id)
+            .is_none()
+    );
+
+    let events = collect_events(&mut rx).await;
+    let event_types: Vec<String> = events
+        .iter()
+        .map(|event| match event {
+            SystemEvent::ToolStarted { .. } => "tool_started".to_string(),
+            SystemEvent::ToolCompleted { .. } => "tool_completed".to_string(),
+            SystemEvent::TokenDelta { .. } => "token_delta".to_string(),
+            SystemEvent::SessionStatusChanged { .. } => "status_changed".to_string(),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert!(
+        event_types.iter().any(|t| t == "tool_started"),
+        "expected a ToolStarted event, got: {events:?}"
+    );
+    assert!(
+        event_types.iter().any(|t| t == "tool_completed"),
+        "expected a ToolCompleted event, got: {events:?}"
+    );
+
+    // Persisted transcript: user, assistant (with tool call), tool result,
+    // final assistant.
+    let messages = state.db.list_messages(&session_id).expect("messages load");
+    let roles: Vec<Role> = messages.iter().map(|message| message.role).collect();
+    assert_eq!(
+        roles,
+        vec![
+            Role::User,
+            Role::Assistant,
+            Role::Tool,
+            Role::Assistant
+        ],
+        "roles: {roles:?}"
+    );
+
+    // The tool call row is persisted, linked to the assistant message.
+    let assistant_id = messages
+        .iter()
+        .find(|message| message.role == Role::Assistant)
+        .expect("assistant message")
+        .id;
+    let tool_calls = state.db.list_tool_calls(&session_id).expect("tool calls load");
+    assert_eq!(tool_calls.len(), 1);
+    assert_eq!(tool_calls[0].tool_name, "read");
+    assert_eq!(tool_calls[0].message_id, Some(assistant_id));
+    assert!(!tool_calls[0].is_error);
+
+    // One provider request per runner step.
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn provider_error_marks_session_faulted() {
+    let Fixture {
+        mut state,
+        bus,
+        session_id,
+        ..
+    } = fixture();
+    let mut rx = bus.subscribe();
+
+    state.provider = Some(Arc::new(FailingProvider));
+
+    dispatch_turn(state.clone(), session_id, "crash me".to_string()).await;
+
+    let session = state
+        .db
+        .get_session(&session_id)
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.status, SessionStatus::Faulted);
+    assert!(
+        state
+            .active_cancellations
+            .read()
+            .expect("lock not poisoned")
+            .get(&session_id)
+            .is_none()
+    );
+
+    let events = collect_events(&mut rx).await;
+    assert!(
+        events.iter().any(|event| matches!(event, SystemEvent::ErrorOccurred { session_id: Some(id), message } if *id == session_id && message.contains("boom"))),
+        "expected an ErrorOccurred(boom) event, got: {events:?}"
+    );
+}
+
+

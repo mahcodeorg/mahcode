@@ -224,12 +224,13 @@ fn process_command(
             }
         }
         ClientCommand::SendMessage { session_id, content } => {
-            let message = mahcode_core::Message::user(session_id, content);
-            if state.db.insert_message(&message).is_err() {
-                send_json(out_tx, ServerMessage::Error {
-                    message: format!("no such session: {session_id}"),
-                });
-            }
+            // The agent turn runs in the background so the command round trip
+            // stays fast; progress and results stream back through the event
+            // bus as [`SystemEvent`]s.
+            let state = state.clone();
+            tokio::spawn(async move {
+                crate::dispatch::dispatch_turn(state, session_id, content).await;
+            });
         }
     }
 

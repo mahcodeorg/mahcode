@@ -13,11 +13,13 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
 use crate::layout::{header_chunks, layout, modal_rect};
 use crate::modals::{filtered_models, modal_row_count, ModalWidget, TuiModal};
-use crate::widgets::{InputState, InputWidget, TranscriptState, TranscriptWidget};
+use crate::widgets::{
+    InputState, InputWidget, ThinkingState, ToolCardState, TranscriptState, TranscriptWidget,
+};
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId, SystemEvent};
 
 /// Information about a tracked child subagent session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +65,32 @@ pub enum AbortState {
     Aborted,
 }
 
+/// An assistant turn currently being streamed for the active session.
+///
+/// Thinking deltas, content deltas, and tool invocations accumulate here
+/// until [`SystemEvent::TurnCompleted`] finalizes the item into the
+/// transcript.
+#[derive(Clone, Debug)]
+struct PendingAssistant {
+    /// The assistant message being streamed.
+    message_id: MessageId,
+    /// Streamed text content.
+    content: String,
+    /// Streamed reasoning trace, once the first delta arrives.
+    thinking: Option<ThinkingState>,
+    /// Tool invocations announced during this turn.
+    tools: Vec<PendingTool>,
+    /// Position of this turn's item inside [`TranscriptState::items`].
+    transcript_index: usize,
+}
+
+/// A tool invocation tracked while its turn streams.
+#[derive(Clone, Debug)]
+struct PendingTool {
+    call_id: String,
+    card: ToolCardState,
+}
+
 /// The full-screen TUI application.
 pub struct App {
     /// The active theme.
@@ -97,6 +125,9 @@ pub struct App {
     pub modal_selected: usize,
     /// Filter text typed into the active list-based modal.
     pub modal_filter: String,
+    /// The assistant turn currently being streamed for the active session,
+    /// if any.
+    pending_assistant: Option<PendingAssistant>,
 }
 
 impl Default for App {
@@ -116,6 +147,7 @@ impl Default for App {
             active_model: Some("claude-3-7-sonnet".to_string()),
             modal_selected: 0,
             modal_filter: String::new(),
+            pending_assistant: None,
         }
     }
 }
@@ -137,6 +169,7 @@ impl Clone for App {
             active_model: self.active_model.clone(),
             modal_selected: self.modal_selected,
             modal_filter: self.modal_filter.clone(),
+            pending_assistant: self.pending_assistant.clone(),
         }
     }
 }
@@ -158,6 +191,7 @@ impl std::fmt::Debug for App {
             .field("active_model", &self.active_model)
             .field("modal_selected", &self.modal_selected)
             .field("modal_filter", &self.modal_filter)
+            .field("pending_assistant", &self.pending_assistant)
             .finish()
     }
 }
@@ -324,6 +358,51 @@ impl App {
         }
     }
 
+    /// Returns the in-progress assistant turn for `message_id`, creating it
+    /// (and its transcript row) on first sight.
+    fn ensure_pending(&mut self, message_id: MessageId) -> &mut PendingAssistant {
+        if self
+            .pending_assistant
+            .as_mut()
+            .is_some_and(|pending| pending.message_id == message_id)
+        {
+            return self
+                .pending_assistant
+                .as_mut()
+                .expect("pending assistant presence was just checked");
+        }
+        let item = TranscriptItem::Assistant {
+            content: String::new(),
+            thinking: None,
+            tools: Vec::new(),
+        };
+        self.transcript.push(item);
+        let index = self.transcript.items().len().saturating_sub(1);
+        self.pending_assistant = Some(PendingAssistant {
+            message_id,
+            content: String::new(),
+            thinking: None,
+            tools: Vec::new(),
+            transcript_index: index,
+        });
+        self.pending_assistant
+            .as_mut()
+            .expect("pending assistant was just created")
+    }
+
+    /// Re-renders the in-progress assistant turn at its transcript position.
+    fn refresh_pending(&mut self) {
+        let Some(pending) = self.pending_assistant.as_ref() else {
+            return;
+        };
+        let item = TranscriptItem::Assistant {
+            content: pending.content.clone(),
+            thinking: pending.thinking.clone(),
+            tools: pending.tools.iter().map(|tool| tool.card.clone()).collect(),
+        };
+        self.transcript.replace_at(pending.transcript_index, item);
+    }
+
     /// Incorporates one server message into app state.
     pub fn handle_server_message(&mut self, msg: WsServerMessage) {
         match msg {
@@ -339,50 +418,119 @@ impl App {
             WsServerMessage::Error { .. } => {
                 self.connected = false;
             }
-            WsServerMessage::Event(event) => match event {
-                SystemEvent::SubagentSpawned {
-                    child_session_id,
-                    agent,
-                    ..
-                } => {
-                    self.subagents.push(SubagentInfo {
-                        session_id: child_session_id,
-                        agent,
-                        status: "running".to_string(),
-                    });
+            WsServerMessage::Event(event) => {
+                // Events are routed to the active session; a global error
+                // (ErrorOccurred with no session) is shown regardless.
+                let targeted = match (event_session_id(&event), self.active_session_id) {
+                    (Some(id), Some(active)) => id == active,
+                    (None, _) => matches!(event, SystemEvent::ErrorOccurred { .. }),
+                    _ => false,
+                };
+                if !targeted {
+                    return;
                 }
-                SystemEvent::SubagentCompleted {
-                    child_session_id,
-                    success,
-                    ..
-                } => {
-                    if let Some(agent) = self
-                        .subagents
-                        .iter_mut()
-                        .find(|agent| agent.session_id == child_session_id)
-                    {
-                        agent.status = if success {
-                            "completed".to_string()
-                        } else {
-                            "failed".to_string()
-                        };
+
+                match event {
+                    SystemEvent::ThinkingDelta { message_id, delta, .. } => {
+                        let pending = self.ensure_pending(message_id);
+                        match &mut pending.thinking {
+                            Some(thinking) => thinking.thinking.push_str(&delta),
+                            None => pending.thinking = Some(ThinkingState::new(delta)),
+                        }
+                        self.refresh_pending();
                     }
-                }
-                SystemEvent::OverseerRunCompleted {
-                    session_id,
-                    recipe,
-                    action_taken,
-                    duration_ms,
-                } => {
-                    self.overseer_runs.push(OverseerRunInfo {
+                    SystemEvent::TokenDelta { message_id, delta, .. } => {
+                        let pending = self.ensure_pending(message_id);
+                        pending.content.push_str(&delta);
+                        self.refresh_pending();
+                    }
+                    SystemEvent::ToolStarted {
+                        message_id,
+                        call_id,
+                        tool_name,
+                        ..
+                    } => {
+                        let pending = self.ensure_pending(message_id);
+                        pending.tools.push(PendingTool {
+                            call_id,
+                            card: ToolCardState {
+                                tool_name,
+                                ..Default::default()
+                            },
+                        });
+                        self.refresh_pending();
+                    }
+                    SystemEvent::ToolCompleted { call_id, is_error, .. } => {
+                        if let Some(pending) = &mut self.pending_assistant {
+                            if let Some(tool) = pending
+                                .tools
+                                .iter_mut()
+                                .find(|tool| tool.call_id == call_id)
+                            {
+                                tool.card.is_error = is_error;
+                            }
+                            self.refresh_pending();
+                        }
+                    }
+                    SystemEvent::TurnCompleted { .. } => {
+                        let Some(pending) = self.pending_assistant.take() else {
+                            return;
+                        };
+                        let thinking = pending.thinking.map(|thinking| thinking.finish());
+                        let item = TranscriptItem::Assistant {
+                            content: pending.content,
+                            thinking,
+                            tools: pending.tools.into_iter().map(|tool| tool.card).collect(),
+                        };
+                        self.transcript.replace_at(pending.transcript_index, item);
+                    }
+                    SystemEvent::ErrorOccurred { message, .. } => {
+                        self.transcript.push(TranscriptItem::System(format!("Error: {message}")));
+                    }
+                    SystemEvent::SubagentSpawned {
+                        child_session_id,
+                        agent,
+                        ..
+                    } => {
+                        self.subagents.push(SubagentInfo {
+                            session_id: child_session_id,
+                            agent,
+                            status: "running".to_string(),
+                        });
+                    }
+                    SystemEvent::SubagentCompleted {
+                        child_session_id,
+                        success,
+                        ..
+                    } => {
+                        if let Some(agent) = self
+                            .subagents
+                            .iter_mut()
+                            .find(|agent| agent.session_id == child_session_id)
+                        {
+                            agent.status = if success {
+                                "completed".to_string()
+                            } else {
+                                "failed".to_string()
+                            };
+                        }
+                    }
+                    SystemEvent::OverseerRunCompleted {
                         session_id,
                         recipe,
                         action_taken,
                         duration_ms,
-                    });
+                    } => {
+                        self.overseer_runs.push(OverseerRunInfo {
+                            session_id,
+                            recipe,
+                            action_taken,
+                            duration_ms,
+                        });
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
         }
     }
 
@@ -508,6 +656,29 @@ impl App {
             }
             .render(popup, buf);
         }
+    }
+}
+
+/// The session that `event` is about, if any. Mirrors the server-side
+/// routing in `mahcode_server::ws::event_session_id` so the TUI only applies
+/// events to its active session.
+fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
+    match event {
+        SystemEvent::TokenDelta { session_id, .. }
+        | SystemEvent::ToolStarted { session_id, .. }
+        | SystemEvent::ToolCompleted { session_id, .. }
+        | SystemEvent::ThinkingDelta { session_id, .. }
+        | SystemEvent::StepProgress { session_id, .. }
+        | SystemEvent::CompactionCompleted { session_id, .. }
+        | SystemEvent::OverseerRunCompleted { session_id, .. }
+        | SystemEvent::OverseerActionTaken { session_id, .. }
+        | SystemEvent::TurnCompleted { session_id, .. }
+        | SystemEvent::SessionIdle { session_id }
+        | SystemEvent::SessionCreated { session_id }
+        | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
+        SystemEvent::SubagentSpawned { parent_session_id, .. }
+        | SystemEvent::SubagentCompleted { parent_session_id, .. } => Some(*parent_session_id),
+        SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
     }
 }
 

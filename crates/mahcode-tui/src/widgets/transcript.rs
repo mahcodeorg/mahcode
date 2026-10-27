@@ -108,6 +108,18 @@ impl TranscriptState {
         self.items.clear();
         self.scroll_offset = 0;
     }
+
+    /// Replaces the item at `index` when it exists, otherwise appends it.
+    ///
+    /// Used to stream a transcript item (for example an in-progress assistant
+    /// message) in place instead of appending a new item for every delta.
+    pub fn replace_at(&mut self, index: usize, item: TranscriptItem) {
+        if index < self.items.len() {
+            self.items[index] = item;
+        } else {
+            self.push(item);
+        }
+    }
 }
 
 /// The transcript viewport widget.

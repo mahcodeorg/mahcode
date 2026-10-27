@@ -203,4 +203,23 @@ fn transcript_widget_auto_scrolls_to_bottom() {
     assert_eq!(state.scroll_offset, 4);
 }
 
+#[test]
+fn transcript_state_replace_at_replaces_existing_item() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::System("one".to_string()));
+    state.push(TranscriptItem::System("two".to_string()));
+    state.replace_at(0, TranscriptItem::System("uno".to_string()));
+    assert_eq!(state.items().len(), 2);
+    assert!(matches!(&state.items()[0], TranscriptItem::System(text) if text == "uno"));
+    assert!(matches!(&state.items()[1], TranscriptItem::System(text) if text == "two"));
+}
+
+#[test]
+fn transcript_state_replace_at_appends_when_index_is_out_of_range() {
+    let mut state = TranscriptState::new();
+    state.replace_at(5, TranscriptItem::System("late".to_string()));
+    assert_eq!(state.items().len(), 1);
+    assert!(matches!(&state.items()[0], TranscriptItem::System(text) if text == "late"));
+}
+
 

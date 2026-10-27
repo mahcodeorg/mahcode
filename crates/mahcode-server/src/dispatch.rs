@@ -1,0 +1,427 @@
+//! Server-side agent turn dispatcher.
+//!
+//! [`dispatch_turn`] bridges a client [`SendMessage`](crate::ws::ClientCommand)
+//! to a full agent turn executed by [`SessionRunner`](mahcode_agent::SessionRunner):
+//! it persists the user message, resolves an LLM provider (external API keys or
+//! a WireLLM gateway, falling back to a built-in echo provider), assembles the
+//! conversation context from the SQLite transcript, runs the turn while
+//! streaming lifecycle events to the event bus, and writes every assistant
+//! message and tool invocation back to the database.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use futures_util::stream::iter;
+use mahcode_agent::{
+    context::{ContextAssembler, ContextConfig},
+    runner::{CancellationToken, RunnerConfig, SessionRunner},
+};
+use mahcode_core::{
+    tool::ToolRegistry, EventBus, Message, Role, Session, SessionId, SessionStatus, SystemEvent,
+};
+use mahcode_provider::{
+    anthropic::{AnthropicConfig, AnthropicProvider},
+    gemini::{GeminiConfig, GeminiProvider},
+    openai::{OpenAiConfig, OpenAiProvider},
+    BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
+};
+use mahcode_tools::{
+    edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
+    read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
+};
+use tracing::debug;
+
+use crate::db::{Database, MessageRecord, ToolCallRecord};
+use crate::error::ServerError;
+use crate::AppState;
+
+// ---------------------------------------------------------------------------
+// EchoProvider — built-in fallback when no external credentials exist
+// ---------------------------------------------------------------------------
+
+/// Built-in LLM provider used when no external credentials are configured.
+///
+/// Streams a helpful explanation of how to configure API keys or a WireLLM
+/// gateway, and answers a few basic commands so a turn is never a dead end.
+#[derive(Clone, Debug, Default)]
+struct EchoProvider;
+
+impl EchoProvider {
+    /// Helpful onboarding text shown when no provider is configured.
+    fn help_text() -> String {
+        concat!(
+            "No LLM provider is configured for this session.\n\n",
+            "Responses are handled by a built-in fallback that can only explain or echo.\n",
+            "To get real model replies, configure one of these environment variables\n",
+            "and restart the daemon:\n",
+            "  - ANTHROPIC_API_KEY   (Anthropic Claude)\n",
+            "  - OPENAI_API_KEY      (OpenAI and OpenAI-compatible endpoints)\n",
+            "  - GEMINI_API_KEY      (Google Gemini)\n\n",
+            "Or point at a WireLLM-compatible gateway:\n",
+            "  - WIRELLM_BASE_URL=https://gateway.example.com/v1\n\n",
+            "Basic commands: `help`, `echo <text>`, `status`.",
+        )
+        .to_string()
+    }
+
+    /// Turn the user's input into a response. Recognizes `help`, `echo ...`,
+    /// and `status`; anything else gets the configuration explanation.
+    fn response(user_text: &str) -> String {
+        let trimmed = user_text.trim();
+        if trimmed.is_empty() {
+            return Self::help_text();
+        }
+        match trimmed.to_lowercase().as_str() {
+            "help" => Self::help_text(),
+            s if s.starts_with("echo ") => trimmed["echo ".len()..].trim().to_string(),
+            "status" => [
+                "Provider: echo (built-in fallback)",
+                "External LLM provider: not configured",
+                "Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or WIRELLM_BASE_URL and restart the daemon.",
+            ]
+            .join("\n"),
+            _ => {
+                let mut message = Self::help_text();
+                message.push_str(
+                    "\n\nYour message was delivered, but no model is connected to answer it.\n",
+                );
+                message.push_str("Try `help`, `echo <text>`, or `status`.");
+                message
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl LlmProvider for EchoProvider {
+    fn provider_name(&self) -> &'static str {
+        "echo"
+    }
+
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+    ) -> Result<BoxStreamChunk, ProviderError> {
+        let user_text = req
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message.role == Role::User)
+            .map(|message| message.content.as_str())
+            .unwrap_or("");
+        let response = Self::response(user_text);
+        let mut chunks: Vec<StreamChunk> = response
+            .split_whitespace()
+            .map(|word| StreamChunk::Content(format!("{word} ")))
+            .collect();
+        chunks.push(StreamChunk::Done(None));
+        Ok(Box::pin(iter(chunks.into_iter().map(Ok))) as BoxStreamChunk)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Provider resolution
+// ---------------------------------------------------------------------------
+
+/// Resolve the LLM provider for a turn.
+///
+/// Precedence: an explicitly configured provider on [`AppState`], then
+/// environment-backed vendors (a WireLLM-compatible gateway, Anthropic,
+/// OpenAI, Gemini), finally the built-in [`EchoProvider`].
+pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
+    if let Some(provider) = state.provider.as_ref() {
+        return Arc::clone(provider);
+    }
+
+    // WireLLM-compatible gateway (OpenAI-shaped chat completions).
+    if let Ok(url) = std::env::var("WIRELLM_BASE_URL") {
+        if !url.trim().is_empty() {
+            let key = std::env::var("WIRELLM_API_KEY").unwrap_or_default();
+            debug!(%url, "resolved WireLLM-compatible OpenAI provider");
+            return Arc::new(OpenAiProvider::new(OpenAiConfig::new(key).with_base_url(url)));
+        }
+    }
+
+    // Vendor API keys.
+    if let Ok(key) = std::env::var("ANTHROPIC_API_KEY") {
+        if !key.is_empty() {
+            return Arc::new(AnthropicProvider::new(AnthropicConfig::new(key)));
+        }
+    }
+    if let Ok(key) = std::env::var("OPENAI_API_KEY") {
+        if !key.is_empty() {
+            return Arc::new(OpenAiProvider::new(OpenAiConfig::new(key)));
+        }
+    }
+    if let Ok(key) = std::env::var("GEMINI_API_KEY") {
+        if !key.is_empty() {
+            return Arc::new(GeminiProvider::new(GeminiConfig::new(key)));
+        }
+    }
+
+    debug!("no external LLM credentials configured; using built-in echo provider");
+    Arc::new(EchoProvider)
+}
+
+// ---------------------------------------------------------------------------
+// dispatch_turn
+// ---------------------------------------------------------------------------
+
+/// Execute one agent turn triggered by a client `SendMessage` command.
+///
+/// The full lifecycle:
+///
+/// 1. Load the session and its owning project (the workspace root).
+/// 2. Snapshot message history, then persist the user message.
+/// 3. Mark the session `Running` and emit [`SystemEvent::SessionStatusChanged`].
+/// 4. Register a [`CancellationToken`] in [`AppState::active_cancellations`] so
+///    the turn (or the WebSocket `cancel` command) can abort it.
+/// 5. Set up the OpenCode-equivalent tool registry and resolve the provider.
+/// 6. Assemble context from the message history and run
+///    [`SessionRunner::run_turn`]. The runner streams `ThinkingDelta`,
+///    `TokenDelta`, `ToolStarted`, and `ToolCompleted` events to the event bus,
+///    which the WebSocket multiplexer forwards to subscribed clients.
+/// 7. Persist every generated assistant message and tool call, mark the session
+///    `Idle` (or `Faulted` on failure), emit the status change, and release the
+///    cancellation token.
+pub async fn dispatch_turn(state: AppState, session_id: SessionId, user_content: String) {
+    // --- 1. Load the session ------------------------------------------------
+    let session_record = match state.db.get_session(&session_id) {
+        Ok(Some(record)) => record,
+        Ok(None) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("session {session_id} not found"),
+            );
+            return;
+        }
+        Err(error) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to load session: {error}"),
+            );
+            return;
+        }
+    };
+
+    // --- 2. Resolve the workspace root from the owning project --------------
+    let project = match state.db.get_project_by_id(&session_record.project_id) {
+        Ok(Some(project)) => project,
+        Ok(None) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("project {} not found", session_record.project_id),
+            );
+            return;
+        }
+        Err(error) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to load project: {error}"),
+            );
+            return;
+        }
+    };
+    let workspace_root = PathBuf::from(&project.path);
+
+    // --- 3. Snapshot history before the user message is appended ------------
+    let history = match state.db.list_messages(&session_id) {
+        Ok(messages) => messages.into_iter().map(message_record_to_message).collect(),
+        Err(error) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to read message history: {error}"),
+            );
+            return;
+        }
+    };
+
+    // --- 4. Persist the user message ----------------------------------------
+    let user_message = Message::user(session_id, user_content.clone());
+    if let Err(error) = state.db.insert_message(&user_message) {
+        publish_error(
+            &state.event_bus,
+            session_id,
+            format!("failed to persist user message: {error}"),
+        );
+        return;
+    }
+
+    // --- 5. Mark the session running ----------------------------------------
+    if let Err(error) = state.db.update_session_status(&session_id, SessionStatus::Running) {
+        publish_error(
+            &state.event_bus,
+            session_id,
+            format!("failed to mark session running: {error}"),
+        );
+        return;
+    }
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id,
+        status: SessionStatus::Running,
+    });
+
+    // --- 6. Register a cancellation token -----------------------------------
+    let cancel_token = CancellationToken::new();
+    {
+        let mut map = state
+            .active_cancellations
+            .write()
+            .expect("cancellation map lock poisoned");
+        map.insert(session_id, cancel_token.clone());
+    }
+
+    // --- 7. Tool registry ---------------------------------------------------
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(ReadTool));
+    tools.register(Arc::new(WriteTool));
+    tools.register(Arc::new(EditTool));
+    tools.register(Arc::new(PatchTool));
+    tools.register(Arc::new(ShellTool));
+    tools.register(Arc::new(GlobTool));
+    tools.register(Arc::new(GrepTool));
+    tools.register(Arc::new(TodoTool::default()));
+    tools.register(Arc::new(QuestionTool));
+
+    // --- 8. Provider + context assembler ------------------------------------
+    let provider = resolve_provider(&state);
+    let config = ContextConfig {
+        system_prompt: Some(
+            "You are mahcode, an autonomous coding assistant. Use the available tools to help the user."
+                .to_string(),
+        ),
+        instruction_files: vec![PathBuf::from("AGENTS.md")],
+        workspace_root,
+        max_context_tokens: 128_000,
+    };
+    let assembler = ContextAssembler::new(config).with_messages(history);
+
+    let session = Session {
+        id: session_record.id,
+        project_id: session_record.project_id,
+        parent_session_id: session_record.parent_session_id,
+        agent: session_record.agent,
+        title: session_record.title,
+        status: session_record.status,
+        messages: Vec::new(),
+        created_at: session_record.created_at,
+        updated_at: session_record.updated_at,
+    };
+
+    let mut runner = SessionRunner::new(
+        session,
+        provider,
+        tools,
+        state.event_bus.clone(),
+        assembler,
+        RunnerConfig::default(),
+    );
+
+    // --- 9. Run the turn -----------------------------------------------------
+    let turn_result = runner.run_turn(Some(&user_content), cancel_token).await;
+
+    // --- 10. Persist generated assistant messages and tool calls -------------
+    let persist_result = persist_turn_messages(&state.db, session_id, &runner);
+
+    let final_status = match (&turn_result, &persist_result) {
+        (Ok(_), Ok(())) => SessionStatus::Idle,
+        _ => SessionStatus::Faulted,
+    };
+    let _ = state.db.update_session_status(&session_id, final_status);
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id,
+        status: final_status,
+    });
+
+    // --- 11. Release the cancellation token ---------------------------------
+    {
+        let mut map = state
+            .active_cancellations
+            .write()
+            .expect("cancellation map lock poisoned");
+        map.remove(&session_id);
+    }
+
+    if let Err(error) = turn_result {
+        publish_error(&state.event_bus, session_id, error.to_string());
+    }
+    if let Err(error) = persist_result {
+        publish_error(
+            &state.event_bus,
+            session_id,
+            format!("failed to persist turn results: {error}"),
+        );
+    }
+}
+
+/// Convert a persisted [`MessageRecord`] into a domain [`Message`].
+///
+/// Tool call attachments are not stored on the message row (they live in the
+/// `tool_calls` table), so they are rebuilt on demand by callers that need
+/// them; here the message is used for context assembly only.
+fn message_record_to_message(record: MessageRecord) -> Message {
+    Message {
+        id: record.id,
+        session_id: record.session_id,
+        role: record.role,
+        content: record.content,
+        tool_calls: Vec::new(),
+        tool_results: Vec::new(),
+        thinking: record.thinking,
+        token_usage: record.token_usage,
+        created_at: record.created_at,
+    }
+}
+
+/// Persist every message a turn generated, skipping the user message (it was
+/// already written before the turn started), plus each assistant tool
+/// invocation.
+fn persist_turn_messages(
+    db: &Database,
+    session_id: SessionId,
+    runner: &SessionRunner,
+) -> Result<(), ServerError> {
+    for message in runner.messages().iter().skip(1) {
+        match message.role {
+            Role::Assistant => {
+                db.insert_message(message)?;
+                for call in &message.tool_calls {
+                    db.insert_tool_call(&ToolCallRecord {
+                        id: call.id.clone(),
+                        session_id,
+                        message_id: Some(message.id),
+                        tool_name: call.name.clone(),
+                        arguments: call.arguments.clone(),
+                        result: None,
+                        is_error: false,
+                        duration_ms: None,
+                        created_at: message.created_at,
+                    })?;
+                }
+            }
+            Role::Tool => {
+                db.insert_message(message)?;
+            }
+            Role::User | Role::System => {}
+        }
+    }
+    Ok(())
+}
+
+/// Best-effort publication of an error event for `session_id`.
+fn publish_error(bus: &EventBus, session_id: SessionId, message: String) {
+    let _ = bus.publish(SystemEvent::ErrorOccurred {
+        session_id: Some(session_id),
+        message,
+    });
+}
+
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+mod dispatch_tests;

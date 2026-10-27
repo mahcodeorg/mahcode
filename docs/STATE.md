@@ -11,7 +11,7 @@
 - Phase 7: Terminal TUI Client (`mahcode-tui`) (100%)
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **607/607 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 118 Rust files ≤ 779 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **649/649 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 120 Rust files ≤ 901 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
 **Last Updated:** 2026-10-27
 **Active Lead Agent:** Orchestrator / Manager
 
@@ -41,6 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **IN PROGRESS** | 35% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
 
 ---
 
@@ -121,10 +122,31 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 
 ---
 
-### Phase 9: TUI Hardening (started)
+### Phase 9: TUI OpenCode Polish & End-to-End Live Harness (IN PROGRESS)
 
-- [x] **Unit 9.1**: TUI Connection Handshake & Auto-Session Creation — `mahcode tui` with no `--session` now auto-resolves the most recent session via `GET /api/sessions`, or registers a project via `POST /api/projects` and creates a new "Interactive Session" via `POST /api/sessions`, then binds the WebSocket client to it (`WsClientConfig { session_id: Some(resolved_id) }`) and sets `app.active_session_id`. Together with Unit 7.x fixes (`TuiWsClient` always sends `Subscribe` on connect, even with `session_id: None`; `App` keeps `active_session_id` when `Subscribed` carries `None` and sets `connected` on `Pong`), the TUI no longer sits at "○ Disconnected".
-- [x] **Unit 9.2**: TUI Slash Commands, Modal Navigation & SendMessage Dispatch — `App` gains `active_model` (default `Some("claude-3-7-sonnet")`), `modal_selected`, and `modal_filter`. Enter on the input bar now parses slash commands: `/model`/`/models` open `TuiModal::ModelPicker`, `/sessions` opens `TuiModal::Sessions`, `/overseer` opens `TuiModal::Overseer`, `/help` opens `TuiModal::Help`, `/clear` clears the transcript, unknown slashes push a `TranscriptItem::System` hint, and normal messages push `TranscriptItem::User` and dispatch `WsCommand::SendMessage { session_id, content }` via `ws_sender` when `active_session_id` is set. `handle_modal_key` handles `Esc` (close + reset), `Up`/`Down` (navigate, capped at items length), `Enter` (ModelPicker picks the selected model into `active_model`; Sessions/Help close), and filter typing/backspace for non-question modals. `modals.rs` exposes `pub model_picker_rows()` (7 models: claude-3-7-sonnet, claude-3-5-sonnet, gpt-4o, o3-mini, gemini-2.5-pro, gemini-2.5-flash, wirellm/main) plus `filtered_models`/`filtered_rows`/`modal_row_count` helpers with case-insensitive substring filtering, wired into `ModalWidget` via `filter`/`selected`. Header chip renders `Model: {active_model}`. Tests: 13 new `app_tests.rs` + 5 new `modals_tests.rs` covering slash commands, `SendMessage` dispatch, modal nav/filter/select/close.
+- [x] **Unit 9.1**: TUI Connection Handshake & Auto-Session Creation — `mahcode tui` with no `--session` auto-resolves the most recent session via `GET /api/sessions`, or registers a project via `POST /api/projects` and creates a new "Interactive Session" via `POST /api/sessions`, then binds the WebSocket client to it (`WsClientConfig { session_id: Some(resolved_id) }`) and sets `app.active_session_id`. `TuiWsClient` always sends `Subscribe` on connect, even with `session_id: None`; `App` keeps `active_session_id` when `Subscribed` carries `None` and sets `connected` on `Pong`. (Committed: `82e09c9`).
+- [x] **Unit 9.2**: TUI Slash Commands, Modal Navigation & SendMessage Dispatch — `App` gains `active_model` (default `Some("claude-3-7-sonnet")`), `modal_selected`, and `modal_filter`. Enter on the input bar parses slash commands: `/model`/`/models` open `TuiModal::ModelPicker`, `/sessions` opens `TuiModal::Sessions`, `/overseer` opens `TuiModal::Overseer`, `/help` opens `TuiModal::Help`, `/clear` clears transcript, unknown slashes push `TranscriptItem::System` hint; normal messages push `TranscriptItem::User` and dispatch `WsCommand::SendMessage` when `active_session_id` is set. Modal keyboard navigation: `Esc` (close/reset), `Up`/`Down` (navigate), `Enter` (select model/close), filter typing and backspace. Exposes `model_picker_rows()` with 7 rich models + substring filtering. (Committed: `104576f`).
+- [x] **Unit 9.3**: Wire WebSocket SendMessage to Agent Execution & Stream into TUI — `crates/mahcode-server/src/dispatch.rs` (`dispatch_turn`: load session + project workspace root → persist user message → `Running` + `SessionStatusChanged` → register `CancellationToken` → 9-tool registry `{read, write, edit, patch, shell, glob, grep, todo, question}` → provider resolution (env keys / WireLLM URL, else `EchoProvider` fallback) → context from `list_messages` → `SessionRunner::run_turn` → persist assistant messages + tool calls → `Idle`/`Faulted` + `SessionStatusChanged` → release token), wired into `ws.rs` (`SendMessage` spawns the turn on `tokio::spawn`); `crates/mahcode-tui/src/app.rs` (`handle_server_message` streams `ThinkingDelta`, `TokenDelta`, `ToolStarted`, `ToolCompleted`, `TurnCompleted`, and `ErrorOccurred` into the transcript, routed to the active session) plus `TranscriptState::replace_at`; tests in `dispatch_tests.rs` and `app_tests.rs`.
+- [ ] **Unit 9.4**: OpenCode Input Box Visual Design & Blinking Cursor — Upgrade the TUI input box from plain border to OpenCode high-fidelity aesthetic (matching user Screenshot 1 & 2):
+  - Left vertical accent bar (`|` in magenta/cyan).
+  - Blinking block cursor (`█`) inside the input widget driven by tick loop.
+  - Agent / Model / Reasoning subline right under input: `<Agent> · <Model> · <Reasoning>` (e.g. `Mahcode-Coder · WireLLM: Main WireLLM Proxy (Local) · high`).
+  - Bottom status bar: left shows cwd + git branch (`~/work/mahcode:main`), right shows context tokens + percentage (`33.5K (3%)`) and shortcut hints (`ctrl+p commands   ?: help   tab: telemetry`).
+- [ ] **Unit 9.5**: Slash Command Floating Autocomplete Popup —
+  - When the user types `/` in the input bar (e.g. `/`, `/m`, `/sess`), render a floating autocomplete popup directly above the input box.
+  - Interactive real-time prefix filtering showing command name and description (`/model`, `/sessions`, `/overseer`, `/compact`, `/clear`, `/help`).
+  - The top matching command is highlighted; pressing `Enter` or `Tab` autocompletes and triggers that command immediately.
+- [ ] **Unit 9.6**: Model Picker & Sessions Focused Search Modal (OpenCode Style) —
+  - Upgrade `ModelPicker` and `Sessions` modals to match OpenCode (user Screenshot 3):
+  - Centered floating modal with `Select model` on left and `esc` on right.
+  - Dedicated search input line at top: `Search █` with interactive focused cursor and live filtering.
+  - Categorized sections: `Recent`, `Providers` / `WireLLM Gateway`, `Anthropic`, `OpenAI`, `Gemini`.
+  - Inverted cyan selection highlight bar (`bg-cyan text-black`).
+  - Bottom action hints: `Connect an integration ctrl+a    Favorite ctrl+f`.
+  - Same pattern applied to `Sessions` modal with project directory badges.
+- [ ] **Unit 9.7**: Clean Transcript Styling & Live Telemetry —
+  - Remove "You" header label above user messages; render user messages in a distinct, high-contrast cyan/accent color without clutter.
+  - Wire live token telemetry into footer metrics (`33.5K (3%)`) and Tab side telemetry panel.
 
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
@@ -304,6 +326,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 630/630 tests** (2026-10-27, Phase 9 Unit 9.2; `mahcode-tui` 155/155 incl. 18 new slash-command, dispatch, and modal tests) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.2) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 516 / `app_tests.rs` 628 / `modals.rs` 350 / `modals_tests.rs` 270 (hard cap 1,000) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.3) |
+| Test Suite | `cargo test --workspace` | **Pass — 649/649 tests** (2026-10-27, Phase 9 Unit 9.3; +19 vs Unit 9.2 baseline: 6 new `mahcode-server` dispatch tests, 10 new `mahcode-tui` app tests, 2 new transcript widget tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.3) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — all files ≤ 901 lines (hard cap 1,000) |
 
 ---
 

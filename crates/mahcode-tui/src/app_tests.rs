@@ -7,7 +7,7 @@ use super::*;
 use crate::modals::model_picker_rows;
 use crate::{QuestionState, TuiModal, TranscriptItem, WsCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId, SystemEvent};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect};
 use ratatui::Terminal;
 
@@ -168,6 +168,8 @@ fn server_events_track_subagents() {
     let parent = SessionId::new();
     let child = SessionId::new();
 
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(parent) });
+
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentSpawned {
         parent_session_id: parent,
         child_session_id: child,
@@ -212,6 +214,8 @@ fn server_events_track_subagents() {
 fn server_events_track_overseer_runs() {
     let mut app = App::new();
     let session = SessionId::new();
+
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::OverseerRunCompleted {
         session_id: session,
@@ -625,4 +629,273 @@ fn modal_filter_typing_and_backspace() {
 
     app.handle_key_event(backspace_key(), &sender);
     assert_eq!(app.modal_filter, "");
+}
+
+#[test]
+fn thinking_delta_streams_thinking_trace() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    let message_id = MessageId::new();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
+        session_id: session,
+        message_id,
+        delta: "let me ".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
+        session_id: session,
+        message_id,
+        delta: "think".into(),
+    }));
+
+    // The in-progress turn is tracked and streamed into the transcript.
+    let pending = app.pending_assistant.expect("pending assistant is tracked");
+    assert_eq!(pending.message_id, message_id);
+    let thinking = pending.thinking.expect("thinking state was created");
+    assert!(thinking.is_active);
+    assert_eq!(thinking.thinking, "let me think");
+
+    let items = app.transcript.items();
+    assert_eq!(items.len(), 1);
+    match &items[0] {
+        TranscriptItem::Assistant { thinking: Some(_), .. } => {}
+        other => panic!("expected assistant item with thinking, got {other:?}"),
+    }
+}
+
+#[test]
+fn token_delta_streams_content_without_thinking() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    let message_id = MessageId::new();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
+        session_id: session,
+        message_id,
+        delta: "Hello ".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
+        session_id: session,
+        message_id,
+        delta: "world".into(),
+    }));
+
+    let items = app.transcript.items();
+    assert_eq!(items.len(), 1);
+    match &items[0] {
+        TranscriptItem::Assistant {
+            content,
+            thinking,
+            tools,
+        } => {
+            assert_eq!(content, "Hello world");
+            assert!(thinking.is_none());
+            assert!(tools.is_empty());
+        }
+        other => panic!("expected assistant item, got {other:?}"),
+    }
+}
+
+#[test]
+fn tool_started_renders_running_tool_card() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    let message_id = MessageId::new();
+    let call_id = "call_read_1".to_string();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolStarted {
+        session_id: session,
+        message_id,
+        call_id: call_id.clone(),
+        tool_name: "read".into(),
+    }));
+
+    assert!(app.pending_assistant.is_some());
+    match &app.transcript.items()[0] {
+        TranscriptItem::Assistant { tools, .. } => {
+            assert_eq!(tools.len(), 1);
+            assert_eq!(tools[0].tool_name, "read");
+            assert_eq!(tools[0].status_chip_text(), "⟳");
+        }
+        other => panic!("expected assistant item, got {other:?}"),
+    }
+}
+
+#[test]
+fn tool_completed_marks_tool_card() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    let message_id = MessageId::new();
+    let call_id = "call_read_1".to_string();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolStarted {
+        session_id: session,
+        message_id,
+        call_id: call_id.clone(),
+        tool_name: "read".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
+        session_id: session,
+        message_id,
+        call_id,
+        is_error: false,
+    }));
+
+    match &app.transcript.items()[0] {
+        TranscriptItem::Assistant { tools, .. } => {
+            assert_eq!(tools.len(), 1);
+            assert!(!tools[0].is_error);
+        }
+        other => panic!("expected assistant item, got {other:?}"),
+    }
+
+    // An error result flips the error chip.
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolStarted {
+        session_id: session,
+        message_id,
+        call_id: "call_bad".to_string(),
+        tool_name: "shell".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
+        session_id: session,
+        message_id,
+        call_id: "call_bad".to_string(),
+        is_error: true,
+    }));
+    match &app.transcript.items()[0] {
+        TranscriptItem::Assistant { tools, .. } => {
+            assert_eq!(tools.len(), 2);
+            assert!(tools[1].is_error);
+            assert_eq!(tools[1].status_chip_text(), "✗ 1");
+        }
+        other => panic!("expected assistant item, got {other:?}"),
+    }
+}
+
+#[test]
+fn turn_completed_pushes_finalized_assistant_message() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    let message_id = MessageId::new();
+    let call_id = "call_1".to_string();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
+        session_id: session,
+        message_id,
+        delta: "planning the edit".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
+        session_id: session,
+        message_id,
+        delta: "Done.".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolStarted {
+        session_id: session,
+        message_id,
+        call_id: call_id.clone(),
+        tool_name: "edit".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
+        session_id: session,
+        message_id,
+        call_id,
+        is_error: false,
+    }));
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
+        session_id: session,
+        message_count: 4,
+    }));
+
+    let items = app.transcript.items();
+    assert_eq!(items.len(), 1);
+    match &items[0] {
+        TranscriptItem::Assistant {
+            content,
+            thinking,
+            tools,
+        } => {
+            assert_eq!(content, "Done.");
+            let thinking = thinking.as_ref().expect("thinking was finalized");
+            assert!(!thinking.is_active);
+            assert_eq!(thinking.thinking, "planning the edit");
+            assert_eq!(tools.len(), 1);
+            assert_eq!(tools[0].tool_name, "edit");
+        }
+        other => panic!("expected assistant item, got {other:?}"),
+    }
+    assert!(app.pending_assistant.is_none());
+}
+
+#[test]
+fn turn_completed_with_no_pending_turn_is_no_op() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
+        session_id: session,
+        message_count: 0,
+    }));
+
+    assert!(app.transcript.items().is_empty());
+    assert!(app.pending_assistant.is_none());
+}
+
+#[test]
+fn error_occurred_pushes_system_message() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
+        session_id: Some(session),
+        message: "boom".to_string(),
+    }));
+
+    match app.transcript.items().last() {
+        Some(TranscriptItem::System(text)) => assert_eq!(text, "Error: boom"),
+        other => panic!("expected system error item, got {other:?}"),
+    }
+}
+
+#[test]
+fn global_error_surfaces_without_active_session() {
+    let mut app = App::new();
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
+        session_id: None,
+        message: "daemon down".to_string(),
+    }));
+
+    match app.transcript.items().last() {
+        Some(TranscriptItem::System(text)) => assert_eq!(text, "Error: daemon down"),
+        other => panic!("expected system error item, got {other:?}"),
+    }
+}
+
+#[test]
+fn events_for_other_sessions_are_ignored() {
+    let mut app = App::new();
+    let active = SessionId::new();
+    let other = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(active) });
+
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
+        session_id: other,
+        message_id: MessageId::new(),
+        delta: "leak".into(),
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
+        session_id: Some(other),
+        message: "leak error".into(),
+    }));
+
+    assert!(app.transcript.items().is_empty());
+    assert!(app.pending_assistant.is_none());
 }

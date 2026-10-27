@@ -294,21 +294,31 @@ async fn send_message_appends_user_message() {
     )
     .await;
 
-    let messages = tokio::time::timeout(Duration::from_secs(5), async {
+    let messages = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let messages = state.db.list_messages(&session_id).expect("messages load");
-            if !messages.is_empty() {
+            if messages.len() >= 2 {
                 break messages;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
-    .expect("user message arrives in the database");
-    assert_eq!(messages.len(), 1);
-    assert_eq!(messages[0].role, Role::User);
+    .expect("user and assistant messages arrive in the database");
+    let roles: Vec<Role> = messages.iter().map(|message| message.role).collect();
+    assert_eq!(
+        roles,
+        vec![Role::User, Role::Assistant],
+        "roles: {roles:?}"
+    );
     assert_eq!(messages[0].content, "hello from the socket");
     assert_eq!(messages[0].session_id, session_id);
+    // The echo provider (no credentials configured) explains how to configure one.
+    assert!(
+        messages[1].content.contains("ANTHROPIC_API_KEY") || messages[1].content.contains("WireLLM"),
+        "assistant should explain provider configuration, got: {}",
+        messages[1].content
+    );
 }
 
 #[tokio::test]
@@ -348,11 +358,12 @@ async fn send_message_to_unknown_session_receives_error() {
 
     let frame = read_text(&mut read).await;
     let message: ServerMessage = serde_json::from_str(&frame).expect("error is JSON");
-    let ServerMessage::Error { message } = message else {
-        panic!("expected error, got {frame}");
+    let ServerMessage::Event(SystemEvent::ErrorOccurred { session_id: _, message }) = message
+    else {
+        panic!("expected an error_occurred event, got {frame}");
     };
     assert!(
-        message.contains("no such session"),
+        message.contains("not found"),
         "unexpected error message: {message}"
     );
 }
