@@ -4,14 +4,16 @@
 //! so that `app.rs` stays under the file-size cap. All fields they touch are
 //! `pub`, so no accessor changes are required.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use mahcode_core::SystemEvent;
 
 use crate::{
-    CommandSuggestionState, COMMAND_CATALOG, SidePanelMode, TranscriptItem, filter_commands,
+    CommandSuggestionState, COMMAND_CATALOG, SidePanelMode, TranscriptItem, TranscriptWidget,
+    filter_commands,
 };
 use crate::app::App;
 use crate::modals::{
-    modal_row_count, modal_rows, sessions_rows, NEW_SESSION_LABEL, TuiModal,
+    modal_row_count, modal_rows, sessions_rows, NEW_SESSION_LABEL, SessionSummary, TuiModal,
 };
 
 /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
@@ -61,6 +63,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                             // their first message, at which point the server
                             // lazily creates the session.
                             app.active_session_id = None;
+                            app.pending_session_switch = None;
                             app.session_title = "New session".to_string();
                             app.transcript.clear();
                         } else {
@@ -72,6 +75,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                                     .cloned()
                             {
                                 app.active_session_id = Some(summary.id);
+                                app.pending_session_switch = Some(summary.id);
                                 app.session_title = summary.title.clone();
                             }
                         }
@@ -324,6 +328,73 @@ pub(crate) fn handle_input_navigation_key(app: &mut App, key: KeyEvent) -> bool 
             true
         }
         _ => false,
+    }
+}
+
+/// Keeps `app.available_sessions` synchronized when sessions are created or
+/// renamed on the server.
+pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
+    match event {
+        SystemEvent::SessionCreated { session_id } => {
+            if !app.available_sessions.iter().any(|s| s.id == *session_id) {
+                app.available_sessions.push(SessionSummary {
+                    id: *session_id,
+                    title: "New session".to_string(),
+                    project: String::new(),
+                    status: "running".to_string(),
+                });
+            }
+        }
+        SystemEvent::SessionRenamed { session_id, title } => {
+            if let Some(session) = app.available_sessions.iter_mut().find(|s| s.id == *session_id)
+            {
+                session.title = title.clone();
+            } else {
+                app.available_sessions.push(SessionSummary {
+                    id: *session_id,
+                    title: title.clone(),
+                    project: String::new(),
+                    status: "idle".to_string(),
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Handles terminal mouse events: scroll wheel scrolls the transcript, and
+/// left-clicking on `+ Thought` / `- Thought` toggles its expanded state.
+pub(crate) fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
+    if app.active_modal.is_some() {
+        return;
+    }
+    match mouse.kind {
+        MouseEventKind::ScrollUp => {
+            app.transcript.scroll_up(3);
+        }
+        MouseEventKind::ScrollDown => {
+            app.transcript.scroll_down(3);
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            let mut widget = TranscriptWidget {
+                state: &mut app.transcript,
+                theme: &app.theme,
+                renderer: &app.renderer,
+                width: 80,
+                agent_label: &app.input.agent_label,
+                model_label: &app.input.model_label,
+            };
+            if let Some(idx) = widget.handle_click(mouse.column, mouse.row) {
+                if let Some(pending) = &mut app.pending_assistant {
+                    if pending.transcript_index == idx {
+                        if let Some(thinking) = &mut pending.thinking {
+                            thinking.toggle_expand();
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 }
 

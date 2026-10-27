@@ -120,9 +120,16 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                 event = bus_rx.recv() => {
                     match event {
                         Ok(event) => {
-                            if let Some(session_id) = subscribed_session.as_ref() {
-                                if event_session_id(&event) != Some(*session_id) {
-                                    continue;
+                            let is_global_session_meta = matches!(
+                                event,
+                                SystemEvent::SessionCreated { .. }
+                                    | SystemEvent::SessionRenamed { .. }
+                            );
+                            if !is_global_session_meta {
+                                if let Some(session_id) = subscribed_session.as_ref() {
+                                    if event_session_id(&event) != Some(*session_id) {
+                                        continue;
+                                    }
                                 }
                             }
                             let Ok(json) = serde_json::to_string(&ServerMessage::Event(event)) else {
@@ -238,6 +245,9 @@ fn process_command(
             content,
             model,
         } => {
+            if subscribed_session.is_some() {
+                *subscribed_session = Some(session_id);
+            }
             // The agent turn runs in the background so the command round trip
             // stays fast; progress and results stream back through the event
             // bus as [`SystemEvent`]s.

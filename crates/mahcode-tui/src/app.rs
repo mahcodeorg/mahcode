@@ -157,6 +157,9 @@ pub struct App {
     pub queued_next_id: usize,
     /// Hook for copying text to the system clipboard; tests inject a stub.
     pub copy_to_clipboard: ClipboardCopier,
+    /// Session id queued for history reload by the CLI event loop after a
+    /// selection in the `/sessions` modal.
+    pub pending_session_switch: Option<SessionId>,
     /// The assistant turn currently being streamed for the active session,
     /// if any.
     pending_assistant: Option<PendingAssistant>,
@@ -192,6 +195,7 @@ impl Default for App {
             queued_messages: Vec::new(),
             queued_next_id: 0,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
+            pending_session_switch: None,
             pending_assistant: None,
         }
     }
@@ -227,6 +231,7 @@ impl Clone for App {
             queued_messages: self.queued_messages.clone(),
             queued_next_id: self.queued_next_id,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
+            pending_session_switch: self.pending_session_switch,
             pending_assistant: self.pending_assistant.clone(),
         }
     }
@@ -553,6 +558,9 @@ impl App {
                                     // first message.
                                     let id = SessionId::new();
                                     self.active_session_id = Some(id);
+                                    ws_sender.send(WsCommand::Subscribe {
+                                        session_id: Some(id),
+                                    });
                                     id
                                 }
                             };
@@ -639,6 +647,12 @@ impl App {
         }
     }
 
+    /// Handles a terminal mouse event (clicking `+ Thought` to expand/collapse
+    /// or scrolling the transcript with the mouse wheel).
+    pub fn handle_mouse_event(&mut self, mouse: crossterm::event::MouseEvent) {
+        app_modal::handle_mouse_event(self, mouse);
+    }
+
     /// Returns the in-progress assistant turn for `message_id`, creating it
     /// (and its transcript row) on first sight.
     fn ensure_pending(&mut self, message_id: MessageId) -> &mut PendingAssistant {
@@ -717,6 +731,10 @@ impl App {
                 self.connected = false;
             }
             WsServerMessage::Event(event) => {
+                // Keep the sessions switcher list updated across all sessions
+                // whenever a session is created or renamed.
+                app_modal::record_session_meta_event(self, &event);
+
                 // Events are routed to the active session; a global error
                 // (ErrorOccurred with no session) is shown regardless.
                 let targeted = match (event_session_id(&event), self.active_session_id) {
@@ -898,18 +916,8 @@ impl App {
                             .cache_write_tokens
                             .saturating_add(token_usage.cache_write_tokens);
                     }
-                    SystemEvent::SessionRenamed { session_id, title } => {
-                        // A background titling task (or `/rename`) renamed the
-                        // session: refresh the header title and the sessions
-                        // modal list so the switcher stays current.
-                        self.session_title = title.clone();
-                        if let Some(session) = self
-                            .available_sessions
-                            .iter_mut()
-                            .find(|s| s.id == session_id)
-                        {
-                            session.title = title;
-                        }
+                    SystemEvent::SessionRenamed { title, .. } => {
+                        self.session_title = title;
                     }
                     _ => {}
                 }

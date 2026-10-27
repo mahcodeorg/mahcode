@@ -170,7 +170,7 @@ impl<'a> ToolCardWidget<'a> {
             "bash" | "shell" => self.render_bash(&mut lines),
             "read" | "write" => self.render_file(&mut lines),
             "edit" | "patch" => self.render_diff(&mut lines, width),
-            "subagent" => self.render_subagent(&mut lines),
+            "subagent" | "spawn_agent" => self.render_subagent(&mut lines),
             _ => self.render_generic(&mut lines),
         }
         lines
@@ -189,7 +189,7 @@ impl<'a> ToolCardWidget<'a> {
             ("✗", self.theme.danger)
         } else if self.state.completed || self.state.output.is_some() {
             ("✓", self.theme.success)
-        } else if name == "subagent" {
+        } else if matches!(name, "subagent" | "spawn_agent") {
             ("⚡", self.theme.warning)
         } else {
             ("●", self.theme.accent)
@@ -206,17 +206,20 @@ impl<'a> ToolCardWidget<'a> {
                 "{name} {}",
                 self.state.path().map(|path| path.to_string()).unwrap_or_default()
             ),
-            "subagent" => {
+            "subagent" | "spawn_agent" => {
                 let agent = self
                     .state
                     .arguments
-                    .get("agent")
+                    .get("name")
+                    .or_else(|| self.state.arguments.get("agent"))
+                    .or_else(|| self.state.arguments.get("path"))
                     .and_then(Value::as_str)
                     .unwrap_or("agent");
                 let task = self
                     .state
                     .arguments
-                    .get("task")
+                    .get("prompt")
+                    .or_else(|| self.state.arguments.get("task"))
                     .and_then(Value::as_str)
                     .unwrap_or("");
                 format!("{agent} — {task}")

@@ -88,6 +88,12 @@ pub struct TranscriptState {
     ///
     /// Stored in an [`AtomicU16`] for the same reason as `content_height`.
     pub viewport_height: AtomicU16,
+    /// Viewport width in columns from the last render pass.
+    pub viewport_width: AtomicU16,
+    /// Viewport left column from the last render pass.
+    pub viewport_x: AtomicU16,
+    /// Viewport top row from the last render pass.
+    pub viewport_y: AtomicU16,
 }
 
 impl Clone for TranscriptState {
@@ -99,6 +105,9 @@ impl Clone for TranscriptState {
             auto_scroll: self.auto_scroll,
             content_height: AtomicU16::new(self.content_height.load(Ordering::Relaxed)),
             viewport_height: AtomicU16::new(self.viewport_height.load(Ordering::Relaxed)),
+            viewport_width: AtomicU16::new(self.viewport_width.load(Ordering::Relaxed)),
+            viewport_x: AtomicU16::new(self.viewport_x.load(Ordering::Relaxed)),
+            viewport_y: AtomicU16::new(self.viewport_y.load(Ordering::Relaxed)),
         }
     }
 }
@@ -324,28 +333,42 @@ impl<'a> TranscriptWidget<'a> {
                     } else {
                         "+"
                     };
-                    lines.push(
-                        Span::styled(
-                            format!("{prefix} Thought · {elapsed}"),
-                            Style::default()
-                                .fg(THINKING_INDICATOR)
-                                .add_modifier(Modifier::BOLD),
-                        )
-                        .into(),
-                    );
+                    let header_text = format!("{prefix} Thought · {elapsed}");
+                    let mut header_spans = vec![Span::styled(
+                        header_text.clone(),
+                        Style::default()
+                            .fg(THINKING_INDICATOR)
+                            .add_modifier(Modifier::BOLD),
+                    )];
+                    if !thinking.transcript_expanded {
+                        if let Some(preview_span) = self.thinking_preview_span(
+                            &thinking.thinking,
+                            header_text.chars().count(),
+                            width,
+                        ) {
+                            header_spans.push(preview_span);
+                        }
+                    }
+                    lines.push(Line::from(header_spans));
                     if thinking.transcript_expanded && !thinking.thinking.trim().is_empty() {
                         lines.push(Line::from(""));
-                        let body_width = width.saturating_sub(4).max(10);
-                        for md_line in self.markdown_lines(thinking.thinking.trim(), body_width) {
-                            let mut spans = vec![Span::styled(
-                                "│ ".to_string(),
-                                Style::default().fg(self.theme.border),
-                            )];
-                            for mut span in md_line.spans {
-                                span.style.fg = Some(self.theme.text_muted);
-                                spans.push(span);
+                        let body_width = width.saturating_sub(6).max(12) as usize;
+                        let border_style = Style::default().fg(Color::Rgb(58, 58, 66));
+                        let thought_text_style = Style::default().fg(Color::Rgb(150, 150, 160));
+                        for raw_line in thinking.thinking.trim().split('\n') {
+                            if raw_line.trim().is_empty() {
+                                lines.push(Line::from(vec![Span::styled(
+                                    " │  ".to_string(),
+                                    border_style,
+                                )]));
+                            } else {
+                                for wrapped in wrap_plain_line(raw_line, body_width) {
+                                    lines.push(Line::from(vec![
+                                        Span::styled(" │  ".to_string(), border_style),
+                                        Span::styled(wrapped, thought_text_style),
+                                    ]));
+                                }
                             }
-                            lines.push(Line::from(spans));
                         }
                     }
                 }
@@ -429,6 +452,116 @@ impl<'a> TranscriptWidget<'a> {
                     .collect()
             }
         }
+    }
+
+    /// Builds a dimmed gray inline preview span of the latest up-to-200
+    /// characters of `raw` (`"   [ ...<tail>]"`), clamped to fit within `width`.
+    fn thinking_preview_span(
+        &self,
+        raw: &str,
+        header_len: usize,
+        width: u16,
+    ) -> Option<Span<'static>> {
+        let flattened: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        if flattened.is_empty() {
+            return None;
+        }
+        let max_avail = (width as usize)
+            .saturating_sub(header_len.saturating_add(11))
+            .clamp(8, 200);
+        let chars: Vec<char> = flattened.chars().collect();
+        let tail: String = if chars.len() > max_avail {
+            chars[chars.len() - max_avail..].iter().collect()
+        } else {
+            flattened
+        };
+        Some(Span::styled(
+            format!("   [ ...{tail}]"),
+            Style::default()
+                .fg(self.theme.text_muted)
+                .add_modifier(Modifier::DIM),
+        ))
+    }
+
+    /// Toggles expansion of a thinking block or tool card when the user left-clicks
+    /// at terminal coordinates `(col, row)`. Returns `Some(item_index)` when an
+    /// assistant item's thinking block was toggled.
+    pub fn handle_click(&mut self, col: u16, row: u16) -> Option<usize> {
+        let vx = self.state.viewport_x.load(Ordering::Relaxed);
+        let vy = self.state.viewport_y.load(Ordering::Relaxed);
+        let vw = {
+            let w = self.state.viewport_width.load(Ordering::Relaxed);
+            if w == 0 { self.width.max(80) } else { w }
+        };
+        let vh = {
+            let h = self.state.viewport_height.load(Ordering::Relaxed);
+            if h == 0 { 40 } else { h }
+        };
+        if row < vy || row >= vy.saturating_add(vh) || col < vx || col >= vx.saturating_add(vw) {
+            return None;
+        }
+        let total = self.content_height(vw);
+        let max_scroll = total.saturating_sub(vh);
+        let offset = if self.state.auto_scroll {
+            max_scroll
+        } else {
+            self.state.scroll_offset.min(max_scroll)
+        };
+        let target_line = offset.saturating_add(row.saturating_sub(vy));
+
+        let mut current_line: u16 = 0;
+        let len = self.state.items.len();
+        for index in 0..len {
+            if index > 0 {
+                current_line = current_line.saturating_add(1);
+            }
+            let item_lines = self.item_lines(&self.state.items[index], vw);
+            if item_lines.is_empty() {
+                continue;
+            }
+            let item_height = item_lines.len() as u16;
+            if target_line >= current_line && target_line < current_line.saturating_add(item_height)
+            {
+                let rel_line = (target_line - current_line) as usize;
+                if let TranscriptItem::Assistant {
+                    thinking: Some(thinking),
+                    ..
+                } = &mut self.state.items[index]
+                {
+                    if thinking.is_active || !thinking.thinking.trim().is_empty() {
+                        // Clicking the `+ Thought` / `- Thought` header row (or inside
+                        // the expanded thinking block) toggles its expansion.
+                        let thinking_rows = if thinking.transcript_expanded
+                            && !thinking.thinking.trim().is_empty()
+                        {
+                            let bw = vw.saturating_sub(6).max(12) as usize;
+                            let body_rows: usize = thinking
+                                .thinking
+                                .trim()
+                                .split('\n')
+                                .map(|l| {
+                                    if l.trim().is_empty() {
+                                        1
+                                    } else {
+                                        wrap_plain_line(l, bw).len()
+                                    }
+                                })
+                                .sum();
+                            2 + body_rows
+                        } else {
+                            1
+                        };
+                        if rel_line < thinking_rows {
+                            thinking.toggle_expand();
+                            return Some(index);
+                        }
+                    }
+                }
+                return None;
+            }
+            current_line = current_line.saturating_add(item_height);
+        }
+        None
     }
 
     /// The turn footer: `<Agent> · <Model> · {duration}s`.
@@ -603,6 +736,9 @@ impl<'a> Widget for TranscriptWidget<'a> {
         self.state.scroll_offset = offset;
         self.state.content_height.store(total, Ordering::Relaxed);
         self.state.viewport_height.store(area.height, Ordering::Relaxed);
+        self.state.viewport_width.store(area.width, Ordering::Relaxed);
+        self.state.viewport_x.store(area.x, Ordering::Relaxed);
+        self.state.viewport_y.store(area.y, Ordering::Relaxed);
 
         // Render every group that intersects the visible window. Blank
         // separator groups (item == None) draw nothing but still consume
@@ -646,6 +782,50 @@ impl<'a> Widget for TranscriptWidget<'a> {
             line_index = group_end;
         }
     }
+}
+
+/// Word-wraps a single plain-text line to at most `max_width` characters per row.
+fn wrap_plain_line(line: &str, max_width: usize) -> Vec<String> {
+    if max_width == 0 {
+        return vec![line.to_string()];
+    }
+    let mut rows = Vec::new();
+    let mut current = String::new();
+    let mut current_len = 0usize;
+    for word in line.split_whitespace() {
+        let word_len = word.chars().count();
+        if current_len == 0 {
+            if word_len <= max_width {
+                current.push_str(word);
+                current_len = word_len;
+            } else {
+                let chars: Vec<char> = word.chars().collect();
+                for chunk in chars.chunks(max_width) {
+                    rows.push(chunk.iter().collect());
+                }
+            }
+        } else if current_len + 1 + word_len <= max_width {
+            current.push(' ');
+            current.push_str(word);
+            current_len += 1 + word_len;
+        } else {
+            rows.push(std::mem::take(&mut current));
+            current_len = 0;
+            if word_len <= max_width {
+                current.push_str(word);
+                current_len = word_len;
+            } else {
+                let chars: Vec<char> = word.chars().collect();
+                for chunk in chars.chunks(max_width) {
+                    rows.push(chunk.iter().collect());
+                }
+            }
+        }
+    }
+    if !current.is_empty() || rows.is_empty() {
+        rows.push(current);
+    }
+    rows
 }
 
 /// Writes `lines` into `buf` starting at column `x` on row `y`, never writing

@@ -117,6 +117,15 @@ impl App {
         self.transcript
             .viewport_height
             .store(transcript.viewport_height.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.transcript
+            .viewport_width
+            .store(transcript.viewport_width.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.transcript
+            .viewport_x
+            .store(transcript.viewport_x.load(Ordering::Relaxed), Ordering::Relaxed);
+        self.transcript
+            .viewport_y
+            .store(transcript.viewport_y.load(Ordering::Relaxed), Ordering::Relaxed);
 
         // ---- running animation at the bottom of the transcript ----
         //

@@ -130,6 +130,8 @@ pub struct MessageRecord {
     pub thinking: Option<String>,
     pub token_usage: Option<TokenUsage>,
     pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub tool_calls: Vec<ToolCallRecord>,
 }
 
 /// A persisted tool invocation record.
@@ -261,6 +263,7 @@ fn message_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageRecord> 
         thinking: row.get(4)?,
         token_usage,
         created_at: timestamp_to_datetime(row.get::<_, i64>(6)?)?,
+        tool_calls: Vec::new(),
     })
 }
 
@@ -591,27 +594,43 @@ impl Database {
         Ok(message.id)
     }
 
-    /// List every message of a session, oldest first.
+    /// List every message of a session, oldest first, with any associated
+    /// tool calls attached to their assistant message.
     pub fn list_messages(&self, session_id: &SessionId) -> Result<Vec<MessageRecord>, ServerError> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(
-            "SELECT id, session_id, role, content, thinking, token_usage, created_at
-             FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
-        )?;
-        let rows = stmt.query_map(params![session_id.0], message_from_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        let mut messages = {
+            let conn = self.lock();
+            let mut stmt = conn.prepare(
+                "SELECT id, session_id, role, content, thinking, token_usage, created_at
+                 FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
+            )?;
+            let rows = stmt.query_map(params![session_id.0], message_from_row)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let tool_calls = self.list_tool_calls(session_id)?;
+        if !tool_calls.is_empty() {
+            for tc in tool_calls {
+                if let Some(msg_id) = tc.message_id {
+                    if let Some(msg) = messages.iter_mut().find(|m| m.id == msg_id) {
+                        msg.tool_calls.push(tc);
+                    }
+                }
+            }
+        }
+        Ok(messages)
     }
 
     // ------------------------------------------------------------------
     // Tool calls
     // ------------------------------------------------------------------
 
-    /// Insert a tool invocation record.
+    /// Insert a tool invocation record. Uses `INSERT OR REPLACE` so provider
+    /// tool call IDs that repeat across turns (such as `call_0`) never abort
+    /// turn persistence.
     pub fn insert_tool_call(&self, call: &ToolCallRecord) -> Result<(), ServerError> {
         let conn = self.lock();
         let arguments = serde_json::to_string(&call.arguments)?;
         conn.execute(
-            "INSERT INTO tool_calls (id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at)
+            "INSERT OR REPLACE INTO tool_calls (id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 call.id,

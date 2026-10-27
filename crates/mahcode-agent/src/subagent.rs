@@ -70,7 +70,34 @@ impl AgentProfile {
     /// everything after the closing fence is the `system_prompt`. Optional
     /// fields (`model`, `mode`, `tools`) default to `None`.
     pub fn parse_markdown(content: &str) -> Result<Self, AgentError> {
-        let (frontmatter, body) = split_frontmatter(content)?;
+        Self::parse_markdown_with_fallback_name(content, None)
+    }
+
+    /// Parse an agent profile from markdown content with YAML frontmatter,
+    /// falling back to `fallback_name` (typically the file stem) when `name`
+    /// is omitted from the frontmatter. If the content has no YAML frontmatter
+    /// at all and `fallback_name` is supplied, the entire file is treated as
+    /// the `system_prompt`.
+    pub fn parse_markdown_with_fallback_name(
+        content: &str,
+        fallback_name: Option<&str>,
+    ) -> Result<Self, AgentError> {
+        let (frontmatter, body) = match split_frontmatter(content) {
+            Ok(pair) => pair,
+            Err(err) => {
+                if let Some(name) = fallback_name {
+                    return Ok(Self {
+                        name: name.to_string(),
+                        description: String::new(),
+                        model: None,
+                        mode: None,
+                        tools: None,
+                        system_prompt: content.trim().to_string(),
+                    });
+                }
+                return Err(err);
+            }
+        };
 
         let fm: AgentProfileFrontmatter =
             serde_yaml::from_str(frontmatter).map_err(|e| {
@@ -79,7 +106,12 @@ impl AgentProfile {
 
         let name = fm
             .name
-            .ok_or_else(|| AgentError::Serialization("agent profile frontmatter missing 'name'".to_string()))?;
+            .or_else(|| fallback_name.map(str::to_string))
+            .ok_or_else(|| {
+                AgentError::Serialization(
+                    "agent profile frontmatter missing 'name'".to_string(),
+                )
+            })?;
         let description = fm.description.unwrap_or_default();
         let system_prompt = fm
             .system_prompt
@@ -189,94 +221,6 @@ impl AgentRegistry {
         registry
     }
 
-    /// Discover agent profiles from the standard agent directories and register
-    /// core built-in profiles as a fallback.
-    pub fn discover_with_builtins(workspace_root: &Path, config_dir: Option<&Path>) -> Self {
-        let mut registry = Self::with_builtins();
-
-        let global_dir = config_dir
-            .map(PathBuf::from)
-            .unwrap_or_else(|| default_config_dir().join("agents"));
-
-        let search_dirs = [
-            global_dir,
-            workspace_root.join(".opencode").join("agent"),
-            workspace_root.join(".mahcode").join("agents"),
-        ];
-
-        for dir in search_dirs {
-            discover_dir(dir, &mut registry);
-        }
-
-        registry
-    }
-
-    /// Registry pre-populated with standard core profiles so subagents
-    /// always work in any repository without manual setup.
-    pub fn with_builtins() -> Self {
-        let mut registry = Self::default();
-        registry.register(AgentProfile {
-            name: "coder".to_string(),
-            description: "General software development and code implementation agent".to_string(),
-            model: None,
-            mode: None,
-            tools: Some(vec![
-                "read".to_string(),
-                "write".to_string(),
-                "edit".to_string(),
-                "patch".to_string(),
-                "shell".to_string(),
-                "glob".to_string(),
-                "grep".to_string(),
-                "todo".to_string(),
-            ]),
-            system_prompt: "You are a professional software development agent. Write clean, idiomatic code, run commands to verify, and report results concisely.".to_string(),
-        });
-        registry.register(AgentProfile {
-            name: "reviewer".to_string(),
-            description: "Code review and quality audit agent".to_string(),
-            model: None,
-            mode: None,
-            tools: Some(vec![
-                "read".to_string(),
-                "glob".to_string(),
-                "grep".to_string(),
-                "shell".to_string(),
-            ]),
-            system_prompt: "You are a rigorous code reviewer. Audit code against architectural standards, run tests via shell, and report specific findings.".to_string(),
-        });
-        registry.register(AgentProfile {
-            name: "researcher".to_string(),
-            description: "Exploration, file inspection, and codebase investigation agent".to_string(),
-            model: None,
-            mode: None,
-            tools: Some(vec![
-                "read".to_string(),
-                "glob".to_string(),
-                "grep".to_string(),
-                "shell".to_string(),
-            ]),
-            system_prompt: "You are a codebase research agent. Locate relevant files, inspect patterns, and synthesize clear technical answers.".to_string(),
-        });
-        registry.register(AgentProfile {
-            name: "general".to_string(),
-            description: "General assistant for multi-step tasks and scripting".to_string(),
-            model: None,
-            mode: None,
-            tools: None,
-            system_prompt: "You are a versatile agent capable of executing shell commands and editing files to accomplish user goals.".to_string(),
-        });
-        registry.register(AgentProfile {
-            name: "assistant".to_string(),
-            description: "Default fallback assistant agent".to_string(),
-            model: None,
-            mode: None,
-            tools: None,
-            system_prompt: "You are an AI assistant. Execute the assigned task and report clear results.".to_string(),
-        });
-        registry
-    }
-
     /// Look up a profile by name.
     pub fn get(&self, name: &str) -> Option<&AgentProfile> {
         self.profiles.get(name)
@@ -339,7 +283,8 @@ fn discover_dir(dir: PathBuf, registry: &mut AgentRegistry) {
             }
         };
 
-        match AgentProfile::parse_markdown(&content) {
+        let stem = path.file_stem().and_then(|s| s.to_str());
+        match AgentProfile::parse_markdown_with_fallback_name(&content, stem) {
             Ok(profile) => registry.register(profile),
             Err(e) => {
                 warn!(path = %path.display(), error = %e, "failed to parse agent profile");
@@ -348,17 +293,60 @@ fn discover_dir(dir: PathBuf, registry: &mut AgentRegistry) {
     }
 }
 
+/// Normalize a model identifier by stripping any `"wirellm/"` prefix and
+/// treating empty / `"default"` / `"inherit"` values as unset (`None`).
+fn normalize_model_id(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("default")
+        || trimmed.eq_ignore_ascii_case("inherit")
+    {
+        return None;
+    }
+    let stripped = trimmed.strip_prefix("wirellm/").unwrap_or(trimmed);
+    if stripped.is_empty() {
+        None
+    } else {
+        Some(stripped.to_string())
+    }
+}
+
 // ---------------------------------------------------------------------------
-// SubagentTool
+// SubagentTool / SpawnAgentTool
 // ---------------------------------------------------------------------------
 
-/// Tool invocation arguments for [`SubagentTool`].
-#[derive(Debug, Deserialize)]
+/// Tool invocation arguments for [`SubagentTool`] (`spawn_agent` / `subagent`).
+///
+/// Supports two flexible invocation patterns:
+/// 1. File-based: `{ "path": ".mahcode/agents/coder.md", "prompt": "..." }`
+/// 2. Named / on-the-fly: `{ "name": "coder", "model": "main", "prompt": "...", "system_prompt": "..." }`
+///    (also accepts legacy aliases `agent` for `name` and `task` for `prompt`).
+#[derive(Debug, Default, Deserialize)]
 struct SubagentArgs {
-    /// Specialized agent profile name.
-    agent: String,
-    /// Task description/instructions for the child agent.
-    task: String,
+    /// Optional path to a markdown file defining the agent's prompt/settings.
+    #[serde(default)]
+    path: Option<String>,
+    /// Agent name (matches a discovered profile if present, or names an on-the-fly agent).
+    #[serde(default)]
+    name: Option<String>,
+    /// Alias for `name`.
+    #[serde(default)]
+    agent: Option<String>,
+    /// Task instructions / prompt for the spawned agent to execute.
+    #[serde(default)]
+    prompt: Option<String>,
+    /// Alias for `prompt`.
+    #[serde(default)]
+    task: Option<String>,
+    /// Optional system prompt / persona instructions when inventing an agent on the fly.
+    #[serde(default)]
+    system_prompt: Option<String>,
+    /// Optional model identifier override for the spawned agent.
+    #[serde(default)]
+    model: Option<String>,
+    /// Optional list of allowed tool names for the spawned agent.
+    #[serde(default)]
+    tools: Option<Vec<String>>,
     /// Execution mode: `"foreground"` or `"background"`. Defaults to `"foreground"`.
     #[serde(default = "default_mode")]
     mode: String,
@@ -368,17 +356,16 @@ fn default_mode() -> String {
     "foreground".to_string()
 }
 
-/// The `subagent` tool: spawns a hierarchical child agent session.
+/// Spawns a hierarchical child agent session (`spawn_agent` / `subagent`).
 ///
-/// Operates in two modes:
-///
-/// - **Foreground** (default): runs the child [`SessionRunner`] synchronously
-///   and returns the final completion text as the tool result.
-/// - **Background**: spawns the child runner inside [`tokio::spawn`], returns
-///   an immediate status JSON, and publishes a
-///   [`SystemEvent::SubagentCompleted`] notification to the
-///   [`EventBus`](mahcode_core::EventBus) when the child finishes.
+/// If a matching profile is found (via `path` or in [`AgentRegistry`] by
+/// `name`/`agent`), its initial settings (`system_prompt`, `model`, `tools`)
+/// are loaded. If no predefined profile is found, an agent is synthesized on
+/// the fly using the caller's `name`, `system_prompt`, `model` (falling back
+/// to the parent session's active model), and `tools`.
 pub struct SubagentTool {
+    /// Tool registration name (`"subagent"` or `"spawn_agent"`).
+    tool_name: &'static str,
     /// Discovered agent profiles.
     registry: AgentRegistry,
     /// LLM provider used by child sessions.
@@ -389,10 +376,13 @@ pub struct SubagentTool {
     event_bus: EventBus,
     /// Workspace root used for child sessions.
     workspace_root: PathBuf,
+    /// Active model inherited from the parent session when neither the call
+    /// arguments nor the profile specify a concrete model.
+    default_model: Option<String>,
 }
 
 impl SubagentTool {
-    /// Create a new [`SubagentTool`].
+    /// Create a new [`SubagentTool`] named `"subagent"`.
     pub fn new(
         registry: AgentRegistry,
         provider: Arc<dyn LlmProvider>,
@@ -401,12 +391,111 @@ impl SubagentTool {
         workspace_root: PathBuf,
     ) -> Self {
         Self {
+            tool_name: "subagent",
             registry,
             provider,
             tools,
             event_bus,
             workspace_root,
+            default_model: None,
         }
+    }
+
+    /// Override the registered tool name (e.g. `"spawn_agent"`).
+    pub fn with_tool_name(mut self, tool_name: &'static str) -> Self {
+        self.tool_name = tool_name;
+        self
+    }
+
+    /// Set the parent session's active model as the fallback model for
+    /// spawned child agents.
+    pub fn with_default_model(mut self, model: impl Into<String>) -> Self {
+        let raw = model.into();
+        self.default_model = normalize_model_id(Some(&raw));
+        self
+    }
+
+    /// Resolve or synthesize an [`AgentProfile`] from the invocation arguments.
+    fn resolve_profile(&self, args: &SubagentArgs) -> Result<AgentProfile, ToolError> {
+        let requested_name = args
+            .name
+            .as_deref()
+            .or(args.agent.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        // 1. If `path` is specified, try loading the markdown profile from disk.
+        let mut base_profile = if let Some(raw_path) = args.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let candidate = Path::new(raw_path);
+            let resolved = if candidate.is_absolute() {
+                candidate.to_path_buf()
+            } else {
+                self.workspace_root.join(candidate)
+            };
+            let stem = resolved
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .or(requested_name)
+                .unwrap_or("agent");
+            match std::fs::read_to_string(&resolved) {
+                Ok(content) => AgentProfile::parse_markdown_with_fallback_name(&content, Some(stem))
+                    .map_err(|e| ToolError::InvalidArguments(format!("invalid agent file '{}': {e}", resolved.display())))?,
+                Err(e) => {
+                    return Err(ToolError::NotFound(format!(
+                        "agent file not found at '{}': {e}",
+                        resolved.display()
+                    )));
+                }
+            }
+        } else if let Some(name) = requested_name {
+            // 2. Look up by name in discovered profiles (`~/.config/mahcode/agents`,
+            //    `.opencode/agent`, `.mahcode/agents`). If not found, synthesize
+            //    an agent on the fly!
+            if let Some(found) = self.registry.get(name) {
+                found.clone()
+            } else {
+                AgentProfile {
+                    name: name.to_string(),
+                    description: format!("On-the-fly {name} agent"),
+                    model: None,
+                    mode: None,
+                    tools: None,
+                    system_prompt: format!(
+                        "You are `{name}`, an autonomous subagent process spawned to complete a focused task. \
+                         Use the available tools, verify your work, and return a clear, concise result."
+                    ),
+                }
+            }
+        } else {
+            // 3. Anonymous on-the-fly agent when neither `path` nor `name` was supplied.
+            AgentProfile {
+                name: "agent".to_string(),
+                description: "On-the-fly background/child agent".to_string(),
+                model: None,
+                mode: None,
+                tools: None,
+                system_prompt: "You are an autonomous subagent process spawned to complete a focused task. \
+                    Use the available tools, verify your work, and return a clear, concise result."
+                    .to_string(),
+            }
+        };
+
+        if let Some(name) = requested_name {
+            base_profile.name = name.to_string();
+        }
+        if let Some(sys) = args.system_prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            base_profile.system_prompt = sys.to_string();
+        }
+        if let Some(tools) = &args.tools {
+            base_profile.tools = Some(tools.clone());
+        }
+
+        // Resolve model priority: explicit arg -> profile frontmatter -> parent session default_model.
+        base_profile.model = normalize_model_id(args.model.as_deref())
+            .or_else(|| normalize_model_id(base_profile.model.as_deref()))
+            .or_else(|| self.default_model.clone());
+
+        Ok(base_profile)
     }
 
     /// Build a child [`ToolRegistry`] containing only the tools listed in
@@ -576,10 +665,12 @@ impl SubagentTool {
 impl std::fmt::Debug for SubagentTool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SubagentTool")
+            .field("tool_name", &self.tool_name)
             .field("registry", &self.registry)
             .field("tools", &self.tools)
             .field("event_bus", &self.event_bus)
             .field("workspace_root", &self.workspace_root)
+            .field("default_model", &self.default_model)
             .field("provider", &"<dyn LlmProvider>")
             .finish()
     }
@@ -587,34 +678,57 @@ impl std::fmt::Debug for SubagentTool {
 
 impl AsyncTool for SubagentTool {
     fn name(&self) -> &str {
-        "subagent"
+        self.tool_name
     }
 
     fn description(&self) -> &str {
-        "Spawns a hierarchical child agent session to perform a specialized task. Supports foreground (synchronous) and background (asynchronous) execution modes."
+        "Spawns an isolated child agent process. If a matching agent profile exists (by `path` or `name`/`agent`), its settings (`system_prompt`, `model`, `tools`) are used; otherwise an agent is synthesized on the fly using `name`, `model`, `system_prompt`, and `prompt`."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
         json!({
             "type": "object",
             "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Agent name (matches a discovered profile if found, or names an on-the-fly agent).",
+                },
                 "agent": {
                     "type": "string",
-                    "description": "Specialized agent profile name to invoke.",
+                    "description": "Alias for `name`.",
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Optional path to a markdown file with YAML frontmatter and prompt settings for the agent.",
+                },
+                "prompt": {
+                    "type": "string",
+                    "description": "Task instructions / prompt for the spawned agent to execute.",
                 },
                 "task": {
                     "type": "string",
-                    "description": "Task description/instructions for the child agent.",
+                    "description": "Alias for `prompt`.",
+                },
+                "system_prompt": {
+                    "type": "string",
+                    "description": "Optional initial system prompt / persona instructions when inventing an agent on the fly.",
+                },
+                "model": {
+                    "type": "string",
+                    "description": "Model ID for the spawned agent (pass your current model unless the user requested a specific model).",
+                },
+                "tools": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Optional list of allowed tool names for the child agent.",
                 },
                 "mode": {
                     "type": "string",
-                    "description": "Execution mode: \"foreground\" (default) or \"background\".",
+                    "description": "Execution mode: \"foreground\" (default, waits and returns output) or \"background\" (async).",
                     "enum": ["foreground", "background"],
                     "default": "foreground",
                 },
             },
-            "required": ["agent", "task"],
-            "additionalProperties": false,
         })
     }
 
@@ -626,8 +740,21 @@ impl AsyncTool for SubagentTool {
     ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
         Box::pin(async move {
             let args: SubagentArgs = serde_json::from_value(params).map_err(|e| {
-                ToolError::InvalidArguments(format!("failed to parse subagent arguments: {e}"))
+                ToolError::InvalidArguments(format!("failed to parse agent arguments: {e}"))
             })?;
+
+            let task = args
+                .prompt
+                .as_deref()
+                .or(args.task.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    ToolError::InvalidArguments(
+                        "missing required `prompt` (or `task`) argument for spawned agent".to_string(),
+                    )
+                })?
+                .to_string();
 
             let mode = if args.mode == "background" {
                 "background"
@@ -635,10 +762,7 @@ impl AsyncTool for SubagentTool {
                 "foreground"
             };
 
-            let profile = self
-                .registry
-                .get(&args.agent)
-                .ok_or_else(|| ToolError::NotFound(format!("agent profile not found: {}", args.agent)))?;
+            let profile = self.resolve_profile(&args)?;
 
             let child_session = Session::new(
                 profile.name.clone(),
@@ -653,14 +777,12 @@ impl AsyncTool for SubagentTool {
 
             match mode {
                 "foreground" => {
-                    // Share the parent's cancellation flag so cancelling the
-                    // parent cancels the child.
                     let cancel_token = CancellationToken::shared(ctx.cancellation_flag.clone());
-                    self.run_foreground(profile, &args.task, child_session, child_tools, cancel_token, call_id)
+                    self.run_foreground(&profile, &task, child_session, child_tools, cancel_token, call_id)
                         .await
                 }
                 "background" => {
-                    self.run_background(profile, args.task, child_session, child_tools, call_id)
+                    self.run_background(&profile, task, child_session, child_tools, call_id)
                 }
                 other => Err(ToolError::InvalidArguments(format!(
                     "unknown subagent mode: {other}",

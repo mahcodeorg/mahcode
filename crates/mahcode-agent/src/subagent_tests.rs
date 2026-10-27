@@ -393,17 +393,31 @@ async fn test_foreground_subagent_defaults_to_foreground_mode() {
 }
 
 #[tokio::test]
-async fn test_foreground_subagent_unknown_agent_errors() {
+async fn test_foreground_subagent_synthesizes_on_the_fly_when_profile_not_found() {
     let registry = build_registry();
-    let (tool, _provider, _bus, _dir) = build_provider_and_tool(registry);
+    let (tool, provider, _bus, _dir) = build_provider_and_tool(registry);
+    let tool = tool
+        .with_tool_name("spawn_agent")
+        .with_default_model("wirellm/main");
 
-    let params = json!({
-        "agent": "no-such-agent",
-        "task": "do it",
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["spawned on the fly".into()],
+        ..Default::default()
     });
 
-    let err = tool.execute(&test_ctx(), "call-3", params).await.unwrap_err();
-    assert!(matches!(err, ToolError::NotFound(_)));
+    let params = json!({
+        "name": "on-the-fly-coder",
+        "prompt": "append AAA to hello.txt",
+        "system_prompt": "You are an ad-hoc file writer.",
+    });
+
+    let result = tool.execute(&test_ctx(), "call-3", params).await.unwrap();
+    assert!(!result.is_error);
+    assert_eq!(result.output, "spawned on the fly");
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].model, "main");
 }
 
 #[tokio::test]
@@ -631,10 +645,9 @@ fn test_subagent_tool_definition() {
 
     let schema = tool.parameters_schema();
     assert_eq!(schema["type"], "object");
-    assert_eq!(schema["properties"]["agent"]["type"], "string");
-    assert_eq!(schema["properties"]["task"]["type"], "string");
+    assert_eq!(schema["properties"]["name"]["type"], "string");
+    assert_eq!(schema["properties"]["path"]["type"], "string");
+    assert_eq!(schema["properties"]["prompt"]["type"], "string");
+    assert_eq!(schema["properties"]["model"]["type"], "string");
     assert_eq!(schema["properties"]["mode"]["type"], "string");
-    let required = schema["required"].as_array().unwrap();
-    assert!(required.iter().any(|v| v == "agent"));
-    assert!(required.iter().any(|v| v == "task"));
 }

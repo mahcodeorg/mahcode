@@ -337,7 +337,7 @@ pub async fn dispatch_turn(
     let workspace_root = PathBuf::from(&project.path);
 
     // --- 3. Snapshot history before the user message is appended ------------
-    let history = match state.db.list_messages(&session_id) {
+    let history: Vec<Message> = match state.db.list_messages(&session_id) {
         Ok(messages) => messages.into_iter().map(message_record_to_message).collect(),
         Err(error) => {
             publish_error(
@@ -348,6 +348,17 @@ pub async fn dispatch_turn(
             return;
         }
     };
+
+    let current_title = session_record.title.as_deref().unwrap_or("").trim();
+    let is_placeholder_title = current_title.eq_ignore_ascii_case("Interactive Session")
+        || current_title.eq_ignore_ascii_case("New session");
+    let needs_auto_title = is_lazy_created || is_placeholder_title;
+    if is_placeholder_title {
+        let prov = provisional_title(&user_content);
+        if !prov.is_empty() {
+            let _ = state.db.update_session_title(&session_id, Some(prov));
+        }
+    }
 
     // --- 4. Persist the user message ----------------------------------------
     let user_message = Message::user(session_id, user_content.clone());
@@ -397,40 +408,17 @@ pub async fn dispatch_turn(
     tools.register(Arc::new(QuestionTool));
 
     // Discover agent profiles across the standard search paths for the
-    // `subagent` tool: ~/.config/mahcode/agents (global, when it exists) plus
+    // `spawn_agent` / `subagent` tools: ~/.config/mahcode/agents (global) plus
     // project-local .mahcode/agents and .opencode/agent relative to the
-    // workspace root, backed by built-in defaults (`coder`, `reviewer`, etc.).
+    // workspace root. When no matching profile file exists, the tool
+    // synthesizes the agent on the fly using the active model and prompt.
     let global_agents = std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".config").join("mahcode").join("agents"))
         .unwrap_or_default();
-    let registry = AgentRegistry::discover_with_builtins(&workspace_root, Some(&global_agents));
+    let registry = AgentRegistry::discover(&workspace_root, Some(&global_agents));
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider(&state);
-
-    // A parent registry for the `subagent` tool: every base tool is available
-    // to child agents (the tool builds filtered child registries from it based
-    // on each profile's allowed tools). `subagent` itself is deliberately
-    // excluded so child agents cannot recursively spawn subagents.
-    let mut tools_for_subagent = ToolRegistry::new();
-    tools_for_subagent.register(Arc::new(ReadTool));
-    tools_for_subagent.register(Arc::new(WriteTool));
-    tools_for_subagent.register(Arc::new(EditTool));
-    tools_for_subagent.register(Arc::new(PatchTool));
-    tools_for_subagent.register(Arc::new(ShellTool));
-    tools_for_subagent.register(Arc::new(GlobTool));
-    tools_for_subagent.register(Arc::new(GrepTool));
-    tools_for_subagent.register(Arc::new(TodoTool::default()));
-    tools_for_subagent.register(Arc::new(QuestionTool));
-
-    let subagent_tool = SubagentTool::new(
-        registry,
-        Arc::clone(&provider),
-        tools_for_subagent,
-        state.event_bus.clone(),
-        workspace_root.clone(),
-    );
-    tools.register(Arc::new(subagent_tool));
     let chosen_model = model.unwrap_or_else(resolve_default_model);
     // Strip the `wirellm/` provider prefix so providers receive the bare model
     // id (e.g. `wirellm/main` -> `main`), whether it comes from the client or
@@ -439,18 +427,67 @@ pub async fn dispatch_turn(
         .strip_prefix("wirellm/")
         .unwrap_or(&chosen_model)
         .to_string();
-    let system_instructions = concat!(
-        "You are mahcode, an autonomous pure-Rust coding assistant. Use the available tools to help the user.\n",
-        "Subagents: The `subagent` tool spawns specialized child agents (`coder`, `reviewer`, `researcher`, `general`, `assistant`). ",
-        "You can also create project-specific subagents by writing a Markdown file with YAML frontmatter to `.mahcode/agents/<name>.md` using the `write` tool! ",
-        "Never say you cannot create agents — agent profiles are plain Markdown files in `.mahcode/agents/`."
+
+    // A parent registry for `spawn_agent` / `subagent`: every base tool is
+    // available to child agents (the tool builds filtered child registries
+    // from it based on each profile's allowed tools). `spawn_agent`/`subagent`
+    // are deliberately excluded so child agents cannot recursively spawn
+    // subagents.
+    let build_child_base_tools = || {
+        let mut reg = ToolRegistry::new();
+        reg.register(Arc::new(ReadTool));
+        reg.register(Arc::new(WriteTool));
+        reg.register(Arc::new(EditTool));
+        reg.register(Arc::new(PatchTool));
+        reg.register(Arc::new(ShellTool));
+        reg.register(Arc::new(GlobTool));
+        reg.register(Arc::new(GrepTool));
+        reg.register(Arc::new(TodoTool::default()));
+        reg.register(Arc::new(QuestionTool));
+        reg
+    };
+
+    let spawn_agent_tool = SubagentTool::new(
+        registry.clone(),
+        Arc::clone(&provider),
+        build_child_base_tools(),
+        state.event_bus.clone(),
+        workspace_root.clone(),
+    )
+    .with_tool_name("spawn_agent")
+    .with_default_model(normalized_model.clone());
+    tools.register(Arc::new(spawn_agent_tool));
+
+    let subagent_tool = SubagentTool::new(
+        registry,
+        Arc::clone(&provider),
+        build_child_base_tools(),
+        state.event_bus.clone(),
+        workspace_root.clone(),
+    )
+    .with_default_model(normalized_model.clone());
+    tools.register(Arc::new(subagent_tool));
+
+    let system_instructions = format!(
+        concat!(
+            "You are mahcode, an autonomous pure-Rust coding assistant. Use the available tools to help the user.\n",
+            "Spawning Agents (`spawn_agent` / `subagent`):\n",
+            "- An agent is simply an isolated child/background process with its own context and tool loop.\n",
+            "- If a specific agent file exists (e.g. in `.mahcode/agents/<name>.md` or `.opencode/agent/<name>.md`, or specified via `path`), ",
+            "`spawn_agent` loads its initial settings (`system_prompt`, `model`, `tools`) automatically.\n",
+            "- If no predefined agent profile is found, you MUST invent the agent on the fly by calling ",
+            "`spawn_agent({{ \"name\": \"<role-name>\", \"model\": \"{model}\", \"prompt\": \"<task instructions>\", \"system_prompt\": \"<agent persona/instructions>\" }})` ",
+            "or `spawn_agent({{ \"path\": \"<path-to-agent.md>\", \"prompt\": \"<task instructions>\" }})`.\n",
+            "- Always pass your current model (`\"{model}\"`) unless the user explicitly instructed you to use a specific model."
+        ),
+        model = normalized_model,
     );
     let config = ContextConfig {
-        system_prompt: Some(system_instructions.to_string()),
+        system_prompt: Some(system_instructions),
         instruction_files: vec![PathBuf::from("AGENTS.md")],
         workspace_root,
         max_context_tokens: 1_000_000,
-        model: Some(normalized_model),
+        model: Some(normalized_model.clone()),
     };
     let assembler = ContextAssembler::new(config).with_messages(history);
 
@@ -498,44 +535,58 @@ pub async fn dispatch_turn(
         status: final_status,
     });
 
-    // --- 12. Background LLM titling for lazily-created sessions --------------
+    // --- 12. Background LLM titling for untitled / initial sessions ---------
     //
     // Detached so it never blocks the turn response. The resolved provider is
     // asked to distill the user prompt into a concise title; once the stream
     // finishes the title is persisted and a `SessionRenamed` event is emitted
     // so clients (including the TUI) can refresh the session title.
-    if is_lazy_created {
+    if needs_auto_title {
         let state = state.clone();
         let user_prompt = user_content.clone();
+        let title_model = normalized_model;
         tokio::spawn(async move {
             let provider = resolve_provider(&state);
             let prompt = format!(
                 "Generate a concise 3 to 5 word title for a conversation starting with: {user_prompt}. Output ONLY the title."
             );
             let request = CompletionRequest::new(
-                resolve_default_model(),
+                title_model,
                 vec![Message::user(session_id, prompt)],
             );
-            let Ok(mut stream) = provider.stream(&request).await else {
-                return;
-            };
+            let fallback = provisional_title(&user_prompt);
             let mut title = String::new();
-            while let Some(chunk) = stream.next().await {
-                match chunk {
-                    Ok(StreamChunk::Content(delta)) => title.push_str(&delta),
-                    Ok(StreamChunk::Done(_)) => break,
-                    Ok(_) => {}
-                    Err(_) => break,
+            if let Ok(mut stream) = provider.stream(&request).await {
+                while let Some(chunk) = stream.next().await {
+                    match chunk {
+                        Ok(StreamChunk::Content(delta)) => title.push_str(&delta),
+                        Ok(StreamChunk::Done(_)) => break,
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
                 }
             }
-            let title = title.trim().to_string();
-            if title.is_empty() {
+            let mut clean_title = title
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .trim()
+                .to_string();
+            if clean_title.is_empty() {
+                clean_title = fallback;
+            }
+            if clean_title.is_empty() {
                 return;
             }
-            let _ = state.db.update_session_title(&session_id, Some(title.clone()));
+            let _ = state
+                .db
+                .update_session_title(&session_id, Some(clean_title.clone()));
             let _ = state.event_bus.publish(SystemEvent::SessionRenamed {
                 session_id,
-                title,
+                title: clean_title,
             });
         });
     }
@@ -582,25 +633,42 @@ fn message_record_to_message(record: MessageRecord) -> Message {
 
 /// Persist every message a turn generated, skipping the user message (it was
 /// already written before the turn started), plus each assistant tool
-/// invocation.
+/// invocation and its captured output.
 fn persist_turn_messages(
     db: &Database,
     session_id: SessionId,
     runner: &SessionRunner,
 ) -> Result<(), ServerError> {
+    let mut tool_outputs: std::collections::HashMap<String, (String, bool)> =
+        std::collections::HashMap::new();
+    for message in runner.messages().iter().skip(1) {
+        if message.role == Role::Tool {
+            for res in &message.tool_results {
+                tool_outputs.insert(
+                    res.call_id.clone(),
+                    (res.output.clone(), res.is_error),
+                );
+            }
+        }
+    }
+
     for message in runner.messages().iter().skip(1) {
         match message.role {
             Role::Assistant => {
                 db.insert_message(message)?;
                 for call in &message.tool_calls {
+                    let (result, is_error) = tool_outputs
+                        .get(&call.id)
+                        .map(|(out, err)| (Some(out.clone()), *err))
+                        .unwrap_or((None, false));
                     db.insert_tool_call(&ToolCallRecord {
-                        id: call.id.clone(),
+                        id: format!("{}:{}", message.id, call.id),
                         session_id,
                         message_id: Some(message.id),
                         tool_name: call.name.clone(),
                         arguments: call.arguments.clone(),
-                        result: None,
-                        is_error: false,
+                        result,
+                        is_error,
                         duration_ms: None,
                         created_at: message.created_at,
                     })?;

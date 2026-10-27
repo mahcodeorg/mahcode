@@ -500,7 +500,9 @@ fn transcript_widget_keeps_thinking_indicator_when_thinking_finished() {
 #[test]
 fn transcript_widget_renders_expanded_thinking_body_and_padding_before_tools() {
     let mut state = TranscriptState::new();
-    let mut thinking = ThinkingState::new("First I will inspect hello.txt".to_string()).finish();
+    let mut thinking =
+        ThinkingState::new("First I will inspect hello.txt\n\nSecond paragraph".to_string())
+            .finish();
     thinking.toggle_expand();
     let item = TranscriptItem::Assistant {
         content: String::new(),
@@ -518,10 +520,56 @@ fn transcript_widget_renders_expanded_thinking_body_and_padding_before_tools() {
     };
     let lines = widget.item_lines(&item, 80);
     assert!(lines.iter().any(|l| line_text(l).contains("- Thought ·")));
-    assert!(lines.iter().any(|l| line_text(l).contains("│ First I will inspect hello.txt")));
+    assert!(lines
+        .iter()
+        .any(|l| line_text(l).contains(" │  First I will inspect hello.txt")));
+    assert!(lines
+        .iter()
+        .any(|l| line_text(l).contains(" │  Second paragraph")));
     assert!(lines.iter().any(|l| line_text(l).contains("✓ read hello.txt")));
     // One blank line after header before expanded body, one blank line before tool card.
     assert!(blank_line_count(&lines) >= 2);
+}
+
+#[test]
+fn transcript_widget_shows_dim_preview_when_collapsed_and_expands_on_click() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::Assistant {
+        content: "Done".to_string(),
+        thinking: Some(ThinkingState::new("doing that blabla".to_string()).finish()),
+        tools: Vec::new(),
+        duration: None,
+    });
+    let area = Rect::new(0, 0, 80, 10);
+    {
+        let widget = TranscriptWidget {
+            state: &mut state,
+            theme: &theme(),
+            renderer: &renderer(),
+            width: 80,
+            agent_label: "Code",
+            model_label: "WireLLM: Main",
+        };
+        let buf = render_to_buffer(widget, area);
+        let text = all_text(&buf);
+        assert!(text.contains("+ Thought ·"));
+        assert!(text.contains("[ ...doing that blabla]"));
+    }
+
+    // Clicking on row 0 (the `+ Thought` row) toggles expansion.
+    let mut widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    assert_eq!(widget.handle_click(2, 0), Some(0));
+    let buf = render_to_buffer(widget, area);
+    let text = all_text(&buf);
+    assert!(text.contains("- Thought ·"));
+    assert!(text.contains(" │  doing that blabla"));
 }
 
 #[test]

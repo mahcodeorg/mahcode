@@ -19,11 +19,11 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::size as terminal_size;
-use mahcode_core::{Role, SessionId};
+use mahcode_core::{Role, SessionId, TokenUsage};
 use mahcode_server::{DaemonConfig, MessageRecord, ProjectRecord, SessionRecord, start_server};
 use mahcode_tui::{
-    App, EventHandler, SidePanelMode, TerminalGuard, ThinkingState, TranscriptItem, TuiEvent,
-    TuiWsClient, WsClientConfig, WsCommand, WsServerMessage, modals::SessionSummary,
+    App, EventHandler, SidePanelMode, TerminalGuard, ThinkingState, ToolCardState, TranscriptItem,
+    TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage, modals::SessionSummary,
 };
 use serde_json::json;
 use tokio::time;
@@ -235,6 +235,26 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 status: format!("{:?}", session.status),
             })
             .collect();
+        if let Some(active) = app
+            .available_sessions
+            .iter()
+            .find(|s| s.id == session_id)
+        {
+            if !active.title.trim().is_empty() {
+                app.session_title = active.title.clone();
+            }
+        }
+    }
+
+    // Load the initial session's persisted message history (including thinking
+    // traces and tool cards) so resuming a session shows its conversation.
+    if let Ok(messages) = get_json::<Vec<MessageRecord>>(
+        &http_client,
+        &format!("{base_url}/api/sessions/{session_id}/messages"),
+    )
+    .await
+    {
+        populate_transcript_from_messages(&mut app, messages);
     }
 
     // The session the WebSocket is currently subscribed to; diverges from
@@ -266,28 +286,38 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                     app.handle_key_event(key, &sender);
 
-                    // A session switch made in the Sessions modal: re-subscribe
-                    // the WebSocket to the new session and (asynchronously)
-                    // load its message history into the transcript.
-                    if app.active_session_id != subscribed_session {
-                        if let Some(new_id) = app.active_session_id {
-                            sender.send(WsCommand::Subscribe {
-                                session_id: Some(new_id),
-                            });
-                            subscribed_session = Some(new_id);
-                            let tx = switch_tx.clone();
-                            let client = http_client.clone();
-                            let base_url = base_url.clone();
-                            tokio::spawn(async move {
-                                let result = get_json::<Vec<MessageRecord>>(
-                                    &client,
-                                    &format!("{base_url}/api/sessions/{new_id}/messages"),
-                                )
-                                .await;
-                                let _ = tx.send((new_id, result));
-                            });
-                        }
+                    if app.active_session_id.is_none() {
+                        subscribed_session = None;
                     }
+
+                    // A session switch made in the Sessions modal (or a newly
+                    // allocated session id): re-subscribe the WebSocket and
+                    // load its persisted message history into the transcript.
+                    let switch_target = app.pending_session_switch.take().or_else(|| {
+                        (app.active_session_id != subscribed_session)
+                            .then_some(app.active_session_id)
+                            .flatten()
+                    });
+                    if let Some(new_id) = switch_target {
+                        sender.send(WsCommand::Subscribe {
+                            session_id: Some(new_id),
+                        });
+                        subscribed_session = Some(new_id);
+                        let tx = switch_tx.clone();
+                        let client = http_client.clone();
+                        let base_url = base_url.clone();
+                        tokio::spawn(async move {
+                            let result = get_json::<Vec<MessageRecord>>(
+                                &client,
+                                &format!("{base_url}/api/sessions/{new_id}/messages"),
+                            )
+                            .await;
+                            let _ = tx.send((new_id, result));
+                        });
+                    }
+                }
+                Ok(TuiEvent::Mouse(mouse)) => {
+                    app.handle_mouse_event(mouse);
                 }
                 Ok(TuiEvent::Tick) => {
                     app.tick();
@@ -296,7 +326,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                 }
                 Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
-                Ok(_) => {} // mouse, resize: no dedicated handling yet
+                Ok(_) => {}
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
             Some((new_id, result)) = switch_rx.recv() => {
@@ -305,26 +335,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 if app.active_session_id == Some(new_id) {
                     match result {
                         Ok(messages) => {
-                            app.transcript.clear();
-                            for message in messages {
-                                match message.role {
-                                    Role::User => app.transcript.push(
-                                        TranscriptItem::User(message.content),
-                                    ),
-                                    Role::Assistant => app.transcript.push(
-                                        TranscriptItem::Assistant {
-                                            content: message.content,
-                                            thinking: message
-                                                .thinking
-                                                .map(ThinkingState::new),
-                                            tools: Vec::new(),
-                                            duration: None,
-                                        },
-                                    ),
-                                    Role::System | Role::Tool => {}
-                                }
-                            }
-                            app.transcript.scroll_to_bottom();
+                            populate_transcript_from_messages(&mut app, messages);
                         }
                         Err(e) => {
                             app.transcript.push(TranscriptItem::System(format!(
@@ -339,6 +350,70 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
     let _ = guard.restore();
     Ok(())
+}
+
+/// Rebuilds `app.transcript` and `app.session_token_usage` from persisted
+/// [`MessageRecord`]s, including completed thinking traces and tool cards.
+pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<MessageRecord>) {
+    app.transcript.clear();
+    app.session_token_usage = TokenUsage::default();
+    for message in messages {
+        if let Some(usage) = message.token_usage {
+            app.session_token_usage.input_tokens = app
+                .session_token_usage
+                .input_tokens
+                .saturating_add(usage.input_tokens);
+            app.session_token_usage.output_tokens = app
+                .session_token_usage
+                .output_tokens
+                .saturating_add(usage.output_tokens);
+            app.session_token_usage.reasoning_tokens = app
+                .session_token_usage
+                .reasoning_tokens
+                .saturating_add(usage.reasoning_tokens);
+            app.session_token_usage.cache_read_tokens = app
+                .session_token_usage
+                .cache_read_tokens
+                .saturating_add(usage.cache_read_tokens);
+            app.session_token_usage.cache_write_tokens = app
+                .session_token_usage
+                .cache_write_tokens
+                .saturating_add(usage.cache_write_tokens);
+        }
+        match message.role {
+            Role::User => {
+                app.transcript.push(TranscriptItem::User(message.content));
+            }
+            Role::Assistant => {
+                let thinking = message
+                    .thinking
+                    .filter(|t| !t.trim().is_empty())
+                    .map(|t| ThinkingState::new(t).finish());
+                let tools: Vec<ToolCardState> = message
+                    .tool_calls
+                    .into_iter()
+                    .map(|tc| ToolCardState {
+                        tool_name: tc.tool_name,
+                        arguments: tc.arguments,
+                        output: tc.result,
+                        is_error: tc.is_error,
+                        completed: true,
+                        is_expanded: false,
+                    })
+                    .collect();
+                if !message.content.trim().is_empty() || thinking.is_some() || !tools.is_empty() {
+                    app.transcript.push(TranscriptItem::Assistant {
+                        content: message.content,
+                        thinking,
+                        tools,
+                        duration: None,
+                    });
+                }
+            }
+            Role::System | Role::Tool => {}
+        }
+    }
+    app.transcript.scroll_to_bottom();
 }
 
 /// Resume the most recent session on the daemon, or create a new one.
