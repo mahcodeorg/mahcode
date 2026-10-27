@@ -17,12 +17,12 @@ fn layout_splits_into_header_body_input_and_status_bands() {
     // Header: 1 row at the very top, then a 1-row gap below it.
     assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
     // Body: transcript below the header gap
-    // (40 rows - 1 header - 1 header gap - 1 gap above input - 4 input - 1 gap - 1 status = 31),
+    // (40 rows - 1 header - 1 header gap - 1 gap above input - 4 input - 1 status = 32),
     // starting at row 2.
-    assert_eq!(areas.transcript, Rect::new(0, 2, 100, 31));
+    assert_eq!(areas.transcript, Rect::new(0, 2, 100, 32));
     assert_eq!(areas.side_drawer, None);
-    // Input card: 4 rows; one-row blank gap; status line: 1 row at the very bottom.
-    assert_eq!(areas.input, Rect::new(0, 34, 100, 4));
+    // Input card: 4 rows; status line: 1 row at the very bottom.
+    assert_eq!(areas.input, Rect::new(0, 35, 100, 4));
     assert_eq!(areas.status, Rect::new(0, 39, 100, 1));
 }
 
@@ -33,8 +33,8 @@ fn layout_side_drawer_takes_twenty_eight_percent_of_body() {
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
     assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
     // 28% of 100 columns is 28, clamped up to the 30 column minimum.
-    assert_eq!(areas.transcript, Rect::new(0, 2, 70, 31));
-    assert_eq!(drawer, Rect::new(70, 2, 30, 31));
+    assert_eq!(areas.transcript, Rect::new(0, 2, 70, 32));
+    assert_eq!(drawer, Rect::new(70, 2, 30, 32));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -47,8 +47,8 @@ fn layout_side_drawer_is_28_percent_on_wide_terminals() {
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
     // 28% of 200 columns is 56, above the 30 column minimum.
     assert_eq!(areas.header, Rect::new(0, 0, 200, 1));
-    assert_eq!(areas.transcript, Rect::new(0, 2, 144, 31));
-    assert_eq!(drawer, Rect::new(144, 2, 56, 31));
+    assert_eq!(areas.transcript, Rect::new(0, 2, 144, 32));
+    assert_eq!(drawer, Rect::new(144, 2, 56, 32));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -65,9 +65,8 @@ fn layout_hides_drawer_when_no_side_panel() {
 
 #[test]
 fn layout_clamps_to_small_areas_without_panicking() {
-    // 8 rows is header (1) + header gap (1) + body (0) + gap (1) + input (4)
-    // + gap (1) + status (1) = 9 rows minimum. With 8 rows, ratatui splits
-    // according to constraints:
+    // 8 rows: header (1) + header gap (1) + body (0) + gap (1) + input (4)
+    // + status (1) = 8 rows minimum.
     let areas = layout(Rect::new(0, 0, 80, 8), None);
 
     assert_eq!(areas.header, Rect::new(0, 0, 80, 1));

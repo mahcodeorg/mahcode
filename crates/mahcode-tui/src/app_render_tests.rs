@@ -234,13 +234,13 @@ fn render_shows_running_animation_at_bottom_of_transcript() {
     assert!(text.contains("... █████ esc interrupt"));
 
     // The animation lives on the last row of the transcript area. The body
-    // is 31 rows tall (rows 2..32), so the animation is on row 32, one row
-    // above the gap above the input card (which starts at row 34).
+    // is 32 rows tall (rows 2..33), so the animation is on row 33, one row
+    // above the gap above the input card (which starts at row 35).
     //
     // Indented by 2 columns from the transcript's left edge: dots at cols
     // 2-4, space at 5, blocks at 6-10, space at 11, "esc interrupt" at
     // col 12+.
-    let anim_row = 32 * 100;
+    let anim_row = 33 * 100;
     let row: Vec<_> = buf.content()[anim_row..anim_row + 16].iter().collect();
     assert_eq!(row[0].symbol(), " "); // left of the indented animation
     assert_eq!(row[1].symbol(), " ");
@@ -254,9 +254,9 @@ fn render_shows_running_animation_at_bottom_of_transcript() {
     assert_eq!(row[12].symbol(), "e"); // "esc interrupt" col 12
     assert_eq!(row[12].style().fg, Some(Color::Rgb(200, 240, 255))); // light cyan
 
-    // The animation never overlaps the input card's cyan left border: row 34
+    // The animation never overlaps the input card's cyan left border: row 35
     // is the card's first row and its left border at column 1 is untouched.
-    let border_cell = buf.cell((1, 34)).expect("input card border cell");
+    let border_cell = buf.cell((1, 35)).expect("input card border cell");
     assert_eq!(border_cell.symbol(), "│");
     assert_eq!(border_cell.style().fg, Some(Color::Rgb(34, 211, 238)));
     assert!(border_cell.style().add_modifier.contains(Modifier::BOLD));
@@ -268,18 +268,18 @@ fn render_running_animation_cycles_gradient_across_ticks() {
     app.is_running = true;
 
     let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
-    // The animation is indented by 2 columns: blocks start at column 6, row 32.
-    let first_block = &buf0.content()[(32 * 100) + 6];
+    // The animation is indented by 2 columns: blocks start at column 6, row 33.
+    let first_block = &buf0.content()[(33 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
 
     app.animation_tick = 1;
     let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf1.content()[(32 * 100) + 6];
+    let first_block = &buf1.content()[(33 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
 
     app.animation_tick = 4;
     let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf4.content()[(32 * 100) + 6];
+    let first_block = &buf4.content()[(33 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
 }
 
@@ -422,12 +422,12 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     assert!(text.contains("Context"));
 
     // Drawer: 30% of 100 columns below the header → x = 70, y = 2, 30
-    // columns wide. With the header gap and input gap the body is 31 rows tall (rows 2..32),
-    // so the drawer border spans rows 2..33.
+    // columns wide. With the header gap the body is 32 rows tall (rows 2..33),
+    // so the drawer border spans rows 2..34.
     let drawer_x = 70;
     // A single vertical left border (`│`) in a subtle dark color — no
     // corner glyphs and no title in the border.
-    for row in 2..33 {
+    for row in 2..34 {
         let cell = buf.cell((drawer_x, row)).expect("drawer border cell");
         assert_eq!(cell.symbol(), "│");
         assert_eq!(cell.style().fg, Some(Color::Rgb(40, 40, 48)));
