@@ -103,9 +103,6 @@ pub struct App {
     /// The active theme.
     pub theme: TuiTheme,
     /// Markdown renderer used for transcript message content.
-    ///
-    /// Skipped in `Debug` and rebuilt (cheaply) in `Clone` because
-    /// [`MarkdownRenderer`] is neither `Clone` nor `Debug`.
     pub renderer: MarkdownRenderer,
     /// Transcript viewport state.
     pub transcript: TranscriptState,
@@ -138,37 +135,27 @@ pub struct App {
     /// Live token accounting for the active session, accumulated from
     /// [`SystemEvent::StepProgress`] events streamed by the daemon.
     pub session_token_usage: TokenUsage,
-    /// Whether a turn is currently streaming for the active session. While
-    /// `true` the OpenCode running animation shows at the bottom of the
-    /// transcript.
+    /// Whether a turn is currently streaming for the active session.
     pub is_running: bool,
-    /// Render tick counter, incremented on every tick while `is_running`,
-    /// used to cycle the running animation gradient.
+    /// Render tick counter used to cycle the running animation gradient.
     pub animation_tick: u64,
     /// Active session title, shown in the telemetry panel header.
     pub session_title: String,
-    /// Sessions offered by the sessions modal: the live session store when
-    /// available, otherwise the demo sessions. Wired from the CLI on
-    /// startup (`GET /api/sessions`).
+    /// Sessions offered by the sessions modal (live store or demo sessions).
     pub available_sessions: Vec<SessionSummary>,
     /// Current working directory for the bottom status line.
     pub cwd: String,
     /// Current git branch for the bottom status line.
     pub git_branch: String,
-    /// Transient status hint shown in the status line (for example "✓ Copied
-    /// to clipboard"), cleared automatically after [`STATUS_HINT_TTL`] ticks.
+    /// Transient status hint shown in the status line, cleared after [`STATUS_HINT_TTL`] ticks.
     pub status_hint: Option<String>,
     /// Ticks remaining before [`App::status_hint`] expires.
     pub status_hint_ttl: u64,
-    /// Messages queued while a turn is running, oldest first. Each one renders
-    /// immediately in the transcript with a `[Queued]` badge and is dispatched
-    /// when the active turn completes.
+    /// Messages queued while a turn is running; rendered with a `[Queued]` badge.
     pub queued_messages: Vec<QueuedMessage>,
     /// Monotonically increasing id handed to newly queued messages.
     pub queued_next_id: usize,
-    /// Hook for copying text to the system clipboard. Defaults to the OS
-    /// clipboard (`pbcopy`/`xclip`/`wl-copy` via [`crate::clipboard`]); tests
-    /// inject a stub so no real clipboard is touched.
+    /// Hook for copying text to the system clipboard; tests inject a stub.
     pub copy_to_clipboard: ClipboardCopier,
     /// The assistant turn currently being streamed for the active session,
     /// if any.
@@ -300,13 +287,7 @@ impl App {
         Self::default()
     }
 
-    /// Footer right-hand token metric, e.g. `"33.5K (26%)"`, `"0.0K (0%)"`, or `"33.5K"`.
-    ///
-    /// Computed dynamically from [`App::session_token_usage`]: total billable
-    /// tokens (input + output) as a kilo value. If the context limit can be
-    /// auto-detected from the active model, the percent of the context window is
-    /// appended in parentheses. If the context limit cannot be auto-detected,
-    /// only the kilo token amount is displayed without percentage.
+    /// Footer right-hand token metric, e.g. `"33.5K (26%)"`.
     pub(crate) fn token_metric(&self) -> String {
         let total = self.session_token_usage.total();
         let used_k = total as f64 / 1_000.0;
@@ -356,12 +337,7 @@ impl App {
     }
 
 
-    /// Handles one terminal key event, mutating app state and issuing
-    /// WebSocket commands through `ws_sender`.
-    ///
-    /// While a modal is open, keys are consumed by the modal: `ESC` closes
-    /// it and a question modal accepts write-in input. Otherwise `ESC` drives
-    /// the double-ESC abort workflow ([`AbortState`]).
+    /// Handles one terminal key event, issuing WebSocket commands through `ws_sender`.
     pub fn handle_key_event(&mut self, key: KeyEvent, ws_sender: &TuiWsSender) {
         if self.active_modal.is_some() {
             app_modal::handle_modal_key(self, key);
