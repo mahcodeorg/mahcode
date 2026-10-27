@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 4 (`mahcode-agent`) COMPLETE — independent adversarial review passed with zero blockers; reviewer nits resolved; 351/351 tests passing across the workspace; zero clippy warnings. Ready for Phase 5 (`mahcode-server`).  
-**Last Updated:** 2026-10-27  
+**Current Status:** Phase 5 (`mahcode-server`) Unit 5.1 COMPLETE — crate scaffolded, SQLite persistence engine implemented, all gates green; 365/365 tests passing across the workspace; zero clippy warnings. Ready for Phase 5 Unit 5.2 (Axum HTTP/WebSocket daemon).
+**Last Updated:** 2026-10-27
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
 ---
@@ -78,6 +78,9 @@
 - [x] **Unit 4.5**: Overseer engine — `overseer.rs` + `overseer_tests.rs` (16 tests): `OverseerFrequency`/`OverseerRecipe` with YAML frontmatter parsing (`parse_markdown`), default scaffolding (`watcher_template`, `onstop_template`, `compact_template`, `ensure_scaffolded` writing to `<workspace>/.mahcode/overseer/`), `OverseerRunRecord` run tracing, `OverseerConfig`, and `OverseerEngine` (`load_recipes`, `evaluate_recipe`, `get_history`, `start_background_listener` reacting to `TurnCompleted`/`CompactionCompleted`/`SessionIdle`/error events). New `SystemEvent` variants: `OverseerRunCompleted`, `OverseerActionTaken`, `TurnCompleted`, `SessionIdle`. Re-exported from `mahcode-agent` lib root; all gates pass.
 - [x] **Unit 4.6**: Phase 4 Review & Sign-Off — Independent audit by `mahcode-reviewer` (PASS-WITH-NITS). Resolved all 4 nits: `overseer.rs` background listener `tokio::select!` cancellation polling and `.expect("overseer lock poisoned")` on RwLock; `subagent.rs` `UNLIMITED_CONTEXT_TOKENS` constant; `runner_tests.rs` comment cleanup. All 351 tests passing. Phase 4 complete!
 
+### Phase 5: Daemon Server & API (`mahcode-server`)
+- [x] **Unit 5.1**: `mahcode-server` crate setup & SQLite persistence engine — root `Cargo.toml` members/default-members updated; `crates/mahcode-server/Cargo.toml` (rusqlite, tokio, serde, thiserror, chrono, uuid, tempfile dev-dep); `error.rs` (`ServerError` with `Io`/`Sqlite`/`Serialization`/`DuplicatePath`/`NotFoundSession`/`NotFoundProject`); `db.rs` (`Database` over `Mutex<rusqlite::Connection>`, WAL/NORMAL/foreign_keys ON/busy_timeout 5000 PRAGMAs, full DDL for `projects`/`sessions`/`messages`/`tool_calls`/`overseer_runs` with `ON DELETE CASCADE`, `ProjectRecord`/`SessionRecord`/`MessageRecord`/`ToolCallRecord`/`OverseerRunRecord`, all CRUD methods from the unit spec); `lib.rs` + `lib_tests.rs` (exports + error conversions) and `db_tests.rs` (PRAGMAs, project/session CRUD, subagent hierarchy, messages with thinking + token usage, tool calls, overseer runs, FK cascade) — all gates pass.
+
 ---
 
 ## 4. Verification Gates
@@ -131,8 +134,13 @@
 | :--- | :--- | :--- |
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 4 Reviewer Nits — `mahcode-agent`) |
 | Test Suite | `cargo test --workspace` | **Pass — 351/351 tests** (2026-10-27, Phase 4 Reviewer Nits) |
-| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 4 Reviewer Nits) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 4 Reviewer Nits) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — overseer.rs 779 / subagent.rs 580 / runner_tests.rs 743 (hard cap 1,000; target 300–600); workspace max unchanged anthropic.rs 532 lines |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 5 Unit 5.1) |
+| Test Suite | `cargo test --workspace` | **Pass — 365/365 tests** (2026-10-27, Phase 5 Unit 5.1; +14 `mahcode-server` tests: 5 `lib_tests` + 9 `db_tests`) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 5 Unit 5.1) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — `mahcode-server` largest file db.rs 715 / db_tests.rs 570 (hard cap 1,000; target 300–600); workspace max unchanged overseer.rs 779 lines |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

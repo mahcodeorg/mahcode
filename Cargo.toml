@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent"]
-default-members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent"]
+members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent", "crates/mahcode-server"]
+default-members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent", "crates/mahcode-server"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -22,3 +22,7 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 tempfile = "3"
 serde_yaml = "0.9"
+rusqlite = { version = "0.31", features = ["bundled", "chrono", "uuid"] }
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
+rust-embed = "8"

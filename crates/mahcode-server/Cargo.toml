@@ -1,0 +1,25 @@
+[package]
+name = "mahcode-server"
+description = "SQLite persistence engine and HTTP daemon for the mahcode agent harness"
+edition = "2024"
+rust-version = "1.85"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mahcode-core = { path = "../mahcode-core" }
+mahcode-tools = { path = "../mahcode-tools" }
+mahcode-provider = { path = "../mahcode-provider" }
+mahcode-agent = { path = "../mahcode-agent" }
+rusqlite = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
