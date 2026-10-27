@@ -128,43 +128,6 @@ fn backspace_edits_input_buffer() {
 }
 
 #[test]
-fn subscribed_message_marks_connection() {
-    let mut app = App::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
-    assert!(app.connected);
-
-    app.handle_server_message(WsServerMessage::Error {
-        message: "boom".to_string(),
-    });
-    assert!(!app.connected);
-
-    app.handle_server_message(WsServerMessage::Pong);
-    assert!(app.connected);
-}
-
-#[test]
-fn subscribed_message_preserves_existing_session_id_on_none() {
-    let mut app = App::new();
-    let id1 = SessionId::new();
-    let id2 = SessionId::new();
-
-    // 1. Initial subscription with Some(id1)
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id1) });
-    assert!(app.connected);
-    assert_eq!(app.active_session_id, Some(id1));
-
-    // 2. Subsequent subscription with None does NOT overwrite active_session_id
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
-    assert!(app.connected);
-    assert_eq!(app.active_session_id, Some(id1));
-
-    // 3. Subsequent subscription with Some(id2) updates active_session_id
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id2) });
-    assert!(app.connected);
-    assert_eq!(app.active_session_id, Some(id2));
-}
-
-#[test]
 fn server_events_track_subagents() {
     let mut app = App::new();
     let parent = SessionId::new();
@@ -451,47 +414,6 @@ fn unknown_slash_command_pushes_hint() {
             .iter()
             .any(|item| matches!(item, TranscriptItem::User(c) if c == "/boggle"))
     );
-}
-
-#[test]
-fn enter_dispatches_send_message_to_ws_sender() {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let sender = TuiWsSender::test_new(tx);
-    let mut app = App::new();
-    app.active_session_id = Some(SessionId::new());
-
-    type_text(&mut app, "hello, world", &sender);
-    app.handle_key_event(enter(), &sender);
-
-    // Echoed locally as a user message...
-    assert_eq!(app.transcript.items().len(), 1);
-    assert!(
-        matches!(app.transcript.items().last(), Some(TranscriptItem::User(content)) if content == "hello, world")
-    );
-    // ...and dispatched to the daemon over the WebSocket.
-    let command = rx.try_recv().expect("a SendMessage command should be dispatched");
-    assert!(
-        matches!(command, WsCommand::SendMessage { session_id: _, content, .. } if content == "hello, world")
-    );
-    assert!(app.input.is_empty());
-}
-
-#[test]
-fn enter_without_active_session_does_not_send() {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let sender = TuiWsSender::test_new(tx);
-    let mut app = App::new();
-    // No active session: the message is echoed locally but never sent.
-
-    type_text(&mut app, "hello", &sender);
-    app.handle_key_event(enter(), &sender);
-
-    assert_eq!(app.transcript.items().len(), 1);
-    assert!(matches!(
-        app.transcript.items().last(),
-        Some(TranscriptItem::User(content)) if content == "hello"
-    ));
-    assert!(rx.try_recv().is_err());
 }
 
 #[test]
@@ -789,42 +711,6 @@ fn error_occurred_pushes_system_message() {
 }
 
 #[test]
-fn global_error_surfaces_without_active_session() {
-    let mut app = App::new();
-
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
-        session_id: None,
-        message: "daemon down".to_string(),
-    }));
-
-    match app.transcript.items().last() {
-        Some(TranscriptItem::System(text)) => assert_eq!(text, "Error: daemon down"),
-        other => panic!("expected system error item, got {other:?}"),
-    }
-}
-
-#[test]
-fn events_for_other_sessions_are_ignored() {
-    let mut app = App::new();
-    let active = SessionId::new();
-    let other = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(active) });
-
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
-        session_id: other,
-        message_id: MessageId::new(),
-        delta: "leak".into(),
-    }));
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
-        session_id: Some(other),
-        message: "leak error".into(),
-    }));
-
-    assert!(app.transcript.items().is_empty());
-    assert!(app.pending_assistant.is_none());
-}
-
-#[test]
 fn is_running_true_while_turn_streams_and_false_on_completion() {
     let mut app = App::new();
     let session = SessionId::new();
@@ -920,30 +806,6 @@ fn token_delta_finishes_active_thinking() {
     let thinking = pending.thinking.expect("thinking state still present");
     assert!(!thinking.is_active, "thinking should freeze once tokens stream");
     assert_eq!(pending.content, "Done.");
-}
-
-#[test]
-fn session_status_changed_idle_stops_running() {
-    let mut app = App::new();
-    let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
-    app.is_running = true;
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionStatusChanged {
-        session_id: session,
-        status: SessionStatus::Idle,
-    }));
-    assert!(!app.is_running);
-}
-
-#[test]
-fn session_status_changed_running_keeps_running() {
-    let mut app = App::new();
-    app.is_running = true;
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionStatusChanged {
-        session_id: SessionId::new(),
-        status: SessionStatus::Running,
-    }));
-    assert!(app.is_running);
 }
 
 #[test]

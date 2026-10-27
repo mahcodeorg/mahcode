@@ -154,6 +154,9 @@ pub struct ModalWidget<'a> {
     pub filter: &'a str,
     /// Zero-based selected row within the modal's list.
     pub selected: usize,
+    /// Live sessions offered by the sessions modal. When non-empty these are
+    /// shown; otherwise the modal falls back to its built-in catalog.
+    pub available_sessions: &'a [SessionSummary],
 }
 
 impl<'a> ModalWidget<'a> {
@@ -214,18 +217,25 @@ impl<'a> Widget for ModalWidget<'a> {
                     bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
                 },
             ),
-            TuiModal::Sessions => render_list_modal(
-                inner,
-                buf,
-                self.theme,
-                ListModalContent {
-                    sections: &filter_sessions(&session_items(), self.filter),
-                    filter: self.filter,
-                    selected: self.selected,
-                    header_title: "Select session",
-                    bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
-                },
-            ),
+            TuiModal::Sessions => {
+                let rows = sessions_modal_rows(self.available_sessions, self.filter);
+                let section = ModalSection {
+                    heading: String::new(),
+                    rows,
+                };
+                render_list_modal(
+                    inner,
+                    buf,
+                    self.theme,
+                    ListModalContent {
+                        sections: std::slice::from_ref(&section),
+                        filter: self.filter,
+                        selected: self.selected,
+                        header_title: "Select session",
+                        bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+                    },
+                );
+            }
             TuiModal::Overseer => render_overseer(inner, buf, self.theme),
             TuiModal::Question(q) => render_question(inner, buf, self.theme, q),
         }
@@ -584,37 +594,40 @@ pub fn model_picker_sections() -> Vec<ModalSection> {
     ]
 }
 
-/// Demo sessions (title · project · status) shown in the sessions modal
-/// until it is wired to the live session store.
-///
-/// Ids are deterministic so tests can assert on a selected session across
-/// separate `session_items()` calls.
-pub fn session_items() -> Vec<SessionSummary> {
-    let id = |n: u64| {
-        format!("{n:08x}-0000-0000-0000-{n:012x}")
-            .parse::<SessionId>()
-            .expect("fixed session id")
-    };
-    vec![
-        SessionSummary {
-            id: id(1),
-            title: "mahcode".to_string(),
-            project: "~/work/mahcode".to_string(),
-            status: "active".to_string(),
-        },
-        SessionSummary {
-            id: id(2),
-            title: "web app".to_string(),
-            project: "~/work/web".to_string(),
-            status: "idle".to_string(),
-        },
-        SessionSummary {
-            id: id(3),
-            title: "docs".to_string(),
-            project: "~/work/docs".to_string(),
-            status: "idle".to_string(),
-        },
-    ]
+/// Label of the sentinel row that always tops the sessions modal. Selecting
+/// it starts a brand-new (lazily created) session rather than switching to an
+/// existing one.
+pub const NEW_SESSION_LABEL: &str = "+ New session";
+
+/// Detail text shown on the `+ New session` sentinel row.
+const NEW_SESSION_DETAIL: &str = "Create a new interactive session";
+
+/// Builds the sessions-modal rows in display order: the `+ New session`
+/// sentinel first (when the filter admits it), then the real sessions
+/// matched by `filter`. This is the order [`modal_selected`] indexes into.
+fn sessions_modal_rows(available_sessions: &[SessionSummary], filter: &str) -> Vec<ModalRow> {
+    let mut rows: Vec<ModalRow> = Vec::new();
+    // The sentinel is always the top row when the filter is empty or refers
+    // to "new"/"session"; otherwise it is hidden so filtering can narrow to
+    // real sessions only.
+    let needle = filter.to_lowercase();
+    let show_sentinel = filter.is_empty()
+        || needle.contains("new")
+        || needle.contains("session");
+    if show_sentinel {
+        rows.push(ModalRow::new(NEW_SESSION_LABEL, NEW_SESSION_DETAIL));
+    }
+    for item in filter_session_summaries(available_sessions, filter) {
+        rows.push(ModalRow::new(&item.title, &item.project).with_badge(format!("[{}]", item.status)));
+    }
+    rows
+}
+
+/// Session summaries for the sessions modal in display order, filtered by
+/// `filter`. Real sessions only — the `+ New session` sentinel is prepended
+/// by [`sessions_modal_rows`].
+pub fn sessions_rows(available_sessions: &[SessionSummary], filter: &str) -> Vec<SessionSummary> {
+    filter_session_summaries(available_sessions, filter)
 }
 
 /// Returns `sections` filtered to rows whose label or detail contains
@@ -659,32 +672,6 @@ fn filter_session_summaries(items: &[SessionSummary], filter: &str) -> Vec<Sessi
         .collect()
 }
 
-/// Session rows matched by title or project (case-insensitive substring).
-fn filter_sessions(items: &[SessionSummary], filter: &str) -> Vec<ModalSection> {
-    let rows: Vec<ModalRow> = filter_session_summaries(items, filter)
-        .iter()
-        .map(|item| {
-            ModalRow::new(&item.title, &item.project).with_badge(format!("[{}]", item.status))
-        })
-        .collect();
-    vec![ModalSection {
-        heading: String::new(),
-        rows,
-    }]
-}
-
-/// Session summaries for the sessions modal in display order, filtered by
-/// `filter`. Falls back to the demo sessions when `available_sessions` is
-/// empty.
-pub fn sessions_rows(available_sessions: &[SessionSummary], filter: &str) -> Vec<SessionSummary> {
-    let items = if available_sessions.is_empty() {
-        session_items()
-    } else {
-        available_sessions.to_vec()
-    };
-    filter_session_summaries(&items, filter)
-}
-
 /// All selectable rows of `modal` matching `filter`, in display order — the
 /// order [`modal_selected`](crate::App::modal_selected) indexes into.
 ///
@@ -700,17 +687,7 @@ pub fn modal_rows(
             .into_iter()
             .flat_map(|section| section.rows)
             .collect(),
-        TuiModal::Sessions => {
-            let items = if available_sessions.is_empty() {
-                session_items()
-            } else {
-                available_sessions.to_vec()
-            };
-            filter_sessions(&items, filter)
-                .into_iter()
-                .flat_map(|section| section.rows)
-                .collect()
-        }
+        TuiModal::Sessions => sessions_modal_rows(available_sessions, filter),
         TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) => Vec::new(),
     }
 }

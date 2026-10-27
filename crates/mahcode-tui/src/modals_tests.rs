@@ -14,6 +14,35 @@ fn theme() -> TuiTheme {
     TuiTheme::dark()
 }
 
+/// A few realistic sessions used by the sessions-modal tests.
+fn demo_sessions() -> Vec<SessionSummary> {
+    let id = |n: u64| {
+        format!("{n:08x}-0000-0000-0000-{n:012x}")
+            .parse::<SessionId>()
+            .expect("fixed session id")
+    };
+    vec![
+        SessionSummary {
+            id: id(1),
+            title: "mahcode".to_string(),
+            project: "~/work/mahcode".to_string(),
+            status: "active".to_string(),
+        },
+        SessionSummary {
+            id: id(2),
+            title: "web app".to_string(),
+            project: "~/work/web".to_string(),
+            status: "idle".to_string(),
+        },
+        SessionSummary {
+            id: id(3),
+            title: "docs".to_string(),
+            project: "~/work/docs".to_string(),
+            status: "idle".to_string(),
+        },
+    ]
+}
+
 fn render_modal(modal: &TuiModal, area: Rect) -> Buffer {
     let mut buf = Buffer::filled(area, Cell::from(' '));
     let widget = ModalWidget {
@@ -21,6 +50,7 @@ fn render_modal(modal: &TuiModal, area: Rect) -> Buffer {
         theme: &theme(),
         filter: "",
         selected: 0,
+        available_sessions: &[],
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -93,6 +123,7 @@ fn help_modal_clears_backdrop_around_content() {
         theme: &theme(),
         filter: "",
         selected: 0,
+        available_sessions: &[],
     };
     Widget::render(widget, area, &mut buf);
 
@@ -175,18 +206,25 @@ fn render_model_picker(area: Rect, filter: &str, selected: usize) -> Buffer {
         theme: &theme(),
         filter,
         selected,
+        available_sessions: &[],
     };
     Widget::render(widget, area, &mut buf);
     buf
 }
 
-fn render_sessions(area: Rect, filter: &str, selected: usize) -> Buffer {
+fn render_sessions(
+    area: Rect,
+    available_sessions: &[SessionSummary],
+    filter: &str,
+    selected: usize,
+) -> Buffer {
     let mut buf = Buffer::filled(area, Cell::from(' '));
     let widget = ModalWidget {
         modal: &TuiModal::Sessions,
         theme: &theme(),
         filter,
         selected,
+        available_sessions,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -394,8 +432,16 @@ fn modal_row_count_values() {
     assert_eq!(modal_row_count(&TuiModal::ModelPicker, "claude", &[]), 2);
     assert_eq!(modal_row_count(&TuiModal::ModelPicker, "wirellm", &[]), 2);
     assert_eq!(modal_row_count(&TuiModal::ModelPicker, "nope", &[]), 0);
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &[]), 3);
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &[]), 1);
+    // No real sessions: only the `+ New session` sentinel shows.
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &[]), 1);
+    // A non-"new"/"session" filter hides the sentinel too when nothing matches.
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &[]), 0);
+    // With real sessions, the sentinel adds one on top of the matches.
+    let sessions = demo_sessions();
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &sessions), 4);
+    // The "web" filter hides the sentinel (not "new"/"session") and matches
+    // only "web app".
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &sessions), 1);
     assert_eq!(modal_row_count(&TuiModal::Help, "", &[]), 0);
 }
 
@@ -427,7 +473,7 @@ fn sessions_modal_renders_header_search_and_rows() {
     let area = Rect::new(0, 0, 80, 24);
     let (_popup, inner) = focused_modal_geometry(area);
     let theme = theme();
-    let buf = render_sessions(area, "", 0);
+    let buf = render_sessions(area, &demo_sessions(), "", 0);
 
     assert!(buf_text(&buf).contains("Select session"));
     assert!(buf_text(&buf).contains("Search █"));
@@ -440,25 +486,39 @@ fn sessions_modal_renders_header_search_and_rows() {
     assert!(buf_text(&buf).contains("~/work/web"));
     assert!(buf_text(&buf).contains("[idle]"));
 
-    // Sessions have no heading, so the first row sits right after the gap.
-    let row_y = inner.y.saturating_add(3);
-    // First row is selected → its badge rides the inverted bar (fg bg).
+    // The `+ New session` sentinel is row 0 (selected), then the real
+    // sessions follow. mahcode is row 1, web app is row 2.
+    let sentinel_y = inner.y.saturating_add(3);
+    let mahcode_y = sentinel_y.saturating_add(1);
+    let webapp_y = sentinel_y.saturating_add(2);
+
+    // The sentinel row is selected: inverted bar with "● " prefix.
+    assert_eq!(buf.cell((inner.x, sentinel_y)).unwrap().symbol(), "●");
+    let cell = buf.cell((inner.x, sentinel_y)).unwrap();
+    assert_eq!(cell.style().fg, Some(theme.bg));
+    assert_eq!(cell.style().bg, Some(theme.accent));
+    assert!(cell.style().add_modifier.contains(Modifier::BOLD));
+    // The sentinel carries no badge.
+    let sentinel_label = buf.cell((inner.x.saturating_add(2), sentinel_y)).unwrap();
+    assert_eq!(sentinel_label.symbol(), "+");
+
+    // mahcode ([active]) rides the inverted bar? No — only row 0 is selected.
+    // Its [active] badge uses the success color on a non-inverted row.
     let badge_x = inner
         .x
         .saturating_add(inner.width)
         .saturating_sub("[active]".len() as u16);
-    let cell = buf.cell((badge_x, row_y)).unwrap();
+    let cell = buf.cell((badge_x, mahcode_y)).unwrap();
     assert_eq!(cell.symbol(), "[");
-    assert_eq!(cell.style().fg, Some(theme.bg));
-    assert_eq!(cell.style().bg, Some(theme.accent));
+    assert_eq!(cell.style().fg, Some(theme.success));
+    assert_eq!(cell.style().bg, Some(Color::Reset));
 
-    // Idle sessions use muted badges (second row, not selected).
-    let row_y = inner.y.saturating_add(4);
+    // web app ([idle]) uses a muted badge.
     let badge_x = inner
         .x
         .saturating_add(inner.width)
         .saturating_sub("[idle]".len() as u16);
-    let cell = buf.cell((badge_x, row_y)).unwrap();
+    let cell = buf.cell((badge_x, webapp_y)).unwrap();
     assert_eq!(cell.symbol(), "[");
     assert_eq!(cell.style().fg, Some(theme.text_muted));
     assert_eq!(cell.style().bg, Some(Color::Reset));
@@ -470,9 +530,9 @@ fn sessions_selected_row_is_inverted_with_badge() {
     let (_popup, inner) = focused_modal_geometry(area);
     let theme = theme();
 
-    // Sessions have no heading, so row 0 sits right after the gap.
-    let row_y = inner.y.saturating_add(3);
-    let buf = render_sessions(area, "", 0);
+    // Select the first real session (row 1: the sentinel is row 0).
+    let buf = render_sessions(area, &demo_sessions(), "", 1);
+    let row_y = inner.y.saturating_add(3).saturating_add(1);
 
     assert_eq!(buf.cell((inner.x, row_y)).unwrap().symbol(), "●");
     let cell = buf.cell((inner.x, row_y)).unwrap();
@@ -480,7 +540,7 @@ fn sessions_selected_row_is_inverted_with_badge() {
     assert_eq!(cell.style().bg, Some(theme.accent));
     assert!(cell.style().add_modifier.contains(Modifier::BOLD));
 
-    // Badge rides the same inverted bar.
+    // mahcode's [active] badge rides the same inverted bar.
     let badge_x = inner
         .x
         .saturating_add(inner.width)
@@ -496,18 +556,18 @@ fn sessions_selected_row_is_inverted_with_badge() {
 fn sessions_filter_matches_title_and_project() {
     let area = Rect::new(0, 0, 80, 24);
 
-    let buf = render_sessions(area, "web", 0);
+    let buf = render_sessions(area, &demo_sessions(), "web", 0);
     let text = buf_text(&buf);
     assert!(text.contains("web app"));
     assert!(text.contains("~/work/web"));
     assert!(!text.contains("mahcode"));
 
-    let buf = render_sessions(area, "mahcode", 0);
+    let buf = render_sessions(area, &demo_sessions(), "mahcode", 0);
     let text = buf_text(&buf);
     assert!(text.contains("~/work/mahcode"));
     assert!(!text.contains("web app"));
 
-    let buf = render_sessions(area, "nope", 0);
+    let buf = render_sessions(area, &demo_sessions(), "nope", 0);
     let text = buf_text(&buf);
     assert!(!text.contains("mahcode"));
     assert!(!text.contains("web app"));
@@ -517,7 +577,7 @@ fn sessions_filter_matches_title_and_project() {
 fn sessions_modal_bottom_action_bar() {
     let area = Rect::new(0, 0, 80, 24);
     let (_popup, inner) = focused_modal_geometry(area);
-    let buf = render_sessions(area, "", 0);
+    let buf = render_sessions(area, &demo_sessions(), "", 0);
 
     let bottom_y = inner.y.saturating_add(inner.height).saturating_sub(1);
     let row: String = buf

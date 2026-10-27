@@ -81,15 +81,19 @@ impl App {
 
         // ---- central transcript viewport ----
         // While a turn is running the bottom row of the transcript area is
-        // reserved for the OpenCode running animation.
+        // reserved for the OpenCode running animation. A one-column left
+        // margin keeps the transcript text off the window's left edge.
+        let transcript_x = areas.transcript.x.saturating_add(1);
+        let transcript_width = areas.transcript.width.saturating_sub(1);
         let transcript_area = if self.is_running && areas.transcript.height > 1 {
-            Rect {
-                y: areas.transcript.y,
-                height: areas.transcript.height - 1,
-                ..areas.transcript
-            }
+            Rect::new(
+                transcript_x,
+                areas.transcript.y,
+                transcript_width,
+                areas.transcript.height - 1,
+            )
         } else {
-            areas.transcript
+            Rect::new(transcript_x, areas.transcript.y, transcript_width, areas.transcript.height)
         };
         // `TranscriptWidget` normalizes scrolling while rendering, so render
         // onto a clone and keep `&self` on this method.
@@ -98,7 +102,7 @@ impl App {
             state: &mut transcript,
             theme: &self.theme,
             renderer: &self.renderer,
-            width: areas.transcript.width,
+            width: transcript_width,
             agent_label: &self.input.agent_label,
             model_label: &self.input.model_label,
         }
@@ -121,9 +125,9 @@ impl App {
         // is rendered (0 rows).
         if self.is_running {
             let anim_area = Rect::new(
-                areas.transcript.x.saturating_add(2),
+                transcript_x.saturating_add(2),
                 areas.transcript.y.saturating_add(areas.transcript.height.saturating_sub(1)),
-                areas.transcript.width.saturating_sub(2),
+                transcript_width.saturating_sub(2),
                 1,
             );
             render_running_animation(buf, anim_area, self.animation_tick);
@@ -196,11 +200,21 @@ impl App {
         }
 
         // ---- bottom input bar, subline, and status line ----
+        // One-column left margin so the input card's left border is not glued
+        // to the window's left edge.
         InputWidget {
             state: &self.input,
             theme: &self.theme,
         }
-        .render(areas.input, buf);
+        .render(
+            Rect::new(
+                areas.input.x.saturating_add(1),
+                areas.input.y,
+                areas.input.width.saturating_sub(1),
+                areas.input.height,
+            ),
+            buf,
+        );
 
         // ---- floating command suggestions above the input bar ----
         if self.command_suggestions.active && !self.command_suggestions.matches.is_empty() {
@@ -262,6 +276,7 @@ impl App {
                 theme: &self.theme,
                 filter: &self.modal_filter,
                 selected: self.modal_selected,
+                available_sessions: &self.available_sessions,
             }
             .render(popup, buf);
         }

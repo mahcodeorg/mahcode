@@ -232,22 +232,24 @@ fn render_shows_running_animation_at_bottom_of_transcript() {
     let text = buf_text(&buf);
     assert!(text.contains("... █████ esc interrupt"));
 
-    // The animation lives on the last row of the transcript body (row 34:
-    // the body is 35 rows tall and the animation takes the bottom one). The
-    // animation is indented by 2 columns to align with the transcript card.
-    let anim_row = 34 * 100;
-    let row: Vec<_> = buf.content()[anim_row..anim_row + 23].iter().collect();
-    assert_eq!(row[0].symbol(), " "); // left of the indented animation
-    assert_eq!(row[1].symbol(), " "); // left of the indented animation
-    assert_eq!(row[2].symbol(), "."); // first magenta dot
-    assert_eq!(row[2].style().fg, Some(Color::Rgb(217, 70, 239))); // magenta dots
-    assert_eq!(row[5].symbol(), " "); // space after the dots
-    assert_eq!(row[6].symbol(), "█"); // first block
-    assert_eq!(row[6].style().fg, Some(Color::Rgb(58, 20, 60))); // gradient start
-    assert_eq!(row[10].style().fg, Some(Color::Rgb(217, 70, 239))); // gradient end
-    assert_eq!(row[11].symbol(), " "); // space before the hint
-    assert_eq!(row[12].symbol(), "e"); // "esc interrupt"
-    assert_eq!(row[12].style().fg, Some(Color::Rgb(200, 240, 255))); // light cyan
+    // The animation lives on the last row of the transcript body. With the
+    // blank gap the body is 33 rows tall (rows 1..34), so the animation is on
+    // row 33. With the one-column left margin the animation starts at column
+    // 3: dots at 3-5, space at 6, blocks at 7-11, space at 12, hint at 13+.
+    let anim_row = 33 * 100;
+    let row: Vec<_> = buf.content()[anim_row..anim_row + 16].iter().collect();
+    assert_eq!(row[0].symbol(), " "); // left margin col 0
+    assert_eq!(row[1].symbol(), " "); // left margin col 1
+    assert_eq!(row[2].symbol(), " "); // col 2 left of the indented animation
+    assert_eq!(row[3].symbol(), "."); // first magenta dot col 3
+    assert_eq!(row[3].style().fg, Some(Color::Rgb(217, 70, 239))); // magenta dots
+    assert_eq!(row[6].symbol(), " "); // space after the dots col 6
+    assert_eq!(row[7].symbol(), "█"); // first block col 7
+    assert_eq!(row[7].style().fg, Some(Color::Rgb(58, 20, 60))); // gradient start
+    assert_eq!(row[11].style().fg, Some(Color::Rgb(217, 70, 239))); // gradient end col 11
+    assert_eq!(row[12].symbol(), " "); // space before the hint col 12
+    assert_eq!(row[13].symbol(), "e"); // "esc interrupt" col 13
+    assert_eq!(row[13].style().fg, Some(Color::Rgb(200, 240, 255))); // light cyan
 }
 
 #[test]
@@ -256,18 +258,18 @@ fn render_running_animation_cycles_gradient_across_ticks() {
     app.is_running = true;
 
     let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
-    // The animation is indented by 2 columns: blocks start at column 6.
-    let first_block = &buf0.content()[(34 * 100) + 6];
+    // The animation is indented by 2 columns: blocks start at column 7.
+    let first_block = &buf0.content()[(33 * 100) + 7];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
 
     app.animation_tick = 1;
     let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf1.content()[(34 * 100) + 6];
+    let first_block = &buf1.content()[(33 * 100) + 7];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
 
     app.animation_tick = 4;
     let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf4.content()[(34 * 100) + 6];
+    let first_block = &buf4.content()[(33 * 100) + 7];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
 }
 
@@ -289,9 +291,9 @@ fn render_shows_user_message_card() {
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
     // The header bar occupies row 0, so the transcript starts at row 1: top
-    // padding row at row 1, the card bar at col 0, and the text at col 2 on
-    // row 2.
-    let text_cell = &buf.content()[202];
+    // padding row at row 1, the card bar at col 1 (left margin), and the text
+    // at col 3 on row 2.
+    let text_cell = &buf.content()[203];
     assert_eq!(text_cell.symbol(), "p");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
     // Card bar at column 0 of the first transcript row.
@@ -410,11 +412,12 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     assert!(text.contains("Context"));
 
     // Drawer: 30% of 100 columns below the header → x = 70, y = 1, 30
-    // columns wide and 34 rows tall.
+    // columns wide. With the blank gap the body is 33 rows tall (rows 1..33),
+    // so the drawer border spans rows 1..33.
     let drawer_x = 70;
     // A single vertical left border (`│`) in a subtle dark color — no
     // corner glyphs and no title in the border.
-    for row in 1..35 {
+    for row in 1..34 {
         let cell = buf.cell((drawer_x, row)).expect("drawer border cell");
         assert_eq!(cell.symbol(), "│");
         assert_eq!(cell.style().fg, Some(Color::Rgb(40, 40, 48)));

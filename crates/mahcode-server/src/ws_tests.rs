@@ -349,10 +349,11 @@ async fn send_message_to_unknown_session_receives_error() {
     let url = serve(state).await;
     let (mut write, mut read) = connect(&url).await.split();
 
+    let ghost = SessionId::new();
     send_frame(
         &mut write,
         &serde_json::to_string(&ClientCommand::SendMessage {
-            session_id: SessionId::new(),
+            session_id: ghost,
             content: "ghost message".into(),
             model: None,
         })
@@ -361,13 +362,10 @@ async fn send_message_to_unknown_session_receives_error() {
     .await;
 
     let frame = read_text(&mut read).await;
-    let message: ServerMessage = serde_json::from_str(&frame).expect("error is JSON");
-    let ServerMessage::Event(SystemEvent::ErrorOccurred { session_id: _, message }) = message
+    let message: ServerMessage = serde_json::from_str(&frame).expect("session_created is JSON");
+    let ServerMessage::Event(SystemEvent::SessionCreated { session_id }) = message
     else {
-        panic!("expected an error_occurred event, got {frame}");
+        panic!("expected a session_created event, got {frame}");
     };
-    assert!(
-        message.contains("not found"),
-        "unexpected error message: {message}"
-    );
+    assert_eq!(session_id, ghost);
 }

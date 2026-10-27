@@ -158,22 +158,6 @@ async fn collect_events(rx: &mut broadcast::Receiver<SystemEvent>) -> Vec<System
     events
 }
 
-fn assert_error_event(event: &SystemEvent, session_id: Option<SessionId>, contains: &str) {
-    match event {
-        SystemEvent::ErrorOccurred {
-            session_id: actual,
-            message,
-        } => {
-            assert_eq!(actual, &session_id);
-            assert!(
-                message.contains(contains),
-                "error message should contain {contains:?}, got: {message}"
-            );
-        }
-        other => panic!("expected ErrorOccurred, got {other:?}"),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Mock providers
 // ---------------------------------------------------------------------------
@@ -237,15 +221,21 @@ impl LlmProvider for FailingProvider {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn unknown_session_publishes_error_and_returns() {
+async fn unknown_session_is_lazily_created_with_provisional_title() {
     let (state, bus) = test_state();
     let mut rx = bus.subscribe();
     let missing = SessionId::new();
 
-    dispatch_turn(state.clone(), missing, "hello".to_string(), None).await;
+    dispatch_turn(state.clone(), missing, "hello world".to_string(), None).await;
 
-    let event = next_event(&mut rx).await;
-    assert_error_event(&event, Some(missing), "not found");
+    // The session was created lazily with a provisional title from the prompt.
+    let session = state
+        .db
+        .get_session(&missing)
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.title.as_deref(), Some("hello world"));
+    assert_eq!(session.status, SessionStatus::Idle);
     assert!(
         state
             .active_cancellations
@@ -254,6 +244,67 @@ async fn unknown_session_publishes_error_and_returns() {
             .get(&missing)
             .is_none()
     );
+
+    // SessionCreated was published for the new session.
+    let event = next_event(&mut rx).await;
+    assert!(matches!(
+        event,
+        SystemEvent::SessionCreated { session_id } if session_id == missing
+    ));
+}
+
+#[tokio::test]
+async fn background_titling_renames_lazily_created_session() {
+    let Fixture {
+        mut state, bus, ..
+    } = fixture();
+    let mut rx = bus.subscribe();
+    let new_id = SessionId::new();
+
+    // Turn 1: echo provider streams "ok. " then Done.
+    // Turn 2 (titling): echo provider streams "My Session" then Done.
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        vec![StreamChunk::Content("ok. ".to_string()), StreamChunk::Done(None)],
+        vec![
+            StreamChunk::Content("My Session".to_string()),
+            StreamChunk::Done(None),
+        ],
+    ]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(state.clone(), new_id, "hello world".to_string(), None).await;
+
+    // Wait for the detached background titling task to publish SessionRenamed.
+    let mut renamed = None;
+    for _ in 0..500 {
+        if let Ok(Ok(event)) =
+            tokio::time::timeout(Duration::from_millis(20), rx.recv()).await
+        {
+            if matches!(
+                event,
+                SystemEvent::SessionRenamed { session_id, .. }
+                    if session_id == new_id
+            ) {
+                renamed = Some(event);
+                break;
+            }
+        }
+    }
+    let SystemEvent::SessionRenamed { session_id, title } =
+        renamed.expect("SessionRenamed event from background titling")
+    else {
+        panic!("expected SessionRenamed event");
+    };
+    assert_eq!(session_id, new_id);
+    assert_eq!(title, "My Session");
+
+    // The title was persisted to the database.
+    let session = state
+        .db
+        .get_session(&new_id)
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.title.as_deref(), Some("My Session"));
 }
 
 #[tokio::test]

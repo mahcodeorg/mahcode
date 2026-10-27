@@ -178,6 +178,15 @@ pub enum SystemEvent {
         /// Idle session.
         session_id: SessionId,
     },
+    /// A session was renamed (lazy-creation background LLM titling or the
+    /// `/rename` slash command). Consumers refresh `session_title` and the
+    /// sessions-modal list.
+    SessionRenamed {
+        /// Session whose title changed.
+        session_id: SessionId,
+        /// New session title.
+        title: String,
+    },
 }
 
 // ---------------------------------------------------------------------------

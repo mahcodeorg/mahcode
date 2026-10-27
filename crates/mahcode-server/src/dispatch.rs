@@ -14,7 +14,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use chrono::Utc;
 use futures_util::stream::iter;
+use futures_util::StreamExt;
+use uuid::Uuid;
 use mahcode_agent::{
     context::{ContextAssembler, ContextConfig},
     runner::{CancellationToken, RunnerConfig, SessionRunner},
@@ -32,7 +35,7 @@ use mahcode_tools::{
 };
 use tracing::debug;
 
-use crate::db::{Database, MessageRecord, ToolCallRecord};
+use crate::db::{Database, MessageRecord, ProjectRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
 use crate::AppState;
 
@@ -207,6 +210,82 @@ fn resolve_default_model() -> String {
     "main".to_string()
 }
 
+/// Returns the id of a default project to attach lazily-created sessions to.
+///
+/// Prefers the most recent existing project; when none exist, creates one for
+/// the current working directory so a session can always be persisted.
+fn default_project_id(db: &Database) -> Result<String, ServerError> {
+    let projects = db.list_projects()?;
+    if let Some(project) = projects.into_iter().last() {
+        return Ok(project.id);
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let name = cwd
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("mahcode-project")
+        .to_string();
+    let project = ProjectRecord {
+        id: Uuid::new_v4().to_string(),
+        path: cwd.to_string_lossy().to_string(),
+        name,
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project)?;
+    Ok(project.id)
+}
+
+/// Provisional title for a lazily created session: the first 50 characters of
+/// the user prompt, trimmed.
+fn provisional_title(user_content: &str) -> String {
+    user_content.chars().take(50).collect::<String>().trim().to_string()
+}
+
+/// Load `session_id`, creating it (and a default project if the store is
+/// empty) on first reference. Returns the session record and whether it was
+/// just created lazily. The provisional title is derived from `user_content`.
+fn load_or_create_session(
+    state: &AppState,
+    session_id: SessionId,
+    user_content: &str,
+) -> Result<(SessionRecord, bool), ServerError> {
+    match state.db.get_session(&session_id) {
+        Ok(Some(record)) => Ok((record, false)),
+        Ok(None) => {
+            let project_id = default_project_id(&state.db)?;
+            let now = Utc::now();
+            let title = provisional_title(user_content);
+            let session = Session {
+                id: session_id,
+                project_id: project_id.clone(),
+                parent_session_id: None,
+                agent: "Code".to_string(),
+                title: Some(title.clone()),
+                status: SessionStatus::Running,
+                messages: Vec::new(),
+                created_at: now,
+                updated_at: now,
+            };
+            state.db.insert_session(&session)?;
+            let _ = state.event_bus.publish(SystemEvent::SessionCreated { session_id });
+            Ok((
+                SessionRecord {
+                    id: session.id,
+                    project_id: session.project_id,
+                    parent_session_id: None,
+                    agent: session.agent,
+                    title: session.title,
+                    status: session.status,
+                    created_at: session.created_at,
+                    updated_at: session.updated_at,
+                },
+                true,
+            ))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Execute one agent turn triggered by a client `SendMessage` command.
 ///
 /// `model` is an optional client-supplied override (from
@@ -220,17 +299,10 @@ pub async fn dispatch_turn(
     user_content: String,
     model: Option<String>,
 ) {
-    // --- 1. Load the session ------------------------------------------------
-    let session_record = match state.db.get_session(&session_id) {
-        Ok(Some(record)) => record,
-        Ok(None) => {
-            publish_error(
-                &state.event_bus,
-                session_id,
-                format!("session {session_id} not found"),
-            );
-            return;
-        }
+    // --- 1. Load or lazily create the session --------------------------------
+    let (session_record, is_lazy_created) = match load_or_create_session(&state, session_id, &user_content)
+    {
+        Ok((record, created)) => (record, created),
         Err(error) => {
             publish_error(
                 &state.event_bus,
@@ -389,7 +461,49 @@ pub async fn dispatch_turn(
         status: final_status,
     });
 
-    // --- 11. Release the cancellation token ---------------------------------
+    // --- 12. Background LLM titling for lazily-created sessions --------------
+    //
+    // Detached so it never blocks the turn response. The resolved provider is
+    // asked to distill the user prompt into a concise title; once the stream
+    // finishes the title is persisted and a `SessionRenamed` event is emitted
+    // so clients (including the TUI) can refresh the session title.
+    if is_lazy_created {
+        let state = state.clone();
+        let user_prompt = user_content.clone();
+        tokio::spawn(async move {
+            let provider = resolve_provider(&state);
+            let prompt = format!(
+                "Generate a concise 3 to 5 word title for a conversation starting with: {user_prompt}. Output ONLY the title."
+            );
+            let request = CompletionRequest::new(
+                resolve_default_model(),
+                vec![Message::user(session_id, prompt)],
+            );
+            let Ok(mut stream) = provider.stream(&request).await else {
+                return;
+            };
+            let mut title = String::new();
+            while let Some(chunk) = stream.next().await {
+                match chunk {
+                    Ok(StreamChunk::Content(delta)) => title.push_str(&delta),
+                    Ok(StreamChunk::Done(_)) => break,
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+            let title = title.trim().to_string();
+            if title.is_empty() {
+                return;
+            }
+            let _ = state.db.update_session_title(&session_id, Some(title.clone()));
+            let _ = state.event_bus.publish(SystemEvent::SessionRenamed {
+                session_id,
+                title,
+            });
+        });
+    }
+
+    // --- 13. Release the cancellation token ---------------------------------
     {
         let mut map = state
             .active_cancellations

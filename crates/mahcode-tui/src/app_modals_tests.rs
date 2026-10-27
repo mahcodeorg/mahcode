@@ -5,8 +5,27 @@
 
 use super::app_tests::{down, enter, esc, type_text, up};
 use super::{App, TuiModal};
-use crate::modals::{modal_row_count, sessions_rows};
+use crate::modals::{modal_row_count, SessionSummary};
 use crate::TuiWsSender;
+use mahcode_core::SessionId;
+
+/// A few realistic sessions used by the sessions-modal tests.
+fn test_sessions() -> Vec<SessionSummary> {
+    vec![
+        SessionSummary {
+            id: SessionId::new(),
+            title: "mahcode".to_string(),
+            project: "~/work/mahcode".to_string(),
+            status: "active".to_string(),
+        },
+        SessionSummary {
+            id: SessionId::new(),
+            title: "web app".to_string(),
+            project: "~/work/web".to_string(),
+            status: "idle".to_string(),
+        },
+    ]
+}
 
 #[test]
 fn modal_navigates_and_selects_model() {
@@ -45,12 +64,12 @@ fn modal_down_is_capped_at_items_length() {
 
     let total = modal_row_count(&TuiModal::ModelPicker, "", &[]);
 
-    // Well past the bottom: selected stops at the number of rows, never
-    // panicking even though that index is out of range for `.get()`.
+    // Well past the bottom: selected stops at the last valid row index,
+    // never at `total` (out of range).
     for _ in 0..100 {
         app.handle_key_event(down(), &sender);
     }
-    assert_eq!(app.modal_selected, total);
+    assert_eq!(app.modal_selected, total.saturating_sub(1));
 
     // Walking back into range still works (saturating at zero).
     for _ in 0..10 {
@@ -100,24 +119,43 @@ fn modal_navigates_and_closes_sessions() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let sender = TuiWsSender::test_new(tx);
     let mut app = App::new();
+    app.available_sessions = test_sessions();
     app.active_modal = Some(TuiModal::Sessions);
 
+    // Row 0 is "+ New session", row 1 is "mahcode", row 2 is "web app".
     app.handle_key_event(down(), &sender);
     app.handle_key_event(down(), &sender);
     assert_eq!(app.modal_selected, 2);
 
-    // The demo sessions have no heading, so row 2 is "docs".
-    let filtered = sessions_rows(&app.available_sessions, "");
-    let selected = filtered.get(2).expect("third demo session");
-
+    // Enter on "web app" switches to it: active session id and title follow
+    // the selection, so the CLI can re-subscribe and load its history.
+    let selected_id = app.available_sessions[1].id;
+    let selected_title = app.available_sessions[1].title.clone();
     app.handle_key_event(enter(), &sender);
     assert_eq!(app.active_modal, None);
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
-    // Enter on a session switches to it: active session id and title follow
-    // the selection, so the CLI can re-subscribe and load its history.
-    assert_eq!(app.active_session_id, Some(selected.id));
-    assert_eq!(app.session_title, selected.title);
+    assert_eq!(app.active_session_id, Some(selected_id));
+    assert_eq!(app.session_title, selected_title);
+}
+
+#[test]
+fn modal_new_session_clears_active_session() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.available_sessions = test_sessions();
+    app.active_session_id = Some(test_sessions()[0].id);
+    app.session_title = "Old Title".to_string();
+    app.active_modal = Some(TuiModal::Sessions);
+
+    // Row 0 is "+ New session": selecting it clears the active session.
+    app.handle_key_event(enter(), &sender);
+    assert_eq!(app.active_modal, None);
+    assert_eq!(app.modal_selected, 0);
+    assert!(app.modal_filter.is_empty());
+    assert_eq!(app.active_session_id, None);
+    assert_eq!(app.session_title, "New session");
 }
 
 #[test]

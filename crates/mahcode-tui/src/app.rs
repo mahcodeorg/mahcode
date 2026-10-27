@@ -7,13 +7,16 @@
 
 use std::time::Instant;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
-use crate::modals::{modal_row_count, modal_rows, sessions_rows, SessionSummary, TuiModal};
+use crate::modals::{
+    modal_row_count, modal_rows, sessions_rows, NEW_SESSION_LABEL, QuestionState, SessionSummary,
+    TuiModal,
+};
 use crate::widgets::{
     CommandSuggestionState, COMMAND_CATALOG, filter_commands, InputState, ThinkingState,
     ToolCardState, TranscriptState,
@@ -420,6 +423,17 @@ impl App {
                         Some("clear") => {
                             self.transcript.clear();
                         }
+                        Some("rename") => {
+                            let title = content
+                                .trim_start_matches('/')
+                                .strip_prefix("rename")
+                                .unwrap_or("")
+                                .trim()
+                                .to_string();
+                            if !title.is_empty() {
+                                self.rename_session(title);
+                            }
+                        }
                         Some(_) if is_slash => {
                             self.transcript.push(TranscriptItem::System(format!(
                                 "Unknown command '{content}'. Type /help for available commands."
@@ -427,17 +441,37 @@ impl App {
                         }
                         _ => {
                             self.transcript.push(TranscriptItem::User(content.clone()));
-                            if let Some(session_id) = self.active_session_id {
-                                ws_sender.send(WsCommand::SendMessage {
-                                    session_id,
-                                    content,
-                                    model: self.active_model.clone(),
-                                });
-                                self.is_running = true;
-                            }
+                            let session_id = match self.active_session_id {
+                                Some(id) => id,
+                                None => {
+                                    // No active session yet (e.g. "+ New
+                                    // session" was just selected): allocate a
+                                    // fresh session id optimistically so the
+                                    // server lazily creates the session on the
+                                    // first message.
+                                    let id = SessionId::new();
+                                    self.active_session_id = Some(id);
+                                    id
+                                }
+                            };
+                            ws_sender.send(WsCommand::SendMessage {
+                                session_id,
+                                content,
+                                model: self.active_model.clone(),
+                            });
+                            self.is_running = true;
                         }
                     }
                 }
+            }
+            KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                // Open a prompt to rename the active session, prefilled with
+                // the current title so the user can edit it in place.
+                let mut question =
+                    QuestionState::single("Rename session", "New title:", vec![]);
+                question.buffer = self.session_title.clone();
+                question.cursor = question.buffer.len();
+                self.active_modal = Some(TuiModal::Question(question));
             }
             KeyCode::Char(c) => {
                 self.input.insert_char(c);
@@ -476,7 +510,8 @@ impl App {
                     &self.modal_filter,
                     &self.available_sessions,
                 );
-                self.modal_selected = self.modal_selected.saturating_sub(1).min(len);
+                let max = len.saturating_sub(1);
+                self.modal_selected = self.modal_selected.saturating_sub(1).min(max);
             }
             KeyCode::Down => {
                 let len = modal_row_count(
@@ -484,7 +519,8 @@ impl App {
                     &self.modal_filter,
                     &self.available_sessions,
                 );
-                self.modal_selected = (self.modal_selected + 1).min(len);
+                let max = len.saturating_sub(1);
+                self.modal_selected = (self.modal_selected + 1).min(max);
             }
             KeyCode::Enter => {
                 match self.active_modal {
@@ -496,19 +532,49 @@ impl App {
                         }
                     }
                     Some(TuiModal::Sessions) => {
-                        // Switch to the selected session: bind the active
-                        // session id/title so the CLI can re-subscribe the
-                        // WebSocket and load the session's message history.
-                        if let Some(summary) =
-                            sessions_rows(&self.available_sessions, &self.modal_filter)
-                                .get(self.modal_selected)
-                                .cloned()
-                        {
-                            self.active_session_id = Some(summary.id);
-                            self.session_title = summary.title.clone();
+                        let rows =
+                            modal_rows(&TuiModal::Sessions, &self.modal_filter, &self.available_sessions);
+                        if let Some(row) = rows.get(self.modal_selected) {
+                            if row.label == NEW_SESSION_LABEL {
+                                // "+ New session": start a brand-new session. The
+                                // active session id is cleared until the user sends
+                                // their first message, at which point the server
+                                // lazily creates the session.
+                                self.active_session_id = None;
+                                self.session_title = "New session".to_string();
+                                self.transcript.clear();
+                            } else {
+                                // Existing session: the sentinel occupies row 0,
+                                // so offset into the real session list by one.
+                                if let Some(summary) =
+                                    sessions_rows(&self.available_sessions, &self.modal_filter)
+                                        .get(self.modal_selected.saturating_sub(1))
+                                        .cloned()
+                                {
+                                    self.active_session_id = Some(summary.id);
+                                    self.session_title = summary.title.clone();
+                                }
+                            }
                         }
                     }
                     Some(TuiModal::Help) => {}
+                    Some(TuiModal::Question(_)) => {
+                        // Submit the rename prompt: apply the write-in buffer
+                        // as the new session title.
+                        let answer = self
+                            .active_modal
+                            .as_mut()
+                            .and_then(|modal| match modal {
+                                TuiModal::Question(q) => Some(q.buffer.trim().to_string()),
+                                _ => None,
+                            });
+                        self.active_modal = None;
+                        self.modal_filter.clear();
+                        self.modal_selected = 0;
+                        if let Some(answer) = answer.filter(|a| !a.is_empty()) {
+                            self.rename_session(answer);
+                        }
+                    }
                     _ => {}
                 }
                 self.active_modal = None;
@@ -596,6 +662,17 @@ impl App {
         }
         self.input.clear();
         self.command_suggestions = CommandSuggestionState::default();
+    }
+
+    /// Renames the active session (or just the displayed title when no session
+    /// is active) and keeps the sessions-modal list in sync.
+    fn rename_session(&mut self, title: String) {
+        self.session_title = title.clone();
+        if let Some(session_id) = self.active_session_id {
+            if let Some(session) = self.available_sessions.iter_mut().find(|s| s.id == session_id) {
+                session.title = title;
+            }
+        }
     }
 
     /// Returns the in-progress assistant turn for `message_id`, creating it
@@ -814,6 +891,19 @@ impl App {
                             .cache_write_tokens
                             .saturating_add(token_usage.cache_write_tokens);
                     }
+                    SystemEvent::SessionRenamed { session_id, title } => {
+                        // A background titling task (or `/rename`) renamed the
+                        // session: refresh the header title and the sessions
+                        // modal list so the switcher stays current.
+                        self.session_title = title.clone();
+                        if let Some(session) = self
+                            .available_sessions
+                            .iter_mut()
+                            .find(|s| s.id == session_id)
+                        {
+                            session.title = title;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -837,6 +927,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::OverseerActionTaken { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
         | SystemEvent::SessionIdle { session_id }
+        | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
         | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned { parent_session_id, .. }
@@ -848,6 +939,10 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod app_tests;
+
+#[cfg(test)]
+#[path = "app_sessions_tests.rs"]
+mod app_sessions_tests;
 
 #[cfg(test)]
 #[path = "app_commands_tests.rs"]

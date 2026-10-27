@@ -180,6 +180,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::OverseerActionTaken { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
         | SystemEvent::SessionIdle { session_id }
+        | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
         | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned { parent_session_id, .. }

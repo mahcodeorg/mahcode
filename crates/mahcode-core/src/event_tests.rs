@@ -94,6 +94,10 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             duration_ms: 1_234,
         },
         SystemEvent::SessionIdle { session_id },
+        SystemEvent::SessionRenamed {
+            session_id,
+            title: "A short title".to_string(),
+        },
     ]
 }
 // ---------------------------------------------------------------------------
