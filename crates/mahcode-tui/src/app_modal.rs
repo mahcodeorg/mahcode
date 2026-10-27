@@ -337,12 +337,15 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
     match event {
         SystemEvent::SessionCreated { session_id } => {
             if !app.available_sessions.iter().any(|s| s.id == *session_id) {
-                app.available_sessions.push(SessionSummary {
-                    id: *session_id,
-                    title: "New session".to_string(),
-                    project: String::new(),
-                    status: "running".to_string(),
-                });
+                app.available_sessions.insert(
+                    0,
+                    SessionSummary {
+                        id: *session_id,
+                        title: "New session".to_string(),
+                        project: String::new(),
+                        status: "running".to_string(),
+                    },
+                );
             }
         }
         SystemEvent::SessionRenamed { session_id, title } => {
@@ -350,12 +353,15 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
             {
                 session.title = title.clone();
             } else {
-                app.available_sessions.push(SessionSummary {
-                    id: *session_id,
-                    title: title.clone(),
-                    project: String::new(),
-                    status: "idle".to_string(),
-                });
+                app.available_sessions.insert(
+                    0,
+                    SessionSummary {
+                        id: *session_id,
+                        title: title.clone(),
+                        project: String::new(),
+                        status: "idle".to_string(),
+                    },
+                );
             }
         }
         _ => {}

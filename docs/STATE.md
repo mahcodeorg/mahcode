@@ -480,6 +480,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.23) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.23) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 982 / `app_tests.rs` 979 / `transcript.rs` 958 lines (hard cap 1,000) |
+| Phase 9 Unit 9.24 | Subagent Block Padding/Spinner/Error & Sessions Modal Polish | **DONE** | 100% | Added 1-row top & bottom internal padding to `render_subagent_block`, animated braille spinner (`⠋`..`⠏`) while running, green `✓` on completion, and crimson-red surface/border/text (`✗ running agent - {name} (failed)`) on error; ordered `/sessions` newest-first, added `Padding::new(2, 2, 1, 1)` and grayish border (`Rgb(96, 96, 112)`) to `ModalWidget`, and stripped raw project UUIDs |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.24) |
+| Test Suite | `cargo test --workspace` | **Pass — 312/312 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.24) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.24) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 982 / `app_tests.rs` 979 / `transcript.rs` 958 / `tool_card.rs` 944 lines (hard cap 1,000) |
 
 ---
 

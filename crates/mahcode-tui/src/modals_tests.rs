@@ -8,7 +8,7 @@ use crate::modal_rect;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
-use ratatui::widgets::{Block, Borders, Widget};
+use ratatui::widgets::{Block, Borders, Padding, Widget};
 
 fn theme() -> TuiTheme {
     TuiTheme::dark()
@@ -132,8 +132,11 @@ fn help_modal_clears_backdrop_around_content() {
     assert_eq!(popup, Rect::new(6, 3, 48, 13));
 
     // Title cell is drawn over the cleared backdrop: the header line is the
-    // first inner row of the popup.
-    let inner = Block::default().borders(Borders::ALL).inner(popup);
+    // first inner row of the popup (inside the 2-col x 1-row modal padding).
+    let inner = Block::default()
+        .borders(Borders::ALL)
+        .padding(Padding::new(2, 2, 1, 1))
+        .inner(popup);
     assert_eq!(
         buf.content()[(inner.y as usize) * area.width as usize + inner.x as usize].symbol(),
         "K"
@@ -195,7 +198,10 @@ fn focused_modal_geometry(area: Rect) -> (Rect, Rect) {
     // List modals are 75% x 70% of the terminal, clamped to 76–86 columns
     // by 20–26 rows. On an 80x24 area that clamps to 76x20 at x=2, y=2.
     let popup = modal_rect(area, 75, 70, 76, 86, 20, 26);
-    let inner = Block::default().borders(Borders::ALL).inner(popup);
+    let inner = Block::default()
+        .borders(Borders::ALL)
+        .padding(Padding::new(2, 2, 1, 1))
+        .inner(popup);
     (popup, inner)
 }
 
@@ -648,15 +654,15 @@ fn list_modal_scrolls_keep_selected_row_in_viewport() {
     assert!(row.contains("●"));
     assert!(row.contains("session 24"));
 
-    // Scrolled content starts below the content region top: row 6 holds
-    // "session 11", not "session 0".
+    // Scrolled content starts below the content region top: the first visible
+    // row holds "session 13", not "session 0".
     let first_row: String = buf.content()[(content_start_y as usize) * area.width as usize..]
         [..area.width as usize]
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
     assert!(!first_row.contains("session 0"));
-    assert!(first_row.contains("session 11"));
+    assert!(first_row.contains("session 13"));
 }
 
 #[test]

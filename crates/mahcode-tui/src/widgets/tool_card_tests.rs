@@ -321,18 +321,19 @@ fn tool_card_diff_truncates_after_eight_lines() {
 
 #[test]
 fn tool_card_widget_renders_subagent_delegation_header() {
-    // Running subagent: colorful block showing `delegate agent - <name>` and
-    // `running agent - <name>`, never the raw prompt.
+    // Running subagent: 4-line padded colorful block showing a braille spinner,
+    // `delegate agent - <name>` and `running agent - <name>`, never the raw prompt.
     let running = ToolCardState::subagent("researcher", "find bugs".to_string());
     let widget = ToolCardWidget {
         state: &running,
         theme: &theme(),
         renderer: &renderer(),
     };
+    assert_eq!(widget.render_lines(80).len(), 4);
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
     assert!(text.contains("delegate agent - researcher"));
-    assert!(text.contains("⚡") && text.contains("running agent - researcher"));
+    assert!(text.contains("running agent - researcher"));
     assert!(!text.contains("find bugs"));
 
     // Completed subagent: `✓ running agent - researcher (done)`.
@@ -349,7 +350,7 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     assert!(text.contains("✓ running agent - researcher (done)"));
     assert!(!text.contains("find bugs"));
 
-    // Failed subagent: `✗ running agent - researcher (failed)`.
+    // Failed subagent: `✗ running agent - researcher (failed)` rendered in red.
     let failed = ToolCardState::subagent("researcher", "find bugs".to_string()).with_error();
     let widget = ToolCardWidget {
         state: &failed,
@@ -361,6 +362,13 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     assert!(text.contains("delegate agent - researcher"));
     assert!(text.contains("✗ running agent - researcher (failed)"));
     assert!(!text.contains("find bugs"));
+    assert!(
+        buf.content()
+            .iter()
+            .any(|cell| cell.style().bg == Some(Color::Rgb(42, 16, 22))
+                && cell.style().fg == Some(Color::Rgb(248, 113, 113))),
+        "failed subagent block must render with red border/text on dark red surface"
+    );
 }
 
 #[test]

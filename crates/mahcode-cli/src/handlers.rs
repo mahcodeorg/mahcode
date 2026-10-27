@@ -231,11 +231,12 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     {
         app.available_sessions = sessions
             .into_iter()
+            .rev()
             .map(|session| SessionSummary {
                 id: session.id,
                 title: session.title.unwrap_or_default(),
-                project: session.project_id,
-                status: format!("{:?}", session.status),
+                project: String::new(),
+                status: format!("{:?}", session.status).to_lowercase(),
             })
             .collect();
         if let Some(active) = app

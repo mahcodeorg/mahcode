@@ -576,35 +576,67 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Renders a colorful 2-line background-agent block for `subagent` / `spawn_agent`
-    /// without showing the raw prompt text.
+    /// Renders a colorful 4-line background-agent block (1 top padding row,
+    /// `◆ delegate agent - {name}`, `{spinner|✓|✗} running agent - {name}`,
+    /// 1 bottom padding row) for `subagent` / `spawn_agent` without showing
+    /// the raw prompt text.
     fn render_subagent_block(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+        const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
         let agent = self.state.subagent_name();
-        let block_bg = Color::Rgb(28, 20, 48);
-        let (accent_fg, status_icon, status_text) = if self.state.is_error {
-            (
-                Color::Rgb(248, 113, 113),
-                "✗",
-                format!("running agent - {agent} (failed)"),
-            )
-        } else if self.state.completed || self.state.output.is_some() {
-            (
-                Color::Rgb(52, 211, 153),
-                "✓",
-                format!("running agent - {agent} (done)"),
-            )
-        } else {
-            (
-                Color::Rgb(250, 204, 21),
-                "⚡",
-                format!("running agent - {agent}"),
-            )
-        };
+        let (block_bg, border_fg, delegate_fg, icon_fg, accent_fg, hint_fg, status_icon, status_text) =
+            if self.state.is_error {
+                (
+                    Color::Rgb(42, 16, 22),
+                    Color::Rgb(248, 113, 113),
+                    Color::Rgb(254, 202, 202),
+                    Color::Rgb(248, 113, 113),
+                    Color::Rgb(248, 113, 113),
+                    Color::Rgb(252, 165, 165),
+                    "✗",
+                    format!("running agent - {agent} (failed)"),
+                )
+            } else if self.state.completed || self.state.output.is_some() {
+                (
+                    Color::Rgb(28, 20, 48),
+                    Color::Rgb(168, 85, 247),
+                    Color::Rgb(233, 213, 255),
+                    Color::Rgb(56, 189, 248),
+                    Color::Rgb(52, 211, 153),
+                    Color::Rgb(167, 139, 250),
+                    "✓",
+                    format!("running agent - {agent} (done)"),
+                )
+            } else {
+                let frame_idx = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| (d.as_millis() / 80) as usize % SPINNER_FRAMES.len())
+                    .unwrap_or(0);
+                (
+                    Color::Rgb(28, 20, 48),
+                    Color::Rgb(168, 85, 247),
+                    Color::Rgb(233, 213, 255),
+                    Color::Rgb(56, 189, 248),
+                    Color::Rgb(250, 204, 21),
+                    Color::Rgb(167, 139, 250),
+                    SPINNER_FRAMES[frame_idx],
+                    format!("running agent - {agent}"),
+                )
+            };
         let border_style = Style::default()
-            .fg(Color::Rgb(168, 85, 247))
+            .fg(border_fg)
             .bg(block_bg)
             .add_modifier(Modifier::BOLD);
         let block_w = (width as usize).saturating_sub(2).clamp(24, 72);
+        let blank_pad = " ".repeat(block_w.saturating_sub(3));
+        let pad_line = || {
+            Line::from(vec![
+                Span::styled("┃  ", border_style),
+                Span::styled(blank_pad.clone(), Style::default().bg(block_bg)),
+            ])
+        };
+
+        // 1-row top padding inside the agent block
+        lines.push(pad_line());
 
         let delegate_label = format!("delegate agent - {agent}");
         let row1_used = 5 + delegate_label.chars().count();
@@ -614,14 +646,14 @@ impl<'a> ToolCardWidget<'a> {
             Span::styled(
                 "◆ ",
                 Style::default()
-                    .fg(Color::Rgb(56, 189, 248))
+                    .fg(icon_fg)
                     .bg(block_bg)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 delegate_label,
                 Style::default()
-                    .fg(Color::Rgb(233, 213, 255))
+                    .fg(delegate_fg)
                     .bg(block_bg)
                     .add_modifier(Modifier::BOLD),
             ),
@@ -647,12 +679,15 @@ impl<'a> ToolCardWidget<'a> {
             Span::styled(
                 hint,
                 Style::default()
-                    .fg(Color::Rgb(167, 139, 250))
+                    .fg(hint_fg)
                     .bg(block_bg)
                     .add_modifier(Modifier::DIM),
             ),
             Span::styled(row2_pad, Style::default().bg(block_bg)),
         ]));
+
+        // 1-row bottom padding inside the agent block
+        lines.push(pad_line());
     }
 
     /// Fallback body for unknown tools: pretty-printed arguments.

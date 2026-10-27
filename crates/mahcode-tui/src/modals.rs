@@ -14,7 +14,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
+use ratatui::widgets::{Block, Borders, Clear, Padding, Paragraph, Widget};
 
 use crate::layout::modal_rect;
 use crate::theme::TuiTheme;
@@ -194,7 +194,8 @@ impl<'a> Widget for ModalWidget<'a> {
 
         let mut block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(40, 40, 48)));
+            .border_style(Style::default().fg(Color::Rgb(96, 96, 112)))
+            .padding(Padding::new(2, 2, 1, 1));
         // List-based modals draw their own header line (title left, `esc`
         // right); the remaining variants use the block title.
         if !matches!(self.modal, TuiModal::ModelPicker | TuiModal::Sessions) {
@@ -618,7 +619,14 @@ fn sessions_modal_rows(available_sessions: &[SessionSummary], filter: &str) -> V
         rows.push(ModalRow::new(NEW_SESSION_LABEL, NEW_SESSION_DETAIL));
     }
     for item in filter_session_summaries(available_sessions, filter) {
-        rows.push(ModalRow::new(&item.title, &item.project).with_badge(format!("[{}]", item.status)));
+        let is_raw_uuid = item.project.len() == 36
+            && item.project.chars().filter(|c| *c == '-').count() == 4
+            && item.project.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+        let project = if is_raw_uuid { "" } else { item.project.as_str() };
+        rows.push(
+            ModalRow::new(&item.title, project)
+                .with_badge(format!("[{}]", item.status.to_lowercase())),
+        );
     }
     rows
 }
