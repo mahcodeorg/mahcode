@@ -11,12 +11,14 @@ fn full_area() -> Rect {
 }
 
 #[test]
-fn layout_splits_into_body_input_and_status_bands() {
+fn layout_splits_into_header_body_input_and_status_bands() {
     let areas = layout(full_area(), None);
 
-    // Body: transcript taking the full top height above the input band
-    // (40 rows - 4 input - 1 status = 35).
-    assert_eq!(areas.transcript, Rect::new(0, 0, 100, 35));
+    // Header: 1 row at the very top.
+    assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
+    // Body: transcript taking the full top height below the header
+    // (40 rows - 1 header - 4 input - 1 status = 34), starting at row 1.
+    assert_eq!(areas.transcript, Rect::new(0, 1, 100, 34));
     assert_eq!(areas.side_drawer, None);
     // Input card: 4 rows; status line: 1 row at the very bottom.
     assert_eq!(areas.input, Rect::new(0, 35, 100, 4));
@@ -28,8 +30,9 @@ fn layout_side_drawer_takes_thirty_percent_of_body() {
     let areas = layout(full_area(), Some(SidePanelMode::Telemetry));
 
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
-    assert_eq!(areas.transcript, Rect::new(0, 0, 70, 35));
-    assert_eq!(drawer, Rect::new(70, 0, 30, 35));
+    assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
+    assert_eq!(areas.transcript, Rect::new(0, 1, 70, 34));
+    assert_eq!(drawer, Rect::new(70, 1, 30, 34));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -40,26 +43,28 @@ fn layout_hides_drawer_when_no_side_panel() {
     let areas = layout(full_area(), None);
     assert_eq!(areas.transcript.width, full_area().width);
     assert_eq!(areas.side_drawer, None);
+    assert_eq!(areas.transcript.y, areas.header.y.saturating_add(1));
 }
 
 #[test]
 fn layout_clamps_to_small_areas_without_panicking() {
-    // 6 rows is exactly body (1) + input (4) + status (1); the body clamps
-    // to 1 row.
-    let areas = layout(Rect::new(0, 0, 80, 6), None);
+    // 7 rows is exactly header (1) + body (1) + input (4) + status (1).
+    let areas = layout(Rect::new(0, 0, 80, 7), None);
 
-    assert_eq!(areas.transcript, Rect::new(0, 0, 80, 1));
+    assert_eq!(areas.header, Rect::new(0, 0, 80, 1));
+    assert_eq!(areas.transcript, Rect::new(0, 1, 80, 1));
     assert_eq!(areas.side_drawer, None);
-    assert_eq!(areas.input, Rect::new(0, 1, 80, 4));
-    assert_eq!(areas.status, Rect::new(0, 5, 80, 1));
+    assert_eq!(areas.input, Rect::new(0, 2, 80, 4));
+    assert_eq!(areas.status, Rect::new(0, 6, 80, 1));
 }
 
 #[test]
 fn layout_still_splits_body_into_transcript_and_drawer_on_tiny_terminals() {
-    let areas = layout(Rect::new(0, 0, 80, 6), Some(SidePanelMode::Telemetry));
+    let areas = layout(Rect::new(0, 0, 80, 7), Some(SidePanelMode::Telemetry));
 
-    assert_eq!(areas.transcript, Rect::new(0, 0, 56, 1));
-    assert_eq!(areas.side_drawer, Some(Rect::new(56, 0, 24, 1)));
+    assert_eq!(areas.header, Rect::new(0, 0, 80, 1));
+    assert_eq!(areas.transcript, Rect::new(0, 1, 56, 1));
+    assert_eq!(areas.side_drawer, Some(Rect::new(56, 1, 24, 1)));
 }
 
 #[test]
@@ -91,6 +96,18 @@ fn modal_rect_clamps_to_min_and_max_bounds() {
 }
 
 #[test]
+fn modal_rect_clamps_to_maximums_even_when_percent_fits() {
+    let area = full_area();
+    // 60% of 100 columns is 60, but the modal clamps to max_width 68 —
+    // 60 < 68 so no clamp; height 50% of 40 is 20, clamped to max 16.
+    let rect = modal_rect(area, 60, 50, 40, 68, 10, 16);
+    assert_eq!(rect.width, 60);
+    assert_eq!(rect.height, 16);
+    assert_eq!(rect.x, 20); // (100 - 60) / 2
+    assert_eq!(rect.y, 12); // (40 - 16) / 2
+}
+
+#[test]
 fn modal_rect_never_exceeds_area_bounds() {
     let area = Rect::new(5, 5, 20, 10);
     let rect = modal_rect(area, 100, 100, 0, 1000, 0, 1000);
@@ -101,7 +118,7 @@ fn modal_rect_never_exceeds_area_bounds() {
 #[test]
 fn modal_rect_handles_zero_sized_area() {
     let area = Rect::new(0, 0, 0, 0);
-    let rect = modal_rect(area, 80, 65, 40, 120, 10, 60);
+    let rect = modal_rect(area, 80, 65, 40, 120, 10, 16);
 
     assert_eq!(rect, Rect::new(0, 0, 0, 0));
 }

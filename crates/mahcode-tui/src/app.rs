@@ -13,7 +13,7 @@ use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
-use crate::modals::{modal_row_count, modal_rows, TuiModal};
+use crate::modals::{modal_row_count, modal_rows, sessions_rows, SessionSummary, TuiModal};
 use crate::widgets::{
     CommandSuggestionState, COMMAND_CATALOG, filter_commands, InputState, ThinkingState,
     ToolCardState, TranscriptState,
@@ -144,6 +144,10 @@ pub struct App {
     pub animation_tick: u64,
     /// Active session title, shown in the telemetry panel header.
     pub session_title: String,
+    /// Sessions offered by the sessions modal: the live session store when
+    /// available, otherwise the demo sessions. Wired from the CLI on
+    /// startup (`GET /api/sessions`).
+    pub available_sessions: Vec<SessionSummary>,
     /// Current working directory for the bottom status line.
     pub cwd: String,
     /// Current git branch for the bottom status line.
@@ -175,6 +179,7 @@ impl Default for App {
             is_running: false,
             animation_tick: 0,
             session_title: "Interactive Session".to_string(),
+            available_sessions: Vec::new(),
             cwd: String::new(),
             git_branch: String::new(),
             pending_assistant: None,
@@ -204,6 +209,7 @@ impl Clone for App {
             is_running: self.is_running,
             animation_tick: self.animation_tick,
             session_title: self.session_title.clone(),
+            available_sessions: self.available_sessions.clone(),
             cwd: self.cwd.clone(),
             git_branch: self.git_branch.clone(),
             pending_assistant: self.pending_assistant.clone(),
@@ -233,6 +239,7 @@ impl std::fmt::Debug for App {
             .field("is_running", &self.is_running)
             .field("animation_tick", &self.animation_tick)
             .field("session_title", &self.session_title)
+            .field("available_sessions", &self.available_sessions)
             .field("cwd", &self.cwd)
             .field("git_branch", &self.git_branch)
             .field("pending_assistant", &self.pending_assistant)
@@ -447,6 +454,7 @@ impl App {
                 let len = modal_row_count(
                     self.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
                     &self.modal_filter,
+                    &self.available_sessions,
                 );
                 self.modal_selected = self.modal_selected.saturating_sub(1).min(len);
             }
@@ -454,21 +462,31 @@ impl App {
                 let len = modal_row_count(
                     self.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
                     &self.modal_filter,
+                    &self.available_sessions,
                 );
                 self.modal_selected = (self.modal_selected + 1).min(len);
             }
             KeyCode::Enter => {
                 match self.active_modal {
                     Some(TuiModal::ModelPicker) => {
-                        let rows = modal_rows(&TuiModal::ModelPicker, &self.modal_filter);
+                        let rows = modal_rows(&TuiModal::ModelPicker, &self.modal_filter, &self.available_sessions);
                         if let Some(row) = rows.get(self.modal_selected) {
                             self.active_model = Some(row.label.clone());
                             self.input.model_label = row.label.clone();
                         }
                     }
                     Some(TuiModal::Sessions) => {
-                        // Session switching is wired to the session store in a
-                        // later unit; for now the modal simply closes.
+                        // Switch to the selected session: bind the active
+                        // session id/title so the CLI can re-subscribe the
+                        // WebSocket and load the session's message history.
+                        if let Some(summary) =
+                            sessions_rows(&self.available_sessions, &self.modal_filter)
+                                .get(self.modal_selected)
+                                .cloned()
+                        {
+                            self.active_session_id = Some(summary.id);
+                            self.session_title = summary.title.clone();
+                        }
                     }
                     Some(TuiModal::Help) => {}
                     _ => {}

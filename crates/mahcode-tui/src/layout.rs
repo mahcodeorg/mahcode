@@ -1,11 +1,9 @@
 //! Layout calculation for the full-screen terminal application.
 //!
 //! This module is pure geometry: it splits a terminal [`Rect`] into the
-//! body / input / status bands used by [`crate::App`] and computes centered
-//! modal popup rectangles. The top header band is gone: the transcript
-//! (plus an optional right-hand side drawer) now takes the full top height.
-//! Nothing here touches rendering state, so every function is directly
-//! unit-testable.
+//! header / body / input / status bands used by [`crate::App`] and computes
+//! centered modal popup rectangles. Nothing here touches rendering state,
+//! so every function is directly unit-testable.
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
@@ -13,14 +11,17 @@ use crate::app::SidePanelMode;
 
 /// Computed areas for one full render pass of the TUI.
 ///
-/// The screen divides into a central body holding the transcript viewport
-/// plus an optional right-hand side drawer (taking every row above the
-/// input band), a bottom input card, and a one-row status line at the very
-/// bottom.
+/// The screen divides into a one-row header bar at the top, a central body
+/// holding the transcript viewport plus an optional right-hand side drawer
+/// (taking every row above the input band), a bottom input card, and a
+/// one-row status line at the very bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutAreas {
-    /// Main transcript viewport (center/left column), spanning the full
-    /// top height of the screen.
+    /// Top header bar, one row tall: connection dot, session title, and the
+    /// active model name right-aligned.
+    pub header: Rect,
+    /// Main transcript viewport (center/left column), spanning every row
+    /// below the header and above the input band.
     pub transcript: Rect,
     /// Optional right-hand side drawer, 30% of the body width. Present when a
     /// side panel mode is active.
@@ -34,11 +35,11 @@ pub struct LayoutAreas {
     pub status: Rect,
 }
 
-/// Split `area` into body / input / status bands, then split the body into
-/// the transcript viewport and an optional 30% side drawer.
+/// Split `area` into header / body / input / status bands, then split the
+/// body into the transcript viewport and an optional 30% side drawer.
 ///
-/// The body takes every remaining row above the input band (4 rows) and the
-/// status line (1 row).
+/// The header takes 1 row, the body every remaining row above the input
+/// band (4 rows) and the status line (1 row).
 ///
 /// # Panics
 ///
@@ -47,14 +48,16 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
     let bands = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
+            Constraint::Length(1), // header bar
             Constraint::Min(0),    // body: transcript (+ optional side drawer)
             Constraint::Length(4), // input card
             Constraint::Length(1), // status line
         ])
         .split(area);
-    let body = bands[0];
-    let bottom = bands[1];
-    let status = bands[2];
+    let header = bands[0];
+    let body = bands[1];
+    let bottom = bands[2];
+    let status = bands[3];
 
     let (transcript, side_drawer) = match side_panel {
         Some(_) => {
@@ -70,6 +73,7 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
     let input = bottom;
 
     LayoutAreas {
+        header,
         transcript,
         side_drawer,
         input,

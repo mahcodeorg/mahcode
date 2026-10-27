@@ -100,8 +100,13 @@ fn help_modal_clears_backdrop_around_content() {
     let popup = modal_rect(area, 80, 65, 40, 60, 10, 20);
     assert_eq!(popup, Rect::new(6, 3, 48, 13));
 
-    // Title cell is drawn over the cleared backdrop.
-    assert_eq!(buf.content()[(4 * area.width as usize) + 7].symbol(), "K");
+    // Title cell is drawn over the cleared backdrop: the header line is the
+    // first inner row of the popup.
+    let inner = Block::default().borders(Borders::ALL).inner(popup);
+    assert_eq!(
+        buf.content()[(inner.y as usize) * area.width as usize + inner.x as usize].symbol(),
+        "K"
+    );
     // An interior cell below the content (last inner row) is blank.
     assert_eq!(
         buf.content()[(14 * area.width as usize) + 20].symbol(),
@@ -156,7 +161,8 @@ fn modal_title_falls_back_to_variant_name() {
 
 /// Geometry of the focused-search modals inside an 80x24 render area.
 fn focused_modal_geometry(area: Rect) -> (Rect, Rect) {
-    let popup = modal_rect(area, 80, 65, 40, area.width, 10, area.height);
+    // List modals clamp to 60% width/50% height, max 68x16.
+    let popup = modal_rect(area, 60, 50, 40, 68, 10, 16);
     let inner = Block::default().borders(Borders::ALL).inner(popup);
     (popup, inner)
 }
@@ -284,7 +290,7 @@ fn model_picker_selected_row_is_inverted_with_prefix() {
     };
     check_inverted(buf.cell((inner.x, row_y)).unwrap());
     // A gap cell between the label and the right-aligned detail tag.
-    let gap_cell = buf.cell((inner.x.saturating_add(30), row_y)).unwrap();
+    let gap_cell = buf.cell((inner.x.saturating_add(18), row_y)).unwrap();
     check_inverted(gap_cell);
     assert_eq!(gap_cell.symbol(), " ");
 
@@ -340,14 +346,15 @@ fn model_picker_bottom_action_bar_is_pinned() {
     let buf = render_model_picker(area, "", 0);
 
     let bottom_y = inner.y.saturating_add(inner.height).saturating_sub(1);
-    // The hint lives on the last inner row.
+    // The hint lives on the last inner row; it is right-truncated when it
+    // does not fit the clamped modal width.
     let row: String = buf
         .content()
         [(bottom_y as usize) * area.width as usize..][..area.width as usize]
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
-    assert!(row.contains("Connect an integration ctrl+a    Favorite ctrl+f"));
+    assert!(row.contains("Connect an integration ctrl+a    Favorite ctrl"));
     let cell = buf.cell((inner.x, bottom_y)).unwrap();
     assert_eq!(cell.style().fg, Some(theme().text_muted));
 }
@@ -381,19 +388,19 @@ fn model_picker_filter_hides_nonmatching_sections() {
 
 #[test]
 fn modal_row_count_values() {
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, ""), 8);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "gemini"), 2);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "claude"), 2);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "wirellm"), 2);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "nope"), 0);
-    assert_eq!(modal_row_count(&TuiModal::Sessions, ""), 3);
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "web"), 1);
-    assert_eq!(modal_row_count(&TuiModal::Help, ""), 0);
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "", &[]), 8);
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "gemini", &[]), 2);
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "claude", &[]), 2);
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "wirellm", &[]), 2);
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "nope", &[]), 0);
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &[]), 3);
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &[]), 1);
+    assert_eq!(modal_row_count(&TuiModal::Help, "", &[]), 0);
 }
 
 #[test]
 fn modal_rows_indexes_selectable_rows_in_display_order() {
-    let rows = modal_rows(&TuiModal::ModelPicker, "");
+    let rows = modal_rows(&TuiModal::ModelPicker, "", &[]);
     assert_eq!(
         rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
         vec![
@@ -408,7 +415,7 @@ fn modal_rows_indexes_selectable_rows_in_display_order() {
         ]
     );
 
-    let rows = modal_rows(&TuiModal::ModelPicker, "gemini");
+    let rows = modal_rows(&TuiModal::ModelPicker, "gemini", &[]);
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().any(|row| row.label == "Gemini 2.5 Pro"));
     assert!(rows.iter().any(|row| row.label == "Gemini 2.5 Flash"));
@@ -518,7 +525,7 @@ fn sessions_modal_bottom_action_bar() {
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
-    assert!(row.contains("Connect an integration ctrl+a    Favorite ctrl+f"));
+    assert!(row.contains("Connect an integration ctrl+a    Favorite ctrl"));
 }
 
 #[test]
@@ -534,4 +541,98 @@ fn filter_cursor_cell_is_cyan_even_without_filter() {
     assert_eq!(caret.symbol(), "█");
     assert_eq!(caret.style().fg, Some(theme.accent));
     assert_eq!(caret.style().bg, Some(Color::Reset));
+}
+
+#[test]
+fn list_modal_scrolls_keep_selected_row_in_viewport() {
+    // 25 sessions with no heading: header + search + gap occupy the first 3
+    // inner rows and the bottom hint pins the last, leaving a small row
+    // budget — the last row must scroll into view instead of being cut off.
+    let rows: Vec<ModalRow> = (0..25)
+        .map(|i| ModalRow::new(format!("session {i}"), "proj"))
+        .collect();
+    let sections = vec![ModalSection {
+        heading: String::new(),
+        rows,
+    }];
+    let area = Rect::new(0, 0, 80, 24);
+    let (_popup, inner) = focused_modal_geometry(area);
+    let bottom_y = inner.y.saturating_add(inner.height.saturating_sub(1));
+    let content_start_y = inner.y.saturating_add(3);
+
+    let mut buf = Buffer::filled(area, Cell::from(' '));
+    render_list_modal(
+        inner,
+        &mut buf,
+        &theme(),
+        ListModalContent {
+            sections: &sections,
+            filter: "",
+            selected: 24,
+            header_title: "Select session",
+            bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+        },
+    );
+
+    let text = buf_text(&buf);
+    assert!(text.contains("session 24"));
+    assert!(!text.contains("session 0"));
+
+    // The selected row renders on the last row above the bottom hint.
+    let row: String = buf.content()[(bottom_y as usize - 1) * area.width as usize..]
+        [..area.width as usize]
+        .iter()
+        .map(|cell| cell.symbol().to_string())
+        .collect();
+    assert!(row.contains("●"));
+    assert!(row.contains("session 24"));
+
+    // Scrolled content starts below the content region top: row 10 holds
+    // "session 19", not "session 0".
+    let first_row: String = buf.content()[(content_start_y as usize) * area.width as usize..]
+        [..area.width as usize]
+        .iter()
+        .map(|cell| cell.symbol().to_string())
+        .collect();
+    assert!(!first_row.contains("session 0"));
+    assert!(first_row.contains("session 19"));
+}
+
+#[test]
+fn list_modal_without_scrolling_is_unchanged() {
+    // Fewer rows than the budget: nothing scrolls and the first row renders
+    // right below the gap.
+    let rows: Vec<ModalRow> = vec![
+        ModalRow::new("alpha", "proj"),
+        ModalRow::new("beta", "proj"),
+    ];
+    let sections = vec![ModalSection {
+        heading: String::new(),
+        rows,
+    }];
+    let area = Rect::new(0, 0, 80, 24);
+    let (_popup, inner) = focused_modal_geometry(area);
+    let content_start_y = inner.y.saturating_add(3);
+
+    let mut buf = Buffer::filled(area, Cell::from(' '));
+    render_list_modal(
+        inner,
+        &mut buf,
+        &theme(),
+        ListModalContent {
+            sections: &sections,
+            filter: "",
+            selected: 0,
+            header_title: "Select session",
+            bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+        },
+    );
+
+    let first_row: String = buf.content()[(content_start_y as usize) * area.width as usize..]
+        [..area.width as usize]
+        .iter()
+        .map(|cell| cell.symbol().to_string())
+        .collect();
+    assert!(first_row.contains("● alpha"));
+    assert!(buf_text(&buf).contains("beta"));
 }

@@ -91,21 +91,25 @@ fn transcript_widget_renders_user_message_in_card() {
     assert!(text.contains("hello world"));
     assert!(!text.contains("**"));
 
-    // Every row of the card sits on the dark surface background.
+    // Every row of the card sits on the dark surface background, including
+    // the top and bottom padding rows.
     assert!(buf
         .content()
         .iter()
         .any(|cell| cell.style().bg == Some(Color::Rgb(18, 18, 20))));
-    // Single magenta left border.
+    // Single magenta left border on every card row.
     assert!(buf.content().iter().any(|cell| {
         cell.symbol() == "│"
             && cell.style().fg == Some(Color::Rgb(217, 70, 239))
             && cell.style().bg == Some(Color::Rgb(18, 18, 20))
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
-    // Text starts two columns from the left bar: block border at col 0,
-    // inner area at col 1, bar at col 1, text at col 3.
-    let text_cell = &buf.content()[(area.width as usize) + 3];
+    // The padding row above the text is blank except for the bar.
+    let pad_row = &buf.content()[0..60];
+    assert!(pad_row.iter().all(|cell| cell.symbol() == " " || cell.symbol() == "│"));
+    // Text starts two columns from the left bar: bar at col 0, text at col 2,
+    // on the row below the top padding row.
+    let text_cell = &buf.content()[60 + 2];
     assert_eq!(text_cell.symbol(), "h");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
 }
@@ -125,17 +129,44 @@ fn transcript_widget_user_message_card_wraps_within_card() {
     let area = Rect::new(0, 0, 20, 10);
     let buf = render_to_buffer(widget, area);
 
-    // Every non-empty row of the card begins with the magenta bar at col 1;
-    // no text bleeds past the card's right edge (inner width 18 minus the
-    // two-column pad leaves 16 columns of text).
+    // Every non-empty row of the card begins with the magenta bar at col 0;
+    // no text bleeds past the card's right edge (text width 18 starting at
+    // col 2 ends at col 19).
     let text = all_text(&buf);
     assert!(text.contains("card"));
     for row in 0..area.height {
-        let bar = &buf.content()[(row as usize) * (area.width as usize) + 1];
+        let bar = &buf.content()[(row as usize) * (area.width as usize)];
         if bar.symbol() == "│" {
             assert_eq!(bar.style().fg, Some(Color::Rgb(217, 70, 239)));
         }
     }
+}
+
+#[test]
+fn transcript_widget_assistant_text_has_left_margin() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::Assistant {
+        content: "Hello world".to_string(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 60,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    let area = Rect::new(0, 0, 60, 10);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(text.contains("Hello world"));
+    // Assistant text starts at column 1 — it never touches column 0.
+    assert_eq!(buf.content()[0].symbol(), " ");
+    assert_eq!(buf.content()[1].symbol(), "H");
 }
 
 #[test]
@@ -333,7 +364,7 @@ fn transcript_widget_scroll_offset_changes_visible_lines() {
         state0.push(TranscriptItem::User(format!("line {i}")));
     }
     let mut state1 = state0.clone();
-    state1.scroll_offset = 30; // clamped to max_scroll at render time
+    state1.scroll_offset = 100; // clamped to max_scroll at render time
 
     let area = Rect::new(0, 0, 40, 8);
     let widget0 = TranscriptWidget {
@@ -359,12 +390,15 @@ fn transcript_widget_scroll_offset_changes_visible_lines() {
     let buf1 = render_to_buffer(widget1, area);
     let text1 = all_text(&buf1);
     assert_ne!(text0, text1);
-    // Total content: 10 item lines + 9 separators = 19 lines; inner height
-    // is 6 rows, so max_scroll = 13 and the offset clamps down from 30.
-    assert_eq!(state1.scroll_offset, 13);
+    // Total content: 10 items × 3 card lines + 9 separators = 39 lines;
+    // viewport height is 8, so max_scroll = 31 and the offset clamps down
+    // from 30.
+    assert_eq!(state1.scroll_offset, 31);
+    // Offset 31 reveals rows 31..38: row 31 is the separator after item 7,
+    // then item 8's pad/text/pad, a separator, and item 9's pad/text/pad.
     assert!(!text1.contains("line 0"));
     assert!(!text1.contains("line 6"));
-    assert!(text1.contains("line 7"));
+    assert!(!text1.contains("line 7"));
     assert!(text1.contains("line 8"));
     assert!(text1.contains("line 9"));
 }
@@ -389,10 +423,10 @@ fn transcript_widget_auto_scrolls_to_bottom() {
 
     let text = all_text(&buf);
     assert!(text.contains("second"));
-    // Total content is 3 lines ("first", "", "second"); the viewport inner
-    // height is 1, so auto-scroll clamped the offset to max_scroll = 2 after
-    // rendering.
-    assert_eq!(state.scroll_offset, 2);
+    // Total content is 7 lines (3 card lines + separator + 3 card lines);
+    // the viewport height is 3, so auto-scroll clamped the offset to
+    // max_scroll = 4 after rendering, revealing "second".
+    assert_eq!(state.scroll_offset, 4);
 }
 
 #[test]

@@ -65,13 +65,13 @@ struct StatusRow {
 const OVERSEER_ROWS: [StatusRow; 4] = [
     StatusRow {
         name: "watcher",
-        status: "Active",
-        active: true,
+        status: "Idle",
+        active: false,
     },
     StatusRow {
         name: "onstop",
-        status: "Active",
-        active: true,
+        status: "Idle",
+        active: false,
     },
     StatusRow {
         name: "compact",

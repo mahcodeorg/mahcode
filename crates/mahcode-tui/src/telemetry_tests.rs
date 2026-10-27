@@ -136,15 +136,22 @@ fn telemetry_lines_renders_overseer_and_mcp_rows() {
         })
     };
 
+    // Overseer processes are idle/gray by default; only the gateway is
+    // connected/green.
     let watcher = find_row("watcher").expect("watcher row present");
     assert!(watcher.spans.iter().any(|span| {
-        span.content == "● " && span.style.fg == Some(theme.success)
+        span.content == "● " && span.style.fg == Some(theme.text_muted)
     }));
     assert!(watcher.spans.iter().any(|span| {
         span.content.starts_with("watcher") && span.style.fg == Some(theme.text_muted)
     }));
     assert!(watcher.spans.iter().any(|span| {
-        span.content == "Active" && span.style.fg == Some(theme.success)
+        span.content == "Idle" && span.style.fg == Some(theme.text_muted)
+    }));
+
+    let onstop = find_row("onstop").expect("onstop row present");
+    assert!(onstop.spans.iter().any(|span| {
+        span.content == "Idle" && span.style.fg == Some(theme.text_muted)
     }));
 
     let compact = find_row("compact").expect("compact row present");
@@ -157,13 +164,16 @@ fn telemetry_lines_renders_overseer_and_mcp_rows() {
 
     let gateway = find_row("wirellm-gateway").expect("wirellm-gateway row present");
     assert!(gateway.spans.iter().any(|span| {
+        span.content == "● " && span.style.fg == Some(theme.success)
+    }));
+    assert!(gateway.spans.iter().any(|span| {
         span.content == "Connected" && span.style.fg == Some(theme.success)
     }));
     assert!(text.contains("● watcher"));
     assert!(text.contains("● onstop"));
     assert!(text.contains("● compact"));
     assert!(text.contains("● wirellm-gateway"));
-    assert!(text.contains("Active"));
+    assert!(!text.contains("Active"));
     assert!(text.contains("Idle"));
     assert!(text.contains("Connected"));
 }

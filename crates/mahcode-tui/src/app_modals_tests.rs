@@ -5,7 +5,7 @@
 
 use super::app_tests::{down, enter, esc, type_text, up};
 use super::{App, TuiModal};
-use crate::modals::modal_row_count;
+use crate::modals::{modal_row_count, sessions_rows};
 use crate::TuiWsSender;
 
 #[test]
@@ -43,7 +43,7 @@ fn modal_down_is_capped_at_items_length() {
     let mut app = App::new();
     app.active_modal = Some(TuiModal::ModelPicker);
 
-    let total = modal_row_count(&TuiModal::ModelPicker, "");
+    let total = modal_row_count(&TuiModal::ModelPicker, "", &[]);
 
     // Well past the bottom: selected stops at the number of rows, never
     // panicking even though that index is out of range for `.get()`.
@@ -106,10 +106,18 @@ fn modal_navigates_and_closes_sessions() {
     app.handle_key_event(down(), &sender);
     assert_eq!(app.modal_selected, 2);
 
+    // The demo sessions have no heading, so row 2 is "docs".
+    let filtered = sessions_rows(&app.available_sessions, "");
+    let selected = filtered.get(2).expect("third demo session");
+
     app.handle_key_event(enter(), &sender);
     assert_eq!(app.active_modal, None);
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
+    // Enter on a session switches to it: active session id and title follow
+    // the selection, so the CLI can re-subscribe and load its history.
+    assert_eq!(app.active_session_id, Some(selected.id));
+    assert_eq!(app.session_title, selected.title);
 }
 
 #[test]

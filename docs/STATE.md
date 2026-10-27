@@ -12,7 +12,7 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 
 All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **711/711 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 128 Rust files ≤ 898 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
-**Last Updated:** 2026-10-27
+**Last Updated:** 2026-10-27 (Unit 9.10)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8), model name decoupling & bracketed paste (9.9) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8), model name decoupling & bracketed paste (9.9), top bar header, telemetry polish, transcript padding, scrollable sessions modal & switching (9.10) |
 
 ---
 
@@ -395,6 +395,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.9) |
 | Test Suite | `cargo test --workspace` | **Pass — 711/711 tests** (2026-10-27, Phase 9 Unit 9.9; +3 vs Unit 9.8 baseline: 1 new event paste test, 3 new app paste tests) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.9) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 898 lines (hard cap 1,000) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.10) |
+| Test Suite | `cargo test --workspace` | **Pass — 717/717 tests** (2026-10-27, Phase 9 Unit 9.10; +6 vs Unit 9.9 baseline: new header, drawer padding, scrolling modal, sessions switching, and transcript padding tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.10) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 898 lines (hard cap 1,000) |
 
 ---

@@ -18,6 +18,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
 use crate::layout::modal_rect;
 use crate::theme::TuiTheme;
+use mahcode_core::SessionId;
 
 /// Kinds of modal popups the TUI can show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,25 +78,18 @@ pub struct ModalSection {
     pub rows: Vec<ModalRow>,
 }
 
-/// A demo session row for the sessions modal.
+/// A lightweight summary of a session shown in the sessions modal.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SessionRow {
+pub struct SessionSummary {
+    /// Session id, used to (re)subscribe the WebSocket when the session is
+    /// selected.
+    pub id: SessionId,
     /// Session title shown as the row label.
     pub title: String,
     /// Project directory shown as the muted detail tag.
     pub project: String,
     /// Session status shown as the right-aligned badge.
     pub status: String,
-}
-
-impl SessionRow {
-    pub fn new(title: impl Into<String>, project: impl Into<String>, status: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            project: project.into(),
-            status: status.into(),
-        }
-    }
 }
 
 /// State for [`TuiModal::Question`]: a title and prompt, selectable options,
@@ -163,10 +157,16 @@ pub struct ModalWidget<'a> {
 }
 
 impl<'a> ModalWidget<'a> {
-    /// The rectangle the modal occupies inside `area`: 80% width and 65%
-    /// height, clamped to sane min/max bounds.
+    /// The rectangle the modal occupies inside `area`. List modals (model
+    /// picker, sessions) clamp to 68 columns wide and 16 rows tall; other
+    /// modals keep the previous 80%/65% sizing.
     fn popup_rect(&self, area: Rect) -> Rect {
-        modal_rect(area, 80, 65, 40, area.width, 10, area.height)
+        match self.modal {
+            TuiModal::ModelPicker | TuiModal::Sessions => {
+                modal_rect(area, 60, 50, 40, 68, 10, 16)
+            }
+            _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
+        }
     }
 
     /// Title shown in the modal's header block (non-list modals only).
@@ -300,76 +300,129 @@ fn render_list_modal(
     } = content;
     let max_x = inner.x.saturating_add(inner.width);
     let bottom_y = inner.y.saturating_add(inner.height.saturating_sub(1));
-    let mut y = inner.y;
+
+    // Content region: the header, search row, and a gap occupy the first
+    // three inner rows; the bottom hint pins to the last inner row. `budget`
+    // is the number of rows left for sections and list rows.
+    let content_start_y = inner.y.saturating_add(3);
+    let budget = bottom_y.saturating_sub(content_start_y);
+
+    // Pass 1: locate the selected row's line index within the content
+    // region, so we can compute a scroll offset that keeps it visible.
+    let mut selected_line: Option<u16> = None;
+    let mut y = content_start_y;
+    let mut flat_index = 0usize;
+    for section in sections {
+        if !section.heading.is_empty() {
+            y += 1;
+        }
+        for _row in &section.rows {
+            if flat_index == selected {
+                selected_line = Some(y);
+            }
+            flat_index += 1;
+            y += 1;
+        }
+        y += 1; // gap between sections
+    }
+
+    // Pass 2: scroll so `selected` is always visible inside the row budget.
+    // When the content fits, `scroll_offset` stays 0 and rendering is
+    // identical to the unscrolled layout.
+    let mut scroll_offset: u16 = 0;
+    if let Some(line) = selected_line {
+        if budget > 0 && line >= content_start_y.saturating_add(budget) {
+            scroll_offset = (line - content_start_y).saturating_sub(budget.saturating_sub(1));
+        }
+    }
 
     // 1. Header: title on the left, `esc` hint on the right.
     write_text(
         buf,
         inner.x,
-        y,
+        inner.y,
         max_x,
         header_title,
         Style::default()
             .fg(theme.text_primary)
             .add_modifier(Modifier::BOLD),
     );
-    write_right_aligned(buf, inner, y, "esc", Style::default().fg(theme.text_muted));
-    y += 1;
+    write_right_aligned(buf, inner, inner.y, "esc", Style::default().fg(theme.text_muted));
 
     // 2. Focused search row: `Search <filter>█` with a steady cyan block
     //    caret immediately after the filter text.
-    write_text(buf, inner.x, y, max_x, "Search ", Style::default().fg(theme.text_primary));
+    let search_y = inner.y.saturating_add(1);
+    write_text(buf, inner.x, search_y, max_x, "Search ", Style::default().fg(theme.text_primary));
     let search_label_x = inner.x.saturating_add(7); // len("Search ")
     write_text(
         buf,
         search_label_x,
-        y,
+        search_y,
         max_x,
         filter,
         Style::default().fg(theme.text_primary),
     );
     let caret_x = search_label_x.saturating_add(filter.len() as u16);
     if caret_x < max_x {
-        let cell = &mut buf[(caret_x, y)];
+        let cell = &mut buf[(caret_x, search_y)];
         cell.set_symbol("█");
         cell.set_style(Style::default().fg(theme.accent));
     }
-    y += 1;
 
-    // 3. Gap before the sections.
-    y += 1;
+    // 3. Gap before the sections is implicit in content_start_y.
 
-    // 4. Sections: bold cyan headings, then rows.
+    // 4. Sections: bold cyan headings, then rows. `nat` is the natural
+    //    screen row each content element would occupy without scrolling;
+    //    `screen_y` is where it is actually drawn once `scroll_offset` is
+    //    applied. Only elements whose natural row falls within
+    //    [top_limit, bottom_limit) are rendered, keeping `selected` in view.
+    let top_limit = content_start_y.saturating_add(scroll_offset);
+    let bottom_limit = top_limit.saturating_add(budget);
+    let mut nat = content_start_y;
+    let mut screen_y = content_start_y;
     let mut flat_index = 0usize;
     for section in sections {
-        if y >= bottom_y {
+        if nat >= bottom_limit {
+            break;
+        }
+        if screen_y >= bottom_y {
             break;
         }
         if !section.heading.is_empty() {
-            write_text(
-                buf,
-                inner.x,
-                y,
-                max_x,
-                &section.heading,
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            );
-            y += 1;
+            if nat >= top_limit && screen_y < bottom_y {
+                write_text(
+                    buf,
+                    inner.x,
+                    screen_y,
+                    max_x,
+                    &section.heading,
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                );
+                screen_y += 1;
+            }
+            nat += 1;
         }
         for row in &section.rows {
-            if y >= bottom_y {
+            if nat >= bottom_limit {
                 break;
             }
-            render_list_row(buf, theme, inner, y, row, flat_index == selected);
+            if screen_y >= bottom_y {
+                break;
+            }
+            if nat >= top_limit {
+                render_list_row(buf, theme, inner, screen_y, row, flat_index == selected);
+                screen_y += 1;
+            }
+            nat += 1;
             flat_index += 1;
-            y += 1;
         }
-        if y >= bottom_y {
-            break;
+        // Gap row between sections.
+        if nat >= top_limit && nat < bottom_limit && screen_y < bottom_y {
+            screen_y += 1;
         }
-        y += 1; // gap between sections
+        nat += 1;
     }
 
     // 5. Bottom action bar pinned to the last inner row.
@@ -530,13 +583,36 @@ pub fn model_picker_sections() -> Vec<ModalSection> {
     ]
 }
 
-/// Demo session rows (title · project · status). Wired to the session store
-/// in a later unit.
-pub fn session_items() -> Vec<SessionRow> {
+/// Demo sessions (title · project · status) shown in the sessions modal
+/// until it is wired to the live session store.
+///
+/// Ids are deterministic so tests can assert on a selected session across
+/// separate `session_items()` calls.
+pub fn session_items() -> Vec<SessionSummary> {
+    let id = |n: u64| {
+        format!("{n:08x}-0000-0000-0000-{n:012x}")
+            .parse::<SessionId>()
+            .expect("fixed session id")
+    };
     vec![
-        SessionRow::new("mahcode", "~/work/mahcode", "active"),
-        SessionRow::new("web app", "~/work/web", "idle"),
-        SessionRow::new("docs", "~/work/docs", "idle"),
+        SessionSummary {
+            id: id(1),
+            title: "mahcode".to_string(),
+            project: "~/work/mahcode".to_string(),
+            status: "active".to_string(),
+        },
+        SessionSummary {
+            id: id(2),
+            title: "web app".to_string(),
+            project: "~/work/web".to_string(),
+            status: "idle".to_string(),
+        },
+        SessionSummary {
+            id: id(3),
+            title: "docs".to_string(),
+            project: "~/work/docs".to_string(),
+            status: "idle".to_string(),
+        },
     ]
 }
 
@@ -568,31 +644,24 @@ fn filter_sections(sections: &[ModalSection], filter: &str) -> Vec<ModalSection>
         .collect()
 }
 
-/// All selectable rows of `modal` matching `filter`, in display order — the
-/// order [`modal_selected`](crate::App::modal_selected) indexes into.
-pub fn modal_rows(modal: &TuiModal, filter: &str) -> Vec<ModalRow> {
-    match modal {
-        TuiModal::ModelPicker => filter_sections(&model_picker_sections(), filter)
-            .into_iter()
-            .flat_map(|section| section.rows)
-            .collect(),
-        TuiModal::Sessions => filter_sessions(&session_items(), filter)
-            .into_iter()
-            .flat_map(|section| section.rows)
-            .collect(),
-        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) => Vec::new(),
-    }
-}
-
-/// Session rows matched by title or project (case-insensitive substring).
-fn filter_sessions(items: &[SessionRow], filter: &str) -> Vec<ModalSection> {
+/// Filter session summaries by title or project (case-insensitive
+/// substring), preserving order.
+fn filter_session_summaries(items: &[SessionSummary], filter: &str) -> Vec<SessionSummary> {
     let needle = filter.to_lowercase();
-    let rows: Vec<ModalRow> = items
+    items
         .iter()
         .filter(|item| {
             item.title.to_lowercase().contains(&needle)
                 || item.project.to_lowercase().contains(&needle)
         })
+        .cloned()
+        .collect()
+}
+
+/// Session rows matched by title or project (case-insensitive substring).
+fn filter_sessions(items: &[SessionSummary], filter: &str) -> Vec<ModalSection> {
+    let rows: Vec<ModalRow> = filter_session_summaries(items, filter)
+        .iter()
         .map(|item| {
             ModalRow::new(&item.title, &item.project).with_badge(format!("[{}]", item.status))
         })
@@ -603,10 +672,52 @@ fn filter_sessions(items: &[SessionRow], filter: &str) -> Vec<ModalSection> {
     }]
 }
 
+/// Session summaries for the sessions modal in display order, filtered by
+/// `filter`. Falls back to the demo sessions when `available_sessions` is
+/// empty.
+pub fn sessions_rows(available_sessions: &[SessionSummary], filter: &str) -> Vec<SessionSummary> {
+    let items = if available_sessions.is_empty() {
+        session_items()
+    } else {
+        available_sessions.to_vec()
+    };
+    filter_session_summaries(&items, filter)
+}
+
+/// All selectable rows of `modal` matching `filter`, in display order — the
+/// order [`modal_selected`](crate::App::modal_selected) indexes into.
+///
+/// For [`TuiModal::Sessions`], `available_sessions` is used when non-empty,
+/// otherwise the demo sessions are shown.
+pub fn modal_rows(
+    modal: &TuiModal,
+    filter: &str,
+    available_sessions: &[SessionSummary],
+) -> Vec<ModalRow> {
+    match modal {
+        TuiModal::ModelPicker => filter_sections(&model_picker_sections(), filter)
+            .into_iter()
+            .flat_map(|section| section.rows)
+            .collect(),
+        TuiModal::Sessions => {
+            let items = if available_sessions.is_empty() {
+                session_items()
+            } else {
+                available_sessions.to_vec()
+            };
+            filter_sessions(&items, filter)
+                .into_iter()
+                .flat_map(|section| section.rows)
+                .collect()
+        }
+        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) => Vec::new(),
+    }
+}
+
 /// Returns the number of rows a list-based modal shows for `filter`, or
 /// `0` for non-list modals such as [`TuiModal::Help`].
-pub fn modal_row_count(modal: &TuiModal, filter: &str) -> usize {
-    modal_rows(modal, filter).len()
+pub fn modal_row_count(modal: &TuiModal, filter: &str, available_sessions: &[SessionSummary]) -> usize {
+    modal_rows(modal, filter, available_sessions).len()
 }
 
 /// Render overseer recipe toggle checkboxes.

@@ -109,7 +109,8 @@ fn telemetry_drawer_renders_open_code_readout() {
     assert!(text.contains("● onstop"));
     assert!(text.contains("● compact"));
     assert!(text.contains("● wirellm-gateway"));
-    assert!(text.contains("Active"));
+    // Overseer processes idle/gray by default; only the gateway is connected.
+    assert!(!text.contains("Active"));
     assert!(text.contains("Idle"));
     assert!(text.contains("Connected"));
     // Project directory on the bottom row.
@@ -281,11 +282,19 @@ fn render_shows_user_message_card() {
             && cell.style().bg == Some(Color::Rgb(18, 18, 20))
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
-    // Text starts two columns from the left bar: block border at col 0,
-    // inner at col 1, bar at col 1, text at col 3.
-    let text_cell = &buf.content()[103];
+    // The header bar occupies row 0, so the transcript starts at row 1: top
+    // padding row at row 1, the card bar at col 0, and the text at col 2 on
+    // row 2.
+    let text_cell = &buf.content()[202];
     assert_eq!(text_cell.symbol(), "p");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
+    // Card bar at column 0 of the first transcript row.
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "│"
+            && cell.style().fg == Some(Color::Rgb(217, 70, 239))
+            && cell.style().bg == Some(Color::Rgb(18, 18, 20))
+            && cell.style().add_modifier.contains(Modifier::BOLD)
+    }));
 }
 
 #[test]
@@ -341,4 +350,75 @@ fn render_shows_turn_footer_after_completion() {
             && cell.style().fg == Some(Color::Rgb(217, 70, 239))
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
+}
+
+#[test]
+fn render_header_shows_connection_dot_title_and_model() {
+    let buf = render_app(&App::new(), Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+    assert!(!text.contains("Overseer: idle")); // no overseer pill in the header
+    assert!(text.contains("Interactive Session"));
+
+    // Disconnected: red dot at the top-left corner.
+    let dot = &buf.content()[0];
+    assert_eq!(dot.symbol(), "●");
+    assert_eq!(dot.style().fg, Some(Color::Rgb(239, 68, 68)));
+
+    // Bold readable session title two columns from the dot.
+    let title = &buf.content()[2];
+    assert_eq!(title.symbol(), "I");
+    assert_eq!(title.style().fg, Some(Color::Rgb(240, 240, 245)));
+    assert!(title.style().add_modifier.contains(Modifier::BOLD));
+
+    // Right-aligned active model in secondary text ("claude-3-7-sonnet"
+    // occupies the last 17 columns of the header row).
+    let model_end = &buf.content()[99];
+    assert_eq!(model_end.symbol(), "t");
+    assert_eq!(model_end.style().fg, Some(Color::Rgb(170, 175, 190)));
+
+    // Connected: green dot.
+    let mut app = App::new();
+    app.connected = true;
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let dot = &buf.content()[0];
+    assert_eq!(dot.symbol(), "●");
+    assert_eq!(dot.style().fg, Some(Color::Rgb(74, 222, 128)));
+
+    // No model renders "—".
+    let mut app = App::new();
+    app.active_model = None;
+    app.connected = true;
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let model = &buf.content()[99];
+    assert_eq!(model.symbol(), "—");
+    assert_eq!(model.style().fg, Some(Color::Rgb(170, 175, 190)));
+}
+
+#[test]
+fn render_side_drawer_has_subtle_border_and_inner_padding() {
+    let mut app = App::new();
+    app.side_panel = SidePanelMode::Telemetry;
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+    assert!(text.contains("Telemetry"));
+    assert!(text.contains("Interactive Session"));
+
+    // Drawer: 30% of 100 columns below the header → x = 70, y = 1.
+    // Border is a subtle dark color, not bright white.
+    let corner = buf.cell((70, 1)).expect("top-left drawer corner");
+    assert_eq!(corner.symbol(), "┌");
+    assert_eq!(corner.style().fg, Some(Color::Rgb(40, 40, 48)));
+
+    // The block title renders on the top edge row (row 1, col 71), inside
+    // the border line.
+    let title_cell = buf.cell((71, 1)).expect("drawer title cell");
+    assert_eq!(title_cell.symbol(), "T");
+
+    // 1-col left / 1-row top padding inside the drawer: telemetry text
+    // starts at col 72, row 3; the padding column at col 71 stays blank.
+    let first_text = buf.cell((72, 3)).expect("first telemetry line cell");
+    assert_eq!(first_text.symbol(), "I");
+    let pad_cell = buf.cell((71, 3)).expect("drawer padding cell");
+    assert_eq!(pad_cell.symbol(), " ");
 }

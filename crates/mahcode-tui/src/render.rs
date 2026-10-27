@@ -1,19 +1,19 @@
 //! Rendering for the full-screen terminal application.
 //!
-//! This module holds [`App::render`] — layout bands, transcript viewport,
-//! side drawer, input card, status line, running animation, and modal
-//! overlay — plus the OpenCode running animation itself.
+//! This module holds [`App::render`] — header bar, layout bands, transcript
+//! viewport, side drawer, input card, status line, running animation, and
+//! modal overlay — plus the OpenCode running animation itself.
 
 use ratatui::buffer::Buffer;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
 use crate::app::{App, AbortState, SidePanelMode};
 use crate::layout::{layout, modal_rect};
-use crate::modals::ModalWidget;
+use crate::modals::{ModalWidget, TuiModal};
 use crate::telemetry::shorten_cwd;
 use crate::widgets::{CommandSuggestionsWidget, InputWidget, TranscriptWidget};
 use crate::widgets::commands::suggestion_popup_rect;
@@ -32,12 +32,23 @@ const RUNNING_GRADIENT: [Color; 5] = [
 /// (`rgb(200, 240, 255)`).
 const RUNNING_INTERRUPT: Color = Color::Rgb(200, 240, 255);
 
+/// Connection dot: green when the WebSocket link to the daemon is up.
+const HEADER_CONNECTED_DOT: Color = Color::Rgb(74, 222, 128);
+/// Connection dot: red when the daemon is disconnected.
+const HEADER_DISCONNECTED_DOT: Color = Color::Rgb(239, 68, 68);
+/// Session title foreground (`rgb(240, 240, 245)`).
+const HEADER_TITLE_FG: Color = Color::Rgb(240, 240, 245);
+/// Active model name foreground (`rgb(170, 175, 190)`).
+const HEADER_MODEL_FG: Color = Color::Rgb(170, 175, 190);
+
 impl App {
-    /// Renders one full frame: transcript, side drawer, input bar, status
-    /// line, running animation, and any active modal overlay.
+    /// Renders one full frame: header bar, transcript, side drawer, input
+    /// bar, status line, running animation, and any active modal overlay.
     ///
-    /// The top header band is gone: the transcript (plus an optional side
-    /// drawer) takes the full top height.
+    /// The header bar occupies a single row at the top: a connection dot
+    /// (green when connected, red otherwise), the session title in bold
+    /// readable text, and the active model name right-aligned in secondary
+    /// text.
     ///
     /// # Panics
     ///
@@ -50,6 +61,34 @@ impl App {
             area,
             (self.side_panel != SidePanelMode::None).then_some(self.side_panel),
         );
+
+        // ---- top header bar ----
+        let dot_color = if self.connected {
+            HEADER_CONNECTED_DOT
+        } else {
+            HEADER_DISCONNECTED_DOT
+        };
+        let left_width = (2usize.saturating_add(self.session_title.len())).min(areas.header.width as usize) as u16;
+        Paragraph::new(Line::from(vec![
+            Span::styled("●", Style::default().fg(dot_color)),
+            Span::styled(" ", Style::default()),
+            Span::styled(
+                self.session_title.as_str(),
+                Style::default()
+                    .fg(HEADER_TITLE_FG)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]))
+        .render(Rect::new(areas.header.x, areas.header.y, left_width, 1), buf);
+
+        let model = self.active_model.as_deref().unwrap_or("—");
+        let model_width = model.chars().count().min(areas.header.width as usize) as u16;
+        let model_x = areas.header.x.saturating_add(areas.header.width.saturating_sub(model_width));
+        Paragraph::new(Line::from(Span::styled(
+            model,
+            Style::default().fg(HEADER_MODEL_FG),
+        )))
+        .render(Rect::new(model_x, areas.header.y, model_width, 1), buf);
 
         // ---- central transcript viewport ----
         // While a turn is running the bottom row of the transcript area is
@@ -112,8 +151,19 @@ impl App {
                 ),
                 SidePanelMode::None => ("—".to_string(), "—".to_string()),
             };
-            let drawer_block = Block::default().borders(Borders::ALL).title(title);
+            let drawer_block = Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Rgb(40, 40, 48)))
+                .title(title);
             let drawer_inner = drawer_block.inner(drawer);
+            // 1-col left and 1-row top padding so text does not slam
+            // against the drawer borders.
+            let drawer_inner = Rect::new(
+                drawer_inner.x.saturating_add(1),
+                drawer_inner.y.saturating_add(1),
+                drawer_inner.width.saturating_sub(2),
+                drawer_inner.height.saturating_sub(2),
+            );
             drawer_block.render(drawer, buf);
             match self.side_panel {
                 SidePanelMode::Telemetry => {
@@ -191,7 +241,14 @@ impl App {
 
         // ---- modal overlay ----
         if let Some(modal) = &self.active_modal {
-            let popup = modal_rect(area, 80, 65, 40, area.width, 10, area.height);
+            // List modals are clamped to 68 columns wide and 16 rows tall;
+            // other modals keep the previous 80%/65% sizing.
+            let popup = match modal {
+                TuiModal::ModelPicker | TuiModal::Sessions => {
+                    modal_rect(area, 60, 50, 40, 68, 10, 16)
+                }
+                _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
+            };
             Clear.render(popup, buf);
             ModalWidget {
                 modal,

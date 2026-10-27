@@ -18,11 +18,12 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mahcode_core::SessionId;
-use mahcode_server::{DaemonConfig, ProjectRecord, SessionRecord, start_server};
+use crossterm::terminal::size as terminal_size;
+use mahcode_core::{Role, SessionId};
+use mahcode_server::{DaemonConfig, MessageRecord, ProjectRecord, SessionRecord, start_server};
 use mahcode_tui::{
-    App, EventHandler, TerminalGuard, TuiEvent, TuiWsClient, WsClientConfig, WsCommand,
-    WsServerMessage,
+    App, EventHandler, SidePanelMode, TerminalGuard, ThinkingState, TranscriptItem, TuiEvent,
+    TuiWsClient, WsClientConfig, WsCommand, WsServerMessage, modals::SessionSummary,
 };
 use serde_json::json;
 use tokio::time;
@@ -183,8 +184,18 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         ratatui::Terminal::new(backend).map_err(|e| CliError::Tui(e.to_string()))?;
     let mut events =
         EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
+    let http_client = reqwest::Client::new();
     let mut app = App::new();
     app.active_session_id = Some(session_id);
+
+    // Telemetry is visible by default on wide terminals (≥120 columns).
+    if let Ok((cols, _rows)) = terminal_size() {
+        app.side_panel = if cols >= 120 {
+            SidePanelMode::Telemetry
+        } else {
+            SidePanelMode::None
+        };
+    }
 
     // Bottom status line: current working directory and git branch.
     if let Ok(cwd) = env::current_dir() {
@@ -200,6 +211,35 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             }
         }
     }
+
+    // Populate the sessions modal from the daemon's session store so the
+    // user can switch between existing sessions.
+    if let Ok(sessions) = get_json::<Vec<SessionRecord>>(
+        &http_client,
+        &format!("{base_url}/api/sessions"),
+    )
+    .await
+    {
+        app.available_sessions = sessions
+            .into_iter()
+            .map(|session| SessionSummary {
+                id: session.id,
+                title: session.title.unwrap_or_default(),
+                project: session.project_id,
+                status: format!("{:?}", session.status),
+            })
+            .collect();
+    }
+
+    // The session the WebSocket is currently subscribed to; diverges from
+    // `app.active_session_id` when the user switches sessions in a modal.
+    let mut subscribed_session = app.active_session_id;
+    // Session-switch history results are delivered here from spawned fetch
+    // tasks so the event loop stays synchronous.
+    let (switch_tx, mut switch_rx) = tokio::sync::mpsc::unbounded_channel::<(
+        SessionId,
+        Result<Vec<MessageRecord>, CliError>,
+    )>();
 
     loop {
         terminal
@@ -219,6 +259,29 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                                // (raw mode, alternate screen) via RAII.
                     }
                     app.handle_key_event(key, &sender);
+
+                    // A session switch made in the Sessions modal: re-subscribe
+                    // the WebSocket to the new session and (asynchronously)
+                    // load its message history into the transcript.
+                    if app.active_session_id != subscribed_session {
+                        if let Some(new_id) = app.active_session_id {
+                            sender.send(WsCommand::Subscribe {
+                                session_id: Some(new_id),
+                            });
+                            subscribed_session = Some(new_id);
+                            let tx = switch_tx.clone();
+                            let client = http_client.clone();
+                            let base_url = base_url.clone();
+                            tokio::spawn(async move {
+                                let result = get_json::<Vec<MessageRecord>>(
+                                    &client,
+                                    &format!("{base_url}/api/sessions/{new_id}/messages"),
+                                )
+                                .await;
+                                let _ = tx.send((new_id, result));
+                            });
+                        }
+                    }
                 }
                 Ok(TuiEvent::Tick) => {
                     if app.is_running {
@@ -228,6 +291,41 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
                 Ok(_) => {} // mouse, resize: no dedicated handling yet
                 Err(e) => return Err(CliError::Tui(e.to_string())),
+            },
+            Some((new_id, result)) = switch_rx.recv() => {
+                // Only apply the history load if this session is still active
+                // (the user may have switched again while the fetch flew).
+                if app.active_session_id == Some(new_id) {
+                    match result {
+                        Ok(messages) => {
+                            app.transcript.clear();
+                            for message in messages {
+                                match message.role {
+                                    Role::User => app.transcript.push(
+                                        TranscriptItem::User(message.content),
+                                    ),
+                                    Role::Assistant => app.transcript.push(
+                                        TranscriptItem::Assistant {
+                                            content: message.content,
+                                            thinking: message
+                                                .thinking
+                                                .map(ThinkingState::new),
+                                            tools: Vec::new(),
+                                            duration: None,
+                                        },
+                                    ),
+                                    Role::System | Role::Tool => {}
+                                }
+                            }
+                            app.transcript.scroll_to_bottom();
+                        }
+                        Err(e) => {
+                            app.transcript.push(TranscriptItem::System(format!(
+                                "failed to load history for {new_id}: {e}"
+                            )));
+                        }
+                    }
+                }
             },
         }
     }

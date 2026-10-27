@@ -17,7 +17,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Widget};
+use ratatui::widgets::Widget;
 use std::time::Duration;
 
 use crate::markdown::MarkdownRenderer;
@@ -179,24 +179,32 @@ impl<'a> TranscriptWidget<'a> {
                 // Two columns are reserved for the gap between the magenta
                 // left bar and the text.
                 let text_width = width.saturating_sub(2);
-                self.markdown_lines(content, text_width)
-                    .into_iter()
-                    .map(|line| {
-                        Line::from(
-                            line.spans
-                                .into_iter()
-                                .map(|mut span| {
-                                    // User text inherits the card's surface
-                                    // background; only the foreground is
-                                    // restyled.
-                                    span.style.fg = Some(self.theme.text_primary);
-                                    span.style.bg = None;
-                                    span
-                                })
-                                .collect::<Vec<_>>(),
-                        )
-                    })
-                    .collect()
+                // Pad the item with a blank line above and below so the card's
+                // top/bottom padding occupies physical rows in the layout
+                // math (`content_height`) and the rendered output matches.
+                let mut lines = vec![Line::from("")];
+                lines.extend(
+                    self.markdown_lines(content, text_width)
+                        .into_iter()
+                        .map(|line| {
+                            Line::from(
+                                line.spans
+                                    .into_iter()
+                                    .map(|mut span| {
+                                        // User text inherits the card's surface
+                                        // background; only the foreground is
+                                        // restyled.
+                                        span.style.fg = Some(self.theme.text_primary);
+                                        span.style.bg = None;
+                                        span
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                );
+                lines.push(Line::from(""));
+                lines
             }
             TranscriptItem::Assistant {
                 content,
@@ -330,45 +338,52 @@ impl<'a> TranscriptWidget<'a> {
             .sum()
     }
 
-    /// Renders one group of lines into the buffer at `(x, y)`. User-message
+    /// Renders one group of lines into the buffer inside `rect`. User-message
     /// groups are drawn inside a dark card with a magenta left border;
-    /// everything else is drawn at the left edge of the inner area.
+    /// everything else is drawn with a 1-column left margin so nothing
+    /// touches column 0. `rect.view_bottom` is the exclusive bottom edge of
+    /// the viewport so card padding never writes past it.
     fn render_group(
         &self,
         buf: &mut Buffer,
         lines: &[Line<'static>],
-        x: u16,
-        y: u16,
-        width: u16,
+        rect: GroupRect,
         is_user: bool,
     ) {
-        let right = x.saturating_add(width);
         if is_user {
-            self.render_user_card(buf, lines, x, y, width);
+            self.render_user_card(buf, lines, rect);
         } else {
-            draw_lines(buf, x, y, right, lines);
+            draw_lines(buf, rect.x.saturating_add(1), rect.y, rect.right, lines);
         }
     }
 
     /// Renders a user-message card: dark surface background, a single magenta
-    /// left border, and the text starting two columns from the left bar.
+    /// left border on every row, 1 row of top padding and 1 row of bottom
+    /// padding inside the card (the leading/trailing blank lines of `lines`),
+    /// and the text starting two columns from the left bar. `view_bottom`
+    /// clamps rendering so nothing is drawn past the bottom edge of the
+    /// viewport.
     fn render_user_card(
         &self,
         buf: &mut Buffer,
         lines: &[Line<'static>],
-        x: u16,
-        y: u16,
-        width: u16,
+        rect: GroupRect,
     ) {
-        let right = x.saturating_add(width);
-        let bottom = y.saturating_add(lines.len() as u16);
-        for row in y..bottom {
-            for col in x..right {
+        let bottom = rect
+            .y
+            .saturating_add(lines.len() as u16)
+            .min(rect.view_bottom);
+        // Text starts below the leading blank padding line.
+        let text_start = rect.y.saturating_add(1);
+        let text_rows = bottom.saturating_sub(text_start) as usize;
+        let text_lines = &lines[1..lines.len().min(1 + text_rows)];
+        for row in rect.y..bottom {
+            for col in rect.x..rect.right {
                 let cell = &mut buf[(col, row)];
                 cell.set_symbol(" ");
                 cell.set_style(Style::default().bg(USER_CARD_BG));
             }
-            let border = &mut buf[(x, row)];
+            let border = &mut buf[(rect.x, row)];
             border.set_symbol("│");
             border.set_style(
                 Style::default()
@@ -377,23 +392,34 @@ impl<'a> TranscriptWidget<'a> {
                     .add_modifier(Modifier::BOLD),
             );
         }
-        draw_lines(buf, x.saturating_add(2), y, right, lines);
+        // 2-col indent: bar at rect.x, text at rect.x + 2, below the top
+        // padding row.
+        draw_lines(buf, rect.x.saturating_add(2), text_start, rect.right, text_lines);
     }
+}
+
+/// Bounding box for rendering one transcript group inside the viewport.
+struct GroupRect {
+    /// Left column of the rendering area.
+    x: u16,
+    /// Top row of the rendering area.
+    y: u16,
+    /// Exclusive right column.
+    right: u16,
+    /// Exclusive bottom row of the viewport.
+    view_bottom: u16,
 }
 
 impl<'a> Widget for TranscriptWidget<'a> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(self.theme.border)
-            .title("Transcript");
-        let inner = block.inner(area);
-        block.render(area, buf);
-
+        // The transcript floats cleanly without an enclosing block: groups
+        // render straight onto `area`. Assistant lines keep a 1-column left
+        // margin so nothing touches column 0; user cards draw their own bar.
+        //
         // Clamp the scroll offset to the total content height first, while
         // the borrow on `self` is still temporary.
-        let total = self.content_height(inner.width);
-        let max_scroll = total.saturating_sub(inner.height);
+        let total = self.content_height(area.width);
+        let max_scroll = total.saturating_sub(area.height);
         let offset = if self.state.auto_scroll {
             max_scroll
         } else {
@@ -404,7 +430,7 @@ impl<'a> Widget for TranscriptWidget<'a> {
         // Render every group that intersects the visible window. Blank
         // separator groups (item == None) draw nothing but still consume
         // rows, which the line-index arithmetic below accounts for.
-        let groups = self.build_groups(inner.width);
+        let groups = self.build_groups(area.width);
         let mut line_index: u16 = 0;
         for group in &groups {
             let group_height = group.lines.len() as u16;
@@ -414,23 +440,29 @@ impl<'a> Widget for TranscriptWidget<'a> {
                 line_index = group_end;
                 continue;
             }
-            if line_index >= offset.saturating_add(inner.height) {
+            if line_index >= offset.saturating_add(area.height) {
                 // Entirely below the viewport.
                 break;
             }
             let start = offset.saturating_sub(line_index);
             let end = offset
-                .saturating_add(inner.height)
+                .saturating_add(area.height)
                 .saturating_sub(line_index)
                 .min(group_height);
             let visible = &group.lines[start as usize..end as usize];
-            let render_y = inner
+            let render_y = area
                 .y
                 .saturating_add(line_index)
                 .saturating_add(start)
                 .saturating_sub(offset);
             let is_user = matches!(group.item, Some(TranscriptItem::User(_)));
-            self.render_group(buf, visible, inner.x, render_y, inner.width, is_user);
+            let rect = GroupRect {
+                x: area.x,
+                y: render_y,
+                right: area.x.saturating_add(area.width),
+                view_bottom: area.y.saturating_add(area.height),
+            };
+            self.render_group(buf, visible, rect, is_user);
             line_index = group_end;
         }
     }
