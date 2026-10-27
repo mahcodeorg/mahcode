@@ -141,7 +141,7 @@ impl RenderState<'_> {
             if matches!(event, Event::End(_)) {
                 break;
             }
-            let event = events.next().expect("peeked event is still available");
+            let Some(event) = events.next() else { break };
             match event {
                 Event::Start(Tag::Paragraph) => {
                     let mut inlines = Vec::new();
@@ -254,16 +254,12 @@ impl RenderState<'_> {
                 }
                 Event::End(_) => break, // block-level end: leave it for the caller
                 Event::Text(_) => {
-                    let Event::Text(text) = events.next().unwrap() else {
-                        unreachable!("peeked event is a Text")
-                    };
+                    let Some(Event::Text(text)) = events.next() else { break };
                     let style = self.inline_style();
                     self.push_inline(out, text.to_string(), style);
                 }
                 Event::Code(_) => {
-                    let Event::Code(text) = events.next().unwrap() else {
-                        unreachable!("peeked event is a Code")
-                    };
+                    let Some(Event::Code(text)) = events.next() else { break };
                     // Inline code: distinct surface background, no inline modifiers.
                     self.push_inline(
                         out,
@@ -392,12 +388,21 @@ impl RenderState<'_> {
                         is_first = false;
                     }
                     if word.len() > avail {
-                        for piece in word.as_bytes().chunks(avail) {
-                            let piece = std::str::from_utf8(piece).expect("ASCII chunks are valid UTF-8");
+                        let mut remaining = word;
+                        while !remaining.is_empty() {
+                            // Cut at a char boundary: take at most `avail`
+                            // characters so a multi-byte character is never
+                            // split across lines.
+                            let cut = remaining
+                                .char_indices()
+                                .nth(avail)
+                                .map_or_else(|| remaining.len(), |(byte_idx, _)| byte_idx);
+                            let piece = &remaining[..cut];
                             cur.push((piece.to_string(), inline.style));
                             let prefix = prefix_of(is_first);
                             self.flush_line(prefix, &mut cur, &mut cur_len, &mut lines);
                             is_first = false;
+                            remaining = &remaining[cut..];
                         }
                     } else {
                         if cur_len > 0 {

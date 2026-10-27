@@ -77,7 +77,7 @@ impl InputState {
         while start > 0 && !self.buffer.is_char_boundary(start) {
             start -= 1;
         }
-        let c = self.buffer[start..self.cursor].chars().next().unwrap();
+        let c = self.buffer[..self.cursor].chars().next_back()?;
         self.buffer.drain(start..self.cursor);
         self.cursor = start;
         Some(c)
@@ -92,7 +92,7 @@ impl InputState {
         while end < self.buffer.len() && !self.buffer.is_char_boundary(end) {
             end += 1;
         }
-        let c = self.buffer[self.cursor..end].chars().next().unwrap();
+        let c = self.buffer[self.cursor..].chars().next()?;
         self.buffer.drain(self.cursor..end);
         Some(c)
     }

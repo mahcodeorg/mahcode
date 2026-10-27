@@ -85,6 +85,9 @@ pub struct App {
     pub abort_state: AbortState,
     /// Whether the WebSocket connection to the daemon is up.
     pub connected: bool,
+    /// The session targeted by double-ESC cancellation (`None` until a
+    /// `Subscribed` message names one).
+    pub active_session_id: Option<SessionId>,
     /// Tracked child subagent sessions.
     pub subagents: Vec<SubagentInfo>,
     /// Completed overseer recipe runs.
@@ -102,6 +105,7 @@ impl Clone for App {
             active_modal: self.active_modal.clone(),
             abort_state: self.abort_state,
             connected: self.connected,
+            active_session_id: self.active_session_id,
             subagents: self.subagents.clone(),
             overseer_runs: self.overseer_runs.clone(),
         }
@@ -119,6 +123,7 @@ impl std::fmt::Debug for App {
             .field("active_modal", &self.active_modal)
             .field("abort_state", &self.abort_state)
             .field("connected", &self.connected)
+            .field("active_session_id", &self.active_session_id)
             .field("subagents", &self.subagents)
             .field("overseer_runs", &self.overseer_runs)
             .finish()
@@ -138,7 +143,7 @@ impl App {
     /// While a modal is open, keys are consumed by the modal: `ESC` closes
     /// it and a question modal accepts write-in input. Otherwise `ESC` drives
     /// the double-ESC abort workflow ([`AbortState`]).
-    pub fn handle_key_event(&mut self, key: KeyEvent, _ws_sender: &TuiWsSender) {
+    pub fn handle_key_event(&mut self, key: KeyEvent, ws_sender: &TuiWsSender) {
         if self.active_modal.is_some() {
             self.handle_modal_key(key);
             return;
@@ -149,10 +154,9 @@ impl App {
                 AbortState::Idle => self.abort_state = AbortState::Armed,
                 AbortState::Armed => {
                     self.abort_state = AbortState::Aborted;
-                    // `ws_sender` issues [`crate::WsCommand::Cancel`] for the
-                    // active run once session tracking is plumbed through the
-                    // client loop; the abort state machine itself is this
-                    // unit's deliverable.
+                    if let Some(session_id) = self.active_session_id {
+                        ws_sender.send(crate::WsCommand::Cancel { session_id });
+                    }
                 }
                 AbortState::Aborted => self.abort_state = AbortState::Idle,
             },
@@ -204,7 +208,11 @@ impl App {
     /// Incorporates one server message into app state.
     pub fn handle_server_message(&mut self, msg: WsServerMessage) {
         match msg {
-            WsServerMessage::Subscribed { .. } | WsServerMessage::Pong => {
+            WsServerMessage::Subscribed { session_id } => {
+                self.connected = true;
+                self.active_session_id = session_id;
+            }
+            WsServerMessage::Pong => {
                 self.connected = true;
             }
             WsServerMessage::Error { .. } => {
@@ -347,7 +355,7 @@ impl App {
                         })
                         .unwrap_or_else(|| "—".to_string()),
                 ),
-                SidePanelMode::None => unreachable!("a drawer is only computed for an open panel"),
+                SidePanelMode::None => ("—".to_string(), "—".to_string()),
             };
             let drawer_block = Block::default().borders(Borders::ALL).title(title);
             let drawer_inner = drawer_block.inner(drawer);

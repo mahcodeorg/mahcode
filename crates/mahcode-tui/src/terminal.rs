@@ -7,6 +7,7 @@
 
 use crate::TuiError;
 use crossterm::execute;
+use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -25,11 +26,16 @@ pub struct TerminalGuard {
 impl TerminalGuard {
     /// Enters raw mode and the alternate screen on `stdout`.
     pub fn new() -> Result<Self, TuiError> {
+        // Raw mode first: if entering the alternate screen or capturing the
+        // mouse fails afterwards, we can still disable raw mode and leave the
+        // terminal usable.
+        enable_raw_mode().map_err(|e| TuiError::Crossterm(e.to_string()))?;
         let mut stdout = io::stdout();
-        execute!(stdout, EnterAlternateScreen)
-            .map_err(|e| TuiError::Crossterm(e.to_string()))?;
-        enable_raw_mode()
-            .map_err(|e| TuiError::Crossterm(e.to_string()))?;
+        execute!(stdout, EnterAlternateScreen, EnableMouseCapture)
+            .map_err(|e| {
+                let _ = disable_raw_mode();
+                TuiError::Crossterm(e.to_string())
+            })?;
         Ok(Self { active: true })
     }
 
@@ -41,7 +47,7 @@ impl TerminalGuard {
             return Ok(());
         }
         let mut stdout = io::stdout();
-        execute!(stdout, LeaveAlternateScreen)
+        execute!(stdout, LeaveAlternateScreen, DisableMouseCapture)
             .map_err(|e| TuiError::Crossterm(e.to_string()))?;
         disable_raw_mode()
             .map_err(|e| TuiError::Crossterm(e.to_string()))?;
