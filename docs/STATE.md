@@ -25,7 +25,7 @@
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | **DONE** | 100% | OpenAI, Anthropic, Gemini providers with thinking + SSE accumulator (107 tests) |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
-| **Phase 6** | High-Fidelity Web UI (`frontend/`) | IN PROGRESS | 0% | React/Tailwind, OpenCode polish, subagent drawer |
+| **Phase 6** | High-Fidelity Web UI (`frontend/`) | IN PROGRESS | 25% | Unit 6.1 scaffold complete; chat stream (6.2) and subagent drawer (6.3) pending |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
@@ -86,6 +86,9 @@
 - [x] **Unit 5.5**: Embedded MCP debugger server — `mcp.rs` (JSON-RPC 2.0 model `JsonRpcRequest`/`JsonRpcResponse`/`JsonRpcError`, `handle_mcp_request(state, request)` protocol core: `initialize` → `{protocolVersion: "2024-11-05", capabilities: {resources: {}, tools: {}}, serverInfo: {name: "mahcode-mcp", version: "0.1.0"}}`, `ping` → `{}`, `resources/list` (3 URIs with MIME types), `resources/read` for `mahcode://sessions` (DB JSON), `mahcode://transcript/{id}` (JSONL via `TranscriptManager`), `mahcode://overseer/runs` (DB JSON), `tools/list` (4 debug tools with inputSchemas), `tools/call` for `debug_inspect_session`/`debug_inspect_overseer`/`debug_inject_message`/`debug_cancel_subagent`, unknown method → `-32601`, invalid params → `-32602`); Axum `mcp_handler` mounted at `POST /api/mcp` in `build_router`; `pub mod mcp` + re-exports (`handle_mcp_request`, `mcp_handler`, `JsonRpcRequest`, `JsonRpcResponse`) and `#[cfg(test)] mod mcp_tests` in `lib.rs`; `mcp_tests.rs` (17 tests covering handshake, ping, resource listing/reads, tool listing, all 4 tool calls incl. DB persistence and cancellation, error paths, plus an HTTP one-shot test of the mounted route) — all gates pass.
 - [x] **Unit 5.6**: Daemon lifecycle & static Web UI serving — `daemon.rs` (`PidFile` acquire with live-pid detection via `kill -0`, current-PID write, `Drop`-removes-file guard; `DaemonConfig` with `127.0.0.1:4040` defaults; `start_server` acquiring the PID file, opening `Database` + `TranscriptManager`, building the Axum router, binding `TcpListener`, graceful shutdown on a `oneshot` channel or SIGINT/SIGTERM), `assets.rs` (`rust_embed` of `frontend/dist` behind the opt-in `web-ui` feature; `static_handler(uri)` with extension-based MIME detection, SPA fallback to embedded `index.html`, built-in "daemon running" status page `200 OK` when nothing is embedded, `/api` paths preserved as `404`), `routes.rs` `.fallback(static_handler)` on `build_router`, `daemon_tests.rs` (4 tests) + `assets_tests.rs` (3 tests), `lib.rs` modules/re-exports/test modules — all gates pass; `db.rs` `list_messages` tie-break hardened to `rowid` for deterministic same-second ordering.
 - [x] **Unit 5.7**: Phase 5 Review & Sign-Off — Independent audit by `mahcode-reviewer` (verdict: PASS-WITH-NITS). Resolved nits: updated `crates/mahcode-server/src/lib.rs` doc comments to reflect all implemented server capabilities; optimized `update_session` handler in `routes.rs` avoiding redundant DB lookups. All 422 tests passing across the workspace; zero clippy warnings. Phase 5 complete!
+
+### Phase 6: High-Fidelity Web UI (`frontend/`)
+- [x] **Unit 6.1**: Frontend workspace scaffolding & design system — Vite + React + TypeScript + Tailwind workspace in `frontend/`, terminal dark theme (zinc/neutral-950 background, cyan accents, subtle 1px borders), UI primitives (`Button`, `Badge`, `Modal`, `Spinner`), typed REST API client (`src/api/client.ts`) mirroring the Rust route contracts, `useWebSocket` hook with auto-reconnect and `SystemEvent` dispatching, and the dark-mode App shell (top nav bar, session list, chat-stream placeholder for Unit 6.2, telemetry/subagent placeholder for Unit 6.3). `npm run build` (`tsc && vite build`) and `npm run lint` pass with zero errors.
 
 ---
 
@@ -167,6 +170,12 @@
 | Test Suite | `cargo test --workspace` | **Pass — 422/422 tests** (2026-10-27, Phase 5 Unit 5.6; +7 vs Unit 5.5 baseline: 3 `assets_tests` + 4 `daemon_tests`) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 5 Unit 5.6) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — `mahcode-server` mcp.rs 568 / mcp_tests.rs 612; routes.rs 446; largest file routes_tests.rs 647; workspace max unchanged overseer.rs 779 lines (hard cap 1,000; target 300–600) |
+
+| Gate Check | Command | Status |
+| :--- | :--- | :--- |
+| Compilation | `npm run build` (`tsc && vite build`) in `frontend/` | **Pass — zero TypeScript errors** (2026-10-27, Phase 6 Unit 6.1) |
+| Linter | `npm run lint` in `frontend/` | **Pass — zero errors** (2026-10-27, Phase 6 Unit 6.1) |
+| Max File Size (<500 lines) | Script check | **Compliant** — largest frontend file App.tsx 255 lines (hard cap 500; target 300) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

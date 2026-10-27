@@ -1,0 +1,255 @@
+// ---------------------------------------------------------------------------
+// App shell — responsive dark-mode layout.
+//
+// Top navigation bar: project title, active session chip, model selector
+// button, overseer status pill, connection status indicator.
+//
+// Main viewport: chat stream placeholder (Unit 6.2).
+// Right sidebar: telemetry + subagent placeholders (Unit 6.3).
+//
+// Data is loaded from mahcode-server at http://127.0.0.1:4040; when the
+// daemon is not running the UI degrades gracefully into a disconnected
+// state instead of throwing.
+// ---------------------------------------------------------------------------
+
+import { useCallback, useEffect, useState } from "react"
+import { api } from "./api/client"
+import { useWebSocket } from "./hooks/useWebSocket"
+import { Button } from "@/components/ui/Button"
+import { Badge } from "@/components/ui/Badge"
+import { Spinner } from "@/components/ui/Spinner"
+import type { ModelInfo, Session } from "./types"
+import { SessionStatus } from "./types"
+
+export function App(): JSX.Element {
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [activeSession, setActiveSession] = useState<Session | null>(null)
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const { status: wsStatus, subscribe, ping } = useWebSocket()
+
+  useEffect(() => {
+    let mounted = true
+    const bootstrap = async (): Promise<void> => {
+      try {
+        const [sessionList, modelList] = await Promise.all([
+          api.fetchSessions(),
+          api.fetchModels(),
+        ])
+        if (!mounted) return
+        setSessions(sessionList)
+        setModels(modelList)
+        if (sessionList.length > 0) {
+          setActiveSession(sessionList[0] ?? null)
+        }
+      } catch (err) {
+        if (!mounted) return
+        setError(
+          err instanceof Error ? err.message : "failed to connect to mahcode-server",
+        )
+      } finally {
+        if (mounted) setLoading(false)
+      }
+    }
+    bootstrap()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  useEffect(() => {
+    subscribe(activeSession?.id ?? null)
+    const pingTimer = setInterval(ping, 30_000)
+    return () => clearInterval(pingTimer)
+  }, [subscribe, ping, activeSession?.id])
+
+  const handleCreateSession = useCallback(async (): Promise<void> => {
+    const project = sessions[0]
+    if (!project) {
+      setError("no project registered yet — add a project to create a session")
+      return
+    }
+    try {
+      const session = await api.createSession({
+        project_id: project.project_id,
+        agent: "main",
+        title: `session ${sessions.length + 1}`,
+      })
+      setSessions((prev) => [session, ...prev])
+      setActiveSession(session)
+      setError(null)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "failed to create session",
+      )
+    }
+  }, [sessions])
+
+  const connected = wsStatus === "open"
+
+  return (
+    <div className="flex h-screen flex-col bg-terminal-bg text-terminal-text selection:bg-terminal-accent/30">
+      <nav className="flex-shrink-0 z-20 flex h-12 shrink-0 items-center gap-3 border-b border-terminal-border bg-[#0a0a0a]/80 backdrop-blur-md px-4">
+        <div className="flex items-center gap-2">
+          <span className="font-mono font-bold text-terminal-accent tracking-tight">mahcode</span>
+          <span className="mx-0.5 w-0.5 h-0.5 rounded-full bg-terminal-accent" />
+        </div>
+
+        <div className="hidden md:flex flex-1 items-center justify-center gap-3">
+          {activeSession ? (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-terminal-border bg-terminal-surface/50">
+              <Badge
+                variant={
+                  activeSession.status === SessionStatus.Running
+                    ? "running"
+                    : "idle"
+                }
+                size="sm"
+              />
+              <span
+                className="text-[11px] font-mono text-terminal-text truncate max-w-[160px]"
+                title={activeSession.title ?? "(untitled)"}
+              >
+                {activeSession.title ?? "(untitled)"}
+              </span>
+            </div>
+          ) : (
+            <span className="text-[11px] font-mono text-terminal-muted uppercase tracking-wider">
+              no active session
+            </span>
+          )}
+        </div>
+
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loading || !connected}
+            onClick={handleCreateSession}
+          >
+            new session
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={loading || models.length === 0}
+          >
+            {models[0]?.provider ?? "model"}
+          </Button>
+          <Badge variant="overseer" size="sm">
+            overseer
+          </Badge>
+          <div className="flex items-center gap-1">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                connected ? "bg-terminal-accent animate-pulse" : "bg-terminal-muted"
+              }`}
+              aria-label="connection status"
+            />
+            <span className="text-[10px] font-mono text-terminal-muted uppercase tracking-wider">
+              {connected ? "connected" : "disconnected"}
+            </span>
+          </div>
+        </div>
+      </nav>
+
+      {error && (
+        <div className="flex-shrink-0 px-4 py-2 border-b border-terminal-border/50 bg-terminal-danger/10">
+          <span className="text-[11px] font-mono text-terminal-danger">
+            {error}
+          </span>
+        </div>
+      )}
+
+      <div className="flex-1 flex overflow-hidden">
+        <aside className="flex-shrink-0 hidden md:flex flex-col w-80 border-r border-terminal-border bg-terminal-surface/50">
+          <div className="flex h-12 shrink-0 items-center justify-between border-b border-terminal-border bg-terminal-bg/40 px-3">
+            <span className="text-[10px] font-mono font-semibold text-terminal-muted uppercase tracking-wider">
+              sessions
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleCreateSession}
+              disabled={loading || !connected}
+            >
+              <span className="text-[10px]">new</span>
+            </Button>
+          </div>
+          <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1">
+            {sessions.length === 0 ? (
+              <div className="text-[11px] text-terminal-muted text-center py-6 font-mono">
+                no sessions
+              </div>
+            ) : (
+              sessions.map((session) => (
+                <button
+                  key={session.id}
+                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 rounded border text-left transition-colors"
+                  onClick={() => setActiveSession(session)}
+                >
+                  <Badge
+                    variant={
+                      session.status === SessionStatus.Running
+                        ? "running"
+                        : "idle"
+                    }
+                    size="sm"
+                  />
+                  <span
+                    className={`text-[11px] font-mono truncate ${
+                      session.id === activeSession?.id
+                        ? "text-terminal-accent"
+                        : "text-terminal-muted hover:text-terminal-text"
+                    }`}
+                  >
+                    {session.title ?? "(untitled)"}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+
+        <main className="flex-1 min-w-0 flex flex-col relative">
+          <div className="absolute inset-0 z-0 flex flex-col items-center justify-center text-terminal-muted pointer-events-none">
+            <div className="flex flex-col items-center gap-3">
+              <Spinner size={32} className={connected ? "" : "opacity-40"} />
+              <p className="text-xs font-mono">
+                {connected ? "stream ready" : "connecting to mahcode-server…"}
+              </p>
+            </div>
+            <p className="text-[10px] text-terminal-muted mt-2 font-mono">
+              chat stream viewport — Unit 6.2
+            </p>
+          </div>
+        </main>
+
+        <aside className="flex-shrink-0 hidden md:flex flex-col w-64 border-l border-terminal-border bg-terminal-surface/50">
+          <div className="flex h-12 shrink-0 items-center justify-between border-b border-terminal-border bg-terminal-bg/40 px-3">
+            <span className="text-[10px] font-mono font-semibold text-terminal-muted uppercase tracking-wider">
+              telemetry
+            </span>
+          </div>
+          <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-4">
+            <div className="rounded border border-terminal-border bg-terminal-bg p-3">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-mono text-terminal-muted uppercase tracking-wider">
+                  subagents
+                </span>
+                <Badge variant="subagent" size="sm">
+                  view-only
+                </Badge>
+              </div>
+              <p className="text-[11px] leading-relaxed font-mono text-terminal-muted">
+                subagent inspection drawer — Unit 6.3
+              </p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  )
+}
