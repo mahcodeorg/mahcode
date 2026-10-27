@@ -32,6 +32,8 @@ fn app_state() -> (AppState, TempDir) {
         transcript_mgr,
         active_cancellations: Arc::default(),
         provider: None,
+        wirellm_url: None,
+        wirellm_key: None,
         event_bus: Default::default(),
     };
     (state, temp_dir)

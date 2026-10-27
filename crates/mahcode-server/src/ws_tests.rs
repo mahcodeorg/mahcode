@@ -39,6 +39,8 @@ fn test_state() -> (AppState, EventBus) {
         transcript_mgr: Arc::clone(&transcript_mgr),
         active_cancellations: Arc::default(),
         provider: None,
+        wirellm_url: None,
+        wirellm_key: None,
         event_bus: event_bus.clone(),
     };
     (state, event_bus)

@@ -78,7 +78,7 @@ fn app_new_defaults() {
     assert!(!app.connected);
     assert!(app.subagents.is_empty());
     assert!(app.overseer_runs.is_empty());
-    assert_eq!(app.active_model, Some("claude-3-7-sonnet".to_string()));
+    assert_eq!(app.active_model, Some("wirellm/main".to_string()));
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
     assert!(!app.is_running);

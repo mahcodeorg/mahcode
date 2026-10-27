@@ -2,10 +2,11 @@
 //!
 //! [`dispatch_turn`] bridges a client [`SendMessage`](crate::ws::ClientCommand)
 //! to a full agent turn executed by [`SessionRunner`](mahcode_agent::SessionRunner):
-//! it persists the user message, resolves an LLM provider (external API keys or
-//! a WireLLM gateway, falling back to a built-in echo provider), assembles the
-//! conversation context from the SQLite transcript, runs the turn while
-//! streaming lifecycle events to the event bus, and writes every assistant
+//! it persists the user message, resolves an LLM provider strictly from config
+//! (an explicit provider instance, a WireLLM gateway, an explicit OpenAI-compatible
+//! config, or the built-in echo fallback — no ambient vendor API-key scanning),
+//! assembles the conversation context from the SQLite transcript, runs the turn
+//! while streaming lifecycle events to the event bus, and writes every assistant
 //! message and tool invocation back to the database.
 
 use std::path::PathBuf;
@@ -21,8 +22,6 @@ use mahcode_core::{
     tool::ToolRegistry, EventBus, Message, Role, Session, SessionId, SessionStatus, SystemEvent,
 };
 use mahcode_provider::{
-    anthropic::{AnthropicConfig, AnthropicProvider},
-    gemini::{GeminiConfig, GeminiProvider},
     openai::{OpenAiConfig, OpenAiProvider},
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
 };
@@ -126,38 +125,53 @@ impl LlmProvider for EchoProvider {
 
 /// Resolve the LLM provider for a turn.
 ///
-/// Precedence: an explicitly configured provider on [`AppState`], then
-/// environment-backed vendors (a WireLLM-compatible gateway, Anthropic,
-/// OpenAI, Gemini), finally the built-in [`EchoProvider`].
+/// Resolution is strictly config-driven — no ambient scanning of vendor API
+/// keys. Precedence:
+/// 1. An explicitly configured provider instance on [`AppState`]
+///    (`state.provider`); this covers explicitly configured vendor providers
+///    such as Anthropic/Gemini injected as instances.
+/// 2. A WireLLM-compatible gateway: `state.wirellm_url` else the
+///    `WIRELLM_BASE_URL` env var, when non-empty, yields an OpenAI-shaped
+///    provider keyed by `state.wirellm_key` else `WIRELLM_API_KEY` else `""`.
+/// 3. Explicit OpenAI-compatible config: `OPENAI_API_BASE` or
+///    `OPENAI_API_KEY` set in the environment → `OpenAiProvider` (key from
+///    `OPENAI_API_KEY`, base from `OPENAI_API_BASE` when set).
+/// 4. Else → the built-in [`EchoProvider`].
 pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
     if let Some(provider) = state.provider.as_ref() {
         return Arc::clone(provider);
     }
 
     // WireLLM-compatible gateway (OpenAI-shaped chat completions).
-    if let Ok(url) = std::env::var("WIRELLM_BASE_URL") {
-        if !url.trim().is_empty() {
-            let key = std::env::var("WIRELLM_API_KEY").unwrap_or_default();
-            debug!(%url, "resolved WireLLM-compatible OpenAI provider");
-            return Arc::new(OpenAiProvider::new(OpenAiConfig::new(key).with_base_url(url)));
-        }
+    let env_url = std::env::var("WIRELLM_BASE_URL").ok();
+    let url = state
+        .wirellm_url
+        .as_deref()
+        .or(env_url.as_deref())
+        .filter(|url| !url.trim().is_empty());
+    if let Some(url) = url {
+        let env_key = std::env::var("WIRELLM_API_KEY").ok();
+        let key = state
+            .wirellm_key
+            .as_deref()
+            .or(env_key.as_deref())
+            .unwrap_or("");
+        debug!(%url, "resolved WireLLM-compatible OpenAI provider");
+        return Arc::new(OpenAiProvider::new(
+            OpenAiConfig::new(key).with_base_url(url.to_string()),
+        ));
     }
 
-    // Vendor API keys.
-    if let Ok(key) = std::env::var("ANTHROPIC_API_KEY") {
-        if !key.is_empty() {
-            return Arc::new(AnthropicProvider::new(AnthropicConfig::new(key)));
-        }
-    }
-    if let Ok(key) = std::env::var("OPENAI_API_KEY") {
-        if !key.is_empty() {
-            return Arc::new(OpenAiProvider::new(OpenAiConfig::new(key)));
-        }
-    }
-    if let Ok(key) = std::env::var("GEMINI_API_KEY") {
-        if !key.is_empty() {
-            return Arc::new(GeminiProvider::new(GeminiConfig::new(key)));
-        }
+    // Explicit OpenAI-compatible configuration from the environment.
+    if std::env::var("OPENAI_API_BASE").is_ok() || std::env::var("OPENAI_API_KEY").is_ok() {
+        let key = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+        let config = OpenAiConfig::new(&key);
+        let config = match std::env::var("OPENAI_API_BASE").ok() {
+            Some(base) => config.with_base_url(base),
+            None => config,
+        };
+        debug!("resolved OpenAI-compatible provider from environment");
+        return Arc::new(OpenAiProvider::new(config));
     }
 
     debug!("no external LLM credentials configured; using built-in echo provider");
@@ -185,25 +199,10 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 /// 7. Persist every generated assistant message and tool call, mark the session
 ///    `Idle` (or `Faulted` on failure), emit the status change, and release the
 ///    cancellation token.
-// Resolve the default model name from the environment when the client did
-// not override it. Precedence: WIRELLM_BASE_URL maps to "wirellm/main",
-// ANTHROPIC_API_KEY maps to "claude-3-7-sonnet", OPENAI_API_KEY maps to
-// "gpt-4o", GEMINI_API_KEY maps to "gemini-2.5-flash", and when none are
-// set the model is "echo" (the built-in fallback provider).
+///
+/// The default model is always `"wirellm/main"` since WireLLM is the default provider regardless of the environment.
 fn resolve_default_model() -> String {
-    if std::env::var("WIRELLM_BASE_URL").is_ok() {
-        return "wirellm/main".to_string();
-    }
-    if std::env::var("ANTHROPIC_API_KEY").is_ok() {
-        return "claude-3-7-sonnet".to_string();
-    }
-    if std::env::var("OPENAI_API_KEY").is_ok() {
-        return "gpt-4o".to_string();
-    }
-    if std::env::var("GEMINI_API_KEY").is_ok() {
-        return "gemini-2.5-flash".to_string();
-    }
-    "echo".to_string()
+    "wirellm/main".to_string()
 }
 
 /// Execute one agent turn triggered by a client `SendMessage` command.

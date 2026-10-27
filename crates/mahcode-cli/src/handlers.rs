@@ -82,9 +82,14 @@ pub async fn handle_serve(
     let host = host.unwrap_or_else(|| config.server_host());
 
     tracing::info!(%host, %port, "starting mahcode daemon in foreground");
-    start_server(daemon_config(&host, port), None)
-        .await
-        .map_err(|e| CliError::Server(e.to_string()))
+    start_server(
+        daemon_config(&host, port),
+        None,
+        config.wirellm_url.clone(),
+        config.wirellm_key.clone(),
+    )
+    .await
+    .map_err(|e| CliError::Server(e.to_string()))
 }
 
 // ---------------------------------------------------------------------------
@@ -187,6 +192,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let http_client = reqwest::Client::new();
     let mut app = App::new();
     app.active_session_id = Some(session_id);
+    app.active_model = config.default_model.clone();
 
     // Telemetry is visible by default on wide terminals (≥120 columns).
     if let Ok((cols, _rows)) = terminal_size() {

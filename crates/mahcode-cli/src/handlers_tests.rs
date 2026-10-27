@@ -63,7 +63,7 @@ async fn spawn_daemon(port: u16, dir: &std::path::Path) -> tokio::sync::oneshot:
         transcripts_dir: dir.join("transcripts"),
     };
     tokio::spawn(async move {
-        let _ = start_server(config, Some(rx)).await;
+        let _ = start_server(config, Some(rx), None, None).await;
     });
     tx
 }

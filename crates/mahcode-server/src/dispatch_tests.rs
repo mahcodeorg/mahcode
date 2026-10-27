@@ -71,6 +71,8 @@ fn test_state() -> (AppState, EventBus) {
         transcript_mgr: Arc::clone(&transcript_mgr),
         active_cancellations: Arc::default(),
         provider: None,
+        wirellm_url: None,
+        wirellm_key: None,
         event_bus: event_bus.clone(),
     };
     (state, event_bus)
@@ -97,6 +99,8 @@ fn fixture() -> Fixture {
         transcript_mgr: Arc::new(TranscriptManager::new(_temp_dir.path())),
         active_cancellations: Arc::default(),
         provider: None,
+        wirellm_url: None,
+        wirellm_key: None,
         event_bus: bus.clone(),
     };
     Fixture {
@@ -490,6 +494,19 @@ async fn step_progress_is_published_to_event_bus() {
             )),
             "expected a StepProgress event carrying token usage, got: {events:?}"
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn wirellm_url_resolves_to_openai_provider() {
+    with_provider_env_removed(|| async {
+        let (state, _bus) = test_state();
+        let mut state = state;
+        state.wirellm_url = Some("http://127.0.0.1:8765/v1".to_string());
+
+        let provider = super::resolve_provider(&state);
+        assert_eq!(provider.provider_name(), "openai");
     })
     .await;
 }

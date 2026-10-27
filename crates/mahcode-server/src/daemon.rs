@@ -139,11 +139,17 @@ impl Default for DaemonConfig {
 /// 4. Binds a [`TcpListener`] to `{config.host}:{config.port}` and runs
 ///    [`axum::serve`] with graceful shutdown.
 ///
+/// `wirellm_url`/`wirellm_key` are the config-driven WireLLM gateway
+/// connection details, stored on [`AppState`] for
+/// [`crate::dispatch::resolve_provider`].
+///
 /// Shutdown is triggered by `shutdown_rx` when `Some`, otherwise by
 /// SIGINT/SIGTERM (CTRL+C on non-Unix platforms).
 pub async fn start_server(
     config: DaemonConfig,
     shutdown_rx: Option<tokio::sync::oneshot::Receiver<()>>,
+    wirellm_url: Option<String>,
+    wirellm_key: Option<String>,
 ) -> Result<(), ServerError> {
     // 1. PID file: held for the entire lifetime of this call.
     let _pid_file = PidFile::acquire(&config.pid_file)?;
@@ -156,6 +162,8 @@ pub async fn start_server(
         transcript_mgr,
         active_cancellations: Arc::default(),
         provider: None,
+        wirellm_url,
+        wirellm_key,
         event_bus: Default::default(),
     };
     let router = build_router(state);

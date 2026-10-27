@@ -76,6 +76,8 @@ fn harness() -> Harness {
             transcript_mgr: Arc::clone(&transcript_mgr),
             active_cancellations: Arc::clone(&cancellations),
             provider: None,
+            wirellm_url: None,
+            wirellm_key: None,
             event_bus: Default::default(),
         },
         _temp_dir: temp_dir,

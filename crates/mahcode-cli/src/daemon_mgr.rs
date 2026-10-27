@@ -107,16 +107,23 @@ pub fn ensure_daemon_running(config: &MahcodeConfig, timeout: Duration) -> Resul
         "mahcode: daemon not reachable at {url}; spawning detached `serve --port {port} --host {host}`"
     );
 
-    let child = std::process::Command::new(
+    let mut command = std::process::Command::new(
         std::env::current_exe()
             .map_err(|e| CliError::Daemon(format!("failed to locate current executable: {e}")))?,
-    )
-    .args(["serve", "--port", &port.to_string(), "--host", &host])
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null())
-    .spawn()
-    .map_err(|e| CliError::Daemon(format!("failed to spawn daemon process: {e}")))?;
+    );
+    command.args(["serve", "--port", &port.to_string(), "--host", &host]);
+    command.stdin(std::process::Stdio::null());
+    command.stdout(std::process::Stdio::null());
+    command.stderr(std::process::Stdio::null());
+    if let Some(url) = &config.wirellm_url {
+        command.env("WIRELLM_BASE_URL", url);
+    }
+    if let Some(key) = &config.wirellm_key {
+        command.env("WIRELLM_API_KEY", key);
+    }
+    let child = command
+        .spawn()
+        .map_err(|e| CliError::Daemon(format!("failed to spawn daemon process: {e}")))?;
     // Detach: let the daemon outlive this process without waiting on it.
     std::mem::forget(child);
 

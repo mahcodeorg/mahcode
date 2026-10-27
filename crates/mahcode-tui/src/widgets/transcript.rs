@@ -269,11 +269,26 @@ impl<'a> TranscriptWidget<'a> {
                 lines
             }
             TranscriptItem::System(hint) => {
-                vec![Span::styled(
-                    hint.clone(),
-                    Style::default().fg(self.theme.text_muted),
-                )
-                .into()]
+                let base = Style::default().fg(if hint.starts_with("Error:") {
+                    self.theme.danger
+                } else {
+                    self.theme.text_muted
+                });
+                self.markdown_lines(hint, width)
+                    .into_iter()
+                    .map(|line| {
+                        Line::from(
+                            line.spans
+                                .into_iter()
+                                .map(|mut span| {
+                                    span.style.fg = base.fg;
+                                    span.style.bg = None;
+                                    span
+                                })
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect()
             }
         }
     }

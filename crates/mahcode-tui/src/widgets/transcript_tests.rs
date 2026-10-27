@@ -447,3 +447,84 @@ fn transcript_state_replace_at_appends_when_index_is_out_of_range() {
     assert_eq!(state.items().len(), 1);
     assert!(matches!(&state.items()[0], TranscriptItem::System(text) if text == "late"));
 }
+
+#[test]
+fn transcript_widget_system_hint_wraps_across_rows_at_narrow_width() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::System(
+        "alpha beta gamma delta epsilon zeta eta theta".to_string(),
+    ));
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 20,
+        agent_label: "Code",
+        model_label: "wirellm/main",
+    };
+    let area = Rect::new(0, 0, 20, 10);
+    let buf = render_to_buffer(widget, area);
+
+    // System text starts at column 1 (left margin).
+    let width = area.width as usize;
+    let row0: String = buf.content()[0..width].iter().map(|cell| cell.symbol().to_string()).collect();
+    assert!(row0.contains("alpha"));
+
+    // The first and last words must land on different buffer rows.
+    let mut first_row: Option<u16> = None;
+    let mut last_row: Option<u16> = None;
+    for row in 0..area.height {
+        let row_text: String = buf.content()[(row as usize) * width..((row as usize + 1) * width)]
+            .iter()
+            .map(|cell| cell.symbol().to_string())
+            .collect();
+        if row_text.contains("alpha") {
+            first_row = Some(row);
+        }
+        if row_text.contains("theta") {
+            last_row = Some(row);
+        }
+    }
+    assert!(first_row.is_some(), "first word 'alpha' should render");
+    assert!(last_row.is_some(), "last word 'theta' should render");
+    assert_ne!(
+        first_row,
+        last_row,
+        "hint should wrap across multiple rows"
+    );
+}
+
+#[test]
+fn transcript_widget_system_error_hint_uses_danger_color() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::System("Error: something broke".to_string()));
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 60,
+        agent_label: "Code",
+        model_label: "wirellm/main",
+    };
+    let area = Rect::new(0, 0, 60, 10);
+    let buf = render_to_buffer(widget, area);
+
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "E" && cell.style().fg == Some(theme().danger)
+    }));
+    // Non-error hints keep the muted color instead.
+    let mut ok_state = TranscriptState::new();
+    ok_state.push(TranscriptItem::System("context compacted".to_string()));
+    let ok_widget = TranscriptWidget {
+        state: &mut ok_state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 60,
+        agent_label: "Code",
+        model_label: "wirellm/main",
+    };
+    let ok_buf = render_to_buffer(ok_widget, area);
+    assert!(ok_buf.content().iter().any(|cell| {
+        cell.symbol() == "c" && cell.style().fg == Some(theme().text_muted)
+    }));
+}

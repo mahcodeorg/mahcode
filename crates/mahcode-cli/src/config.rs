@@ -27,16 +27,22 @@ pub struct MahcodeConfig {
     pub server_host: Option<String>,
     /// Base URL of the WireLLM gateway, if any.
     pub wirellm_url: Option<String>,
+    /// API key for the WireLLM gateway, if any.
+    pub wirellm_key: Option<String>,
+    /// Explicitly configured provider name (e.g. "anthropic", "gemini").
+    pub provider: Option<String>,
 }
 
 impl Default for MahcodeConfig {
     fn default() -> Self {
         Self {
-            default_model: None,
+            default_model: Some("wirellm/main".to_string()),
             default_agent: None,
             server_port: Some(4040),
             server_host: Some("127.0.0.1".to_string()),
-            wirellm_url: None,
+            wirellm_url: Some("http://127.0.0.1:8765/v1".to_string()),
+            wirellm_key: None,
+            provider: None,
         }
     }
 }
@@ -70,6 +76,12 @@ impl MahcodeConfig {
         }
         if other.wirellm_url.is_some() {
             self.wirellm_url = other.wirellm_url.clone();
+        }
+        if other.wirellm_key.is_some() {
+            self.wirellm_key = other.wirellm_key.clone();
+        }
+        if other.provider.is_some() {
+            self.provider = other.provider.clone();
         }
     }
 }

@@ -46,10 +46,10 @@ use mahcode_provider::LlmProvider;
 ///
 /// `provider` and `event_bus` are optional handles that are not yet wired
 /// into handlers by this unit; they are populated by later units (the
-/// WebSocket bridge and model registry). They are intentionally
-/// `#[allow(dead_code)]` here because nothing reads them yet.
+/// WebSocket bridge and model registry). `wirellm_url`/`wirellm_key` carry
+/// the config-driven WireLLM gateway connection details resolved by
+/// [`crate::dispatch::resolve_provider`].
 #[derive(Clone)]
-#[allow(dead_code)]
 pub struct AppState {
     pub db: Arc<Database>,
     pub transcript_mgr: Arc<TranscriptManager>,
@@ -58,6 +58,10 @@ pub struct AppState {
     /// `Arc` is `Clone` for any `T` (refcount bump only), so [`AppState`]
     /// derives `Clone` fine, which axum's [`State`] extractor requires.
     pub provider: Option<Arc<dyn LlmProvider>>,
+    /// Configured base URL of the WireLLM-compatible gateway, if any.
+    pub wirellm_url: Option<String>,
+    /// Configured API key for the WireLLM gateway, if any.
+    pub wirellm_key: Option<String>,
     pub event_bus: EventBus,
 }
 

@@ -48,9 +48,14 @@ fn defaults_when_no_config_files_exist() {
     let config = load_config(None, Some(&project)).expect("load succeeds with no files");
     assert_eq!(config.server_port(), 4040);
     assert_eq!(config.server_host(), "127.0.0.1");
-    assert!(config.default_model.is_none());
-    assert!(config.default_agent.is_none());
-    assert!(config.wirellm_url.is_none());
+    assert_eq!(config.default_model.as_deref(), Some("wirellm/main"));
+    assert_eq!(config.default_agent.as_deref(), None);
+    assert_eq!(
+        config.wirellm_url.as_deref(),
+        Some("http://127.0.0.1:8765/v1")
+    );
+    assert!(config.wirellm_key.is_none());
+    assert!(config.provider.is_none());
 }
 
 #[test]
@@ -68,7 +73,10 @@ fn global_config_overrides_defaults() {
         assert_eq!(config.server_port(), 9090);
         // Fields absent from the global file fall through to defaults.
         assert_eq!(config.server_host(), "127.0.0.1");
-        assert!(config.wirellm_url.is_none());
+        assert_eq!(
+            config.wirellm_url.as_deref(),
+            Some("http://127.0.0.1:8765/v1")
+        );
     });
     let _ = fs::remove_dir_all(&tmp);
 }
