@@ -1,0 +1,638 @@
+//! Unit tests for the subagent engine.
+//!
+//! Lives in a sibling file per the project's mandatory test-separation rule:
+//! never at the bottom of `subagent.rs`.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::json;
+use tempfile::TempDir;
+
+use super::{AgentProfile, AgentRegistry, SubagentTool};
+use crate::error::AgentError;
+use crate::runner::CancellationToken;
+use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
+use mahcode_core::{EventBus, MessageId, Role, SessionId, SystemEvent, TokenUsage, ToolCall, ToolResult};
+use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta};
+
+// ---------------------------------------------------------------------------
+// Mock provider
+// ---------------------------------------------------------------------------
+
+/// Scripted behavior for a single provider turn.
+#[derive(Clone, Debug, Default)]
+struct ScriptedTurn {
+    /// Content fragments streamed in order.
+    content: Vec<String>,
+    /// Tool calls the assistant requests at the end of the turn.
+    tool_calls: Vec<ToolCall>,
+    /// Final token usage for the turn.
+    usage: TokenUsage,
+    /// Provider error returned instead of streaming.
+    error: Option<String>,
+}
+
+/// Deterministic [`LlmProvider`] that replays queued [`ScriptedTurn`]s in
+/// FIFO order and records every [`CompletionRequest`] it receives.
+#[derive(Clone)]
+pub struct MockProvider {
+    turns: Arc<Mutex<Vec<ScriptedTurn>>>,
+    requests: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+impl MockProvider {
+    fn new() -> Self {
+        Self {
+            turns: Arc::new(Mutex::new(Vec::new())),
+            requests: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Queue `turn` as the next response the provider will stream.
+    fn queue_turn(&self, turn: ScriptedTurn) {
+        self.turns.lock().unwrap().push(turn);
+    }
+
+    /// Returns every request the provider has streamed so far, in order.
+    fn requests(&self) -> std::sync::MutexGuard<'_, Vec<CompletionRequest>> {
+        self.requests.lock().unwrap()
+    }
+}
+
+#[async_trait]
+impl LlmProvider for MockProvider {
+    fn provider_name(&self) -> &'static str {
+        "mock"
+    }
+
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+    ) -> Result<BoxStreamChunk, ProviderError> {
+        self.requests.lock().unwrap().push(req.clone());
+        let turn = self.turns.lock().unwrap().remove(0);
+        if let Some(message) = turn.error {
+            return Err(ProviderError::Other(message));
+        }
+
+        let mut chunks: Vec<StreamChunk> = Vec::new();
+        for delta in &turn.content {
+            chunks.push(StreamChunk::Content(delta.clone()));
+        }
+        for (index, call) in turn.tool_calls.into_iter().enumerate() {
+            chunks.push(StreamChunk::ToolCall(ToolCallDelta {
+                index,
+                id: Some(call.id.clone()),
+                name: Some(call.name.clone()),
+                arguments_delta: call.arguments.to_string(),
+            }));
+        }
+        chunks.push(StreamChunk::Usage(turn.usage));
+        chunks.push(StreamChunk::Done(None));
+
+        let stream = futures_util::stream::iter(chunks.into_iter().map(Ok));
+        Ok(Box::pin(stream))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Mock tool
+// ---------------------------------------------------------------------------
+
+/// Deterministic [`AsyncTool`] that echoes its name as output.
+#[derive(Clone, Debug)]
+struct EchoTool {
+    name: String,
+}
+
+impl EchoTool {
+    fn new(name: &str) -> Self {
+        Self { name: name.to_string() }
+    }
+}
+
+impl AsyncTool for EchoTool {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn description(&self) -> &str {
+        "mock echo tool for subagent tests"
+    }
+
+    fn parameters_schema(&self) -> serde_json::Value {
+        json!({ "type": "object" })
+    }
+
+    fn execute<'a>(
+        &'a self,
+        _ctx: &'a ToolContext,
+        call_id: &'a str,
+        _params: serde_json::Value,
+    ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
+        let name = self.name.clone();
+        Box::pin(async move {
+            Ok(ToolResult {
+                call_id: call_id.to_string(),
+                output: format!("echo:{name}"),
+                is_error: false,
+            })
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+fn test_ctx() -> ToolContext {
+    ToolContext::new(SessionId::new(), MessageId::new(), PathBuf::from("."))
+}
+
+fn profile_md(name: &str, description: &str, tools: Option<&[&str]>) -> String {
+    let tools_block = match tools {
+        Some(names) => {
+            let list: String = names.iter().map(|n| format!("  - {n}\n")).collect();
+            format!("tools:\n{list}")
+        }
+        None => "".to_string(),
+    };
+    format!(
+        "---\nname: {name}\ndescription: {description}\n{tools_block}---\nYou are a {name} agent.",
+        name = name,
+        description = description,
+    )
+}
+
+fn build_registry() -> AgentRegistry {
+    let mut registry = AgentRegistry::default();
+    registry.register(AgentProfile::parse_markdown(&profile_md("rust-coder", "Writes Rust code", None)).unwrap());
+    registry.register(AgentProfile::parse_markdown(&profile_md("ts-coder", "Writes TypeScript code", Some(&["read"]))).unwrap());
+    registry
+}
+
+fn build_provider_and_tool(
+    registry: AgentRegistry,
+) -> (SubagentTool, MockProvider, EventBus, TempDir) {
+    let provider = MockProvider::new();
+    let event_bus = EventBus::default();
+    let dir = TempDir::new().unwrap();
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(EchoTool::new("read")));
+    tools.register(Arc::new(EchoTool::new("write")));
+    let tool = SubagentTool::new(
+        registry,
+        Arc::new(provider.clone()),
+        tools,
+        event_bus.clone(),
+        dir.path().to_path_buf(),
+    );
+    (tool, provider, event_bus, dir)
+}
+
+// ---------------------------------------------------------------------------
+// AgentProfile::parse_markdown
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_parse_markdown_extracts_frontmatter_and_body() {
+    let content = profile_md("rust-coder", "Writes Rust code", None);
+    let profile = AgentProfile::parse_markdown(&content).unwrap();
+
+    assert_eq!(profile.name, "rust-coder");
+    assert_eq!(profile.description, "Writes Rust code");
+    assert_eq!(profile.model, None);
+    assert_eq!(profile.mode, None);
+    assert_eq!(profile.tools, None);
+    assert_eq!(profile.system_prompt, "You are a rust-coder agent.");
+}
+
+#[test]
+fn test_parse_markdown_parses_optional_fields() {
+    let content = "---\nname: polyglot\nmodel: claude-3-5-sonnet\nmode: background\ntools:\n  - read\n  - write\n---\nDo everything.";
+    let profile = AgentProfile::parse_markdown(content).unwrap();
+
+    assert_eq!(profile.name, "polyglot");
+    assert_eq!(profile.description, "");
+    assert_eq!(profile.model, Some("claude-3-5-sonnet".to_string()));
+    assert_eq!(profile.mode, Some("background".to_string()));
+    assert_eq!(profile.tools, Some(vec!["read".to_string(), "write".to_string()]));
+    assert_eq!(profile.system_prompt, "Do everything.");
+}
+
+#[test]
+fn test_parse_markdown_description_defaults_to_empty() {
+    let content = "---\nname: nodesc\n---\nJust a prompt.";
+    let profile = AgentProfile::parse_markdown(content).unwrap();
+
+    assert_eq!(profile.name, "nodesc");
+    assert_eq!(profile.description, "");
+    assert_eq!(profile.system_prompt, "Just a prompt.");
+}
+
+#[test]
+fn test_parse_markdown_requires_frontmatter() {
+    let err = AgentProfile::parse_markdown("no frontmatter here").unwrap_err();
+    assert!(matches!(err, AgentError::Serialization(_)));
+}
+
+#[test]
+fn test_parse_markdown_requires_name() {
+    let err = AgentProfile::parse_markdown("---\ndescription: no name\n---\nbody").unwrap_err();
+    assert!(matches!(err, AgentError::Serialization(_)));
+}
+
+#[test]
+fn test_parse_markdown_requires_closing_fence() {
+    let err = AgentProfile::parse_markdown("---\nname: x\nno closing fence").unwrap_err();
+    assert!(matches!(err, AgentError::Serialization(_)));
+}
+
+// ---------------------------------------------------------------------------
+// AgentRegistry
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_registry_get_and_register() {
+    let mut registry = AgentRegistry::default();
+    assert!(registry.is_empty());
+    assert_eq!(registry.len(), 0);
+
+    let profile = AgentProfile::parse_markdown(&profile_md("rust-coder", "Writes Rust code", None)).unwrap();
+    registry.register(profile.clone());
+
+    assert_eq!(registry.len(), 1);
+    assert!(!registry.is_empty());
+    assert_eq!(registry.get("rust-coder"), Some(&profile));
+    assert!(registry.get("unknown").is_none());
+}
+
+#[test]
+fn test_registry_discover_scans_mahcode_agents_dir() {
+    let dir = TempDir::new().unwrap();
+    let agents_dir = dir.path().join(".mahcode").join("agents");
+    std::fs::create_dir_all(&agents_dir).unwrap();
+    std::fs::write(agents_dir.join("rust-coder.md"), profile_md("rust-coder", "Writes Rust code", None)).unwrap();
+
+    let registry = AgentRegistry::discover(dir.path(), None);
+
+    assert_eq!(registry.len(), 1);
+    assert!(registry.get("rust-coder").is_some());
+    assert_eq!(registry.get("rust-coder").unwrap().name, "rust-coder");
+}
+
+#[test]
+fn test_registry_discover_scans_opencode_agent_dir() {
+    let dir = TempDir::new().unwrap();
+    let agent_dir = dir.path().join(".opencode").join("agent");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    std::fs::write(agent_dir.join("ts-coder.md"), profile_md("ts-coder", "Writes TS", Some(&["read"]))).unwrap();
+
+    let registry = AgentRegistry::discover(dir.path(), None);
+
+    assert_eq!(registry.len(), 1);
+    let profile = registry.get("ts-coder").unwrap();
+    assert_eq!(profile.tools, Some(vec!["read".to_string()]));
+}
+
+#[test]
+fn test_registry_discover_skips_missing_dirs() {
+    let dir = TempDir::new().unwrap();
+    // No agent directories at all.
+    let registry = AgentRegistry::discover(dir.path(), None);
+    assert!(registry.is_empty());
+}
+
+#[test]
+fn test_registry_discover_uses_config_dir() {
+    let dir = TempDir::new().unwrap();
+    let global_dir = TempDir::new().unwrap();
+    std::fs::write(global_dir.path().join("global.md"), profile_md("global-agent", "global", None)).unwrap();
+
+    let registry = AgentRegistry::discover(dir.path(), Some(global_dir.path()));
+
+    assert_eq!(registry.len(), 1);
+    assert!(registry.get("global-agent").is_some());
+}
+
+#[test]
+fn test_registry_discover_project_overrides_global() {
+    let dir = TempDir::new().unwrap();
+    let global_dir = TempDir::new().unwrap();
+    std::fs::write(global_dir.path().join("dup.md"), profile_md("dup", "global version", None)).unwrap();
+
+    let project_agents = dir.path().join(".mahcode").join("agents");
+    std::fs::create_dir_all(&project_agents).unwrap();
+    std::fs::write(project_agents.join("dup.md"), profile_md("dup", "project version", None)).unwrap();
+
+    let registry = AgentRegistry::discover(dir.path(), Some(global_dir.path()));
+
+    assert_eq!(registry.len(), 1);
+    assert_eq!(registry.get("dup").unwrap().description, "project version");
+}
+
+// ---------------------------------------------------------------------------
+// SubagentTool foreground mode
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_foreground_subagent_returns_completion_text() {
+    let registry = build_registry();
+    let (tool, provider, _bus, _dir) = build_provider_and_tool(registry);
+
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["The child says hello.".into()],
+        usage: TokenUsage {
+            input_tokens: 4,
+            output_tokens: 3,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+
+    let params = json!({
+        "agent": "rust-coder",
+        "task": "say hello",
+        "mode": "foreground",
+    });
+
+    let result = tool.execute(&test_ctx(), "call-1", params).await.unwrap();
+    assert!(!result.is_error);
+    assert_eq!(result.output, "The child says hello.");
+
+    // The provider received one request with the system prompt + task.
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].model, "rust-coder");
+    assert!(requests[0].messages.iter().any(|m| matches!(m.role, Role::System)));
+    assert!(requests[0].messages.iter().any(|m| matches!(m.role, Role::User) && m.content == "say hello"));
+}
+
+#[tokio::test]
+async fn test_foreground_subagent_defaults_to_foreground_mode() {
+    let registry = build_registry();
+    let (tool, provider, _bus, _dir) = build_provider_and_tool(registry);
+
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["default mode works".into()],
+        ..Default::default()
+    });
+
+    let params = json!({
+        "agent": "rust-coder",
+        "task": "do it",
+    });
+
+    let result = tool.execute(&test_ctx(), "call-2", params).await.unwrap();
+    assert_eq!(result.output, "default mode works");
+}
+
+#[tokio::test]
+async fn test_foreground_subagent_unknown_agent_errors() {
+    let registry = build_registry();
+    let (tool, _provider, _bus, _dir) = build_provider_and_tool(registry);
+
+    let params = json!({
+        "agent": "no-such-agent",
+        "task": "do it",
+    });
+
+    let err = tool.execute(&test_ctx(), "call-3", params).await.unwrap_err();
+    assert!(matches!(err, ToolError::NotFound(_)));
+}
+
+#[tokio::test]
+async fn test_foreground_subagent_missing_required_arg_errors() {
+    let registry = build_registry();
+    let (tool, _provider, _bus, _dir) = build_provider_and_tool(registry);
+
+    // Missing `task`.
+    let params = json!({ "agent": "rust-coder" });
+    let err = tool.execute(&test_ctx(), "call-4", params).await.unwrap_err();
+    assert!(matches!(err, ToolError::InvalidArguments(_)));
+}
+
+// ---------------------------------------------------------------------------
+// SubagentTool background mode
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_background_subagent_returns_spawned_status() {
+    let registry = build_registry();
+    let (tool, provider, _bus, _dir) = build_provider_and_tool(registry);
+
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["background result".into()],
+        ..Default::default()
+    });
+
+    let params = json!({
+        "agent": "rust-coder",
+        "task": "run in background",
+        "mode": "background",
+    });
+
+    let result = tool.execute(&test_ctx(), "call-5", params).await.unwrap();
+    assert!(!result.is_error);
+
+    let status: serde_json::Value = serde_json::from_str(&result.output).unwrap();
+    assert_eq!(status["status"], "spawned");
+    assert_eq!(status["mode"], "background");
+    assert!(status["child_session_id"].is_string());
+
+    // Provider should not have been called yet (spawned async).
+    assert!(provider.requests().is_empty());
+}
+
+#[tokio::test]
+async fn test_background_subagent_publishes_completion_notification() {
+    let registry = build_registry();
+    let (tool, provider, event_bus, _dir) = build_provider_and_tool(registry);
+
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["background done".into()],
+        ..Default::default()
+    });
+
+    let params = json!({
+        "agent": "rust-coder",
+        "task": "run in background",
+        "mode": "background",
+    });
+
+    let ctx = test_ctx();
+    let mut rx = event_bus.subscribe();
+    let result = tool.execute(&ctx, "call-6", params).await.unwrap();
+    let status: serde_json::Value = serde_json::from_str(&result.output).unwrap();
+    let child_id = status["child_session_id"].as_str().unwrap();
+
+    // Should observe SubagentSpawned then SubagentCompleted.
+    let mut saw_spawned = false;
+    let mut saw_completed = false;
+    for _ in 0..50 {
+        if let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(100), rx.recv()).await {
+            match event {
+                SystemEvent::SubagentSpawned { parent_session_id, child_session_id, agent }
+                    if child_session_id.to_string() == child_id && agent == "rust-coder" =>
+                {
+                    saw_spawned = true;
+                    assert_eq!(parent_session_id, ctx.session_id);
+                }
+                SystemEvent::SubagentCompleted { parent_session_id, child_session_id, success }
+                    if child_session_id.to_string() == child_id =>
+                {
+                    saw_completed = true;
+                    assert!(success);
+                    assert_eq!(parent_session_id, ctx.session_id);
+                }
+                _ => {}
+            }
+            if saw_spawned && saw_completed {
+                break;
+            }
+        }
+    }
+
+    assert!(saw_spawned, "expected SubagentSpawned event");
+    assert!(saw_completed, "expected SubagentCompleted event");
+
+    // The provider eventually served the child request.
+    let requests = provider.requests();
+    assert!(!requests.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// SubagentTool tool filtering
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_subagent_filters_child_tools() {
+    // ts-coder profile allows only `read`.
+    let profile = AgentProfile::parse_markdown(&profile_md("ts-coder", "Writes TS", Some(&["read"]))).unwrap();
+    let mut registry = AgentRegistry::default();
+    registry.register(profile);
+
+    let provider = MockProvider::new();
+    let event_bus = EventBus::default();
+    let dir = TempDir::new().unwrap();
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(EchoTool::new("read")));
+    tools.register(Arc::new(EchoTool::new("write")));
+    tools.register(Arc::new(EchoTool::new("grep")));
+    let tool = SubagentTool::new(
+        registry,
+        Arc::new(provider.clone()),
+        tools,
+        event_bus,
+        dir.path().to_path_buf(),
+    );
+
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["only read allowed".into()],
+        ..Default::default()
+    });
+
+    let params = json!({
+        "agent": "ts-coder",
+        "task": "read something",
+    });
+
+    let result = tool.execute(&test_ctx(), "call-7", params).await.unwrap();
+    assert_eq!(result.output, "only read allowed");
+
+    // The child request must only carry the `read` tool definition.
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    let tool_names: Vec<_> = requests[0].tools.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(tool_names, vec!["read"]);
+}
+
+#[tokio::test]
+async fn test_subagent_no_tool_filter_passes_all_tools() {
+    let registry = build_registry();
+    let (tool, provider, _bus, dir) = build_provider_and_tool(registry);
+
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["all tools".into()],
+        ..Default::default()
+    });
+
+    let params = json!({
+        "agent": "rust-coder",
+        "task": "use all tools",
+    });
+
+    let _dir = dir;
+    let result = tool.execute(&test_ctx(), "call-8", params).await.unwrap();
+    assert_eq!(result.output, "all tools");
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    let mut tool_names: Vec<_> = requests[0].tools.iter().map(|t| t.name.clone()).collect();
+    tool_names.sort();
+    assert_eq!(tool_names, vec!["read", "write"]);
+}
+
+// ---------------------------------------------------------------------------
+// Cancellation
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_cancelling_parent_token_cancels_child() {
+    let registry = build_registry();
+    let (tool, _provider, _bus, _dir) = build_provider_and_tool(registry);
+
+    let token = CancellationToken::new();
+    token.cancel(); // cancel before the child even starts
+
+    let params = json!({
+        "agent": "rust-coder",
+        "task": "this will be cancelled",
+        "mode": "foreground",
+    });
+
+    let ctx = ToolContext {
+        session_id: test_ctx().session_id,
+        message_id: test_ctx().message_id,
+        workspace_dir: test_ctx().workspace_dir.clone(),
+        cancellation_flag: token.flag(),
+    };
+
+    let err = tool.execute(&ctx, "call-9", params).await.unwrap_err();
+    assert!(matches!(err, ToolError::ExecutionFailed(_)));
+    assert_eq!(err.to_string(), "tool execution failed: cancelled");
+}
+
+// ---------------------------------------------------------------------------
+// SubagentTool definition
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_subagent_tool_definition() {
+    let registry = build_registry();
+    let provider = MockProvider::new();
+    let event_bus = EventBus::default();
+    let dir = TempDir::new().unwrap();
+    let tool = SubagentTool::new(
+        registry,
+        Arc::new(provider),
+        ToolRegistry::new(),
+        event_bus,
+        dir.path().to_path_buf(),
+    );
+
+    assert_eq!(tool.name(), "subagent");
+    assert!(!tool.description().is_empty());
+
+    let schema = tool.parameters_schema();
+    assert_eq!(schema["type"], "object");
+    assert_eq!(schema["properties"]["agent"]["type"], "string");
+    assert_eq!(schema["properties"]["task"]["type"], "string");
+    assert_eq!(schema["properties"]["mode"]["type"], "string");
+    let required = schema["required"].as_array().unwrap();
+    assert!(required.iter().any(|v| v == "agent"));
+    assert!(required.iter().any(|v| v == "task"));
+}
