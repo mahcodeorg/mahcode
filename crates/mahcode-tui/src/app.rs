@@ -382,9 +382,6 @@ impl App {
                     }
                 }
             }
-            KeyCode::Char('?') => {
-                self.active_modal = Some(TuiModal::Help);
-            }
             KeyCode::Tab => {
                 self.side_panel = match self.side_panel {
                     SidePanelMode::None => SidePanelMode::Telemetry,

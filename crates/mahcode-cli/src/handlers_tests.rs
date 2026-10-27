@@ -452,3 +452,10 @@ fn non_quit_keys_never_exit() {
         assert!(!tui_should_quit(key, &app), "{key:?} should not quit the TUI");
     }
 }
+
+#[test]
+fn tui_tick_rate_is_30_fps() {
+    // 33 ms per tick ≈ 30 FPS: the gradient running animation stays fluid
+    // instead of stuttering at the old 4 FPS (250 ms).
+    assert_eq!(TUI_TICK_RATE, Duration::from_millis(33));
+}

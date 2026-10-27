@@ -37,8 +37,9 @@ use crate::error::CliError;
 const DAEMON_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long to wait for a daemon reply after submitting a user message.
 const WS_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
-/// Tick rate of the TUI event loop.
-const TUI_TICK_RATE: Duration = Duration::from_millis(250);
+/// Tick rate of the TUI event loop: 33 ms ≈ 30 FPS, which keeps the
+/// gradient running animation fluid instead of stuttering at 4 FPS.
+const TUI_TICK_RATE: Duration = Duration::from_millis(33);
 
 /// Daemon paths shared by every handler; only host/port are overridden per
 /// invocation.

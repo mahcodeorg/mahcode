@@ -208,12 +208,14 @@ fn unknown_server_messages_are_no_ops() {
 }
 
 #[test]
-fn help_modal_opens_and_closes() {
+fn question_mark_types_into_input_buffer() {
     let mut app = App::new();
     app.handle_key_event(char_key('?'), &ws_sender());
-    assert!(matches!(app.active_modal, Some(TuiModal::Help)));
-
-    app.handle_key_event(esc(), &ws_sender());
+    assert_eq!(app.input.buffer, "?");
+    assert_eq!(app.active_modal, None);
+    // Users can type full sentences containing question marks.
+    type_text(&mut app, " what is this?", &ws_sender());
+    assert_eq!(app.input.buffer, "? what is this?");
     assert_eq!(app.active_modal, None);
 }
 
@@ -324,7 +326,7 @@ fn step_progress_accumulates_token_usage() {
 #[test]
 fn app_is_cloneable() {
     let mut app = App::new();
-    app.handle_key_event(char_key('?'), &ws_sender());
+    app.active_modal = Some(TuiModal::Help);
     app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
 
     let clone = app.clone();
@@ -377,10 +379,6 @@ fn slash_help_opens_help_modal() {
     type_text(&mut app, "/help", &ws_sender());
     app.handle_key_event(enter(), &ws_sender());
 
-    assert!(matches!(app.active_modal, Some(TuiModal::Help)));
-    // ? still opens help as well.
-    app.handle_key_event(esc(), &ws_sender());
-    app.handle_key_event(char_key('?'), &ws_sender());
     assert!(matches!(app.active_modal, Some(TuiModal::Help)));
 }
 

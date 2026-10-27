@@ -120,16 +120,19 @@ impl App {
 
         // ---- running animation at the bottom of the transcript ----
         //
-        // Indented by 2 columns so it aligns with the transcript card and
-        // text instead of sticking out at column 0. When not running nothing
-        // is rendered (0 rows).
+        // The animation lives on the last row of the transcript area,
+        // indented by 2 columns, and never renders when `!self.is_running`.
+        // `Clear` blots out the row first so nothing from a previous frame
+        // bleeds through. The animation is one row above the input card, so
+        // it can never collide with the input card's cyan left border.
         if self.is_running {
             let anim_area = Rect::new(
-                transcript_x.saturating_add(2),
+                areas.transcript.x.saturating_add(2),
                 areas.transcript.y.saturating_add(areas.transcript.height.saturating_sub(1)),
-                transcript_width.saturating_sub(2),
+                areas.transcript.width.saturating_sub(4),
                 1,
             );
+            Clear.render(anim_area, buf);
             render_running_animation(buf, anim_area, self.animation_tick);
         }
 
