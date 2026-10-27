@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 5 (`mahcode-server`) Unit 5.1 COMPLETE — crate scaffolded, SQLite persistence engine implemented, all gates green; 365/365 tests passing across the workspace; zero clippy warnings. Ready for Phase 5 Unit 5.2 (Axum HTTP/WebSocket daemon).
+**Current Status:** Phase 5 (`mahcode-server`) Unit 5.2 COMPLETE — structured JSONL transcript engine (`TranscriptEntry`, `TranscriptManager`) appending `<session_id>.jsonl` and `<session_id>.overseer.jsonl`; all gates green; 377/377 tests passing across the workspace; zero clippy warnings.
 **Last Updated:** 2026-10-27
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -80,6 +80,7 @@
 
 ### Phase 5: Daemon Server & API (`mahcode-server`)
 - [x] **Unit 5.1**: `mahcode-server` crate setup & SQLite persistence engine — root `Cargo.toml` members/default-members updated; `crates/mahcode-server/Cargo.toml` (rusqlite, tokio, serde, thiserror, chrono, uuid, tempfile dev-dep); `error.rs` (`ServerError` with `Io`/`Sqlite`/`Serialization`/`DuplicatePath`/`NotFoundSession`/`NotFoundProject`); `db.rs` (`Database` over `Mutex<rusqlite::Connection>`, WAL/NORMAL/foreign_keys ON/busy_timeout 5000 PRAGMAs, full DDL for `projects`/`sessions`/`messages`/`tool_calls`/`overseer_runs` with `ON DELETE CASCADE`, `ProjectRecord`/`SessionRecord`/`MessageRecord`/`ToolCallRecord`/`OverseerRunRecord`, all CRUD methods from the unit spec); `lib.rs` + `lib_tests.rs` (exports + error conversions) and `db_tests.rs` (PRAGMAs, project/session CRUD, subagent hierarchy, messages with thinking + token usage, tool calls, overseer runs, FK cascade) — all gates pass.
+- [x] **Unit 5.2**: Structured JSONL transcript engine — `transcript.rs` (`TranscriptEntry` with `step_index`, `timestamp`, `role`, `content`, `thinking`, `tool_calls`, `token_usage`, `duration_ms`; `TranscriptManager` with `base_dir`, `new`, `session_path`, `overseer_path`, `append_step`, `read_steps` with `limit`, `append_overseer_run`, `read_overseer_runs` with `limit`; lazy base-dir creation, single JSON line + `\n` per record, missing file ⇒ empty vec, corrupted lines skipped with a warning); `transcript_tests.rs` (12 tests: directory creation on append, append/read order, missing file empty, last-N limit, overseer append/read, corrupted-line tolerance, optional-field round trip, distinct paths); `lib.rs` gains `pub mod transcript` with `TranscriptEntry`/`TranscriptManager` re-exports and `#[cfg(test)] mod transcript_tests`; `db.rs` adds `Serialize`/`Deserialize` to `OverseerRunRecord` — all gates pass.
 
 ---
 
@@ -141,6 +142,10 @@
 | Test Suite | `cargo test --workspace` | **Pass — 365/365 tests** (2026-10-27, Phase 5 Unit 5.1; +14 `mahcode-server` tests: 5 `lib_tests` + 9 `db_tests`) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 5 Unit 5.1) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — `mahcode-server` largest file db.rs 715 / db_tests.rs 570 (hard cap 1,000; target 300–600); workspace max unchanged overseer.rs 779 lines |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 5 Unit 5.2) |
+| Test Suite | `cargo test --workspace` | **Pass — 377/377 tests** (2026-10-27, Phase 5 Unit 5.2; +12 `mahcode-server` transcript tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 5 Unit 5.2) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — `mahcode-server` largest file db.rs 716 / db_tests.rs 570; transcript.rs 202 / transcript_tests.rs 339 (hard cap 1,000; target 200–400); workspace max unchanged overseer.rs 779 lines |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

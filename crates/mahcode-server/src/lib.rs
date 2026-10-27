@@ -13,13 +13,17 @@
 
 pub mod db;
 pub mod error;
+pub mod transcript;
 
 pub use db::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
 };
 pub use error::ServerError;
+pub use transcript::{TranscriptEntry, TranscriptManager};
 
 #[cfg(test)]
 mod lib_tests;
 #[cfg(test)]
 mod db_tests;
+#[cfg(test)]
+mod transcript_tests;

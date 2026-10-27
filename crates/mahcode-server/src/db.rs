@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use rusqlite::{params, types::Type, Connection, Error};
+use serde::{Deserialize, Serialize};
 use tracing::debug;
 use uuid::Uuid;
 
@@ -146,7 +147,7 @@ pub struct ToolCallRecord {
 }
 
 /// A persisted overseer run record.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OverseerRunRecord {
     pub id: String,
     pub session_id: SessionId,
