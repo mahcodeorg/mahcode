@@ -12,7 +12,7 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
@@ -158,12 +158,13 @@ pub struct ModalWidget<'a> {
 
 impl<'a> ModalWidget<'a> {
     /// The rectangle the modal occupies inside `area`. List modals (model
-    /// picker, sessions) clamp to 68 columns wide and 16 rows tall; other
-    /// modals keep the previous 80%/65% sizing.
+    /// picker, sessions) are 75% x 70% of the terminal clamped to 76–86
+    /// columns by 20–26 rows; other modals keep the previous 80%/65%
+    /// sizing.
     fn popup_rect(&self, area: Rect) -> Rect {
         match self.modal {
             TuiModal::ModelPicker | TuiModal::Sessions => {
-                modal_rect(area, 60, 50, 40, 68, 10, 16)
+                modal_rect(area, 75, 70, 76, 86, 20, 26)
             }
             _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
         }
@@ -190,7 +191,7 @@ impl<'a> Widget for ModalWidget<'a> {
 
         let mut block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(self.theme.border_active));
+            .border_style(Style::default().fg(Color::Rgb(40, 40, 48)));
         // List-based modals draw their own header line (title left, `esc`
         // right); the remaining variants use the block title.
         if !matches!(self.modal, TuiModal::ModelPicker | TuiModal::Sessions) {

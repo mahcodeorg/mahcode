@@ -17,14 +17,14 @@ use crate::app::SidePanelMode;
 /// one-row status line at the very bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutAreas {
-    /// Top header bar, one row tall: connection dot, session title, and the
-    /// active model name right-aligned.
+    /// Top header bar, one row tall: connection dot and the session title.
     pub header: Rect,
-    /// Main transcript viewport (center/left column), spanning every row
-    /// below the header and above the input band.
+    /// Main transcript viewport (left column), spanning every row below the
+    /// header and above the input band. Expands to the full body width when
+    /// the side panel is `None`.
     pub transcript: Rect,
-    /// Optional right-hand side drawer, 30% of the body width. Present when a
-    /// side panel mode is active.
+    /// Optional right-hand side drawer: 28% of the body width with a 30
+    /// column minimum. Present when a side panel mode is active.
     pub side_drawer: Option<Rect>,
     /// Bottom input card: four rows tall — a dark-surface card with a single
     /// left accent border holding the buffer and the
@@ -36,10 +36,15 @@ pub struct LayoutAreas {
 }
 
 /// Split `area` into header / body / input / status bands, then split the
-/// body into the transcript viewport and an optional 30% side drawer.
+/// body into the transcript viewport and an optional side drawer.
 ///
 /// The header takes 1 row, the body every remaining row above the input
 /// band (4 rows) and the status line (1 row).
+///
+/// With a side panel active the body splits 72% transcript / 28% side
+/// drawer, where the drawer is clamped to a minimum of 30 columns so it
+/// stays usable on narrow terminals. Without a side panel the transcript
+/// takes the full body width.
 ///
 /// # Panics
 ///
@@ -61,9 +66,14 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
 
     let (transcript, side_drawer) = match side_panel {
         Some(_) => {
+            // 28% of the body for the drawer, never below 30 columns;
+            // the transcript takes the remainder (72% on typical sizes).
+            let drawer_width = (f64::from(body.width) * 0.28).round() as u16;
+            let drawer_width = drawer_width.max(30).min(body.width);
+            let transcript_width = body.width.saturating_sub(drawer_width);
             let parts = Layout::default()
                 .direction(Direction::Horizontal)
-                .constraints([Constraint::Percentage(70), Constraint::Percentage(30)])
+                .constraints([Constraint::Length(transcript_width), Constraint::Length(drawer_width)])
                 .split(body);
             (parts[0], Some(parts[1]))
         }

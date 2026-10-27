@@ -7,7 +7,10 @@
 //! - a bold session-title header,
 //! - a `Context` section with total tokens, percent of the context window
 //!   used, and an estimated spend,
-//! - an `▼ Overseer & MCP` section with one row per overseer/MCP process,
+//! - an `▼ Overseer` section (watcher, onstop, compact — all idle by
+//!   default),
+//! - an `▼ MCP & Tools` section (wirellm-gateway — connected),
+//! - an empty line between the two sections,
 //! - the project directory on the bottom row.
 
 use ratatui::style::{Modifier, Style};
@@ -61,8 +64,9 @@ struct StatusRow {
     active: bool,
 }
 
-/// The overseer/MCP processes shown in the telemetry panel.
-const OVERSEER_ROWS: [StatusRow; 4] = [
+/// The overseer processes shown in the `▼ Overseer` section — all idle by
+/// default.
+const OVERSEER_ROWS: [StatusRow; 3] = [
     StatusRow {
         name: "watcher",
         status: "Idle",
@@ -78,14 +82,16 @@ const OVERSEER_ROWS: [StatusRow; 4] = [
         status: "Idle",
         active: false,
     },
-    StatusRow {
-        name: "wirellm-gateway",
-        status: "Connected",
-        active: true,
-    },
 ];
 
-/// Name column width inside the `▼ Overseer & MCP` section.
+/// The MCP services & tools shown in the `▼ MCP & Tools` section.
+const MCP_ROWS: [StatusRow; 1] = [StatusRow {
+    name: "wirellm-gateway",
+    status: "Connected",
+    active: true,
+}];
+
+/// Name column width inside the telemetry status sections.
 const STATUS_NAME_WIDTH: usize = 16;
 
 /// Builds the telemetry side-panel readout.
@@ -98,10 +104,12 @@ const STATUS_NAME_WIDTH: usize = 16;
 /// 64% used                     <- percent of the context window
 /// $0.19 spent                  <- estimated spend
 ///                              <- empty row
-/// ▼ Overseer & MCP             <- section header
-/// ● watcher          Active    <- green dot / green status
-/// ● onstop           Active
-/// ● compact          Idle      <- gray dot / gray status
+/// ▼ Overseer                   <- section header
+/// ● watcher          Idle      <- gray dot / gray status (idle by default)
+/// ● onstop           Idle
+/// ● compact          Idle
+///                              <- empty row
+/// ▼ MCP & Tools                <- section header
 /// ● wirellm-gateway  Connected <- green dot / green status
 ///                              <- empty row
 /// ~/work/mahcode               <- project directory
@@ -145,11 +153,36 @@ pub(crate) fn telemetry_lines(
     lines.push(Line::from(Span::styled(format!("${spend:.2} spent"), muted)));
     lines.push(Line::from(""));
 
+    // ▼ Overseer — watcher, onstop, compact (idle by default).
     lines.push(Line::from(Span::styled(
-        "▼ Overseer & MCP".to_string(),
+        "▼ Overseer".to_string(),
         section_style,
     )));
     for row in OVERSEER_ROWS {
+        let color = if row.active {
+            theme.success
+        } else {
+            theme.text_muted
+        };
+        lines.push(Line::from(vec![
+            Span::styled("● ".to_string(), Style::default().fg(color)),
+            Span::styled(
+                format!("{:<STATUS_NAME_WIDTH$}", row.name),
+                muted,
+            ),
+            Span::styled(row.status.to_string(), Style::default().fg(color)),
+        ]));
+    }
+
+    // Empty line between the two sections.
+    lines.push(Line::from(""));
+
+    // ▼ MCP & Tools — wirellm-gateway (connected).
+    lines.push(Line::from(Span::styled(
+        "▼ MCP & Tools".to_string(),
+        section_style,
+    )));
+    for row in MCP_ROWS {
         let color = if row.active {
             theme.success
         } else {

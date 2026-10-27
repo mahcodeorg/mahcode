@@ -38,17 +38,14 @@ const HEADER_CONNECTED_DOT: Color = Color::Rgb(74, 222, 128);
 const HEADER_DISCONNECTED_DOT: Color = Color::Rgb(239, 68, 68);
 /// Session title foreground (`rgb(240, 240, 245)`).
 const HEADER_TITLE_FG: Color = Color::Rgb(240, 240, 245);
-/// Active model name foreground (`rgb(170, 175, 190)`).
-const HEADER_MODEL_FG: Color = Color::Rgb(170, 175, 190);
 
 impl App {
     /// Renders one full frame: header bar, transcript, side drawer, input
     /// bar, status line, running animation, and any active modal overlay.
     ///
     /// The header bar occupies a single row at the top: a connection dot
-    /// (green when connected, red otherwise), the session title in bold
-    /// readable text, and the active model name right-aligned in secondary
-    /// text.
+    /// (green when connected, red otherwise) followed by the session title
+    /// in bold readable text. There is no model readout in the header.
     ///
     /// # Panics
     ///
@@ -80,15 +77,6 @@ impl App {
             ),
         ]))
         .render(Rect::new(areas.header.x, areas.header.y, left_width, 1), buf);
-
-        let model = self.active_model.as_deref().unwrap_or("—");
-        let model_width = model.chars().count().min(areas.header.width as usize) as u16;
-        let model_x = areas.header.x.saturating_add(areas.header.width.saturating_sub(model_width));
-        Paragraph::new(Line::from(Span::styled(
-            model,
-            Style::default().fg(HEADER_MODEL_FG),
-        )))
-        .render(Rect::new(model_x, areas.header.y, model_width, 1), buf);
 
         // ---- central transcript viewport ----
         // While a turn is running the bottom row of the transcript area is
@@ -127,42 +115,22 @@ impl App {
         }
 
         // ---- optional right-hand side drawer ----
+        //
+        // The drawer is a real layout column (never a floating overlay):
+        // a single subtle vertical left border, no title in the border,
+        // 2 columns of left padding from the divider and 1 row of top
+        // padding inside.
         if let Some(drawer) = areas.side_drawer {
-            let (title, body) = match self.side_panel {
-                SidePanelMode::Telemetry => ("Telemetry".to_string(), String::new()),
-                SidePanelMode::Subagent(index) => (
-                    format!("Subagent {index}"),
-                    self.subagents
-                        .get(index)
-                        .map(|agent| format!("{} — {}", agent.agent, agent.status))
-                        .unwrap_or_else(|| "—".to_string()),
-                ),
-                SidePanelMode::Overseer(_) => (
-                    "Overseer".to_string(),
-                    self.overseer_runs
-                        .last()
-                        .map(|run| {
-                            format!(
-                                "{} — {} ({} ms)",
-                                run.recipe, run.action_taken, run.duration_ms
-                            )
-                        })
-                        .unwrap_or_else(|| "—".to_string()),
-                ),
-                SidePanelMode::None => ("—".to_string(), "—".to_string()),
-            };
             let drawer_block = Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Rgb(40, 40, 48)))
-                .title(title);
-            let drawer_inner = drawer_block.inner(drawer);
-            // 1-col left and 1-row top padding so text does not slam
-            // against the drawer borders.
-            let drawer_inner = Rect::new(
-                drawer_inner.x.saturating_add(1),
+                .borders(Borders::LEFT)
+                .border_style(Style::default().fg(Color::Rgb(40, 40, 48)));
+            let mut drawer_inner = drawer_block.inner(drawer);
+            // 2-col left padding from the divider `│`, 1-row top padding.
+            drawer_inner = Rect::new(
+                drawer_inner.x.saturating_add(2),
                 drawer_inner.y.saturating_add(1),
                 drawer_inner.width.saturating_sub(2),
-                drawer_inner.height.saturating_sub(2),
+                drawer_inner.height.saturating_sub(1),
             );
             drawer_block.render(drawer, buf);
             match self.side_panel {
@@ -179,13 +147,36 @@ impl App {
                     )))
                     .render(drawer_inner, buf);
                 }
-                _ => {
+                SidePanelMode::Subagent(index) => {
+                    let body = self
+                        .subagents
+                        .get(index)
+                        .map(|agent| format!("{} — {}", agent.agent, agent.status))
+                        .unwrap_or_else(|| "—".to_string());
                     Paragraph::new(Line::from(Span::styled(
                         body,
                         Style::default().fg(self.theme.text_muted),
                     )))
                     .render(drawer_inner, buf);
                 }
+                SidePanelMode::Overseer(_) => {
+                    let body = self
+                        .overseer_runs
+                        .last()
+                        .map(|run| {
+                            format!(
+                                "{} — {} ({} ms)",
+                                run.recipe, run.action_taken, run.duration_ms
+                            )
+                        })
+                        .unwrap_or_else(|| "—".to_string());
+                    Paragraph::new(Line::from(Span::styled(
+                        body,
+                        Style::default().fg(self.theme.text_muted),
+                    )))
+                    .render(drawer_inner, buf);
+                }
+                SidePanelMode::None => {}
             }
         }
 
@@ -241,11 +232,12 @@ impl App {
 
         // ---- modal overlay ----
         if let Some(modal) = &self.active_modal {
-            // List modals are clamped to 68 columns wide and 16 rows tall;
-            // other modals keep the previous 80%/65% sizing.
+            // List modals (model picker, sessions) are 75% x 70% of the
+            // terminal, clamped to 76–86 columns by 20–26 rows and centered
+            // on the whole window; other modals keep the previous sizing.
             let popup = match modal {
                 TuiModal::ModelPicker | TuiModal::Sessions => {
-                    modal_rect(area, 60, 50, 40, 68, 10, 16)
+                    modal_rect(area, 75, 70, 76, 86, 20, 26)
                 }
                 _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
             };

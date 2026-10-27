@@ -26,13 +26,28 @@ fn layout_splits_into_header_body_input_and_status_bands() {
 }
 
 #[test]
-fn layout_side_drawer_takes_thirty_percent_of_body() {
+fn layout_side_drawer_takes_twenty_eight_percent_of_body() {
     let areas = layout(full_area(), Some(SidePanelMode::Telemetry));
 
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
     assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
+    // 28% of 100 columns is 28, clamped up to the 30 column minimum.
     assert_eq!(areas.transcript, Rect::new(0, 1, 70, 34));
     assert_eq!(drawer, Rect::new(70, 1, 30, 34));
+    assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
+    assert_eq!(drawer.y, areas.transcript.y);
+    assert_eq!(drawer.height, areas.transcript.height);
+}
+
+#[test]
+fn layout_side_drawer_is_28_percent_on_wide_terminals() {
+    let areas = layout(Rect::new(0, 0, 200, 40), Some(SidePanelMode::Telemetry));
+
+    let drawer = areas.side_drawer.expect("drawer present for a side panel");
+    // 28% of 200 columns is 56, above the 30 column minimum.
+    assert_eq!(areas.header, Rect::new(0, 0, 200, 1));
+    assert_eq!(areas.transcript, Rect::new(0, 1, 144, 34));
+    assert_eq!(drawer, Rect::new(144, 1, 56, 34));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -63,8 +78,9 @@ fn layout_still_splits_body_into_transcript_and_drawer_on_tiny_terminals() {
     let areas = layout(Rect::new(0, 0, 80, 7), Some(SidePanelMode::Telemetry));
 
     assert_eq!(areas.header, Rect::new(0, 0, 80, 1));
-    assert_eq!(areas.transcript, Rect::new(0, 1, 56, 1));
-    assert_eq!(areas.side_drawer, Some(Rect::new(56, 1, 24, 1)));
+    // 28% of 80 is 22, clamped up to the 30 column minimum.
+    assert_eq!(areas.transcript, Rect::new(0, 1, 50, 1));
+    assert_eq!(areas.side_drawer, Some(Rect::new(50, 1, 30, 1)));
 }
 
 #[test]

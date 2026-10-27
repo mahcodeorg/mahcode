@@ -161,8 +161,9 @@ fn modal_title_falls_back_to_variant_name() {
 
 /// Geometry of the focused-search modals inside an 80x24 render area.
 fn focused_modal_geometry(area: Rect) -> (Rect, Rect) {
-    // List modals clamp to 60% width/50% height, max 68x16.
-    let popup = modal_rect(area, 60, 50, 40, 68, 10, 16);
+    // List modals are 75% x 70% of the terminal, clamped to 76–86 columns
+    // by 20–26 rows. On an 80x24 area that clamps to 76x20 at x=2, y=2.
+    let popup = modal_rect(area, 75, 70, 76, 86, 20, 26);
     let inner = Block::default().borders(Borders::ALL).inner(popup);
     (popup, inner)
 }
@@ -587,15 +588,15 @@ fn list_modal_scrolls_keep_selected_row_in_viewport() {
     assert!(row.contains("●"));
     assert!(row.contains("session 24"));
 
-    // Scrolled content starts below the content region top: row 10 holds
-    // "session 19", not "session 0".
+    // Scrolled content starts below the content region top: row 6 holds
+    // "session 11", not "session 0".
     let first_row: String = buf.content()[(content_start_y as usize) * area.width as usize..]
         [..area.width as usize]
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
     assert!(!first_row.contains("session 0"));
-    assert!(first_row.contains("session 19"));
+    assert!(first_row.contains("session 11"));
 }
 
 #[test]
