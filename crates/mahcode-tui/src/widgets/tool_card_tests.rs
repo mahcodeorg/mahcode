@@ -441,3 +441,35 @@ fn tool_card_render_generic_handles_null_arguments() {
     assert!(text.contains("unknown"));
     assert!(!text.contains("null"));
 }
+
+#[test]
+fn tool_card_widget_renders_diff_from_old_and_new_string_arguments() {
+    let state = ToolCardState {
+        tool_name: "edit".to_string(),
+        arguments: json!({
+            "path": "hello.txt",
+            "old_string": "hello world",
+            "new_string": "hello beautiful world"
+        }),
+        output: Some("Successfully replaced 1 occurrence(s) in hello.txt".to_string()),
+        completed: true,
+        ..Default::default()
+    };
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let area = Rect::new(0, 0, 80, 6);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(text.contains("✓ edit hello.txt"));
+    assert!(text.contains("-hello world"));
+    assert!(text.contains("+hello beautiful world"));
+    // Verify colors
+    let removed_row = &buf.content()[(2 * 80)..(3 * 80)];
+    let added_row = &buf.content()[(3 * 80)..(4 * 80)];
+    assert!(removed_row.iter().any(|c| c.style().bg == Some(Color::Rgb(50, 20, 20))));
+    assert!(added_row.iter().any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20))));
+}

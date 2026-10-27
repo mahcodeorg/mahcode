@@ -305,9 +305,38 @@ impl<'a> ToolCardWidget<'a> {
     /// full-width dark green / dark red backgrounds for additions and
     /// deletions. Diffs are truncated to the first 8 visible lines with a
     /// muted `... (+N more lines)` indicator.
+    ///
+    /// For `edit` tools, the actual modified text is often passed in arguments
+    /// (`old_string` and `new_string`). If these are present, a unified diff
+    /// is constructed directly from them so the user sees the real changes.
     fn render_diff(&self, lines: &mut Vec<Line<'static>>, width: u16) {
-        let patch = self.state.output.as_deref().unwrap_or("");
-        let mut patch_lines: Vec<&str> = patch.split('\n').collect();
+        let synthesized_diff;
+        let patch_source = if let (Some(old_str), Some(new_str)) = (
+            self.state.arguments.get("old_string").and_then(Value::as_str),
+            self.state.arguments.get("new_string").and_then(Value::as_str),
+        ) {
+            let mut diff_lines = Vec::new();
+            for line in old_str.lines() {
+                diff_lines.push(format!("-{line}"));
+            }
+            for line in new_str.lines() {
+                diff_lines.push(format!("+{line}"));
+            }
+            synthesized_diff = diff_lines.join("\n");
+            &synthesized_diff
+        } else if let Some(patch_arg) = self
+            .state
+            .arguments
+            .get("patch")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+        {
+            patch_arg
+        } else {
+            self.state.output.as_deref().unwrap_or("")
+        };
+
+        let mut patch_lines: Vec<&str> = patch_source.split('\n').collect();
         while patch_lines.last().is_some_and(|line| line.is_empty()) {
             patch_lines.pop();
         }
