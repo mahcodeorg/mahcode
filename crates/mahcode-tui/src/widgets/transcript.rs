@@ -35,6 +35,13 @@ mod transcript_tests;
 pub enum TranscriptItem {
     /// A user message.
     User(String),
+    /// A user message queued while a turn is running: rendered immediately
+    /// with a `[Queued]` badge alongside the text, and editable or
+    /// cancellable before it is dispatched.
+    QueuedUser {
+        text: String,
+        id: usize,
+    },
     /// An assistant message with optional thinking and tool calls.
     ///
     /// `duration` is `None` while the turn is still streaming and `Some`
@@ -267,6 +274,33 @@ impl<'a> TranscriptWidget<'a> {
                         })
                         .collect::<Vec<_>>(),
                 );
+                lines.push(Line::from(""));
+                lines
+            }
+            TranscriptItem::QueuedUser { text, .. } => {
+                if text.trim().is_empty() {
+                    return Vec::new();
+                }
+                // Two columns are reserved for the gap between the magenta
+                // left bar and the text.
+                let text_width = width.saturating_sub(2);
+                let mut lines = vec![Line::from("")];
+                let mut first = true;
+                for mut line in self.markdown_lines(text, text_width) {
+                    if first {
+                        line.spans.insert(
+                            0,
+                            Span::styled(
+                                "[Queued] ",
+                                Style::default()
+                                    .fg(self.theme.warning)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                        );
+                        first = false;
+                    }
+                    lines.push(line);
+                }
                 lines.push(Line::from(""));
                 lines
             }
@@ -577,7 +611,10 @@ impl<'a> Widget for TranscriptWidget<'a> {
                 .saturating_add(line_index)
                 .saturating_add(start)
                 .saturating_sub(offset);
-            let is_user = matches!(group.item, Some(TranscriptItem::User(_)));
+            let is_user = matches!(
+                group.item,
+                Some(TranscriptItem::User(_) | TranscriptItem::QueuedUser { .. })
+            );
             let rect = GroupRect {
                 x: area.x,
                 y: render_y,

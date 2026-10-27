@@ -49,7 +49,9 @@ pub mod modals;
 pub use modals::{ModalWidget, QuestionState, TuiModal};
 
 pub mod app;
-pub use app::{AbortState, App, OverseerRunInfo, SidePanelMode, SubagentInfo};
+pub use app::{
+    AbortState, App, QueuedMessage, OverseerRunInfo, SidePanelMode, SubagentInfo,
+};
 
 pub mod clipboard;
 pub use clipboard::ClipboardError;

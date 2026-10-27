@@ -4,7 +4,7 @@
 //! Tests live in this sibling file per the project's mandatory test-separation
 //! rule: never at the bottom of `app.rs`.
 
-use super::app_tests::{enter, type_text};
+use super::app_tests::{enter, type_text, ws_sender};
 use super::*;
 
 use crate::{TuiModal, TuiWsSender, WsCommand, WsServerMessage};
@@ -13,15 +13,15 @@ use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent};
 #[test]
 fn subscribed_message_marks_connection() {
     let mut app = App::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: None }, &ws_sender());
     assert!(app.connected);
 
     app.handle_server_message(WsServerMessage::Error {
         message: "boom".to_string(),
-    });
+    }, &ws_sender());
     assert!(!app.connected);
 
-    app.handle_server_message(WsServerMessage::Pong);
+    app.handle_server_message(WsServerMessage::Pong, &ws_sender());
     assert!(app.connected);
 }
 
@@ -32,17 +32,17 @@ fn subscribed_message_preserves_existing_session_id_on_none() {
     let id2 = SessionId::new();
 
     // 1. Initial subscription with Some(id1)
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id1) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id1) }, &ws_sender());
     assert!(app.connected);
     assert_eq!(app.active_session_id, Some(id1));
 
     // 2. Subsequent subscription with None does NOT overwrite active_session_id
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: None }, &ws_sender());
     assert!(app.connected);
     assert_eq!(app.active_session_id, Some(id1));
 
     // 3. Subsequent subscription with Some(id2) updates active_session_id
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id2) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id2) }, &ws_sender());
     assert!(app.connected);
     assert_eq!(app.active_session_id, Some(id2));
 }
@@ -104,7 +104,7 @@ fn global_error_surfaces_without_active_session() {
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
         session_id: None,
         message: "daemon down".to_string(),
-    }));
+    }), &ws_sender());
 
     match app.transcript.items().last() {
         Some(TranscriptItem::System(text)) => assert_eq!(text, "Error: daemon down"),
@@ -117,17 +117,17 @@ fn events_for_other_sessions_are_ignored() {
     let mut app = App::new();
     let active = SessionId::new();
     let other = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(active) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(active) }, &ws_sender());
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
         session_id: other,
         message_id: MessageId::new(),
         delta: "leak".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
         session_id: Some(other),
         message: "leak error".into(),
-    }));
+    }), &ws_sender());
 
     assert!(app.transcript.items().is_empty());
     assert!(app.pending_assistant.is_none());
@@ -137,12 +137,12 @@ fn events_for_other_sessions_are_ignored() {
 fn session_status_changed_idle_stops_running() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     app.is_running = true;
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionStatusChanged {
         session_id: session,
         status: SessionStatus::Idle,
-    }));
+    }), &ws_sender());
     assert!(!app.is_running);
 }
 
@@ -153,7 +153,7 @@ fn session_status_changed_running_keeps_running() {
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionStatusChanged {
         session_id: SessionId::new(),
         status: SessionStatus::Running,
-    }));
+    }), &ws_sender());
     assert!(app.is_running);
 }
 
@@ -161,7 +161,7 @@ fn session_status_changed_running_keeps_running() {
 fn session_renamed_updates_title_and_available_sessions() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     app.available_sessions.push(crate::modals::SessionSummary {
         id: session,
         title: "Old Title".to_string(),
@@ -172,7 +172,7 @@ fn session_renamed_updates_title_and_available_sessions() {
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionRenamed {
         session_id: session,
         title: "New Title".to_string(),
-    }));
+    }), &ws_sender());
 
     assert_eq!(app.session_title, "New Title");
     assert_eq!(

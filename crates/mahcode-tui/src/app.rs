@@ -161,6 +161,12 @@ pub struct App {
     pub status_hint: Option<String>,
     /// Ticks remaining before [`App::status_hint`] expires.
     pub status_hint_ttl: u64,
+    /// Messages queued while a turn is running, oldest first. Each one renders
+    /// immediately in the transcript with a `[Queued]` badge and is dispatched
+    /// when the active turn completes.
+    pub queued_messages: Vec<QueuedMessage>,
+    /// Monotonically increasing id handed to newly queued messages.
+    pub queued_next_id: usize,
     /// Hook for copying text to the system clipboard. Defaults to the OS
     /// clipboard (`pbcopy`/`xclip`/`wl-copy` via [`crate::clipboard`]); tests
     /// inject a stub so no real clipboard is touched.
@@ -197,6 +203,8 @@ impl Default for App {
             git_branch: String::new(),
             status_hint: None,
             status_hint_ttl: 0,
+            queued_messages: Vec::new(),
+            queued_next_id: 0,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_assistant: None,
         }
@@ -230,6 +238,8 @@ impl Clone for App {
             git_branch: self.git_branch.clone(),
             status_hint: self.status_hint.clone(),
             status_hint_ttl: self.status_hint_ttl,
+            queued_messages: self.queued_messages.clone(),
+            queued_next_id: self.queued_next_id,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_assistant: self.pending_assistant.clone(),
         }
@@ -263,6 +273,8 @@ impl std::fmt::Debug for App {
             .field("git_branch", &self.git_branch)
             .field("status_hint", &self.status_hint)
             .field("status_hint_ttl", &self.status_hint_ttl)
+            .field("queued_messages", &self.queued_messages)
+            .field("queued_next_id", &self.queued_next_id)
             .field("copy_to_clipboard", &"fn pointer")
             .field("pending_assistant", &self.pending_assistant)
             .finish()
@@ -273,6 +285,14 @@ impl std::fmt::Debug for App {
 // file-size cap. Same module as `App`, so its methods are callable on `self`.
 #[path = "app_modal.rs"]
 mod app_modal;
+
+// Queued-message handling (queue, edit, delete, auto-dispatch), sliced out
+// to keep app.rs under the file-size cap. Same module as `App`, so its
+// methods are callable on `self`.
+#[path = "app_queue.rs"]
+mod app_queue;
+
+pub use self::app_queue::QueuedMessage;
 
 impl App {
     /// Creates a fresh app with the dark theme, no modal, and the abort
@@ -470,11 +490,21 @@ impl App {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                     return; // view-only: editing the input bar is disabled
                 }
+                // A focused queued message is cancelled instead of editing
+                // the input buffer.
+                if self.delete_focused_queued() {
+                    return;
+                }
                 self.input.backspace();
             }
             KeyCode::Enter => {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                     return; // view-only: sending messages to the child session is disabled
+                }
+                // A focused queued message is popped back into the input
+                // buffer for editing instead of submitting the current buffer.
+                if self.pop_focused_queued_into_input() {
+                    return;
                 }
                 if let Some(content) = self.input.submit() {
                     let command = content
@@ -521,7 +551,6 @@ impl App {
                             )));
                         }
                         _ => {
-                            self.transcript.push(TranscriptItem::User(content.clone()));
                             let session_id = match self.active_session_id {
                                 Some(id) => id,
                                 None => {
@@ -535,12 +564,30 @@ impl App {
                                     id
                                 }
                             };
-                            ws_sender.send(WsCommand::SendMessage {
-                                session_id,
-                                content,
-                                model: self.active_model.clone(),
-                            });
-                            self.is_running = true;
+                            if self.is_running {
+                                // A turn is already active: queue the message
+                                // instead of interrupting it. It renders at
+                                // once with a `[Queued]` badge and is
+                                // dispatched when the active turn completes.
+                                let id = self.queued_next_id;
+                                self.queued_next_id = id.wrapping_add(1);
+                                self.queued_messages.push(QueuedMessage {
+                                    id,
+                                    content: content.clone(),
+                                });
+                                self.transcript.push(TranscriptItem::QueuedUser {
+                                    text: content,
+                                    id,
+                                });
+                            } else {
+                                self.transcript.push(TranscriptItem::User(content.clone()));
+                                ws_sender.send(WsCommand::SendMessage {
+                                    session_id,
+                                    content,
+                                    model: self.active_model.clone(),
+                                });
+                                self.is_running = true;
+                            }
                         }
                     }
                 }
@@ -566,6 +613,14 @@ impl App {
             KeyCode::Char(c) => {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                     return; // view-only: cannot type into the child session
+                }
+                // `e` pops a focused queued message back into the input
+                // buffer for editing; `x` cancels it.
+                if c == 'e' && self.pop_focused_queued_into_input() {
+                    return;
+                }
+                if c == 'x' && self.delete_focused_queued() {
+                    return;
                 }
                 self.input.insert_char(c);
             }
@@ -634,8 +689,13 @@ impl App {
         self.transcript.replace_at(pending.transcript_index, item);
     }
 
-    /// Incorporates one server message into app state.
-    pub fn handle_server_message(&mut self, msg: WsServerMessage) {
+    /// Incorporates one server message into app state. `ws_sender` is used to
+    /// dispatch the next queued message when the active turn completes.
+    pub fn handle_server_message(
+        &mut self,
+        msg: WsServerMessage,
+        ws_sender: &TuiWsSender,
+    ) {
         match msg {
             WsServerMessage::Subscribed { session_id } => {
                 self.connected = true;
@@ -712,12 +772,20 @@ impl App {
                     }
                     SystemEvent::SessionStatusChanged { status, .. } => {
                         if status == SessionStatus::Idle {
-                            self.is_running = false;
+                            // Drain the queue before stopping: the next queued
+                            // message starts a fresh turn and keeps the app
+                            // running.
+                            if !self.dispatch_next_queued(ws_sender) {
+                                self.is_running = false;
+                            }
                         }
                     }
                     SystemEvent::TurnCompleted { .. } => {
-                        self.is_running = false;
                         let Some(pending) = self.pending_assistant.take() else {
+                            // No turn to finalize: just drain the queue.
+                            if !self.dispatch_next_queued(ws_sender) {
+                                self.is_running = false;
+                            }
                             return;
                         };
                         let thinking = pending.thinking.map(|thinking| thinking.finish());
@@ -729,6 +797,12 @@ impl App {
                         };
 
                         self.transcript.replace_at(pending.transcript_index, item);
+                        // Stay running while queued messages remain: dispatch
+                        // the next one now. Only stop when the queue is
+                        // drained.
+                        if !self.dispatch_next_queued(ws_sender) {
+                            self.is_running = false;
+                        }
                     }
                     SystemEvent::ErrorOccurred { message, .. } => {
                         self.is_running = false;
@@ -875,3 +949,7 @@ mod app_clipboard_tests;
 #[cfg(test)]
 #[path = "app_subagent_tests.rs"]
 mod app_subagent_tests;
+
+#[cfg(test)]
+#[path = "app_queued_tests.rs"]
+mod app_queued_tests;

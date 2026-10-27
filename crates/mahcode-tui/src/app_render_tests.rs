@@ -40,7 +40,7 @@ fn status_line_shows_session_token_metric() {
     app.cwd = "/Users/nc/work/mahcode".to_string();
     app.git_branch = "feature-input-box".to_string();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
         session_id: session,
         step_index: 0,
@@ -49,7 +49,7 @@ fn status_line_shows_session_token_metric() {
             ..Default::default()
         },
         duration_ms: 0,
-    }));
+    }), &ws_sender());
 
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     let text = buf_text(&buf);
@@ -78,7 +78,7 @@ fn status_line_shows_zero_token_metric_before_any_usage() {
 fn telemetry_drawer_renders_open_code_readout() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
         session_id: session,
         step_index: 0,
@@ -88,7 +88,7 @@ fn telemetry_drawer_renders_open_code_readout() {
             ..Default::default()
         },
         duration_ms: 0,
-    }));
+    }), &ws_sender());
     app.side_panel = SidePanelMode::Telemetry;
     app.cwd = "/Users/nc/work/mahcode".to_string();
 
@@ -319,13 +319,13 @@ fn render_shows_user_message_card() {
 fn render_shows_thinking_indicator_while_turn_streams() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     let message_id = MessageId::new();
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
         session_id: session,
         message_id,
         delta: "planning the edit".into(),
-    }));
+    }), &ws_sender());
 
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
@@ -340,13 +340,13 @@ fn render_shows_thinking_indicator_while_turn_streams() {
 fn render_shows_turn_footer_after_completion() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     let message_id = MessageId::new();
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
         session_id: session,
         message_id,
         delta: "Done.".into(),
-    }));
+    }), &ws_sender());
     // Backdate the turn start so the footer shows 1.2s.
     app.pending_assistant
         .as_mut()
@@ -355,7 +355,7 @@ fn render_shows_turn_footer_after_completion() {
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
         duration_ms: 1200,
-    }));
+    }), &ws_sender());
 
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);

@@ -439,8 +439,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.16B) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 954 lines (hard cap 1,000) |
 
-| Phase 9 Unit 9.17 | Subagent Delegation Block UX & Internal Clipboard Copy | **DONE** | 100% | `crates/mahcode-tui/src/widgets/tool_card.rs` delegation header (`⚡ <agent> — <task>` running / `✓ <agent> — <task>` completed / `✗ <agent> — <task>` failed); `crates/mahcode-tui/src/widgets/input.rs` view-only mode (`[Subagent session: view-only]`, locked input); `crates/mahcode-tui/src/clipboard.rs` OS clipboard copy (`c` key on selected message/code block); modular split into `app_modal.rs`, `app_clipboard_tests.rs`, `app_subagent_tests.rs` keeping all files < 954 lines (Phase 9 Unit 9.17) |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.17) |
+| Phase 9 Unit 9.18 | Queued Messages UX with Edit & Delete | **DONE** | 100% | Messages sent while agent is running queue with `[Queued]` badge; focused queued messages editable with `e`/`Enter` and deletable with `x`/`Backspace`; auto-dispatching next queued turn on `TurnCompleted`/`SessionIdle`; modular `app_queue.rs` & `app_queued_tests.rs` (302 tests in `mahcode-tui`, 791/791 workspace tests pass) (Phase 9 Unit 9.18) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.18) |
+| Test Suite | `cargo test --workspace` | **Pass — 791/791 tests** (2026-10-27, Phase 9 Unit 9.18; all 14 queued messages unit tests pass) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.18) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 955 lines (hard cap 1,000) |
 | Test Suite | `cargo test --workspace` | **Pass — 777/777 tests** (2026-10-27, Phase 9 clippy warning fix; no test changes, all existing tests pass) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 clippy warning fix: `clippy::type_complexity` resolved via new `ClipboardCopier` type alias used in `app.rs` and `app_clipboard_tests.rs`; `clippy::items_after_test_module` resolved by moving `item_copy_text` and `first_fenced_code_block` before the `clipboard_tests` module in `clipboard.rs`) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 954 / `clipboard.rs` 184 / `app_clipboard_tests.rs` 188 lines (hard cap 1,000) |

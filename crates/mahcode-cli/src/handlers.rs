@@ -254,7 +254,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
         tokio::select! {
             msg = client.next() => match msg {
-                Some(msg) => app.handle_server_message(msg),
+                Some(msg) => app.handle_server_message(msg, &sender),
                 None => break, // client shut down: the daemon is gone
             },
             event = events.next() => match event {

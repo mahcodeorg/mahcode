@@ -95,19 +95,19 @@ fn subagent_status_updates_on_completed_and_failed_events() {
     let mut app = App::new();
     let parent = SessionId::new();
     let child = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(parent) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(parent) }, &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentSpawned {
         parent_session_id: parent,
         child_session_id: child,
         agent: "researcher".to_string(),
-    }));
+    }), &ws_sender());
     assert_eq!(app.subagents[0].status, "running");
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentCompleted {
         parent_session_id: parent,
         child_session_id: child,
         success: true,
-    }));
+    }), &ws_sender());
     assert_eq!(app.subagents[0].status, "completed");
 
     let failing = SessionId::new();
@@ -115,11 +115,11 @@ fn subagent_status_updates_on_completed_and_failed_events() {
         parent_session_id: parent,
         child_session_id: failing,
         agent: "frontend-coder".to_string(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentCompleted {
         parent_session_id: parent,
         child_session_id: failing,
         success: false,
-    }));
+    }), &ws_sender());
     assert_eq!(app.subagents[1].status, "failed");
 }

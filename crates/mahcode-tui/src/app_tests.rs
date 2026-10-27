@@ -134,13 +134,13 @@ fn server_events_track_subagents() {
     let parent = SessionId::new();
     let child = SessionId::new();
 
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(parent) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(parent) }, &ws_sender());
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentSpawned {
         parent_session_id: parent,
         child_session_id: child,
         agent: "rust-coder".to_string(),
-    }));
+    }), &ws_sender());
     assert_eq!(app.subagents.len(), 1);
     assert_eq!(app.subagents[0].session_id, child);
     assert_eq!(app.subagents[0].agent, "rust-coder");
@@ -150,7 +150,7 @@ fn server_events_track_subagents() {
         parent_session_id: parent,
         child_session_id: child,
         success: true,
-    }));
+    }), &ws_sender());
     assert_eq!(app.subagents[0].status, "completed");
 
     let failing = SessionId::new();
@@ -158,12 +158,12 @@ fn server_events_track_subagents() {
         parent_session_id: parent,
         child_session_id: failing,
         agent: "frontend-coder".to_string(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentCompleted {
         parent_session_id: parent,
         child_session_id: failing,
         success: false,
-    }));
+    }), &ws_sender());
     assert_eq!(app.subagents.len(), 2);
     assert_eq!(app.subagents[1].status, "failed");
 
@@ -172,7 +172,7 @@ fn server_events_track_subagents() {
         parent_session_id: parent,
         child_session_id: SessionId::new(),
         success: true,
-    }));
+    }), &ws_sender());
     assert_eq!(app.subagents.len(), 2);
 }
 
@@ -181,14 +181,14 @@ fn server_events_track_overseer_runs() {
     let mut app = App::new();
     let session = SessionId::new();
 
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::OverseerRunCompleted {
         session_id: session,
         recipe: "watcher".to_string(),
         action_taken: "send_message (poke)".to_string(),
         duration_ms: 420,
-    }));
+    }), &ws_sender());
     assert_eq!(app.overseer_runs.len(), 1);
     assert_eq!(app.overseer_runs[0].session_id, session);
     assert_eq!(app.overseer_runs[0].recipe, "watcher");
@@ -198,12 +198,12 @@ fn server_events_track_overseer_runs() {
 #[test]
 fn unknown_server_messages_are_no_ops() {
     let mut app = App::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: None }, &ws_sender());
     assert!(app.connected);
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::SessionCreated {
         session_id: SessionId::new(),
-    }));
+    }), &ws_sender());
     assert!(app.connected);
     assert!(app.subagents.is_empty());
 }
@@ -278,7 +278,7 @@ fn keys_are_consumed_by_modal_instead_of_abort_or_input() {
 fn step_progress_accumulates_token_usage() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     let usage = TokenUsage {
         input_tokens: 10_000,
@@ -292,13 +292,13 @@ fn step_progress_accumulates_token_usage() {
         step_index: 0,
         token_usage: usage,
         duration_ms: 42,
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
         session_id: session,
         step_index: 1,
         token_usage: usage,
         duration_ms: 43,
-    }));
+    }), &ws_sender());
 
     assert_eq!(app.session_token_usage.input_tokens, 20_000);
     assert_eq!(app.session_token_usage.output_tokens, 8_000);
@@ -319,7 +319,7 @@ fn step_progress_accumulates_token_usage() {
             ..Default::default()
         },
         duration_ms: 0,
-    }));
+    }), &ws_sender());
     assert_eq!(app.session_token_usage.input_tokens, 20_000);
     assert_eq!(app.token_metric(), "28.0K (21%)");
 }
@@ -328,7 +328,7 @@ fn step_progress_accumulates_token_usage() {
 fn app_is_cloneable() {
     let mut app = App::new();
     app.active_modal = Some(TuiModal::Help);
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: None }, &ws_sender());
 
     let clone = app.clone();
     assert!(matches!(clone.active_modal, Some(TuiModal::Help)));
@@ -479,19 +479,19 @@ fn modal_filter_typing_and_backspace() {
 fn thinking_delta_streams_thinking_trace() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     let message_id = MessageId::new();
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
         session_id: session,
         message_id,
         delta: "let me ".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
         session_id: session,
         message_id,
         delta: "think".into(),
-    }));
+    }), &ws_sender());
 
     // The in-progress turn is tracked and streamed into the transcript.
     let pending = app.pending_assistant.expect("pending assistant is tracked");
@@ -512,19 +512,19 @@ fn thinking_delta_streams_thinking_trace() {
 fn token_delta_streams_content_without_thinking() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     let message_id = MessageId::new();
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
         session_id: session,
         message_id,
         delta: "Hello ".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
         session_id: session,
         message_id,
         delta: "world".into(),
-    }));
+    }), &ws_sender());
 
     let items = app.transcript.items();
     assert_eq!(items.len(), 1);
@@ -547,7 +547,7 @@ fn token_delta_streams_content_without_thinking() {
 fn tool_started_renders_running_tool_card() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     let message_id = MessageId::new();
     let call_id = "call_read_1".to_string();
@@ -556,7 +556,7 @@ fn tool_started_renders_running_tool_card() {
         message_id,
         call_id: call_id.clone(),
         tool_name: "read".into(),
-    }));
+    }), &ws_sender());
 
     assert!(app.pending_assistant.is_some());
     match &app.transcript.items()[0] {
@@ -572,7 +572,7 @@ fn tool_started_renders_running_tool_card() {
 fn tool_completed_marks_tool_card() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     let message_id = MessageId::new();
     let call_id = "call_read_1".to_string();
@@ -581,13 +581,13 @@ fn tool_completed_marks_tool_card() {
         message_id,
         call_id: call_id.clone(),
         tool_name: "read".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
         session_id: session,
         message_id,
         call_id,
         is_error: false,
-    }));
+    }), &ws_sender());
 
     match &app.transcript.items()[0] {
         TranscriptItem::Assistant { tools, .. } => {
@@ -603,13 +603,13 @@ fn tool_completed_marks_tool_card() {
         message_id,
         call_id: "call_bad".to_string(),
         tool_name: "shell".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
         session_id: session,
         message_id,
         call_id: "call_bad".to_string(),
         is_error: true,
-    }));
+    }), &ws_sender());
     match &app.transcript.items()[0] {
         TranscriptItem::Assistant { tools, .. } => {
             assert_eq!(tools.len(), 2);
@@ -624,7 +624,7 @@ fn tool_completed_marks_tool_card() {
 fn turn_completed_pushes_finalized_assistant_message() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     let message_id = MessageId::new();
     let call_id = "call_1".to_string();
@@ -632,29 +632,29 @@ fn turn_completed_pushes_finalized_assistant_message() {
         session_id: session,
         message_id,
         delta: "planning the edit".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
         session_id: session,
         message_id,
         delta: "Done.".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolStarted {
         session_id: session,
         message_id,
         call_id: call_id.clone(),
         tool_name: "edit".into(),
-    }));
+    }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
         session_id: session,
         message_id,
         call_id,
         is_error: false,
-    }));
+    }), &ws_sender());
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
         duration_ms: 42,
-    }));
+    }), &ws_sender());
 
     let items = app.transcript.items();
     assert_eq!(items.len(), 1);
@@ -681,12 +681,12 @@ fn turn_completed_pushes_finalized_assistant_message() {
 fn turn_completed_with_no_pending_turn_is_no_op() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
         duration_ms: 0,
-    }));
+    }), &ws_sender());
 
     assert!(app.transcript.items().is_empty());
     assert!(app.pending_assistant.is_none());
@@ -696,12 +696,12 @@ fn turn_completed_with_no_pending_turn_is_no_op() {
 fn error_occurred_pushes_system_message() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
         session_id: Some(session),
         message: "boom".to_string(),
-    }));
+    }), &ws_sender());
 
     match app.transcript.items().last() {
         Some(TranscriptItem::System(text)) => assert_eq!(text, "Error: boom"),
@@ -713,7 +713,7 @@ fn error_occurred_pushes_system_message() {
 fn is_running_true_while_turn_streams_and_false_on_completion() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     assert!(!app.is_running);
 
     type_text(&mut app, "ping", &ws_sender());
@@ -723,7 +723,7 @@ fn is_running_true_while_turn_streams_and_false_on_completion() {
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
         session_id: session,
         duration_ms: 5,
-    }));
+    }), &ws_sender());
     assert!(!app.is_running);
 }
 
@@ -731,13 +731,13 @@ fn is_running_true_while_turn_streams_and_false_on_completion() {
 fn is_running_cleared_on_error_occurred() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
     app.is_running = true;
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ErrorOccurred {
         session_id: Some(session),
         message: "boom".to_string(),
-    }));
+    }), &ws_sender());
     assert!(!app.is_running);
     match app.transcript.items().last() {
         Some(TranscriptItem::System(text)) => assert_eq!(text, "Error: boom"),
@@ -784,14 +784,14 @@ fn esc_while_running_does_not_arm_abort_state() {
 fn token_delta_finishes_active_thinking() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
 
     let message_id = MessageId::new();
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
         session_id: session,
         message_id,
         delta: "planning the edit".into(),
-    }));
+    }), &ws_sender());
     let pending = app.pending_assistant.clone().expect("pending assistant tracked");
     let thinking = pending.thinking.expect("thinking state created");
     assert!(thinking.is_active);
@@ -800,7 +800,7 @@ fn token_delta_finishes_active_thinking() {
         session_id: session,
         message_id,
         delta: "Done.".into(),
-    }));
+    }), &ws_sender());
     let pending = app.pending_assistant.expect("pending assistant tracked");
     let thinking = pending.thinking.expect("thinking state still present");
     assert!(!thinking.is_active, "thinking should freeze once tokens stream");
