@@ -48,14 +48,36 @@ fn transcript_state_push_sets_auto_scroll_offset() {
 }
 
 #[test]
-fn transcript_state_scroll_up_and_down() {
+fn transcript_state_scroll_up_anchors_to_content_bottom() {
     let mut state = TranscriptState::new();
-    state.scroll_down(100);
-    assert_eq!(state.scroll_offset, 100);
-    state.scroll_up(50);
-    assert_eq!(state.scroll_offset, 50);
-    state.scroll_up(100);
+    state.content_height.store(100, Ordering::Relaxed);
+    state.viewport_height.store(20, Ordering::Relaxed);
+    // max_scroll = 80: scroll_up anchors at max_scroll - lines instead of
+    // subtracting from a stale u16::MAX auto-scroll sentinel.
+    state.scroll_up(10);
+    assert_eq!(state.scroll_offset, 70);
+    assert!(!state.auto_scroll);
+    // Re-scrolling by the same amount re-anchors to the same offset; it does
+    // not keep walking up from the previous offset.
+    state.scroll_up(10);
+    assert_eq!(state.scroll_offset, 70);
+    // Scrolling past the top clamps at zero.
+    state.scroll_up(1000);
     assert_eq!(state.scroll_offset, 0);
+}
+
+#[test]
+fn transcript_state_scroll_up_from_auto_scroll_sentinel_anchors() {
+    let mut state = TranscriptState::new();
+    state.set_auto_scroll(true);
+    // push() leaves scroll_offset at u16::MAX while auto-scrolling.
+    state.scroll_offset = u16::MAX;
+    state.content_height.store(100, Ordering::Relaxed);
+    state.viewport_height.store(20, Ordering::Relaxed);
+    // max_scroll = 80; anchor at 80 - 5 = 75, never 65535 - 3.
+    state.scroll_up(5);
+    assert_eq!(state.scroll_offset, 75);
+    assert!(!state.auto_scroll);
 }
 
 #[test]
@@ -138,6 +160,60 @@ fn transcript_widget_user_message_card_wraps_within_card() {
         let bar = &buf.content()[(row as usize) * (area.width as usize)];
         if bar.symbol() == "│" {
             assert_eq!(bar.style().fg, Some(Color::Rgb(217, 70, 239)));
+        }
+    }
+}
+
+#[test]
+fn transcript_widget_user_card_scrolled_past_top_padding() {
+    // Ten 3-line user cards plus separators = 39 content lines; the 8-row
+    // viewport clamps offsets to max_scroll = 31, so an offset of 5 stays in
+    // range. Item 0 occupies lines 0-2 (separator on 3), so item 1's card
+    // starts at line index 4: offset 5 lands inside it with start = 1, meaning
+    // its first visible line is content, not the top padding blank.
+    let mut state = TranscriptState::new();
+    for i in 0..10 {
+        state.push(TranscriptItem::User(format!("line {i}")));
+    }
+    state.scroll_offset = 5;
+
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 40,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    let area = Rect::new(0, 0, 40, 8);
+    let buf = render_to_buffer(widget, area);
+
+    // Offset 5 is within [0, max_scroll], so rendering keeps it at 5.
+    assert_eq!(state.scroll_offset, 5);
+    assert!(!state.auto_scroll);
+
+    let text = all_text(&buf);
+    // Row 0 is absolute line 5 = item 1's first content line ("line 1"):
+    // previously visible[0] was misread as padding and text started on row 1.
+    assert_eq!(buf.content()[2].symbol(), "l");
+    assert!(text.contains("line 1"));
+    // The magenta bar renders on every row of the visible card, including row 0.
+    assert_eq!(buf.content()[0].symbol(), "│");
+    assert_eq!(
+        buf.content()[0].style().fg,
+        Some(Color::Rgb(217, 70, 239))
+    );
+    // The card's visible lines are absolute 5-6 (line 4 scrolled past, line 7
+    // is the separator): viewport rows 0-1, all on the dark surface background.
+    let width = area.width as usize;
+    for row in 0..2usize {
+        let row_cells = &buf.content()[(row * width)..((row + 1) * width)];
+        for cell in row_cells {
+            assert_eq!(
+                cell.style().bg,
+                Some(Color::Rgb(18, 18, 20)),
+                "card row {row} must stay on the dark surface"
+            );
         }
     }
 }

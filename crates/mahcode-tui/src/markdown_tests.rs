@@ -19,6 +19,21 @@ fn line_text(line: &Line) -> String {
     line.spans.iter().map(|span| span.content.as_ref()).collect()
 }
 
+/// A blank line carries no visible text (no spans, or only empty spans).
+fn is_blank(line: &Line) -> bool {
+    line.spans.is_empty() || line.spans.iter().all(|span| span.content.is_empty())
+}
+
+/// Blank line indices in the rendered output.
+fn blank_lines(text: &Text) -> Vec<usize> {
+    text.lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| is_blank(line))
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// The base style used for ordinary paragraph text.
 fn base_style(theme: &TuiTheme) -> Style {
     Style::default().fg(theme.text_primary).bg(theme.bg)
@@ -53,6 +68,55 @@ fn paragraphs_are_separated_by_blank_lines() {
     assert_eq!(line_text(&text.lines[0]), "one");
     assert!(text.lines[1].spans.is_empty(), "blank separator line");
     assert_eq!(line_text(&text.lines[2]), "two");
+}
+
+#[test]
+fn wrapped_paragraph_has_no_blank_lines_between_wrapped_lines() {
+    let renderer = MarkdownRenderer::new();
+    let theme = TuiTheme::dark();
+    let text = renderer.render(
+        "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll",
+        &theme,
+        24,
+    );
+    assert!(text.lines.len() > 1, "paragraph should wrap: {:?}", text.lines);
+    // Lines wrapped within the same paragraph flow tight: zero blank lines
+    // between them.
+    assert!(
+        text.lines.iter().all(|line| {
+            !line.spans.is_empty()
+                && line.spans.iter().any(|span| !span.content.is_empty())
+        }),
+        "wrapped paragraph lines must stay tight: {:?}",
+        text.lines
+    );
+}
+
+#[test]
+fn single_blank_line_between_paragraph_and_heading() {
+    let text = render("a short paragraph\n\n# Heading");
+    assert_eq!(blank_lines(&text), vec![1], "one blank between blocks");
+    assert_eq!(line_text(&text.lines[0]), "a short paragraph");
+    assert_eq!(line_text(&text.lines[2]), "# Heading");
+}
+
+#[test]
+fn single_blank_line_between_paragraph_and_code_block() {
+    let text = render("a short paragraph\n\n```text\ncode\n```");
+    assert_eq!(blank_lines(&text), vec![1], "one blank between blocks");
+    assert_eq!(line_text(&text.lines[0]), "a short paragraph");
+    assert!(
+        line_text(&text.lines[2]).starts_with("┌─ text"),
+        "code block follows the single blank line"
+    );
+}
+
+#[test]
+fn single_blank_line_between_two_headings() {
+    let text = render("# First\n\n## Second");
+    assert_eq!(blank_lines(&text), vec![1], "one blank between blocks");
+    assert_eq!(line_text(&text.lines[0]), "# First");
+    assert_eq!(line_text(&text.lines[2]), "## Second");
 }
 
 #[test]

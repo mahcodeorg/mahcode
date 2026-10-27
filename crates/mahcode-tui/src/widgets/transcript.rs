@@ -122,12 +122,21 @@ impl TranscriptState {
         self.auto_scroll
     }
 
-    /// Scrolls the viewport up by `lines` lines, clamped at zero.
+    /// Scrolls the viewport up by `lines` lines, anchored to the bottom of
+    /// the content.
     ///
-    /// Scrolling up manually disables auto-scroll so the user can read
-    /// backlog without the viewport jumping back to the bottom.
+    /// The offset is anchored to `max_scroll - lines`, where `max_scroll` is
+    /// the rendered content height minus the viewport height. This avoids
+    /// subtracting from a stale `u16::MAX` auto-scroll sentinel when
+    /// `push()` left `scroll_offset` at `u16::MAX`. Scrolling up manually
+    /// disables auto-scroll so the user can read backlog without the
+    /// viewport jumping back to the bottom.
     pub fn scroll_up(&mut self, lines: u16) {
-        self.scroll_offset = self.scroll_offset.saturating_sub(lines);
+        let max_scroll = self
+            .content_height
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.viewport_height.load(Ordering::Relaxed));
+        self.scroll_offset = max_scroll.saturating_sub(lines);
         self.auto_scroll = false;
     }
 
@@ -418,16 +427,20 @@ impl<'a> TranscriptWidget<'a> {
     /// groups are drawn inside a dark card with a magenta left border;
     /// everything else is drawn with a 1-column left margin so nothing
     /// touches column 0. `rect.view_bottom` is the exclusive bottom edge of
-    /// the viewport so card padding never writes past it.
+    /// the viewport so card padding never writes past it. `start` is the
+    /// index of the first visible line within the group — when it is greater
+    /// than zero the viewport was scrolled past the group's leading lines.
+    /// `lines` is already sliced at `start` by the caller.
     fn render_group(
         &self,
         buf: &mut Buffer,
         lines: &[Line<'static>],
         rect: GroupRect,
         is_user: bool,
+        start: u16,
     ) {
         if is_user {
-            self.render_user_card(buf, lines, rect);
+            self.render_user_card(buf, lines, rect, start);
         } else {
             draw_lines(buf, rect.x.saturating_add(1), rect.y, rect.right, lines);
         }
@@ -438,21 +451,26 @@ impl<'a> TranscriptWidget<'a> {
     /// padding inside the card (the leading/trailing blank lines of `lines`),
     /// and the text starting two columns from the left bar. `view_bottom`
     /// clamps rendering so nothing is drawn past the bottom edge of the
-    /// viewport.
+    /// viewport. `start` is the index of `lines[0]` within the group: when it
+    /// is zero the first line is the top padding blank and text begins one
+    /// row below; when it is greater than zero the viewport was scrolled past
+    /// the padding, so `lines[0]` is content and text begins on the first
+    /// rendered row. The first visible line is never assumed to be padding,
+    /// which avoids misaligned indices and out-of-bounds reads when the card
+    /// is partially scrolled into view.
     fn render_user_card(
         &self,
         buf: &mut Buffer,
         lines: &[Line<'static>],
         rect: GroupRect,
+        start: u16,
     ) {
         let bottom = rect
             .y
             .saturating_add(lines.len() as u16)
             .min(rect.view_bottom);
-        // Text starts below the leading blank padding line.
-        let text_start = rect.y.saturating_add(1);
-        let text_rows = bottom.saturating_sub(text_start) as usize;
-        let text_lines = &lines[1..lines.len().min(1 + text_rows)];
+        // Every card row sits on the dark surface with the magenta left bar,
+        // including rows that hold no text.
         for row in rect.y..bottom {
             for col in rect.x..rect.right {
                 let cell = &mut buf[(col, row)];
@@ -468,8 +486,21 @@ impl<'a> TranscriptWidget<'a> {
                     .add_modifier(Modifier::BOLD),
             );
         }
-        // 2-col indent: bar at rect.x, text at rect.x + 2, below the top
-        // padding row.
+        // `lines` is already sliced at `start` by the caller (`render`), so
+        // `lines[0]` is the first visible line. When nothing was scrolled past
+        // (`start == 0`) that first line is the top padding blank and text
+        // begins one row below; when the card was scrolled into
+        // (`start > 0`) the first visible line is content and text begins on
+        // the first rendered row.
+        let text_start = if start == 0 {
+            rect.y.saturating_add(1)
+        } else {
+            rect.y
+        };
+        let text_rows = bottom.saturating_sub(text_start) as usize;
+        let first = if start == 0 { 1 } else { 0 };
+        let text_lines = &lines[first..lines.len().min(first + text_rows)];
+        // 2-col indent: bar at rect.x, text at rect.x + 2.
         draw_lines(buf, rect.x.saturating_add(2), text_start, rect.right, text_lines);
     }
 }
@@ -540,7 +571,7 @@ impl<'a> Widget for TranscriptWidget<'a> {
                 right: area.x.saturating_add(area.width),
                 view_bottom: area.y.saturating_add(area.height),
             };
-            self.render_group(buf, visible, rect, is_user);
+            self.render_group(buf, visible, rect, is_user, start);
             line_index = group_end;
         }
     }

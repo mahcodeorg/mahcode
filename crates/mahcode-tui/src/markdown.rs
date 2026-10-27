@@ -540,12 +540,14 @@ impl RenderState<'_> {
         if lines.is_empty() {
             return;
         }
-        self.separate_block();
+        // `render_blocks` already inserted the single blank separator line
+        // preceding this block; do not add a second one here.
         self.text.lines.append(&mut lines);
     }
 
     fn render_code_block(&mut self, lang: &str, code: &str) {
-        self.separate_block();
+        // `render_blocks` already inserted the single blank separator line
+        // preceding this block.
         let line_prefix = self.block_indent_spans();
         let prefix_width: usize = line_prefix.iter().map(|span| span.content.len()).sum();
         let avail = self.width.saturating_sub(prefix_width);

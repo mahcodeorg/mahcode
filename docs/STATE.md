@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Units 9.12 through 9.15 delivered.
+**Current Status:** Phase 9 complete — Units 9.12 through 9.16B delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,7 +12,7 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 
 All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **740/740 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 128 Rust files ≤ 954 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
-**Last Updated:** 2026-10-27 (Unit 9.16A)
+**Last Updated:** 2026-10-27 (Unit 9.16B)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8), model name decoupling & bracketed paste (9.9), top bar header, telemetry polish, transcript padding, scrollable sessions modal & switching (9.10), 2-column responsive layout, clean header, telemetry sections, wide centered modal (9.11), config-driven provider routing, WireLLM default & transcript line wrapping (9.12), stream interruption, reconnection loader & auto-resume (9.13), session lifecycle — startup picker, lazy creation, background LLM titling, /rename & Ctrl+R, no tabs (9.14) [DONE], 'q' key crash fix, tool checkbox header, markdown tables, header gap & diff viewer (9.15) [DONE] |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7), full visual parity pass (9.8), model name decoupling & bracketed paste (9.9), top bar header, telemetry polish, transcript padding, scrollable sessions modal & switching (9.10), 2-column responsive layout, clean header, telemetry sections, wide centered modal (9.11), config-driven provider routing, WireLLM default & transcript line wrapping (9.12), stream interruption, reconnection loader & auto-resume (9.13), session lifecycle — startup picker, lazy creation, background LLM titling, /rename & Ctrl+R, no tabs (9.14) [DONE], 'q' key crash fix, tool checkbox header, markdown tables, header gap & diff viewer (9.15) [DONE], transcript scrolling anchor & tight paragraph spacing (9.16B) [DONE] |
 
 ---
 
@@ -188,6 +188,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 - [x] **Unit 9.13**: Turn completion lifecycle, transcript scrolling, block spacing, tool truncation & subline format — server publishes `TurnCompleted { session_id, duration_ms }` at end of `dispatch_turn`; TUI stops `is_running` + freezes thinking timer on `TurnCompleted`, freezes thinking on first `TokenDelta`, handles `SessionStatusChanged::Idle`, scrolls transcript with Up/Down/PageUp/PageDown (auto-scroll toggles), aligns running animation at `transcript.x + 2`, adds blank-line separators between thinking/markdown/tools, truncates tool output to 5 lines with `... (+N more lines)`, titles tool cards as `✓/●/✗ <tool> <arg>`, and defaults `model_label` to `"WireLLM / main"`.
 - [x] **Unit 9.14**: Session lifecycle (startup picker, lazy creation, background LLM titling, /rename & Ctrl+R, NO tabs)
 - [x] **Unit 9.15**: Fix 'q' key crash (Ctrl+C only; plain 'q' types into the input buffer), single-line tool card checkbox headers, markdown table rendering, header top gap & OpenCode diff viewer (`crates/mahcode-cli/src/handlers.rs`, `crates/mahcode-tui/src/widgets/tool_card.rs`, `crates/mahcode-tui/src/markdown.rs`, `crates/mahcode-tui/src/layout.rs` + sibling tests).
+- [x] **Unit 9.16B**: Fix transcript scrolling anchor (`TranscriptState::scroll_up` anchors `scroll_offset` to `max_scroll - lines` instead of subtracting from `u16::MAX`; `render_user_card` safely handles partially scrolled cards where `start > 0`) and tight paragraph line spacing (zero blank lines between lines wrapped within one paragraph; exactly 1 blank line between distinct paragraphs, headings, and code blocks) in `crates/mahcode-tui/src/widgets/transcript.rs`, `crates/mahcode-tui/src/markdown.rs`, plus tests in `transcript_tests.rs`, `markdown_tests.rs`, `app_tests.rs`.
 - [x] **Unit 9.16A**: Un-hijack '?' key, 30 FPS tick rate & clean running animation — `'?'` now falls through to `input.insert_char(c)` so users can type question marks freely (help moved to `/help`) in `crates/mahcode-tui/src/app.rs` (+ `app_tests.rs`); `TUI_TICK_RATE` 250 ms → 33 ms (30 FPS) in `crates/mahcode-cli/src/handlers.rs` (+ `handlers_tests.rs`); running animation repositioned to the last transcript row at `areas.transcript.x + 2` / width `areas.transcript.width - 4` with a `Clear` backdrop so it never overlaps the input card border in `crates/mahcode-tui/src/render.rs` (+ `app_render_tests.rs`).
 
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
@@ -432,6 +433,10 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 739/739 tests** (2026-10-27, Phase 9 Unit 9.15; +17 vs Unit 9.14 baseline: new 'q'-guard, tool card header/diff, markdown table, layout gap, and render tests) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.15) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 957 / `markdown.rs` 881 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.16B) |
+| Test Suite | `cargo test --workspace` | **Pass — 746/746 tests** (2026-10-27, Phase 9 Unit 9.16B; +7 vs Unit 9.15 baseline: 4 new transcript tests incl. scrolling anchor + partially-scrolled user card, 4 new markdown tight-spacing tests, app scroll test re-based on anchor semantics) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.16B) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 954 lines (hard cap 1,000) |
 
 ---
 

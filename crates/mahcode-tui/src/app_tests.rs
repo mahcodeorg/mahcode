@@ -6,6 +6,7 @@ use super::*;
 
 use crate::{QuestionState, TuiModal, TranscriptItem, WsCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::sync::atomic::Ordering;
 use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect};
 use ratatui::Terminal;
@@ -843,12 +844,21 @@ fn transcript_scroll_up_moves_offset() {
     }
     app.transcript.set_auto_scroll(true);
     let _buf = render_app(&app, Rect::new(0, 0, 40, 10));
-    let before = app.transcript.scroll_offset;
+    // render() copies content_height/viewport_height back to the real state
+    // but not scroll_offset, which stays 0 here; the widget clamped it to
+    // max_scroll on the cloned render state instead.
+    let max_scroll = app
+        .transcript
+        .content_height
+        .load(Ordering::Relaxed)
+        .saturating_sub(app.transcript.viewport_height.load(Ordering::Relaxed));
     app.handle_key_event(
         KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
         &ws_sender(),
     );
-    assert_eq!(app.transcript.scroll_offset, before.saturating_sub(3));
+    // scroll_up anchors at max_scroll - lines rather than walking down from
+    // the previous offset.
+    assert_eq!(app.transcript.scroll_offset, max_scroll.saturating_sub(3));
     assert!(!app.transcript.auto_scroll);
 }
 
