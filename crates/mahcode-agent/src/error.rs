@@ -57,7 +57,13 @@ pub enum AgentError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
-    /// A JSON (de)serialization failure.
+    /// A serialization failure (JSON or YAML).
     #[error("serialization error: {0}")]
-    Serialization(#[from] serde_json::Error),
+    Serialization(String),
+}
+
+impl From<serde_json::Error> for AgentError {
+    fn from(e: serde_json::Error) -> Self {
+        AgentError::Serialization(e.to_string())
+    }
 }

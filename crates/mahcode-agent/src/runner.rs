@@ -69,6 +69,12 @@ impl CancellationToken {
     pub fn flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.flag)
     }
+
+    /// Create a token that shares `flag` with another token, so cancelling
+    /// one cancels both.
+    pub fn shared(flag: Arc<AtomicBool>) -> Self {
+        Self { flag }
+    }
 }
 
 // ---------------------------------------------------------------------------

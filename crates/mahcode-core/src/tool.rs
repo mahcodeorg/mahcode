@@ -118,7 +118,11 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 ///
 /// Implementors describe themselves via `name`, `description`, and
 /// `parameters_schema`, then perform work in `execute`.
-pub trait AsyncTool {
+///
+/// Implementors must be `Send + Sync` so that [`Arc<dyn AsyncTool>`] can be
+/// moved and shared across thread boundaries (e.g. into a
+/// [`tokio::spawn`]ed subagent child runner).
+pub trait AsyncTool: Send + Sync {
     /// Tool name, e.g. `"read"`, `"write"`, `"grep"`.
     fn name(&self) -> &str;
 
@@ -222,6 +226,12 @@ impl ToolRegistry {
 impl Default for ToolRegistry {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl std::fmt::Debug for ToolRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.tools.keys()).finish()
     }
 }
 
