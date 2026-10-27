@@ -113,6 +113,7 @@ interface SubagentCardProps {
   session: Session
   selected: boolean
   activeTool: string | null
+  interrupted: boolean
   onSelect: (sessionId: SessionId) => void
 }
 
@@ -120,6 +121,7 @@ function SubagentCard({
   session,
   selected,
   activeTool,
+  interrupted,
   onSelect,
 }: SubagentCardProps): JSX.Element {
   const startedAt = new Date(session.created_at).getTime()
@@ -141,15 +143,20 @@ function SubagentCard({
     <section
       className={cn(
         "flex flex-col overflow-hidden border rounded-lg p-3",
-        isRunning
-          ? "border-terminal-accent/40 bg-terminal-surface/40"
-          : "border-terminal-border bg-terminal-bg/20",
+        interrupted
+          ? "border-terminal-danger/40 bg-terminal-danger/5"
+          : isRunning
+            ? "border-terminal-accent/40 bg-terminal-surface/40"
+            : "border-terminal-border bg-terminal-bg/20",
       )}
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <div className="flex items-center gap-2">
-          <Badge variant={statusVariant(session.status)} size="sm">
-            {statusLabel(session.status)}
+          <Badge
+            variant={interrupted ? "interrupted" : statusVariant(session.status)}
+            size="sm"
+          >
+            {interrupted ? "interrupted" : statusLabel(session.status)}
           </Badge>
           <Badge variant="subagent" size="sm">{session.agent}</Badge>
         </div>
@@ -194,6 +201,7 @@ interface SidebarProps {
   subagents: Session[]
   selectedSubagentSessionId: SessionId | null
   activeToolBySubagent: Record<SessionId, string | null>
+  interruptedIds: SessionId[]
   onSelectSubagent: (sessionId: SessionId | null) => void
   collapsed: boolean
   onToggleCollapse: () => void
@@ -205,6 +213,7 @@ export function Sidebar({
   subagents,
   selectedSubagentSessionId,
   activeToolBySubagent,
+  interruptedIds,
   onSelectSubagent,
   collapsed,
   onToggleCollapse,
@@ -331,6 +340,7 @@ export function Sidebar({
                   session={subagent}
                   selected={subagent.id === selectedSubagentSessionId}
                   activeTool={activeToolBySubagent[subagent.id] ?? null}
+                  interrupted={interruptedIds.includes(subagent.id)}
                   onSelect={onSelectSubagent}
                 />
               ))

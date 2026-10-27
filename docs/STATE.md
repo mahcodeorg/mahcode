@@ -25,7 +25,7 @@
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | **DONE** | 100% | OpenAI, Anthropic, Gemini providers with thinking + SSE accumulator (107 tests) |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
-| **Phase 6** | High-Fidelity Web UI (`frontend/`) | IN PROGRESS | 70% | Unit 6.1 scaffold complete; 6.2 inline chat stream complete; 6.3 telemetry sidebar & subagent drawer complete; 6.4 command modals pending |
+| **Phase 6** | High-Fidelity Web UI (`frontend/`) | DONE | 100% | Unit 6.1 scaffold complete; 6.2 inline chat stream complete; 6.3 telemetry sidebar & subagent drawer complete; 6.4 command modals & slash commands complete |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
@@ -88,6 +88,10 @@
 - [x] **Unit 5.7**: Phase 5 Review & Sign-Off — Independent audit by `mahcode-reviewer` (verdict: PASS-WITH-NITS). Resolved nits: updated `crates/mahcode-server/src/lib.rs` doc comments to reflect all implemented server capabilities; optimized `update_session` handler in `routes.rs` avoiding redundant DB lookups. All 422 tests passing across the workspace; zero clippy warnings. Phase 5 complete!
 
 ### Phase 6: High-Fidelity Web UI (`frontend/`)
+- [x] **Unit 6.1**: Frontend workspace scaffolding & design system.
+- [x] **Unit 6.2**: Inline chat stream.
+- [x] **Unit 6.3**: Telemetry sidebar & subagent drawer.
+- [x] **Unit 6.4**: Centered command modals + slash commands + double-ESC abort (`frontend/src/components/modals/` with ModelPickerModal, SessionsModal, OverseerModal, QuestionModal, HelpModal + ModalsHost presenter; `useCommandModals`, `useAbortWorkflow`, `useSessionActions` hooks; slash commands `/models` `/sessions` `/overseer` `/summary` `/compact` `/clear` `/help` and double-ESC cancellation in ChatView; interrupted subagent badges in Sidebar & SubagentDrawer). `npm run build` and `npm run lint` pass with zero errors; all files ≤ 500 lines.
 - [x] **Unit 6.1**: Frontend workspace scaffolding & design system — Vite + React + TypeScript + Tailwind workspace in `frontend/`, terminal dark theme (zinc/neutral-950 background, cyan accents, subtle 1px borders), UI primitives (`Button`, `Badge`, `Modal`, `Spinner`), typed REST API client (`src/api/client.ts`) mirroring the Rust route contracts, `useWebSocket` hook with auto-reconnect and `SystemEvent` dispatching, and the dark-mode App shell (top nav bar, session list, chat-stream placeholder for Unit 6.2, telemetry/subagent placeholder for Unit 6.3). `npm run build` (`tsc && vite build`) and `npm run lint` pass with zero errors.
 
 ---
@@ -175,7 +179,9 @@
 | :--- | :--- | :--- |
 | Compilation | `npm run build` (`tsc && vite build`) in `frontend/` | **Pass — zero TypeScript errors** (2026-10-27, Phase 6 Unit 6.2) |
 | Linter | `npm run lint` in `frontend/` | **Pass — zero errors** (2026-10-27, Phase 6 Unit 6.2) |
-| Max File Size (<500 lines) | Script check | **Compliant** — largest frontend file ChatView.tsx 444 lines (hard cap 500; target 300) |
+| Compilation | `npm run build` (`tsc && vite build`) in `frontend/` | **Pass — zero TypeScript errors** (2026-10-27, Phase 6 Unit 6.4) |
+| Linter | `npm run lint` in `frontend/` | **Pass — zero errors** (2026-10-27, Phase 6 Unit 6.4) |
+| Max File Size (<500 lines) | Script check | **Compliant** — largest frontend file App.tsx 494 lines (hard cap 500; target 350) (2026-10-27, Phase 6 Unit 6.4) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

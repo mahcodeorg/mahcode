@@ -103,6 +103,27 @@ export interface OverseerRunRecord {
 export interface ModelInfo {
   provider: string
   status: string
+  /** Stable model identifier within the provider. */
+  id?: string
+  /** Display name for the model picker. */
+  name?: string
+  /** Context window size in tokens. */
+  contextWindow?: number
+  /** Whether the model is on the free tier. */
+  isFree?: boolean
+  /** Currently selected model. */
+  isActive?: boolean
+  /** User favorited model. */
+  isFavorite?: boolean
+}
+
+/** Payload delivered to the UI when the `question` tool asks the user for input. */
+export interface QuestionPayload {
+  id: string
+  prompt: string
+  options: string[]
+  multiSelect: boolean
+  writeIn: boolean
 }
 
 export interface AgentInfo {

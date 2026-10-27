@@ -15,12 +15,14 @@ import { ThinkingAccordion } from "@/components/chat/ThinkingAccordion"
 import { ToolCard } from "@/components/chat/ToolCard"
 import { Role, SessionStatus } from "@/types"
 import type { BadgeProps } from "@/components/ui"
-import type { Session } from "@/types"
+import type { Session, SessionId } from "@/types"
 
 interface SubagentDrawerProps {
   session: Session | null
   open: boolean
   onClose: () => void
+  /** Child subagent sessions currently marked interrupted (red badge). */
+  interruptedIds: SessionId[]
 }
 
 function statusVariant(status: SessionStatus): BadgeProps["variant"] {
@@ -40,6 +42,7 @@ export function SubagentDrawer({
   session,
   open,
   onClose,
+  interruptedIds,
 }: SubagentDrawerProps): JSX.Element {
   const assistantMessages = useMemo(
     () => (session?.messages ?? []).filter((message) => message.role === Role.Assistant),
@@ -90,10 +93,16 @@ export function SubagentDrawer({
           <div className="flex items-center gap-1.5">
             <span className="text-[10px] font-mono text-terminal-muted">parent session</span>
             <Badge
-              variant={statusVariant(session?.status ?? SessionStatus.Idle)}
+              variant={
+                session !== null && interruptedIds.includes(session.id)
+                  ? "interrupted"
+                  : statusVariant(session?.status ?? SessionStatus.Idle)
+              }
               size="sm"
             >
-              {session?.status ?? "idle"}
+              {session !== null && interruptedIds.includes(session.id)
+                ? "interrupted"
+                : session?.status ?? "idle"}
             </Badge>
           </div>
           <button

@@ -4,8 +4,10 @@
 // Top navigation bar: project title, active session chip, model selector
 // button, overseer status pill, connection status indicator.
 //
-// Main viewport: chat stream placeholder (Unit 6.2).
+// Main viewport: chat stream (Unit 6.2).
 // Right sidebar: telemetry + subagent placeholders (Unit 6.3).
+// Centered floating command modals (Unit 6.4), hosted by ModalsHost with
+// state owned by the useCommandModals hook.
 //
 // Data is loaded from mahcode-server at http://127.0.0.1:4040; when the
 // daemon is not running the UI degrades gracefully into a disconnected
@@ -15,19 +17,29 @@
 import { useCallback, useEffect, useState } from "react"
 import { api } from "./api/client"
 import { useWebSocket } from "./hooks/useWebSocket"
+import { useCommandModals } from "./hooks/useCommandModals"
+import { useSessionActions } from "./hooks/useSessionActions"
 import { Button } from "@/components/ui/Button"
 import { Badge } from "@/components/ui/Badge"
 import { Spinner } from "@/components/ui/Spinner"
 import { Sidebar } from "@/components/sidebar/Sidebar"
 import { SubagentDrawer } from "@/components/sidebar/SubagentDrawer"
-import type { ModelInfo, Session, SessionId, SystemEvent } from "./types"
-import { SessionStatus } from "./types"
 import { ChatView } from "@/components/chat/ChatView"
+import { ModalsHost } from "@/components/modals/ModalsHost"
+import type {
+  ModelInfo,
+  Project,
+  Session,
+  SessionId,
+  SystemEvent,
+} from "./types"
+import { SessionStatus } from "./types"
 
 export function App(): JSX.Element {
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeSession, setActiveSession] = useState<Session | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -39,6 +51,8 @@ export function App(): JSX.Element {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   /** Latest tool name observed per tracked subagent session. */
   const [subagentCurrentTool, setSubagentCurrentTool] = useState<Record<SessionId, string>>({})
+  /** Subagent sessions marked interrupted by an abort (red badge). */
+  const [interruptedSubagents, setInterruptedSubagents] = useState<SessionId[]>([])
 
   const {
     status: wsStatus,
@@ -48,6 +62,71 @@ export function App(): JSX.Element {
     onEvent,
     ping,
   } = useWebSocket()
+  const connected = wsStatus === "open"
+  const activeModel = models.find((model) => model.isActive) ?? models[0] ?? null
+
+  const {
+    handleCreateSession,
+    handleSwitchSession,
+    handleDeleteSession,
+    handleRenameSession,
+  } = useSessionActions({
+    sessions,
+    activeSession,
+    setSessions,
+    setActiveSession,
+    setError,
+  })
+
+  // Question tool answers have no backend endpoint yet; the modal is the UI
+  // contract for the interaction.
+  const handleQuestionSubmit = useCallback((_answers: string[]): void => {
+    // no-op: answers are captured by the question modal UI
+  }, [])
+  const handleQuestionSkip = useCallback((): void => {
+    // no-op
+  }, [])
+
+  // Double-ESC abort: cancel the active turn and mark running subagents
+  // interrupted so they render red in the sidebar and inspector drawer.
+  const handleAbort = useCallback((): void => {
+    if (activeSession === null) {
+      return
+    }
+    cancelSession(activeSession.id)
+    setInterruptedSubagents(
+      subagents
+        .filter((session) => session.status === SessionStatus.Running)
+        .map((session) => session.id),
+    )
+  }, [activeSession, cancelSession, subagents])
+
+  const handleResume = useCallback((): void => {
+    setInterruptedSubagents([])
+  }, [])
+
+  const {
+    showModelPicker,
+    showSessions,
+    showOverseer,
+    showHelp,
+    questionPayload,
+    overseerEnabled,
+    closeModelPicker,
+    closeSessions,
+    closeOverseer,
+    closeHelp,
+    closeQuestion,
+    handleSlashCommand,
+    handleToggleOverseer,
+    handleToggleOverseerRecipe,
+    handleQuestionSubmit: handleQuestionSubmitFromHook,
+    handleQuestionSkip: handleQuestionSkipFromHook,
+    overseerRecipeList,
+  } = useCommandModals({
+    onQuestionSubmit: handleQuestionSubmit,
+    onQuestionSkip: handleQuestionSkip,
+  })
 
   useEffect(() => {
     let mounted = true
@@ -62,6 +141,15 @@ export function App(): JSX.Element {
         setModels(modelList)
         if (sessionList.length > 0) {
           setActiveSession(sessionList[0] ?? null)
+        }
+        // Project list is non-fatal: the session switcher degrades to an
+        // empty directory badge when it cannot be fetched.
+        try {
+          const projectList = await api.fetchProjects()
+          if (!mounted) return
+          setProjects(projectList)
+        } catch {
+          if (!mounted) return
         }
       } catch (err) {
         if (!mounted) return
@@ -182,29 +270,8 @@ export function App(): JSX.Element {
     }
   }, [onEvent, handleEvent])
 
-  const handleCreateSession = useCallback(async (): Promise<void> => {
-    const project = sessions[0]
-    if (!project) {
-      setError("no project registered yet — add a project to create a session")
-      return
-    }
-    try {
-      const session = await api.createSession({
-        project_id: project.project_id,
-        agent: "main",
-        title: `session ${sessions.length + 1}`,
-      })
-      setSessions((prev) => [session, ...prev])
-      setActiveSession(session)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "failed to create session",
-      )
-    }
-  }, [sessions])
-
-  const connected = wsStatus === "open"
+  const hasOpenModal =
+    showModelPicker || showSessions || showOverseer || showHelp || questionPayload !== null
 
   return (
     <div className="flex h-screen flex-col bg-terminal-bg text-terminal-text selection:bg-terminal-accent/30">
@@ -337,9 +404,12 @@ export function App(): JSX.Element {
               connected={connected}
               model={models[0]?.provider ?? null}
               sendMessage={sendMessage}
-              cancelSession={cancelSession}
               subscribe={subscribe}
               onEvent={onEvent}
+              onSlashCommand={handleSlashCommand}
+              onAbort={handleAbort}
+              onResume={handleResume}
+              hasOpenModal={hasOpenModal}
             />
           ) : (
             <div className="absolute inset-0 z-0 flex flex-col items-center justify-center text-terminal-muted pointer-events-none">
@@ -361,6 +431,7 @@ export function App(): JSX.Element {
           subagents={subagents}
           selectedSubagentSessionId={selectedSubagentSessionId}
           activeToolBySubagent={subagentCurrentTool}
+          interruptedIds={interruptedSubagents}
           onSelectSubagent={(sessionId): void => {
             setSelectedSubagentSessionId(sessionId)
           }}
@@ -387,6 +458,35 @@ export function App(): JSX.Element {
           }
           open={selectedSubagentSessionId !== null}
           onClose={(): void => setSelectedSubagentSessionId(null)}
+          interruptedIds={interruptedSubagents}
+        />
+
+        <ModalsHost
+          showModelPicker={showModelPicker}
+          showSessions={showSessions}
+          showOverseer={showOverseer}
+          showHelp={showHelp}
+          questionPayload={questionPayload}
+          overseerEnabled={overseerEnabled}
+          closeModelPicker={closeModelPicker}
+          closeSessions={closeSessions}
+          closeOverseer={closeOverseer}
+          closeHelp={closeHelp}
+          closeQuestion={closeQuestion}
+          models={models}
+          activeModel={activeModel}
+          sessions={sessions}
+          projects={projects}
+          activeProjectId={activeSession?.project_id ?? null}
+          activeSessionId={activeSession?.id ?? null}
+          onSwitchSession={handleSwitchSession}
+          onDeleteSession={handleDeleteSession}
+          onRenameSession={handleRenameSession}
+          onToggleOverseer={handleToggleOverseer}
+          onToggleOverseerRecipe={handleToggleOverseerRecipe}
+          onQuestionSubmit={handleQuestionSubmitFromHook}
+          onQuestionSkip={handleQuestionSkipFromHook}
+          overseerRecipeList={overseerRecipeList}
         />
       </div>
     </div>

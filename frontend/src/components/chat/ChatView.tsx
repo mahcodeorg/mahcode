@@ -3,25 +3,28 @@
 //
 // - Auto-scrolls to the bottom on new streaming tokens while the user is at
 //   the bottom; scrolling up pauses auto-scroll until the user returns.
-// - Input textarea auto-resizes; Enter submits, Shift+Enter inserts a newline.
-// - While generating, an [interrupt] button cancels the active turn.
+// - Commands starting with `/` are intercepted: /models /sessions /overseer
+//   /summary /compact /clear /help.
+// - Double-ESC cancellation and the [interrupt] button are handled by
+//   useAbortWorkflow (see hooks/useAbortWorkflow.ts).
 // - Token usage counter, live latency and model indicator in the header.
 // ---------------------------------------------------------------------------
 
-import { useCallback, useEffect, useRef, useState } from "react"
-import { Send, X } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/Badge"
 import { Button } from "@/components/ui/Button"
-import { MessageItem } from "./MessageItem"
+import { ChatInput } from "./ChatInput"
+import { ChatTranscript } from "./ChatTranscript"
+import { Toast } from "@/components/ui/Toast"
+import { useAbortWorkflow } from "@/hooks/useAbortWorkflow"
 import type {
   Message,
   Session,
   SessionId,
   SystemEvent,
-  ToolCall,
-  ToolResult,
   TokenUsage,
 } from "@/types"
+import type { ComposeState } from "./ChatTranscript"
 import { Role, SessionStatus } from "@/types"
 
 interface ChatViewProps {
@@ -29,39 +32,34 @@ interface ChatViewProps {
   connected: boolean
   model?: string | null
   sendMessage: (sessionId: SessionId, content: string) => void
-  cancelSession: (sessionId: SessionId) => void
   subscribe: (sessionId: SessionId | null) => void
   onEvent: (
     listener: (event: SystemEvent) => void,
   ) => () => void
+  /** Fired when the user types a slash command into the input. */
+  onSlashCommand: (command: string) => void
+  /** Fired when the turn is aborted (double-ESC or [interrupt]). */
+  onAbort: () => void
+  /** Fired when the user clicks [resume] after an abort. */
+  onResume: () => void
+  /** Whether a command modal is currently open (abort keys + input disabled). */
+  hasOpenModal?: boolean
 }
 
-const AUTO_SCROLL_THRESHOLD = 60
-
-interface ComposeState {
-  id: string
-  content: string
-  thinking: string
-  toolCalls: Record<
-    string,
-    { call: ToolCall; result: { output: string; is_error: boolean } | null; status: "running" | "completed" | "failed" }
-  >
-}
+const KNOWN_COMMANDS = ["models", "sessions", "overseer", "summary", "compact", "clear", "help"]
 
 export function ChatView({
   session,
   connected,
   model,
   sendMessage,
-  cancelSession,
   subscribe,
   onEvent,
+  onSlashCommand,
+  onAbort,
+  onResume,
+  hasOpenModal = false,
 }: ChatViewProps): JSX.Element {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const formRef = useRef<HTMLFormElement>(null)
-  const isAtBottomRef = useRef(true)
-
   const [messages, setMessages] = useState<Message[]>(session?.messages ?? [])
   const [draft, setDraft] = useState("")
   const [streaming, setStreaming] = useState(false)
@@ -69,6 +67,27 @@ export function ChatView({
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [tokenUsage, setTokenUsage] = useState<TokenUsage | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  // Toast notifications (slash command feedback, errors).
+  const [toasts, setToasts] = useState<{ id: string; message: string; variant: "info" | "error" }[]>([])
+
+  const dismissToast = useCallback((id: string): void => {
+    setToasts((prev) => prev.filter((toast) => toast.id !== id))
+  }, [])
+
+  const addToast = useCallback(
+    (message: string, variant: "info" | "error" = "info"): void => {
+      const id = crypto.randomUUID()
+      setToasts((prev) => [...prev, { id, message, variant }])
+    },
+    [],
+  )
+
+  const { abortWarning, aborted, setAborted, handleResume } = useAbortWorkflow({
+    onAbort,
+    onResume,
+    hasOpenModal,
+  })
 
   // Resubscribe to the session's event stream whenever the session changes.
   useEffect(() => {
@@ -93,12 +112,7 @@ export function ChatView({
           setStreaming(true)
           setStartedAt(Date.now())
           setCompose((prev) => ({
-            ...(prev ?? {
-              id: event.message_id,
-              content: "",
-              thinking: "",
-              toolCalls: {},
-            }),
+            ...(prev ?? { id: event.message_id, content: "", thinking: "", toolCalls: {} }),
             thinking: (prev?.thinking ?? "") + event.delta,
           }))
           break
@@ -107,12 +121,7 @@ export function ChatView({
           setStreaming(true)
           setStartedAt(Date.now())
           setCompose((prev) => ({
-            ...(prev ?? {
-              id: event.message_id,
-              content: "",
-              thinking: "",
-              toolCalls: {},
-            }),
+            ...(prev ?? { id: event.message_id, content: "", thinking: "", toolCalls: {} }),
             content: (prev?.content ?? "") + event.delta,
           }))
           break
@@ -121,20 +130,11 @@ export function ChatView({
           setStreaming(true)
           setStartedAt(Date.now())
           setCompose((prev) => ({
-            ...(prev ?? {
-              id: event.message_id,
-              content: "",
-              thinking: "",
-              toolCalls: {},
-            }),
+            ...(prev ?? { id: event.message_id, content: "", thinking: "", toolCalls: {} }),
             toolCalls: {
               ...prev?.toolCalls,
               [event.call_id]: {
-                call: {
-                  id: event.call_id,
-                  name: event.tool_name,
-                  arguments: {},
-                },
+                call: { id: event.call_id, name: event.tool_name, arguments: {} },
                 result: null,
                 status: "running",
               },
@@ -158,11 +158,7 @@ export function ChatView({
                 [event.call_id]: {
                   ...entry,
                   status: event.is_error ? "failed" : "completed",
-                  result: {
-                    call_id: event.call_id,
-                    output: "",
-                    is_error: event.is_error,
-                  },
+                  result: { call_id: event.call_id, output: "", is_error: event.is_error },
                 },
               },
             }
@@ -203,57 +199,9 @@ export function ChatView({
     return unsubscribe
   }, [onEvent, session?.id, session])
 
-  // Live latency is derived from `startedAt` directly in the render below.
-
-  // Auto-scroll to the bottom on new content, unless the user scrolled up.
-  const atBottom = useCallback((): boolean => {
-    const container = containerRef.current
-    if (container === null) {
-      return true
-    }
-    return (
-      container.scrollHeight - container.scrollTop - container.clientHeight <=
-      AUTO_SCROLL_THRESHOLD
-    )
-  }, [])
-
-  const onScroll = useCallback((): void => {
-    isAtBottomRef.current = atBottom()
-  }, [atBottom])
-
-  useEffect(() => {
-    if (!isAtBottomRef.current) {
-      return
-    }
-    const container = containerRef.current
-    if (container !== null) {
-      container.scrollTop = container.scrollHeight
-    }
-  }, [messages, compose, streaming, error])
-
-  // Auto-resize the input textarea as the user types.
-  useEffect(() => {
-    const textarea = textareaRef.current
-    if (textarea === null) {
-      return
-    }
-    textarea.style.height = "auto"
-    textarea.style.height = `${textarea.scrollHeight}px`
-  }, [draft])
-
   const handleInput = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>): void => {
       setDraft(event.target.value)
-    },
-    [],
-  )
-
-  const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-      if (event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault()
-        formRef.current?.requestSubmit()
-      }
     },
     [],
   )
@@ -262,9 +210,10 @@ export function ChatView({
     if (session === null) {
       return
     }
-    cancelSession(session.id)
     setStreaming(false)
-  }, [session, cancelSession])
+    setAborted(true)
+    onAbort()
+  }, [session, setAborted, onAbort])
 
   const handleSubmit = useCallback(
     (event: React.FormEvent<HTMLFormElement>): void => {
@@ -273,6 +222,31 @@ export function ChatView({
         return
       }
       const content = draft.trim()
+
+      // Slash commands are intercepted and never sent as messages.
+      const command = content.match(/^\/([a-z]+)/i)?.[1]?.toLowerCase()
+      if (command !== undefined) {
+        setDraft("")
+        if (!KNOWN_COMMANDS.includes(command)) {
+          addToast(`unknown command: /${command}`, "error")
+          return
+        }
+        if (command === "summary") {
+          addToast("summarizing current session… (simulation)")
+          return
+        }
+        if (command === "compact") {
+          addToast("compaction cycle triggered (simulation)")
+          return
+        }
+        if (command === "clear") {
+          addToast("input cleared")
+          return
+        }
+        onSlashCommand(content)
+        return
+      }
+
       const userMessage: Message = {
         id: crypto.randomUUID(),
         session_id: session.id,
@@ -286,42 +260,16 @@ export function ChatView({
       }
       setMessages((prev) => [...prev, userMessage])
       setDraft("")
-      setCompose({
-        id: crypto.randomUUID(),
-        content: "",
-        thinking: "",
-        toolCalls: {},
-      })
+      setCompose({ id: crypto.randomUUID(), content: "", thinking: "", toolCalls: {} })
       setStreaming(true)
       setStartedAt(Date.now())
       setError(null)
       sendMessage(session.id, content)
     },
-    [session, draft, streaming, sendMessage],
+    [session, draft, streaming, sendMessage, onSlashCommand, addToast],
   )
 
-  // The in-progress assistant message, rendered at the end of the transcript.
-  const assistantMessage: Message | null =
-    compose === null || session === null
-      ? null
-      : {
-          id: compose.id,
-          session_id: session.id,
-          role: Role.Assistant,
-          content: compose.content,
-          tool_calls: Object.values(compose.toolCalls).map((entry) => entry.call),
-          tool_results: Object.values(compose.toolCalls)
-            .map((entry) => entry.result)
-            .filter((result): result is ToolResult => result !== null),
-          thinking: compose.thinking || null,
-          token_usage: tokenUsage ?? null,
-          created_at: new Date().toISOString(),
-        }
-
-  const totalTokens = tokenUsage
-    ? tokenUsage.input_tokens + tokenUsage.output_tokens
-    : 0
-
+  const totalTokens = tokenUsage ? tokenUsage.input_tokens + tokenUsage.output_tokens : 0
   const latencyMs = streaming && startedAt !== null ? Date.now() - startedAt : null
 
   const overseerPokeFor = (message: Message): { action: string } | null => {
@@ -338,107 +286,63 @@ export function ChatView({
     <div className="flex-1 min-w-0 flex flex-col">
       <header className="flex-shrink-0 flex items-center justify-between border-b border-terminal-border px-4 py-2 bg-terminal-bg/50 backdrop-blur-md">
         <div className="flex items-center gap-3">
+          {aborted && <Badge variant="interrupted" size="sm">interrupted</Badge>}
           <span className="text-[11px] font-mono text-terminal-text">
             {session?.title ?? "session"}
           </span>
           <Badge
-            variant={
-              session?.status === SessionStatus.Running
-                ? "running"
-                : "idle"
-            }
+            variant={session?.status === SessionStatus.Running ? "running" : "idle"}
             size="sm"
           />
+          {aborted && (
+            <Button variant="outline" size="sm" onClick={handleResume} className="flex items-center gap-1">
+              resume
+            </Button>
+          )}
         </div>
         <div className="flex items-center gap-3 text-[10px] font-mono text-terminal-muted">
-          <span>
-            model: {model ?? "—"}
-          </span>
-          <span>
-            tokens: {totalTokens > 0 ? totalTokens.toLocaleString() : "—"}
-          </span>
-          <span>
-            latency: {latencyMs !== null ? `${latencyMs}ms` : "—"}
-          </span>
+          <span>model: {model ?? "—"}</span>
+          <span>tokens: {totalTokens > 0 ? totalTokens.toLocaleString() : "—"}</span>
+          <span>latency: {latencyMs !== null ? `${latencyMs}ms` : "—"}</span>
         </div>
       </header>
 
-      <div
-        className="flex-1 min-w-0 overflow-y-auto p-4 space-y-4"
-        ref={containerRef}
-        onScroll={onScroll}
-      >
-        {messages.length === 0 && compose === null && !streaming && (
-          <div className="flex flex-col items-center justify-center h-full text-terminal-muted py-12 font-mono text-[11px]">
-            <span>no messages yet</span>
-            <span className="mt-1 text-[10px]">send a message to start</span>
-          </div>
-        )}
+      {abortWarning && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3 py-1.5 rounded border border-terminal-danger/50 bg-terminal-danger/10 text-[10px] font-mono font-medium text-terminal-danger animate-pulse" role="status" aria-live="polite">
+          press esc again to abort
+        </div>
+      )}
 
-        {messages.map((message) => (
-          <MessageItem
-            key={message.id}
-            message={message}
-            isStreaming={false}
-            overseerPoke={overseerPokeFor(message)}
+      <ChatTranscript
+        messages={messages}
+        compose={compose}
+        session={session}
+        streaming={streaming}
+        error={error}
+        tokenUsage={tokenUsage}
+        overseerPokeFor={overseerPokeFor}
+      />
+
+      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+        {toasts.map((toast) => (
+          <Toast
+            key={toast.id}
+            id={toast.id}
+            message={toast.message}
+            variant={toast.variant}
+            onDismiss={dismissToast}
           />
         ))}
-
-        {assistantMessage !== null && (
-          <MessageItem
-            key={assistantMessage.id}
-            message={assistantMessage}
-            isStreaming={streaming}
-            overseerPoke={null}
-          />
-        )}
-
-        {error !== null && (
-          <div className="rounded border border-terminal-danger/40 bg-terminal-danger/10 p-3">
-            <p className="text-[11px] font-mono text-terminal-danger">
-              {error}
-            </p>
-          </div>
-        )}
       </div>
 
-      <form
-        ref={formRef}
+      <ChatInput
+        draft={draft}
+        onChange={handleInput}
         onSubmit={handleSubmit}
-        className="flex-shrink-0 flex items-end gap-2 border-t border-terminal-border px-4 py-3 bg-terminal-bg/80 backdrop-blur-md"
-      >
-        <textarea
-          ref={textareaRef}
-          value={draft}
-          onChange={handleInput}
-          onKeyDown={handleKeyDown}
-          className="flex-1 shrink-0 min-h-[22px] max-h-[140px] font-mono text-sm text-terminal-text bg-transparent border-none focus:ring-0 resize-none placeholder-terminal-muted"
-          placeholder="message…"
-          rows={1}
-          disabled={!connected || streaming}
-        />
-        {streaming ? (
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={handleCancel}
-            className="flex items-center gap-1.5"
-          >
-            <X size={14} />
-            interrupt
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={!draft.trim() || !connected}
-            className="flex items-center gap-1.5"
-          >
-            <Send size={14} />
-            send
-          </Button>
-        )}
-      </form>
+        onCancel={handleCancel}
+        connected={connected}
+        streaming={streaming}
+      />
     </div>
   )
 }
