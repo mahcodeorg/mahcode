@@ -261,6 +261,14 @@ impl App {
 
         // Left: cwd + git branch (superseded by the abort hint while
         // armed/aborted). Right: token metric and keybinding hints.
+        // Left margin: 1 column so the status line is perfectly aligned with
+        // the input card above it.
+        let status_left_area = Rect::new(
+            areas.status.x.saturating_add(1),
+            areas.status.y,
+            areas.status.width.saturating_sub(1),
+            areas.status.height,
+        );
         let left = match self.abort_state {
             AbortState::Armed => "Press ESC again to abort".to_string(),
             AbortState::Aborted => "Run aborted".to_string(),
@@ -270,7 +278,7 @@ impl App {
             &left,
             Style::default().fg(self.theme.text_muted),
         )))
-        .render(areas.status, buf);
+        .render(status_left_area, buf);
 
         let base = format!(
             "{}   ctrl+p commands   ?: help   tab: side panel",

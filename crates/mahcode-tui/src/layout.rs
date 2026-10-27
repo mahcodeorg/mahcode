@@ -15,7 +15,7 @@ use crate::app::SidePanelMode;
 /// gap below the header (so the session title is not flush against the first
 /// chat card), a central body holding the transcript viewport plus an
 /// optional right-hand side drawer (taking every row above the input band),
-/// a one-row vertical gap, a bottom input card, and a one-row
+/// a one-row vertical gap, a bottom input card, a one-row vertical gap, and a one-row
 /// status line at the very bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutAreas {
@@ -37,13 +37,14 @@ pub struct LayoutAreas {
     pub status: Rect,
 }
 
-/// Split `area` into header / header gap / body / gap / input / status
+/// Split `area` into header / header gap / body / gap / input / gap / status
 /// bands, then split the body into the transcript viewport and an optional
 /// side drawer.
 ///
 /// The header takes 1 row, a blank gap takes the next row, the body takes
-/// every remaining row above the input band (4 rows), a one-row blank gap
-/// separates transcript from input, and finally the status line (1 row).
+/// every remaining row above the input band (5 rows), a one-row blank gap
+/// separates transcript from input, a one-row blank gap separates input
+/// from status line, and finally the status line (1 row).
 ///
 /// With a side panel active the body splits 72% transcript / 28% side
 /// drawer, where the drawer is clamped to a minimum of 30 columns so it
@@ -62,13 +63,14 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
             Constraint::Min(0),    // body: transcript (+ optional side drawer)
             Constraint::Length(1), // vertical gap between transcript and input card
             Constraint::Length(5), // input card (5 rows: top padding, buffer, subline, bottom padding)
+            Constraint::Length(1), // vertical gap between input card and bottom status line
             Constraint::Length(1), // status line
         ])
         .split(area);
     let header = bands[0];
     let body = bands[2];
     let input = bands[4];
-    let status = bands[5];
+    let status = bands[6];
 
     let (transcript, side_drawer) = match side_panel {
         Some(_) => {
