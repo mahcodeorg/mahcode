@@ -14,11 +14,16 @@
 //! [`ratatui::widgets::Widget`] trait and draw colors exclusively from the
 //! [`crate::theme::TuiTheme`] palette.
 
+pub mod commands;
 pub mod input;
 pub mod thinking;
 pub mod tool_card;
 pub mod transcript;
 
+pub use commands::{
+    CommandSuggestion, CommandSuggestionState, CommandSuggestionsWidget, COMMAND_CATALOG,
+    filter_commands, suggestion_popup_rect,
+};
 pub use input::{InputState, InputWidget};
 pub use thinking::{ThinkingState, ThinkingWidget};
 pub use tool_card::{ToolCardState, ToolCardWidget};

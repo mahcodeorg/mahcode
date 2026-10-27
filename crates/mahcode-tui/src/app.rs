@@ -15,8 +15,10 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 use crate::layout::{header_chunks, layout, modal_rect};
 use crate::modals::{filtered_models, modal_row_count, ModalWidget, TuiModal};
 use crate::widgets::{
+    CommandSuggestionState, COMMAND_CATALOG, CommandSuggestionsWidget, filter_commands,
     InputState, InputWidget, ThinkingState, ToolCardState, TranscriptState, TranscriptWidget,
 };
+use crate::widgets::commands::suggestion_popup_rect;
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
@@ -105,6 +107,9 @@ pub struct App {
     pub transcript: TranscriptState,
     /// Input bar state.
     pub input: InputState,
+    /// Floating slash-command suggestions shown above the input bar when the
+    /// buffer starts with `/`.
+    pub command_suggestions: CommandSuggestionState,
     /// Active side panel mode.
     pub side_panel: SidePanelMode,
     /// Modal currently shown over the UI, if any.
@@ -146,6 +151,7 @@ impl Default for App {
             renderer: MarkdownRenderer::new(),
             transcript: TranscriptState::default(),
             input: InputState::default(),
+            command_suggestions: CommandSuggestionState::default(),
             side_panel: SidePanelMode::None,
             active_modal: None,
             abort_state: AbortState::Idle,
@@ -172,6 +178,7 @@ impl Clone for App {
             renderer: MarkdownRenderer::new(),
             transcript: self.transcript.clone(),
             input: self.input.clone(),
+            command_suggestions: self.command_suggestions.clone(),
             side_panel: self.side_panel,
             active_modal: self.active_modal.clone(),
             abort_state: self.abort_state,
@@ -198,6 +205,7 @@ impl std::fmt::Debug for App {
             .field("renderer", &"MarkdownRenderer")
             .field("transcript", &self.transcript)
             .field("input", &self.input)
+            .field("command_suggestions", &self.command_suggestions)
             .field("side_panel", &self.side_panel)
             .field("active_modal", &self.active_modal)
             .field("abort_state", &self.abort_state)
@@ -245,6 +253,61 @@ impl App {
         if self.active_modal.is_some() {
             self.handle_modal_key(key);
             return;
+        }
+
+        // While the floating suggestions popup is open, the arrow keys
+        // navigate the list, `Tab` autocompletes the selected command into the
+        // input buffer, `Enter` executes it, and `Esc` dismisses the popup and
+        // clears the input buffer. Every other key falls through to normal
+        // input handling and the suggestions are recomputed afterwards.
+        if self.command_suggestions.active {
+            match key.code {
+                KeyCode::Esc => {
+                    self.input.clear();
+                    self.command_suggestions = CommandSuggestionState::default();
+                    return;
+                }
+                KeyCode::Enter => {
+                    if let Some(suggestion) = self
+                        .command_suggestions
+                        .matches
+                        .get(self.command_suggestions.selected)
+                    {
+                        self.execute_suggestion(suggestion.command);
+                        return;
+                    }
+                    // No matches: fall through to the normal Enter handling
+                    // below, which surfaces an "unknown command" hint.
+                }
+                KeyCode::Tab => {
+                    if let Some(suggestion) = self
+                        .command_suggestions
+                        .matches
+                        .get(self.command_suggestions.selected)
+                    {
+                        self.input.buffer = suggestion.command.to_string();
+                        self.input.cursor = self.input.buffer.len();
+                    }
+                    self.refresh_suggestions();
+                    return;
+                }
+                KeyCode::Up => {
+                    if !self.command_suggestions.matches.is_empty() {
+                        self.command_suggestions.selected =
+                            self.command_suggestions.selected.saturating_sub(1);
+                    }
+                    return;
+                }
+                KeyCode::Down => {
+                    if !self.command_suggestions.matches.is_empty() {
+                        let last = self.command_suggestions.matches.len().saturating_sub(1);
+                        self.command_suggestions.selected =
+                            (self.command_suggestions.selected + 1).min(last);
+                    }
+                    return;
+                }
+                _ => {}
+            }
         }
 
         match key.code {
@@ -321,6 +384,8 @@ impl App {
             }
             _ => {}
         }
+
+        self.refresh_suggestions();
     }
 
     /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
@@ -389,6 +454,68 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Recomputes the floating suggestions from the current input buffer.
+    ///
+    /// The popup is active whenever the buffer starts with `/`. Matches are
+    /// recomputed on every keystroke; the selection resets to the top match
+    /// whenever the filtered list changes and is clamped otherwise.
+    fn refresh_suggestions(&mut self) {
+        let was_active = self.command_suggestions.active;
+        self.command_suggestions.active = self.input.buffer.starts_with('/');
+        if !self.command_suggestions.active {
+            self.command_suggestions.matches.clear();
+            self.command_suggestions.selected = 0;
+            return;
+        }
+        let query = &self.input.buffer[1..];
+        let matches = filter_commands(COMMAND_CATALOG, query);
+        let changed = matches != self.command_suggestions.matches;
+        self.command_suggestions.matches = matches;
+        if changed || !was_active {
+            self.command_suggestions.selected = 0;
+        } else {
+            let last = self.command_suggestions.matches.len().saturating_sub(1);
+            self.command_suggestions.selected = self.command_suggestions.selected.min(last);
+        }
+    }
+
+    /// Executes a command chosen from the suggestions popup: opens the
+    /// corresponding modal or performs the local action, then clears the
+    /// input buffer and dismisses the popup.
+    fn execute_suggestion(&mut self, command: &str) {
+        match command {
+            "/model" | "/models" => {
+                self.active_modal = Some(TuiModal::ModelPicker);
+                self.modal_selected = 0;
+                self.modal_filter.clear();
+            }
+            "/sessions" => {
+                self.active_modal = Some(TuiModal::Sessions);
+                self.modal_selected = 0;
+                self.modal_filter.clear();
+            }
+            "/overseer" => {
+                self.active_modal = Some(TuiModal::Overseer);
+                self.modal_selected = 0;
+                self.modal_filter.clear();
+            }
+            "/help" => {
+                self.active_modal = Some(TuiModal::Help);
+            }
+            "/clear" => {
+                self.transcript.clear();
+            }
+            "/compact" => {
+                self.transcript.push(TranscriptItem::System(
+                    "Context compaction triggered.".to_string(),
+                ));
+            }
+            _ => {}
+        }
+        self.input.clear();
+        self.command_suggestions = CommandSuggestionState::default();
     }
 
     /// Returns the in-progress assistant turn for `message_id`, creating it
@@ -665,6 +792,21 @@ impl App {
         }
         .render(areas.input, buf);
 
+        // ---- floating command suggestions above the input bar ----
+        if self.command_suggestions.active && !self.command_suggestions.matches.is_empty() {
+            if let Some(popup) = suggestion_popup_rect(
+                areas.input,
+                self.command_suggestions.matches.len(),
+                areas.transcript.y,
+            ) {
+                CommandSuggestionsWidget {
+                    state: &self.command_suggestions,
+                    theme: &self.theme,
+                }
+                .render(popup, buf);
+            }
+        }
+
         // Left: cwd + git branch (superseded by the abort hint while
         // armed/aborted). Right: token metric and keybinding hints.
         let left = match self.abort_state {
@@ -742,3 +884,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod app_tests;
+
+#[cfg(test)]
+#[path = "app_commands_tests.rs"]
+mod app_commands_tests;

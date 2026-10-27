@@ -1,0 +1,169 @@
+//! Unit tests for the floating command suggestions widget.
+
+use super::*;
+
+use ratatui::style::Style;
+
+fn model() -> CommandSuggestion {
+    CommandSuggestion {
+        command: "/model",
+        aliases: &["/models"],
+        description: "Select active LLM model",
+    }
+}
+
+fn sessions() -> CommandSuggestion {
+    CommandSuggestion {
+        command: "/sessions",
+        aliases: &[],
+        description: "Search and switch sessions",
+    }
+}
+
+#[test]
+fn filter_commands_returns_entire_catalog_for_empty_query() {
+    let all = filter_commands(COMMAND_CATALOG, "");
+    assert_eq!(all.len(), 6);
+    assert_eq!(all[0].command, "/model");
+    assert_eq!(all[5].command, "/help");
+}
+
+#[test]
+fn filter_commands_matches_primary_command_prefix() {
+    let matches = filter_commands(COMMAND_CATALOG, "sess");
+    assert_eq!(matches, vec![sessions()]);
+}
+
+#[test]
+fn filter_commands_matches_alias() {
+    let matches = filter_commands(COMMAND_CATALOG, "models");
+    assert_eq!(matches, vec![model()]);
+}
+
+#[test]
+fn filter_commands_is_case_insensitive() {
+    assert_eq!(filter_commands(COMMAND_CATALOG, "MODEL"), vec![model()]);
+    assert_eq!(filter_commands(COMMAND_CATALOG, "Sessions"), vec![sessions()]);
+}
+
+#[test]
+fn filter_commands_unknown_returns_empty() {
+    assert!(filter_commands(COMMAND_CATALOG, "zqz").is_empty());
+}
+
+#[test]
+fn filter_commands_substring_fallback() {
+    // No command starts with "on"; "/sessions" contains it.
+    let matches = filter_commands(COMMAND_CATALOG, "on");
+    assert_eq!(matches, vec![sessions()]);
+}
+
+#[test]
+fn suggestion_state_defaults_to_inactive() {
+    let state = CommandSuggestionState::new();
+    assert!(!state.active);
+    assert!(state.matches.is_empty());
+    assert_eq!(state.selected, 0);
+}
+
+fn buf_text(buf: &Buffer) -> String {
+    buf.content()
+        .iter()
+        .map(|cell| cell.symbol().to_string())
+        .collect()
+}
+
+#[test]
+fn suggestions_widget_renders_all_commands_with_top_selected() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 60, 10);
+    let mut buf = Buffer::empty(area);
+
+    let mut state = CommandSuggestionState::default();
+    state.active = true;
+    state.matches = filter_commands(COMMAND_CATALOG, "");
+    state.selected = 0;
+
+    CommandSuggestionsWidget { state: &state, theme }.render(area, &mut buf);
+
+    let text = buf_text(&buf);
+    assert!(text.contains("▶ /model"));
+    assert!(text.contains("Select active LLM model"));
+    assert!(text.contains("  /sessions"));
+    assert!(text.contains("View keybindings cheatsheet"));
+
+    // The highlighted prefix carries the bold accent style (the block's
+    // surface background is patched onto the cell, so compare fg/modifier).
+    let accent = theme.accent;
+    let bold = ratatui::style::Modifier::BOLD;
+    let mut found = None;
+    for y in 0..area.height {
+        for x in 0..area.width {
+            if let Some(cell) = buf.cell((x, y)) {
+                if cell.symbol() == "▶" {
+                    found = Some(cell);
+                }
+            }
+        }
+    }
+    let cell = found.expect("the highlighted row marker is rendered");
+    assert_eq!(cell.style().fg, Some(accent));
+    assert!(cell.style().add_modifier.contains(bold));
+}
+
+#[test]
+fn suggestions_widget_highlights_selected_row() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 60, 10);
+    let mut buf = Buffer::empty(area);
+
+    let mut state = CommandSuggestionState::default();
+    state.active = true;
+    state.matches = vec![model(), sessions()];
+    state.selected = 1;
+
+    CommandSuggestionsWidget { state: &state, theme }.render(area, &mut buf);
+
+    let text = buf_text(&buf);
+    assert!(text.contains("  /model"));
+    assert!(text.contains("▶ /sessions"));
+    assert!(text.contains("Search and switch sessions"));
+
+    let accent = theme.accent;
+    let bold = ratatui::style::Modifier::BOLD;
+    let mut found = None;
+    for y in 0..area.height {
+        for x in 0..area.width {
+            if let Some(cell) = buf.cell((x, y)) {
+                if cell.symbol() == "▶" {
+                    found = Some(cell);
+                }
+            }
+        }
+    }
+    let cell = found.expect("the highlighted row marker is rendered");
+    assert_eq!(cell.style().fg, Some(accent));
+    assert!(cell.style().add_modifier.contains(bold));
+}
+
+#[test]
+fn suggestions_widget_truncates_long_descriptions() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 20, 6);
+    let mut buf = Buffer::empty(area);
+
+    let mut state = CommandSuggestionState::default();
+    state.active = true;
+    state.matches = vec![CommandSuggestion {
+        command: "/model",
+        aliases: &[],
+        description: "Select active LLM model",
+    }];
+    state.selected = 0;
+
+    CommandSuggestionsWidget { state: &state, theme }.render(area, &mut buf);
+
+    // Row 1 inside the borders holds "▶ /model ..." truncated to the row width.
+    let text = buf_text(&buf);
+    assert!(text.contains("▶ /model"));
+}

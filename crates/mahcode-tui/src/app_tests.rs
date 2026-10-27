@@ -11,32 +11,32 @@ use mahcode_core::{MessageId, SessionId, SystemEvent};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect};
 use ratatui::Terminal;
 
-fn ws_sender() -> TuiWsSender {
+pub(crate) fn ws_sender() -> TuiWsSender {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     TuiWsSender::test_new(tx)
 }
 
-fn esc() -> KeyEvent {
+pub(crate) fn esc() -> KeyEvent {
     KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)
 }
 
-fn char_key(c: char) -> KeyEvent {
+pub(crate) fn char_key(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
 }
 
-fn enter() -> KeyEvent {
+pub(crate) fn enter() -> KeyEvent {
     KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)
 }
 
-fn tab() -> KeyEvent {
+pub(crate) fn tab() -> KeyEvent {
     KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)
 }
 
-fn up() -> KeyEvent {
+pub(crate) fn up() -> KeyEvent {
     KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)
 }
 
-fn down() -> KeyEvent {
+pub(crate) fn down() -> KeyEvent {
     KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)
 }
 
@@ -45,13 +45,13 @@ fn backspace_key() -> KeyEvent {
 }
 
 /// Types `text` into the app's input bar, one char at a time.
-fn type_text(app: &mut App, text: &str, ws_sender: &TuiWsSender) {
+pub(crate) fn type_text(app: &mut App, text: &str, ws_sender: &TuiWsSender) {
     for c in text.chars() {
         app.handle_key_event(char_key(c), ws_sender);
     }
 }
 
-fn render_app(app: &App, area: Rect) -> Buffer {
+pub(crate) fn render_app(app: &App, area: Rect) -> Buffer {
     let backend = TestBackend::new(area.width, area.height);
     let mut terminal = Terminal::new(backend).expect("test terminal creates");
     terminal
@@ -60,7 +60,7 @@ fn render_app(app: &App, area: Rect) -> Buffer {
     terminal.backend().buffer().clone()
 }
 
-fn buf_text(buf: &Buffer) -> String {
+pub(crate) fn buf_text(buf: &Buffer) -> String {
     buf.content()
         .iter()
         .map(|cell| cell.symbol().to_string())

@@ -1,0 +1,225 @@
+//! Tests for slash-command suggestions wired into [`App`].
+//!
+//! Shared helpers live in `app_tests.rs` and are re-exported here via
+//! `pub(crate)`.
+
+use super::app_tests::{buf_text, enter, esc, render_app, tab, type_text, up, ws_sender};
+use super::CommandSuggestionState;
+use crate::{App, TuiModal};
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::layout::Rect;
+
+#[test]
+fn typing_slash_activates_suggestions() {
+    let mut app = App::new();
+    type_text(&mut app, "/", &ws_sender());
+
+    assert!(app.command_suggestions.active);
+    assert_eq!(app.command_suggestions.matches.len(), 6);
+    assert_eq!(app.command_suggestions.selected, 0);
+    assert_eq!(app.command_suggestions.matches[0].command, "/model");
+    assert_eq!(app.command_suggestions.matches[5].command, "/help");
+}
+
+#[test]
+fn slash_sess_filters_to_sessions() {
+    let mut app = App::new();
+    type_text(&mut app, "/sess", &ws_sender());
+
+    assert!(app.command_suggestions.active);
+    assert_eq!(app.command_suggestions.matches.len(), 1);
+    assert_eq!(app.command_suggestions.matches[0].command, "/sessions");
+}
+
+#[test]
+fn slash_mod_filters_to_model() {
+    let mut app = App::new();
+    type_text(&mut app, "/mod", &ws_sender());
+
+    assert_eq!(app.command_suggestions.matches.len(), 1);
+    assert_eq!(app.command_suggestions.matches[0].command, "/model");
+}
+
+#[test]
+fn slash_matching_is_case_insensitive() {
+    let mut app = App::new();
+    type_text(&mut app, "/MODEL", &ws_sender());
+
+    assert_eq!(app.command_suggestions.matches.len(), 1);
+    assert_eq!(app.command_suggestions.matches[0].command, "/model");
+}
+
+#[test]
+fn slash_without_matches_stays_active_with_empty_list() {
+    let mut app = App::new();
+    type_text(&mut app, "/zq", &ws_sender());
+
+    assert!(app.command_suggestions.active);
+    assert!(app.command_suggestions.matches.is_empty());
+}
+
+#[test]
+fn enter_executes_top_match_opens_model_picker() {
+    let mut app = App::new();
+    type_text(&mut app, "/", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+
+    assert!(matches!(app.active_modal, Some(TuiModal::ModelPicker)));
+    assert!(app.input.is_empty());
+    assert!(!app.command_suggestions.active);
+}
+
+#[test]
+fn enter_executes_selected_match_opens_sessions() {
+    let mut app = App::new();
+    type_text(&mut app, "/", &ws_sender());
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, crossterm::event::KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    app.handle_key_event(enter(), &ws_sender());
+
+    assert!(matches!(app.active_modal, Some(TuiModal::Sessions)));
+    assert!(app.input.is_empty());
+    assert!(!app.command_suggestions.active);
+}
+
+#[test]
+fn up_down_navigate_suggestion_selection() {
+    let mut app = App::new();
+    type_text(&mut app, "/", &ws_sender());
+    assert_eq!(app.command_suggestions.selected, 0);
+
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, crossterm::event::KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    assert_eq!(app.command_suggestions.selected, 1);
+    assert_eq!(app.command_suggestions.matches[1].command, "/sessions");
+
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, crossterm::event::KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    assert_eq!(app.command_suggestions.selected, 2);
+
+    app.handle_key_event(up(), &ws_sender());
+    assert_eq!(app.command_suggestions.selected, 1);
+}
+
+#[test]
+fn tab_autocompletes_selected_command_into_buffer() {
+    let mut app = App::new();
+    type_text(&mut app, "/mo", &ws_sender());
+    assert_eq!(app.command_suggestions.matches[0].command, "/model");
+
+    app.handle_key_event(tab(), &ws_sender());
+
+    assert_eq!(app.input.buffer, "/model");
+    assert_eq!(app.input.cursor, 6);
+    // The buffer still starts with `/`, so the popup stays open.
+    assert!(app.command_suggestions.active);
+    assert_eq!(app.command_suggestions.matches.len(), 1);
+
+    // Enter then executes the autocompleted command.
+    app.handle_key_event(enter(), &ws_sender());
+    assert!(matches!(app.active_modal, Some(TuiModal::ModelPicker)));
+    assert!(app.input.is_empty());
+}
+
+#[test]
+fn tab_does_not_toggle_side_panel_while_suggestions_are_open() {
+    let mut app = App::new();
+    type_text(&mut app, "/z", &ws_sender());
+
+    app.handle_key_event(tab(), &ws_sender());
+
+    assert_eq!(app.input.buffer, "/z");
+    assert_eq!(app.side_panel, crate::SidePanelMode::None);
+}
+
+#[test]
+fn esc_dismisses_suggestions_and_clears_input() {
+    let mut app = App::new();
+    type_text(&mut app, "/sess", &ws_sender());
+    assert!(app.command_suggestions.active);
+
+    app.handle_key_event(esc(), &ws_sender());
+
+    assert!(app.input.is_empty());
+    assert!(!app.command_suggestions.active);
+}
+
+#[test]
+fn enter_without_matching_suggestion_pushes_unknown_hint() {
+    let mut app = App::new();
+    type_text(&mut app, "/zq", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+
+    assert_eq!(app.transcript.items().len(), 1);
+    assert!(
+        matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(hint)) if hint == "Unknown command '/zq'. Type /help for available commands.")
+    );
+    assert!(app.input.is_empty());
+    assert!(!app.command_suggestions.active);
+}
+
+#[test]
+fn render_shows_suggestions_popup_above_input() {
+    let mut app = App::new();
+    type_text(&mut app, "/", &ws_sender());
+
+    let area = Rect::new(0, 0, 100, 40);
+    let input_y = crate::layout::layout(area, None).input.y;
+    let buf = render_app(&app, area);
+    let text = buf_text(&buf);
+
+    assert!(text.contains("▶ /model"));
+    assert!(text.contains("Select active LLM model"));
+    assert!(text.contains("/help"));
+
+    // The highlighted row marker sits on a row above the input box.
+    let accent = app.theme.accent;
+    let bold = ratatui::style::Modifier::BOLD;
+    let mut found: Option<(u16, u16)> = None;
+    for y in 0..area.height {
+        for x in 0..area.width {
+            if let Some(cell) = buf.cell((x, y)) {
+                if cell.symbol() == "▶"
+                    && cell.style().fg == Some(accent)
+                    && cell.style().add_modifier.contains(bold)
+                {
+                    found = Some((x, y));
+                }
+            }
+        }
+    }
+    let (_, row) = found.expect("the highlighted suggestion row is rendered");
+    assert!(row < input_y, "suggestion row {row} is not above the input at {input_y}");
+}
+
+#[test]
+fn suggestions_state_reset_after_normal_message() {
+    let mut app = App::new();
+    type_text(&mut app, "/", &ws_sender());
+    assert!(app.command_suggestions.active);
+
+    type_text(&mut app, "hello", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+
+    assert!(app.input.is_empty());
+    assert!(!app.command_suggestions.active);
+}
+
+#[test]
+fn command_suggestion_state_clone_and_default() {
+    let state = CommandSuggestionState {
+        active: true,
+        selected: 3,
+        ..Default::default()
+    };
+
+    let clone = state.clone();
+    assert_eq!(clone, state);
+    assert_eq!(CommandSuggestionState::default().selected, 0);
+}

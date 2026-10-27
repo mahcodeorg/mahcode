@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **IN PROGRESS** | 57% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **IN PROGRESS** | 71% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
 
 ---
 
@@ -133,10 +133,12 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
   - `crates/mahcode-cli/src/handlers.rs`: `Ctrl+C` or `q` breaks the TUI event loop (when the input buffer is empty or outside modals), exiting cleanly through `TerminalGuard` RAII which restores the terminal. Extracted pure `tui_should_quit` helper, unit-tested in `handlers_tests.rs`.
   - `crates/mahcode-cli/src/daemon_mgr.rs`: `open_browser` short-circuits under `cfg!(test)` or when `MAHCODE_NO_BROWSER` is set, so `cargo test` never invokes `/usr/bin open http://127.0.0.1:1/api/health`.
   - Tests: rewritten `input_tests.rs` (card background, single left border, padding, steady cyan caret, no placeholder, subline positions/styles), trimmed blink/placeholder cases from `app_tests.rs`, new `tui_should_quit` cases in `handlers_tests.rs`, new `MAHCODE_NO_BROWSER` case in `daemon_mgr_tests.rs`.
-- [ ] **Unit 9.5**: Slash Command Floating Autocomplete Popup —
-  - When the user types `/` in the input bar (e.g. `/`, `/m`, `/sess`), render a floating autocomplete popup directly above the input box.
-  - Interactive real-time prefix filtering showing command name and description (`/model`, `/sessions`, `/overseer`, `/compact`, `/clear`, `/help`).
-  - The top matching command is highlighted; pressing `Enter` or `Tab` autocompletes and triggers that command immediately.
+- [x] **Unit 9.5**: Slash Command Floating Autocomplete Popup —
+  - `crates/mahcode-tui/src/widgets/commands.rs` + `commands_tests.rs`: `CommandSuggestionsWidget` renders a bordered (`theme.border`), dark-surface (`theme.surface`) popup floating directly above the input bar (`Clear` backdrop so nothing bleeds through), with the top match highlighted via `▶ ` + bold `theme.accent` and descriptions in `theme.text_muted`; `COMMAND_CATALOG` (`/model`/`/models`, `/sessions`, `/overseer`, `/compact`, `/clear`, `/help`) and case-insensitive prefix filtering with substring fallback (`filter_commands`).
+  - `crates/mahcode-tui/src/app.rs`: `App.command_suggestions` state, `refresh_suggestions()` recomputed on every keystroke, `execute_suggestion()` opens `TuiModal::ModelPicker`/`Sessions`/`Overseer`/`Help`, clears transcript for `/clear`, pushes a compaction notice for `/compact`, and always clears the input buffer; `Enter` executes the selected match, `Tab` autocompletes into the buffer, `Up`/`Down` navigate, `Esc` dismisses and clears.
+  - `crates/mahcode-tui/src/widgets/mod.rs`: `commands` module exported.
+  - Tests: `widgets/commands_tests.rs` (filtering incl. alias/case-insensitive/substring-fallback, widget rendering and accent style) and `app_commands_tests.rs` (activation, filtering, navigation, tab autocomplete, enter execution, esc dismissal, unknown-hint fallback, render above input); test helpers in `app_tests.rs` widened to `pub(crate)`.
+  - Gates: `cargo check --workspace` pass; `cargo test --workspace` 675/675; `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; all files ≤ 1,000 lines (max `app_tests.rs` 949).
 - [ ] **Unit 9.6**: Model Picker & Sessions Focused Search Modal (OpenCode Style) —
   - Upgrade `ModelPicker` and `Sessions` modals to match OpenCode (user Screenshot 3):
   - Centered floating modal with `Select model` on left and `esc` on right.
@@ -337,6 +339,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 660/660 tests** (2026-10-27, Phase 9 Unit 9.4 Refinement: `mahcode-tui` 175/175 incl. rewritten input widget tests; `mahcode-cli` 53/53 incl. `tui_should_quit` and `MAHCODE_NO_BROWSER` tests) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.4 Refinement) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app_tests.rs` 949 / `app.rs` 744 lines (hard cap 1,000; target ≤400) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.5) |
+| Test Suite | `cargo test --workspace` | **Pass — 675/675 tests** (2026-10-27, Phase 9 Unit 9.5; +15 vs Unit 9.4 baseline: 25 new `mahcode-tui` tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.5) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 890 / `app_tests.rs` 949 lines (hard cap 1,000; target ≤400) |
 
 ---
 
