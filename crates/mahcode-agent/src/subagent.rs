@@ -20,6 +20,14 @@ use mahcode_provider::LlmProvider;
 use serde_json::json;
 
 // ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+/// "No limit" sentinel for `ContextConfig.max_context_tokens`: child
+/// subagent sessions run with the full context budget.
+const UNLIMITED_CONTEXT_TOKENS: usize = usize::MAX;
+
+// ---------------------------------------------------------------------------
 // AgentProfile
 // ---------------------------------------------------------------------------
 
@@ -348,7 +356,7 @@ impl SubagentTool {
             system_prompt: Some(profile.system_prompt.clone()),
             instruction_files: Vec::new(),
             workspace_root: self.workspace_root.clone(),
-            max_context_tokens: usize::MAX,
+            max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
         };
         let context_assembler = ContextAssembler::new(context_config);
 
@@ -424,7 +432,7 @@ impl SubagentTool {
                 system_prompt: Some(system_prompt),
                 instruction_files: Vec::new(),
                 workspace_root,
-                max_context_tokens: usize::MAX,
+                max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
             };
             let context_assembler = ContextAssembler::new(context_config);
             let mut runner = SessionRunner::new(

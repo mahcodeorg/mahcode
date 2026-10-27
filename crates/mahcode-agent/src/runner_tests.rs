@@ -3,10 +3,9 @@
 //! Lives in a sibling file per the project's mandatory test-separation rule:
 //! never at the bottom of `runner.rs`.
 //!
-//! Note: this module is a child of the `runner` module (declared via
-//! `#[path]` inside `runner.rs`), so `super::*` exposes `runner`'s public
-//! items (`CancellationToken`, `RunnerConfig`, `SessionRunner`, `TurnResult`,
-//! plus the private `MockProvider`/`ScriptedTurn` test helpers).
+//! Declared at the crate root in `lib.rs` (`mod runner_tests;`), so
+//! `super::` is the crate root where runner's public items are
+//! re-exported; they are imported explicitly via `use super::{...}` below.
 
 use async_trait::async_trait;
 use super::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};

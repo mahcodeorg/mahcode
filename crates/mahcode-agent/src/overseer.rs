@@ -32,7 +32,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
@@ -419,12 +419,18 @@ impl OverseerEngine {
     /// Register a live session so the background listener can evaluate
     /// recipes against it when triggers fire.
     pub fn register_session(&self, session: Session) {
-        self.sessions.write().unwrap().insert(session.id, session);
+        self.sessions
+            .write()
+            .expect("overseer lock poisoned")
+            .insert(session.id, session);
     }
 
     /// Forget a previously registered session.
     pub fn forget_session(&self, session_id: &SessionId) {
-        self.sessions.write().unwrap().remove(session_id);
+        self.sessions
+            .write()
+            .expect("overseer lock poisoned")
+            .remove(session_id);
     }
 
     /// Look up a loaded recipe by name.
@@ -586,7 +592,10 @@ impl OverseerEngine {
         };
 
         {
-            let mut history = self.run_history.write().unwrap();
+            let mut history = self
+                .run_history
+                .write()
+                .expect("overseer lock poisoned");
             history.push(record.clone());
             while history.len() > RUN_HISTORY_CAPACITY {
                 history.remove(0);
@@ -606,7 +615,10 @@ impl OverseerEngine {
     /// Returns run records, optionally filtered by session. Records are
     /// returned oldest first.
     pub fn get_history(&self, session_id: Option<&SessionId>) -> Vec<OverseerRunRecord> {
-        let history = self.run_history.read().unwrap();
+        let history = self
+            .run_history
+            .read()
+            .expect("overseer lock poisoned");
         match session_id {
             Some(id) => history
                 .iter()
@@ -634,21 +646,24 @@ impl OverseerEngine {
 
         tokio::spawn(async move {
             loop {
-                if cancel_token.is_cancelled() {
-                    break;
-                }
-                match rx.recv().await {
-                    Ok(event) => {
-                        let engine = Arc::clone(&self);
-                        let counts = Arc::clone(&message_counts);
-                        if let Err(error) =
-                            Self::handle_event(&engine, counts, event).await
-                        {
-                            warn!(error = %error, "overseer background listener event failed");
+                tokio::select! {
+                    biased;
+                    // Cancel is polled on every iteration, so the listener
+                    // exits promptly even when no broadcast events arrive.
+                    _ = wait_until_cancelled(cancel_token.clone()) => break,
+                    event = rx.recv() => match event {
+                        Ok(event) => {
+                            let engine = Arc::clone(&self);
+                            let counts = Arc::clone(&message_counts);
+                            if let Err(error) =
+                                Self::handle_event(&engine, counts, event).await
+                            {
+                                warn!(error = %error, "overseer background listener event failed");
+                            }
                         }
-                    }
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(_) => break,
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(_) => break,
+                    },
                 }
             }
         })
@@ -671,7 +686,7 @@ impl OverseerEngine {
             } => {
                 message_counts
                     .write()
-                    .unwrap()
+                    .expect("overseer lock poisoned")
                     .insert(session_id, message_count);
 
                 let Some(recipe) = engine.recipes.get("watcher") else {
@@ -690,7 +705,7 @@ impl OverseerEngine {
                 let session = engine
                     .sessions
                     .read()
-                    .unwrap()
+                    .expect("overseer lock poisoned")
                     .get(&session_id)
                     .cloned();
                 let Some(session) = session else {
@@ -728,7 +743,7 @@ impl OverseerEngine {
         let session = engine
             .sessions
             .read()
-            .unwrap()
+            .expect("overseer lock poisoned")
             .get(&session_id)
             .cloned();
         let Some(session) = session else {
@@ -738,6 +753,15 @@ impl OverseerEngine {
             .evaluate_recipe(&session, "onstop", trigger, CancellationToken::new())
             .await;
         Ok(())
+    }
+}
+
+/// Wait until `token` is cancelled, polling at a short interval so a
+/// [`tokio::select!`] can wake on cancellation even when no broadcast
+/// events arrive.
+async fn wait_until_cancelled(token: CancellationToken) {
+    while !token.is_cancelled() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
