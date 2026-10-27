@@ -596,7 +596,7 @@ impl Database {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id, session_id, role, content, thinking, token_usage, created_at
-             FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, id ASC",
+             FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
         )?;
         let rows = stmt.query_map(params![session_id.0], message_from_row)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)

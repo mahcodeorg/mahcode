@@ -15,7 +15,9 @@
 //!
 //! Future units add the WebSocket daemon and the embedded MCP debugger.
 
+pub mod assets;
 pub mod db;
+pub mod daemon;
 pub mod error;
 pub mod mcp;
 pub mod routes;
@@ -25,12 +27,17 @@ pub mod ws;
 pub use db::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
 };
+pub use daemon::{DaemonConfig, PidFile, start_server};
 pub use error::ServerError;
 pub use mcp::{handle_mcp_request, mcp_handler, JsonRpcRequest, JsonRpcResponse};
 pub use routes::{AppState, build_router};
 pub use transcript::{TranscriptEntry, TranscriptManager};
 pub use ws::{ClientCommand, ServerMessage, ws_handler};
 
+#[cfg(test)]
+mod assets_tests;
+#[cfg(test)]
+mod daemon_tests;
 #[cfg(test)]
 mod lib_tests;
 #[cfg(test)]

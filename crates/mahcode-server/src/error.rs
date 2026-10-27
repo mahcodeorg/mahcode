@@ -36,4 +36,9 @@ pub enum ServerError {
     /// The request was malformed (e.g. an invalid UUID path segment).
     #[error("bad request: {0}")]
     BadRequest(String),
+
+    /// The PID file records a live process that is not this one, so a
+    /// daemon instance is already running.
+    #[error("daemon already running: pid {0} is active")]
+    AlreadyRunning(u32),
 }

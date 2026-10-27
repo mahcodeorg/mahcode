@@ -1,0 +1,210 @@
+//! Daemon process lifecycle and HTTP server.
+//!
+//! [`PidFile`] guarantees single-instance operation through a PID file, and
+//! [`start_server`] brings up the full HTTP daemon: SQLite persistence, JSONL
+//! transcripts, the Axum router, and graceful shutdown on SIGINT / SIGTERM
+//! (or an explicit `oneshot` channel).
+
+use std::io;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+use std::sync::Arc;
+
+use axum::serve;
+use tokio::net::TcpListener;
+
+use crate::{
+    routes::{AppState, build_router},
+    Database, ServerError, TranscriptManager,
+};
+
+// ---------------------------------------------------------------------------
+// PID file
+// ---------------------------------------------------------------------------
+
+/// PID-file guard guaranteeing single-instance daemon operation.
+///
+/// `acquire` reads an existing pid file, if any. When the recorded pid is
+/// still alive and belongs to another process, acquisition fails with
+/// [`ServerError::AlreadyRunning`]. Otherwise (stale file, missing file, or
+/// our own pid) the current pid (`std::process::id()`) is written to the
+/// file.
+///
+/// [`Drop`] removes the file, but only if it still records this instance's
+/// pid, so a concurrent daemon instance never gets its file clobbered.
+#[derive(Debug)]
+pub struct PidFile {
+    path: PathBuf,
+    pid: u32,
+}
+
+impl PidFile {
+    /// Acquire the pid file at `path`.
+    pub fn acquire(path: impl AsRef<Path>) -> Result<Self, ServerError> {
+        let path = path.as_ref().to_path_buf();
+        let pid = process::id();
+
+        if let Some(contents) =
+            std::fs::read_to_string(&path).ok().filter(|s| !s.trim().is_empty())
+        {
+            if let Ok(recorded) = contents.trim().parse::<u32>() {
+                if recorded != pid && process_is_alive(recorded) {
+                    return Err(ServerError::AlreadyRunning(recorded));
+                }
+            }
+        }
+
+        std::fs::write(&path, pid.to_string())?;
+        Ok(Self { path, pid })
+    }
+}
+
+impl Drop for PidFile {
+    fn drop(&mut self) {
+        let still_ours = std::fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|contents| contents.trim().parse::<u32>().ok())
+            .is_some_and(|recorded| recorded == self.pid);
+        if still_ours {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Best-effort liveness check for another process.
+#[cfg(unix)]
+fn process_is_alive(pid: u32) -> bool {
+    // `kill -0 <pid>` delivers no signal and succeeds exactly when the
+    // process exists and we have permission to signal it.
+    Command::new("kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn process_is_alive(_pid: u32) -> bool {
+    // No dependency-free cross-platform check exists; treat the pid as dead
+    // so a stale file is simply overwritten.
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Daemon configuration
+// ---------------------------------------------------------------------------
+
+/// Configuration for [`start_server`].
+pub struct DaemonConfig {
+    /// Host to bind. Defaults to `127.0.0.1`.
+    pub host: String,
+    /// Port to bind. Defaults to `4040`.
+    pub port: u16,
+    /// Path of the PID file guarding single-instance operation.
+    pub pid_file: PathBuf,
+    /// Path of the SQLite database file.
+    pub db_path: PathBuf,
+    /// Directory holding JSONL session transcripts.
+    pub transcripts_dir: PathBuf,
+}
+
+impl Default for DaemonConfig {
+    fn default() -> Self {
+        let tmp = std::env::temp_dir();
+        Self {
+            host: "127.0.0.1".to_string(),
+            port: 4040,
+            pid_file: tmp.join("mahcode-daemon.pid"),
+            db_path: tmp.join("mahcode-daemon.db"),
+            transcripts_dir: tmp.join("mahcode-daemon-transcripts"),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Server
+// ---------------------------------------------------------------------------
+
+/// Start the HTTP daemon and run it until shutdown is requested.
+///
+/// Steps:
+///
+/// 1. Acquires [`PidFile`] at `config.pid_file` (held for the whole call;
+    ///    its `Drop` removes the file on return).
+/// 2. Opens [`Database`] at `config.db_path` and [`TranscriptManager`] at
+///    `config.transcripts_dir`.
+/// 3. Builds [`AppState`] and the Axum router via [`build_router`].
+/// 4. Binds a [`TcpListener`] to `{config.host}:{config.port}` and runs
+///    [`axum::serve`] with graceful shutdown.
+///
+/// Shutdown is triggered by `shutdown_rx` when `Some`, otherwise by
+/// SIGINT/SIGTERM (CTRL+C on non-Unix platforms).
+pub async fn start_server(
+    config: DaemonConfig,
+    shutdown_rx: Option<tokio::sync::oneshot::Receiver<()>>,
+) -> Result<(), ServerError> {
+    // 1. PID file: held for the entire lifetime of this call.
+    let _pid_file = PidFile::acquire(&config.pid_file)?;
+
+    // 2. Subsystems.
+    let db = Arc::new(Database::open(&config.db_path)?);
+    let transcript_mgr = Arc::new(TranscriptManager::new(&config.transcripts_dir));
+    let state = AppState {
+        db,
+        transcript_mgr,
+        active_cancellations: Arc::default(),
+        provider: None,
+        event_bus: Default::default(),
+    };
+    let router = build_router(state);
+
+    // 3. Bind and serve.
+    let addr: SocketAddr = format!("{}:{}", config.host, config.port)
+        .parse()
+        .map_err(|e| {
+            ServerError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid listen address: {e}"),
+            ))
+        })?;
+    let listener = TcpListener::bind(addr).await?;
+    tracing::info!(%addr, "mahcode server listening");
+
+    // 4. Shutdown: explicit channel wins; otherwise wait for signals.
+    let shutdown = async move {
+        if let Some(rx) = shutdown_rx {
+            let _ = rx.await;
+            return;
+        }
+        wait_for_shutdown_signal().await;
+    };
+
+    serve(listener, router)
+        .with_graceful_shutdown(shutdown)
+        .await
+        .map_err(|e| ServerError::Io(io::Error::other(e.to_string())))?;
+    Ok(())
+}
+
+/// Wait for a shutdown signal: `SIGINT`/`SIGTERM` on Unix, `CTRL+C`
+/// elsewhere.
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    wait_unix_signal().await;
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await.expect("failed to install CTRL-C handler");
+}
+
+/// Wait for `SIGINT` or `SIGTERM` on Unix.
+#[cfg(unix)]
+async fn wait_unix_signal() {
+    let mut sigterm =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = sigterm.recv() => {}
+    }
+}

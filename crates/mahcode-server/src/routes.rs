@@ -28,8 +28,8 @@ use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
 use crate::{
-    Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
-    TranscriptManager,
+    assets::static_handler, Database, MessageRecord, OverseerRunRecord, ProjectRecord,
+    SessionRecord, TranscriptEntry, TranscriptManager,
 };
 use crate::error::ServerError;
 use crate::mcp::mcp_handler;
@@ -66,6 +66,11 @@ pub struct AppState {
 // ---------------------------------------------------------------------------
 
 /// Build the Axum HTTP application router from shared [`AppState`].
+///
+/// All REST endpoints live under `/api`; every other request falls back to
+/// [`static_handler`], which serves embedded Web UI assets with SPA fallback
+/// (or the built-in status page when no bundle is embedded). Unknown
+/// `/api/*` paths keep returning `404 Not Found`.
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
@@ -87,6 +92,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/agents", get(list_agents))
         .route("/api/ws", get(ws_handler))
         .route("/api/mcp", post(mcp_handler))
+        // Non-API requests (e.g. the Web UI's client-router paths such as
+        // `/sessions/123`) are served by the static asset handler.
+        .fallback(static_handler)
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -424,6 +432,7 @@ impl IntoResponse for ServerError {
             }
             ServerError::DuplicatePath(_) => (StatusCode::CONFLICT, self.to_string()),
             ServerError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
+            ServerError::AlreadyRunning(_) => (StatusCode::CONFLICT, self.to_string()),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),
         };
         (status, Json(ApiError { error })).into_response()
