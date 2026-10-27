@@ -439,3 +439,40 @@ fn input_widget_view_only_has_muted_border() {
         assert_eq!(cell.fg, theme().border);
     }
 }
+
+#[test]
+fn input_navigation_and_deletion_shortcuts() {
+    let mut state = InputState::new();
+    state.insert_str("hello world foo");
+    assert_eq!(state.cursor, 15);
+
+    // Option+Left (cursor_word_left)
+    state.cursor_word_left();
+    assert_eq!(state.cursor, 12);
+    assert_eq!(&state.buffer[state.cursor..], "foo");
+
+    state.cursor_word_left();
+    assert_eq!(state.cursor, 6);
+    assert_eq!(&state.buffer[state.cursor..], "world foo");
+
+    // Option+Right (cursor_word_right)
+    state.cursor_word_right();
+    assert_eq!(state.cursor, 11);
+
+    // Home / End
+    state.cursor_home();
+    assert_eq!(state.cursor, 0);
+
+    state.cursor_end();
+    assert_eq!(state.cursor, 15);
+
+    // Option+Backspace (delete_word_left)
+    state.delete_word_left();
+    assert_eq!(state.buffer, "hello world ");
+    assert_eq!(state.cursor, 12);
+
+    // Cmd+Backspace (delete_to_beginning)
+    state.delete_to_beginning();
+    assert_eq!(state.buffer, "");
+    assert_eq!(state.cursor, 0);
+}

@@ -10,7 +10,7 @@ use std::time::Instant;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 
-use crate::clipboard::{self, ClipboardCopier};
+use crate::clipboard::ClipboardCopier;
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
@@ -338,14 +338,11 @@ impl App {
     /// Copies the selected transcript message (the last item when nothing is
     /// explicitly selected) to the system clipboard and shows a transient
     /// status hint.
-    ///
-    /// When the message contains a fenced code block, only the first block's
-    /// body is copied; otherwise the full message content is copied.
     fn copy_selected_message(&mut self) {
         let Some(item) = self.transcript.selected_message() else {
             return;
         };
-        let text = clipboard::item_copy_text(item);
+        let text = crate::clipboard::item_copy_text(item);
         match (self.copy_to_clipboard)(&text) {
             Ok(()) => {
                 self.status_hint = Some("✓ Copied to clipboard".to_string());
@@ -357,6 +354,7 @@ impl App {
             }
         }
     }
+
 
     /// Handles one terminal key event, mutating app state and issuing
     /// WebSocket commands through `ws_sender`.

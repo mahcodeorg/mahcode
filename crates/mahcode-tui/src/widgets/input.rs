@@ -113,6 +113,93 @@ impl InputState {
         }
     }
 
+    /// Moves the cursor to the beginning of the line (Cmd+Left / Home / Ctrl+A).
+    pub fn cursor_home(&mut self) {
+        self.cursor = 0;
+    }
+
+    /// Moves the cursor to the end of the line (Cmd+Right / End / Ctrl+E).
+    pub fn cursor_end(&mut self) {
+        self.cursor = self.buffer.len();
+    }
+
+    /// Moves the cursor one word to the left (Option+Left / Alt+Left).
+    pub fn cursor_word_left(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        let prefix = &self.buffer[..self.cursor];
+        // 1. Skip trailing whitespace backwards
+        let non_ws = prefix.rfind(|c: char| !c.is_whitespace());
+        let end_of_word = match non_ws {
+            Some(idx) => idx,
+            None => {
+                self.cursor = 0;
+                return;
+            }
+        };
+        // 2. Find start of the word (previous whitespace or beginning)
+        let before_word = &prefix[..=end_of_word];
+        let word_start = before_word.rfind(|c: char| c.is_whitespace() || c.is_ascii_punctuation());
+        self.cursor = match word_start {
+            Some(idx) => {
+                let mut pos = idx + 1;
+                while pos < self.buffer.len() && !self.buffer.is_char_boundary(pos) {
+                    pos += 1;
+                }
+                pos
+            }
+            None => 0,
+        };
+    }
+
+    /// Moves the cursor one word to the right (Option+Right / Alt+Right).
+    pub fn cursor_word_right(&mut self) {
+        if self.cursor >= self.buffer.len() {
+            return;
+        }
+        let suffix = &self.buffer[self.cursor..];
+        let non_word = suffix.find(|c: char| !c.is_whitespace());
+        let start = match non_word {
+            Some(idx) => self.cursor + idx,
+            None => self.buffer.len(),
+        };
+        if start >= self.buffer.len() {
+            self.cursor = self.buffer.len();
+            return;
+        }
+        let rest = &self.buffer[start..];
+        let word_end = rest.find(|c: char| c.is_whitespace() || c.is_ascii_punctuation());
+        self.cursor = match word_end {
+            Some(idx) => start + idx,
+            None => self.buffer.len(),
+        };
+        while self.cursor < self.buffer.len() && !self.buffer.is_char_boundary(self.cursor) {
+            self.cursor += 1;
+        }
+    }
+
+    /// Deletes from the cursor back to the start of the current or previous word
+    /// (Option+Backspace / Alt+Backspace / Ctrl+W).
+    pub fn delete_word_left(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        let old_cursor = self.cursor;
+        self.cursor_word_left();
+        let new_cursor = self.cursor;
+        self.buffer.drain(new_cursor..old_cursor);
+    }
+
+    /// Deletes from the cursor back to the beginning of the line (Cmd+Backspace / Ctrl+U).
+    pub fn delete_to_beginning(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        self.buffer.drain(0..self.cursor);
+        self.cursor = 0;
+    }
+
     /// Removes the char before the cursor and returns it.
     pub fn backspace(&mut self) -> Option<char> {
         if self.cursor == 0 {

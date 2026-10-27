@@ -13,8 +13,8 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **803/803 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all Rust files strictly < 1,000 lines (hard cap enforced); zero inline test modules.
-**Last Updated:** 2026-10-27 (tool card diff synthesis from old/new string arguments and all-in-one deploy script)
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **804/804 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all Rust files strictly < 1,000 lines (hard cap enforced); zero inline test modules.
+**Last Updated:** 2026-10-27 (macOS input navigation shortcuts and diff display polish)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
