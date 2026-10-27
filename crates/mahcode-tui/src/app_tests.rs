@@ -877,3 +877,103 @@ fn transcript_scroll_up_moves_offset() {
     assert!(!app.transcript.auto_scroll);
 }
 
+#[test]
+fn tool_started_and_next_step_freeze_thinking_timer_and_ctrl_t_expands() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(session),
+        },
+        &ws_sender(),
+    );
+    let step1 = MessageId::new();
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ThinkingDelta {
+            session_id: session,
+            message_id: step1,
+            delta: "Inspecting hello.txt".to_string(),
+        }),
+        &ws_sender(),
+    );
+    // Empty token delta must not finish thinking prematurely.
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: session,
+            message_id: step1,
+            delta: String::new(),
+        }),
+        &ws_sender(),
+    );
+    assert!(
+        app.pending_assistant
+            .as_ref()
+            .and_then(|p| p.thinking.as_ref())
+            .is_some_and(|t| t.is_active)
+    );
+
+    // Starting a tool call freezes the step's thinking timer immediately.
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ToolStarted {
+            session_id: session,
+            message_id: step1,
+            call_id: "c1".to_string(),
+            tool_name: "edit".to_string(),
+            arguments: Some(serde_json::json!({
+                "path": "hello.txt",
+                "old_string": "hello",
+                "new_string": "hello\nhey"
+            })),
+        }),
+        &ws_sender(),
+    );
+    assert!(
+        app.pending_assistant
+            .as_ref()
+            .and_then(|p| p.thinking.as_ref())
+            .is_some_and(|t| !t.is_active && t.duration.is_some())
+    );
+
+    // Ctrl+T toggles transcript_expanded on thinking blocks.
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
+        &ws_sender(),
+    );
+    let TranscriptItem::Assistant {
+        thinking: Some(thinking),
+        ..
+    } = &app.transcript.items()[0]
+    else {
+        panic!("expected assistant item with thinking");
+    };
+    assert!(thinking.transcript_expanded);
+}
+
+#[test]
+fn input_navigation_keys_move_cursor_and_delete_words() {
+    let mut app = App::new();
+    app.handle_paste("hello world");
+    assert_eq!(app.input.cursor, 11);
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Left, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    assert_eq!(app.input.cursor, 10);
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    assert_eq!(app.input.cursor, 11);
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT),
+        &ws_sender(),
+    );
+    assert_eq!(app.input.buffer, "hello ");
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Backspace, KeyModifiers::SUPER),
+        &ws_sender(),
+    );
+    assert_eq!(app.input.buffer, "");
+}
+
+

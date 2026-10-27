@@ -4,10 +4,10 @@
 //! so that `app.rs` stays under the file-size cap. All fields they touch are
 //! `pub`, so no accessor changes are required.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    CommandSuggestionState, COMMAND_CATALOG, TranscriptItem, filter_commands,
+    CommandSuggestionState, COMMAND_CATALOG, SidePanelMode, TranscriptItem, filter_commands,
 };
 use crate::app::App;
 use crate::modals::{
@@ -178,10 +178,153 @@ pub(crate) fn execute_suggestion(app: &mut App, command: &str) {
                 "Context compaction triggered.".to_string(),
             ));
         }
+        "/thinking" | "/thoughts" => {
+            toggle_thinking_expanded(app);
+        }
         _ => {}
     }
     app.input.clear();
     app.command_suggestions = CommandSuggestionState::default();
+}
+
+/// Toggles the expanded/collapsed state of all thinking blocks in the transcript
+/// (and any in-progress assistant turn).
+pub(crate) fn toggle_thinking_expanded(app: &mut App) {
+    let mut target_expanded = None;
+    for item in &mut app.transcript.items {
+        if let TranscriptItem::Assistant {
+            thinking: Some(thinking),
+            ..
+        } = item
+        {
+            let next = *target_expanded.get_or_insert(!thinking.transcript_expanded);
+            thinking.transcript_expanded = next;
+            thinking.is_expanded = next;
+        }
+    }
+    if let Some(pending) = &mut app.pending_assistant {
+        if let Some(thinking) = &mut pending.thinking {
+            let next = *target_expanded.get_or_insert(!thinking.transcript_expanded);
+            thinking.transcript_expanded = next;
+            thinking.is_expanded = next;
+        }
+    }
+}
+
+/// Toggles the expanded/collapsed state of all tool cards in the transcript
+/// (and any in-progress assistant turn).
+pub(crate) fn toggle_tools_expanded(app: &mut App) {
+    let mut target_expanded = None;
+    for item in &mut app.transcript.items {
+        if let TranscriptItem::Assistant { tools, .. } = item {
+            for tool in tools {
+                let next = *target_expanded.get_or_insert(!tool.is_expanded);
+                tool.is_expanded = next;
+            }
+        }
+    }
+    if let Some(pending) = &mut app.pending_assistant {
+        for tool in &mut pending.tools {
+            let next = *target_expanded.get_or_insert(!tool.card.is_expanded);
+            tool.card.is_expanded = next;
+        }
+    }
+}
+
+/// Handles cursor navigation, word/line deletion, and transcript expansion
+/// hotkeys (`Ctrl+T` for thinking, `Ctrl+O` for tool outputs). Returns `true`
+/// when the key event was consumed.
+pub(crate) fn handle_input_navigation_key(app: &mut App, key: KeyEvent) -> bool {
+    let view_only = matches!(app.side_panel, SidePanelMode::Subagent(_));
+    match key.code {
+        KeyCode::Char('t') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            toggle_thinking_expanded(app);
+            true
+        }
+        KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            toggle_tools_expanded(app);
+            true
+        }
+        KeyCode::Left => {
+            if !view_only {
+                if key.modifiers.contains(KeyModifiers::ALT) {
+                    app.input.cursor_word_left();
+                } else if key.modifiers.intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL) {
+                    app.input.cursor_home();
+                } else {
+                    app.input.cursor_left();
+                }
+            }
+            true
+        }
+        KeyCode::Right => {
+            if !view_only {
+                if key.modifiers.contains(KeyModifiers::ALT) {
+                    app.input.cursor_word_right();
+                } else if key.modifiers.intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL) {
+                    app.input.cursor_end();
+                } else {
+                    app.input.cursor_right();
+                }
+            }
+            true
+        }
+        KeyCode::Home => {
+            if !view_only {
+                app.input.cursor_home();
+            }
+            true
+        }
+        KeyCode::End => {
+            if !view_only {
+                app.input.cursor_end();
+            }
+            true
+        }
+        KeyCode::Delete => {
+            if !view_only {
+                app.input.delete();
+            }
+            true
+        }
+        KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if !view_only {
+                app.input.cursor_home();
+            }
+            true
+        }
+        KeyCode::Char('e') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if !view_only {
+                app.input.cursor_end();
+            }
+            true
+        }
+        KeyCode::Char('w') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if !view_only {
+                app.input.delete_word_left();
+            }
+            true
+        }
+        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if !view_only {
+                app.input.delete_to_beginning();
+            }
+            true
+        }
+        KeyCode::Char('b') if key.modifiers.contains(KeyModifiers::ALT) => {
+            if !view_only {
+                app.input.cursor_word_left();
+            }
+            true
+        }
+        KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::ALT) => {
+            if !view_only {
+                app.input.cursor_word_right();
+            }
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Renames the active session (or just the displayed title when no session

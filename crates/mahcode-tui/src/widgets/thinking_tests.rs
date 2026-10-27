@@ -84,6 +84,21 @@ fn elapsed_text_formats_minutes_and_seconds() {
 }
 
 #[test]
+fn opencode_duration_text_matches_opencode_locale_rules() {
+    let mut state = ThinkingState {
+        duration: Some(Duration::from_millis(0)),
+        ..Default::default()
+    };
+    assert_eq!(state.opencode_duration_text(), "0s");
+    state.duration = Some(Duration::from_millis(201));
+    assert_eq!(state.opencode_duration_text(), "201ms");
+    state.duration = Some(Duration::from_millis(4_912));
+    assert_eq!(state.opencode_duration_text(), "4.9s");
+    state.duration = Some(Duration::from_secs(75));
+    assert_eq!(state.opencode_duration_text(), "1m 15s");
+}
+
+#[test]
 fn thinking_widget_renders_active_header() {
     let state = ThinkingState::new("I am thinking".to_string());
     let widget = ThinkingWidget {

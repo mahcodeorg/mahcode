@@ -473,7 +473,7 @@ fn transcript_widget_renders_thinking_indicator_while_active() {
 }
 
 #[test]
-fn transcript_widget_no_thinking_indicator_when_thinking_finished() {
+fn transcript_widget_keeps_thinking_indicator_when_thinking_finished() {
     let mut state = TranscriptState::new();
     state.push(TranscriptItem::Assistant {
         content: "Done".to_string(),
@@ -493,8 +493,35 @@ fn transcript_widget_no_thinking_indicator_when_thinking_finished() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(!text.contains("+ Thought ·"));
+    assert!(text.contains("+ Thought ·"));
     assert!(text.contains("Done"));
+}
+
+#[test]
+fn transcript_widget_renders_expanded_thinking_body_and_padding_before_tools() {
+    let mut state = TranscriptState::new();
+    let mut thinking = ThinkingState::new("First I will inspect hello.txt".to_string()).finish();
+    thinking.toggle_expand();
+    let item = TranscriptItem::Assistant {
+        content: String::new(),
+        thinking: Some(thinking),
+        tools: vec![ToolCardState::read("hello.txt").with_output("hello".to_string())],
+        duration: None,
+    };
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    let lines = widget.item_lines(&item, 80);
+    assert!(lines.iter().any(|l| line_text(l).contains("- Thought ·")));
+    assert!(lines.iter().any(|l| line_text(l).contains("│ First I will inspect hello.txt")));
+    assert!(lines.iter().any(|l| line_text(l).contains("✓ read hello.txt")));
+    // One blank line after header before expanded body, one blank line before tool card.
+    assert!(blank_line_count(&lines) >= 2);
 }
 
 #[test]

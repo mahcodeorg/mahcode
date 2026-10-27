@@ -161,6 +161,10 @@ impl<'a> ToolCardWidget<'a> {
     /// for inline rendering.
     pub fn render_lines(&self, width: u16) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
+        if matches!(self.state.tool_name.as_str(), "edit" | "patch") && width >= 84 {
+            self.render_opencode_edit_block(&mut lines, width);
+            return lines;
+        }
         lines.push(self.title_line());
         match self.state.tool_name.as_str() {
             "bash" | "shell" => self.render_bash(&mut lines),
@@ -301,30 +305,17 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Edit / patch body: a unified diff with a dim line-number gutter and
-    /// full-width dark green / dark red backgrounds for additions and
-    /// deletions. Diffs are truncated to the first 8 visible lines with a
-    /// muted `... (+N more lines)` indicator.
-    ///
-    /// For `edit` tools, the actual modified text is often passed in arguments
-    /// (`old_string` and `new_string`). If these are present, a unified diff
-    /// is constructed directly from them so the user sees the real changes.
-    fn render_diff(&self, lines: &mut Vec<Line<'static>>, width: u16) {
-        let synthesized_diff;
-        let patch_source = if let (Some(old_str), Some(new_str)) = (
+    /// Collects normalized `(kind, text)` diff lines along with `(old_start, new_start)`
+    /// 1-based starting line numbers.
+    fn collect_diff_entries(&self) -> (u32, u32, Vec<(char, String)>) {
+        if let (Some(old_str), Some(new_str)) = (
             self.state.arguments.get("old_string").and_then(Value::as_str),
             self.state.arguments.get("new_string").and_then(Value::as_str),
         ) {
-            let mut diff_lines = Vec::new();
-            for line in old_str.lines() {
-                diff_lines.push(format!("-{line}"));
-            }
-            for line in new_str.lines() {
-                diff_lines.push(format!("+{line}"));
-            }
-            synthesized_diff = diff_lines.join("\n");
-            &synthesized_diff
-        } else if let Some(patch_arg) = self
+            return compute_contextual_diff(self.state.path(), old_str, new_str);
+        }
+
+        let patch_source = if let Some(patch_arg) = self
             .state
             .arguments
             .get("patch")
@@ -336,14 +327,174 @@ impl<'a> ToolCardWidget<'a> {
             self.state.output.as_deref().unwrap_or("")
         };
 
-        let mut patch_lines: Vec<&str> = patch_source.split('\n').collect();
-        while patch_lines.last().is_some_and(|line| line.is_empty()) {
-            patch_lines.pop();
+        let mut raw_lines: Vec<&str> = patch_source.split('\n').collect();
+        while raw_lines.last().is_some_and(|line| line.is_empty()) {
+            raw_lines.pop();
         }
 
+        let mut old_start = 1u32;
+        let mut new_start = 1u32;
+        let mut entries = Vec::with_capacity(raw_lines.len());
+        for raw in raw_lines {
+            if raw.starts_with("@@") {
+                if let Some((o, n)) = parse_hunk_header(raw) {
+                    old_start = o;
+                    new_start = n;
+                }
+                continue;
+            }
+            if raw.starts_with("--- ") || raw.starts_with("+++ ") {
+                continue;
+            }
+            let (kind, text) = match raw.as_bytes().first() {
+                Some(b'+') => ('+', &raw[1..]),
+                Some(b'-') => ('-', &raw[1..]),
+                Some(b' ') => (' ', &raw[1..]),
+                _ => (' ', raw),
+            };
+            entries.push((kind, text.to_string()));
+        }
+        (old_start, new_start, entries)
+    }
+
+    /// Renders an OpenCode-style `BlockTool` (`← Edit <path>`) with a `#141414`
+    /// surface background, 1-row top/bottom padding, 1-row header gap, and a
+    /// side-by-side split diff view.
+    fn render_opencode_edit_block(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+        let w = width as usize;
+        let panel_bg = Color::Rgb(20, 20, 20);
+        let panel_style = Style::default().bg(panel_bg);
+        let blank_panel_line = || Line::from(Span::styled(" ".repeat(w), panel_style));
+
+        // 1-row top padding
+        lines.push(blank_panel_line());
+
+        // Header row: `  ← Edit <path>` (or `  ✗ Edit <path>` on error)
+        let path = self.state.path().unwrap_or("");
+        let tool_title = if self.state.tool_name == "patch" {
+            format!("  ← Patch {path}")
+        } else if self.state.is_error {
+            format!("  ✗ Edit {path}")
+        } else {
+            format!("  ← Edit {path}")
+        };
+        let header_fg = if self.state.is_error {
+            self.theme.danger
+        } else {
+            self.theme.text_muted
+        };
+        let header_piece = truncate_to(&tool_title, w);
+        let header_pad = w.saturating_sub(header_piece.chars().count());
+        lines.push(Line::from(vec![
+            Span::styled(header_piece, Style::default().fg(header_fg).bg(panel_bg)),
+            Span::styled(" ".repeat(header_pad), panel_style),
+        ]));
+
+        // 1-row gap below header before diff rows
+        lines.push(blank_panel_line());
+
+        let (mut old_line, mut new_line, entries) = self.collect_diff_entries();
+        let split_rows = build_split_diff_rows(&entries, &mut old_line, &mut new_line);
+        let max_rows = if self.state.is_expanded { 100 } else { 8 };
+        let total = split_rows.len();
+
+        let left_w = w / 2;
+        let right_w = w.saturating_sub(left_w);
+
+        let ctx_num_style = Style::default().fg(self.theme.text_muted).bg(panel_bg);
+        let ctx_text_style = Style::default().fg(self.theme.text_primary).bg(panel_bg);
+        let rem_num_style = Style::default()
+            .fg(Color::Rgb(200, 120, 120))
+            .bg(Color::Rgb(42, 18, 20));
+        let rem_text_style = Style::default()
+            .fg(Color::Rgb(255, 200, 200))
+            .bg(Color::Rgb(50, 20, 20));
+        let add_num_style = Style::default()
+            .fg(Color::Rgb(130, 195, 135))
+            .bg(Color::Rgb(18, 42, 22));
+        let add_text_style = Style::default()
+            .fg(Color::Rgb(220, 255, 225))
+            .bg(Color::Rgb(20, 50, 20));
+
+        for (left, right) in split_rows.into_iter().take(max_rows) {
+            let mut row_spans: Vec<Span<'static>> = Vec::with_capacity(4);
+            // Left half (`left_w` columns)
+            match left {
+                Some((ln, '-', text)) => {
+                    let gutter = format!("  {ln:>2} ");
+                    let g_len = gutter.chars().count();
+                    let body_avail = left_w.saturating_sub(g_len);
+                    let body = format!("- {text}");
+                    let piece = truncate_to(&body, body_avail);
+                    let pad = body_avail.saturating_sub(piece.chars().count());
+                    row_spans.push(Span::styled(gutter, rem_num_style));
+                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), rem_text_style));
+                }
+                Some((ln, _, text)) => {
+                    let gutter = format!("  {ln:>2}   ");
+                    let g_len = gutter.chars().count();
+                    let body_avail = left_w.saturating_sub(g_len);
+                    let piece = truncate_to(&text, body_avail);
+                    let pad = body_avail.saturating_sub(piece.chars().count());
+                    row_spans.push(Span::styled(gutter, ctx_num_style));
+                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), ctx_text_style));
+                }
+                None => {
+                    row_spans.push(Span::styled(" ".repeat(left_w), panel_style));
+                }
+            }
+
+            // Right half (`right_w` columns)
+            match right {
+                Some((ln, '+', text)) => {
+                    let gutter = format!(" {ln:>2} ");
+                    let g_len = gutter.chars().count();
+                    let body_avail = right_w.saturating_sub(g_len);
+                    let body = format!("+ {text}");
+                    let piece = truncate_to(&body, body_avail);
+                    let pad = body_avail.saturating_sub(piece.chars().count());
+                    row_spans.push(Span::styled(gutter, add_num_style));
+                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), add_text_style));
+                }
+                Some((ln, _, text)) => {
+                    let gutter = format!(" {ln:>2}   ");
+                    let g_len = gutter.chars().count();
+                    let body_avail = right_w.saturating_sub(g_len);
+                    let piece = truncate_to(&text, body_avail);
+                    let pad = body_avail.saturating_sub(piece.chars().count());
+                    row_spans.push(Span::styled(gutter, ctx_num_style));
+                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), ctx_text_style));
+                }
+                None => {
+                    row_spans.push(Span::styled(" ".repeat(right_w), panel_style));
+                }
+            }
+
+            lines.push(Line::from(row_spans));
+        }
+
+        if total > max_rows {
+            let more = format!("  ... (+{} more lines)", total - max_rows);
+            let piece = truncate_to(&more, w);
+            let pad = w.saturating_sub(piece.chars().count());
+            lines.push(Line::from(vec![
+                Span::styled(piece, ctx_num_style),
+                Span::styled(" ".repeat(pad), panel_style),
+            ]));
+        }
+
+        // 1-row bottom padding
+        lines.push(blank_panel_line());
+    }
+
+    /// Edit / patch body (unified view for narrow widths): a unified diff with
+    /// a dim line-number gutter and full-width dark green / dark red
+    /// backgrounds for additions and deletions. Diffs are truncated to the
+    /// first 8 visible lines with a muted `... (+N more lines)` indicator.
+    fn render_diff(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+        let (mut old_line, mut new_line, patch_lines) = self.collect_diff_entries();
         let total = patch_lines.len();
-        let mut old_line: u32 = 1;
-        let mut new_line: u32 = 1;
+        let max_rows = if self.state.is_expanded { 100 } else { 8 };
         let added_bg = Style::default()
             .bg(Color::Rgb(20, 50, 20))
             .fg(Color::Rgb(0, 255, 0));
@@ -354,21 +505,12 @@ impl<'a> ToolCardWidget<'a> {
             .fg(self.theme.text_muted)
             .add_modifier(Modifier::DIM);
 
-        for (emitted, raw) in patch_lines.iter().enumerate() {
-            if emitted >= 8 {
+        for (emitted, (kind, text)) in patch_lines.iter().enumerate() {
+            if emitted >= max_rows {
                 break;
             }
 
-            // Unified diff lines carry a one-character prefix: `+` added,
-            // `-` removed, ` ` context. Anything else is treated as context.
-            let (kind, text) = match raw.as_bytes().first() {
-                Some(b'+') => ('+', &raw[1..]),
-                Some(b'-') => ('-', &raw[1..]),
-                Some(b' ') => (' ', &raw[1..]),
-                _ => (' ', *raw),
-            };
-
-            let (gutter, style) = match kind {
+            let (gutter, style) = match *kind {
                 '+' => {
                     let gutter = format!("{new_line:>4} +");
                     new_line += 1;
@@ -402,9 +544,9 @@ impl<'a> ToolCardWidget<'a> {
             ]));
         }
 
-        if total > 8 {
+        if total > max_rows {
             lines.push(Line::from(Span::styled(
-                format!("... (+{} more lines)", total - 8),
+                format!("... (+{} more lines)", total - max_rows),
                 dim,
             )));
         }
@@ -463,6 +605,162 @@ fn truncate_to(text: &str, width: usize) -> String {
     text.char_indices()
         .nth(width)
         .map_or_else(|| text.to_string(), |(byte_idx, _)| text[..byte_idx].to_string())
+}
+
+/// Computes a context-aware diff from `old_str` and `new_str`, identifying
+/// common prefix and suffix lines so unchanged lines are emitted as context
+/// (`' '`) rather than false `-`/`+` lines, and resolving 1-based starting line
+/// numbers from the file on disk when available.
+pub(crate) fn compute_contextual_diff(
+    path: Option<&str>,
+    old_str: &str,
+    new_str: &str,
+) -> (u32, u32, Vec<(char, String)>) {
+    let old_lines: Vec<&str> = if old_str.is_empty() {
+        Vec::new()
+    } else {
+        old_str.split('\n').collect()
+    };
+    let new_lines: Vec<&str> = if new_str.is_empty() {
+        Vec::new()
+    } else {
+        new_str.split('\n').collect()
+    };
+
+    let mut prefix_len = 0;
+    while prefix_len < old_lines.len()
+        && prefix_len < new_lines.len()
+        && old_lines[prefix_len] == new_lines[prefix_len]
+    {
+        prefix_len += 1;
+    }
+
+    let mut suffix_len = 0;
+    while suffix_len < (old_lines.len().saturating_sub(prefix_len))
+        && suffix_len < (new_lines.len().saturating_sub(prefix_len))
+        && old_lines[old_lines.len() - 1 - suffix_len]
+            == new_lines[new_lines.len() - 1 - suffix_len]
+    {
+        suffix_len += 1;
+    }
+
+    // Resolve the 1-based starting line number from disk if the file exists.
+    let mut base_line = 1u32;
+    let mut disk_context_before: Vec<String> = Vec::new();
+    if let Some(file_path) = path.filter(|p| !p.is_empty()) {
+        if let Ok(file_content) = std::fs::read_to_string(file_path) {
+            let needle = if !new_str.is_empty() && file_content.contains(new_str) {
+                Some(new_str)
+            } else if !old_str.is_empty() && file_content.contains(old_str) {
+                Some(old_str)
+            } else {
+                None
+            };
+            if let Some(needle) = needle {
+                if let Some(pos) = file_content.find(needle) {
+                    let before = &file_content[..pos];
+                    let lines_before: Vec<&str> = before.split('\n').collect();
+                    // The match starts on line `lines_before.len()` (1-based).
+                    base_line = lines_before.len().max(1) as u32;
+                    // If the snippet itself had no leading context lines and
+                    // starts after line 1, include the preceding line from disk.
+                    if prefix_len == 0 && lines_before.len() >= 2 {
+                        let prev_line = lines_before[lines_before.len() - 2];
+                        disk_context_before.push(prev_line.to_string());
+                        base_line = base_line.saturating_sub(1).max(1);
+                    }
+                }
+            }
+        }
+    }
+
+    // Keep at most 1 leading context line from the common prefix (matching
+    // OpenCode's compact hunk header offset).
+    let skip_prefix = prefix_len.saturating_sub(1);
+    let start_line = base_line.saturating_add(skip_prefix as u32);
+    let keep_suffix = suffix_len.min(1);
+
+    let mut entries = Vec::new();
+    for ctx in disk_context_before {
+        entries.push((' ', ctx));
+    }
+    for line in &old_lines[skip_prefix..prefix_len] {
+        entries.push((' ', (*line).to_string()));
+    }
+    for line in &old_lines[prefix_len..old_lines.len().saturating_sub(suffix_len)] {
+        entries.push(('-', (*line).to_string()));
+    }
+    for line in &new_lines[prefix_len..new_lines.len().saturating_sub(suffix_len)] {
+        entries.push(('+', (*line).to_string()));
+    }
+    let suffix_start = old_lines.len().saturating_sub(suffix_len);
+    for line in &old_lines[suffix_start..suffix_start + keep_suffix] {
+        entries.push((' ', (*line).to_string()));
+    }
+
+    (start_line, start_line, entries)
+}
+
+/// Parses a unified diff hunk header (`@@ -old_start,old_len +new_start,new_len @@`)
+/// and returns `(old_start, new_start)`.
+fn parse_hunk_header(header: &str) -> Option<(u32, u32)> {
+    let body = header.strip_prefix("@@")?.split("@@").next()?.trim();
+    let mut parts = body.split_whitespace();
+    let old_part = parts.next()?.strip_prefix('-')?;
+    let new_part = parts.next()?.strip_prefix('+')?;
+    let old_start = old_part.split(',').next()?.parse::<u32>().ok()?;
+    let new_start = new_part.split(',').next()?.parse::<u32>().ok()?;
+    Some((old_start.max(1), new_start.max(1)))
+}
+
+type SplitDiffHalf = Option<(u32, char, String)>;
+
+/// Pairs unified `(kind, text)` diff lines into side-by-side `(left, right)` rows.
+fn build_split_diff_rows(
+    entries: &[(char, String)],
+    old_line: &mut u32,
+    new_line: &mut u32,
+) -> Vec<(SplitDiffHalf, SplitDiffHalf)> {
+    let mut rows = Vec::new();
+    let mut i = 0;
+    while i < entries.len() {
+        match entries[i].0 {
+            ' ' => {
+                let text = entries[i].1.clone();
+                rows.push((
+                    Some((*old_line, ' ', text.clone())),
+                    Some((*new_line, ' ', text)),
+                ));
+                *old_line += 1;
+                *new_line += 1;
+                i += 1;
+            }
+            '-' | '+' => {
+                let mut removed = Vec::new();
+                let mut added = Vec::new();
+                while i < entries.len() && entries[i].0 != ' ' {
+                    if entries[i].0 == '-' {
+                        removed.push((*old_line, '-', entries[i].1.clone()));
+                        *old_line += 1;
+                    } else if entries[i].0 == '+' {
+                        added.push((*new_line, '+', entries[i].1.clone()));
+                        *new_line += 1;
+                    }
+                    i += 1;
+                }
+                let pair_len = removed.len().max(added.len());
+                let mut rem_iter = removed.into_iter();
+                let mut add_iter = added.into_iter();
+                for _ in 0..pair_len {
+                    rows.push((rem_iter.next(), add_iter.next()));
+                }
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    rows
 }
 
 impl<'a> Widget for ToolCardWidget<'a> {

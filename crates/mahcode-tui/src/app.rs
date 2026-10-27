@@ -478,7 +478,13 @@ impl App {
                 if self.delete_focused_queued() {
                     return;
                 }
-                self.input.backspace();
+                if key.modifiers.contains(KeyModifiers::SUPER) {
+                    self.input.delete_to_beginning();
+                } else if key.modifiers.contains(KeyModifiers::ALT) {
+                    self.input.delete_word_left();
+                } else {
+                    self.input.backspace();
+                }
             }
             KeyCode::Enter => {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
@@ -516,6 +522,9 @@ impl App {
                         }
                         Some("clear") => {
                             self.transcript.clear();
+                        }
+                        Some("thinking") | Some("thoughts") => {
+                            app_modal::toggle_thinking_expanded(self);
                         }
                         Some("rename") => {
                             let title = content
@@ -593,7 +602,11 @@ impl App {
                 // clipboard.
                 self.copy_selected_message();
             }
-            KeyCode::Char(c) => {
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) =>
+            {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                     return; // view-only: cannot type into the child session
                 }
@@ -607,7 +620,9 @@ impl App {
                 }
                 self.input.insert_char(c);
             }
-            _ => {}
+            _ => {
+                let _ = app_modal::handle_input_navigation_key(self, key);
+            }
         }
 
         app_modal::refresh_suggestions(self);
@@ -636,6 +651,15 @@ impl App {
                 .pending_assistant
                 .as_mut()
                 .expect("pending assistant presence was just checked");
+        }
+        // Finalize any previous step's active thinking timer before starting
+        // a new step so multi-step turns never leave an old `+ Thought` row
+        // counting forever.
+        if let Some(prev) = self.pending_assistant.as_mut() {
+            if let Some(thinking) = prev.thinking.take() {
+                prev.thinking = Some(thinking.finish());
+            }
+            self.refresh_pending();
         }
         let item = TranscriptItem::Assistant {
             content: String::new(),
@@ -714,6 +738,9 @@ impl App {
                         self.refresh_pending();
                     }
                     SystemEvent::TokenDelta { message_id, delta, .. } => {
+                        if delta.is_empty() {
+                            return;
+                        }
                         let pending = self.ensure_pending(message_id);
                         // As soon as content tokens stream, the thinking trace
                         // is done: freeze the `+ Thought` timer.
@@ -732,6 +759,12 @@ impl App {
                         ..
                     } => {
                         let pending = self.ensure_pending(message_id);
+                        // Freeze the thinking timer as soon as tool execution
+                        // starts so tool-only steps never keep counting.
+                        pending.thinking = match pending.thinking.take() {
+                            Some(thinking) if thinking.is_active => Some(thinking.finish()),
+                            other => other,
+                        };
                         pending.tools.push(PendingTool {
                             call_id,
                             card: ToolCardState {

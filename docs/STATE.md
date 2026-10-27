@@ -456,6 +456,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 777/777 tests** (2026-10-27, Phase 9 clippy warning fix; no test changes, all existing tests pass) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 clippy warning fix: `clippy::type_complexity` resolved via new `ClipboardCopier` type alias used in `app.rs` and `app_clipboard_tests.rs`; `clippy::items_after_test_module` resolved by moving `item_copy_text` and `first_fenced_code_block` before the `clipboard_tests` module in `clipboard.rs`) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 954 / `clipboard.rs` 184 / `app_clipboard_tests.rs` 188 lines (hard cap 1,000) |
+| Phase 9 Unit 9.19 | OpenCode Thinking, Split Diff & Input Navigation Parity | **DONE** | 100% | Persistent `+ Thought · <duration>` blocks with OpenCode `Locale.duration` formatting (`201ms`, `4.9s`, `1m 15s`), timer freeze on `ToolStarted` and multi-step transitions, expandable `- Thought` reasoning body via `Ctrl+T` / `/thinking`, blank-line block padding before tool cards, OpenCode `#141414` `BlockTool` (`← Edit <path>`) with context-aware side-by-side split diff, empty SSE delta filtering in `mahcode-provider`, and full input cursor navigation (`Left`/`Right`/`Alt`+`Backspace`/`Cmd`+`Backspace`) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.19) |
+| Test Suite | `cargo test --workspace` | **Pass — 310/310 `mahcode-tui` tests, all workspace tests passing** (2026-10-27, Phase 9 Unit 9.19) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.19) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 979 / `app.rs` 976 / `tool_card.rs` 811 lines (hard cap 1,000) |
 
 ---
 

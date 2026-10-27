@@ -473,3 +473,45 @@ fn tool_card_widget_renders_diff_from_old_and_new_string_arguments() {
     assert!(removed_row.iter().any(|c| c.style().bg == Some(Color::Rgb(50, 20, 20))));
     assert!(added_row.iter().any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20))));
 }
+
+#[test]
+fn compute_contextual_diff_separates_context_from_added_lines() {
+    let (old_start, new_start, entries) =
+        compute_contextual_diff(None, "hello world\nhey", "hello world\nhey\nhey");
+    assert_eq!(old_start, 2);
+    assert_eq!(new_start, 2);
+    assert_eq!(
+        entries,
+        vec![
+            (' ', "hey".to_string()),
+            ('+', "hey".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn tool_card_widget_renders_opencode_split_diff_block_at_wide_viewport() {
+    let state = ToolCardState {
+        tool_name: "edit".to_string(),
+        arguments: json!({
+            "path": "hello.txt",
+            "old_string": "hello world\nhey",
+            "new_string": "hello world\nhey\nhey"
+        }),
+        completed: true,
+        ..Default::default()
+    };
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let area = Rect::new(0, 0, 100, 10);
+    let buf = render_to_buffer(widget, area);
+    let text = all_text(&buf);
+    assert!(text.contains("← Edit hello.txt"));
+    assert!(text.contains("+ hey"));
+    // Panel dark background (#141414) and dark green added background (#143214) are present.
+    assert!(buf.content().iter().any(|c| c.style().bg == Some(Color::Rgb(20, 20, 20))));
+    assert!(buf.content().iter().any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20))));
+}

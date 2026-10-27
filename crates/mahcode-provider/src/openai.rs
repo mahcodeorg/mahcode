@@ -328,10 +328,10 @@ pub(crate) fn parse_chat_completion_chunk(
 
     for choice in chunk.choices {
         let delta = choice.delta;
-        if let Some(reasoning) = delta.reasoning_content {
+        if let Some(reasoning) = delta.reasoning_content.filter(|s| !s.is_empty()) {
             events.push(Ok(StreamChunk::Thinking(reasoning)));
         }
-        if let Some(content) = delta.content {
+        if let Some(content) = delta.content.filter(|s| !s.is_empty()) {
             events.push(Ok(StreamChunk::Content(content)));
         }
         if let Some(tool_calls) = delta.tool_calls {
@@ -378,7 +378,7 @@ struct ChoiceDelta {
 
 #[derive(Deserialize, Default)]
 struct Delta {
-    #[serde(default)]
+    #[serde(default, alias = "reasoning")]
     reasoning_content: Option<String>,
     #[serde(default)]
     content: Option<String>,

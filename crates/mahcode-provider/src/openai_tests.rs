@@ -209,6 +209,17 @@ fn parse_reasoning_content_chunk() {
 }
 
 #[test]
+fn parse_reasoning_alias_and_ignores_empty_content_strings() {
+    let data = r#"{"choices":[{"delta":{"role":"assistant","content":"","reasoning":"Thinking via alias"}}]}"#;
+    let events = parse_chat_completion_chunk(data);
+    assert_eq!(events.len(), 1);
+    let Ok(StreamChunk::Thinking(t)) = &events[0] else {
+        panic!("expected only a Thinking chunk when content is empty");
+    };
+    assert_eq!(t, "Thinking via alias");
+}
+
+#[test]
 fn parse_content_chunk() {
     let data = r#"{"choices":[{"delta":{"content":"hello"}}]}"#;
     let events = parse_chat_completion_chunk(data);

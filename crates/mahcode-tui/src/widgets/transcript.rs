@@ -312,28 +312,47 @@ impl<'a> TranscriptWidget<'a> {
             } => {
                 let mut lines = Vec::new();
 
-                // Thinking indicator while the model is still thinking.
-                let thinking_active =
-                    matches!(thinking, Some(thinking) if thinking.is_active);
-                if thinking_active {
-                    let elapsed = thinking
-                        .as_ref()
-                        .expect("thinking presence was just checked")
-                        .elapsed_text();
+                // Render the thinking header and optional expanded body whenever
+                // a thinking trace exists (both while active and after completion,
+                // matching OpenCode's persistent ReasoningPart / ThoughtEntry).
+                if let Some(thinking) = thinking.as_ref().filter(|t| {
+                    t.is_active || !t.thinking.trim().is_empty()
+                }) {
+                    let elapsed = thinking.opencode_duration_text();
+                    let prefix = if thinking.transcript_expanded {
+                        "-"
+                    } else {
+                        "+"
+                    };
                     lines.push(
                         Span::styled(
-                            format!("+ Thought · {elapsed}"),
+                            format!("{prefix} Thought · {elapsed}"),
                             Style::default()
                                 .fg(THINKING_INDICATOR)
                                 .add_modifier(Modifier::BOLD),
                         )
                         .into(),
                     );
+                    if thinking.transcript_expanded && !thinking.thinking.trim().is_empty() {
+                        lines.push(Line::from(""));
+                        let body_width = width.saturating_sub(4).max(10);
+                        for md_line in self.markdown_lines(thinking.thinking.trim(), body_width) {
+                            let mut spans = vec![Span::styled(
+                                "│ ".to_string(),
+                                Style::default().fg(self.theme.border),
+                            )];
+                            for mut span in md_line.spans {
+                                span.style.fg = Some(self.theme.text_muted);
+                                spans.push(span);
+                            }
+                            lines.push(Line::from(spans));
+                        }
+                    }
                 }
 
                 if !content.trim().is_empty() {
-                    if thinking_active {
-                        // Blank separator between the thinking indicator and
+                    if !lines.is_empty() {
+                        // Blank separator between the thinking block and
                         // the assistant Markdown so they do not collide.
                         lines.push(Line::from(""));
                     }
@@ -341,9 +360,9 @@ impl<'a> TranscriptWidget<'a> {
                 }
 
                 if !tools.is_empty() {
-                    if !content.trim().is_empty() {
-                        // Blank separator between assistant Markdown and tool
-                        // cards.
+                    if !lines.is_empty() {
+                        // Blank separator between thinking / assistant Markdown
+                        // and the first tool card.
                         lines.push(Line::from(""));
                     }
                     for (index, tool) in tools.iter().enumerate() {
@@ -357,7 +376,7 @@ impl<'a> TranscriptWidget<'a> {
                                 theme: self.theme,
                                 renderer: self.renderer,
                             }
-                            .render_lines(width),
+                            .render_lines(width.saturating_sub(1).max(1)),
                         );
                     }
                 }

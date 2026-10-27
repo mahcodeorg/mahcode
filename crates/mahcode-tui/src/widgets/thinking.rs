@@ -37,8 +37,11 @@ pub struct ThinkingState {
     pub start_time: Instant,
     /// Final duration once thinking completed (`None` while active).
     pub duration: Option<Duration>,
-    /// Whether the drawer is expanded.
+    /// Whether the standalone drawer widget is expanded.
     pub is_expanded: bool,
+    /// Whether the inline transcript `+ Thought` row is expanded to show the
+    /// reasoning body (`- Thought`).
+    pub transcript_expanded: bool,
 }
 
 impl Default for ThinkingState {
@@ -49,13 +52,14 @@ impl Default for ThinkingState {
             start_time: Instant::now(),
             duration: None,
             is_expanded: false,
+            transcript_expanded: false,
         }
     }
 }
 
 impl ThinkingState {
     /// Starts a new thinking session with the given initial content, drawn
-    /// expanded.
+    /// expanded in the standalone widget and collapsed (`+ Thought`) inline.
     pub fn new(thinking: impl Into<String>) -> Self {
         Self {
             thinking: thinking.into(),
@@ -63,19 +67,25 @@ impl ThinkingState {
             start_time: Instant::now(),
             duration: None,
             is_expanded: true,
+            transcript_expanded: false,
         }
     }
 
     /// Marks the thinking session as completed, recording its duration.
     pub fn finish(mut self) -> Self {
-        self.is_active = false;
-        self.duration = Some(self.start_time.elapsed());
+        if self.is_active {
+            self.is_active = false;
+            self.duration = Some(self.start_time.elapsed());
+        } else if self.duration.is_none() {
+            self.duration = Some(self.start_time.elapsed());
+        }
         self
     }
 
     /// Toggles the expanded/collapsed state of the drawer.
     pub fn toggle_expand(&mut self) {
         self.is_expanded = !self.is_expanded;
+        self.transcript_expanded = !self.transcript_expanded;
     }
 
     /// Returns how long the session has been running.
@@ -92,6 +102,27 @@ impl ThinkingState {
             format!("{minutes}m {seconds}s")
         } else {
             format!("{seconds}s")
+        }
+    }
+
+    /// Formats duration matching OpenCode's `Locale.duration` rules:
+    /// `201ms` under 1s, `4.9s` under 60s, and `1m 15s` for 60s+.
+    pub fn opencode_duration_text(&self) -> String {
+        let ms = self.elapsed().as_millis();
+        if ms == 0 {
+            "0s".to_string()
+        } else if ms < 1_000 {
+            format!("{ms}ms")
+        } else if ms < 60_000 {
+            format!("{:.1}s", ms as f64 / 1_000.0)
+        } else {
+            let mins = ms / 60_000;
+            let secs = (ms % 60_000) / 1_000;
+            if secs > 0 {
+                format!("{mins}m {secs}s")
+            } else {
+                format!("{mins}m")
+            }
         }
     }
 
