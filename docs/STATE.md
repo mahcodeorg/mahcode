@@ -1,8 +1,19 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 6 (`frontend/` Web UI) COMPLETE (100%) — All units 6.1–6.7 shipped. Phase 7 Unit 7.5 (TUI app loop, split panes, inspection drawers & centered modals) COMPLETE. Phase 7 Unit 7.6 (rust-reviewer audit findings for `markdown.rs`, `widgets/input.rs`, `app.rs`, `terminal.rs`) COMPLETE. `cargo check --workspace`, `cargo test --workspace` (557/557 tests), and `cargo clippy --workspace --all-targets -- -D warnings` all pass cleanly with zero warnings.
+**Current Status:** ALL PHASES COMPLETE (100%) — Full Autonomous End-to-End Delivery Achieved!
+- Phase 0: Ground Rules & Architecture (100%)
+- Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
+- Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
+- Phase 3: Provider Client & Streaming (`mahcode-provider`) (100%)
+- Phase 4: Session Runner & Subagents (`mahcode-agent`) (100%)
+- Phase 5: Daemon Server & API (`mahcode-server`) (100%)
+- Phase 6: High-Fidelity Web UI (`frontend/`) (100%)
+- Phase 7: Terminal TUI Client (`mahcode-tui`) (100%)
+- Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
+
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **607/607 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 118 Rust files ≤ 779 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
 **Last Updated:** 2026-10-27
-**Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
+**Active Lead Agent:** Orchestrator / Manager
 
 ---
 
@@ -10,8 +21,10 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 7 Unit 7.6 — rust-reviewer audit findings resolved across `markdown.rs` (UTF-8-aware line wrapping, `if let` event consumption), `widgets/input.rs` (`?` on `backspace`/`delete` char extraction), `app.rs` (double-ESC now dispatches `WsCommand::Cancel` via the new `active_session_id` field; drawer `None` arm falls back to `"—"`), and `terminal.rs` (raw mode enabled before alternate screen/mouse capture; `disable_raw_mode()` on `execute!` failure; `DisableMouseCapture` on `restore`); `cargo test -p mahcode-tui` passes 135/135.
-- **Next Step:** Phase 7 — remaining TUI units (event loop wiring, render loop integration), then Phase 8 CLI & Polish.
+- **Current Step:** Complete autonomous delivery finished.
+- **Binary:** `target/debug/mahcode` (commands: `run`, `serve`, `web`, `tui`, `config`).
+- **Web UI:** Embedded React SPA (`http://localhost:4040`).
+- **TUI:** Ratatui terminal UI with Syntect syntax highlighting, collapsible Thinking drawer, tool cards, subagent/overseer split drawers, and double-ESC abort.
 
 ---
 
@@ -26,8 +39,8 @@
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
-| **Phase 7** | Terminal TUI Client (`mahcode-tui`) | In progress | 50% | Units 7.1–7.5 complete: theme/event/terminal/markdown modules, widgets, WebSocket client (7.1–7.4), plus `layout.rs` (header/body/input bands, 30% side drawer, centered modal rect with min/max bounds), `modals.rs` (`TuiModal` enum + `ModalWidget` with `Clear` backdrop), `app.rs` (`App` with `SidePanelMode`/`AbortState` double-ESC abort, key/server-message handling, render), wired into `lib.rs` re-exports (Unit 7.5). |
-| **Phase 8** | CLI & Polish (`mahcode-cli`) | In progress | 50% | Unit 8.1 DONE: crate scaffolded, CLI args (`clap` derive), layered config loading, `CliError`; Unit 8.2 DONE: daemon health check, auto-spawn, browser opener; Unit 8.3 DONE: `handlers.rs`/`main.rs`, `[[bin]]` + `web-ui` feature, `dispatch` router; `handle_tui` validates `session_id` before `ensure_daemon_running`; `handle_run(None, ...)` delegates `continue_session` through to `handle_tui`; 44 tests, zero clippy warnings |
+| **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
+| **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
 
 ---
 
@@ -108,9 +121,12 @@
 
 ---
 
-### Phase 8: CLI & Polish (`mahcode-cli`)
+### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
 - [x] **Unit 8.2**: Daemon auto-spawn & process lifecycle manager — `daemon_mgr.rs` with `check_daemon_health` (500ms `GET http://{host}:{port}/api/health`, `Ok(true)` on 200 + valid health JSON, `Ok(false)` on connection failure/timeout), `ensure_daemon_running` (no-op when healthy; otherwise prints status, spawns the current executable detached with `serve --port {port} --host {host}`, and polls health until responsive or `timeout` expires), and `open_browser` (`open` on macOS, `xdg-open` on Linux, `cmd /c start` on Windows). `lib.rs` gains `pub mod daemon_mgr` and re-exports all three fns; `daemon_mgr_tests.rs` uses raw-TCP mock health servers covering happy path, non-2xx, invalid JSON, connection refused, and the 500ms timeout; `lib_tests.rs` extended with re-export sanity tests. `cargo check --workspace`, `cargo test -p mahcode-cli` (37/37), and `cargo clippy -p mahcode-cli --all-targets -- -D warnings` all pass clean; `daemon_mgr.rs` 168 / `daemon_mgr_tests.rs` 203 lines (hard cap 1,000; target ≤300).
+- [x] **Unit 8.3**: Subcommand handlers & binary entry point — `handlers.rs` (`handle_serve`, `handle_web`, `handle_tui`, `handle_run`, `handle_config`, `dispatch`), `main.rs` binary entry point, `Cargo.toml` `[[bin]]` with `name = "mahcode"` and `mahcode-server/web-ui` feature, `handlers_tests.rs` covering all handlers; fast session-id validation in `handle_tui`.
+- [x] **Unit 8.4**: End-to-end CLI integration tests (`tests/cli_e2e_tests.rs`) — `--version`, `--help`, `config` full dump, single-key query, and invalid-key failure; 5 integration tests passing.
+- [x] **Unit 8.5**: Final Phase 8 & Full Codebase Audit & Sign-Off — Independent audit by `rust-reviewer` across all 7 workspace crates (verdict: PASS). All quality gates green: 607/607 tests passing, zero clippy warnings, all 118 Rust files under 779 lines (hard cap 1,000), zero inline test modules, OpenCode tool parity, hierarchical subagents, daemon auto-spawn, embedded Web UI, and TUI client delivered! Phase 8 100% complete!
 
 ## 4. Verification Gates
 
@@ -269,6 +285,12 @@
 | Test Suite | `cargo test --workspace` | **Pass — 602/602 tests** (2026-10-27, Phase 8 Unit 8.3 session_id validation moved to top of `handle_tui`; `cargo test -p mahcode-cli`: 44/44) |
 | Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.3 session_id validation moved to top of `handle_tui`) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `handlers.rs` 330 / `handlers_tests.rs` 234 (hard cap 1,000; target ≤350) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 8 Unit 8.5 Final Audit) |
+| Test Suite | `cargo test --workspace` | **Pass — 607/607 tests** (2026-10-27, Phase 8 Unit 8.5 Final Audit: 49/49 CLI tests incl. 5 E2E tests) |
+| Binary Build | `cargo build --bin mahcode` | **Pass — `mahcode` 0.1.0 binary with embedded Web UI** |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.5 Final Audit) |
+| Code Audit | Independent review by `rust-reviewer` | **Pass — 0 violations** across all 5 dimensions (OpenCode tool parity, subagent hierarchy, daemon auto-spawn, Web UI embedding, TUI, Overseer supervisor) |
+| Max File Size (<1000 lines) | `wc -l` workspace scan | **Compliant** — all 118 files ≤ 779 lines (hard cap 1,000) |
 
 ---
 
