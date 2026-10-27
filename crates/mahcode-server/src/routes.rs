@@ -256,19 +256,18 @@ async fn update_session(
     Json(payload): Json<UpdateSessionRequest>,
 ) -> Result<Json<crate::SessionRecord>, ServerError> {
     let session_id = parse_session_id(&id)?;
-    if state.db.get_session(&session_id)?.is_none() {
-        return Err(ServerError::NotFoundSession(id.clone()));
-    }
+    let mut session = match state.db.get_session(&session_id)? {
+        Some(session) => session,
+        None => return Err(ServerError::NotFoundSession(id.clone())),
+    };
     if let Some(title) = payload.title {
-        state.db.update_session_title(&session_id, Some(title))?;
+        state.db.update_session_title(&session_id, Some(title.clone()))?;
+        session.title = Some(title);
     }
     if let Some(status) = payload.status {
         state.db.update_session_status(&session_id, status)?;
+        session.status = status;
     }
-    let session = state
-        .db
-        .get_session(&session_id)?
-        .expect("session just verified to exist");
     Ok(Json(session))
 }
 

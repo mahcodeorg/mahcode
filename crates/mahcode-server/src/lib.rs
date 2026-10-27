@@ -8,12 +8,17 @@
 //! invocations, and overseer execution records — plus the structured
 //! [`ServerError`] type every server-layer failure funnels through.
 //!
-//! On top of persistence, this crate exposes an Axum HTTP router
-//! ([`build_router`]) serving REST endpoints for projects, sessions,
-//! messages, JSONL transcripts, session cancellation, overseer runs, and
-//! the model/agent registry, driven by shared [`AppState`].
-//!
-//! Future units add the WebSocket daemon and the embedded MCP debugger.
+//! On top of persistence, this crate exposes:
+//! - an Axum HTTP router ([`build_router`]) serving REST endpoints for
+//!   projects, sessions, messages, JSONL transcripts, session
+//!   cancellation, overseer runs, and the model/agent registry, driven by
+//!   shared [`AppState`];
+//! - a WebSocket event multiplexer ([`ws::ws_handler`]) streaming daemon
+//!   events to connected clients;
+//! - an embedded MCP debugger ([`mcp::mcp_handler`]) speaking JSON-RPC;
+//! - structured transcript logging ([`TranscriptManager`]); and
+//! - the daemon lifecycle ([`start_server`]) that binds the router,
+//!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
 pub mod assets;
 pub mod db;
