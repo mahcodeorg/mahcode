@@ -5,7 +5,10 @@
 
 use super::*;
 
+use ratatui::buffer::{Buffer, Cell};
+use ratatui::layout::Rect;
 use ratatui::style::Color;
+use ratatui::widgets::Widget;
 
 #[test]
 fn root_re_exports_are_usable() {
@@ -59,4 +62,71 @@ fn markdown_renderer_is_re_exported_and_renders() {
         .collect();
     assert!(joined.contains("Hello"));
     assert!(joined.contains("item one"));
+}
+
+#[test]
+fn widget_types_are_re_exported_at_crate_root() {
+    let _thinking: ThinkingState = Default::default();
+    let _tool: ToolCardState = ToolCardState::bash("echo x".to_string());
+    let _item: TranscriptItem = TranscriptItem::User("hi".to_string());
+    let _state: TranscriptState = Default::default();
+    let _input: InputState = Default::default();
+}
+
+#[test]
+fn widget_types_are_send_sync_and_static() {
+    fn assert_send_sync_static<T: Send + Sync + 'static>() {}
+
+    assert_send_sync_static::<ThinkingState>();
+    assert_send_sync_static::<ThinkingWidget<'_>>();
+    assert_send_sync_static::<ToolCardState>();
+    assert_send_sync_static::<ToolCardWidget<'_>>();
+    assert_send_sync_static::<TranscriptItem>();
+    assert_send_sync_static::<TranscriptState>();
+    assert_send_sync_static::<TranscriptWidget<'_>>();
+    assert_send_sync_static::<InputState>();
+    assert_send_sync_static::<InputWidget<'_>>();
+}
+
+#[test]
+fn widgets_render_without_panicking() {
+    let theme = TuiTheme::dark();
+    let renderer = MarkdownRenderer::new();
+    let area = Rect::new(0, 0, 40, 8);
+    let mut buf = Buffer::filled(area, Cell::from(' '));
+
+    let thinking = ThinkingState::new("hello".to_string());
+    Widget::render(
+        ThinkingWidget {
+            state: &thinking,
+            theme: &theme,
+            renderer: &renderer,
+        },
+        area,
+        &mut buf,
+    );
+
+    let mut transcript = TranscriptState::new();
+    transcript.push(TranscriptItem::User("hi".to_string()));
+    Widget::render(
+        TranscriptWidget {
+            state: &mut transcript,
+            theme: &theme,
+            renderer: &renderer,
+            width: 40,
+        },
+        area,
+        &mut buf,
+    );
+
+    let input = InputState::default();
+    Widget::render(
+        InputWidget {
+            state: &input,
+            theme: &theme,
+            placeholder: "Type a message...",
+        },
+        area,
+        &mut buf,
+    );
 }

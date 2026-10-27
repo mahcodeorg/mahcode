@@ -13,6 +13,8 @@
 //! - [`TuiError`] — error type for the TUI layer (`error` module).
 //! - [`TuiWsClient`] / [`TuiWsSender`] — WebSocket client streaming daemon
 //!   events into the TUI (`client` module).
+//! - Interactive widgets — [`ThinkingWidget`], [`ToolCardWidget`],
+//!   [`TranscriptWidget`], [`InputWidget`] (`widgets` module).
 //!
 //! It is the 6th crate in the `mahcode` workspace, sitting on top of
 //! `mahcode-core` and talking to the `mahcode-server` WebSocket API.
@@ -36,6 +38,9 @@ pub mod client;
 pub use client::{
     TuiWsClient, TuiWsSender, WsClientConfig, WsCommand, WsServerMessage, TuiWsError,
 };
+
+pub mod widgets;
+pub use widgets::*;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

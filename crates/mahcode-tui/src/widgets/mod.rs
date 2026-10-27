@@ -1,0 +1,25 @@
+//! Interactive TUI widgets for the `mahcode` terminal client.
+//!
+//! This module contains the core interactive widgets that make up the
+//! OpenCode-inspired terminal interface:
+//! - [`ThinkingWidget`] — collapsible chain-of-thought drawer with live
+//!   spinner and timer ([`thinking`])
+//! - [`ToolCardWidget`] — inline tool execution cards
+//!   ([`tool_card`])
+//! - [`TranscriptWidget`] — auto-scrolling chat viewport
+//!   ([`transcript`])
+//! - [`InputWidget`] — command & message input bar ([`input`])
+//!
+//! All widgets render onto a [`ratatui::buffer::Buffer`] through the
+//! [`ratatui::widgets::Widget`] trait and draw colors exclusively from the
+//! [`crate::theme::TuiTheme`] palette.
+
+pub mod input;
+pub mod thinking;
+pub mod tool_card;
+pub mod transcript;
+
+pub use input::{InputState, InputWidget};
+pub use thinking::{ThinkingState, ThinkingWidget};
+pub use tool_card::{ToolCardState, ToolCardWidget};
+pub use transcript::{TranscriptItem, TranscriptState, TranscriptWidget};
