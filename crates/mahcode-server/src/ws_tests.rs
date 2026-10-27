@@ -1,0 +1,358 @@
+//! End-to-end tests for [`crate::ws`].
+//!
+//! Every test binds a real axum server to an ephemeral TCP port and drives a
+//! [`tokio_tungstenite`] client over the wire, so the suite exercises the
+//! HTTP upgrade, JSON framing, broadcast delivery, and session filtering
+//! without mocks.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::Utc;
+use futures_util::{SinkExt, StreamExt};
+use mahcode_agent::CancellationToken;
+use mahcode_core::{EventBus, MessageId, Role, Session, SessionId, SystemEvent};
+use tempfile::TempDir;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::{connect_async, MaybeTlsStream};
+use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
+use tokio_tungstenite::WebSocketStream;
+
+use super::{
+    AppState, build_router, ClientCommand, Database, ServerMessage, TranscriptManager,
+};
+
+const WS_PATH: &str = "/api/ws";
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+/// Build `AppState` backed by an in-memory database and a fresh event bus.
+fn test_state() -> (AppState, EventBus) {
+    let db = Arc::new(Database::open_in_memory().expect("in-memory database opens"));
+    let temp_dir = TempDir::new().expect("transcript directory is created");
+    let transcript_mgr = Arc::new(TranscriptManager::new(temp_dir.path()));
+    let event_bus = EventBus::default();
+    let state = AppState {
+        db: Arc::clone(&db),
+        transcript_mgr: Arc::clone(&transcript_mgr),
+        active_cancellations: Arc::default(),
+        provider: None,
+        event_bus: event_bus.clone(),
+    };
+    (state, event_bus)
+}
+
+/// Serve `state` on an ephemeral `127.0.0.1` port and return the WS URL.
+async fn serve(state: AppState) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("ephemeral port binds");
+    let addr = listener.local_addr().expect("local address is readable");
+    let router: axum::Router = build_router(state);
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.expect("websocket server task");
+    });
+    format!("ws://{addr}{WS_PATH}")
+}
+
+/// Open a WebSocket connection and return the client stream.
+async fn connect(url: &str) -> WebSocketStream<MaybeTlsStream<TcpStream>> {
+    let (stream, _response) = connect_async(url)
+        .await
+        .expect("websocket handshake completes");
+    stream
+}
+
+/// Send one JSON text frame.
+async fn send_frame<W>(write: &mut W, payload: &str)
+where
+    W: SinkExt<TungsteniteMessage> + Unpin,
+    W::Error: std::fmt::Debug,
+{
+    write
+        .send(TungsteniteMessage::text(payload))
+        .await
+        .expect("frame sends");
+}
+
+/// Read the next text frame from `read`, ignoring non-text frames.
+async fn read_text<R, E>(read: &mut R) -> String
+where
+    R: StreamExt<Item = Result<TungsteniteMessage, E>> + Unpin,
+    E: std::fmt::Debug,
+{
+    loop {
+        match read.next().await {
+            Some(Ok(TungsteniteMessage::Text(payload))) => {
+                return String::from(payload.as_str())
+            }
+            Some(Ok(TungsteniteMessage::Close(_))) => panic!("server closed the websocket"),
+            Some(Ok(_)) => continue,
+            Some(Err(error)) => panic!("websocket read error: {error:?}"),
+            None => panic!("websocket stream ended"),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Connection upgrade
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn websocket_upgrade_returns_101() {
+    let (state, _bus) = test_state();
+    let url = serve(state).await;
+    let (_stream, response) = connect_async(url)
+        .await
+        .expect("websocket handshake completes");
+    assert_eq!(
+        response.status().as_u16(),
+        101,
+        "upgrade responds with HTTP 101"
+    );
+    assert!(
+        response
+            .headers()
+            .get("upgrade")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("websocket")),
+        "upgrade header advertises websocket"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Client commands
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn ping_receives_pong() {
+    let (state, _bus) = test_state();
+    let url = serve(state).await;
+    let (mut write, mut read) = connect(&url).await.split();
+
+    send_frame(&mut write, r#"{"command":"ping"}"#).await;
+
+    let frame = read_text(&mut read).await;
+    let message: ServerMessage =
+        serde_json::from_str(&frame).expect("server message is JSON");
+    assert!(matches!(message, ServerMessage::Pong), "unexpected: {frame}");
+}
+
+#[tokio::test]
+async fn subscribe_acknowledges_and_filters_events() {
+    let (state, bus) = test_state();
+    let url = serve(state).await;
+
+    let session_a = SessionId::new();
+    let session_b = SessionId::new();
+
+    let (mut write_a, mut read_a) = connect(&url).await.split();
+    let (mut write_b, mut read_b) = connect(&url).await.split();
+
+    send_frame(
+        &mut write_a,
+        &serde_json::to_string(&ClientCommand::Subscribe {
+            session_id: Some(session_a),
+        })
+        .expect("subscribe serializes"),
+    )
+    .await;
+    send_frame(
+        &mut write_b,
+        &serde_json::to_string(&ClientCommand::Subscribe {
+            session_id: Some(session_b),
+        })
+        .expect("subscribe serializes"),
+    )
+    .await;
+
+    // Both clients acknowledge their subscriptions.
+    let ack_a: ServerMessage =
+        serde_json::from_str(&read_text(&mut read_a).await).expect("ack A is JSON");
+    let ack_b: ServerMessage =
+        serde_json::from_str(&read_text(&mut read_b).await).expect("ack B is JSON");
+    assert!(
+        matches!(ack_a, ServerMessage::Subscribed { session_id } if session_id == Some(session_a)),
+        "unexpected: {ack_a:?}"
+    );
+    assert!(
+        matches!(ack_b, ServerMessage::Subscribed { session_id } if session_id == Some(session_b)),
+        "unexpected: {ack_b:?}"
+    );
+
+    // Publish an event for session A.
+    bus.publish(SystemEvent::ThinkingDelta {
+        session_id: session_a,
+        message_id: MessageId::new(),
+        delta: "ping".into(),
+    })
+    .expect("event is published");
+
+    // Client A receives it...
+    let frame = read_text(&mut read_a).await;
+    let message: ServerMessage = serde_json::from_str(&frame).expect("event A is JSON");
+    let ServerMessage::Event(event) = message else {
+        panic!("expected event, got {frame}");
+    };
+    assert!(
+        matches!(event, SystemEvent::ThinkingDelta { session_id, .. } if session_id == session_a),
+        "unexpected: {event:?}"
+    );
+
+    // ...but client B never sees it.
+    let result = tokio::time::timeout(Duration::from_millis(250), read_text(&mut read_b)).await;
+    assert!(
+        result.is_err(),
+        "client B must not receive events for session A"
+    );
+}
+
+#[tokio::test]
+async fn unfiltered_client_receives_all_events() {
+    let (state, bus) = test_state();
+    let url = serve(state).await;
+    let (_write, mut read) = connect(&url).await.split(); // no Subscribe: receives everything
+
+    let session_id = SessionId::new();
+    bus.publish(SystemEvent::ThinkingDelta {
+        session_id,
+        message_id: MessageId::new(),
+        delta: "delta one".into(),
+    })
+    .expect("event is published");
+
+    let frame = read_text(&mut read).await;
+    let message: ServerMessage = serde_json::from_str(&frame).expect("event is JSON");
+    assert!(matches!(message, ServerMessage::Event(_)));
+}
+
+#[tokio::test]
+async fn cancel_command_cancels_session_token() {
+    let (state, _bus) = test_state();
+    let session_id = SessionId::new();
+    let token = CancellationToken::new();
+    state
+        .active_cancellations
+        .write()
+        .expect("cancellation lock is not poisoned")
+        .insert(session_id, token.clone());
+
+    let url = serve(state).await;
+    let (mut write, _read) = connect(&url).await.split();
+
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Cancel { session_id })
+            .expect("cancel serializes"),
+    )
+    .await;
+
+    let cancelled = tokio::time::timeout(Duration::from_secs(5), async {
+        while !token.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .is_ok();
+    assert!(cancelled, "cancellation token must be cancelled");
+}
+
+#[tokio::test]
+async fn send_message_appends_user_message() {
+    let (state, _bus) = test_state();
+
+    // Seed a project and session directly in the database.
+    let project_id = "proj-ws-test".to_string();
+    state
+        .db
+        .insert_project(&crate::db::ProjectRecord {
+            id: project_id.clone(),
+            path: "/tmp/ws-test".to_string(),
+            name: "ws-test".to_string(),
+            created_at: Utc::now(),
+        })
+        .expect("project inserts");
+
+    let mut session = Session::new("claude", &project_id, None);
+    session.title = Some("ws test".into());
+    let session_id = state
+        .db
+        .insert_session(&session)
+        .expect("session inserts");
+    assert_eq!(session_id, session.id);
+
+    let url = serve(state.clone()).await;
+    let (mut write, _read) = connect(&url).await.split();
+
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::SendMessage {
+            session_id,
+            content: "hello from the socket".into(),
+        })
+        .expect("send_message serializes"),
+    )
+    .await;
+
+    let messages = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let messages = state.db.list_messages(&session_id).expect("messages load");
+            if !messages.is_empty() {
+                break messages;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("user message arrives in the database");
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].role, Role::User);
+    assert_eq!(messages[0].content, "hello from the socket");
+    assert_eq!(messages[0].session_id, session_id);
+}
+
+#[tokio::test]
+async fn invalid_command_receives_error() {
+    let (state, _bus) = test_state();
+    let url = serve(state).await;
+    let (mut write, mut read) = connect(&url).await.split();
+
+    send_frame(&mut write, "not a command at all").await;
+
+    let frame = read_text(&mut read).await;
+    let message: ServerMessage = serde_json::from_str(&frame).expect("error is JSON");
+    let ServerMessage::Error { message } = message else {
+        panic!("expected error, got {frame}");
+    };
+    assert!(
+        message.contains("invalid command"),
+        "unexpected error message: {message}"
+    );
+}
+
+#[tokio::test]
+async fn send_message_to_unknown_session_receives_error() {
+    let (state, _bus) = test_state();
+    let url = serve(state).await;
+    let (mut write, mut read) = connect(&url).await.split();
+
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::SendMessage {
+            session_id: SessionId::new(),
+            content: "ghost message".into(),
+        })
+        .expect("send_message serializes"),
+    )
+    .await;
+
+    let frame = read_text(&mut read).await;
+    let message: ServerMessage = serde_json::from_str(&frame).expect("error is JSON");
+    let ServerMessage::Error { message } = message else {
+        panic!("expected error, got {frame}");
+    };
+    assert!(
+        message.contains("no such session"),
+        "unexpected error message: {message}"
+    );
+}

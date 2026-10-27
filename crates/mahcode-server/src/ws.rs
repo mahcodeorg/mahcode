@@ -1,0 +1,247 @@
+//! Real-time WebSocket event multiplexer for `mahcode-server`.
+//!
+//! [`ws_handler`] upgrades an HTTP connection (mounted at `GET /api/ws`)
+//! to a WebSocket and bridges [`AppState`]'s [`EventBus`](mahcode_core::EventBus)
+//! to the client: every [`SystemEvent`](mahcode_core::SystemEvent) published
+//! on the bus is serialized as JSON and forwarded to connected clients
+//! (subject to the client's session filter), while incoming client text
+//! frames are deserialized as [`ClientCommand`]s and acted upon
+//! (subscribe, ping, cancel, send message).
+//!
+//! ## Wire protocol
+//!
+//! Client messages are JSON objects tagged with `"command"`:
+//! `{"command":"ping"}`, `{"command":"subscribe","session_id":null}`,
+//! `{"command":"cancel","session_id":"..."}`,
+//! `{"command":"send_message","session_id":"...","content":"..."}`.
+//! Server messages are JSON objects tagged with `"kind"`:
+//! `{"kind":"pong"}`, `{"kind":"subscribed","session_id":null}`,
+//! `{"kind":"event","type":"thinking_delta",...}`,
+//! `{"kind":"error","message":"..."}`.
+
+use axum::{
+    extract::{State, WebSocketUpgrade},
+    response::IntoResponse,
+};
+use axum::extract::ws::{Message, WebSocket};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+use tokio::sync::broadcast::error::RecvError;
+use tracing::{debug, warn};
+
+use crate::AppState;
+use mahcode_core::{SessionId, SystemEvent};
+
+// ---------------------------------------------------------------------------
+// Wire protocol
+// ---------------------------------------------------------------------------
+
+/// Client-to-server control command, received as a JSON text frame.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum ClientCommand {
+    /// Ping the connection; the server replies with [`ServerMessage::Pong`].
+    Ping,
+    /// Filter subsequent events to `session_id` (`None` = every session).
+    Subscribe { session_id: Option<SessionId> },
+    /// Request cancellation of the active [`mahcode_agent::CancellationToken`]
+    /// for a session.
+    Cancel { session_id: SessionId },
+    /// Append a user message to a session's transcript.
+    SendMessage { session_id: SessionId, content: String },
+}
+
+/// Server-to-client message, sent as a JSON text frame.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ServerMessage {
+    /// Reply to [`ClientCommand::Ping`].
+    Pong,
+    /// Confirmation of [`ClientCommand::Subscribe`].
+    Subscribed { session_id: Option<SessionId> },
+    /// A live [`SystemEvent`] forwarded from the event bus.
+    Event(SystemEvent),
+    /// An error condition reported back to the client.
+    Error { message: String },
+}
+
+// ---------------------------------------------------------------------------
+// Handler
+// ---------------------------------------------------------------------------
+
+/// `GET /api/ws` — upgrade the HTTP connection to a WebSocket and bridge the
+/// event bus to the client.
+///
+/// Every accepted connection runs [`connection_task`]: one logical direction
+/// forwards bus events to the socket, the other interprets client frames as
+/// commands.
+pub async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| connection_task(socket, state))
+}
+
+/// One live WebSocket connection.
+///
+/// Multiplexes the event-bus receive stream and the client frame stream with
+/// [`tokio::select!`]. Socket writes are funnelled through an unbounded MPSC
+/// channel owned by a dedicated writer task, so the sink is never borrowed
+/// from both select arms at once.
+async fn connection_task(socket: WebSocket, state: AppState) {
+    let (mut sink, mut stream) = socket.split();
+    let mut bus_rx = state.event_bus.subscribe();
+    let mut subscribed_session: Option<SessionId> = None;
+
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
+
+    let writer = tokio::spawn(async move {
+        while let Some(payload) = out_rx.recv().await {
+            if sink.send(Message::Text(payload.into())).await.is_err() {
+                return;
+            }
+        }
+    });
+
+    let run = async {
+        loop {
+            tokio::select! {
+                // Outgoing: event bus -> client socket.
+                event = bus_rx.recv() => {
+                    match event {
+                        Ok(event) => {
+                            if let Some(session_id) = subscribed_session.as_ref() {
+                                if event_session_id(&event) != Some(*session_id) {
+                                    continue;
+                                }
+                            }
+                            let Ok(json) = serde_json::to_string(&ServerMessage::Event(event)) else {
+                                warn!("failed to serialize system event for websocket client");
+                                continue;
+                            };
+                            if out_tx.send(json).is_err() {
+                                return; // the writer task is gone
+                            }
+                        }
+                        Err(RecvError::Lagged(skipped)) => {
+                            warn!(skipped, "websocket event-bus receiver lagged behind");
+                            continue;
+                        }
+                        Err(RecvError::Closed) => return,
+                    }
+                }
+                // Incoming: client socket -> control command.
+                frame = stream.next() => match frame {
+                    Some(Ok(Message::Text(text))) => {
+                        if process_command(
+                            &text,
+                            &state,
+                            &mut subscribed_session,
+                            &out_tx,
+                        )
+                        .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | None => return,
+                    Some(Ok(_)) => {} // binary frames, pings, pongs: ignore
+                    Some(Err(_)) => return,
+                },
+            }
+        }
+    };
+
+    run.await;
+    writer.abort();
+    let _ = writer.await;
+}
+
+/// The session that `event` is about, if any.
+fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
+    match event {
+        SystemEvent::TokenDelta { session_id, .. }
+        | SystemEvent::ToolStarted { session_id, .. }
+        | SystemEvent::ToolCompleted { session_id, .. }
+        | SystemEvent::ThinkingDelta { session_id, .. }
+        | SystemEvent::StepProgress { session_id, .. }
+        | SystemEvent::CompactionCompleted { session_id, .. }
+        | SystemEvent::OverseerRunCompleted { session_id, .. }
+        | SystemEvent::OverseerActionTaken { session_id, .. }
+        | SystemEvent::TurnCompleted { session_id, .. }
+        | SystemEvent::SessionIdle { session_id }
+        | SystemEvent::SessionCreated { session_id }
+        | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
+        SystemEvent::SubagentSpawned { parent_session_id, .. }
+        | SystemEvent::SubagentCompleted { parent_session_id, .. } => Some(*parent_session_id),
+        SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
+    }
+}
+
+/// Interpret one client text frame as a [`ClientCommand`] and act on it.
+///
+/// Returns `Err(())` only when the reply channel is closed, which means the
+/// connection should be torn down. Invalid JSON is answered with
+/// [`ServerMessage::Error`] without closing the connection.
+fn process_command(
+    text: &str,
+    state: &AppState,
+    subscribed_session: &mut Option<SessionId>,
+    out_tx: &mpsc::UnboundedSender<String>,
+) -> Result<(), ()> {
+    let command: ClientCommand = match serde_json::from_str(text) {
+        Ok(command) => command,
+        Err(error) => {
+            send_json(out_tx, ServerMessage::Error {
+                message: format!("invalid command: {error}"),
+            });
+            return Ok(());
+        }
+    };
+
+    match command {
+        ClientCommand::Ping => {
+            send_json(out_tx, ServerMessage::Pong);
+        }
+        ClientCommand::Subscribe { session_id } => {
+            *subscribed_session = session_id;
+            send_json(out_tx, ServerMessage::Subscribed {
+                session_id: *subscribed_session,
+            });
+        }
+        ClientCommand::Cancel { session_id } => {
+            let token = {
+                let map = state
+                    .active_cancellations
+                    .read()
+                    .expect("cancellation lock poisoned");
+                map.get(&session_id).cloned()
+            };
+            if let Some(token) = token {
+                token.cancel();
+                debug!(%session_id, "cancellation requested via websocket");
+            }
+        }
+        ClientCommand::SendMessage { session_id, content } => {
+            let message = mahcode_core::Message::user(session_id, content);
+            if state.db.insert_message(&message).is_err() {
+                send_json(out_tx, ServerMessage::Error {
+                    message: format!("no such session: {session_id}"),
+                });
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Serialize `message` to JSON and hand it to the writer channel.
+///
+/// Returns `false` when the channel is closed (the socket writer is gone).
+fn send_json(out_tx: &mpsc::UnboundedSender<String>, message: ServerMessage) -> bool {
+    serde_json::to_string(&message)
+        .ok()
+        .and_then(|payload| out_tx.send(payload).ok())
+        .is_some()
+}

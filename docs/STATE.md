@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 5 (`mahcode-server`) Unit 5.3 COMPLETE — Axum REST API router (`build_router` / `AppState`) with endpoints for health, projects, sessions, messages, JSONL transcripts, session cancellation, overseer runs, and model/agent registry, plus sibling `routes_tests.rs` (12 tests) exercising the router via `tower::ServiceExt::oneshot`; all gates green; 390/390 tests passing across the workspace; zero clippy warnings.
+**Current Status:** Phase 5 (`mahcode-server`) Unit 5.4 COMPLETE — WebSocket event multiplexer & real-time streaming: `ws.rs` (`ws_handler`, `ClientCommand`, `ServerMessage`, `tokio::select!` bus-to-socket multiplexer with session filtering), `ws_tests.rs` (8 end-to-end tests over ephemeral TCP + `tokio-tungstenite`), `GET /api/ws` wired into `build_router`, `ws` module + re-exports in `lib.rs`; all gates green; 398/398 tests passing across the workspace; zero clippy warnings.
 **Last Updated:** 2026-10-27
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -24,7 +24,7 @@
 | **Phase 2** | OpenCode Tooling Suite (`mahcode-tools`) | **DONE** | 100% | `read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `todo`, `question` (93 tests) |
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | **DONE** | 100% | OpenAI, Anthropic, Gemini providers with thinking + SSE accumulator (107 tests) |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
-| **Phase 5** | Daemon Server & API (`mahcode-server`) | IN PROGRESS | 60% | Units 5.1, 5.2, 5.3 complete (persistence, transcript engine, REST routes); WebSocket daemon and MCP remain |
+| **Phase 5** | Daemon Server & API (`mahcode-server`) | IN PROGRESS | 75% | Units 5.1–5.4 complete (persistence, transcript engine, REST routes, WebSocket event multiplexer); embedded MCP debugger remains |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | TODO | 0% | React/Tailwind, OpenCode polish, subagent drawer |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
@@ -82,6 +82,7 @@
 - [x] **Unit 5.1**: `mahcode-server` crate setup & SQLite persistence engine — root `Cargo.toml` members/default-members updated; `crates/mahcode-server/Cargo.toml` (rusqlite, tokio, serde, thiserror, chrono, uuid, tempfile dev-dep); `error.rs` (`ServerError` with `Io`/`Sqlite`/`Serialization`/`DuplicatePath`/`NotFoundSession`/`NotFoundProject`); `db.rs` (`Database` over `Mutex<rusqlite::Connection>`, WAL/NORMAL/foreign_keys ON/busy_timeout 5000 PRAGMAs, full DDL for `projects`/`sessions`/`messages`/`tool_calls`/`overseer_runs` with `ON DELETE CASCADE`, `ProjectRecord`/`SessionRecord`/`MessageRecord`/`ToolCallRecord`/`OverseerRunRecord`, all CRUD methods from the unit spec); `lib.rs` + `lib_tests.rs` (exports + error conversions) and `db_tests.rs` (PRAGMAs, project/session CRUD, subagent hierarchy, messages with thinking + token usage, tool calls, overseer runs, FK cascade) — all gates pass.
 - [x] **Unit 5.2**: Structured JSONL transcript engine — `transcript.rs` (`TranscriptEntry` with `step_index`, `timestamp`, `role`, `content`, `thinking`, `tool_calls`, `token_usage`, `duration_ms`; `TranscriptManager` with `base_dir`, `new`, `session_path`, `overseer_path`, `append_step`, `read_steps` with `limit`, `append_overseer_run`, `read_overseer_runs` with `limit`; lazy base-dir creation, single JSON line + `\n` per record, missing file ⇒ empty vec, corrupted lines skipped with a warning); `transcript_tests.rs` (12 tests: directory creation on append, append/read order, missing file empty, last-N limit, overseer append/read, corrupted-line tolerance, optional-field round trip, distinct paths); `lib.rs` gains `pub mod transcript` with `TranscriptEntry`/`TranscriptManager` re-exports and `#[cfg(test)] mod transcript_tests`; `db.rs` adds `Serialize`/`Deserialize` to `OverseerRunRecord` — all gates pass.
 - [x] **Unit 5.3**: Axum REST API routes & session controller — `routes.rs` (`AppState`, `build_router`, `ServerError::IntoResponse` mapping to 400/404/409/500; CORS layer), `routes_tests.rs` (12 one-shot router tests covering health, project CRUD, session lifecycle + `project_id` filtering, message listing, transcript read, cancellation triggering, overseer runs with `limit`, models/agents, and 404s), `lib.rs` gains `pub mod routes` with `AppState`/`build_router` re-exports and `#[cfg(test)] mod routes_tests`; `error.rs` adds `ServerError::BadRequest`; `db.rs` records derive `Serialize`/`Deserialize` — all gates pass.
+- [x] **Unit 5.4**: WebSocket event multiplexer & real-time streaming — `ws.rs` (`ws_handler` upgrading `GET /api/ws` via `WebSocketUpgrade::on_upgrade`, `ClientCommand` {ping, subscribe, cancel, send_message} and `ServerMessage` {pong, subscribed, event, error} JSON wire protocols with serde tags, `tokio::select!` multiplexing of the broadcast event bus and the client frame stream, per-connection session filtering, MPSC-funneled writes via a dedicated socket writer task), `ws_tests.rs` (8 tests: HTTP 101 upgrade, ping/pong, broadcast delivery, subscription filtering, unfiltered delivery, cancel token, append user message, unknown-session error, invalid-command error), route added to `build_router` in `routes.rs`, `pub mod ws` + `ClientCommand`/`ServerMessage`/`ws_handler` re-exports and `#[cfg(test)] mod ws_tests` in `lib.rs`; `futures-util` added to `mahcode-server` dependencies — all gates pass.
 
 ---
 
@@ -152,6 +153,10 @@
 | Test Suite | `cargo test --workspace` | **Pass — 390/390 tests** (2026-10-27, Phase 5 Unit 5.3; +13 vs Unit 5.2 baseline: 12 new `mahcode-server` routes tests) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 5 Unit 5.3) |
 | Max File Size (<1000 lines) | Script check | **Compliant** — `mahcode-server` largest file routes_tests.rs 647 / routes.rs 442; db.rs 716; workspace max unchanged overseer.rs 779 lines (hard cap 1,000; target 300–600) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 5 Unit 5.4) |
+| Test Suite | `cargo test --workspace` | **Pass — 398/398 tests** (2026-10-27, Phase 5 Unit 5.4; +8 vs Unit 5.3 baseline: 8 new `mahcode-server` ws tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass - zero warnings** (2026-10-27, Phase 5 Unit 5.4) |
+| Max File Size (<1000 lines) | Script check | **Compliant** — `mahcode-server` ws.rs 247 / ws_tests.rs 358; largest file routes_tests.rs 647 / routes.rs 444; db.rs 716; workspace max unchanged overseer.rs 779 lines (hard cap 1,000; target 300–500) |
 
 | Gate Check | Command | Status |
 | :--- | :--- | :--- |

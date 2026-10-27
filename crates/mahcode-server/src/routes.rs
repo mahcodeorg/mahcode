@@ -32,6 +32,7 @@ use crate::{
     TranscriptManager,
 };
 use crate::error::ServerError;
+use crate::ws::ws_handler;
 use mahcode_agent::CancellationToken;
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
 use mahcode_provider::LlmProvider;
@@ -83,6 +84,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/models", get(list_models))
         .route("/api/agents", get(list_agents))
+        .route("/api/ws", get(ws_handler))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }

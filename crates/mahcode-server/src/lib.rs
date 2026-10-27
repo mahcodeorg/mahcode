@@ -19,6 +19,7 @@ pub mod db;
 pub mod error;
 pub mod routes;
 pub mod transcript;
+pub mod ws;
 
 pub use db::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
@@ -26,6 +27,7 @@ pub use db::{
 pub use error::ServerError;
 pub use routes::{AppState, build_router};
 pub use transcript::{TranscriptEntry, TranscriptManager};
+pub use ws::{ClientCommand, ServerMessage, ws_handler};
 
 #[cfg(test)]
 mod lib_tests;
@@ -35,3 +37,5 @@ mod db_tests;
 mod routes_tests;
 #[cfg(test)]
 mod transcript_tests;
+#[cfg(test)]
+mod ws_tests;
