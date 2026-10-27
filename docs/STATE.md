@@ -93,6 +93,7 @@
 - [x] **Unit 6.3**: Telemetry sidebar & subagent drawer.
 - [x] **Unit 6.4**: Centered command modals + slash commands + double-ESC abort (`frontend/src/components/modals/` with ModelPickerModal, SessionsModal, OverseerModal, QuestionModal, HelpModal + ModalsHost presenter; `useCommandModals`, `useAbortWorkflow`, `useSessionActions` hooks; slash commands `/models` `/sessions` `/overseer` `/summary` `/compact` `/clear` `/help` and double-ESC cancellation in ChatView; interrupted subagent badges in Sidebar & SubagentDrawer). `npm run build` and `npm run lint` pass with zero errors; all files ≤ 500 lines.
 - [x] **Unit 6.5**: Overseer inspector drawer & UI integration (`frontend/src/components/sidebar/OverseerDrawer.tsx`, `frontend/src/components/sidebar/OverseerPill.tsx`, `frontend/src/hooks/useOverseer.ts`, `frontend/src/hooks/useSubagents.ts`). Right-hand slide-out drawer with backdrop + Esc-to-close, "Overseer Inspection" header, recipe filter chips, run timeline cards (recipe badge, trigger chip, action badge, duration ms, timestamp), collapsible per-run details (messages digested, Thinking CoT trace via ThinkingAccordion, tool calls via ToolCard), amber-border highlight for the run opened from [Inspect Run]. Top header pill shows "Overseer: Idle"/"Overseer: Active" with pulse animation and opens the drawer; chat [Inspect Run] opens the drawer focused on the run. `GET /api/sessions/:id/overseer/runs` fetched on session change; `overseer_run_completed` WebSocket events refetch history and pulse the pill. App state/events split into `useOverseer` / `useSubagents` hooks to keep App.tsx under the 500-line hard cap. `npm run build` and `npm run lint` pass with zero errors; all files ≤ 500 lines.
+- [x] **Unit 6.6**: Embed Web UI into `mahcode-server` — `assets.rs` `rust_embed` folder retargeted from `frontend/dist` to `../../frontend/dist` (resolved relative to the crate manifest dir) with `FrontendAssets` made `pub(crate)` for test enumeration; `assets_tests.rs` split into two `cfg`-gated suites: `without_web_ui` (root serves `DEFAULT_HTML`, client routes serve the default page, router serves non-API routes) and `with_web_ui` (root serves embedded `index.html` containing `<div id="root"></div>` with `text/html` content-type, an embedded JS asset served with `application/javascript`, `/sessions/123` SPA-falls-back to `index.html`, and `build_router` serves root + client routes with 200 OK); `FrontendAssets::iter()` used instead of hard-coded hashed file names. All gates pass both with and without `--features web-ui`.
 - [x] **Unit 6.1**: Frontend workspace scaffolding & design system — Vite + React + TypeScript + Tailwind workspace in `frontend/`, terminal dark theme (zinc/neutral-950 background, cyan accents, subtle 1px borders), UI primitives (`Button`, `Badge`, `Modal`, `Spinner`), typed REST API client (`src/api/client.ts`) mirroring the Rust route contracts, `useWebSocket` hook with auto-reconnect and `SystemEvent` dispatching, and the dark-mode App shell (top nav bar, session list, chat-stream placeholder for Unit 6.2, telemetry/subagent placeholder for Unit 6.3). `npm run build` (`tsc && vite build`) and `npm run lint` pass with zero errors.
 
 ---
@@ -193,6 +194,15 @@
 | Test Suite | `cargo test --workspace` | **Pass — 75/75 tests** (2026-10-26, Phase 1 Reviewer Nits) |
 | Linter | `cargo clippy --workspace -- -D warnings` | **Pass** (2026-10-26, Phase 1 Reviewer Nits) |
 | Max File Size (<350 lines) | Script check | **Compliant** — hook.rs 279, hook_tests.rs 308, hook_serde_tests.rs 107, event.rs 211, event_tests.rs 293, event_serde_tests.rs 226, model.rs 328, model_tests.rs 341, tool.rs 230, tool_tests.rs 380, lib.rs 42, lib_tests.rs 12 |
+
+| Gate Check | Command | Status |
+| :--- | :--- | :--- |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 6 Unit 6.6) |
+| Test Suite | `cargo test -p mahcode-server` | **Pass — 71/71** (2026-10-27, Phase 6 Unit 6.6; 3 `without_web_ui` assets tests) |
+| Test Suite | `cargo test -p mahcode-server --features web-ui` | **Pass — 72/72** (2026-10-27, Phase 6 Unit 6.6; 4 `with_web_ui` assets tests incl. embedded asset content-type) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 6 Unit 6.6) |
+| Linter | `cargo clippy -p mahcode-server --features web-ui -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 6 Unit 6.6) |
+| Max File Size (<1,000 lines) | `wc -l` script check | **Compliant** — assets.rs 112 / assets_tests.rs 252 lines (hard cap 1,000) |
 
 ---
 

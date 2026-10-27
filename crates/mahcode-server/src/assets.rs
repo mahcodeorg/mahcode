@@ -102,7 +102,11 @@ fn mime_type(path: &str) -> &'static str {
 
 /// Embedded frontend bundle, compiled in only with the `web-ui` feature and
 /// only when `frontend/dist` exists at build time.
+///
+/// The folder path is relative to this crate's manifest directory
+/// (`crates/mahcode-server`), hence `../../frontend/dist` resolves to the
+/// workspace's built React SPA bundle.
 #[cfg(feature = "web-ui")]
 #[derive(rust_embed::RustEmbed)]
-#[folder = "frontend/dist"]
-struct FrontendAssets;
+#[folder = "../../frontend/dist"]
+pub(crate) struct FrontendAssets;
