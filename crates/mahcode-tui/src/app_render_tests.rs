@@ -233,9 +233,11 @@ fn render_shows_running_animation_at_bottom_of_transcript() {
     assert!(text.contains("... █████ esc interrupt"));
 
     // The animation lives on the last row of the transcript body. With the
-    // blank gap the body is 33 rows tall (rows 1..34), so the animation is on
+    // header gap the body is 32 rows tall (rows 2..34), so the animation is on
     // row 33. With the one-column left margin the animation starts at column
     // 3: dots at 3-5, space at 6, blocks at 7-11, space at 12, hint at 13+.
+    // The header gap pushes the body down: it is now 32 rows tall (rows 2..34),
+    // so the animation still lands on the last body row, row 33.
     let anim_row = 33 * 100;
     let row: Vec<_> = buf.content()[anim_row..anim_row + 16].iter().collect();
     assert_eq!(row[0].symbol(), " "); // left margin col 0
@@ -290,10 +292,10 @@ fn render_shows_user_message_card() {
             && cell.style().bg == Some(Color::Rgb(18, 18, 20))
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
-    // The header bar occupies row 0, so the transcript starts at row 1: top
-    // padding row at row 1, the card bar at col 1 (left margin), and the text
-    // at col 3 on row 2.
-    let text_cell = &buf.content()[203];
+    // The header bar occupies row 0 and the header gap row 1, so the
+    // transcript starts at row 2: top padding row at row 2, the card bar at
+    // col 1 (left margin), and the text at col 3 on row 3.
+    let text_cell = &buf.content()[303];
     assert_eq!(text_cell.symbol(), "p");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
     // Card bar at column 0 of the first transcript row.
@@ -411,18 +413,18 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     assert!(text.contains("Interactive Session"));
     assert!(text.contains("Context"));
 
-    // Drawer: 30% of 100 columns below the header → x = 70, y = 1, 30
-    // columns wide. With the blank gap the body is 33 rows tall (rows 1..33),
-    // so the drawer border spans rows 1..33.
+    // Drawer: 30% of 100 columns below the header → x = 70, y = 2, 30
+    // columns wide. With the header gap the body is 32 rows tall (rows 2..33),
+    // so the drawer border spans rows 2..33.
     let drawer_x = 70;
     // A single vertical left border (`│`) in a subtle dark color — no
     // corner glyphs and no title in the border.
-    for row in 1..34 {
+    for row in 2..34 {
         let cell = buf.cell((drawer_x, row)).expect("drawer border cell");
         assert_eq!(cell.symbol(), "│");
         assert_eq!(cell.style().fg, Some(Color::Rgb(40, 40, 48)));
     }
-    let top_row: String = buf.content()[100..200]
+    let top_row: String = buf.content()[200..300]
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
@@ -431,9 +433,9 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
 
     // 2-col left padding from the divider `│` and 1-row top padding: the
     // divider sits at col 70, padding at cols 71-72, telemetry text starts
-    // at col 73, row 2.
-    let first_text = buf.cell((73, 2)).expect("first telemetry line cell");
+    // at col 73, row 3.
+    let first_text = buf.cell((73, 3)).expect("first telemetry line cell");
     assert_eq!(first_text.symbol(), "I");
-    assert_eq!(buf.cell((71, 2)).unwrap().symbol(), " ");
-    assert_eq!(buf.cell((72, 2)).unwrap().symbol(), " ");
+    assert_eq!(buf.cell((71, 3)).unwrap().symbol(), " ");
+    assert_eq!(buf.cell((72, 3)).unwrap().symbol(), " ");
 }

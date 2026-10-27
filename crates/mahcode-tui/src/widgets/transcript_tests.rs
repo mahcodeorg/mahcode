@@ -228,7 +228,9 @@ fn transcript_widget_inlines_thinking_and_tools() {
     assert!(text.contains("Here is the answer"));
     // The active thinking trace renders as a yellow indicator line.
     assert!(text.contains("+ Thought ·"));
-    assert!(text.contains("$ ls"));
+    // The command lives in the card's single-line title only.
+    assert!(text.contains("✓ bash ls"));
+    assert!(!text.contains("$ ls"));
     assert!(text.contains("a.txt"));
     assert!(text.contains("b.txt"));
 }

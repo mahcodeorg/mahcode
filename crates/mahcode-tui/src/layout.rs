@@ -11,10 +11,12 @@ use crate::app::SidePanelMode;
 
 /// Computed areas for one full render pass of the TUI.
 ///
-/// The screen divides into a one-row header bar at the top, a central body
-/// holding the transcript viewport plus an optional right-hand side drawer
-/// (taking every row above the input band), a bottom input card, a one-row
-/// blank gap (bottom spacing), and a one-row status line at the very bottom.
+/// The screen divides into a one-row header bar at the top, a one-row blank
+/// gap below the header (so the session title is not flush against the first
+/// chat card), a central body holding the transcript viewport plus an
+/// optional right-hand side drawer (taking every row above the input band),
+/// a bottom input card, a one-row blank gap (bottom spacing), and a one-row
+/// status line at the very bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutAreas {
     /// Top header bar, one row tall: connection dot and the session title.
@@ -35,11 +37,13 @@ pub struct LayoutAreas {
     pub status: Rect,
 }
 
-/// Split `area` into header / body / input / gap / status bands, then split
-/// the body into the transcript viewport and an optional side drawer.
+/// Split `area` into header / header gap / body / input / gap / status
+/// bands, then split the body into the transcript viewport and an optional
+/// side drawer.
 ///
-/// The header takes 1 row, the body every remaining row above the input band
-/// (4 rows), then a one-row blank gap, and finally the status line (1 row).
+/// The header takes 1 row, a blank gap takes the next row, the body takes
+/// every remaining row above the input band (4 rows), then a one-row blank
+/// gap, and finally the status line (1 row).
 ///
 /// With a side panel active the body splits 72% transcript / 28% side
 /// drawer, where the drawer is clamped to a minimum of 30 columns so it
@@ -54,6 +58,7 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1), // header bar
+            Constraint::Length(1), // gap below the header
             Constraint::Min(0),    // body: transcript (+ optional side drawer)
             Constraint::Length(4), // input card
             Constraint::Length(1), // blank gap (bottom spacing above status)
@@ -61,9 +66,9 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
         ])
         .split(area);
     let header = bands[0];
-    let body = bands[1];
-    let input = bands[2];
-    let status = bands[4];
+    let body = bands[2];
+    let input = bands[3];
+    let status = bands[5];
 
     let (transcript, side_drawer) = match side_panel {
         Some(_) => {

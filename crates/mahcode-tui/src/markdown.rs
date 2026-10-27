@@ -105,7 +105,9 @@ impl MarkdownRenderer {
             bq_depth: 0,
             lists: Vec::new(),
         };
-        let mut events = Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH).peekable();
+        let mut events =
+            Parser::new_ext(markdown, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH)
+                .peekable();
         state.render_blocks(&mut events);
         state.text
     }
@@ -216,6 +218,10 @@ impl RenderState<'_> {
                 Event::Rule => {
                     self.separate_block();
                     self.render_rule();
+                }
+                Event::Start(Tag::Table(_)) => {
+                    self.separate_block();
+                    self.render_table(events);
                 }
                 _ => {}
             }
@@ -689,6 +695,154 @@ impl RenderState<'_> {
                 )))
                 .collect::<Vec<_>>(),
         ));
+    }
+
+    /// Render a table block: accumulate the header and body cells, compute
+    /// per-column widths from the widest cell in each column, and draw
+    /// aligned columns separated by `│` with a `┼` separator line under the
+    /// header. The table is clamped to the available width so it never
+    /// overflows or dumps raw pipe markup as plain text.
+    fn render_table(&mut self, events: &mut std::iter::Peekable<Parser<'_>>) {
+        let mut header: Option<Vec<String>> = None;
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let mut current_row: Option<Vec<String>> = None;
+        let mut current_cell: Option<String> = None;
+        let mut in_head = false;
+
+        for event in events.by_ref() {
+            match event {
+                Event::Start(Tag::TableHead) => {
+                    in_head = true;
+                    current_row = Some(Vec::new());
+                }
+                Event::End(TagEnd::TableHead) => {
+                    in_head = false;
+                    if let Some(row) = current_row.take() {
+                        header = Some(row);
+                    }
+                }
+                Event::Start(Tag::TableRow) => current_row = Some(Vec::new()),
+                Event::Start(Tag::TableCell) => current_cell = Some(String::new()),
+                Event::Text(text) => {
+                    if let Some(cell) = current_cell.as_mut() {
+                        cell.push_str(&text);
+                    }
+                }
+                Event::End(TagEnd::TableCell) => {
+                    let cell = current_cell.take().unwrap_or_default();
+                    current_row
+                        .as_mut()
+                        .expect("table cell outside of a row")
+                        .push(cell);
+                }
+                Event::End(TagEnd::TableRow) => {
+                    let row = current_row.take().expect("table row end without a row");
+                    if in_head {
+                        header = Some(row);
+                    } else {
+                        rows.push(row);
+                    }
+                }
+                Event::End(TagEnd::Table) => break,
+                Event::Start(_) | Event::End(_) => {}
+                _ => {}
+            }
+        }
+
+        let Some(header) = header else { return };
+        let ncols = header
+            .len()
+            .max(rows.iter().map(Vec::len).max().unwrap_or(0));
+        let mut widths: Vec<usize> = header.iter().map(|cell| cell.chars().count()).collect();
+        widths.resize(ncols, 0);
+        for row in &rows {
+            for (index, cell) in row.iter().enumerate() {
+                let width = cell.chars().count();
+                if let Some(column) = widths.get_mut(index) {
+                    *column = (*column).max(width);
+                } else {
+                    widths.push(width);
+                }
+            }
+        }
+
+        let total_width: usize = widths.iter().sum::<usize>() + 3 * ncols + 1;
+        let available = self.width;
+        if total_width > available && ncols > 0 {
+            let scale = available as f64 / total_width as f64;
+            widths = widths
+                .iter()
+                .map(|width| ((*width as f64) * scale).max(1.0) as usize)
+                .collect();
+            let mut total = widths.iter().sum::<usize>() + 3 * ncols + 1;
+            while total > available {
+                let Some(index) = widths
+                    .iter()
+                    .position(|width| *width == widths.iter().max().copied().unwrap_or(1))
+                else {
+                    break;
+                };
+                if widths[index] > 1 {
+                    widths[index] -= 1;
+                    total -= 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        let border_style = Style::default().fg(self.theme.border);
+        let header_style = Style::default()
+            .fg(self.theme.text_primary)
+            .add_modifier(Modifier::BOLD);
+        let cell_style = Style::default().fg(self.theme.text_primary);
+        let line_prefix = self.block_indent_spans();
+
+        let row_line = |row: &[String], prefix: &[Span<'static>], widths: &[usize], style: Style| -> Line<'static>
+        {
+            let mut spans: Vec<Span<'static>> = prefix.to_vec();
+            spans.push(Span::styled("│ ", border_style));
+            for (index, cell) in row.iter().enumerate() {
+                if index > 0 {
+                    spans.push(Span::styled(" │ ", border_style));
+                }
+                let text = Self::truncate_to(cell, widths[index]);
+                let padded = format!("{text:<width$}", width = widths[index]);
+                spans.push(Span::styled(padded, style));
+            }
+            spans.push(Span::styled(" │", border_style));
+            Line::from(spans)
+        };
+
+        self.text.lines.push(row_line(&header, &line_prefix, &widths, header_style));
+
+        let mut separator = String::from("├");
+        for (index, width) in widths.iter().enumerate() {
+            if index > 0 {
+                separator.push('┼');
+            }
+            separator.push_str(&"─".repeat(width + 2));
+        }
+        separator.push('┤');
+        self.text.lines.push(Line::from(
+            line_prefix
+                .iter()
+                .cloned()
+                .chain(std::iter::once(Span::styled(separator, border_style)))
+                .collect::<Vec<_>>(),
+        ));
+
+        for row in &rows {
+            self.text.lines.push(row_line(row, &line_prefix, &widths, cell_style));
+        }
+    }
+
+    /// Truncates `text` to at most `width` columns, cutting on a character
+    /// boundary so multi-byte characters are never split.
+    fn truncate_to(text: &str, width: usize) -> String {
+        text.char_indices()
+            .nth(width)
+            .map_or_else(|| text.to_string(), |(byte, _)| text[..byte].to_string())
     }
 
     /// Pushes a blank line between consecutive blocks, unless the output is

@@ -14,11 +14,12 @@ fn full_area() -> Rect {
 fn layout_splits_into_header_body_input_and_status_bands() {
     let areas = layout(full_area(), None);
 
-    // Header: 1 row at the very top.
+    // Header: 1 row at the very top, then a 1-row gap below it.
     assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
-    // Body: transcript taking the full top height below the header
-    // (40 rows - 1 header - 4 input - 1 gap - 1 status = 33), starting at row 1.
-    assert_eq!(areas.transcript, Rect::new(0, 1, 100, 33));
+    // Body: transcript below the header gap
+    // (40 rows - 1 header - 1 header gap - 4 input - 1 gap - 1 status = 32),
+    // starting at row 2.
+    assert_eq!(areas.transcript, Rect::new(0, 2, 100, 32));
     assert_eq!(areas.side_drawer, None);
     // Input card: 4 rows; one-row blank gap; status line: 1 row at the very bottom.
     assert_eq!(areas.input, Rect::new(0, 34, 100, 4));
@@ -32,8 +33,8 @@ fn layout_side_drawer_takes_twenty_eight_percent_of_body() {
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
     assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
     // 28% of 100 columns is 28, clamped up to the 30 column minimum.
-    assert_eq!(areas.transcript, Rect::new(0, 1, 70, 33));
-    assert_eq!(drawer, Rect::new(70, 1, 30, 33));
+    assert_eq!(areas.transcript, Rect::new(0, 2, 70, 32));
+    assert_eq!(drawer, Rect::new(70, 2, 30, 32));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -46,8 +47,8 @@ fn layout_side_drawer_is_28_percent_on_wide_terminals() {
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
     // 28% of 200 columns is 56, above the 30 column minimum.
     assert_eq!(areas.header, Rect::new(0, 0, 200, 1));
-    assert_eq!(areas.transcript, Rect::new(0, 1, 144, 33));
-    assert_eq!(drawer, Rect::new(144, 1, 56, 33));
+    assert_eq!(areas.transcript, Rect::new(0, 2, 144, 32));
+    assert_eq!(drawer, Rect::new(144, 2, 56, 32));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -58,30 +59,32 @@ fn layout_hides_drawer_when_no_side_panel() {
     let areas = layout(full_area(), None);
     assert_eq!(areas.transcript.width, full_area().width);
     assert_eq!(areas.side_drawer, None);
-    assert_eq!(areas.transcript.y, areas.header.y.saturating_add(1));
+    // The transcript starts below the header and its 1-row gap.
+    assert_eq!(areas.transcript.y, areas.header.y.saturating_add(2));
 }
 
 #[test]
 fn layout_clamps_to_small_areas_without_panicking() {
-    // 7 rows is exactly header (1) + body (0) + input (4) + gap (1) + status (1).
-    let areas = layout(Rect::new(0, 0, 80, 7), None);
+    // 8 rows is exactly header (1) + header gap (1) + body (0) + input (4)
+    // + gap (1) + status (1).
+    let areas = layout(Rect::new(0, 0, 80, 8), None);
 
     assert_eq!(areas.header, Rect::new(0, 0, 80, 1));
-    assert_eq!(areas.transcript, Rect::new(0, 1, 80, 0));
+    assert_eq!(areas.transcript, Rect::new(0, 2, 80, 0));
     assert_eq!(areas.side_drawer, None);
-    assert_eq!(areas.input, Rect::new(0, 1, 80, 4));
-    assert_eq!(areas.status, Rect::new(0, 6, 80, 1));
+    assert_eq!(areas.input, Rect::new(0, 2, 80, 4));
+    assert_eq!(areas.status, Rect::new(0, 7, 80, 1));
 }
 
 #[test]
 fn layout_still_splits_body_into_transcript_and_drawer_on_tiny_terminals() {
-    let areas = layout(Rect::new(0, 0, 80, 7), Some(SidePanelMode::Telemetry));
+    let areas = layout(Rect::new(0, 0, 80, 8), Some(SidePanelMode::Telemetry));
 
     assert_eq!(areas.header, Rect::new(0, 0, 80, 1));
     // 28% of 80 is 22, clamped up to the 30 column minimum; body shrinks to 0
-    // rows once the gap is accounted for.
-    assert_eq!(areas.transcript, Rect::new(0, 1, 50, 0));
-    assert_eq!(areas.side_drawer, Some(Rect::new(50, 1, 30, 0)));
+    // rows once the header gap is accounted for.
+    assert_eq!(areas.transcript, Rect::new(0, 2, 50, 0));
+    assert_eq!(areas.side_drawer, Some(Rect::new(50, 2, 30, 0)));
 }
 
 #[test]

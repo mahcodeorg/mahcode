@@ -243,6 +243,84 @@ fn horizontal_rule_renders_filler_line() {
 }
 
 #[test]
+fn markdown_table_renders_aligned_columns() {
+    let text = render("| Entry | Type |\n|-------|-------|\n| foo   | bar   |\n| longentry | baz |");
+    let lines: Vec<String> = text.lines.iter().map(line_text).collect();
+    assert_eq!(text.lines.len(), 4);
+    let line_width = |line: &Line| {
+        line.spans
+            .iter()
+            .map(|span| span.content.chars().count())
+            .sum::<usize>()
+    };
+
+    // Header row.
+    assert!(lines[0].starts_with("│ "));
+    assert!(lines[0].ends_with(" │"));
+    assert!(lines[0].contains("Entry"));
+    assert!(lines[0].contains("Type"));
+
+    // Separator line under the header: box-drawing only, with a single `┼`,
+    // and the same total width as the rows.
+    let sep = &lines[1];
+    assert!(sep.starts_with('├') && sep.ends_with('┤'));
+    assert_eq!(sep.matches('┼').count(), 1);
+    assert!(sep.chars().all(|c| c == '─' || c == '┼' || c == '├' || c == '┤'));
+    assert_eq!(sep.chars().count(), line_width(&text.lines[0]));
+
+    // `str::find` returns byte indices; convert to char indices since the
+    // box-drawing "│" is multi-byte.
+    let char_find = |line: &str, pat: &str| {
+        line.find(pat).map(|byte_idx| line[..byte_idx].chars().count())
+    };
+    let type_col = char_find(&lines[0], "Type").expect("header cell `Type`");
+
+    // Body rows: every column starts at the same visual column as in the
+    // header, and every line has the same total width.
+    assert_eq!(char_find(&lines[0], "Entry"), Some(2));
+    assert_eq!(char_find(&lines[2], "foo"), Some(2));
+    assert_eq!(char_find(&lines[3], "longentry"), Some(2));
+    assert_eq!(char_find(&lines[2], "bar"), Some(type_col));
+    assert_eq!(char_find(&lines[3], "baz"), Some(type_col));
+    for line in &text.lines {
+        assert_eq!(line_width(line), line_width(&text.lines[0]));
+    }
+
+    // Columns are separated by `│`, the separator carries `┼`, and raw pipe
+    // markup is never dumped as plain text.
+    assert!(lines.iter().all(|line| !line.contains('|')));
+}
+
+#[test]
+fn markdown_table_clamps_to_available_width() {
+    let renderer = MarkdownRenderer::new();
+    let theme = TuiTheme::dark();
+    let text = renderer.render(
+        "| Long entry one | Type |\n|---------------|------|\n| value         | bar  |",
+        &theme,
+        20,
+    );
+    for line in &text.lines {
+        assert!(
+            line.width() <= 20,
+            "table line overflows the width: {:?}",
+            line_text(line)
+        );
+    }
+    assert!(text
+        .lines
+        .iter()
+        .any(|line| line_text(line).contains('┼')));
+}
+
+#[test]
+fn markdown_lone_pipe_stays_a_paragraph() {
+    let text = render("| just a pipe, not a table");
+    assert_eq!(text.lines.len(), 1);
+    assert_eq!(line_text(&text.lines[0]), "| just a pipe, not a table");
+}
+
+#[test]
 fn hard_and_soft_breaks() {
     // Two trailing spaces force a hard break.
     let text = render("foo  \nbar");

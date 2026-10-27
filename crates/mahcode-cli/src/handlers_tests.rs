@@ -396,7 +396,7 @@ async fn resolve_or_create_session_reuses_existing_project() {
 }
 
 // ---------------------------------------------------------------------------
-// `tui` — Ctrl+C / q exit guard
+// `tui` — Ctrl+C exit guard (plain `q` never quits)
 // ---------------------------------------------------------------------------
 
 fn ctrl_c() -> KeyEvent {
@@ -408,57 +408,42 @@ fn quit_key() -> KeyEvent {
 }
 
 #[test]
-fn tui_quit_key_exits_with_empty_buffer() {
+fn ctrl_c_always_quits() {
+    // `Ctrl+C` quits on an empty buffer...
     let app = App::new();
     assert!(tui_should_quit(ctrl_c(), &app), "Ctrl+C on an empty buffer quits");
-    assert!(
-        tui_should_quit(quit_key(), &app),
-        "`q` on an empty buffer quits"
-    );
-}
-
-#[test]
-fn tui_quit_key_exits_when_outside_modals() {
-    // Outside a modal, `q`/`Ctrl+C` quit even if the buffer is non-empty.
+    // ...even with a non-empty input buffer...
     let mut app = App::new();
     app.input.insert_char('x');
-    assert!(
-        tui_should_quit(ctrl_c(), &app),
-        "Ctrl+C quits outside modals"
-    );
-    assert!(
-        tui_should_quit(quit_key(), &app),
-        "`q` quits outside modals"
-    );
-}
-
-#[test]
-fn tui_quit_key_exits_with_modal_open_but_empty_buffer() {
-    let mut app = App::new();
+    assert!(tui_should_quit(ctrl_c(), &app), "Ctrl+C quits with a non-empty buffer");
+    // ...and even with a modal open.
     app.active_modal = Some(TuiModal::Help);
     assert!(
         tui_should_quit(ctrl_c(), &app),
-        "Ctrl+C quits with an empty buffer even inside a modal"
-    );
-    assert!(
-        tui_should_quit(quit_key(), &app),
-        "`q` quits with an empty buffer even inside a modal"
+        "Ctrl+C quits with a modal open"
     );
 }
 
 #[test]
-fn tui_quit_key_ignored_with_modal_open_and_non_empty_buffer() {
+fn plain_q_never_quits() {
+    // Plain `q` must never quit the TUI — it belongs in the input buffer so
+    // users can type words like "quick", "query", "quit", "sequence".
+    let app = App::new();
+    assert!(!tui_should_quit(quit_key(), &app), "`q` must not quit");
     let mut app = App::new();
-    app.active_modal = Some(TuiModal::Help);
     app.input.insert_char('x');
-    assert!(!tui_should_quit(ctrl_c(), &app));
-    assert!(!tui_should_quit(quit_key(), &app));
+    app.active_modal = Some(TuiModal::Help);
+    assert!(
+        !tui_should_quit(quit_key(), &app),
+        "`q` must not quit, even with a non-empty buffer or an open modal"
+    );
 }
 
 #[test]
 fn non_quit_keys_never_exit() {
     let app = App::new();
     for key in [
+        KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE), // plain `q`: types into the buffer
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE), // plain `c`, no Ctrl

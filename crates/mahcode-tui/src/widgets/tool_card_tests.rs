@@ -6,6 +6,7 @@ use super::*;
 
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier};
 use ratatui::widgets::Widget;
 
 fn theme() -> TuiTheme {
@@ -82,7 +83,7 @@ fn tool_card_state_chaining() {
 
 #[test]
 fn tool_card_title_shows_status_icon_and_argument() {
-    // Completed read card shows the path.
+    // Completed read card: a single title row, no duplicate "Read ..." body row.
     let read = ToolCardState::read("Cargo.toml").with_output("content".to_string());
     let widget = ToolCardWidget {
         state: &read,
@@ -92,9 +93,22 @@ fn tool_card_title_shows_status_icon_and_argument() {
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
     assert!(text.contains("✓ read Cargo.toml"));
+    assert!(!text.contains("Read "));
 
-    // Running bash card shows just the tool name with the running icon.
-    let running = ToolCardState::bash("echo hi");
+    // Completed write card.
+    let write = ToolCardState::write("out.txt").with_output("bytes".to_string());
+    let widget = ToolCardWidget {
+        state: &write,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
+    let text = all_text(&buf);
+    assert!(text.contains("✓ write out.txt"));
+    assert!(!text.contains("Write "));
+
+    // Running read card shows the path in the title row too.
+    let running = ToolCardState::read("src/main.rs");
     let widget = ToolCardWidget {
         state: &running,
         theme: &theme(),
@@ -102,9 +116,20 @@ fn tool_card_title_shows_status_icon_and_argument() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
     let text = all_text(&buf);
-    assert!(text.contains("● bash"));
+    assert!(text.contains("● read src/main.rs"));
 
-    // Error edit card shows the error icon.
+    // Running bash card shows the command in the title row.
+    let running_bash = ToolCardState::bash("echo hi");
+    let widget = ToolCardWidget {
+        state: &running_bash,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
+    let text = all_text(&buf);
+    assert!(text.contains("● bash echo hi"));
+
+    // Error edit card.
     let errored = ToolCardState::edit("a.txt", "".to_string()).with_error();
     let widget = ToolCardWidget {
         state: &errored,
@@ -113,7 +138,7 @@ fn tool_card_title_shows_status_icon_and_argument() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
     let text = all_text(&buf);
-    assert!(text.contains("✗ edit"));
+    assert!(text.contains("✗ edit a.txt"));
 }
 
 #[test]
@@ -157,9 +182,10 @@ fn tool_card_widget_renders_bash_card() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
+    // The command lives in the single-line title only, never as a `$ ...` row.
     assert!(text.contains("bash"));
-    assert!(text.contains("$ echo hello"));
-    assert!(text.contains("● bash"));
+    assert!(!text.contains("$ echo hello"));
+    assert!(text.contains("● bash echo hello"));
 }
 
 #[test]
@@ -188,7 +214,8 @@ fn tool_card_widget_renders_output_when_expanded() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("$ ls"));
+    // The command is only in the title row; the expanded body shows stdout.
+    assert!(!text.contains("$ ls"));
     assert!(text.contains("stdout"));
     assert!(text.contains("a.txt"));
     assert!(text.contains("b.txt"));
@@ -223,20 +250,72 @@ fn tool_card_widget_diff_colors() {
     let area = Rect::new(0, 0, 80, 10);
     let buf = render_to_buffer(widget, area);
 
-    let mut found_removed = false;
-    let mut found_added = false;
-    for cell in buf.content() {
-        let symbol = cell.symbol();
-        if symbol == "-" {
-            assert_eq!(cell.style().fg, Some(theme().danger));
-            found_removed = true;
-        } else if symbol == "+" {
-            assert_eq!(cell.style().fg, Some(theme().success));
-            found_added = true;
+    // Row 1 is the title; diff lines start at row 2: removed, added, context.
+    let removed_row = &buf.content()[(2 * 80)..(3 * 80)];
+    let added_row = &buf.content()[(3 * 80)..(4 * 80)];
+    let mut removed_bg = false;
+    let mut removed_fg = false;
+    let mut added_bg = false;
+    let mut added_fg = false;
+    for cell in removed_row {
+        if cell.style().bg == Some(Color::Rgb(50, 20, 20)) {
+            removed_bg = true;
+        }
+        if cell.style().fg == Some(Color::Rgb(255, 0, 0)) {
+            removed_fg = true;
         }
     }
-    assert!(found_removed, "expected a removed diff line");
-    assert!(found_added, "expected an added diff line");
+    for cell in added_row {
+        if cell.style().bg == Some(Color::Rgb(20, 50, 20)) {
+            added_bg = true;
+        }
+        if cell.style().fg == Some(Color::Rgb(0, 255, 0)) {
+            added_fg = true;
+        }
+    }
+    assert!(removed_bg, "removed lines get a dark red background");
+    assert!(removed_fg, "removed lines get red text");
+    assert!(added_bg, "added lines get a dark green background");
+    assert!(added_fg, "added lines get green text");
+
+    // Backgrounds run full width: the padding cell at the right edge is still colored.
+    assert_eq!(
+        buf.cell((78, 2)).expect("removed line extends to the right edge").style().bg,
+        Some(Color::Rgb(50, 20, 20))
+    );
+    assert_eq!(
+        buf.cell((78, 3)).expect("added line extends to the right edge").style().bg,
+        Some(Color::Rgb(20, 50, 20))
+    );
+
+    // Gutter line numbers are dim muted text.
+    assert!(buf.content().iter().any(|cell| {
+        cell.symbol() == "1"
+            && cell.style().fg == Some(theme().text_muted)
+            && cell.style().add_modifier.contains(Modifier::DIM)
+    }));
+}
+
+#[test]
+fn tool_card_diff_truncates_after_eight_lines() {
+    let patch = (0..12)
+        .map(|i| format!(" line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let state = ToolCardState::edit("a.txt", "").with_output(patch);
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 20));
+    let text = all_text(&buf);
+
+    assert!(text.contains("✓ edit a.txt"));
+    assert!(text.contains("line 0"));
+    assert!(text.contains("line 7"));
+    assert!(!text.contains("line 8"));
+    assert!(text.contains("... (+4 more lines)"));
 }
 
 #[test]

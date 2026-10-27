@@ -5,11 +5,11 @@
 //! title bar with a status chip (running / ok / error) and a collapsible body
 //! with the command, preview, or diff output.
 
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Paragraph, Widget};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Widget};
 use serde_json::Value;
 
 use crate::markdown::MarkdownRenderer;
@@ -144,52 +144,47 @@ impl<'a> ToolCardWidget<'a> {
     /// Renders the widget into lines at `width` inner columns, without an
     /// outer block. Used by [`Widget::render`] and by the transcript widget
     /// for inline rendering.
-    pub fn render_lines(&self, _width: u16) -> Vec<Line<'static>> {
+    pub fn render_lines(&self, width: u16) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
         lines.push(self.title_line());
         match self.state.tool_name.as_str() {
             "bash" => self.render_bash(&mut lines),
             "read" | "write" => self.render_file(&mut lines),
-            "edit" | "patch" => self.render_diff(&mut lines),
+            "edit" | "patch" => self.render_diff(&mut lines, width),
             "subagent" => self.render_subagent(&mut lines),
             _ => self.render_generic(&mut lines),
         }
         lines
     }
 
-    /// The title bar: status icon, tool name, and the path or command.
+    /// The title bar: one clean row — status icon, tool name, and the path or
+    /// command. Never renders a duplicate body row under the title.
     ///
-    /// Completed: `✓ read /path/to/file`. Running: `● read`. Error: `✗ read`.
+    /// Completed: `✓ read /path/to/file`. Running: `● read /path/to/file`.
+    /// Error: `✗ read /path/to/file`. Bash: `✓ bash <command>` / `● bash <command>`.
     fn title_line(&self) -> Line<'static> {
-        let (icon, icon_style, label) = if self.state.is_error {
-            (
-                "✗",
-                self.theme.danger,
-                self.state.tool_name.clone(),
-            )
+        let (icon, icon_style) = if self.state.is_error {
+            ("✗", self.theme.danger)
         } else if self.state.output.is_none() {
-            (
-                "●",
-                self.theme.accent,
-                self.state.tool_name.clone(),
-            )
+            ("●", self.theme.accent)
         } else {
-            let name = self.state.tool_name.as_str();
-            let arg = match name {
-                "bash" => self
-                    .state
-                    .command()
-                    .map(|command| format!(" {command}"))
-                    .unwrap_or_default(),
-                "read" | "write" | "edit" => self
-                    .state
-                    .path()
-                    .map(|path| format!(" {path}"))
-                    .unwrap_or_default(),
-                _ => String::new(),
-            };
-            ("✓", self.theme.success, format!("{name}{arg}"))
+            ("✓", self.theme.success)
         };
+        let name = self.state.tool_name.as_str();
+        let arg = match name {
+            "bash" => self
+                .state
+                .command()
+                .map(|command| format!(" {command}"))
+                .unwrap_or_default(),
+            "read" | "write" | "edit" | "patch" => self
+                .state
+                .path()
+                .map(|path| format!(" {path}"))
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        let label = format!("{name}{arg}");
         Line::from(vec![
             Span::styled(
                 icon,
@@ -207,15 +202,10 @@ impl<'a> ToolCardWidget<'a> {
         ])
     }
 
-    /// Bash body: the `$ <command>` line and optional stdout, truncated to
-    /// the first 5 output lines with a muted `... (+N more lines)` line.
+    /// Bash body: optional stdout, truncated to the first 5 output lines with
+    /// a muted `... (+N more lines)` line. The command itself is only shown
+    /// in the single-line title (`✓ bash <command>`), never repeated here.
     fn render_bash(&self, lines: &mut Vec<Line<'static>>) {
-        let command = self.state.command().unwrap_or("");
-        lines.push(Span::styled(
-            format!("$ {command}"),
-            Style::default().fg(self.theme.accent),
-        )
-        .into());
         match &self.state.output {
             Some(output) if self.state.is_expanded => {
                 lines.push(Span::styled(
@@ -244,16 +234,11 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// File read/write body: path plus optional content preview, truncated
-    /// to the first 5 content lines with a muted `... (+N more lines)` line.
+    /// File read/write body: optional content preview, truncated to the
+    /// first 5 content lines with a muted `... (+N more lines)` line. The
+    /// path is only shown in the single-line title (`✓ read <path>`), never
+    /// repeated as a `Read <path>` / `Write <path>` body row.
     fn render_file(&self, lines: &mut Vec<Line<'static>>) {
-        let verb = if self.state.tool_name == "read" { "Read" } else { "Write" };
-        let path = self.state.path().unwrap_or("");
-        lines.push(Span::styled(
-            format!("{verb} {path}"),
-            Style::default().fg(self.theme.text_primary),
-        )
-        .into());
         match &self.state.output {
             Some(output) if self.state.is_expanded => {
                 lines.push(Span::styled(
@@ -282,27 +267,84 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Edit / patch body: unified diff with `-` red and `+` green lines,
-    /// truncated to the first 5 lines with a muted `... (+N more lines)` line.
-    fn render_diff(&self, lines: &mut Vec<Line<'static>>) {
+    /// Edit / patch body: a unified diff with a dim line-number gutter and
+    /// full-width dark green / dark red backgrounds for additions and
+    /// deletions. Diffs are truncated to the first 8 visible lines with a
+    /// muted `... (+N more lines)` indicator.
+    fn render_diff(&self, lines: &mut Vec<Line<'static>>, width: u16) {
         let patch = self.state.output.as_deref().unwrap_or("");
-        append_output_lines(
-            patch.split('\n').map(|patch_line| {
-                let style = if patch_line.starts_with('+') {
-                    self.theme.success
-                } else if patch_line.starts_with('-') {
-                    self.theme.danger
-                } else {
-                    self.theme.text_primary
-                };
-                (
-                    patch_line.to_string(),
-                    Style::default().fg(style),
-                )
-            }),
-            Style::default().fg(self.theme.text_muted),
-            lines,
-        );
+        let mut patch_lines: Vec<&str> = patch.split('\n').collect();
+        while patch_lines.last().is_some_and(|line| line.is_empty()) {
+            patch_lines.pop();
+        }
+
+        let total = patch_lines.len();
+        let mut old_line: u32 = 1;
+        let mut new_line: u32 = 1;
+        let added_bg = Style::default()
+            .bg(Color::Rgb(20, 50, 20))
+            .fg(Color::Rgb(0, 255, 0));
+        let removed_bg = Style::default()
+            .bg(Color::Rgb(50, 20, 20))
+            .fg(Color::Rgb(255, 0, 0));
+        let dim = Style::default()
+            .fg(self.theme.text_muted)
+            .add_modifier(Modifier::DIM);
+
+        for (emitted, raw) in patch_lines.iter().enumerate() {
+            if emitted >= 8 {
+                break;
+            }
+
+            // Unified diff lines carry a one-character prefix: `+` added,
+            // `-` removed, ` ` context. Anything else is treated as context.
+            let (kind, text) = match raw.as_bytes().first() {
+                Some(b'+') => ('+', &raw[1..]),
+                Some(b'-') => ('-', &raw[1..]),
+                Some(b' ') => (' ', &raw[1..]),
+                _ => (' ', *raw),
+            };
+
+            let (gutter, style) = match kind {
+                '+' => {
+                    let gutter = format!("{new_line:>4} +");
+                    new_line += 1;
+                    (gutter, added_bg)
+                }
+                '-' => {
+                    let gutter = format!("{old_line:>4} -");
+                    old_line += 1;
+                    (gutter, removed_bg)
+                }
+                ' ' => {
+                    let gutter = if old_line == new_line {
+                        format!("{old_line:>4}")
+                    } else {
+                        format!("{old_line:>4},{new_line:<4}")
+                    };
+                    old_line += 1;
+                    new_line += 1;
+                    (gutter, Style::default().fg(self.theme.text_primary))
+                }
+                _ => unreachable!(),
+            };
+
+            let gutter_len = gutter.chars().count();
+            let avail = width.saturating_sub(gutter_len as u16) as usize;
+            let piece = truncate_to(text, avail);
+            let padded = format!("{piece:<avail$}", avail = avail.saturating_sub(piece.len()));
+            lines.push(Line::from(vec![
+                Span::styled(gutter, dim),
+                Span::styled(padded, style),
+            ]));
+        }
+
+        if total > 8 {
+            lines.push(Line::from(Span::styled(
+                format!("... (+{} more lines)", total - 8),
+                dim,
+            )));
+        }
     }
 
     /// Subagent body: agent name and task.
@@ -369,6 +411,14 @@ fn append_output_lines<I>(
     }
 }
 
+/// Truncates `text` to at most `width` columns, always cutting on a character
+/// boundary so multi-byte characters are never split.
+fn truncate_to(text: &str, width: usize) -> String {
+    text.char_indices()
+        .nth(width)
+        .map_or_else(|| text.to_string(), |(byte_idx, _)| text[..byte_idx].to_string())
+}
+
 impl<'a> Widget for ToolCardWidget<'a> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let block = Block::default()
@@ -380,9 +430,38 @@ impl<'a> Widget for ToolCardWidget<'a> {
             });
         let inner_width = area.width.saturating_sub(2);
         let lines = self.render_lines(inner_width);
-        Paragraph::new(Text::from(lines))
-            .block(block)
-            .render(area, buf);
+        let inner = block.inner(area);
+        block.render(area, buf);
+
+        // Renders every line at the inner left edge and extends the trailing
+        // style to the inner edge so full-width backgrounds (diff added /
+        // removed lines) run to the card border. Ratatui's `Paragraph` trims
+        // trailing whitespace, which would otherwise cut colored diff lines
+        // short.
+        let mut y = inner.top();
+        for line in lines.iter() {
+            if y >= inner.bottom() {
+                break;
+            }
+            let mut x = inner.left();
+            let mut last_style = Style::default();
+            for ratatui::text::StyledGrapheme { symbol, style } in
+                line.styled_graphemes(Style::default())
+            {
+                let width = symbol.cell_width();
+                if width == 0 {
+                    continue;
+                }
+                buf[(x, y)].set_symbol(symbol).set_style(style);
+                last_style = style;
+                x = x.saturating_add(width);
+            }
+            while x < inner.right() {
+                buf[(x, y)].set_symbol(" ").set_style(last_style);
+                x += 1;
+            }
+            y += 1;
+        }
     }
 }
 

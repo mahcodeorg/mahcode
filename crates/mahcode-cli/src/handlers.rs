@@ -131,18 +131,17 @@ pub async fn handle_web(
 // ---------------------------------------------------------------------------
 
 /// Returns `true` when a key press should quit the TUI event loop: `Ctrl+C`
-/// or `q`, but only when the input buffer is empty (so `Ctrl+C` never
-/// discards an in-progress message) or when no modal is open.
-fn tui_should_quit(key: KeyEvent, app: &App) -> bool {
-    let is_ctrl_c = key.modifiers.contains(KeyModifiers::CONTROL)
-        && key.code == KeyCode::Char('c');
-    let is_quit = key.code == KeyCode::Char('q');
-    (is_ctrl_c || is_quit) && (app.input.is_empty() || app.active_modal.is_none())
+/// always quits (terminal is restored via [`TerminalGuard`] RAII). Plain `q`
+/// never quits — it is an ordinary typing character that gets inserted into
+/// the input buffer so users can type words like "quick", "query", "quit",
+/// "sequence".
+fn tui_should_quit(key: KeyEvent, _app: &App) -> bool {
+    key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
 }
 
 /// Ensure a daemon is running, then enter terminal raw mode, connect the
 /// WebSocket client to the daemon, and run the [`App`] event loop until the
-/// user quits (`q` or `Ctrl+C`) or the connection drops.
+/// user quits (`Ctrl+C`) or the connection drops.
 ///
 /// The terminal is restored on exit (including on error) via
 /// [`TerminalGuard`] RAII.
