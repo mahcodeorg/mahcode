@@ -1,0 +1,23 @@
+[package]
+name = "mahcode-cli"
+description = "CLI entry point, layered configuration discovery, and daemon auto-spawn for the mahcode agent harness"
+edition = "2024"
+rust-version = "1.85"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mahcode-core = { path = "../mahcode-core" }
+mahcode-server = { path = "../mahcode-server" }
+mahcode-tui = { path = "../mahcode-tui" }
+mahcode-agent = { path = "../mahcode-agent" }
+mahcode-provider = { path = "../mahcode-provider" }
+clap = { workspace = true, features = ["derive"] }
+toml = { workspace = true }
+tokio = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = "0.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { workspace = true }

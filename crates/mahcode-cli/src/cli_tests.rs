@@ -1,0 +1,195 @@
+//! Unit tests for `cli` — `clap` derive argument parsing.
+//!
+//! Lives in a sibling file per the project's mandatory test-separation rule:
+//! never at the bottom of `cli.rs`.
+
+use std::path::Path;
+
+use clap::Parser;
+
+use super::*;
+
+#[test]
+fn run_command_with_positional_prompt() {
+    let cli = Cli::try_parse_from(["mahcode", "run", "fix the bug"]).expect("parses");
+    assert_eq!(cli.model, None);
+    assert_eq!(cli.agent, None);
+    assert_eq!(cli.project, None);
+    assert_eq!(cli.config, None);
+    match cli.resolved_command() {
+        Commands::Run {
+            prompt,
+            continue_session,
+        } => {
+            assert_eq!(prompt.as_deref(), Some("fix the bug"));
+            assert_eq!(continue_session, None);
+        }
+        other => panic!("expected Run, got {other:?}"),
+    }
+}
+
+#[test]
+fn run_command_with_continue_session_flag() {
+    let cli = Cli::try_parse_from([
+        "mahcode",
+        "run",
+        "--continue-session",
+        "sess-abc",
+        "please continue",
+    ])
+    .expect("parses");
+    match cli.resolved_command() {
+        Commands::Run {
+            prompt,
+            continue_session,
+        } => {
+            assert_eq!(prompt.as_deref(), Some("please continue"));
+            assert_eq!(continue_session.as_deref(), Some("sess-abc"));
+        }
+        other => panic!("expected Run, got {other:?}"),
+    }
+}
+
+#[test]
+fn serve_command_with_port_and_host() {
+    let cli = Cli::try_parse_from(["mahcode", "serve", "--port", "8080", "--host", "0.0.0.0"])
+        .expect("parses");
+    match cli.resolved_command() {
+        Commands::Serve { port, host } => {
+            assert_eq!(port, Some(8080));
+            assert_eq!(host.as_deref(), Some("0.0.0.0"));
+        }
+        other => panic!("expected Serve, got {other:?}"),
+    }
+}
+
+#[test]
+fn serve_command_defaults() {
+    let cli = Cli::try_parse_from(["mahcode", "serve"]).expect("parses");
+    match cli.resolved_command() {
+        Commands::Serve { port, host } => {
+            assert_eq!(port, None);
+            assert_eq!(host, None);
+        }
+        other => panic!("expected Serve, got {other:?}"),
+    }
+}
+
+#[test]
+fn web_command_with_no_open() {
+    let cli = Cli::try_parse_from(["mahcode", "web", "--port", "3000", "--no-open"])
+        .expect("parses");
+    match cli.resolved_command() {
+        Commands::Web { port, no_open } => {
+            assert_eq!(port, Some(3000));
+            assert!(no_open);
+        }
+        other => panic!("expected Web, got {other:?}"),
+    }
+}
+
+#[test]
+fn web_command_defaults() {
+    let cli = Cli::try_parse_from(["mahcode", "web"]).expect("parses");
+    match cli.resolved_command() {
+        Commands::Web { port, no_open } => {
+            assert_eq!(port, None);
+            assert!(!no_open);
+        }
+        other => panic!("expected Web, got {other:?}"),
+    }
+}
+
+#[test]
+fn tui_command_with_session() {
+    let cli = Cli::try_parse_from(["mahcode", "tui", "--session", "sess-1"]).expect("parses");
+    match cli.resolved_command() {
+        Commands::Tui { session } => assert_eq!(session.as_deref(), Some("sess-1")),
+        other => panic!("expected Tui, got {other:?}"),
+    }
+}
+
+#[test]
+fn tui_command_defaults() {
+    let cli = Cli::try_parse_from(["mahcode", "tui"]).expect("parses");
+    match cli.resolved_command() {
+        Commands::Tui { session } => assert_eq!(session, None),
+        other => panic!("expected Tui, got {other:?}"),
+    }
+}
+
+#[test]
+fn config_command_with_and_without_key() {
+    let with_key = Cli::try_parse_from(["mahcode", "config", "server.port"]).expect("parses");
+    match with_key.resolved_command() {
+        Commands::Config { key } => assert_eq!(key.as_deref(), Some("server.port")),
+        other => panic!("expected Config, got {other:?}"),
+    }
+
+    let without_key = Cli::try_parse_from(["mahcode", "config"]).expect("parses");
+    match without_key.resolved_command() {
+        Commands::Config { key } => assert_eq!(key, None),
+        other => panic!("expected Config, got {other:?}"),
+    }
+}
+
+#[test]
+fn global_options_bind_before_subcommand() {
+    let cli = Cli::try_parse_from([
+        "mahcode",
+        "--model",
+        "claude-3-sonnet",
+        "--agent",
+        "reviewer",
+        "--project",
+        "/tmp/myproj",
+        "--config",
+        "/tmp/myproj/.mahcode/config.toml",
+        "run",
+        "review this",
+    ])
+    .expect("parses");
+    assert_eq!(cli.model.as_deref(), Some("claude-3-sonnet"));
+    assert_eq!(cli.agent.as_deref(), Some("reviewer"));
+    assert_eq!(cli.project.as_deref(), Some(Path::new("/tmp/myproj")));
+    assert_eq!(
+        cli.config.as_deref(),
+        Some(Path::new("/tmp/myproj/.mahcode/config.toml"))
+    );
+    match cli.resolved_command() {
+        Commands::Run { prompt, .. } => assert_eq!(prompt.as_deref(), Some("review this")),
+        other => panic!("expected Run, got {other:?}"),
+    }
+}
+
+#[test]
+fn no_subcommand_defaults_to_run() {
+    let cli = Cli::try_parse_from(["mahcode"]).expect("parses");
+    assert!(matches!(cli.resolved_command(), Commands::Run { .. }));
+    assert_eq!(cli.command, None);
+}
+
+#[test]
+fn resolved_command_returns_stored_subcommand() {
+    let cli = Cli {
+        command: Some(Commands::Serve {
+            port: Some(9000),
+            host: Some("localhost".to_string()),
+        }),
+        ..Cli::try_parse_from(["mahcode"]).expect("parses")
+    };
+    match cli.resolved_command() {
+        Commands::Serve { port, host } => {
+            assert_eq!(port, Some(9000));
+            assert_eq!(host.as_deref(), Some("localhost"));
+        }
+        other => panic!("expected Serve, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_subcommand_is_rejected() {
+    let err = Cli::try_parse_from(["mahcode", "frobnicate"]).unwrap_err();
+    assert!(err.to_string().contains("frobnicate"));
+    assert!(err.to_string().contains("run") || err.to_string().contains("subcommand"));
+}

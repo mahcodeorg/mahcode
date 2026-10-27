@@ -27,7 +27,7 @@
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | In progress | 50% | Units 7.1–7.5 complete: theme/event/terminal/markdown modules, widgets, WebSocket client (7.1–7.4), plus `layout.rs` (header/body/input bands, 30% side drawer, centered modal rect with min/max bounds), `modals.rs` (`TuiModal` enum + `ModalWidget` with `Clear` backdrop), `app.rs` (`App` with `SidePanelMode`/`AbortState` double-ESC abort, key/server-message handling, render), wired into `lib.rs` re-exports (Unit 7.5). |
-| **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
+| **Phase 8** | CLI & Polish (`mahcode-cli`) | In progress | 17% | Unit 8.1 DONE: crate scaffolded, CLI args (`clap` derive), layered config loading, `CliError`; 27 tests, zero clippy warnings |
 
 ---
 
@@ -107,6 +107,9 @@
 - [x] **Unit 7.6**: Address `rust-reviewer` audit findings for Phase 7 sign-off — `markdown.rs` line 396: replaced byte-chunking + `.expect("ASCII chunks are valid UTF-8")` with `char_indices()`-based UTF-8-safe slicing; line 144: `events.next().expect(...)` → `let Some(event) = events.next() else { break }`; lines 257–266: `.unwrap() else { unreachable!(...) }` → `let Some(Event::Text(text)) = events.next() else { break }` / `let Some(Event::Code(text)) = events.next() else { break }`; `widgets/input.rs` lines 80 & 95: `.unwrap()` → `let c = ...chars().next_back()?` / `let c = ...chars().next()?`; `app.rs` lines 148–158: double-ESC `Armed → Aborted` now dispatches `crate::WsCommand::Cancel { session_id }` via new `App.active_session_id: Option<SessionId>` field (populated from `WsServerMessage::Subscribed`), line 350: `unreachable!()` in side-drawer title match → `("—".to_string(), "—".to_string())` fallback; `terminal.rs` `TerminalGuard::new()`: `enable_raw_mode()` before `execute!(EnterAlternateScreen, EnableMouseCapture)`, and `disable_raw_mode()` is called before returning the error if screen/mouse capture fails; `restore()` also leaves alternate screen and disables mouse capture. All gates pass: `cargo check --workspace`, `cargo test -p mahcode-tui` (135/135), `cargo test --workspace` (557/557), `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; all files ≤ 1,000 lines.
 
 ---
+
+### Phase 8: CLI & Polish (`mahcode-cli`)
+- [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
 
 ## 4. Verification Gates
 
@@ -242,6 +245,10 @@
 | Linter | `cargo clippy -p mahcode-tui --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 7 Unit 7.6) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 7 Unit 7.6) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — all `mahcode-tui` files ≤ 400 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 8 Unit 8.1) |
+| Test Suite | `cargo test -p mahcode-cli` | **Pass — 27/27 `mahcode-cli` tests** (2026-10-27, Phase 8 Unit 8.1; workspace `cargo test --workspace`: 584/584) |
+| Linter | `cargo clippy -p mahcode-cli --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.1) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — largest new file cli_tests.rs 195 lines (hard cap 1,000; target ≤350) |
 
 ---
 

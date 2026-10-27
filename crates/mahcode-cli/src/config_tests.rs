@@ -1,0 +1,159 @@
+//! Unit tests for `config` — hierarchical TOML configuration loading.
+//!
+//! Lives in a sibling file per the project's mandatory test-separation rule:
+//! never at the bottom of `config.rs`.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::*;
+
+// Serializes HOME mutations so parallel test threads cannot race on the
+// process-global environment while `load_config` reads `std::env::home_dir()`.
+static HOME_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Run `f` with `HOME` temporarily pointing at `tmp`, restoring it afterward.
+fn with_home(tmp: &Path, f: impl FnOnce()) {
+    let _guard = HOME_MUTEX.lock().expect("HOME mutex not poisoned");
+    let previous = env::var("HOME").ok();
+    unsafe {
+        env::set_var("HOME", tmp);
+    }
+    f();
+    match previous {
+        Some(value) => unsafe {
+            env::set_var("HOME", &value);
+        },
+        None => unsafe {
+            env::remove_var("HOME");
+        },
+    }
+}
+
+fn write_toml(dir: &Path, name: &str, contents: &str) -> PathBuf {
+    fs::create_dir_all(dir).expect("temp directory created");
+    let path = dir.join(name);
+    fs::write(&path, contents).expect("temp TOML file written");
+    path
+}
+
+fn temp_dir(suffix: &str) -> PathBuf {
+    env::temp_dir().join(format!("mahcode-cli-config-test-{}-{}", std::process::id(), suffix))
+}
+
+#[test]
+fn defaults_when_no_config_files_exist() {
+    let project = temp_dir("no-files");
+    let config = load_config(None, Some(&project)).expect("load succeeds with no files");
+    assert_eq!(config.server_port(), 4040);
+    assert_eq!(config.server_host(), "127.0.0.1");
+    assert!(config.default_model.is_none());
+    assert!(config.default_agent.is_none());
+    assert!(config.wirellm_url.is_none());
+}
+
+#[test]
+fn global_config_overrides_defaults() {
+    let tmp = temp_dir("global");
+    let _ = fs::remove_dir_all(&tmp);
+    write_toml(
+        &tmp.join(".config/mahcode"),
+        "config.toml",
+        "default_model = \"claude-3-sonnet\"\nserver_port = 9090\n",
+    );
+    with_home(&tmp, || {
+        let config = load_config(None, None).expect("global config loads");
+        assert_eq!(config.default_model.as_deref(), Some("claude-3-sonnet"));
+        assert_eq!(config.server_port(), 9090);
+        // Fields absent from the global file fall through to defaults.
+        assert_eq!(config.server_host(), "127.0.0.1");
+        assert!(config.wirellm_url.is_none());
+    });
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn project_config_overrides_global() {
+    let tmp = temp_dir("project-overrides-global");
+    let _ = fs::remove_dir_all(&tmp);
+    write_toml(
+        &tmp.join(".config/mahcode"),
+        "config.toml",
+        "server_port = 7000\nserver_host = \"0.0.0.0\"\n",
+    );
+    let project = tmp.join("myproj");
+    write_toml(
+        &project.join(".mahcode"),
+        "config.toml",
+        "server_port = 8080\nwirellm_url = \"http://wirellm.local\"\n",
+    );
+    with_home(&tmp, || {
+        let config = load_config(None, Some(&project)).expect("merged config loads");
+        // Project layer wins for overlapping keys.
+        assert_eq!(config.server_port(), 8080);
+        assert_eq!(config.wirellm_url.as_deref(), Some("http://wirellm.local"));
+        // Non-overlapping global key falls through.
+        assert_eq!(config.server_host(), "0.0.0.0");
+    });
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn custom_config_path_overrides_project() {
+    let tmp = temp_dir("custom-overrides-project");
+    let _ = fs::remove_dir_all(&tmp);
+    let project = tmp.join("myproj");
+    write_toml(
+        &project.join(".mahcode"),
+        "config.toml",
+        "server_port = 8080\n",
+    );
+    let custom = tmp.join("custom.toml");
+    write_toml(&tmp, "custom.toml", "server_port = 5000\ndefault_agent = \"oversight\"\n");
+    let config = load_config(Some(&custom), Some(&project)).expect("merged config loads");
+    assert_eq!(config.server_port(), 5000);
+    assert_eq!(config.default_agent.as_deref(), Some("oversight"));
+}
+
+#[test]
+fn missing_custom_config_path_is_error() {
+    let err = load_config(Some(Path::new("/no/such/mahcode/config.toml")), None)
+        .unwrap_err();
+    assert!(matches!(err, CliError::Config(_)));
+    assert!(err.to_string().contains("configuration file not found"));
+}
+
+#[test]
+fn malformed_toml_is_error() {
+    let tmp = temp_dir("malformed-toml");
+    let _ = fs::remove_dir_all(&tmp);
+    let bad = write_toml(&tmp, "bad.toml", "= not valid toml at all\n[[");
+    let err = load_config(Some(&bad), None).unwrap_err();
+    assert!(matches!(err, CliError::Toml(_)));
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn merge_from_keeps_unset_fields_from_earlier_layers() {
+    let mut base = MahcodeConfig::default();
+    let overlay = MahcodeConfig {
+        default_model: Some("gemini-2.5".to_string()),
+        ..MahcodeConfig::default()
+    };
+    base.merge_from(&overlay);
+    assert_eq!(base.default_model.as_deref(), Some("gemini-2.5"));
+    assert_eq!(base.server_port(), 4040); // unset in overlay, default preserved
+    assert_eq!(base.server_host(), "127.0.0.1");
+}
+
+#[test]
+fn server_port_and_host_helpers_respect_overrides() {
+    let mut config = MahcodeConfig::default();
+    assert_eq!(config.server_port(), 4040);
+    assert_eq!(config.server_host(), "127.0.0.1");
+    config.server_port = Some(3000);
+    config.server_host = Some("localhost".to_string());
+    assert_eq!(config.server_port(), 3000);
+    assert_eq!(config.server_host(), "localhost");
+}
