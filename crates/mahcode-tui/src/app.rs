@@ -14,7 +14,7 @@ use crate::clipboard::ClipboardCopier;
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
-use crate::modals::{QuestionState, SessionSummary, TuiModal};
+use crate::modals::{SessionSummary, TuiModal};
 use crate::widgets::{
     CommandSuggestionState, InputState, ThinkingState, ToolCardState, TranscriptState,
 };
@@ -183,6 +183,8 @@ pub struct App {
     /// Session id queued for history reload by the CLI event loop after a
     /// selection in the `/sessions` modal.
     pub pending_session_switch: Option<SessionId>,
+    /// Session rename queued for persistence to the daemon store.
+    pub pending_session_rename: Option<(SessionId, String)>,
     /// Live transcript and token usage per spawned child subagent session.
     pub subagent_views: std::collections::HashMap<SessionId, SubagentViewState>,
     /// The assistant turn currently being streamed for the active session,
@@ -223,6 +225,7 @@ impl Default for App {
             queued_next_id: 0,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_session_switch: None,
+            pending_session_rename: None,
             subagent_views: std::collections::HashMap::new(),
             pending_assistant: None,
         }
@@ -260,6 +263,7 @@ impl Clone for App {
             queued_next_id: self.queued_next_id,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_session_switch: self.pending_session_switch,
+            pending_session_rename: self.pending_session_rename.clone(),
             subagent_views: self.subagent_views.clone(),
             pending_assistant: self.pending_assistant.clone(),
         }
@@ -535,6 +539,9 @@ impl App {
                             self.modal_selected = 0;
                             self.modal_filter.clear();
                         }
+                        Some("new") => {
+                            app_modal::start_new_session(self);
+                        }
                         Some("overseer") => {
                             self.active_modal = Some(TuiModal::Overseer);
                             self.modal_selected = 0;
@@ -556,7 +563,9 @@ impl App {
                                 .unwrap_or("")
                                 .trim()
                                 .to_string();
-                            if !title.is_empty() {
+                            if title.is_empty() {
+                                app_modal::open_rename_modal(self);
+                            } else {
                                 app_modal::rename_session(self, title);
                             }
                         }
@@ -610,13 +619,7 @@ impl App {
                 }
             }
             KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                // Open a prompt to rename the active session, prefilled with
-                // the current title so the user can edit it in place.
-                let mut question =
-                    QuestionState::single("Rename session", "New title:", vec![]);
-                question.buffer = self.session_title.clone();
-                question.cursor = question.buffer.len();
-                self.active_modal = Some(TuiModal::Question(question));
+                app_modal::open_rename_modal(self);
             }
             KeyCode::Char('c') if self.input.is_empty()
                 && self.active_modal.is_none()

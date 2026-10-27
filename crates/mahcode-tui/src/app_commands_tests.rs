@@ -15,10 +15,42 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 6);
+    assert_eq!(app.command_suggestions.matches.len(), 8);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
-    assert_eq!(app.command_suggestions.matches[5].command, "/help");
+    assert_eq!(app.command_suggestions.matches[2].command, "/new");
+    assert_eq!(app.command_suggestions.matches[3].command, "/rename");
+    assert_eq!(app.command_suggestions.matches[7].command, "/help");
+}
+
+#[test]
+fn slash_new_and_rename_execute_session_commands() {
+    let mut app = App::new();
+    let sid = mahcode_core::SessionId::new();
+    app.active_session_id = Some(sid);
+    app.transcript.push(crate::TranscriptItem::User("hello".to_string()));
+
+    // `/rename` without args opens the Rename session modal.
+    type_text(&mut app, "/rename", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    assert!(matches!(app.active_modal, Some(TuiModal::Question(_))));
+    app.handle_key_event(esc(), &ws_sender());
+
+    // `/rename <title>` renames the session directly and queues DB persistence.
+    type_text(&mut app, "/rename My Renamed Session", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    assert_eq!(app.session_title, "My Renamed Session");
+    assert_eq!(
+        app.pending_session_rename,
+        Some((sid, "My Renamed Session".to_string()))
+    );
+
+    // `/new` resets the transcript and starts a brand-new session.
+    type_text(&mut app, "/new", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    assert_eq!(app.active_session_id, None);
+    assert_eq!(app.session_title, "New session");
+    assert!(app.transcript.items().is_empty());
 }
 
 #[test]

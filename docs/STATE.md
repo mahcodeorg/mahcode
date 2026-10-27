@@ -495,6 +495,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 313/313 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.26) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.26) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 990 / `transcript.rs` 979 / `app_tests.rs` 976 / `markdown.rs` 941 lines (hard cap 1,000) |
+| Phase 9 Unit 9.27 | `/new` and `/rename` Slash Commands & Persistent Session Rename | **DONE** | 100% | Added `/new` ("Start a new session") and `/rename` ("Rename current session") to `COMMAND_CATALOG`, `execute_suggestion`, and `App::handle_key_event`; wired bare `/rename` to open the prefilled Rename session modal and `/rename <title>` to rename directly; persisted session renames to the daemon SQLite database via `PATCH /api/sessions/{id}` |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.27) |
+| Test Suite | `cargo test --workspace` | **Pass — 314/314 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.27) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.27) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 993 / `transcript.rs` 979 / `app_tests.rs` 976 / `markdown.rs` 942 lines (hard cap 1,000) |
 
 ---
 

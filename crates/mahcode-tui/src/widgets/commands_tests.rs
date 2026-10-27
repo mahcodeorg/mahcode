@@ -23,9 +23,11 @@ fn sessions() -> CommandSuggestion {
 #[test]
 fn filter_commands_returns_entire_catalog_for_empty_query() {
     let all = filter_commands(COMMAND_CATALOG, "");
-    assert_eq!(all.len(), 6);
+    assert_eq!(all.len(), 8);
     assert_eq!(all[0].command, "/model");
-    assert_eq!(all[5].command, "/help");
+    assert_eq!(all[2].command, "/new");
+    assert_eq!(all[3].command, "/rename");
+    assert_eq!(all[7].command, "/help");
 }
 
 #[test]
@@ -76,7 +78,7 @@ fn buf_text(buf: &Buffer) -> String {
 #[test]
 fn suggestions_widget_renders_all_commands_with_top_selected() {
     let theme = TuiTheme::dark();
-    let area = Rect::new(0, 0, 60, 10);
+    let area = Rect::new(0, 0, 60, 12);
     let mut buf = Buffer::empty(area);
 
     let mut state = CommandSuggestionState::default();

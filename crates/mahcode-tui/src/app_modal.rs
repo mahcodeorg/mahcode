@@ -58,14 +58,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                     let rows = modal_rows(&TuiModal::Sessions, &app.modal_filter, &app.available_sessions);
                     if let Some(row) = rows.get(app.modal_selected) {
                         if row.label == NEW_SESSION_LABEL {
-                            // "+ New session": start a brand-new session. The
-                            // active session id is cleared until the user sends
-                            // their first message, at which point the server
-                            // lazily creates the session.
-                            app.active_session_id = None;
-                            app.pending_session_switch = None;
-                            app.session_title = "New session".to_string();
-                            app.transcript.clear();
+                            start_new_session(app);
                         } else {
                             // Existing session: the sentinel occupies row 0,
                             // so offset into the real session list by one.
@@ -165,6 +158,12 @@ pub(crate) fn execute_suggestion(app: &mut App, command: &str) {
             app.active_modal = Some(TuiModal::Sessions);
             app.modal_selected = 0;
             app.modal_filter.clear();
+        }
+        "/new" => {
+            start_new_session(app);
+        }
+        "/rename" => {
+            open_rename_modal(app);
         }
         "/overseer" => {
             app.active_modal = Some(TuiModal::Overseer);
@@ -728,14 +727,50 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
     true
 }
 
+/// Resets the TUI state for a brand-new session (`+ New session` or `/new`).
+/// The active session id is cleared until the user sends their first message,
+/// at which point the server lazily creates the session.
+pub(crate) fn start_new_session(app: &mut App) {
+    app.active_session_id = None;
+    app.pending_session_switch = None;
+    app.session_title = "New session".to_string();
+    app.session_token_usage = mahcode_core::TokenUsage::default();
+    app.subagents.clear();
+    app.subagent_views.clear();
+    app.pending_assistant = None;
+    app.is_running = false;
+    app.transcript.clear();
+}
+
+/// Opens the interactive session rename modal prefilled with the current title.
+pub(crate) fn open_rename_modal(app: &mut App) {
+    let mut question =
+        crate::modals::QuestionState::single("Rename session", "New title:", vec![]);
+    question.buffer = app.session_title.clone();
+    question.cursor = question.buffer.len();
+    app.active_modal = Some(TuiModal::Question(question));
+}
+
 /// Renames the active session (or just the displayed title when no session
-/// is active) and keeps the sessions-modal list in sync.
+/// is active), keeps the sessions-modal list in sync, and queues the rename
+/// for persistence to the daemon store.
 pub(crate) fn rename_session(app: &mut App, title: String) {
     app.session_title = title.clone();
     if let Some(session_id) = app.active_session_id {
         if let Some(session) = app.available_sessions.iter_mut().find(|s| s.id == session_id) {
-            session.title = title;
+            session.title = title.clone();
+        } else {
+            app.available_sessions.insert(
+                0,
+                SessionSummary {
+                    id: session_id,
+                    title: title.clone(),
+                    project: String::new(),
+                    status: "idle".to_string(),
+                },
+            );
         }
+        app.pending_session_rename = Some((session_id, title));
     }
 }
 

@@ -44,6 +44,16 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         description: "Search and switch sessions",
     },
     CommandSuggestion {
+        command: "/new",
+        aliases: &[],
+        description: "Start a new session",
+    },
+    CommandSuggestion {
+        command: "/rename",
+        aliases: &[],
+        description: "Rename current session",
+    },
+    CommandSuggestion {
         command: "/overseer",
         aliases: &[],
         description: "View and configure overseer supervisor",

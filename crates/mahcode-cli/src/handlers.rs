@@ -290,6 +290,18 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                     app.handle_key_event(key, &sender);
 
+                    if let Some((rename_id, new_title)) = app.pending_session_rename.take() {
+                        let client = http_client.clone();
+                        let base_url = base_url.clone();
+                        tokio::spawn(async move {
+                            let _ = client
+                                .patch(format!("{base_url}/api/sessions/{rename_id}"))
+                                .json(&json!({ "title": new_title }))
+                                .send()
+                                .await;
+                        });
+                    }
+
                     if app.active_session_id.is_none() {
                         subscribed_session = None;
                     }
