@@ -98,7 +98,7 @@ CREATE INDEX IF NOT EXISTS idx_overseer_runs_session ON overseer_runs(session_id
 // ---------------------------------------------------------------------------
 
 /// A persisted project record.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProjectRecord {
     pub id: String,
     pub path: String,
@@ -108,7 +108,7 @@ pub struct ProjectRecord {
 
 /// A persisted session record (metadata only; messages live in their own
 /// table).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub id: SessionId,
     pub project_id: String,
@@ -121,7 +121,7 @@ pub struct SessionRecord {
 }
 
 /// A persisted message record.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MessageRecord {
     pub id: MessageId,
     pub session_id: SessionId,
@@ -133,7 +133,7 @@ pub struct MessageRecord {
 }
 
 /// A persisted tool invocation record.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ToolCallRecord {
     pub id: String,
     pub session_id: SessionId,

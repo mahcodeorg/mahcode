@@ -1,0 +1,442 @@
+//! Axum REST API routes and the HTTP application router.
+//!
+//! [`build_router`] assembles an [`axum::Router`] from [`AppState`] and
+//! registers every REST endpoint: health, projects, sessions, messages,
+//! JSONL transcripts, session cancellation, overseer runs, and the
+//! model/agent registry.
+//!
+//! Every handler returns `Result<T, ServerError>`; [`ServerError`]s are
+//! mapped to HTTP status codes by the [`IntoResponse`] implementation
+//! below (`404` for not-found, `409` for duplicate project path, `400` for
+//! malformed input, `500` otherwise), so the `?` operator works directly
+//! in handlers.
+
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::sync::{Arc, RwLock};
+
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Json, Response},
+    routing::{get, post},
+    Router,
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use tower_http::cors::CorsLayer;
+use uuid::Uuid;
+
+use crate::{
+    Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
+    TranscriptManager,
+};
+use crate::error::ServerError;
+use mahcode_agent::CancellationToken;
+use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
+use mahcode_provider::LlmProvider;
+
+// ---------------------------------------------------------------------------
+// Application state
+// ---------------------------------------------------------------------------
+
+/// Shared state for every HTTP handler.
+///
+/// `provider` and `event_bus` are optional handles that are not yet wired
+/// into handlers by this unit; they are populated by later units (the
+/// WebSocket bridge and model registry). They are intentionally
+/// `#[allow(dead_code)]` here because nothing reads them yet.
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct AppState {
+    pub db: Arc<Database>,
+    pub transcript_mgr: Arc<TranscriptManager>,
+    pub active_cancellations: Arc<RwLock<HashMap<SessionId, CancellationToken>>>,
+    /// Optional LLM provider handle. Stored behind `Arc<dyn LlmProvider>`;
+    /// `Arc` is `Clone` for any `T` (refcount bump only), so [`AppState`]
+    /// derives `Clone` fine, which axum's [`State`] extractor requires.
+    pub provider: Option<Arc<dyn LlmProvider>>,
+    pub event_bus: EventBus,
+}
+
+// ---------------------------------------------------------------------------
+// Router
+// ---------------------------------------------------------------------------
+
+/// Build the Axum HTTP application router from shared [`AppState`].
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/projects", get(list_projects).post(create_project))
+        .route("/api/projects/{id}", get(get_project))
+        .route("/api/sessions", get(list_sessions).post(create_session))
+        .route(
+            "/api/sessions/{id}",
+            get(get_session).patch(update_session).delete(delete_session),
+        )
+        .route("/api/sessions/{id}/messages", get(list_messages))
+        .route("/api/sessions/{id}/transcript", get(get_transcript))
+        .route("/api/sessions/{id}/cancel", post(cancel_session))
+        .route(
+            "/api/sessions/{id}/overseer/runs",
+            get(list_overseer_runs),
+        )
+        .route("/api/models", get(list_models))
+        .route("/api/agents", get(list_agents))
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+// ---------------------------------------------------------------------------
+// Health
+// ---------------------------------------------------------------------------
+
+/// `GET /api/health` — liveness check returning the daemon version.
+async fn health() -> impl IntoResponse {
+    Json(HealthResponse {
+        status: "ok".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    })
+}
+
+#[derive(Serialize)]
+pub struct HealthResponse {
+    pub status: String,
+    pub version: String,
+}
+
+// ---------------------------------------------------------------------------
+// Projects
+// ---------------------------------------------------------------------------
+
+/// `GET /api/projects` — list every registered project, oldest first.
+async fn list_projects(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<ProjectRecord>>, ServerError> {
+    let projects = state.db.list_projects()?;
+    Ok(Json(projects))
+}
+
+/// `POST /api/projects` — register a new project.
+async fn create_project(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateProjectRequest>,
+) -> Result<Json<ProjectRecord>, ServerError> {
+    let project = ProjectRecord {
+        id: Uuid::new_v4().to_string(),
+        path: payload.path,
+        name: payload.name,
+        created_at: Utc::now(),
+    };
+    state.db.insert_project(&project)?;
+    Ok(Json(project))
+}
+
+/// `GET /api/projects/:id` — get a single project by id.
+async fn get_project(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<ProjectRecord>, ServerError> {
+    match state.db.get_project_by_id(&id)? {
+        Some(project) => Ok(Json(project)),
+        None => Err(ServerError::NotFoundProject(id)),
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct CreateProjectRequest {
+    pub path: String,
+    pub name: String,
+}
+
+// ---------------------------------------------------------------------------
+// Sessions
+// ---------------------------------------------------------------------------
+
+/// Query parameters for `GET /api/sessions`.
+#[derive(Deserialize, Default)]
+pub struct SessionFilter {
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub search: Option<String>,
+}
+
+/// `GET /api/sessions` — list sessions, optionally filtered by `project_id`
+/// and a case-insensitive substring match on `search` against the title.
+async fn list_sessions(
+    State(state): State<AppState>,
+    Query(filter): Query<SessionFilter>,
+) -> Result<Json<Vec<crate::SessionRecord>>, ServerError> {
+    let mut sessions = state.db.list_sessions(filter.project_id.as_deref())?;
+    if let Some(search) = &filter.search {
+        let term = search.to_lowercase();
+        sessions.retain(|session| {
+            session
+                .title
+                .as_ref()
+                .is_some_and(|title| title.to_lowercase().contains(&term))
+        });
+    }
+    Ok(Json(sessions))
+}
+
+/// `POST /api/sessions` — create a new session.
+async fn create_session(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateSessionRequest>,
+) -> Result<Json<SessionRecord>, ServerError> {
+    if state.db.get_project_by_id(&payload.project_id)?.is_none() {
+        return Err(ServerError::NotFoundProject(payload.project_id.clone()));
+    }
+
+    let parent_session_id = match &payload.parent_session_id {
+        Some(pid) => Some(
+            SessionId::from_str(pid).map_err(|_| {
+                ServerError::BadRequest(format!("invalid parent_session_id: {pid}"))
+            })?,
+        ),
+        None => None,
+    };
+
+    let mut session = Session::new(&payload.agent, &payload.project_id, parent_session_id);
+    session.title = payload.title;
+    state.db.insert_session(&session)?;
+
+    Ok(Json(SessionRecord {
+        id: session.id,
+        project_id: session.project_id,
+        parent_session_id,
+        agent: session.agent,
+        title: session.title,
+        status: session.status,
+        created_at: session.created_at,
+        updated_at: session.updated_at,
+    }))
+}
+
+#[derive(Deserialize, Serialize, Default)]
+pub struct CreateSessionRequest {
+    pub project_id: String,
+    pub agent: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub parent_session_id: Option<String>,
+}
+
+/// `GET /api/sessions/:id` — get a session by id.
+async fn get_session(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<SessionRecord>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    match state.db.get_session(&session_id)? {
+        Some(session) => Ok(Json(session)),
+        None => Err(ServerError::NotFoundSession(id)),
+    }
+}
+
+/// `PATCH /api/sessions/:id` — update a session's title and/or status.
+async fn update_session(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<UpdateSessionRequest>,
+) -> Result<Json<crate::SessionRecord>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    if state.db.get_session(&session_id)?.is_none() {
+        return Err(ServerError::NotFoundSession(id.clone()));
+    }
+    if let Some(title) = payload.title {
+        state.db.update_session_title(&session_id, Some(title))?;
+    }
+    if let Some(status) = payload.status {
+        state.db.update_session_status(&session_id, status)?;
+    }
+    let session = state
+        .db
+        .get_session(&session_id)?
+        .expect("session just verified to exist");
+    Ok(Json(session))
+}
+
+/// `DELETE /api/sessions/:id` — delete a session and everything it owns.
+async fn delete_session(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    state.db.delete_session(&session_id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, Serialize, Default)]
+pub struct UpdateSessionRequest {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub status: Option<SessionStatus>,
+}
+
+// ---------------------------------------------------------------------------
+// Messages & transcripts
+// ---------------------------------------------------------------------------
+
+/// `GET /api/sessions/:id/messages` — list persisted messages, oldest first.
+async fn list_messages(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<MessageRecord>>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    if state.db.get_session(&session_id)?.is_none() {
+        return Err(ServerError::NotFoundSession(id));
+    }
+    let messages = state.db.list_messages(&session_id)?;
+    Ok(Json(messages))
+}
+
+/// `GET /api/sessions/:id/transcript` — read JSONL transcript steps.
+async fn get_transcript(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<TranscriptEntry>>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    if state.db.get_session(&session_id)?.is_none() {
+        return Err(ServerError::NotFoundSession(id));
+    }
+    let steps = state.transcript_mgr.read_steps(&session_id, None)?;
+    Ok(Json(steps))
+}
+
+// ---------------------------------------------------------------------------
+// Session control
+// ---------------------------------------------------------------------------
+
+/// `POST /api/sessions/:id/cancel` — request cancellation of the active
+/// [`CancellationToken`] for the session, if one is registered.
+async fn cancel_session(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<CancelResponse>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    let token = {
+        let map = state
+            .active_cancellations
+            .read()
+            .expect("cancellation lock poisoned");
+        map.get(&session_id).cloned()
+    };
+    match token {
+        Some(token) => {
+            token.cancel();
+            Ok(Json(CancelResponse {
+                cancelled: true,
+                session_id: id,
+            }))
+        }
+        None => Err(ServerError::NotFoundSession(id)),
+    }
+}
+
+#[derive(Serialize)]
+pub struct CancelResponse {
+    pub cancelled: bool,
+    pub session_id: String,
+}
+
+// ---------------------------------------------------------------------------
+// Overseer runs
+// ---------------------------------------------------------------------------
+
+/// Query parameters for `GET /api/sessions/:id/overseer/runs`.
+#[derive(Deserialize, Default)]
+pub struct OverseerRunsQuery {
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+/// `GET /api/sessions/:id/overseer/runs` — query overseer run history,
+/// newest first, optionally capped by `limit`.
+async fn list_overseer_runs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<OverseerRunsQuery>,
+) -> Result<Json<Vec<OverseerRunRecord>>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    if state.db.get_session(&session_id)?.is_none() {
+        return Err(ServerError::NotFoundSession(id));
+    }
+    let runs = state.db.list_overseer_runs(Some(&session_id), query.limit)?;
+    Ok(Json(runs))
+}
+
+// ---------------------------------------------------------------------------
+// Models & agents
+// ---------------------------------------------------------------------------
+
+/// `GET /api/models` — configured models and provider status.
+async fn list_models(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<ModelInfo>>, ServerError> {
+    let mut models = Vec::new();
+    if let Some(provider) = &state.provider {
+        models.push(ModelInfo {
+            provider: provider.provider_name().to_string(),
+            status: "configured".to_string(),
+        });
+    }
+    Ok(Json(models))
+}
+
+#[derive(Serialize)]
+pub struct ModelInfo {
+    pub provider: String,
+    pub status: String,
+}
+
+/// `GET /api/agents` — discovered agents.
+///
+/// Agent discovery is driven by [`mahcode_agent::AgentRegistry`], which is
+/// not yet part of [`AppState`]; this endpoint returns the empty discovered
+/// set until a later unit wires the registry in.
+async fn list_agents(State(_state): State<AppState>) -> Result<Json<Vec<AgentInfo>>, ServerError> {
+    Ok(Json(Vec::new()))
+}
+
+#[derive(Serialize)]
+pub struct AgentInfo {
+    pub name: String,
+}
+
+// ---------------------------------------------------------------------------
+// Error mapping & helpers
+// ---------------------------------------------------------------------------
+
+impl IntoResponse for ServerError {
+    fn into_response(self) -> Response {
+        let (status, error) = match &self {
+            ServerError::NotFoundSession(_) | ServerError::NotFoundProject(_) => {
+                (StatusCode::NOT_FOUND, self.to_string())
+            }
+            ServerError::DuplicatePath(_) => (StatusCode::CONFLICT, self.to_string()),
+            ServerError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
+            _ => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),
+        };
+        (status, Json(ApiError { error })).into_response()
+    }
+}
+
+#[derive(Serialize)]
+struct ApiError {
+    error: String,
+}
+
+/// Parse a path segment into a [`SessionId`], yielding `400 Bad Request`
+/// for anything that is not a valid UUID.
+fn parse_session_id(id: &str) -> Result<SessionId, ServerError> {
+    SessionId::from_str(id).map_err(|_| ServerError::BadRequest(format!("invalid session id: {id}")))
+}
+
+// ---------------------------------------------------------------------------
+// (no further sections)
+// ---------------------------------------------------------------------------

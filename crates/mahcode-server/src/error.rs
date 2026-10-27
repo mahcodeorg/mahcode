@@ -32,4 +32,8 @@ pub enum ServerError {
     /// A project with the given id does not exist.
     #[error("project not found: {0}")]
     NotFoundProject(String),
+
+    /// The request was malformed (e.g. an invalid UUID path segment).
+    #[error("bad request: {0}")]
+    BadRequest(String),
 }
