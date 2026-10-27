@@ -121,6 +121,10 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 
 ---
 
+### Phase 9: TUI Hardening (started)
+
+- [x] **Unit 9.1**: TUI Connection Handshake & Auto-Session Creation — `mahcode tui` with no `--session` now auto-resolves the most recent session via `GET /api/sessions`, or registers a project via `POST /api/projects` and creates a new "Interactive Session" via `POST /api/sessions`, then binds the WebSocket client to it (`WsClientConfig { session_id: Some(resolved_id) }`) and sets `app.active_session_id`. Together with Unit 7.x fixes (`TuiWsClient` always sends `Subscribe` on connect, even with `session_id: None`; `App` keeps `active_session_id` when `Subscribed` carries `None` and sets `connected` on `Pong`), the TUI no longer sits at "○ Disconnected".
+
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
 - [x] **Unit 8.2**: Daemon auto-spawn & process lifecycle manager — `daemon_mgr.rs` with `check_daemon_health` (500ms `GET http://{host}:{port}/api/health`, `Ok(true)` on 200 + valid health JSON, `Ok(false)` on connection failure/timeout), `ensure_daemon_running` (no-op when healthy; otherwise prints status, spawns the current executable detached with `serve --port {port} --host {host}`, and polls health until responsive or `timeout` expires), and `open_browser` (`open` on macOS, `xdg-open` on Linux, `cmd /c start` on Windows). `lib.rs` gains `pub mod daemon_mgr` and re-exports all three fns; `daemon_mgr_tests.rs` uses raw-TCP mock health servers covering happy path, non-2xx, invalid JSON, connection refused, and the 500ms timeout; `lib_tests.rs` extended with re-export sanity tests. `cargo check --workspace`, `cargo test -p mahcode-cli` (37/37), and `cargo clippy -p mahcode-cli --all-targets -- -D warnings` all pass clean; `daemon_mgr.rs` 168 / `daemon_mgr_tests.rs` 203 lines (hard cap 1,000; target ≤300).
@@ -291,6 +295,10 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.5 Final Audit) |
 | Code Audit | Independent review by `rust-reviewer` | **Pass — 0 violations** across all 5 dimensions (OpenCode tool parity, subagent hierarchy, daemon auto-spawn, Web UI embedding, TUI, Overseer supervisor) |
 | Max File Size (<1000 lines) | `wc -l` workspace scan | **Compliant** — all 118 files ≤ 779 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.1) |
+| Test Suite | `cargo test --workspace` | **Pass — 612/612 tests** (2026-10-27, Phase 9 Unit 9.1; `mahcode-cli` 49/49 incl. 3 new session-resolution tests) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.1) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `handlers.rs` 445 / `handlers_tests.rs` 394 lines (hard cap 1,000; target ≤400) |
 
 ---
 

@@ -36,6 +36,3 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]
 mod lib_tests;
-#[cfg(test)]
-#[path = "handlers_tests.rs"]
-mod handlers_tests;

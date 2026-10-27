@@ -15,7 +15,8 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::net::TcpListener;
 
-use mahcode_server::{DaemonConfig, start_server};
+use crate::daemon_mgr::check_daemon_health;
+use mahcode_server::{DaemonConfig, ProjectRecord, SessionRecord, start_server};
 
 use super::*;
 
@@ -225,4 +226,169 @@ async fn handle_run_submits_message_via_websocket() {
         check_daemon_health("127.0.0.1", port).await.unwrap(),
         "daemon should survive handle_run"
     );
+}
+
+// ---------------------------------------------------------------------------
+// `tui` — auto session resolution
+// ---------------------------------------------------------------------------
+
+/// With no sessions (and no projects) on the daemon, resolving a session for
+/// `handle_tui(None, ...)` registers a project for the current directory and
+/// creates a new "Interactive Session" bound to it.
+#[tokio::test(flavor = "multi_thread")]
+async fn resolve_or_create_session_creates_interactive_session_when_empty() {
+    let port = free_port().await;
+    let dir = test_tmp_dir("tui-resolve-empty");
+    let _shutdown = spawn_daemon(port, &dir).await;
+    wait_for_health(port).await;
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let session_id =
+        resolve_or_create_session(&base_url).await.expect("session resolves when daemon is empty");
+
+    let client = reqwest::Client::new();
+    let sessions: Vec<SessionRecord> = client
+        .get(format!("{base_url}/api/sessions"))
+        .send()
+        .await
+        .expect("session list request succeeds")
+        .json()
+        .await
+        .expect("session list decodes");
+    assert_eq!(sessions.len(), 1, "exactly one session must exist");
+    assert_eq!(sessions[0].id, session_id);
+    assert_eq!(sessions[0].agent, "coder");
+    assert_eq!(sessions[0].title.as_deref(), Some("Interactive Session"));
+    assert!(!sessions[0].project_id.is_empty());
+
+    // The project was registered for the current working directory.
+    let projects: Vec<ProjectRecord> = client
+        .get(format!("{base_url}/api/projects"))
+        .send()
+        .await
+        .expect("project list request succeeds")
+        .json()
+        .await
+        .expect("project list decodes");
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].id, sessions[0].project_id);
+    assert_eq!(
+        projects[0].path,
+        std::env::current_dir().expect("current directory is readable")
+    );
+}
+
+/// With existing sessions, resolving a session picks the last (most recent)
+/// one instead of creating a duplicate.
+#[tokio::test(flavor = "multi_thread")]
+async fn resolve_or_create_session_resumes_most_recent_session() {
+    let port = free_port().await;
+    let dir = test_tmp_dir("tui-resolve-resume");
+    let _shutdown = spawn_daemon(port, &dir).await;
+    wait_for_health(port).await;
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+
+    let project: ProjectRecord = client
+        .post(format!("{base_url}/api/projects"))
+        .json(&json!({ "path": "/tmp/proj", "name": "proj" }))
+        .send()
+        .await
+        .expect("project created")
+        .json()
+        .await
+        .expect("project body");
+    let project_id = project.id;
+
+    let first: SessionRecord = client
+        .post(format!("{base_url}/api/sessions"))
+        .json(&json!({ "project_id": project_id, "agent": "coder", "title": "First" }))
+        .send()
+        .await
+        .expect("first session created")
+        .json()
+        .await
+        .expect("first session body");
+
+    // `list_sessions` orders by whole-second `created_at`: ensure the two
+    // sessions land in different seconds so "last" really means "newest".
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    let second: SessionRecord = client
+        .post(format!("{base_url}/api/sessions"))
+        .json(&json!({ "project_id": project_id, "agent": "coder", "title": "Second" }))
+        .send()
+        .await
+        .expect("second session created")
+        .json()
+        .await
+        .expect("second session body");
+
+    let resolved = resolve_or_create_session(&base_url)
+        .await
+        .expect("session resolves");
+    assert_eq!(resolved, second.id, "most recent session is resumed");
+    assert_ne!(resolved, first.id);
+
+    // No duplicate project or session was created.
+    let sessions: Vec<SessionRecord> = client
+        .get(format!("{base_url}/api/sessions"))
+        .send()
+        .await
+        .expect("session list request succeeds")
+        .json()
+        .await
+        .expect("session list decodes");
+    assert_eq!(sessions.len(), 2);
+}
+
+/// With projects but no sessions, resolving reuses an existing project
+/// instead of registering a duplicate.
+#[tokio::test(flavor = "multi_thread")]
+async fn resolve_or_create_session_reuses_existing_project() {
+    let port = free_port().await;
+    let dir = test_tmp_dir("tui-resolve-reuse-project");
+    let _shutdown = spawn_daemon(port, &dir).await;
+    wait_for_health(port).await;
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+
+    let project: ProjectRecord = client
+        .post(format!("{base_url}/api/projects"))
+        .json(&json!({ "path": "/tmp/proj", "name": "proj" }))
+        .send()
+        .await
+        .expect("project created")
+        .json()
+        .await
+        .expect("project body");
+
+    let session_id = resolve_or_create_session(&base_url)
+        .await
+        .expect("session resolves");
+
+    let sessions: Vec<SessionRecord> = client
+        .get(format!("{base_url}/api/sessions"))
+        .send()
+        .await
+        .expect("session list request succeeds")
+        .json()
+        .await
+        .expect("session list decodes");
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session_id);
+    assert_eq!(sessions[0].project_id, project.id);
+
+    let projects: Vec<ProjectRecord> = client
+        .get(format!("{base_url}/api/projects"))
+        .send()
+        .await
+        .expect("project list request succeeds")
+        .json()
+        .await
+        .expect("project list decodes");
+    assert_eq!(projects.len(), 1, "no duplicate project is registered");
+    assert_eq!(projects[0].id, project.id);
 }

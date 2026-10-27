@@ -186,6 +186,9 @@ async fn ping_receives_pong() {
         let mut ws = accept(&listener).await;
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("command is JSON");
+        assert!(matches!(command, WsCommand::Subscribe { session_id: None }));
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("command is JSON");
         assert!(matches!(command, WsCommand::Ping), "unexpected: {frame}");
         send_frame(&mut ws, r#"{"kind":"pong"}"#).await;
     });
@@ -235,6 +238,46 @@ async fn subscribe_receives_ack_and_auto_subscribes() {
         .expect("subscribed ack arrives");
     assert!(
         matches!(message, Some(WsServerMessage::Subscribed { session_id: Some(id) }) if id == session_id)
+    );
+
+    drop(client);
+    timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("server task completes")
+        .expect("server task did not panic");
+}
+
+#[tokio::test]
+async fn subscribe_auto_subscribes_with_none_when_no_session_configured() {
+    let (url, listener) = listen().await;
+    let config = WsClientConfig {
+        url,
+        session_id: None,
+        ..Default::default()
+    };
+    let mut client = TuiWsClient::connect(config).await.expect("client connects");
+
+    let handle = tokio::spawn(async move {
+        let mut ws = accept(&listener).await;
+        // Even with session_id: None, client must send Subscribe { session_id: None }
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("command is JSON");
+        assert!(
+            matches!(command, WsCommand::Subscribe { session_id: None }),
+            "unexpected: {frame}"
+        );
+        let ack = serde_json::to_string(&WsServerMessage::Subscribed {
+            session_id: None,
+        })
+        .expect("ack serializes");
+        send_frame(&mut ws, &ack).await;
+    });
+
+    let message = timeout(Duration::from_secs(5), client.next())
+        .await
+        .expect("subscribed ack arrives");
+    assert!(
+        matches!(message, Some(WsServerMessage::Subscribed { session_id: None }))
     );
 
     drop(client);
@@ -347,6 +390,9 @@ async fn client_commands_reach_server() {
 
     let handle = tokio::spawn(async move {
         let mut ws = accept(&listener).await;
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("subscribe is JSON");
+        assert!(matches!(command, WsCommand::Subscribe { session_id: None }));
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("cancel is JSON");
         assert!(
@@ -493,6 +539,9 @@ async fn sender_clone_delivers_over_one_connection() {
 
     let handle = tokio::spawn(async move {
         let mut ws = accept(&listener).await;
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("subscribe is JSON");
+        assert!(matches!(command, WsCommand::Subscribe { session_id: None }));
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("ping 1 is JSON");
         assert!(matches!(command, WsCommand::Ping), "unexpected: {frame}");

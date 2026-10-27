@@ -210,7 +210,9 @@ impl App {
         match msg {
             WsServerMessage::Subscribed { session_id } => {
                 self.connected = true;
-                self.active_session_id = session_id;
+                if session_id.is_some() {
+                    self.active_session_id = session_id;
+                }
             }
             WsServerMessage::Pong => {
                 self.connected = true;
@@ -288,35 +290,18 @@ impl App {
         header.render(areas.header, buf);
 
         let [connection, model, overseer] = header_chunks(areas.header);
-        let status = if self.connected {
-            "● Connected"
-        } else {
-            "○ Disconnected"
-        };
-        let status_color = if self.connected {
-            self.theme.success
-        } else {
-            self.theme.danger
-        };
-        Paragraph::new(Line::from(Span::styled(
-            status,
-            Style::default().fg(status_color),
-        )))
-        .render(connection, buf);
-        Paragraph::new(Line::from(Span::styled(
-            "Model: —",
-            Style::default().fg(self.theme.text_muted),
-        )))
-        .render(model, buf);
+        let status = if self.connected { "● Connected" } else { "○ Disconnected" };
+        let status_color = if self.connected { self.theme.success } else { self.theme.danger };
+        Paragraph::new(Line::from(Span::styled(status, Style::default().fg(status_color))))
+            .render(connection, buf);
+        Paragraph::new(Line::from(Span::styled("Model: —", Style::default().fg(self.theme.text_muted))))
+            .render(model, buf);
         let overseer_label = match self.side_panel {
             SidePanelMode::Overseer(_) => "Overseer: active",
             _ => "Overseer: idle",
         };
-        Paragraph::new(Line::from(Span::styled(
-            overseer_label,
-            Style::default().fg(self.theme.text_muted),
-        )))
-        .render(overseer, buf);
+        Paragraph::new(Line::from(Span::styled(overseer_label, Style::default().fg(self.theme.text_muted))))
+            .render(overseer, buf);
 
         // ---- central transcript viewport ----
         // `TranscriptWidget` normalizes scrolling while rendering, so render

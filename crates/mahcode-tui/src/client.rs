@@ -282,19 +282,17 @@ async fn run_once(
         .map_err(|error| TuiWsError::Connect(Box::new(error)))?;
     let mut stream = stream;
 
-    // Automatically subscribe to the configured session upon connect, so the
-    // TUI receives only events for the session it cares about.
-    if let Some(session_id) = config.session_id {
-        let command = WsCommand::Subscribe {
-            session_id: Some(session_id),
-        };
-        let payload = serde_json::to_string(&command)
-            .map_err(|error| TuiWsError::Payload(error.to_string()))?;
-        stream
-            .send(TungsteniteMessage::text(payload))
-            .await
-            .map_err(|error| TuiWsError::Send { source: Box::new(error) })?;
-    }
+    // Automatically subscribe upon connect, so the server acknowledges the
+    // subscription and the client transitions to connected state.
+    let command = WsCommand::Subscribe {
+        session_id: config.session_id,
+    };
+    let payload = serde_json::to_string(&command)
+        .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+    stream
+        .send(TungsteniteMessage::text(payload))
+        .await
+        .map_err(|error| TuiWsError::Send { source: Box::new(error) })?;
 
     loop {
         let event = tokio::select! {

@@ -118,6 +118,28 @@ fn subscribed_message_marks_connection() {
 }
 
 #[test]
+fn subscribed_message_preserves_existing_session_id_on_none() {
+    let mut app = App::new();
+    let id1 = SessionId::new();
+    let id2 = SessionId::new();
+
+    // 1. Initial subscription with Some(id1)
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id1) });
+    assert!(app.connected);
+    assert_eq!(app.active_session_id, Some(id1));
+
+    // 2. Subsequent subscription with None does NOT overwrite active_session_id
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: None });
+    assert!(app.connected);
+    assert_eq!(app.active_session_id, Some(id1));
+
+    // 3. Subsequent subscription with Some(id2) updates active_session_id
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(id2) });
+    assert!(app.connected);
+    assert_eq!(app.active_session_id, Some(id2));
+}
+
+#[test]
 fn server_events_track_subagents() {
     let mut app = App::new();
     let parent = SessionId::new();

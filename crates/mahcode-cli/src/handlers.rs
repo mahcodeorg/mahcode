@@ -12,16 +12,18 @@
 //! guarantees one is reachable first, auto-spawning a detached
 //! `mahcode serve` process when needed.
 
+use std::env;
 use std::str::FromStr;
 use std::time::Duration;
 
 use crossterm::event::KeyCode;
 use mahcode_core::SessionId;
-use mahcode_server::{DaemonConfig, start_server};
+use mahcode_server::{DaemonConfig, ProjectRecord, SessionRecord, start_server};
 use mahcode_tui::{
-    App, EventHandler, TuiEvent, TuiWsClient, TerminalGuard, WsClientConfig, WsCommand,
+    App, EventHandler, TerminalGuard, TuiEvent, TuiWsClient, WsClientConfig, WsCommand,
     WsServerMessage,
 };
+use serde_json::json;
 use tokio::time;
 
 use crate::cli::Commands;
@@ -141,10 +143,21 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let port = config.server_port();
     ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
 
+    let base_url = format!("http://{host}:{port}");
     let ws_url = format!("ws://{host}:{port}/api/ws");
+
+    // When no session was requested on the command line, resume the most
+    // recent session or create a fresh interactive one: the TUI always
+    // binds to a concrete session, so the server acknowledges the
+    // subscription and the connection chip flips to "● Connected".
+    let session_id = match session_id {
+        Some(id) => id,
+        None => resolve_or_create_session(&base_url).await?,
+    };
+
     let ws_config = WsClientConfig {
         url: ws_url.clone(),
-        session_id,
+        session_id: Some(session_id),
         ..Default::default()
     };
 
@@ -160,6 +173,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let mut events =
         EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
     let mut app = App::new();
+    app.active_session_id = Some(session_id);
 
     loop {
         terminal
@@ -182,6 +196,102 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
     let _ = guard.restore();
     Ok(())
+}
+
+/// Resume the most recent session on the daemon, or create a new one.
+///
+/// With no existing sessions, a project is registered for the current
+/// working directory (if none exists yet) and a new "Interactive Session"
+/// is attached to it via `POST /api/sessions`.
+async fn resolve_or_create_session(base_url: &str) -> Result<SessionId, CliError> {
+    let client = reqwest::Client::new();
+
+    // 1. Resume the most recent session, if any exist.
+    let sessions: Vec<SessionRecord> = get_json(&client, &format!("{base_url}/api/sessions")).await?;
+    if let Some(session) = sessions.into_iter().last() {
+        return Ok(session.id);
+    }
+
+    // 2. No sessions yet: register a project for this project if needed.
+    let projects: Vec<ProjectRecord> = get_json(&client, &format!("{base_url}/api/projects")).await?;
+    let project_id = match projects.into_iter().last() {
+        Some(project) => project.id,
+        None => {
+            let cwd = env::current_dir().map_err(|e| {
+                CliError::Daemon(format!("failed to read current directory: {e}"))
+            })?;
+            let name = cwd
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("mahcode-project")
+                .to_string();
+            let project: ProjectRecord = post_json(
+                &client,
+                &format!("{base_url}/api/projects"),
+                &json!({ "path": cwd, "name": name }),
+            )
+            .await?;
+            project.id
+        }
+    };
+
+    // 3. Create a fresh interactive session attached to the project.
+    let session: SessionRecord = post_json(
+        &client,
+        &format!("{base_url}/api/sessions"),
+        &json!({
+            "project_id": project_id,
+            "agent": "coder",
+            "title": "Interactive Session",
+        }),
+    )
+    .await?;
+    Ok(session.id)
+}
+
+/// `GET` a JSON resource from the daemon, surfacing transport and HTTP
+/// errors as [`CliError::Daemon`].
+async fn get_json<T>(client: &reqwest::Client, url: &str) -> Result<T, CliError>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| CliError::Daemon(format!("failed to reach daemon at {url}: {e}")))?;
+    let response = response
+        .error_for_status()
+        .map_err(|e| CliError::Daemon(format!("daemon rejected request to {url}: {e}")))?;
+    response
+        .json()
+        .await
+        .map_err(|e| CliError::Daemon(format!("failed to decode daemon response from {url}: {e}")))
+}
+
+/// `POST` a JSON payload to the daemon, surfacing transport and HTTP
+/// errors as [`CliError::Daemon`].
+async fn post_json<T>(
+    client: &reqwest::Client,
+    url: &str,
+    payload: &serde_json::Value,
+) -> Result<T, CliError>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let response = client
+        .post(url)
+        .json(payload)
+        .send()
+        .await
+        .map_err(|e| CliError::Daemon(format!("failed to reach daemon at {url}: {e}")))?;
+    let response = response
+        .error_for_status()
+        .map_err(|e| CliError::Daemon(format!("daemon rejected request to {url}: {e}")))?;
+    response
+        .json()
+        .await
+        .map_err(|e| CliError::Daemon(format!("failed to decode daemon response from {url}: {e}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -329,3 +439,7 @@ pub async fn dispatch(
         Commands::Config { key } => handle_config(key, config),
     }
 }
+
+#[cfg(test)]
+#[path = "handlers_tests.rs"]
+mod handlers_tests;
