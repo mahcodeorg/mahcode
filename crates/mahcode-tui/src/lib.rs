@@ -42,6 +42,15 @@ pub use client::{
 pub mod widgets;
 pub use widgets::*;
 
+pub mod layout;
+pub use layout::{header_chunks, layout, LayoutAreas, modal_rect};
+
+pub mod modals;
+pub use modals::{ModalWidget, QuestionState, TuiModal};
+
+pub mod app;
+pub use app::{AbortState, App, OverseerRunInfo, SidePanelMode, SubagentInfo};
+
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod lib_tests;

@@ -121,6 +121,16 @@ impl TuiWsSender {
     }
 }
 
+/// Test-only construction of a [`TuiWsSender`] from a raw channel, so that
+/// modules outside of `client` (for example `app`) can inject a sender in
+/// their unit tests.
+#[cfg(test)]
+impl TuiWsSender {
+    pub fn test_new(tx: mpsc::UnboundedSender<WsCommand>) -> Self {
+        Self { tx }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // TuiWsClient
 // ---------------------------------------------------------------------------

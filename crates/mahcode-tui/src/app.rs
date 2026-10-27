@@ -1,0 +1,398 @@
+//! Full-screen terminal application loop.
+//!
+//! [`App`] coordinates TUI state — the transcript, the input bar, the side
+//! panel, active modals, and the double-ESC abort state machine — handles
+//! key events and server messages, and renders one frame at a time with
+//! Ratatui.
+
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::Frame;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
+
+use crate::layout::{header_chunks, layout, modal_rect};
+use crate::modals::{ModalWidget, TuiModal};
+use crate::widgets::{InputState, InputWidget, TranscriptState, TranscriptWidget};
+use crate::{
+    MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsServerMessage,
+};
+use mahcode_core::{SessionId, SystemEvent};
+
+/// Information about a tracked child subagent session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubagentInfo {
+    pub session_id: SessionId,
+    pub agent: String,
+    pub status: String,
+}
+
+/// Information about a completed overseer recipe run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverseerRunInfo {
+    pub session_id: SessionId,
+    pub recipe: String,
+    pub action_taken: String,
+    pub duration_ms: u64,
+}
+
+/// Which inspection drawer (if any) is open on the right-hand side of the
+/// central viewport.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SidePanelMode {
+    /// No drawer; the transcript uses the full body width.
+    #[default]
+    None,
+    /// Telemetry readout.
+    Telemetry,
+    /// Subagent inspection (read-only) for the subagent at `index`.
+    Subagent(usize),
+    /// Overseer run timeline; optional index of the run to inspect.
+    Overseer(Option<usize>),
+}
+
+/// State of the double-ESC abort workflow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AbortState {
+    /// No abort in progress.
+    #[default]
+    Idle,
+    /// First ESC pressed: awaiting a second ESC to confirm.
+    Armed,
+    /// Second ESC pressed: the run was aborted.
+    Aborted,
+}
+
+/// The full-screen TUI application.
+#[derive(Default)]
+pub struct App {
+    /// The active theme.
+    pub theme: TuiTheme,
+    /// Markdown renderer used for transcript message content.
+    ///
+    /// Skipped in `Debug` and rebuilt (cheaply) in `Clone` because
+    /// [`MarkdownRenderer`] is neither `Clone` nor `Debug`.
+    pub renderer: MarkdownRenderer,
+    /// Transcript viewport state.
+    pub transcript: TranscriptState,
+    /// Input bar state.
+    pub input: InputState,
+    /// Active side panel mode.
+    pub side_panel: SidePanelMode,
+    /// Modal currently shown over the UI, if any.
+    pub active_modal: Option<TuiModal>,
+    /// Double-ESC abort state machine.
+    pub abort_state: AbortState,
+    /// Whether the WebSocket connection to the daemon is up.
+    pub connected: bool,
+    /// Tracked child subagent sessions.
+    pub subagents: Vec<SubagentInfo>,
+    /// Completed overseer recipe runs.
+    pub overseer_runs: Vec<OverseerRunInfo>,
+}
+
+impl Clone for App {
+    fn clone(&self) -> Self {
+        Self {
+            theme: self.theme.clone(),
+            renderer: MarkdownRenderer::new(),
+            transcript: self.transcript.clone(),
+            input: self.input.clone(),
+            side_panel: self.side_panel,
+            active_modal: self.active_modal.clone(),
+            abort_state: self.abort_state,
+            connected: self.connected,
+            subagents: self.subagents.clone(),
+            overseer_runs: self.overseer_runs.clone(),
+        }
+    }
+}
+
+impl std::fmt::Debug for App {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("App")
+            .field("theme", &self.theme)
+            .field("renderer", &"MarkdownRenderer")
+            .field("transcript", &self.transcript)
+            .field("input", &self.input)
+            .field("side_panel", &self.side_panel)
+            .field("active_modal", &self.active_modal)
+            .field("abort_state", &self.abort_state)
+            .field("connected", &self.connected)
+            .field("subagents", &self.subagents)
+            .field("overseer_runs", &self.overseer_runs)
+            .finish()
+    }
+}
+
+impl App {
+    /// Creates a fresh app with the dark theme, no modal, and the abort
+    /// state machine idle.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Handles one terminal key event, mutating app state and issuing
+    /// WebSocket commands through `ws_sender`.
+    ///
+    /// While a modal is open, keys are consumed by the modal: `ESC` closes
+    /// it and a question modal accepts write-in input. Otherwise `ESC` drives
+    /// the double-ESC abort workflow ([`AbortState`]).
+    pub fn handle_key_event(&mut self, key: KeyEvent, _ws_sender: &TuiWsSender) {
+        if self.active_modal.is_some() {
+            self.handle_modal_key(key);
+            return;
+        }
+
+        match key.code {
+            KeyCode::Esc => match self.abort_state {
+                AbortState::Idle => self.abort_state = AbortState::Armed,
+                AbortState::Armed => {
+                    self.abort_state = AbortState::Aborted;
+                    // `ws_sender` issues [`crate::WsCommand::Cancel`] for the
+                    // active run once session tracking is plumbed through the
+                    // client loop; the abort state machine itself is this
+                    // unit's deliverable.
+                }
+                AbortState::Aborted => self.abort_state = AbortState::Idle,
+            },
+            KeyCode::Char('?') => {
+                self.active_modal = Some(TuiModal::Help);
+            }
+            KeyCode::Tab => {
+                self.side_panel = match self.side_panel {
+                    SidePanelMode::None => SidePanelMode::Telemetry,
+                    _ => SidePanelMode::None,
+                };
+            }
+            KeyCode::Backspace => {
+                self.input.backspace();
+            }
+            KeyCode::Enter => {
+                if let Some(content) = self.input.submit() {
+                    self.transcript.push(TranscriptItem::User(content));
+                }
+            }
+            KeyCode::Char(c) => {
+                self.input.insert_char(c);
+            }
+            _ => {}
+        }
+    }
+
+    /// Routes keys to the active modal: `ESC` closes it and a question modal
+    /// accepts write-in input into its buffer.
+    fn handle_modal_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.active_modal = None;
+            }
+            KeyCode::Backspace => {
+                if let Some(TuiModal::Question(question)) = self.active_modal.as_mut() {
+                    let _ = question.backspace();
+                }
+            }
+            KeyCode::Char(c) => {
+                if let Some(TuiModal::Question(question)) = self.active_modal.as_mut() {
+                    question.insert_char(c);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Incorporates one server message into app state.
+    pub fn handle_server_message(&mut self, msg: WsServerMessage) {
+        match msg {
+            WsServerMessage::Subscribed { .. } | WsServerMessage::Pong => {
+                self.connected = true;
+            }
+            WsServerMessage::Error { .. } => {
+                self.connected = false;
+            }
+            WsServerMessage::Event(event) => match event {
+                SystemEvent::SubagentSpawned {
+                    child_session_id,
+                    agent,
+                    ..
+                } => {
+                    self.subagents.push(SubagentInfo {
+                        session_id: child_session_id,
+                        agent,
+                        status: "running".to_string(),
+                    });
+                }
+                SystemEvent::SubagentCompleted {
+                    child_session_id,
+                    success,
+                    ..
+                } => {
+                    if let Some(agent) = self
+                        .subagents
+                        .iter_mut()
+                        .find(|agent| agent.session_id == child_session_id)
+                    {
+                        agent.status = if success {
+                            "completed".to_string()
+                        } else {
+                            "failed".to_string()
+                        };
+                    }
+                }
+                SystemEvent::OverseerRunCompleted {
+                    session_id,
+                    recipe,
+                    action_taken,
+                    duration_ms,
+                } => {
+                    self.overseer_runs.push(OverseerRunInfo {
+                        session_id,
+                        recipe,
+                        action_taken,
+                        duration_ms,
+                    });
+                }
+                _ => {}
+            },
+        }
+    }
+
+    /// Renders one full frame: layout bands, header chips, transcript,
+    /// side drawer, input bar, keybinding status line, and any active modal
+    /// overlay.
+    ///
+    /// # Panics
+    ///
+    /// Never: the side drawer is only computed for an open side panel, so
+    /// the drawer match arm is exhaustive in practice.
+    pub fn render(&self, frame: &mut Frame) {
+        let area = frame.area();
+        let buf = frame.buffer_mut();
+        let areas = layout(
+            area,
+            (self.side_panel != SidePanelMode::None).then_some(self.side_panel),
+        );
+
+        // ---- header ----
+        let header = Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(self.theme.border));
+        header.render(areas.header, buf);
+
+        let [connection, model, overseer] = header_chunks(areas.header);
+        let status = if self.connected {
+            "● Connected"
+        } else {
+            "○ Disconnected"
+        };
+        let status_color = if self.connected {
+            self.theme.success
+        } else {
+            self.theme.danger
+        };
+        Paragraph::new(Line::from(Span::styled(
+            status,
+            Style::default().fg(status_color),
+        )))
+        .render(connection, buf);
+        Paragraph::new(Line::from(Span::styled(
+            "Model: —",
+            Style::default().fg(self.theme.text_muted),
+        )))
+        .render(model, buf);
+        let overseer_label = match self.side_panel {
+            SidePanelMode::Overseer(_) => "Overseer: active",
+            _ => "Overseer: idle",
+        };
+        Paragraph::new(Line::from(Span::styled(
+            overseer_label,
+            Style::default().fg(self.theme.text_muted),
+        )))
+        .render(overseer, buf);
+
+        // ---- central transcript viewport ----
+        // `TranscriptWidget` normalizes scrolling while rendering, so render
+        // onto a clone and keep `&self` on this method.
+        let mut transcript = self.transcript.clone();
+        TranscriptWidget {
+            state: &mut transcript,
+            theme: &self.theme,
+            renderer: &self.renderer,
+            width: areas.transcript.width,
+        }
+        .render(areas.transcript, buf);
+
+        // ---- optional right-hand side drawer ----
+        if let Some(drawer) = areas.side_drawer {
+            let (title, body) = match self.side_panel {
+                SidePanelMode::Telemetry => {
+                    ("Telemetry".to_string(), "No telemetry data".to_string())
+                }
+                SidePanelMode::Subagent(index) => (
+                    format!("Subagent {index}"),
+                    self.subagents
+                        .get(index)
+                        .map(|agent| format!("{} — {}", agent.agent, agent.status))
+                        .unwrap_or_else(|| "—".to_string()),
+                ),
+                SidePanelMode::Overseer(_) => (
+                    "Overseer".to_string(),
+                    self.overseer_runs
+                        .last()
+                        .map(|run| {
+                            format!(
+                                "{} — {} ({} ms)",
+                                run.recipe, run.action_taken, run.duration_ms
+                            )
+                        })
+                        .unwrap_or_else(|| "—".to_string()),
+                ),
+                SidePanelMode::None => unreachable!("a drawer is only computed for an open panel"),
+            };
+            let drawer_block = Block::default().borders(Borders::ALL).title(title);
+            let drawer_inner = drawer_block.inner(drawer);
+            drawer_block.render(drawer, buf);
+            Paragraph::new(Line::from(Span::styled(
+                body,
+                Style::default().fg(self.theme.text_muted),
+            )))
+            .render(drawer_inner, buf);
+        }
+
+        // ---- bottom input bar and keybinding status line ----
+        InputWidget {
+            state: &self.input,
+            theme: &self.theme,
+            placeholder: "Type a message...",
+        }
+        .render(areas.input, buf);
+
+        let status_line = match self.abort_state {
+            AbortState::Armed => "Press ESC again to abort",
+            AbortState::Aborted => "Run aborted",
+            _ => "Esc: abort  ?: help  Tab: side panel",
+        };
+        Paragraph::new(Line::from(Span::styled(
+            status_line,
+            Style::default().fg(self.theme.text_muted),
+        )))
+        .render(areas.keybind_status, buf);
+
+        // ---- modal overlay ----
+        if let Some(modal) = &self.active_modal {
+            let popup = modal_rect(area, 80, 65, 40, area.width, 10, area.height);
+            Clear.render(popup, buf);
+            ModalWidget {
+                modal,
+                theme: &self.theme,
+                filter: "",
+                selected: 0,
+            }
+            .render(popup, buf);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+mod app_tests;

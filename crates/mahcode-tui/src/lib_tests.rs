@@ -130,3 +130,38 @@ fn widgets_render_without_panicking() {
         &mut buf,
     );
 }
+
+#[test]
+fn app_modal_and_layout_types_are_re_exported_at_crate_root() {
+    let _app: App = App::new();
+    let _modal: TuiModal = TuiModal::Help;
+    let _question: QuestionState = Default::default();
+    let _side_panel: SidePanelMode = Default::default();
+    let _abort: AbortState = Default::default();
+
+    let _areas: LayoutAreas = layout(Rect::new(0, 0, 80, 24), None);
+    let _popup: Rect = modal_rect(Rect::new(0, 0, 80, 24), 80, 65, 40, 80, 10, 24);
+    assert_eq!(_popup.x, 8);
+    assert_eq!(_popup.y, 4);
+    assert_eq!(_popup.width, 64);
+    assert_eq!(_popup.height, 15);
+}
+
+#[test]
+fn app_modal_and_layout_types_are_send_sync_and_static() {
+    fn assert_send_sync_static<T: Send + Sync + 'static>() {}
+
+    assert_send_sync_static::<App>();
+    assert_send_sync_static::<TuiModal>();
+    assert_send_sync_static::<QuestionState>();
+    assert_send_sync_static::<SidePanelMode>();
+    assert_send_sync_static::<AbortState>();
+    assert_send_sync_static::<LayoutAreas>();
+    assert_send_sync_static::<SubagentInfo>();
+    assert_send_sync_static::<OverseerRunInfo>();
+
+    fn modal_widget_is_send_sync_static<'a: 'static>() {
+        assert_send_sync_static::<ModalWidget<'a>>();
+    }
+    modal_widget_is_send_sync_static();
+}
