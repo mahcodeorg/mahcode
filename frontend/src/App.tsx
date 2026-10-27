@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/Badge"
 import { Spinner } from "@/components/ui/Spinner"
 import type { ModelInfo, Session } from "./types"
 import { SessionStatus } from "./types"
+import { ChatView } from "@/components/chat/ChatView"
 
 export function App(): JSX.Element {
   const [sessions, setSessions] = useState<Session[]>([])
@@ -28,7 +29,14 @@ export function App(): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const { status: wsStatus, subscribe, ping } = useWebSocket()
+  const {
+    status: wsStatus,
+    sendMessage,
+    cancelSession,
+    subscribe,
+    onEvent,
+    ping,
+  } = useWebSocket()
 
   useEffect(() => {
     let mounted = true
@@ -214,17 +222,29 @@ export function App(): JSX.Element {
         </aside>
 
         <main className="flex-1 min-w-0 flex flex-col relative">
-          <div className="absolute inset-0 z-0 flex flex-col items-center justify-center text-terminal-muted pointer-events-none">
-            <div className="flex flex-col items-center gap-3">
-              <Spinner size={32} className={connected ? "" : "opacity-40"} />
-              <p className="text-xs font-mono">
-                {connected ? "stream ready" : "connecting to mahcode-server…"}
+          {activeSession ? (
+            <ChatView
+              session={activeSession}
+              connected={connected}
+              model={models[0]?.provider ?? null}
+              sendMessage={sendMessage}
+              cancelSession={cancelSession}
+              subscribe={subscribe}
+              onEvent={onEvent}
+            />
+          ) : (
+            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center text-terminal-muted pointer-events-none">
+              <div className="flex flex-col items-center gap-3">
+                <Spinner size={32} className={connected ? "" : "opacity-40"} />
+                <p className="text-xs font-mono">
+                  {connected ? "stream ready" : "connecting to mahcode-server…"}
+                </p>
+              </div>
+              <p className="text-[10px] text-terminal-muted mt-2 font-mono">
+                select a session to start chatting
               </p>
             </div>
-            <p className="text-[10px] text-terminal-muted mt-2 font-mono">
-              chat stream viewport — Unit 6.2
-            </p>
-          </div>
+          )}
         </main>
 
         <aside className="flex-shrink-0 hidden md:flex flex-col w-64 border-l border-terminal-border bg-terminal-surface/50">
