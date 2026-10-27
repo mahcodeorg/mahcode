@@ -8,6 +8,8 @@
 //! - [`EventHandler`] — Crossterm event polling (keys, mouse, resize, tick)
 //!   with clean shutdown on drop (`event` module).
 //! - [`TerminalGuard`] — RAII raw mode + alternate screen (`terminal` module).
+//! - [`MarkdownRenderer`] — Markdown rendering with Syntect syntax
+//!   highlighting (`markdown` module).
 //! - [`TuiError`] — error type for the TUI layer (`error` module).
 //!
 //! It is the 6th crate in the `mahcode` workspace, sitting on top of
@@ -24,6 +26,9 @@ pub use terminal::*;
 
 pub mod theme;
 pub use theme::*;
+
+pub mod markdown;
+pub use markdown::*;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

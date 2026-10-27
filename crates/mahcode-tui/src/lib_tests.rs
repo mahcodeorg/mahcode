@@ -26,4 +26,22 @@ fn exported_types_are_send_sync_and_static() {
     assert_send_sync_static::<EventHandler>();
     assert_send_sync_static::<TerminalGuard>();
     assert_send_sync_static::<TuiError>();
+    assert_send_sync_static::<MarkdownRenderer>();
+}
+
+#[test]
+fn markdown_renderer_is_re_exported_and_renders() {
+    let renderer = MarkdownRenderer::new();
+    let theme = TuiTheme::dark();
+    let text = renderer.render("# Hello\n\n*item one*", &theme, 80);
+
+    assert!(!text.lines.is_empty());
+    let joined: String = text
+        .lines
+        .iter()
+        .flat_map(|line| line.spans.iter())
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert!(joined.contains("Hello"));
+    assert!(joined.contains("item one"));
 }
