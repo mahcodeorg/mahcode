@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent", "crates/mahcode-server"]
-default-members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent", "crates/mahcode-server"]
+members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent", "crates/mahcode-server", "crates/mahcode-tui"]
+default-members = ["crates/mahcode-core", "crates/mahcode-tools", "crates/mahcode-provider", "crates/mahcode-agent", "crates/mahcode-server", "crates/mahcode-tui"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -28,3 +28,5 @@ tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 tower = { version = "0.5", features = ["util"] }
 tokio-tungstenite = "0.26"
 rust-embed = "8"
+ratatui = "0.30"
+crossterm = { version = "0.29", features = ["event-stream"] }

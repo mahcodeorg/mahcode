@@ -1,0 +1,18 @@
+[package]
+name = "mahcode-tui"
+description = "Terminal TUI client for the mahcode agent harness — Ratatui rendering, Crossterm event loop, and OpenCode-inspired dark theme"
+edition = "2024"
+rust-version = "1.85"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mahcode-core = { path = "../mahcode-core" }
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+tokio = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+futures-util = { workspace = true }

@@ -26,7 +26,7 @@
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
-| **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntect markdown rendering, WebSocket client |
+| **Phase 7** | Terminal TUI Client (`mahcode-tui`) | In progress | 10% | Unit 7.1 crate scaffolding complete; ratatui, syntect markdown rendering, WebSocket client remaining |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
 ---
@@ -95,6 +95,10 @@
 - [x] **Unit 6.5**: Overseer inspector drawer & UI integration (`frontend/src/components/sidebar/OverseerDrawer.tsx`, `frontend/src/components/sidebar/OverseerPill.tsx`, `frontend/src/hooks/useOverseer.ts`, `frontend/src/hooks/useSubagents.ts`). Right-hand slide-out drawer with backdrop + Esc-to-close, "Overseer Inspection" header, recipe filter chips, run timeline cards (recipe badge, trigger chip, action badge, duration ms, timestamp), collapsible per-run details (messages digested, Thinking CoT trace via ThinkingAccordion, tool calls via ToolCard), amber-border highlight for the run opened from [Inspect Run]. Top header pill shows "Overseer: Idle"/"Overseer: Active" with pulse animation and opens the drawer; chat [Inspect Run] opens the drawer focused on the run. `GET /api/sessions/:id/overseer/runs` fetched on session change; `overseer_run_completed` WebSocket events refetch history and pulse the pill. App state/events split into `useOverseer` / `useSubagents` hooks to keep App.tsx under the 500-line hard cap. `npm run build` and `npm run lint` pass with zero errors; all files ≤ 500 lines.
 - [x] **Unit 6.6**: Embed Web UI into `mahcode-server` — `assets.rs` `rust_embed` folder retargeted from `frontend/dist` to `../../frontend/dist` (resolved relative to the crate manifest dir) with `FrontendAssets` made `pub(crate)` for test enumeration; `assets_tests.rs` split into two `cfg`-gated suites: `without_web_ui` (root serves `DEFAULT_HTML`, client routes serve the default page, router serves non-API routes) and `with_web_ui` (root serves embedded `index.html` containing `<div id="root"></div>` with `text/html` content-type, an embedded JS asset served with `application/javascript`, `/sessions/123` SPA-falls-back to `index.html`, and `build_router` serves root + client routes with 200 OK); `FrontendAssets::iter()` used instead of hard-coded hashed file names. All gates pass both with and without `--features web-ui`.
 - [x] **Unit 6.7**: Phase 6 Review & Sign-Off — Independent audit by `frontend-reviewer` (verdict: PASS). All four core criteria verified: design & spacing polish against OpenCode standards, view-only subagent drawer invariant, WCAG AAA/AA contrast ratios, and clean hook/TypeScript patterns with all components under 500 lines. Addressed recommended accessibility polish (aria-labels on search & write-in inputs, polite live announcements for toasts & errors, aria-expanded on sidebar collapse, exhaustive deps in `handleResume`). Phase 6 100% complete!
+
+### Phase 7: Terminal TUI Client (`mahcode-tui`)
+
+- [x] **Unit 7.1**: `mahcode-tui` crate setup — root `Cargo.toml` members + workspace deps (`ratatui = "0.30"`, `crossterm = { "0.29", event-stream }`), `Cargo.toml` for the new crate, `error.rs` (`TuiError`: `Io`, `Crossterm`, `Channel`, `NotActive`), `theme.rs` + `theme_tests.rs` (`TuiTheme` dark palette + `Style` helpers), `event.rs` + `event_tests.rs` (`TuiEvent`, `EventHandler` with crossterm `EventStream` + tick multiplexing, cancellation on `Drop`), `terminal.rs` + `terminal_tests.rs` (`TerminalGuard` RAII raw mode / alternate screen), `lib.rs` + `lib_tests.rs` (public re-exports). All gates pass: `cargo check --workspace`, `cargo test --workspace` (439/439; +17 `mahcode-tui`), `cargo clippy --workspace -- -D warnings` (zero warnings), all files ≤ 1,000 lines.
 
 ---
 
@@ -203,6 +207,11 @@
 | Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 6 Unit 6.6) |
 | Linter | `cargo clippy -p mahcode-server --features web-ui -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 6 Unit 6.6) |
 | Max File Size (<1,000 lines) | `wc -l` script check | **Compliant** — assets.rs 112 / assets_tests.rs 252 lines (hard cap 1,000) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 7 Unit 7.1) |
+| Test Suite | `cargo test --workspace` | **Pass — 439/439 tests** (2026-10-27, Phase 7 Unit 7.1; +17 `mahcode-tui`) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 7 Unit 7.1) |
+| Max File Size (<1,000 lines) | `wc -l` script check | **Compliant** — largest `mahcode-tui` file event.rs 125 lines (hard cap 1,000; target ≤300) |
 
 ---
 

@@ -1,0 +1,30 @@
+//! # `mahcode-tui`
+//!
+//! The terminal TUI client for the `mahcode` agent harness.
+//!
+//! This crate provides:
+//! - [`TuiTheme`] — the OpenCode-inspired terminal dark theme with semantic
+//!   palette and [`ratatui::style::Style`] helpers (`theme` module).
+//! - [`EventHandler`] — Crossterm event polling (keys, mouse, resize, tick)
+//!   with clean shutdown on drop (`event` module).
+//! - [`TerminalGuard`] — RAII raw mode + alternate screen (`terminal` module).
+//! - [`TuiError`] — error type for the TUI layer (`error` module).
+//!
+//! It is the 6th crate in the `mahcode` workspace, sitting on top of
+//! `mahcode-core` and talking to the `mahcode-server` WebSocket API.
+
+pub mod error;
+pub use error::*;
+
+pub mod event;
+pub use event::*;
+
+pub mod terminal;
+pub use terminal::*;
+
+pub mod theme;
+pub use theme::*;
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod lib_tests;
