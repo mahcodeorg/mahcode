@@ -476,3 +476,43 @@ fn input_navigation_and_deletion_shortcuts() {
     assert_eq!(state.buffer, "");
     assert_eq!(state.cursor, 0);
 }
+
+#[test]
+fn input_widget_cursor_aligns_with_multibyte_utf8_russian_text() {
+    let mut state = InputState::new();
+    // "а пофыва": 7 Cyrillic letters (2 bytes each) + 1 space (1 byte) = 15 bytes, 8 terminal columns.
+    state.insert_str("а пофыва");
+    assert_eq!(state.cursor, 15);
+
+    let area = Rect::new(0, 0, 40, 5);
+    let buf = render_to_buffer(
+        InputWidget {
+            state: &state,
+            theme: &theme(),
+            view_only: false,
+        },
+        area,
+    );
+
+    // Content starts at x = 3 (1 border + 2 LEFT_PAD), y = 1.
+    // After 8 columns ("а пофыва"), the block caret must be at x = 3 + 8 = 11, NOT 3 + 15 = 18.
+    let row = area.width as usize;
+    assert_eq!(buf.content()[row + 3].symbol(), "а");
+    assert_eq!(buf.content()[row + 10].symbol(), "а");
+    assert_eq!(buf.content()[row + 11].symbol(), "█");
+    assert_eq!(buf.content()[row + 11].fg, theme().accent);
+    assert_eq!(buf.content()[row + 18].symbol(), " ");
+
+    // Moving cursor left by one Cyrillic character steps back 2 bytes, 1 column (x = 10).
+    state.cursor_left();
+    assert_eq!(state.cursor, 13);
+    let buf2 = render_to_buffer(
+        InputWidget {
+            state: &state,
+            theme: &theme(),
+            view_only: false,
+        },
+        area,
+    );
+    assert_eq!(buf2.content()[row + 10].symbol(), "█");
+}

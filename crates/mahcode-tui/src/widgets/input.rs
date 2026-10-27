@@ -442,7 +442,9 @@ impl<'a> Widget for InputWidget<'a> {
         //    No caret is drawn while view-only.
         let caret_visible = !self.view_only && (self.state.tick % 30 < 18);
         if caret_visible {
-            let cursor_x = content_x.saturating_add(self.state.cursor as u16);
+            let end = self.state.cursor.min(self.state.buffer.len());
+            let cursor_cols = Span::raw(&self.state.buffer[..end]).width() as u16;
+            let cursor_x = content_x.saturating_add(cursor_cols);
             if cursor_x < max_x {
                 let cell = &mut buf[(cursor_x, input_y)];
                 cell.set_symbol("█");
@@ -469,13 +471,20 @@ impl<'a> Widget for InputWidget<'a> {
 fn write_line(buf: &mut Buffer, mut x: u16, y: u16, max_x: u16, line: &Line<'_>) {
     for span in line.spans.iter() {
         for ch in span.content.chars() {
-            if x >= max_x {
+            let s = ch.to_string();
+            let ch_w = (Span::raw(s.as_str()).width() as u16).max(1);
+            if x.saturating_add(ch_w) > max_x {
                 return;
             }
             let cell = &mut buf[(x, y)];
-            cell.set_symbol(&ch.to_string());
+            cell.set_symbol(&s);
             cell.set_style(cell.style().patch(span.style));
-            x = x.saturating_add(1);
+            for extra in 1..ch_w {
+                let trailing = &mut buf[(x + extra, y)];
+                trailing.set_symbol(" ");
+                trailing.set_style(trailing.style().patch(span.style));
+            }
+            x = x.saturating_add(ch_w);
         }
     }
 }

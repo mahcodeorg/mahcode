@@ -500,6 +500,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 314/314 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.27) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.27) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 993 / `transcript.rs` 979 / `app_tests.rs` 976 / `markdown.rs` 942 lines (hard cap 1,000) |
+| Phase 9 Unit 9.28 | Multi-Byte UTF-8 / Cyrillic Cursor Positioning | **DONE** | 100% | Fixed `InputWidget::render` (`input.rs`) and `render_list_modal` (`modals.rs`) to compute cursor column offsets from Unicode display width (`Span::raw(&self.state.buffer[..end]).width()`) rather than UTF-8 byte indices (`self.state.cursor` / `filter.len()`), and updated `write_line` to advance by glyph display width |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.28) |
+| Test Suite | `cargo test --workspace` | **Pass — 315/315 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.28) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.28) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 993 / `transcript.rs` 979 / `app_tests.rs` 976 / `tool_card.rs` 944 / `markdown.rs` 942 lines (hard cap 1,000) |
 
 ---
 

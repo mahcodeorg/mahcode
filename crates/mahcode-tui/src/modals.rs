@@ -374,7 +374,7 @@ fn render_list_modal(
         filter,
         Style::default().fg(theme.text_primary),
     );
-    let caret_x = search_label_x.saturating_add(filter.len() as u16);
+    let caret_x = search_label_x.saturating_add(Span::raw(filter).width() as u16);
     if caret_x < max_x {
         let cell = &mut buf[(caret_x, search_y)];
         cell.set_symbol("█");
