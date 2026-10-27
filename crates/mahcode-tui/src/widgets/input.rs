@@ -330,9 +330,9 @@ impl<'a> Widget for InputWidget<'a> {
 
         // 2. Inner geometry: top padding when the card is tall enough, one
         //    row reserved for the subline, and bottom padding so the subline
-        //    never touches the bottom edge (height >= 5).
+        //    never touches the bottom edge (height >= 4).
         let top_pad: u16 = if area.height >= 4 { 1 } else { 0 };
-        let bottom_pad: u16 = if area.height >= 5 { 1 } else { 0 };
+        let bottom_pad: u16 = if area.height >= 4 { 1 } else { 0 };
         let model_height: u16 = 1;
 
         let text_height = area

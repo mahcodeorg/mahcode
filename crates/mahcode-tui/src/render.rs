@@ -9,7 +9,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
+use ratatui::widgets::{Block, Clear, Paragraph, Widget};
 use std::sync::atomic::Ordering;
 
 use crate::app::{App, AbortState, SidePanelMode};
@@ -139,19 +139,15 @@ impl App {
         // ---- optional right-hand side drawer ----
         //
         // The drawer is a real layout column (never a floating overlay):
-        // a slightly lighter elevated dark surface background (rgb 15, 15, 17)
-        // for distinct panel contrast against the base canvas (rgb 10, 10, 10),
-        // a subtle vertical left border, no title in the border,
-        // 2 columns of left padding from the divider and 1 row of top
-        // padding inside.
+        // a slightly lighter elevated dark surface background (rgb 16, 16, 18)
+        // for seamless, borderless panel contrast against the base canvas,
+        // with 2 columns of inner left padding and 1 row of top padding.
         if let Some(drawer) = areas.side_drawer {
-            let drawer_bg = Color::Rgb(15, 15, 17);
+            let drawer_bg = Color::Rgb(16, 16, 18);
             let drawer_block = Block::default()
-                .borders(Borders::LEFT)
-                .border_style(Style::default().fg(Color::Rgb(40, 40, 48)))
                 .style(Style::default().bg(drawer_bg));
             let mut drawer_inner = drawer_block.inner(drawer);
-            // 2-col left padding from the divider `│`, 1-row top padding.
+            // 2-col left padding, 1-row top padding inside the drawer.
             drawer_inner = Rect::new(
                 drawer_inner.x.saturating_add(2),
                 drawer_inner.y.saturating_add(1),

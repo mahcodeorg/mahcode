@@ -422,15 +422,12 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     assert!(text.contains("Context"));
 
     // Drawer: 30% of 100 columns below the header → x = 70, y = 2, 30
-    // columns wide. With the header gap the body is 32 rows tall (rows 2..33),
-    // so the drawer border spans rows 2..34.
+    // columns wide. With the header gap the body is 32 rows tall (rows 2..33).
+    // Elevated drawer surface (rgb 16, 16, 18) provides seamless panel separation.
     let drawer_x = 70;
-    // A single vertical left border (`│`) in a subtle dark color — no
-    // corner glyphs and no title in the border.
     for row in 2..34 {
-        let cell = buf.cell((drawer_x, row)).expect("drawer border cell");
-        assert_eq!(cell.symbol(), "│");
-        assert_eq!(cell.style().fg, Some(Color::Rgb(40, 40, 48)));
+        let cell = buf.cell((drawer_x, row)).expect("drawer cell");
+        assert_eq!(cell.style().bg, Some(Color::Rgb(16, 16, 18)));
     }
     let top_row: String = buf.content()[200..300]
         .iter()
@@ -439,11 +436,10 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     assert!(!top_row.contains("┌"));
     assert!(!top_row.contains("Telemetry"));
 
-    // 2-col left padding from the divider `│` and 1-row top padding: the
-    // divider sits at col 70, padding at cols 71-72, telemetry text starts
-    // at col 73, row 3.
-    let first_text = buf.cell((73, 3)).expect("first telemetry line cell");
+    // 2-col left padding and 1-row top padding: telemetry text starts
+    // at col 72, row 3.
+    let first_text = buf.cell((72, 3)).expect("first telemetry line cell");
     assert_eq!(first_text.symbol(), "I");
+    assert_eq!(buf.cell((70, 3)).unwrap().symbol(), " ");
     assert_eq!(buf.cell((71, 3)).unwrap().symbol(), " ");
-    assert_eq!(buf.cell((72, 3)).unwrap().symbol(), " ");
 }
