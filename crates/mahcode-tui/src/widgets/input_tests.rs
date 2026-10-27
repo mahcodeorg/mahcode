@@ -6,6 +6,7 @@ use super::*;
 
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use ratatui::widgets::Widget;
 
 fn theme() -> TuiTheme {
@@ -33,6 +34,11 @@ fn input_state_defaults() {
     assert!(state.history.is_empty());
     assert_eq!(state.history_index, None);
     assert!(state.is_empty());
+    assert_eq!(state.tick, 0);
+    assert_eq!(state.agent_label, "Mahcode-Coder");
+    assert_eq!(state.model_label, "WireLLM: Main");
+    assert_eq!(state.reasoning_label, "high");
+    assert!(state.cursor_visible());
 }
 
 #[test]
@@ -174,6 +180,22 @@ fn input_clear_cancels_history_navigation() {
 }
 
 #[test]
+fn input_state_tick_drives_cursor_blink() {
+    let mut state = InputState::default();
+    assert!(state.cursor_visible()); // tick 0: first half of the cycle
+
+    for _ in 0..8 {
+        state.tick();
+    }
+    assert!(!state.cursor_visible()); // tick 8: second half of the cycle
+
+    for _ in 0..8 {
+        state.tick();
+    }
+    assert!(state.cursor_visible()); // tick 16: new cycle
+}
+
+#[test]
 fn input_widget_renders_prompt_and_buffer() {
     let state = InputState {
         buffer: "echo hello".to_string(),
@@ -185,56 +207,184 @@ fn input_widget_renders_prompt_and_buffer() {
         theme: &theme(),
         placeholder: "Type a message...",
     };
-    let area = Rect::new(0, 0, 40, 3);
+    let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("> echo hello"));
+    assert!(text.contains("> echo")); // cursor block covers the char at byte 5
 
-    // Prompt is cyan (border_active).
-    assert_eq!(
-        buf.content()[0].style().fg,
-        Some(theme().border_active)
-    );
+    // Prompt is cyan (border_active) bold, placed after the accent bar:
+    // the accent bar holds inner column 1, so "> " starts at absolute col 2.
+    let prompt_cell = &buf.content()[(area.width as usize) + 2];
+    assert_eq!(prompt_cell.symbol(), ">");
+    assert_eq!(prompt_cell.fg, theme().border_active);
+    assert!(prompt_cell.modifier.contains(Modifier::BOLD));
 
-    // "> " occupies columns 0-1 inside the border, "echo hello" starts at
-    // column 2, cursor at byte 5 -> absolute column 3 + 5 = 8, row 1.
-    let cursor_cell = &buf.content()[(area.width as usize) + 8];
-    // The reversed cursor style differs from a regular character cell.
-    let regular_cell = &buf.content()[(area.width as usize) + 9];
-    assert_ne!(cursor_cell.style(), regular_cell.style());
+    // Buffer text starts at absolute col 4; cursor at byte 5 -> col 9, row 1.
+    let buffer_cell = &buf.content()[(area.width as usize) + 4];
+    assert_eq!(buffer_cell.symbol(), "e");
+    let cursor_cell = &buf.content()[(area.width as usize) + 9];
+    assert_eq!(cursor_cell.symbol(), "█");
+    // Inverted block: text-primary background on background-color foreground.
+    assert_eq!(cursor_cell.bg, theme().text_primary);
+    assert_eq!(cursor_cell.fg, theme().bg);
+    let regular_cell = &buf.content()[(area.width as usize) + 10];
+    assert_ne!(cursor_cell.bg, regular_cell.bg);
+}
+
+#[test]
+fn input_widget_cursor_hidden_when_blink_off() {
+    let mut state = InputState {
+        buffer: "echo hello".to_string(),
+        cursor: 5,
+        ..Default::default()
+    };
+    state.tick = 8; // second half of the blink cycle: cursor hidden
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        placeholder: "Type a message...",
+    };
+    let area = Rect::new(0, 0, 40, 5);
+    let buf = render_to_buffer(widget, area);
+
+    let cursor_cell = &buf.content()[(area.width as usize) + 9];
+    // The character under the cursor shows through undecorated.
+    assert_eq!(cursor_cell.symbol(), "h");
+    assert_ne!(cursor_cell.bg, theme().text_primary);
+    assert!(!all_text(&buf).contains("█"));
+}
+
+#[test]
+fn input_widget_cursor_at_end_of_buffer() {
+    let state = InputState {
+        buffer: "hi".to_string(),
+        cursor: 2,
+        ..Default::default()
+    };
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        placeholder: "Type a message...",
+    };
+    let area = Rect::new(0, 0, 40, 5);
+    let buf = render_to_buffer(widget, area);
+
+    // text_x(2) + prompt(2) + cursor(2) = col 6, row 1.
+    let cursor_cell = &buf.content()[(area.width as usize) + 6];
+    assert_eq!(cursor_cell.symbol(), "█");
+    assert!(all_text(&buf).contains("> hi█"));
 }
 
 #[test]
 fn input_widget_renders_placeholder_when_empty() {
-    let state = InputState::default();
+    let state = InputState {
+        tick: 8, // second half of the blink cycle: cursor stays hidden
+        ..Default::default()
+    };
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
         placeholder: "Type a message...",
     };
-    let area = Rect::new(0, 0, 40, 3);
+    let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
     assert!(text.contains("> Type a message..."));
-    // Placeholder is muted.
-    // The prompt "> " occupies inner columns 0-1 (absolute 1-2), so the
-    // placeholder starts at absolute column 3, row 1.
-    let placeholder_cell = &buf.content()[(area.width as usize) + 3];
-    assert_eq!(placeholder_cell.style().fg, Some(theme().text_muted));
+    // Prompt "> " occupies absolute columns 2-3, so the placeholder starts
+    // at absolute column 4, row 1.
+    let placeholder_cell = &buf.content()[(area.width as usize) + 4];
+    assert_eq!(placeholder_cell.fg, theme().text_muted);
     assert_eq!(placeholder_cell.symbol(), "T");
 }
 
 #[test]
-fn input_widget_border_is_active_color() {
+fn input_widget_border_is_accent_color() {
     let state = InputState::default();
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
         placeholder: "Type a message...",
     };
-    let area = Rect::new(0, 0, 20, 3);
+    let area = Rect::new(0, 0, 20, 5);
     let buf = render_to_buffer(widget, area);
-    assert_eq!(buf.content()[0].style().fg, Some(theme().border_active));
+    assert_eq!(buf.content()[0].style().fg, Some(INPUT_ACCENT));
+}
+
+#[test]
+fn input_widget_renders_left_accent_bar() {
+    let state = InputState::default();
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        placeholder: "Type a message...",
+    };
+    let area = Rect::new(0, 0, 40, 5);
+    let buf = render_to_buffer(widget, area);
+
+    // The accent bar runs down the first inner column (col 1, immediately
+    // inside the left border) for every inner row (rows 1..=3).
+    for y in 1..4 {
+        let cell = &buf.content()[(y * area.width as usize) + 1];
+        assert_eq!(cell.symbol(), "│");
+        assert_eq!(cell.fg, INPUT_ACCENT);
+    }
+}
+
+#[test]
+fn input_widget_renders_agent_model_reasoning_subline() {
+    let state = InputState::default();
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        placeholder: "Type a message...",
+    };
+    let area = Rect::new(0, 0, 80, 5);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
+
+    // Subline is the second inner row (row 2), starting after the accent bar
+    // at absolute col 2.
+    let subline_row = 2 * area.width as usize;
+    let agent_cell = &buf.content()[subline_row + 2];
+    assert_eq!(agent_cell.symbol(), "M");
+    // Agent name: magenta + bold.
+    assert_eq!(agent_cell.fg, INPUT_ACCENT);
+    assert!(agent_cell.modifier.contains(Modifier::BOLD));
+
+    // Model name follows "Mahcode-Coder · " (16 display columns).
+    let model_col = 2 + "Mahcode-Coder · ".chars().count();
+    let model_cell = &buf.content()[subline_row + model_col];
+    assert_eq!(model_cell.symbol(), "W");
+    // Model name: bright (bold primary) text.
+    assert_eq!(model_cell.fg, theme().text_primary);
+    assert!(model_cell.modifier.contains(Modifier::BOLD));
+
+    // Reasoning indicator follows the model and a separator.
+    let reasoning_col = model_col + "WireLLM: Main".chars().count() + 3;
+    let reasoning_cell = &buf.content()[subline_row + reasoning_col];
+    assert_eq!(reasoning_cell.symbol(), "h");
+    assert_eq!(reasoning_cell.fg, theme().warning);
+}
+
+#[test]
+fn input_widget_subline_respects_custom_labels() {
+    let state = InputState {
+        agent_label: "rust-coder".to_string(),
+        model_label: "claude-3-7-sonnet".to_string(),
+        reasoning_label: "low".to_string(),
+        ..Default::default()
+    };
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        placeholder: "Type a message...",
+    };
+    let area = Rect::new(0, 0, 80, 5);
+    let buf = render_to_buffer(widget, area);
+    let text = all_text(&buf);
+    assert!(text.contains("rust-coder · claude-3-7-sonnet · low"));
 }

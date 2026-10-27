@@ -24,7 +24,9 @@ pub struct LayoutAreas {
     /// Optional right-hand side drawer, 30% of the body width. Present when a
     /// side panel mode is active.
     pub side_drawer: Option<Rect>,
-    /// Bottom input box, one row tall.
+    /// Bottom input box: four rows tall — one bordered row for the prompt and
+    /// buffer, one row for the `<agent> · <model> · <reasoning>` subline,
+    /// plus top and bottom borders.
     pub input: Rect,
     /// Keybinding status line beneath the input, one row tall.
     pub keybind_status: Rect,
@@ -33,8 +35,9 @@ pub struct LayoutAreas {
 /// Split `area` into header / body / input bands, then split the body into
 /// the transcript viewport and an optional 30% side drawer.
 ///
-/// The header is 3 rows tall, the input band 2 rows (input box plus
-/// keybinding line), and the body takes every remaining row.
+/// The header is 3 rows tall, the input band 5 rows (a 4-row bordered input
+/// box including the subline plus the keybinding status line), and the body
+/// takes every remaining row.
 ///
 /// # Panics
 ///
@@ -45,7 +48,7 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
         .constraints([
             Constraint::Length(3), // header
             Constraint::Min(0),    // body
-            Constraint::Length(4), // input box (3 rows with border) + keybinding status (1 row)
+            Constraint::Length(5), // input box (4 rows with border incl. subline) + keybinding status (1 row)
         ])
         .split(area);
     let header = bands[0];
@@ -65,7 +68,7 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
 
     let bottom_parts = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Length(1)])
+        .constraints([Constraint::Length(4), Constraint::Length(1)])
         .split(bottom);
     let input = bottom_parts[0];
     let keybind_status = bottom_parts[1];

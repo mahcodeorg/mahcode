@@ -17,10 +17,10 @@ fn layout_splits_into_header_body_and_input_bands() {
     // Header: 3 rows at the top.
     assert_eq!(areas.header, Rect::new(0, 0, 100, 3));
     // Body: everything between header and input band.
-    assert_eq!(areas.transcript, Rect::new(0, 3, 100, 33));
-    // Input band: bottom 4 rows, split into a 3-row input box and a
-    // 1-row keybinding status line.
-    assert_eq!(areas.input, Rect::new(0, 36, 100, 3));
+    assert_eq!(areas.transcript, Rect::new(0, 3, 100, 32));
+    // Input band: bottom 5 rows, split into a 4-row input box (border,
+    // buffer line, subline, border) and a 1-row keybinding status line.
+    assert_eq!(areas.input, Rect::new(0, 35, 100, 4));
     assert_eq!(areas.keybind_status, Rect::new(0, 39, 100, 1));
 
     assert_eq!(areas.side_drawer, None);
@@ -31,8 +31,8 @@ fn layout_side_drawer_takes_thirty_percent_of_body() {
     let areas = layout(full_area(), Some(SidePanelMode::Telemetry));
 
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
-    assert_eq!(areas.transcript, Rect::new(0, 3, 70, 33));
-    assert_eq!(drawer, Rect::new(70, 3, 30, 33));
+    assert_eq!(areas.transcript, Rect::new(0, 3, 70, 32));
+    assert_eq!(drawer, Rect::new(70, 3, 30, 32));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -47,12 +47,13 @@ fn layout_hides_drawer_when_no_side_panel() {
 
 #[test]
 fn layout_clamps_to_small_areas_without_panicking() {
-    let areas = layout(Rect::new(0, 0, 80, 5), None);
+    // 8 rows is exactly header (3) + input band (5); the body clamps to 0.
+    let areas = layout(Rect::new(0, 0, 80, 8), None);
 
-    assert!(areas.header.height >= 1);
+    assert_eq!(areas.header, Rect::new(0, 0, 80, 3));
     assert_eq!(areas.side_drawer, None);
-    // The input box still gets at least one row even when the area is tiny.
-    assert!(areas.input.height >= 1);
+    assert_eq!(areas.input, Rect::new(0, 3, 80, 4));
+    assert_eq!(areas.keybind_status, Rect::new(0, 7, 80, 1));
 }
 
 #[test]

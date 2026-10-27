@@ -1,23 +1,40 @@
 //! Interactive command & message input bar.
 //!
-//! [`InputWidget`] renders a prompt (`> `), an editable text buffer with a
-//! cursor, and a placeholder when empty. [`InputState]` owns the buffer,
-//! cursor position, and command history.
+//! [`InputWidget`] renders a bordered input container with a magenta left
+//! accent bar, a prompt (`> `), an editable text buffer, and a blinking
+//! block cursor (`█`). Under the buffer it renders the
+//! `<agent> · <model> · <reasoning>` subline. [`InputState`] owns the
+//! buffer, cursor position, command history, the tick counter that drives
+//! the cursor blink, and the subline labels.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Paragraph, Widget};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Widget};
 
 use crate::theme::TuiTheme;
+
+/// Magenta used for the input box's left accent bar, its border, and the
+/// agent name in the subline (`rgb(217, 70, 239)` per the OpenCode visual
+/// spec).
+const INPUT_ACCENT: Color = Color::Rgb(217, 70, 239);
+
+/// One full cursor blink cycle in ticks. The cursor is visible for the first
+/// half of the cycle and hidden for the second half. At the default 250ms
+/// tick rate, a cycle of 16 ticks blinks once every four seconds.
+const CURSOR_BLINK_CYCLE: u64 = 16;
+
+/// Columns reserved inside the input block for the left accent bar. The
+/// block border itself is drawn by [`Block`] outside the inner area.
+const INNER_OFFSET_X: u16 = 1;
 
 #[cfg(test)]
 #[path = "input_tests.rs"]
 mod input_tests;
 
 /// State for the input bar.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputState {
     /// The text buffer.
     pub buffer: String,
@@ -28,6 +45,30 @@ pub struct InputState {
     pub history: Vec<String>,
     /// Index into `history` while navigating (`None` = editing live buffer).
     pub history_index: Option<usize>,
+    /// Tick counter advanced once per UI tick. Drives the blinking block
+    /// cursor: visible while `tick % CURSOR_BLINK_CYCLE < CURSOR_BLINK_CYCLE / 2`.
+    pub tick: u64,
+    /// Agent name shown in the input subline (e.g. `"Mahcode-Coder"`).
+    pub agent_label: String,
+    /// Model shown in the input subline (e.g. `"WireLLM: Main"`).
+    pub model_label: String,
+    /// Reasoning-effort indicator shown in the input subline (e.g. `"high"`).
+    pub reasoning_label: String,
+}
+
+impl Default for InputState {
+    fn default() -> Self {
+        Self {
+            buffer: String::new(),
+            cursor: 0,
+            history: Vec::new(),
+            history_index: None,
+            tick: 0,
+            agent_label: "Mahcode-Coder".to_string(),
+            model_label: "WireLLM: Main".to_string(),
+            reasoning_label: "high".to_string(),
+        }
+    }
 }
 
 impl InputState {
@@ -175,6 +216,17 @@ impl InputState {
         self.cursor = 0;
         self.history_index = None;
     }
+
+    /// Advances the tick counter by one. Call once per
+    /// [`crate::TuiEvent::Tick`] so the block cursor blinks.
+    pub fn tick(&mut self) {
+        self.tick = self.tick.saturating_add(1);
+    }
+
+    /// Returns `true` when the block cursor should be drawn on this frame.
+    pub fn cursor_visible(&self) -> bool {
+        self.tick % CURSOR_BLINK_CYCLE < CURSOR_BLINK_CYCLE / 2
+    }
 }
 
 /// The input bar widget.
@@ -188,51 +240,57 @@ pub struct InputWidget<'a> {
 }
 
 impl<'a> InputWidget<'a> {
-    /// Renders the widget into lines at `width` inner columns, without an
-    /// outer block. Used by [`Widget::render`].
+    /// Renders the widget into two lines at `width` inner columns: line 0 is
+    /// the prompt plus the buffer, line 1 is the
+    /// `<agent> · <model> · <reasoning>` subline. `width` is reserved for
+    /// future wrapping and is currently unused.
     pub fn render_lines(&self, _width: u16) -> Vec<Line<'_>> {
-        let mut spans: Vec<Span<'_>> = Vec::new();
-        spans.push(Span::styled(
+        let prompt = Span::styled(
             "> ",
             Style::default()
                 .fg(self.theme.border_active)
                 .add_modifier(Modifier::BOLD),
-        ));
+        );
 
-        if self.state.buffer.is_empty() {
-            spans.push(Span::styled(
+        let buffer_span = if self.state.buffer.is_empty() {
+            Span::styled(
                 self.placeholder,
                 Style::default().fg(self.theme.text_muted),
-            ));
+            )
         } else {
-            let base_style = Style::default()
-                .fg(self.theme.text_primary)
-                .bg(self.theme.bg);
-            let mut pending = String::new();
-            let mut pending_style = base_style;
+            Span::styled(
+                &self.state.buffer,
+                Style::default()
+                    .fg(self.theme.text_primary)
+                    .bg(self.theme.bg),
+            )
+        };
 
-            let emit = |spans: &mut Vec<Span<'_>>, text: String, style: Style| {
-                if !text.is_empty() {
-                    spans.push(Span::styled(text, style));
-                }
-            };
+        let subline = Line::from(vec![
+            Span::styled(
+                &self.state.agent_label,
+                Style::default()
+                    .fg(INPUT_ACCENT)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" · ", Style::default().fg(self.theme.text_muted)),
+            Span::styled(
+                &self.state.model_label,
+                Style::default()
+                    .fg(self.theme.text_primary)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" · ", Style::default().fg(self.theme.text_muted)),
+            Span::styled(
+                &self.state.reasoning_label,
+                Style::default().fg(self.theme.warning),
+            ),
+        ]);
 
-            for (byte_idx, ch) in self.state.buffer.char_indices() {
-                let style = if byte_idx == self.state.cursor {
-                    base_style.add_modifier(Modifier::REVERSED)
-                } else {
-                    base_style
-                };
-                if style != pending_style && !pending.is_empty() {
-                    emit(&mut spans, std::mem::take(&mut pending), pending_style);
-                }
-                pending_style = style;
-                pending.push(ch);
-            }
-            emit(&mut spans, pending, pending_style);
-        }
-
-        vec![Line::from(spans)]
+        vec![
+            Line::from(vec![prompt, buffer_span]),
+            subline,
+        ]
     }
 }
 
@@ -240,10 +298,73 @@ impl<'a> Widget for InputWidget<'a> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(self.theme.border_active);
-        let lines = self.render_lines(area.width.saturating_sub(2));
-        Paragraph::new(Text::from(lines))
-            .block(block)
-            .render(area, buf);
+            .border_style(Style::default().fg(INPUT_ACCENT));
+        let inner = block.inner(area);
+        block.render(area, buf);
+
+        // Left accent bar: a vertical magenta bar inside the left border,
+        // spanning the full height of the input container.
+        if inner.height > 0 && inner.width > INNER_OFFSET_X {
+            let accent = Style::default().fg(INPUT_ACCENT);
+            let accent_x = inner.x;
+            let accent_bottom = inner.y.saturating_add(inner.height);
+            for y in inner.y..accent_bottom {
+                let cell = &mut buf[(accent_x, y)];
+                cell.set_symbol("│");
+                cell.set_style(accent);
+            }
+        }
+
+        if inner.height == 0 || inner.width <= INNER_OFFSET_X {
+            return;
+        }
+
+        let text_x = inner.x + INNER_OFFSET_X;
+        let max_x = area.x.saturating_add(area.width);
+        let lines = self.render_lines(inner.width.saturating_sub(INNER_OFFSET_X));
+
+        // Line 0: prompt and buffer. The prompt occupies two columns.
+        let input_y = inner.y;
+        write_line(buf, text_x, input_y, max_x, &lines[0]);
+
+        // Blinking block cursor at the current cursor position.
+        if self.state.cursor_visible() {
+            let cursor_x = text_x
+                .saturating_add(2) // prompt width
+                .saturating_add(self.state.cursor as u16);
+            if cursor_x < max_x {
+                let cell = &mut buf[(cursor_x, input_y)];
+                cell.set_symbol("█");
+                // Inverted block: background is the text foreground so the
+                // cursor stands out as a solid block over the cell under it.
+                cell.set_style(
+                    Style::default()
+                        .bg(self.theme.text_primary)
+                        .fg(self.theme.bg),
+                );
+            }
+        }
+
+        // Line 1: the `<agent> · <model> · <reasoning>` subline.
+        if inner.height > 1 && lines.len() > 1 {
+            write_line(buf, text_x, input_y.saturating_add(1), max_x, &lines[1]);
+        }
+    }
+}
+
+/// Writes `line` into `buf` starting at column `x` on row `y`, never writing
+/// past `max_x`. Returns nothing; cells past the edge are dropped.
+fn write_line(buf: &mut Buffer, mut x: u16, y: u16, max_x: u16, line: &Line<'_>) {
+    for span in line.spans.iter() {
+        for ch in span.content.chars() {
+            if x >= max_x {
+                return;
+            }
+            let cell = &mut buf[(x, y)];
+            let symbol = ch.to_string();
+            cell.set_symbol(&symbol);
+            cell.set_style(span.style);
+            x = x.saturating_add(1);
+        }
     }
 }

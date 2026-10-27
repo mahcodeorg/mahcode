@@ -13,6 +13,7 @@
 //! `mahcode serve` process when needed.
 
 use std::env;
+use std::process::Command;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -175,6 +176,21 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let mut app = App::new();
     app.active_session_id = Some(session_id);
 
+    // Bottom status line: current working directory and git branch.
+    if let Ok(cwd) = env::current_dir() {
+        if let Some(cwd) = cwd.to_str() {
+            app.cwd = cwd.to_string();
+        }
+    }
+    if let Ok(output) = Command::new("git").arg("branch").arg("--show-current").output() {
+        if let Ok(branch) = String::from_utf8(output.stdout) {
+            let branch = branch.trim();
+            if !branch.is_empty() {
+                app.git_branch = branch.to_string();
+            }
+        }
+    }
+
     loop {
         terminal
             .draw(|frame| app.render(frame))
@@ -188,7 +204,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             event = events.next() => match event {
                 Ok(TuiEvent::Key(key)) if key.code == KeyCode::Char('q') => break,
                 Ok(TuiEvent::Key(key)) => app.handle_key_event(key, &sender),
-                Ok(_) => {} // mouse, resize, tick: no dedicated handling yet
+                Ok(TuiEvent::Tick) => app.tick(), // advance the blinking cursor
+                Ok(_) => {} // mouse, resize: no dedicated handling yet
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
         }

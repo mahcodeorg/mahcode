@@ -308,7 +308,11 @@ fn keys_are_consumed_by_modal_instead_of_abort_or_input() {
 
 #[test]
 fn render_draws_header_and_input_without_panicking() {
-    let app = App::new();
+    let mut app = App::new();
+    app.cwd = "/work/mahcode".to_string();
+    app.git_branch = "main".to_string();
+    // Hide the blinking cursor so the placeholder is fully visible.
+    app.input.tick = 8;
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
 
@@ -316,7 +320,69 @@ fn render_draws_header_and_input_without_panicking() {
     assert!(text.contains("Model: claude-3-7-sonnet"));
     assert!(text.contains("Overseer: idle"));
     assert!(text.contains("Type a message..."));
-    assert!(text.contains("Esc: abort"));
+    assert!(text.contains("/work/mahcode:main"));
+    assert!(text.contains("0.0K (0%)"));
+    assert!(text.contains("Mahcode-Coder · WireLLM: Main · high"));
+    assert!(text.contains("?: help"));
+    assert!(text.contains("tab: side panel"));
+}
+
+#[test]
+fn status_line_shows_cwd_branch_and_token_metric() {
+    let mut app = App::new();
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.git_branch = "feature-input-box".to_string();
+    app.context_tokens_used = 33_500;
+    app.context_tokens_limit = 1_000_000;
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let text = buf_text(&buf);
+
+    assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
+    assert!(text.contains("33.5K (3%)"));
+    assert!(text.contains("ctrl+p commands"));
+    assert!(text.contains("?: help"));
+    assert!(text.contains("tab: side panel"));
+}
+
+#[test]
+fn status_line_shows_abort_message_instead_of_cwd() {
+    let mut app = App::new();
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.git_branch = "main".to_string();
+    app.handle_key_event(esc(), &ws_sender());
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let text = buf_text(&buf);
+    assert!(text.contains("Press ESC again to abort"));
+    assert!(!text.contains("/Users/nc/work/mahcode:main"));
+
+    app.handle_key_event(esc(), &ws_sender());
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    assert!(buf_text(&buf).contains("Run aborted"));
+}
+
+#[test]
+fn tick_toggles_input_cursor_blink() {
+    let mut app = App::new();
+    app.handle_key_event(char_key('a'), &ws_sender());
+    assert!(app.input.cursor_visible());
+
+    for _ in 0..8 {
+        app.tick();
+    }
+    assert!(!app.input.cursor_visible());
+
+    for _ in 0..8 {
+        app.tick();
+    }
+    assert!(app.input.cursor_visible());
+}
+
+#[test]
+fn render_shows_agent_model_reasoning_subline() {
+    let mut app = App::new();
+    app.input.model_label = "claude-3-7-sonnet".to_string();
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    assert!(buf_text(&buf).contains("Mahcode-Coder · claude-3-7-sonnet · high"));
 }
 
 #[test]

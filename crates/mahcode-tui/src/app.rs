@@ -7,6 +7,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
+use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
@@ -125,6 +126,14 @@ pub struct App {
     pub modal_selected: usize,
     /// Filter text typed into the active list-based modal.
     pub modal_filter: String,
+    /// Tokens consumed in the active context window, for the footer metric.
+    pub context_tokens_used: u64,
+    /// Token limit of the active context window, for the footer metric.
+    pub context_tokens_limit: u64,
+    /// Current working directory for the bottom status line.
+    pub cwd: String,
+    /// Current git branch for the bottom status line.
+    pub git_branch: String,
     /// The assistant turn currently being streamed for the active session,
     /// if any.
     pending_assistant: Option<PendingAssistant>,
@@ -147,6 +156,10 @@ impl Default for App {
             active_model: Some("claude-3-7-sonnet".to_string()),
             modal_selected: 0,
             modal_filter: String::new(),
+            context_tokens_used: 0,
+            context_tokens_limit: 0,
+            cwd: String::new(),
+            git_branch: String::new(),
             pending_assistant: None,
         }
     }
@@ -169,6 +182,10 @@ impl Clone for App {
             active_model: self.active_model.clone(),
             modal_selected: self.modal_selected,
             modal_filter: self.modal_filter.clone(),
+            context_tokens_used: self.context_tokens_used,
+            context_tokens_limit: self.context_tokens_limit,
+            cwd: self.cwd.clone(),
+            git_branch: self.git_branch.clone(),
             pending_assistant: self.pending_assistant.clone(),
         }
     }
@@ -191,6 +208,10 @@ impl std::fmt::Debug for App {
             .field("active_model", &self.active_model)
             .field("modal_selected", &self.modal_selected)
             .field("modal_filter", &self.modal_filter)
+            .field("context_tokens_used", &self.context_tokens_used)
+            .field("context_tokens_limit", &self.context_tokens_limit)
+            .field("cwd", &self.cwd)
+            .field("git_branch", &self.git_branch)
             .field("pending_assistant", &self.pending_assistant)
             .finish()
     }
@@ -201,6 +222,25 @@ impl App {
     /// state machine idle.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Advances per-tick animated state: the blinking input cursor.
+    ///
+    /// Call this once per [`crate::TuiEvent::Tick`] from the event loop so
+    /// the block cursor in [`crate::widgets::InputWidget`] blinks.
+    pub fn tick(&mut self) {
+        self.input.tick();
+    }
+
+    /// Footer right-hand token metric, e.g. `"33.5K (3%)"` or `"0.0K (0%)"`.
+    fn token_metric(&self) -> String {
+        let used_k = self.context_tokens_used as f64 / 1_000.0;
+        let percent = self
+            .context_tokens_used
+            .saturating_mul(100)
+            .checked_div(self.context_tokens_limit)
+            .unwrap_or(0);
+        format!("{used_k:.1}K ({percent}%)")
     }
 
     /// Handles one terminal key event, mutating app state and issuing
@@ -324,6 +364,7 @@ impl App {
                             // Keep just the model name, dropping the " (Provider)" suffix.
                             let model = row.split(" (").next().unwrap_or(row);
                             self.active_model = Some(model.to_string());
+                            self.input.model_label = model.to_string();
                         }
                     }
                     Some(TuiModal::Sessions) => {
@@ -625,7 +666,7 @@ impl App {
             .render(drawer_inner, buf);
         }
 
-        // ---- bottom input bar and keybinding status line ----
+        // ---- bottom input bar, subline, and status line ----
         InputWidget {
             state: &self.input,
             theme: &self.theme,
@@ -633,16 +674,41 @@ impl App {
         }
         .render(areas.input, buf);
 
-        let status_line = match self.abort_state {
-            AbortState::Armed => "Press ESC again to abort",
-            AbortState::Aborted => "Run aborted",
-            _ => "Esc: abort  ?: help  Tab: side panel",
+        // Left: cwd + git branch (superseded by the abort hint while
+        // armed/aborted). Right: token metric and keybinding hints.
+        let left = match self.abort_state {
+            AbortState::Armed => "Press ESC again to abort".to_string(),
+            AbortState::Aborted => "Run aborted".to_string(),
+            _ => format!("{}:{}", self.cwd, self.git_branch),
         };
         Paragraph::new(Line::from(Span::styled(
-            status_line,
+            &left,
             Style::default().fg(self.theme.text_muted),
         )))
         .render(areas.keybind_status, buf);
+
+        let right = format!(
+            "{}   ctrl+p commands   ?: help   tab: side panel",
+            self.token_metric()
+        );
+        let right_width = right.len().min(areas.keybind_status.width as usize) as u16;
+        let right_x = areas
+            .keybind_status
+            .x
+            .saturating_add(areas.keybind_status.width.saturating_sub(right_width));
+        Paragraph::new(Line::from(Span::styled(
+            &right,
+            Style::default().fg(self.theme.text_muted),
+        )))
+        .render(
+            Rect::new(
+                right_x,
+                areas.keybind_status.y,
+                right_width,
+                areas.keybind_status.height,
+            ),
+            buf,
+        );
 
         // ---- modal overlay ----
         if let Some(modal) = &self.active_modal {
