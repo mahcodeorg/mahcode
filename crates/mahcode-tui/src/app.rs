@@ -10,20 +10,21 @@ use std::time::Instant;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 
+use crate::clipboard::{self, ClipboardCopier};
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
-use crate::modals::{
-    modal_row_count, modal_rows, sessions_rows, NEW_SESSION_LABEL, QuestionState, SessionSummary,
-    TuiModal,
-};
+use crate::modals::{QuestionState, SessionSummary, TuiModal};
 use crate::widgets::{
-    CommandSuggestionState, COMMAND_CATALOG, filter_commands, InputState, ThinkingState,
-    ToolCardState, TranscriptState,
+    CommandSuggestionState, InputState, ThinkingState, ToolCardState, TranscriptState,
 };
 
 /// Context window size used for telemetry percentages and gauges.
 pub(crate) const CONTEXT_TOKEN_LIMIT: u64 = 128_000;
+
+/// How many render ticks a transient status hint (for example "✓ Copied to
+/// clipboard") stays visible: 90 ticks at 30 FPS is about 3 seconds.
+pub(crate) const STATUS_HINT_TTL: u64 = 90;
 
 /// Information about a tracked child subagent session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +156,15 @@ pub struct App {
     pub cwd: String,
     /// Current git branch for the bottom status line.
     pub git_branch: String,
+    /// Transient status hint shown in the status line (for example "✓ Copied
+    /// to clipboard"), cleared automatically after [`STATUS_HINT_TTL`] ticks.
+    pub status_hint: Option<String>,
+    /// Ticks remaining before [`App::status_hint`] expires.
+    pub status_hint_ttl: u64,
+    /// Hook for copying text to the system clipboard. Defaults to the OS
+    /// clipboard (`pbcopy`/`xclip`/`wl-copy` via [`crate::clipboard`]); tests
+    /// inject a stub so no real clipboard is touched.
+    pub copy_to_clipboard: ClipboardCopier,
     /// The assistant turn currently being streamed for the active session,
     /// if any.
     pending_assistant: Option<PendingAssistant>,
@@ -185,6 +195,9 @@ impl Default for App {
             available_sessions: Vec::new(),
             cwd: String::new(),
             git_branch: String::new(),
+            status_hint: None,
+            status_hint_ttl: 0,
+            copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_assistant: None,
         }
     }
@@ -215,6 +228,9 @@ impl Clone for App {
             available_sessions: self.available_sessions.clone(),
             cwd: self.cwd.clone(),
             git_branch: self.git_branch.clone(),
+            status_hint: self.status_hint.clone(),
+            status_hint_ttl: self.status_hint_ttl,
+            copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_assistant: self.pending_assistant.clone(),
         }
     }
@@ -245,10 +261,18 @@ impl std::fmt::Debug for App {
             .field("available_sessions", &self.available_sessions)
             .field("cwd", &self.cwd)
             .field("git_branch", &self.git_branch)
+            .field("status_hint", &self.status_hint)
+            .field("status_hint_ttl", &self.status_hint_ttl)
+            .field("copy_to_clipboard", &"fn pointer")
             .field("pending_assistant", &self.pending_assistant)
             .finish()
     }
 }
+
+// Modal and command-suggestion handling, sliced out to keep app.rs under the
+// file-size cap. Same module as `App`, so its methods are callable on `self`.
+#[path = "app_modal.rs"]
+mod app_modal;
 
 impl App {
     /// Creates a fresh app with the dark theme, no modal, and the abort
@@ -272,6 +296,39 @@ impl App {
         format!("{used_k:.1}K ({percent}%)")
     }
 
+    /// Advances one render tick, expiring transient status hints once their
+    /// TTL ([`STATUS_HINT_TTL`]) elapses. Called by the CLI event loop on
+    /// every [`crate::TuiEvent::Tick`].
+    pub fn tick(&mut self) {
+        self.status_hint_ttl = self.status_hint_ttl.saturating_sub(1);
+        if self.status_hint_ttl == 0 {
+            self.status_hint = None;
+        }
+    }
+
+    /// Copies the selected transcript message (the last item when nothing is
+    /// explicitly selected) to the system clipboard and shows a transient
+    /// status hint.
+    ///
+    /// When the message contains a fenced code block, only the first block's
+    /// body is copied; otherwise the full message content is copied.
+    fn copy_selected_message(&mut self) {
+        let Some(item) = self.transcript.selected_message() else {
+            return;
+        };
+        let text = clipboard::item_copy_text(item);
+        match (self.copy_to_clipboard)(&text) {
+            Ok(()) => {
+                self.status_hint = Some("✓ Copied to clipboard".to_string());
+                self.status_hint_ttl = STATUS_HINT_TTL;
+            }
+            Err(_) => {
+                self.status_hint = Some("✗ Failed to copy to clipboard".to_string());
+                self.status_hint_ttl = STATUS_HINT_TTL;
+            }
+        }
+    }
+
     /// Handles one terminal key event, mutating app state and issuing
     /// WebSocket commands through `ws_sender`.
     ///
@@ -280,7 +337,7 @@ impl App {
     /// the double-ESC abort workflow ([`AbortState`]).
     pub fn handle_key_event(&mut self, key: KeyEvent, ws_sender: &TuiWsSender) {
         if self.active_modal.is_some() {
-            self.handle_modal_key(key);
+            app_modal::handle_modal_key(self, key);
             return;
         }
 
@@ -302,7 +359,7 @@ impl App {
                         .matches
                         .get(self.command_suggestions.selected)
                     {
-                        self.execute_suggestion(suggestion.command);
+                        app_modal::execute_suggestion(self, suggestion.command);
                         return;
                     }
                     // No matches: fall through to the normal Enter handling
@@ -317,7 +374,7 @@ impl App {
                         self.input.buffer = suggestion.command.to_string();
                         self.input.cursor = self.input.buffer.len();
                     }
-                    self.refresh_suggestions();
+                    app_modal::refresh_suggestions(self);
                     return;
                 }
                 KeyCode::Up => {
@@ -344,7 +401,16 @@ impl App {
         if !self.command_suggestions.active {
             match key.code {
                 KeyCode::Up => {
-                    self.transcript.scroll_up(3);
+                    // While inspecting a child subagent the input bar is
+                    // view-only: `Up` at the top of the transcript (or with an
+                    // empty input) exits back to the main chat session.
+                    if matches!(self.side_panel, SidePanelMode::Subagent(_))
+                        && (self.transcript.scroll_offset() == 0 || self.input.is_empty())
+                    {
+                        self.side_panel = SidePanelMode::None;
+                    } else {
+                        self.transcript.scroll_up(3);
+                    }
                 }
                 KeyCode::Down => {
                     self.transcript.scroll_down(3);
@@ -361,6 +427,12 @@ impl App {
 
         match key.code {
             KeyCode::Esc => {
+                // View-only subagent inspection: `Esc` returns to the main
+                // chat session instead of driving the abort machine.
+                if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
+                    self.side_panel = SidePanelMode::None;
+                    return;
+                }
                 if self.is_running {
                     // Cancel the in-flight turn and stop the running
                     // animation immediately.
@@ -383,15 +455,27 @@ impl App {
                 }
             }
             KeyCode::Tab => {
-                self.side_panel = match self.side_panel {
-                    SidePanelMode::None => SidePanelMode::Telemetry,
-                    _ => SidePanelMode::None,
-                };
+                // View-only subagent inspection: `Tab` returns to the main
+                // chat session instead of toggling the side panel.
+                if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
+                    self.side_panel = SidePanelMode::None;
+                } else {
+                    self.side_panel = match self.side_panel {
+                        SidePanelMode::None => SidePanelMode::Telemetry,
+                        _ => SidePanelMode::None,
+                    };
+                }
             }
             KeyCode::Backspace => {
+                if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
+                    return; // view-only: editing the input bar is disabled
+                }
                 self.input.backspace();
             }
             KeyCode::Enter => {
+                if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
+                    return; // view-only: sending messages to the child session is disabled
+                }
                 if let Some(content) = self.input.submit() {
                     let command = content
                         .split_whitespace()
@@ -428,7 +512,7 @@ impl App {
                                 .trim()
                                 .to_string();
                             if !title.is_empty() {
-                                self.rename_session(title);
+                                app_modal::rename_session(self, title);
                             }
                         }
                         Some(_) if is_slash => {
@@ -470,13 +554,25 @@ impl App {
                 question.cursor = question.buffer.len();
                 self.active_modal = Some(TuiModal::Question(question));
             }
+            KeyCode::Char('c') if self.input.is_empty()
+                && self.active_modal.is_none()
+                && matches!(self.side_panel, SidePanelMode::None) =>
+            {
+                // `c` copies the selected transcript message (or the last
+                // message when nothing is explicitly selected) to the system
+                // clipboard.
+                self.copy_selected_message();
+            }
             KeyCode::Char(c) => {
+                if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
+                    return; // view-only: cannot type into the child session
+                }
                 self.input.insert_char(c);
             }
             _ => {}
         }
 
-        self.refresh_suggestions();
+        app_modal::refresh_suggestions(self);
     }
 
     /// Handles a bracketed-paste event from the terminal: inserts `text` into
@@ -486,189 +582,7 @@ impl App {
     pub fn handle_paste(&mut self, text: &str) {
         if self.active_modal.is_none() {
             self.input.insert_str(text);
-            self.refresh_suggestions();
-        }
-    }
-
-    /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
-    /// the modal's list, `Enter` confirms a selection, and any other modal
-    /// types their characters into the modal's filter (a question modal
-    /// types into its write-in buffer instead).
-    fn handle_modal_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Esc => {
-                self.active_modal = None;
-                self.modal_selected = 0;
-                self.modal_filter.clear();
-            }
-            KeyCode::Up => {
-                let len = modal_row_count(
-                    self.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
-                    &self.modal_filter,
-                    &self.available_sessions,
-                );
-                let max = len.saturating_sub(1);
-                self.modal_selected = self.modal_selected.saturating_sub(1).min(max);
-            }
-            KeyCode::Down => {
-                let len = modal_row_count(
-                    self.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
-                    &self.modal_filter,
-                    &self.available_sessions,
-                );
-                let max = len.saturating_sub(1);
-                self.modal_selected = (self.modal_selected + 1).min(max);
-            }
-            KeyCode::Enter => {
-                match self.active_modal {
-                    Some(TuiModal::ModelPicker) => {
-                        let rows = modal_rows(&TuiModal::ModelPicker, &self.modal_filter, &self.available_sessions);
-                        if let Some(row) = rows.get(self.modal_selected) {
-                            self.active_model = Some(row.label.clone());
-                            self.input.model_label = row.label.clone();
-                        }
-                    }
-                    Some(TuiModal::Sessions) => {
-                        let rows =
-                            modal_rows(&TuiModal::Sessions, &self.modal_filter, &self.available_sessions);
-                        if let Some(row) = rows.get(self.modal_selected) {
-                            if row.label == NEW_SESSION_LABEL {
-                                // "+ New session": start a brand-new session. The
-                                // active session id is cleared until the user sends
-                                // their first message, at which point the server
-                                // lazily creates the session.
-                                self.active_session_id = None;
-                                self.session_title = "New session".to_string();
-                                self.transcript.clear();
-                            } else {
-                                // Existing session: the sentinel occupies row 0,
-                                // so offset into the real session list by one.
-                                if let Some(summary) =
-                                    sessions_rows(&self.available_sessions, &self.modal_filter)
-                                        .get(self.modal_selected.saturating_sub(1))
-                                        .cloned()
-                                {
-                                    self.active_session_id = Some(summary.id);
-                                    self.session_title = summary.title.clone();
-                                }
-                            }
-                        }
-                    }
-                    Some(TuiModal::Help) => {}
-                    Some(TuiModal::Question(_)) => {
-                        // Submit the rename prompt: apply the write-in buffer
-                        // as the new session title.
-                        let answer = self
-                            .active_modal
-                            .as_mut()
-                            .and_then(|modal| match modal {
-                                TuiModal::Question(q) => Some(q.buffer.trim().to_string()),
-                                _ => None,
-                            });
-                        self.active_modal = None;
-                        self.modal_filter.clear();
-                        self.modal_selected = 0;
-                        if let Some(answer) = answer.filter(|a| !a.is_empty()) {
-                            self.rename_session(answer);
-                        }
-                    }
-                    _ => {}
-                }
-                self.active_modal = None;
-                self.modal_selected = 0;
-                self.modal_filter.clear();
-            }
-            KeyCode::Backspace => {
-                if let Some(TuiModal::Question(question)) = self.active_modal.as_mut() {
-                    let _ = question.backspace();
-                } else if let Some(c) = self.modal_filter.chars().next_back() {
-                    let len = c.len_utf8();
-                    self.modal_filter.truncate(self.modal_filter.len() - len);
-                    self.modal_selected = 0;
-                }
-            }
-            KeyCode::Char(c) => {
-                if let Some(TuiModal::Question(question)) = self.active_modal.as_mut() {
-                    question.insert_char(c);
-                } else {
-                    self.modal_filter.push(c);
-                    self.modal_selected = 0;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Recomputes the floating suggestions from the current input buffer.
-    ///
-    /// The popup is active whenever the buffer starts with `/`. Matches are
-    /// recomputed on every keystroke; the selection resets to the top match
-    /// whenever the filtered list changes and is clamped otherwise.
-    fn refresh_suggestions(&mut self) {
-        let was_active = self.command_suggestions.active;
-        self.command_suggestions.active = self.input.buffer.starts_with('/');
-        if !self.command_suggestions.active {
-            self.command_suggestions.matches.clear();
-            self.command_suggestions.selected = 0;
-            return;
-        }
-        let query = &self.input.buffer[1..];
-        let matches = filter_commands(COMMAND_CATALOG, query);
-        let changed = matches != self.command_suggestions.matches;
-        self.command_suggestions.matches = matches;
-        if changed || !was_active {
-            self.command_suggestions.selected = 0;
-        } else {
-            let last = self.command_suggestions.matches.len().saturating_sub(1);
-            self.command_suggestions.selected = self.command_suggestions.selected.min(last);
-        }
-    }
-
-    /// Executes a command chosen from the suggestions popup: opens the
-    /// corresponding modal or performs the local action, then clears the
-    /// input buffer and dismisses the popup.
-    fn execute_suggestion(&mut self, command: &str) {
-        match command {
-            "/model" | "/models" => {
-                self.active_modal = Some(TuiModal::ModelPicker);
-                self.modal_selected = 0;
-                self.modal_filter.clear();
-            }
-            "/sessions" => {
-                self.active_modal = Some(TuiModal::Sessions);
-                self.modal_selected = 0;
-                self.modal_filter.clear();
-            }
-            "/overseer" => {
-                self.active_modal = Some(TuiModal::Overseer);
-                self.modal_selected = 0;
-                self.modal_filter.clear();
-            }
-            "/help" => {
-                self.active_modal = Some(TuiModal::Help);
-            }
-            "/clear" => {
-                self.transcript.clear();
-            }
-            "/compact" => {
-                self.transcript.push(TranscriptItem::System(
-                    "Context compaction triggered.".to_string(),
-                ));
-            }
-            _ => {}
-        }
-        self.input.clear();
-        self.command_suggestions = CommandSuggestionState::default();
-    }
-
-    /// Renames the active session (or just the displayed title when no session
-    /// is active) and keeps the sessions-modal list in sync.
-    fn rename_session(&mut self, title: String) {
-        self.session_title = title.clone();
-        if let Some(session_id) = self.active_session_id {
-            if let Some(session) = self.available_sessions.iter_mut().find(|s| s.id == session_id) {
-                session.title = title;
-            }
+            app_modal::refresh_suggestions(self);
         }
     }
 
@@ -791,6 +705,7 @@ impl App {
                                 .find(|tool| tool.call_id == call_id)
                             {
                                 tool.card.is_error = is_error;
+                                tool.card.completed = true;
                             }
                             self.refresh_pending();
                         }
@@ -952,3 +867,11 @@ mod app_modals_tests;
 #[cfg(test)]
 #[path = "app_render_tests.rs"]
 mod app_render_tests;
+
+#[cfg(test)]
+#[path = "app_clipboard_tests.rs"]
+mod app_clipboard_tests;
+
+#[cfg(test)]
+#[path = "app_subagent_tests.rs"]
+mod app_subagent_tests;

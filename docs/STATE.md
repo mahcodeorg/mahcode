@@ -11,8 +11,8 @@
 - Phase 7: Terminal TUI Client (`mahcode-tui`) (100%)
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **740/740 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 128 Rust files ≤ 954 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
-**Last Updated:** 2026-10-27 (Unit 9.16B)
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **777/777 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 128 Rust files ≤ 954 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
+**Last Updated:** 2026-10-27 (clippy warning fix: `mahcode-tui` clipboard type alias + items-before-test-module)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -438,6 +438,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 746/746 tests** (2026-10-27, Phase 9 Unit 9.16B; +7 vs Unit 9.15 baseline: 4 new transcript tests incl. scrolling anchor + partially-scrolled user card, 4 new markdown tight-spacing tests, app scroll test re-based on anchor semantics) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.16B) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 954 lines (hard cap 1,000) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 clippy warning fix: `mahcode-tui` clipboard) |
+| Test Suite | `cargo test --workspace` | **Pass — 777/777 tests** (2026-10-27, Phase 9 clippy warning fix; no test changes, all existing tests pass) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 clippy warning fix: `clippy::type_complexity` resolved via new `ClipboardCopier` type alias used in `app.rs` and `app_clipboard_tests.rs`; `clippy::items_after_test_module` resolved by moving `item_copy_text` and `first_fenced_code_block` before the `clipboard_tests` module in `clipboard.rs`) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 954 / `clipboard.rs` 184 / `app_clipboard_tests.rs` 188 lines (hard cap 1,000) |
 
 ---
 
