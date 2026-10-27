@@ -11,6 +11,8 @@
 //! - [`MarkdownRenderer`] — Markdown rendering with Syntect syntax
 //!   highlighting (`markdown` module).
 //! - [`TuiError`] — error type for the TUI layer (`error` module).
+//! - [`TuiWsClient`] / [`TuiWsSender`] — WebSocket client streaming daemon
+//!   events into the TUI (`client` module).
 //!
 //! It is the 6th crate in the `mahcode` workspace, sitting on top of
 //! `mahcode-core` and talking to the `mahcode-server` WebSocket API.
@@ -30,6 +32,15 @@ pub use theme::*;
 pub mod markdown;
 pub use markdown::*;
 
+pub mod client;
+pub use client::{
+    TuiWsClient, TuiWsSender, WsClientConfig, WsCommand, WsServerMessage, TuiWsError,
+};
+
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod lib_tests;
+
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod client_tests;

@@ -193,7 +193,7 @@ fn fenced_code_block_has_language_label_box() {
         assert!(content.ends_with('│'), "content line closes with border: {content}");
     }
 
-    let bottom = line_text(&text.lines.last().unwrap());
+    let bottom = line_text(text.lines.last().unwrap());
     assert!(bottom.starts_with("└"), "bottom border: {bottom}");
     assert!(bottom.ends_with('┘'), "bottom border closes: {bottom}");
 
@@ -222,7 +222,7 @@ fn unknown_language_falls_back_gracefully() {
     let top = line_text(&text.lines[0]);
     assert!(top.starts_with("┌─ totally-unknown-language"), "label survives: {top}");
     assert!(top.ends_with('┐'));
-    let bottom = line_text(&text.lines.last().unwrap());
+    let bottom = line_text(text.lines.last().unwrap());
     assert!(bottom.starts_with("└") && bottom.ends_with('┘'));
 
     // No language at all falls back to "text".

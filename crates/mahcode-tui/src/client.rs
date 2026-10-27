@@ -1,0 +1,328 @@
+//! WebSocket client for streaming daemon events into the TUI.
+//!
+//! [`TuiWsClient`] dials `mahcode-server`'s WebSocket endpoint
+//! (`ws://127.0.0.1:4040/api/ws`), multiplexes incoming frames
+//! ([`SystemEvent`], [`Pong`], [`Subscribed`], [`Error`]) onto an internal
+//! channel, and accepts outbound control commands ([`WsCommand`]) through
+//! [`TuiWsSender`]. The wire protocol mirrors [`mahcode-server::ws`]: client
+//! commands are JSON objects tagged with `"command"`, server messages are
+//! tagged with `"kind"`.
+//!
+//! The connection is re-established automatically with a configurable
+//! backoff whenever it drops, so the TUI can treat the stream as resilient
+//! to daemon restarts.
+
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use futures_util::{SinkExt, Stream, StreamExt};
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
+
+use mahcode_core::{SessionId, SystemEvent};
+
+// ---------------------------------------------------------------------------
+// Wire protocol
+// ---------------------------------------------------------------------------
+
+/// Client-to-server control command, sent as a JSON text frame tagged with
+/// `"command"`. Mirrors [`mahcode_server::ws::ClientCommand`].
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum WsCommand {
+    /// Ping the connection; the server replies with [`WsServerMessage::Pong`].
+    Ping,
+    /// Filter subsequent events to `session_id` (`None` = every session).
+    Subscribe { session_id: Option<SessionId> },
+    /// Request cancellation of the active cancellation token for a session.
+    Cancel { session_id: SessionId },
+    /// Append a user message to a session's transcript.
+    SendMessage { session_id: SessionId, content: String },
+}
+
+/// Server-to-client message, received as a JSON text frame tagged with
+/// `"kind"`. Mirrors [`mahcode_server::ws::ServerMessage`].
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WsServerMessage {
+    /// Reply to [`WsCommand::Ping`].
+    Pong,
+    /// Confirmation of [`WsCommand::Subscribe`].
+    Subscribed { session_id: Option<SessionId> },
+    /// A live [`SystemEvent`] forwarded from the server's event bus.
+    Event(SystemEvent),
+    /// An error condition reported back to the client.
+    Error { message: String },
+}
+
+/// Configuration for [`TuiWsClient`].
+#[derive(Clone, Debug)]
+pub struct WsClientConfig {
+    /// WebSocket URL of the daemon, e.g. `ws://127.0.0.1:4040/api/ws`.
+    pub url: String,
+    /// Session to subscribe to automatically once connected (`None` = no
+    /// filter: every session's events are streamed).
+    pub session_id: Option<SessionId>,
+    /// Delay between reconnect attempts after a disconnect.
+    pub reconnect_interval: Duration,
+}
+
+impl Default for WsClientConfig {
+    fn default() -> Self {
+        Self {
+            url: "ws://127.0.0.1:4040/api/ws".to_string(),
+            session_id: None,
+            reconnect_interval: Duration::from_secs(2),
+        }
+    }
+}
+
+/// Errors produced by [`TuiWsClient`].
+#[derive(Debug, thiserror::Error)]
+pub enum TuiWsError {
+    /// The WebSocket dial or handshake failed.
+    #[error("websocket connect failed: {0}")]
+    Connect(#[source] Box<tokio_tungstenite::tungstenite::Error>),
+
+    /// Sending a command frame over the socket failed.
+    #[error("websocket send failed: {source}")]
+    Send { #[source] source: Box<tokio_tungstenite::tungstenite::Error> },
+
+    /// Serializing a command payload to JSON failed.
+    #[error("failed to serialize websocket payload: {0}")]
+    Payload(String),
+}
+
+// ---------------------------------------------------------------------------
+// TuiWsSender
+// ---------------------------------------------------------------------------
+
+/// Handle for sending control commands to a connected [`TuiWsClient`].
+///
+/// Cloning the handle shares the same underlying connection. Sends never
+/// block: commands are queued in an unbounded in-memory channel and flushed
+/// to the socket as fast as the transport allows. Commands are sent
+/// fire-and-forget: if the client has been shut down, the command is
+/// silently dropped.
+#[derive(Clone, Debug)]
+pub struct TuiWsSender {
+    tx: mpsc::UnboundedSender<WsCommand>,
+}
+
+impl TuiWsSender {
+    /// Send a command to the daemon over the WebSocket connection.
+    ///
+    /// If the client task has already shut down, the command is silently
+    /// dropped.
+    pub fn send(&self, command: WsCommand) {
+        let _ = self.tx.send(command);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TuiWsClient
+// ---------------------------------------------------------------------------
+
+/// A WebSocket client streaming daemon events into the TUI.
+///
+/// [`TuiWsClient::connect`] dials the daemon, performs the WebSocket
+/// handshake, optionally subscribes to `session_id`, and spawns a background
+/// task that reads frames, parses them as [`WsServerMessage`], and pushes
+/// them onto an internal channel. [`next`](Self::next) yields the next
+/// inbound message. Outbound commands are sent through [`TuiWsSender`].
+///
+/// The connection is re-established automatically after a disconnect, using
+/// `reconnect_interval` as the backoff. Reads and writes are performed by a
+/// single task (tungstenite 0.26 does not expose a [`split`](futures_util::stream::StreamExt::split)
+/// for [`WebSocketStream`](tokio_tungstenite::WebSocketStream)), so a frame
+/// and a command are never processed concurrently — a distinction that is
+/// invisible at the latency scales relevant to a TUI.
+#[derive(Debug)]
+pub struct TuiWsClient {
+    rx: mpsc::UnboundedReceiver<WsServerMessage>,
+    cmd_tx: mpsc::UnboundedSender<WsCommand>,
+    _task: tokio::task::JoinHandle<()>,
+}
+
+impl TuiWsClient {
+    /// Connect to the daemon and start the read/reconnect loop.
+    ///
+    /// Connection attempts are retried forever with `reconnect_interval`
+    /// backoff, so this method only returns once a connection has been
+    /// established. Callers that need to detect a dead daemon should time out
+    /// the first [`next`](Self::next) instead.
+    pub async fn connect(config: WsClientConfig) -> Result<Self, TuiWsError> {
+        let (msg_tx, msg_rx) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+
+        let task = {
+            let config = config.clone();
+            tokio::spawn(run_connection_loop(config, cmd_rx, msg_tx))
+        };
+
+        Ok(Self {
+            rx: msg_rx,
+            cmd_tx,
+            _task: task,
+        })
+    }
+
+    /// Return a cheaply cloned handle for sending commands to the daemon.
+    pub fn sender(&self) -> TuiWsSender {
+        TuiWsSender {
+            tx: self.cmd_tx.clone(),
+        }
+    }
+
+    /// Yield the next inbound server message. Returns `None` only when the
+    /// client task has shut down (for example after [`TuiWsClient`] was
+    /// dropped).
+    pub async fn next(&mut self) -> Option<WsServerMessage> {
+        self.rx.recv().await
+    }
+}
+
+impl Stream for TuiWsClient {
+    type Item = WsServerMessage;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Pin::new(&mut self.rx).poll_recv(cx)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Internal loop
+// ---------------------------------------------------------------------------
+
+/// One observed event in the read/write alternation.
+#[derive(Debug)]
+enum FrameEvent {
+    /// A text frame arrived from the server.
+    Text(String),
+    /// The socket closed (cleanly or with an error): the outer loop should
+    /// reconnect.
+    Closed,
+    /// The socket delivered a non-text frame (binary, ping, pong): ignore it.
+    Ignored,
+    /// A command arrived from the TUI through the command channel.
+    Command(Option<WsCommand>),
+}
+
+/// Whether [`run_once`] ended because the socket closed or because the
+/// command channel closed (all [`TuiWsSender`] handles were dropped).
+#[derive(Debug)]
+enum ConnectionOutcome {
+    /// The socket closed: the outer loop should reconnect.
+    Reconnect,
+    /// The command channel closed: the client was shut down; stop
+    /// reconnecting.
+    Shutdown,
+}
+
+/// Run the read/reconnect loop until the command channel closes.
+async fn run_connection_loop(
+    config: WsClientConfig,
+    mut cmd_rx: mpsc::UnboundedReceiver<WsCommand>,
+    msg_tx: mpsc::UnboundedSender<WsServerMessage>,
+) {
+    loop {
+        // All senders were dropped: the TUI no longer needs this connection.
+        if cmd_rx.is_closed() {
+            return;
+        }
+        match run_once(&config, &mut cmd_rx, &msg_tx).await {
+            Ok(ConnectionOutcome::Reconnect) => {
+                tracing::warn!(
+                    url = %config.url,
+                    "websocket connection closed; reconnecting in {:?}",
+                    config.reconnect_interval
+                );
+                tokio::time::sleep(config.reconnect_interval).await;
+            }
+            Ok(ConnectionOutcome::Shutdown) => return,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    url = %config.url,
+                    "websocket error; reconnecting in {:?}",
+                    config.reconnect_interval
+                );
+                tokio::time::sleep(config.reconnect_interval).await;
+            }
+        }
+    }
+}
+
+/// Drive one connection until the socket or command channel closes.
+///
+/// tungstenite 0.26 does not split [`WebSocketStream`](tokio_tungstenite::WebSocketStream),
+/// so one task owns the socket and alternates between reading frames and
+/// draining commands: [`tokio::select!`] observes which side is ready, and
+/// the actual socket access happens afterwards, so both sides never borrow
+/// the socket at once.
+async fn run_once(
+    config: &WsClientConfig,
+    cmd_rx: &mut mpsc::UnboundedReceiver<WsCommand>,
+    msg_tx: &mpsc::UnboundedSender<WsServerMessage>,
+) -> Result<ConnectionOutcome, TuiWsError> {
+    let (stream, _response) = tokio_tungstenite::connect_async(&config.url)
+        .await
+        .map_err(|error| TuiWsError::Connect(Box::new(error)))?;
+    let mut stream = stream;
+
+    // Automatically subscribe to the configured session upon connect, so the
+    // TUI receives only events for the session it cares about.
+    if let Some(session_id) = config.session_id {
+        let command = WsCommand::Subscribe {
+            session_id: Some(session_id),
+        };
+        let payload = serde_json::to_string(&command)
+            .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+        stream
+            .send(TungsteniteMessage::text(payload))
+            .await
+            .map_err(|error| TuiWsError::Send { source: Box::new(error) })?;
+    }
+
+    loop {
+        let event = tokio::select! {
+            // Inbound frames from the daemon.
+            frame = stream.next() => match frame {
+                Some(Ok(TungsteniteMessage::Text(payload))) => {
+                    FrameEvent::Text(payload.to_string())
+                }
+                Some(Ok(TungsteniteMessage::Close(_))) | None => FrameEvent::Closed,
+                Some(Ok(_)) => FrameEvent::Ignored, // binary frames, pings, pongs
+                Some(Err(_)) => FrameEvent::Closed,
+            },
+            // Outbound commands from the TUI.
+            command = cmd_rx.recv() => FrameEvent::Command(command),
+        };
+
+        match event {
+            FrameEvent::Text(payload) => {
+                if let Ok(message) = serde_json::from_str::<WsServerMessage>(&payload) {
+                    let _ = msg_tx.send(message);
+                } else {
+                    tracing::warn!(payload = %payload, "unparseable websocket message");
+                }
+            }
+            FrameEvent::Closed => return Ok(ConnectionOutcome::Reconnect),
+            FrameEvent::Ignored => {}
+            FrameEvent::Command(Some(command)) => {
+                let payload = serde_json::to_string(&command)
+                    .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+                if stream
+                    .send(TungsteniteMessage::text(payload))
+                    .await
+                    .is_err()
+                {
+                    return Ok(ConnectionOutcome::Reconnect); // socket died: reconnect
+                }
+            }
+            FrameEvent::Command(None) => return Ok(ConnectionOutcome::Shutdown),
+        }
+    }
+}

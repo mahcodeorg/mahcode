@@ -15,6 +15,10 @@ fn root_re_exports_are_usable() {
 
     let _event: TuiEvent = TuiEvent::Tick;
     let _error: TuiError = TuiError::Channel("shutdown".to_string());
+
+    let _config: WsClientConfig = Default::default();
+    let _command: WsCommand = WsCommand::Ping;
+    let _message: WsServerMessage = WsServerMessage::Pong;
 }
 
 #[test]
@@ -27,6 +31,17 @@ fn exported_types_are_send_sync_and_static() {
     assert_send_sync_static::<TerminalGuard>();
     assert_send_sync_static::<TuiError>();
     assert_send_sync_static::<MarkdownRenderer>();
+    assert_send_sync_static::<WsClientConfig>();
+    assert_send_sync_static::<WsCommand>();
+    assert_send_sync_static::<WsServerMessage>();
+    assert_send_sync_static::<TuiWsSender>();
+}
+
+#[test]
+fn tui_ws_client_is_send() {
+    fn assert_send<T: Send + 'static>() {}
+
+    assert_send::<TuiWsClient>();
 }
 
 #[test]

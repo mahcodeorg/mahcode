@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 6 (`frontend/` Web UI) COMPLETE (100%) — All units 6.1–6.7 shipped. React SPA embedded in `mahcode-server` with `rust-embed`, static serving tested, audited by `frontend-reviewer` (verdict: PASS), accessibility and clean hook patterns verified. 423/423 tests pass across workspace; zero clippy warnings; frontend build and lint pass with 0 errors. Transitioning to Phase 7: Terminal TUI Client (`mahcode-tui`).
+**Current Status:** Phase 6 (`frontend/` Web UI) COMPLETE (100%) — All units 6.1–6.7 shipped. Phase 7 Unit 7.3 (TUI WebSocket client) COMPLETE. `cargo check --workspace`, `cargo test --workspace` (469/469 tests), and `cargo clippy --workspace -- -D warnings` all pass cleanly with zero warnings.
 **Last Updated:** 2026-10-27
 **Active Lead Agent:** `rust-coder` via WireLLM (dispatched by Orchestrator)
 
@@ -10,8 +10,8 @@
 
 `mahcode` is a clean, pure-Rust implementation of an autonomous coding agent harness. It adheres to **OpenCode**'s tool contracts and hierarchical subagent session model, while adopting and improving upon **J-Code**'s TUI and markdown rendering capabilities (without J-Code's ~90 micro-crates or 3,000+ line monolithic files).
 
-- **Current Step:** Phase 6 — High-Fidelity Web UI complete (Units 6.1–6.7).
-- **Next Step:** Phase 7 — Terminal TUI Client (`mahcode-tui`).
+- **Current Step:** Phase 7 Unit 7.3 — WebSocket client (`TuiWsClient` / `TuiWsSender`) complete in `crates/mahcode-tui`; `cargo test -p mahcode-tui` passes 47/47.
+- **Next Step:** Phase 7 — remaining TUI units (event loop wiring, render loop), then Phase 8 CLI & Polish.
 
 ---
 
@@ -26,7 +26,7 @@
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
-| **Phase 7** | Terminal TUI Client (`mahcode-tui`) | In progress | 10% | Unit 7.1 crate scaffolding complete; ratatui, syntect markdown rendering, WebSocket client remaining |
+| **Phase 7** | Terminal TUI Client (`mahcode-tui`) | In progress | 30% | Units 7.1–7.3 complete: crate scaffolding, theme/event/terminal/markdown modules, and `TuiWsClient`/`TuiWsSender` WebSocket client with auto-reconnect (12 new tests). |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
 ---
@@ -100,6 +100,7 @@
 
 - [x] **Unit 7.1**: `mahcode-tui` crate setup — root `Cargo.toml` members + workspace deps (`ratatui = "0.30"`, `crossterm = { "0.29", event-stream }`), `Cargo.toml` for the new crate, `error.rs` (`TuiError`: `Io`, `Crossterm`, `Channel`, `NotActive`), `theme.rs` + `theme_tests.rs` (`TuiTheme` dark palette + `Style` helpers), `event.rs` + `event_tests.rs` (`TuiEvent`, `EventHandler` with crossterm `EventStream` + tick multiplexing, cancellation on `Drop`), `terminal.rs` + `terminal_tests.rs` (`TerminalGuard` RAII raw mode / alternate screen), `lib.rs` + `lib_tests.rs` (public re-exports). All gates pass: `cargo check --workspace`, `cargo test --workspace` (439/439; +17 `mahcode-tui`), `cargo clippy --workspace -- -D warnings` (zero warnings), all files ≤ 1,000 lines.
 - [x] **Unit 7.2**: Terminal Markdown & Syntect syntax highlighting — root `Cargo.toml` workspace deps `pulldown-cmark = "0.12"` and `syntect` (default-features off, `default-syntaxes`, `default-themes`, `parsing`, `regex-fancy` — the last is required because `parsing` alone does not pull in a regex engine in syntect 5.3), `crates/mahcode-tui/Cargo.toml` wired both as workspace deps, `src/markdown.rs` (`MarkdownRenderer` with lazily initialized `SyntaxSet`/`ThemeSet` via `OnceLock`, `render(&self, markdown, theme, width) -> Text<'static>` supporting headings H1–H3 with `# `/`## `/`### ` markers in accent+bold, paragraphs with bold/italic/strikethrough/inline-code spans on a distinct surface background, blockquotes with `│ ` muted borders, unordered `• ` and ordered `1. ` lists with nested-indent handling, fenced code blocks in a `┌─ lang ───┐` bordered box with Syntect highlighting from the `base16-ocean.dark` theme and Plain-Text fallback for unknown languages, horizontal rules `───`, and word wrapping at `width`), sibling `src/markdown_tests.rs` (34 tests), `lib.rs` re-export plus `lib_tests.rs` coverage. All gates pass: `cargo check --workspace`, `cargo test -p mahcode-tui` (34/34), `cargo clippy -p mahcode-tui -- -D warnings` (zero warnings), all files ≤ 1,000 lines (`markdown.rs` 722, `markdown_tests.rs` 303).
+- [x] **Unit 7.3**: WebSocket client & daemon streaming sync — `crates/mahcode-tui/Cargo.toml` adds `tokio-tungstenite = { workspace = true }`; new `src/client.rs` (`WsClientConfig`, `WsCommand` with `#[serde(tag = "command", rename_all = "snake_case")]`, `WsServerMessage` with `#[serde(tag = "kind", rename_all = "snake_case")]` mirroring `mahcode-server::ws` contracts, `TuiWsError`, fire-and-forget `TuiWsSender`, and `TuiWsClient` dialing via `tokio_tungstenite::connect_async`, auto-subscribing to `session_id` on connect, routing parsed `WsServerMessage`s onto an `mpsc` channel, exposing `next()` + `Stream` impl, and auto-reconnecting with `reconnect_interval` backoff; single-task read/write alternation since tungstenite 0.26 exposes no `WebSocketStream` split); sibling `src/client_tests.rs` (12 tests: wire-format serialization round-trips, default config, ping/pong, subscribe ack + auto-subscribe, server `Event`/`Error` delivery, outbound `Cancel`/`Ping` delivery, sender clone semantics, reconnect resubscribe + post-reconnect event delivery, unparseable-frame skipping, shutdown behavior) all driving a real TCP listener + `tokio_tungstenite::accept_async` server — no mocks; `lib.rs` gains `pub mod client` and re-exports `TuiWsClient`, `TuiWsSender`, `WsClientConfig`, `WsCommand`, `WsServerMessage`, `TuiWsError`; `lib_tests.rs` extended with re-export and `Send + Sync + 'static` coverage. All gates pass: `cargo check --workspace`, `cargo test --workspace` (469/469; +13 `mahcode-tui` vs Unit 7.2), `cargo clippy --workspace -- -D warnings` (zero warnings); largest new file `client_tests.rs` 512 lines (hard cap 1,000; target ≤350 — cohesive test file, intentionally not micro-split).
 
 ---
 
@@ -217,6 +218,10 @@
 | Test Suite | `cargo test -p mahcode-tui` | **Pass — 34/34 `mahcode-tui` tests** (2026-10-27, Phase 7 Unit 7.2; workspace `cargo test --workspace`: 456/456) |
 | Linter | `cargo clippy -p mahcode-tui -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 7 Unit 7.2) |
 | Max File Size (<1,000 lines) | `wc -l` script check | **Compliant** — largest `mahcode-tui` files markdown.rs 722 / markdown_tests.rs 303 (hard cap 1,000; target ≤350) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 7 Unit 7.3) |
+| Test Suite | `cargo test --workspace` | **Pass — 469/469 tests** (2026-10-27, Phase 7 Unit 7.3; +13 `mahcode-tui`: 47/47 crate tests) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 7 Unit 7.3) |
+| Max File Size (<1,000 lines) | `wc -l` script check | **Compliant** — largest `mahcode-tui` files markdown.rs 722 / client_tests.rs 512 / markdown_tests.rs 303 (hard cap 1,000; target ≤350; client_tests.rs is a cohesive test file kept intact rather than micro-split) |
 
 ---
 
