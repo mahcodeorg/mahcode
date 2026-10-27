@@ -6,6 +6,8 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$PROJECT_ROOT/target/release/mahcode"
+DEBUG_BIN="$PROJECT_ROOT/target/debug/mahcode"
+CARGO_BIN="$HOME/.cargo/bin/mahcode"
 PORT="${PORT:-4040}"
 HOST="${HOST:-127.0.0.1}"
 PID_FILE="/tmp/mahcode-daemon.pid"
@@ -14,7 +16,11 @@ LOG_FILE="/tmp/mahcode-daemon.log"
 build() {
     echo "==> Building release binary..."
     cargo build --release -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
-    echo "==> Built: $BIN"
+    echo "==> Building debug binary (so target/debug/mahcode is also fresh)..."
+    cargo build -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
+    echo "==> Installing to $CARGO_BIN..."
+    cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force
+    echo "==> Built and installed."
 }
 
 get_pid() {
