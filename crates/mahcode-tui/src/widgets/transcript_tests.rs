@@ -460,7 +460,7 @@ fn transcript_widget_system_hint_wraps_across_rows_at_narrow_width() {
         renderer: &renderer(),
         width: 20,
         agent_label: "Code",
-        model_label: "wirellm/main",
+        model_label: "main",
     };
     let area = Rect::new(0, 0, 20, 10);
     let buf = render_to_buffer(widget, area);
@@ -504,7 +504,7 @@ fn transcript_widget_system_error_hint_uses_danger_color() {
         renderer: &renderer(),
         width: 60,
         agent_label: "Code",
-        model_label: "wirellm/main",
+        model_label: "main",
     };
     let area = Rect::new(0, 0, 60, 10);
     let buf = render_to_buffer(widget, area);
@@ -521,7 +521,7 @@ fn transcript_widget_system_error_hint_uses_danger_color() {
         renderer: &renderer(),
         width: 60,
         agent_label: "Code",
-        model_label: "wirellm/main",
+        model_label: "main",
     };
     let ok_buf = render_to_buffer(ok_widget, area);
     assert!(ok_buf.content().iter().any(|cell| {

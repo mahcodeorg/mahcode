@@ -200,9 +200,10 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 ///    `Idle` (or `Faulted` on failure), emit the status change, and release the
 ///    cancellation token.
 ///
-/// The default model is always `"wirellm/main"` since WireLLM is the default provider regardless of the environment.
+/// The default model is `"main"` — the `wirellm/` provider prefix is stripped
+/// before the model id reaches the provider (see [`dispatch_turn`]).
 fn resolve_default_model() -> String {
-    "wirellm/main".to_string()
+    "main".to_string()
 }
 
 /// Execute one agent turn triggered by a client `SendMessage` command.
@@ -323,7 +324,14 @@ pub async fn dispatch_turn(
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider(&state);
-    let effective_model = model.unwrap_or_else(resolve_default_model);
+    let chosen_model = model.unwrap_or_else(resolve_default_model);
+    // Strip the `wirellm/` provider prefix so providers receive the bare model
+    // id (e.g. `wirellm/main` -> `main`), whether it comes from the client or
+    // from [`resolve_default_model`].
+    let normalized_model = chosen_model
+        .strip_prefix("wirellm/")
+        .unwrap_or(&chosen_model)
+        .to_string();
     let config = ContextConfig {
         system_prompt: Some(
             "You are mahcode, an autonomous coding assistant. Use the available tools to help the user."
@@ -332,7 +340,7 @@ pub async fn dispatch_turn(
         instruction_files: vec![PathBuf::from("AGENTS.md")],
         workspace_root,
         max_context_tokens: 128_000,
-        model: Some(effective_model),
+        model: Some(normalized_model),
     };
     let assembler = ContextAssembler::new(config).with_messages(history);
 

@@ -35,7 +35,7 @@ fn input_state_defaults() {
     assert_eq!(state.history_index, None);
     assert!(state.is_empty());
     assert_eq!(state.agent_label, "Code");
-    assert_eq!(state.model_label, "wirellm/main");
+    assert_eq!(state.model_label, "main");
     assert_eq!(state.reasoning_label, "high");
 }
 
@@ -300,7 +300,7 @@ fn input_widget_renders_agent_model_reasoning_subline() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("Code · wirellm/main · high"));
+    assert!(text.contains("Code · main · high"));
 
     // Subline sits on the bottom row inside the card (row 3 of a 5-row
     // area: top padding row 1, text rows 1-2, subline row 3, bottom pad
@@ -315,13 +315,13 @@ fn input_widget_renders_agent_model_reasoning_subline() {
     // Model name follows "Code · ".
     let model_col = 3 + "Code · ".chars().count();
     let model_cell = &buf.content()[subline_row + model_col];
-    assert_eq!(model_cell.symbol(), "w");
+    assert_eq!(model_cell.symbol(), "m");
     // Model name: bright (bold primary) text.
     assert_eq!(model_cell.fg, theme().text_primary);
     assert!(model_cell.modifier.contains(Modifier::BOLD));
 
     // Reasoning indicator follows the model and a separator.
-    let reasoning_col = model_col + "wirellm/main".chars().count() + 3;
+    let reasoning_col = model_col + "main".chars().count() + 3;
     let reasoning_cell = &buf.content()[subline_row + reasoning_col];
     assert_eq!(reasoning_cell.symbol(), "h");
     assert_eq!(reasoning_cell.fg, theme().warning);
@@ -345,7 +345,7 @@ fn input_widget_subline_has_bottom_padding() {
         assert_eq!(cell.bg, BOX_BG);
     }
     let text = all_text(&buf);
-    assert!(text.contains("Code · wirellm/main · high"));
+    assert!(text.contains("Code · main · high"));
 }
 
 #[test]

@@ -66,7 +66,7 @@ impl Default for InputState {
             history: Vec::new(),
             history_index: None,
             agent_label: "Code".to_string(),
-            model_label: "wirellm/main".to_string(),
+            model_label: "main".to_string(),
             reasoning_label: "high".to_string(),
         }
     }

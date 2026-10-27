@@ -115,7 +115,7 @@ fn widgets_render_without_panicking() {
             renderer: &renderer,
             width: 40,
             agent_label: "Code",
-            model_label: "wirellm/main",
+            model_label: "main",
         },
         area,
         &mut buf,

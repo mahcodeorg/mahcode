@@ -29,7 +29,7 @@ fn render_draws_body_input_and_status_without_panicking() {
     assert!(!text.contains("Type a message..."));
     assert!(text.contains("/work/mahcode:main"));
     assert!(text.contains("0.0K (0%)"));
-    assert!(text.contains("Code · wirellm/main · high"));
+    assert!(text.contains("Code · main · high"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
 }
@@ -344,7 +344,7 @@ fn render_shows_turn_footer_after_completion() {
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("Done."));
-    assert!(text.contains("Code · wirellm/main · 1.2s"));
+    assert!(text.contains("Code · main · 1.2s"));
     assert!(!text.contains("+ Thought ·"));
     // Agent name: magenta bold ("Code").
     assert!(buf.content().iter().any(|cell| {

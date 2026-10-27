@@ -113,14 +113,14 @@ fn ws_command_serializes_with_command_tag() {
 
     // Round-trip: explicit model survives serialization.
     let command: WsCommand = serde_json::from_str(
-        r#"{"command":"send_message","session_id":"00000000-0000-0000-0000-000000000000","content":"hi","model":"wirellm/main"}"#,
+        r#"{"command":"send_message","session_id":"00000000-0000-0000-0000-000000000000","content":"hi","model":"main"}"#,
     )
     .expect("deserializes");
     assert!(
         matches!(
             command,
             WsCommand::SendMessage { ref content, ref model, .. }
-                if content == "hi" && model.as_deref() == Some("wirellm/main")
+                if content == "hi" && model.as_deref() == Some("main")
         ),
         "unexpected: {command:?}"
     );

@@ -48,7 +48,7 @@ fn defaults_when_no_config_files_exist() {
     let config = load_config(None, Some(&project)).expect("load succeeds with no files");
     assert_eq!(config.server_port(), 4040);
     assert_eq!(config.server_host(), "127.0.0.1");
-    assert_eq!(config.default_model.as_deref(), Some("wirellm/main"));
+    assert_eq!(config.default_model.as_deref(), Some("main"));
     assert_eq!(config.default_agent.as_deref(), None);
     assert_eq!(
         config.wirellm_url.as_deref(),

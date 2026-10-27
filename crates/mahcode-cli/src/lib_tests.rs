@@ -65,7 +65,7 @@ fn mahcode_config_defaults() {
     let config = MahcodeConfig::default();
     assert_eq!(config.server_port(), 4040);
     assert_eq!(config.server_host(), "127.0.0.1");
-    assert_eq!(config.default_model.as_deref(), Some("wirellm/main"));
+    assert_eq!(config.default_model.as_deref(), Some("main"));
     assert!(config.default_agent.is_none());
     assert_eq!(
         config.wirellm_url.as_deref(),

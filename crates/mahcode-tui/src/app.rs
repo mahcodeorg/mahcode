@@ -172,7 +172,7 @@ impl Default for App {
             active_session_id: None,
             subagents: Vec::new(),
             overseer_runs: Vec::new(),
-            active_model: Some("wirellm/main".to_string()),
+            active_model: Some("main".to_string()),
             modal_selected: 0,
             modal_filter: String::new(),
             session_token_usage: TokenUsage::default(),

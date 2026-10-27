@@ -36,7 +36,7 @@ pub struct MahcodeConfig {
 impl Default for MahcodeConfig {
     fn default() -> Self {
         Self {
-            default_model: Some("wirellm/main".to_string()),
+            default_model: Some("main".to_string()),
             default_agent: None,
             server_port: Some(4040),
             server_host: Some("127.0.0.1".to_string()),

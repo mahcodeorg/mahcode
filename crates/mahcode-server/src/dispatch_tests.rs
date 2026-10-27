@@ -511,4 +511,66 @@ async fn wirellm_url_resolves_to_openai_provider() {
     .await;
 }
 
+#[tokio::test]
+async fn wirellm_prefix_is_stripped_from_client_model() {
+    // A client-supplied `wirellm/main` model id must be normalized to `main`
+    // before it reaches the provider as `CompletionRequest::model`, while a
+    // non-prefixed model id passes through unchanged.
+    let Fixture {
+        mut state,
+        bus,
+        session_id,
+        ..
+    } = fixture();
+    let mut rx = bus.subscribe();
+
+    let provider = Arc::new(ScriptedProvider::new(vec![vec![
+        StreamChunk::Content("ok".to_string()),
+        StreamChunk::Done(None),
+    ]]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(
+        state.clone(),
+        session_id,
+        "say ok".to_string(),
+        Some("wirellm/main".to_string()),
+    )
+    .await;
+
+    let session = state
+        .db
+        .get_session(&session_id)
+        .expect("session loads")
+        .expect("session exists");
+    assert_eq!(session.status, SessionStatus::Idle);
+
+    // Session finished idle and released its cancellation token.
+    assert!(
+        state
+            .active_cancellations
+            .read()
+            .expect("lock not poisoned")
+            .get(&session_id)
+            .is_none()
+    );
+
+    // Lifecycle events: running, then idle.
+    let events = collect_events(&mut rx).await;
+    let statuses: Vec<SessionStatus> = events
+        .iter()
+        .filter_map(|event| match event {
+            SystemEvent::SessionStatusChanged { status, .. } => Some(*status),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(statuses, vec![SessionStatus::Running, SessionStatus::Idle]);
+
+    // The provider received exactly one request carrying the normalized model
+    // id (`wirellm/main` -> `main`), with the guard dropped before any await.
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].model, "main");
+}
+
 
