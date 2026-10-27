@@ -80,9 +80,41 @@ fn transcript_widget_renders_user_message() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("You"));
+    // The clunky "You" header is gone...
+    assert!(!text.contains("You"));
+    // ...and the whole message is rendered in the user message color with a
+    // subtle prefix marking the turn.
+    assert!(text.contains("› "));
     assert!(text.contains("hello world"));
     assert!(!text.contains("**"));
+    assert!(buf
+        .content()
+        .iter()
+        .any(|cell| cell.style().fg == Some(Color::Rgb(147, 197, 253))));
+}
+
+#[test]
+fn transcript_widget_renders_user_message_in_user_color() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::User("thank you".to_string()));
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 60,
+    };
+    let area = Rect::new(0, 0, 60, 10);
+    let buf = render_to_buffer(widget, area);
+
+    let text = all_text(&buf);
+    assert!(!text.contains("You"));
+    assert!(text.contains("› "));
+    assert!(text.contains("thank you"));
+    // Every cell of the user message carries the user message color.
+    assert!(buf
+        .content()
+        .iter()
+        .any(|cell| cell.style().fg == Some(Color::Rgb(147, 197, 253))));
 }
 
 #[test]
@@ -197,7 +229,7 @@ fn transcript_widget_auto_scrolls_to_bottom() {
 
     let text = all_text(&buf);
     assert!(text.contains("second"));
-    // Total content is 5 lines ("You", "first", "", "You", "second");
+    // Total content is 5 lines ("› ", "first", "", "› ", "second");
     // the viewport inner height is 1, so auto-scroll clamped the offset to
     // max_scroll = 4 after rendering.
     assert_eq!(state.scroll_offset, 4);

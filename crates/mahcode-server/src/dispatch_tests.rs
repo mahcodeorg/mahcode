@@ -452,4 +452,46 @@ async fn provider_error_marks_session_faulted() {
     );
 }
 
+#[tokio::test]
+async fn step_progress_is_published_to_event_bus() {
+    with_provider_env_removed(|| async {
+        let Fixture {
+            mut state,
+            bus,
+            session_id,
+            ..
+        } = fixture();
+        let mut rx = bus.subscribe();
+
+        let provider = Arc::new(ScriptedProvider::new(vec![vec![
+            StreamChunk::Content("done. ".to_string()),
+            StreamChunk::Usage(TokenUsage {
+                input_tokens: 12,
+                output_tokens: 6,
+                ..Default::default()
+            }),
+            StreamChunk::Done(None),
+        ]]));
+        state.provider = Some(provider);
+
+        dispatch_turn(state.clone(), session_id, "say done".to_string()).await;
+
+        let events = collect_events(&mut rx).await;
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                SystemEvent::StepProgress { token_usage, .. }
+                    if *token_usage
+                        == TokenUsage {
+                            input_tokens: 12,
+                            output_tokens: 6,
+                            ..Default::default()
+                        }
+            )),
+            "expected a StepProgress event carrying token usage, got: {events:?}"
+        );
+    })
+    .await;
+}
+
 

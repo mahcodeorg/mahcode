@@ -11,7 +11,7 @@
 - Phase 7: Terminal TUI Client (`mahcode-tui`) (100%)
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **660/660 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 120 Rust files ≤ 949 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **692/692 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 126 Rust files ≤ 994 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
 **Last Updated:** 2026-10-27
 **Active Lead Agent:** Orchestrator / Manager
 
@@ -41,7 +41,7 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | **DONE** | 100% | Theme, event loop, terminal guard, markdown + syntect, widgets, WebSocket client, split drawers, modals, double-ESC abort, review sign-off (135 tests) |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | **DONE** | 100% | Binary entry point, layered config, daemon auto-spawn, handlers, E2E tests, review sign-off (49 tests) |
-| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **IN PROGRESS** | 86% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
+| **Phase 9** | TUI OpenCode Polish & End-to-End Live Harness | **DONE** | 100% | Handshake & session binding (9.1), slash commands & modals (9.2), daemon runner dispatch (9.3), input box visual polish (9.4), floating command hints (9.5), focused search modals (9.6), clean transcript & telemetry (9.7) |
 
 ---
 
@@ -151,9 +151,13 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
   - Inverted cyan selection highlight bar (`bg-cyan text-black`).
   - Bottom action hints: `Connect an integration ctrl+a    Favorite ctrl+f`.
   - Same pattern applied to `Sessions` modal with project directory badges.
-- [ ] **Unit 9.7**: Clean Transcript Styling & Live Telemetry —
-  - Remove "You" header label above user messages; render user messages in a distinct, high-contrast cyan/accent color without clutter.
-  - Wire live token telemetry into footer metrics (`33.5K (3%)`) and Tab side telemetry panel.
+- [x] **Unit 9.7**: Clean Transcript Styling & Live Telemetry —
+  - Removed the `"You"` header above user messages in `TranscriptItem::User`; the whole message now renders in a distinct high-contrast color (`Color::Rgb(147, 197, 253)`) with a subtle `› ` prefix.
+  - `App` gains `pub session_token_usage: TokenUsage`; `SystemEvent::StepProgress` events are accumulated into it (gated on the active session) and `token_metric()` reports `{total_k:.1}K ({percent}%)` of the 128,000 token context window.
+  - `dispatch.rs` already wires `state.event_bus` into `SessionRunner`, which publishes `StepProgress` per step; a new dispatch test verifies the bus emission.
+  - The `Tab`-toggled telemetry side panel now renders a rich readout: context-window gauge (`{total} / 128,000 ({percent}%)` with a filled bar), token breakdown (input/output/reasoning/cache read/write), active model and provider, and active subagent count.
+  - Telemetry rendering lives in the new `crates/mahcode-tui/src/telemetry.rs` (+ `telemetry_tests.rs`) to keep `app.rs` under the 1,000-line cap (937 lines).
+  - Tests: `transcript_tests.rs` verifies `"You"` is gone and user text carries the user color; `app_tests.rs` verifies `StepProgress` accumulation, `token_metric()`, session filtering, and the telemetry drawer readout; `dispatch_tests.rs` verifies `StepProgress` bus emission.
 
 ### Phase 8: CLI & Polish (`mahcode-cli`) — DONE (100%)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
@@ -353,6 +357,10 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 683/683 tests** (2026-10-27, Phase 9 Unit 9.6; +8 vs Unit 9.5 baseline: `mahcode-tui` 198/198 incl. 30 new modals tests + 6 new app modal tests) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.6) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 892 / `app_tests.rs` 874 lines; new `app_modals_tests.rs` 123 lines (hard cap 1,000) |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 9 Unit 9.7) |
+| Test Suite | `cargo test --workspace` | **Pass — 692/692 tests** (2026-10-27, Phase 9 Unit 9.7; +9 vs Unit 9.6 baseline: 2 new transcript tests, 4 new app tests, 3 new telemetry tests, 1 new dispatch test) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 9 Unit 9.7) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `app.rs` 937 / `app_tests.rs` 994 lines; new `telemetry.rs` 91 / `telemetry_tests.rs` 97 lines (hard cap 1,000) |
 
 ---
 

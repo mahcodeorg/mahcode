@@ -6,7 +6,8 @@ use super::*;
 
 use crate::{QuestionState, TuiModal, TranscriptItem, WsCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mahcode_core::{MessageId, SessionId, SystemEvent};
+use ratatui::style::Color;
+use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect};
 use ratatui::Terminal;
 
@@ -326,20 +327,134 @@ fn render_draws_header_and_input_without_panicking() {
 }
 
 #[test]
-fn status_line_shows_cwd_branch_and_token_metric() {
+fn status_line_shows_session_token_metric() {
     let mut app = App::new();
     app.cwd = "/Users/nc/work/mahcode".to_string();
     app.git_branch = "feature-input-box".to_string();
-    app.context_tokens_used = 33_500;
-    app.context_tokens_limit = 1_000_000;
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
+        session_id: session,
+        step_index: 0,
+        token_usage: TokenUsage {
+            input_tokens: 33_500,
+            ..Default::default()
+        },
+        duration_ms: 0,
+    }));
+
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     let text = buf_text(&buf);
 
     assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
-    assert!(text.contains("33.5K (3%)"));
+    // 33,500 total tokens out of the 128,000 context window: "33.5K (26%)".
+    assert!(text.contains("33.5K (26%)"));
     assert!(text.contains("ctrl+p commands"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
+}
+
+#[test]
+fn status_line_shows_zero_token_metric_before_any_usage() {
+    let mut app = App::new();
+    app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.git_branch = "main".to_string();
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let text = buf_text(&buf);
+
+    assert!(text.contains("0.0K (0%)"));
+    assert_eq!(app.session_token_usage.total(), 0);
+}
+
+#[test]
+fn step_progress_accumulates_token_usage() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+
+    let usage = TokenUsage {
+        input_tokens: 10_000,
+        output_tokens: 4_000,
+        reasoning_tokens: 1_000,
+        cache_read_tokens: 500,
+        cache_write_tokens: 250,
+    };
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
+        session_id: session,
+        step_index: 0,
+        token_usage: usage,
+        duration_ms: 42,
+    }));
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
+        session_id: session,
+        step_index: 1,
+        token_usage: usage,
+        duration_ms: 43,
+    }));
+
+    assert_eq!(app.session_token_usage.input_tokens, 20_000);
+    assert_eq!(app.session_token_usage.output_tokens, 8_000);
+    assert_eq!(app.session_token_usage.reasoning_tokens, 2_000);
+    assert_eq!(app.session_token_usage.cache_read_tokens, 1_000);
+    assert_eq!(app.session_token_usage.cache_write_tokens, 500);
+    // 28,000 total tokens / 128,000 context window = 21%.
+    assert_eq!(app.token_metric(), "28.0K (21%)");
+
+    // Step progress for another session never bleeds into this app's
+    // accounting.
+    let other = SessionId::new();
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
+        session_id: other,
+        step_index: 0,
+        token_usage: TokenUsage {
+            input_tokens: 999_999,
+            ..Default::default()
+        },
+        duration_ms: 0,
+    }));
+    assert_eq!(app.session_token_usage.input_tokens, 20_000);
+    assert_eq!(app.token_metric(), "28.0K (21%)");
+}
+
+#[test]
+fn telemetry_drawer_renders_readout() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) });
+    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
+        session_id: session,
+        step_index: 0,
+        token_usage: TokenUsage {
+            input_tokens: 5_000,
+            output_tokens: 3_000,
+            ..Default::default()
+        },
+        duration_ms: 0,
+    }));
+    app.subagents.push(SubagentInfo {
+        session_id: session,
+        agent: "rust-coder".to_string(),
+        status: "running".to_string(),
+    });
+    app.side_panel = SidePanelMode::Telemetry;
+
+    app.active_model = Some("claude".to_string());
+    // Render wide enough that the side drawer does not clip readout lines.
+    let buf = render_app(&app, Rect::new(0, 0, 200, 60));
+    let text = buf_text(&buf);
+
+    assert!(text.contains("Telemetry"));
+    assert!(text.contains("Context Window"));
+    assert!(text.contains("8,000 / 128,000 (6%)"));
+    assert!(text.contains("Token Breakdown"));
+    assert!(text.contains("Input tokens:"));
+    assert!(text.contains("Output tokens:"));
+    assert!(text.contains("Reasoning tokens:"));
+    assert!(text.contains("Cache read:"));
+    assert!(text.contains("Cache write:"));
+    assert!(text.contains("Active Model: claude"));
+    assert!(text.contains("Provider: —"));
+    assert!(text.contains("Active Subagents: 1"));
 }
 
 #[test]
@@ -380,8 +495,13 @@ fn render_shows_transcript_items() {
     app.transcript.push(TranscriptItem::User("ping".to_string()));
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
+    // No "You" header; the user message is styled in the user color.
+    assert!(!text.contains("You"));
     assert!(text.contains("ping"));
-    assert!(text.contains("You"));
+    assert!(buf
+        .content()
+        .iter()
+        .any(|cell| cell.style().fg == Some(Color::Rgb(147, 197, 253))));
 }
 
 #[test]

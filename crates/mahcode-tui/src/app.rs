@@ -9,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::{Line, Span};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
 use crate::layout::{header_chunks, layout, modal_rect};
@@ -22,7 +22,10 @@ use crate::widgets::commands::suggestion_popup_rect;
 use crate::{
     MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
-use mahcode_core::{MessageId, SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
+
+/// Context window size used for telemetry percentages and gauges.
+pub(crate) const CONTEXT_TOKEN_LIMIT: u64 = 128_000;
 
 /// Information about a tracked child subagent session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,10 +134,9 @@ pub struct App {
     pub modal_selected: usize,
     /// Filter text typed into the active list-based modal.
     pub modal_filter: String,
-    /// Tokens consumed in the active context window, for the footer metric.
-    pub context_tokens_used: u64,
-    /// Token limit of the active context window, for the footer metric.
-    pub context_tokens_limit: u64,
+    /// Live token accounting for the active session, accumulated from
+    /// [`SystemEvent::StepProgress`] events streamed by the daemon.
+    pub session_token_usage: TokenUsage,
     /// Current working directory for the bottom status line.
     pub cwd: String,
     /// Current git branch for the bottom status line.
@@ -162,8 +164,7 @@ impl Default for App {
             active_model: Some("claude-3-7-sonnet".to_string()),
             modal_selected: 0,
             modal_filter: String::new(),
-            context_tokens_used: 0,
-            context_tokens_limit: 0,
+            session_token_usage: TokenUsage::default(),
             cwd: String::new(),
             git_branch: String::new(),
             pending_assistant: None,
@@ -189,8 +190,7 @@ impl Clone for App {
             active_model: self.active_model.clone(),
             modal_selected: self.modal_selected,
             modal_filter: self.modal_filter.clone(),
-            context_tokens_used: self.context_tokens_used,
-            context_tokens_limit: self.context_tokens_limit,
+            session_token_usage: self.session_token_usage,
             cwd: self.cwd.clone(),
             git_branch: self.git_branch.clone(),
             pending_assistant: self.pending_assistant.clone(),
@@ -216,8 +216,7 @@ impl std::fmt::Debug for App {
             .field("active_model", &self.active_model)
             .field("modal_selected", &self.modal_selected)
             .field("modal_filter", &self.modal_filter)
-            .field("context_tokens_used", &self.context_tokens_used)
-            .field("context_tokens_limit", &self.context_tokens_limit)
+            .field("session_token_usage", &self.session_token_usage)
             .field("cwd", &self.cwd)
             .field("git_branch", &self.git_branch)
             .field("pending_assistant", &self.pending_assistant)
@@ -232,13 +231,17 @@ impl App {
         Self::default()
     }
 
-    /// Footer right-hand token metric, e.g. `"33.5K (3%)"` or `"0.0K (0%)"`.
+    /// Footer right-hand token metric, e.g. `"33.5K (26%)"` or `"0.0K (0%)"`.
+    ///
+    /// Computed dynamically from [`App::session_token_usage`]: total billable
+    /// tokens (input + output) as a kilo value, plus the percent of the
+    /// `CONTEXT_TOKEN_LIMIT` context window consumed.
     fn token_metric(&self) -> String {
-        let used_k = self.context_tokens_used as f64 / 1_000.0;
-        let percent = self
-            .context_tokens_used
+        let total = self.session_token_usage.total();
+        let used_k = total as f64 / 1_000.0;
+        let percent = total
             .saturating_mul(100)
-            .checked_div(self.context_tokens_limit)
+            .checked_div(CONTEXT_TOKEN_LIMIT)
             .unwrap_or(0);
         format!("{used_k:.1}K ({percent}%)")
     }
@@ -686,6 +689,34 @@ impl App {
                             duration_ms,
                         });
                     }
+                    SystemEvent::StepProgress {
+                        session_id,
+                        token_usage,
+                        ..
+                    } if Some(session_id) == self.active_session_id => {
+                        // Accumulate live token accounting from the runner so
+                        // the footer metric and telemetry panel stay current.
+                        self.session_token_usage.input_tokens = self
+                            .session_token_usage
+                            .input_tokens
+                            .saturating_add(token_usage.input_tokens);
+                        self.session_token_usage.output_tokens = self
+                            .session_token_usage
+                            .output_tokens
+                            .saturating_add(token_usage.output_tokens);
+                        self.session_token_usage.reasoning_tokens = self
+                            .session_token_usage
+                            .reasoning_tokens
+                            .saturating_add(token_usage.reasoning_tokens);
+                        self.session_token_usage.cache_read_tokens = self
+                            .session_token_usage
+                            .cache_read_tokens
+                            .saturating_add(token_usage.cache_read_tokens);
+                        self.session_token_usage.cache_write_tokens = self
+                            .session_token_usage
+                            .cache_write_tokens
+                            .saturating_add(token_usage.cache_write_tokens);
+                    }
                     _ => {}
                 }
             }
@@ -749,9 +780,7 @@ impl App {
         // ---- optional right-hand side drawer ----
         if let Some(drawer) = areas.side_drawer {
             let (title, body) = match self.side_panel {
-                SidePanelMode::Telemetry => {
-                    ("Telemetry".to_string(), "No telemetry data".to_string())
-                }
+                SidePanelMode::Telemetry => ("Telemetry".to_string(), String::new()),
                 SidePanelMode::Subagent(index) => (
                     format!("Subagent {index}"),
                     self.subagents
@@ -776,11 +805,27 @@ impl App {
             let drawer_block = Block::default().borders(Borders::ALL).title(title);
             let drawer_inner = drawer_block.inner(drawer);
             drawer_block.render(drawer, buf);
-            Paragraph::new(Line::from(Span::styled(
-                body,
-                Style::default().fg(self.theme.text_muted),
-            )))
-            .render(drawer_inner, buf);
+            match self.side_panel {
+                SidePanelMode::Telemetry => {
+                    // Rich telemetry readout: context-window gauge, token
+                    // breakdown, active model/provider, and subagent count.
+                    Paragraph::new(Text::from(crate::telemetry::telemetry_lines(
+                        &self.session_token_usage,
+                        &self.active_model,
+                        self.subagents.len(),
+                        &self.theme,
+                        drawer_inner.width,
+                    )))
+                    .render(drawer_inner, buf);
+                }
+                _ => {
+                    Paragraph::new(Line::from(Span::styled(
+                        body,
+                        Style::default().fg(self.theme.text_muted),
+                    )))
+                    .render(drawer_inner, buf);
+                }
+            }
         }
 
         // ---- bottom input bar, subline, and status line ----

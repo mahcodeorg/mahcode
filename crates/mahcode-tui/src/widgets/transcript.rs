@@ -7,7 +7,7 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 
@@ -122,6 +122,13 @@ impl TranscriptState {
     }
 }
 
+/// High-contrast color used for the whole text of user messages, so they
+/// stand out from assistant output without a clunky `"You"` header.
+const USER_MESSAGE_COLOR: Color = Color::Rgb(147, 197, 253);
+
+/// Subtle prefix printed before each user message.
+const USER_MESSAGE_PREFIX: &str = "› ";
+
 /// The transcript viewport widget.
 pub struct TranscriptWidget<'a> {
     /// The transcript state (mutable so renders can normalize scrolling).
@@ -146,16 +153,11 @@ impl<'a> TranscriptWidget<'a> {
             }
             match item {
                 TranscriptItem::User(content) => {
-                    lines.push(
-                        Span::styled(
-                            "You",
-                            Style::default()
-                                .fg(self.theme.accent)
-                                .add_modifier(Modifier::BOLD),
-                        )
-                        .into(),
-                    );
-                    lines.extend(self.markdown_lines(content, width));
+                    let user_style = Style::default()
+                        .fg(USER_MESSAGE_COLOR)
+                        .add_modifier(Modifier::BOLD);
+                    lines.push(Span::styled(USER_MESSAGE_PREFIX, user_style).into());
+                    lines.extend(self.user_message_lines(content, width));
                 }
                 TranscriptItem::Assistant {
                     content,
@@ -226,6 +228,31 @@ impl<'a> TranscriptWidget<'a> {
             return Vec::new();
         }
         self.renderer.render(content, self.theme, width).lines
+    }
+
+    /// Renders Markdown content into lines where every span is restyled to
+    /// the user message color, so the whole message reads in one distinct,
+    /// high-contrast voice.
+    fn user_message_lines(&self, content: &str, width: u16) -> Vec<Line<'static>> {
+        if content.trim().is_empty() {
+            return Vec::new();
+        }
+        self.renderer
+            .render(content, self.theme, width)
+            .lines
+            .into_iter()
+            .map(|line| {
+                Line::from(
+                    line.spans
+                        .into_iter()
+                        .map(|mut span| {
+                            span.style.fg = Some(USER_MESSAGE_COLOR);
+                            span
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect()
     }
 }
 

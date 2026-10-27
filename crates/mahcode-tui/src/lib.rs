@@ -51,6 +51,8 @@ pub use modals::{ModalWidget, QuestionState, TuiModal};
 pub mod app;
 pub use app::{AbortState, App, OverseerRunInfo, SidePanelMode, SubagentInfo};
 
+pub mod telemetry;
+
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod lib_tests;
