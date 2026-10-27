@@ -14,7 +14,14 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
-  variant?: "running" | "idle" | "interrupted" | "overseer" | "subagent"
+  variant?:
+    | "running"
+    | "idle"
+    | "completed"
+    | "failed"
+    | "interrupted"
+    | "overseer"
+    | "subagent"
   size?: "sm" | "md"
 }
 
@@ -23,6 +30,10 @@ const variantStyles = {
     "border-terminal-accent/40 bg-terminal-accent/10 text-terminal-accent",
   idle:
     "border-terminal-border/60 bg-terminal-surface/40 text-terminal-muted",
+  completed:
+    "border-green-400/40 bg-green-400/10 text-green-400",
+  failed:
+    "border-red-400/40 bg-red-400/10 text-red-400",
   interrupted:
     "border-terminal-danger/40 bg-terminal-danger/10 text-terminal-danger",
   overseer:

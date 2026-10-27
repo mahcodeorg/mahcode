@@ -18,7 +18,9 @@ import { useWebSocket } from "./hooks/useWebSocket"
 import { Button } from "@/components/ui/Button"
 import { Badge } from "@/components/ui/Badge"
 import { Spinner } from "@/components/ui/Spinner"
-import type { ModelInfo, Session } from "./types"
+import { Sidebar } from "@/components/sidebar/Sidebar"
+import { SubagentDrawer } from "@/components/sidebar/SubagentDrawer"
+import type { ModelInfo, Session, SessionId, SystemEvent } from "./types"
 import { SessionStatus } from "./types"
 import { ChatView } from "@/components/chat/ChatView"
 
@@ -28,6 +30,15 @@ export function App(): JSX.Element {
   const [models, setModels] = useState<ModelInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  /** Child subagent sessions of the active session. */
+  const [subagents, setSubagents] = useState<Session[]>([])
+  /** Child session currently opened in the view-only inspector drawer. */
+  const [selectedSubagentSessionId, setSelectedSubagentSessionId] = useState<SessionId | null>(null)
+  /** Whether the right-hand telemetry sidebar is collapsed. */
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  /** Latest tool name observed per tracked subagent session. */
+  const [subagentCurrentTool, setSubagentCurrentTool] = useState<Record<SessionId, string>>({})
 
   const {
     status: wsStatus,
@@ -72,6 +83,104 @@ export function App(): JSX.Element {
     const pingTimer = setInterval(ping, 30_000)
     return () => clearInterval(pingTimer)
   }, [subscribe, ping, activeSession?.id])
+
+  // Refresh the child subagent list whenever the active session changes.
+  useEffect(() => {
+    let mounted = true
+    const refresh = async (): Promise<void> => {
+      if (activeSession === null) {
+        if (mounted) setSubagents([])
+        return
+      }
+      try {
+        const list = await api.fetchSessions()
+        if (!mounted) return
+        setSubagents(
+          list.filter((session) => session.parent_session_id === activeSession.id),
+        )
+      } catch {
+        if (mounted) setSubagents([])
+      }
+    }
+    refresh()
+    return () => {
+      mounted = false
+    }
+  }, [activeSession?.id])
+
+  // Dispatch live SystemEvent variants into subagent state.
+  const handleEvent = useCallback((event: SystemEvent): void => {
+    switch (event.type) {
+      case "subagent_spawned": {
+        if (event.parent_session_id !== activeSession?.id) {
+          return
+        }
+        void api
+          .fetchSession(event.child_session_id)
+          .then((child): void => {
+            setSubagents((prev) =>
+              prev.some((session) => session.id === child.id)
+                ? prev
+                : [child, ...prev],
+            )
+          })
+        return
+      }
+      case "subagent_completed": {
+        if (event.parent_session_id !== activeSession?.id) {
+          return
+        }
+        setSubagents((prev) =>
+          prev.map((session) =>
+            session.id === event.child_session_id
+              ? {
+                  ...session,
+                  status: event.success
+                    ? SessionStatus.Completed
+                    : SessionStatus.Faulted,
+                }
+              : session,
+          ),
+        )
+        setSubagentCurrentTool((prev) => {
+          const next = { ...prev }
+          delete next[event.child_session_id]
+          return next
+        })
+        return
+      }
+      case "tool_started": {
+        if (!subagents.some((session) => session.id === event.session_id)) {
+          return
+        }
+        setSubagentCurrentTool((prev) => ({
+          ...prev,
+          [event.session_id]: event.tool_name,
+        }))
+        return
+      }
+      case "tool_completed": {
+        if (!subagents.some((session) => session.id === event.session_id)) {
+          return
+        }
+        setSubagentCurrentTool((prev) => {
+          const next = { ...prev }
+          delete next[event.session_id]
+          return next
+        })
+        return
+      }
+      default:
+        return
+    }
+  }, [activeSession?.id, subagents])
+
+  useEffect(() => {
+    const unsubscribe = onEvent(handleEvent)
+    return () => {
+      unsubscribe()
+    }
+  }, [onEvent, handleEvent])
 
   const handleCreateSession = useCallback(async (): Promise<void> => {
     const project = sessions[0]
@@ -247,28 +356,38 @@ export function App(): JSX.Element {
           )}
         </main>
 
-        <aside className="flex-shrink-0 hidden md:flex flex-col w-64 border-l border-terminal-border bg-terminal-surface/50">
-          <div className="flex h-12 shrink-0 items-center justify-between border-b border-terminal-border bg-terminal-bg/40 px-3">
-            <span className="text-[10px] font-mono font-semibold text-terminal-muted uppercase tracking-wider">
-              telemetry
-            </span>
-          </div>
-          <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-4">
-            <div className="rounded border border-terminal-border bg-terminal-bg p-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-mono text-terminal-muted uppercase tracking-wider">
-                  subagents
-                </span>
-                <Badge variant="subagent" size="sm">
-                  view-only
-                </Badge>
-              </div>
-              <p className="text-[11px] leading-relaxed font-mono text-terminal-muted">
-                subagent inspection drawer — Unit 6.3
-              </p>
-            </div>
-          </div>
-        </aside>
+        <Sidebar
+          session={activeSession}
+          subagents={subagents}
+          selectedSubagentSessionId={selectedSubagentSessionId}
+          activeToolBySubagent={subagentCurrentTool}
+          onSelectSubagent={(sessionId): void => {
+            setSelectedSubagentSessionId(sessionId)
+          }}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={(): void => setSidebarCollapsed((prev) => !prev)}
+          connected={connected}
+        />
+
+        {/* Reopen trigger when the sidebar is collapsed. */}
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={(): void => setSidebarCollapsed(false)}
+            className="absolute right-0 top-1/2 -mt-2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-l border border-terminal-border bg-terminal-surface text-[10px] font-mono text-terminal-text shadow-lg"
+            aria-label="Expand telemetry sidebar"
+          >
+            <span className="text-terminal-accent">›</span> telemetry
+          </button>
+        )}
+
+        <SubagentDrawer
+          session={
+            subagents.find((session) => session.id === selectedSubagentSessionId) ?? null
+          }
+          open={selectedSubagentSessionId !== null}
+          onClose={(): void => setSelectedSubagentSessionId(null)}
+        />
       </div>
     </div>
   )

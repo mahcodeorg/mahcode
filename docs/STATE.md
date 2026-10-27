@@ -25,7 +25,7 @@
 | **Phase 3** | Provider Client & Streaming (`mahcode-provider`) | **DONE** | 100% | OpenAI, Anthropic, Gemini providers with thinking + SSE accumulator (107 tests) |
 | **Phase 4** | Session Runner & Subagents (`mahcode-agent`) | **DONE** | 100% | Context assembly, Runner step loop, Subagent engine, Compactor, Overseer (76 tests) |
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
-| **Phase 6** | High-Fidelity Web UI (`frontend/`) | IN PROGRESS | 50% | Unit 6.1 scaffold complete; chat stream (6.2) complete, subagent drawer (6.3) pending |
+| **Phase 6** | High-Fidelity Web UI (`frontend/`) | IN PROGRESS | 70% | Unit 6.1 scaffold complete; 6.2 inline chat stream complete; 6.3 telemetry sidebar & subagent drawer complete; 6.4 command modals pending |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | TODO | 0% | Ratatui, syntax highlighting, WebSocket client |
 | **Phase 8** | CLI & Polish (`mahcode-cli`) | TODO | 0% | Main executable, daemon auto-spawn, flags |
 
