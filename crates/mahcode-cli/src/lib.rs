@@ -11,14 +11,18 @@
 //!
 //! - [`cli`] — `Cli` argument definition and `Commands` subcommands
 //! - [`config`] — `MahcodeConfig` and layered TOML config loading
+//! - [`daemon_mgr`] — daemon health checking (`check_daemon_health`),
+//!   auto-spawning (`ensure_daemon_running`), and browser opening (`open_browser`)
 //! - [`error`] — `CliError`, the crate-wide error type
 
 pub mod cli;
 pub mod config;
+pub mod daemon_mgr;
 pub mod error;
 
 pub use cli::{Cli, Commands};
 pub use config::{load_config, MahcodeConfig};
+pub use daemon_mgr::{check_daemon_health, ensure_daemon_running, open_browser};
 pub use error::CliError;
 
 /// Crate version, mirrored from `Cargo.toml` at build time.

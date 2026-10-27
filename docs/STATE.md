@@ -27,7 +27,7 @@
 | **Phase 5** | Daemon Server & API (`mahcode-server`) | **DONE** | 100% | SQLite WAL persistence, JSONL transcripts, Axum REST API, WebSocket event multiplexer, MCP debugger, Daemon lifecycle & assets (71 tests) |
 | **Phase 6** | High-Fidelity Web UI (`frontend/`) | **DONE** | 100% | Scaffolding, inline chat, telemetry sidebar, view-only subagent drawer, modals & slash commands, overseer drawer, static embed, a11y review pass |
 | **Phase 7** | Terminal TUI Client (`mahcode-tui`) | In progress | 50% | Units 7.1–7.5 complete: theme/event/terminal/markdown modules, widgets, WebSocket client (7.1–7.4), plus `layout.rs` (header/body/input bands, 30% side drawer, centered modal rect with min/max bounds), `modals.rs` (`TuiModal` enum + `ModalWidget` with `Clear` backdrop), `app.rs` (`App` with `SidePanelMode`/`AbortState` double-ESC abort, key/server-message handling, render), wired into `lib.rs` re-exports (Unit 7.5). |
-| **Phase 8** | CLI & Polish (`mahcode-cli`) | In progress | 17% | Unit 8.1 DONE: crate scaffolded, CLI args (`clap` derive), layered config loading, `CliError`; 27 tests, zero clippy warnings |
+| **Phase 8** | CLI & Polish (`mahcode-cli`) | In progress | 34% | Unit 8.1 DONE: crate scaffolded, CLI args (`clap` derive), layered config loading, `CliError`; Unit 8.2 DONE: daemon health check, auto-spawn, browser opener; 37 tests, zero clippy warnings |
 
 ---
 
@@ -110,6 +110,7 @@
 
 ### Phase 8: CLI & Polish (`mahcode-cli`)
 - [x] **Unit 8.1**: `mahcode-cli` crate scaffolding — root `Cargo.toml` members/default-members + `clap`/`toml` workspace deps; `crates/mahcode-cli/Cargo.toml`; `error.rs` (`CliError`: Config/Daemon/Io/Server/Tui/Toml); `config.rs` (`MahcodeConfig`, `load_config` merging defaults → `~/.config/mahcode/config.toml` → `<root>/.mahcode/config.toml` → custom path) + `config_tests.rs` (11 tests); `cli.rs` (`Cli` with global `--model`/`--agent`/`--project`/`--config`, `Commands`: Run/Serve/Web/Tui/Config, `resolved_command()` defaults to Run) + `cli_tests.rs` (12 tests); `lib.rs` + `lib_tests.rs` (4 tests); 27 tests total, all pass, `cargo clippy -p mahcode-cli --all-targets -- -D warnings` zero warnings; all files ≤ 195 lines.
+- [x] **Unit 8.2**: Daemon auto-spawn & process lifecycle manager — `daemon_mgr.rs` with `check_daemon_health` (500ms `GET http://{host}:{port}/api/health`, `Ok(true)` on 200 + valid health JSON, `Ok(false)` on connection failure/timeout), `ensure_daemon_running` (no-op when healthy; otherwise prints status, spawns the current executable detached with `serve --port {port} --host {host}`, and polls health until responsive or `timeout` expires), and `open_browser` (`open` on macOS, `xdg-open` on Linux, `cmd /c start` on Windows). `lib.rs` gains `pub mod daemon_mgr` and re-exports all three fns; `daemon_mgr_tests.rs` uses raw-TCP mock health servers covering happy path, non-2xx, invalid JSON, connection refused, and the 500ms timeout; `lib_tests.rs` extended with re-export sanity tests. `cargo check --workspace`, `cargo test -p mahcode-cli` (37/37), and `cargo clippy -p mahcode-cli --all-targets -- -D warnings` all pass clean; `daemon_mgr.rs` 168 / `daemon_mgr_tests.rs` 203 lines (hard cap 1,000; target ≤300).
 
 ## 4. Verification Gates
 
@@ -249,6 +250,11 @@
 | Test Suite | `cargo test -p mahcode-cli` | **Pass — 27/27 `mahcode-cli` tests** (2026-10-27, Phase 8 Unit 8.1; workspace `cargo test --workspace`: 584/584) |
 | Linter | `cargo clippy -p mahcode-cli --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.1) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — largest new file cli_tests.rs 195 lines (hard cap 1,000; target ≤350) |
+
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-27, Phase 8 Unit 8.2) |
+| Test Suite | `cargo test -p mahcode-cli` | **Pass — 37/37 `mahcode-cli` tests** (2026-10-27, Phase 8 Unit 8.2) |
+| Linter | `cargo clippy -p mahcode-cli --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-27, Phase 8 Unit 8.2) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — `daemon_mgr.rs` 168 / `daemon_mgr_tests.rs` 203 lines (hard cap 1,000; target ≤300) |
 
 ---
 

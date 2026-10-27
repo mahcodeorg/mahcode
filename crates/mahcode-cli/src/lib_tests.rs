@@ -79,3 +79,20 @@ fn cli_re_exports_are_public() {
     let _err = CliError::Daemon("test".to_string());
     drop((_cli, _cmd, _config, _err));
 }
+
+#[tokio::test]
+async fn daemon_mgr_health_check_is_re_exported() {
+    // `check_daemon_health` must be reachable from the crate root, and a
+    // connection failure must surface as `Ok(false)`, never as an `Err`.
+    let healthy = check_daemon_health("127.0.0.1", 1)
+        .await
+        .expect("connection failure returns Ok(false), not an error");
+    assert!(!healthy, "nothing should be listening on port 1");
+}
+
+#[test]
+fn daemon_mgr_open_browser_is_re_exported() {
+    // Signature check: `open_browser` is part of the public crate API.
+    let _opener: fn(&str) -> Result<(), CliError> = open_browser;
+    let _ = _opener;
+}
