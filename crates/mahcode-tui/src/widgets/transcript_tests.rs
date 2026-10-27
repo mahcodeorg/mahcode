@@ -48,6 +48,40 @@ fn transcript_state_push_sets_auto_scroll_offset() {
 }
 
 #[test]
+fn transcript_selected_message_defaults_to_last_item() {
+    let mut state = TranscriptState::new();
+    assert!(state.selected_message().is_none());
+    state.push(TranscriptItem::User("one".to_string()));
+    state.push(TranscriptItem::Assistant {
+        content: "two".to_string(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    let selected = state.selected_message().expect("last item is selected by default");
+    assert!(matches!(selected, TranscriptItem::Assistant { content, .. } if content == "two"));
+}
+
+#[test]
+fn transcript_selected_message_uses_explicit_selection() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::User("one".to_string()));
+    state.push(TranscriptItem::User("two".to_string()));
+    state.selected = Some(0);
+    let selected = state.selected_message().expect("explicit selection is in range");
+    assert!(matches!(selected, TranscriptItem::User(text) if text == "one"));
+}
+
+#[test]
+fn transcript_selected_message_out_of_range_falls_back_to_last() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::User("only".to_string()));
+    state.selected = Some(99);
+    let selected = state.selected_message().expect("falls back to the last item");
+    assert!(matches!(selected, TranscriptItem::User(text) if text == "only"));
+}
+
+#[test]
 fn transcript_state_scroll_up_anchors_to_content_bottom() {
     let mut state = TranscriptState::new();
     state.content_height.store(100, Ordering::Relaxed);

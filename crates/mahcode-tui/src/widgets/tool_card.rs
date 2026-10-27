@@ -30,6 +30,9 @@ pub struct ToolCardState {
     pub output: Option<String>,
     /// Whether the tool finished with an error.
     pub is_error: bool,
+    /// Whether the tool has finished running (`true` once its
+    /// `ToolCompleted` event arrived, even when no output was captured).
+    pub completed: bool,
     /// Whether the card body is expanded.
     pub is_expanded: bool,
 }
@@ -41,6 +44,7 @@ impl Default for ToolCardState {
             arguments: Value::Null,
             output: None,
             is_error: false,
+            completed: false,
             is_expanded: false,
         }
     }
@@ -54,6 +58,7 @@ impl ToolCardState {
             arguments: serde_json::json!({ "command": command.into() }),
             output: None,
             is_error: false,
+            completed: false,
             is_expanded: false,
         }
     }
@@ -65,6 +70,7 @@ impl ToolCardState {
             arguments: serde_json::json!({ "path": path.into() }),
             output: None,
             is_error: false,
+            completed: false,
             is_expanded: false,
         }
     }
@@ -76,6 +82,7 @@ impl ToolCardState {
             arguments: serde_json::json!({ "path": path.into() }),
             output: None,
             is_error: false,
+            completed: false,
             is_expanded: false,
         }
     }
@@ -87,17 +94,21 @@ impl ToolCardState {
             arguments: serde_json::json!({ "path": path.into(), "patch": patch.into() }),
             output: None,
             is_error: false,
+            completed: false,
             is_expanded: false,
         }
     }
 
-    /// A subagent spawn card.
+    /// A subagent spawn card: renders as the OpenCode delegation header
+    /// `⚡ <agent> — <task>` while running and `✓ <agent> — <task>` once the
+    /// child subagent completes.
     pub fn subagent(agent: impl Into<String>, task: impl Into<String>) -> Self {
         Self {
             tool_name: "subagent".to_string(),
             arguments: serde_json::json!({ "agent": agent.into(), "task": task.into() }),
             output: None,
             is_error: false,
+            completed: false,
             is_expanded: false,
         }
     }
@@ -166,29 +177,48 @@ impl<'a> ToolCardWidget<'a> {
     ///
     /// Completed: `✓ read /path/to/file`. Running: `● read /path/to/file`.
     /// Error: `✗ read /path/to/file`. Bash: `✓ bash <command>` / `● bash <command>`.
+    /// Subagent: `⚡ <agent> — <task>` running / `✓ <agent> — <task>` done /
+    /// `✗ <agent> — <task>` failed.
     fn title_line(&self) -> Line<'static> {
+        let name = self.state.tool_name.as_str();
         let (icon, icon_style) = if self.state.is_error {
             ("✗", self.theme.danger)
-        } else if self.state.output.is_none() {
-            ("●", self.theme.accent)
-        } else {
+        } else if self.state.completed || self.state.output.is_some() {
             ("✓", self.theme.success)
+        } else if name == "subagent" {
+            ("⚡", self.theme.warning)
+        } else {
+            ("●", self.theme.accent)
         };
-        let name = self.state.tool_name.as_str();
-        let arg = match name {
-            "bash" | "shell" => self
-                .state
-                .command()
-                .map(|command| format!(" {command}"))
-                .unwrap_or_default(),
-            "read" | "write" | "edit" | "patch" => self
-                .state
-                .path()
-                .map(|path| format!(" {path}"))
-                .unwrap_or_default(),
-            _ => String::new(),
+        let label = match name {
+            "bash" | "shell" => format!(
+                "{name} {}",
+                self.state
+                    .command()
+                    .map(|command| command.to_string())
+                    .unwrap_or_default()
+            ),
+            "read" | "write" | "edit" | "patch" => format!(
+                "{name} {}",
+                self.state.path().map(|path| path.to_string()).unwrap_or_default()
+            ),
+            "subagent" => {
+                let agent = self
+                    .state
+                    .arguments
+                    .get("agent")
+                    .and_then(Value::as_str)
+                    .unwrap_or("agent");
+                let task = self
+                    .state
+                    .arguments
+                    .get("task")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                format!("{agent} — {task}")
+            }
+            _ => name.to_string(),
         };
-        let label = format!("{name}{arg}");
         Line::from(vec![
             Span::styled(
                 icon,
@@ -351,33 +381,10 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Subagent body: agent name and task.
-    fn render_subagent(&self, lines: &mut Vec<Line<'static>>) {
-        let agent = self
-            .state
-            .arguments
-            .get("agent")
-            .and_then(Value::as_str)
-            .unwrap_or("agent");
-        let task = self
-            .state
-            .arguments
-            .get("task")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        lines.push(Span::styled(
-            agent.to_string(),
-            Style::default().fg(self.theme.accent).add_modifier(Modifier::BOLD),
-        )
-        .into());
-        if !task.is_empty() {
-            lines.push(Span::styled(
-                format!("  {task}"),
-                Style::default().fg(self.theme.text_primary),
-            )
-            .into());
-        }
-    }
+    /// Subagent body: intentionally empty — the title bar already carries the
+    /// full `⚡ <agent> — <task>` / `✓ <agent> — <task>` header, so there is
+    /// nothing to repeat under it.
+    fn render_subagent(&self, _lines: &mut Vec<Line<'static>>) {}
 
     /// Fallback body for unknown tools: pretty-printed arguments.
     ///

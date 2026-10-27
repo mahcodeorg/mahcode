@@ -320,20 +320,45 @@ fn tool_card_diff_truncates_after_eight_lines() {
 }
 
 #[test]
-fn tool_card_widget_renders_subagent() {
-    let state = ToolCardState::subagent("researcher", "find bugs".to_string());
+fn tool_card_widget_renders_subagent_delegation_header() {
+    // Running subagent: the OpenCode delegation header `⚡ <agent> — <task>`.
+    let running = ToolCardState::subagent("researcher", "find bugs".to_string());
     let widget = ToolCardWidget {
-        state: &state,
+        state: &running,
         theme: &theme(),
         renderer: &renderer(),
     };
-    let area = Rect::new(0, 0, 80, 6);
-    let buf = render_to_buffer(widget, area);
-
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("subagent"));
-    assert!(text.contains("researcher"));
-    assert!(text.contains("find bugs"));
+    assert!(text.contains("⚡") && text.contains("researcher — find bugs"));
+    assert!(!text.contains("subagent"));
+
+    // Completed subagent: `✓ <agent> — <task>`.
+    let mut completed = ToolCardState::subagent("researcher", "find bugs".to_string());
+    completed.completed = true;
+    let widget = ToolCardWidget {
+        state: &completed,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
+    let text = all_text(&buf);
+    assert!(text.contains("✓ researcher — find bugs"));
+
+    // Failed subagent: `✗ <agent> — <task>`.
+    let failed = ToolCardState::subagent("researcher", "find bugs".to_string()).with_error();
+    let widget = ToolCardWidget {
+        state: &failed,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
+    let text = all_text(&buf);
+    assert!(text.contains("✗ researcher — find bugs"));
+
+    // The title row carries everything: no duplicate agent/task body row.
+    assert!(!text.contains("  find bugs"));
+    assert!(!text.contains("researcher  "));
 }
 
 #[test]

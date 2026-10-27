@@ -290,6 +290,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                 }
                 Ok(TuiEvent::Tick) => {
+                    app.tick();
                     if app.is_running {
                         app.animation_tick = app.animation_tick.wrapping_add(1);
                     }

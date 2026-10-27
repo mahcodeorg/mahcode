@@ -219,12 +219,20 @@ impl InputState {
     }
 }
 
+/// Text shown in the input card while inspecting a child subagent session:
+/// the input bar is view-only there — nothing can be typed or sent.
+const VIEW_ONLY_PLACEHOLDER: &str = "[Subagent session: view-only]";
+
 /// The input bar widget.
 pub struct InputWidget<'a> {
     /// The input state.
     pub state: &'a InputState,
     /// Theme used for all colors.
     pub theme: &'a TuiTheme,
+    /// Whether the input bar is view-only (set while inspecting a child
+    /// subagent session): renders `[Subagent session: view-only]` instead of
+    /// the buffer, draws no caret, and uses a muted border.
+    pub view_only: bool,
 }
 
 impl<'a> InputWidget<'a> {
@@ -232,9 +240,17 @@ impl<'a> InputWidget<'a> {
     /// starting at the left padding (nothing is rendered when the buffer is
     /// empty — there is no prompt and no placeholder text), line 1 is the
     /// `<agent> · <model> · <reasoning>` subline. `width` is reserved for
-    /// future wrapping and is currently unused.
+    /// future wrapping and is currently unused. When `view_only` is set and
+    /// the buffer is empty, line 0 is `[Subagent session: view-only]`.
     pub fn render_lines(&self, _width: u16) -> Vec<Line<'_>> {
-        let buffer_span = if self.state.buffer.is_empty() {
+        let buffer_span = if self.view_only {
+            Span::styled(
+                VIEW_ONLY_PLACEHOLDER,
+                Style::default()
+                    .fg(self.theme.text_muted)
+                    .bg(BOX_BG),
+            )
+        } else if self.state.buffer.is_empty() {
             // No prompt and no placeholder text: render nothing on an empty
             // buffer.
             Span::styled("", Style::default().bg(BOX_BG))
@@ -288,14 +304,18 @@ impl<'a> Widget for InputWidget<'a> {
             return;
         }
 
-        // 1. The card: a dark surface fill plus a single left accent border.
-        //    No top, right, or bottom border — the card is open on three
-        //    sides.
+        // 1. The card: a dark surface fill plus a single left border — accent
+        //    when editable, muted when view-only. No top, right, or bottom
+        //    border — the card is open on three sides.
         let block = Block::default()
             .borders(Borders::LEFT)
             .border_style(
                 Style::default()
-                    .fg(self.theme.accent)
+                    .fg(if self.view_only {
+                        self.theme.border
+                    } else {
+                        self.theme.accent
+                    })
                     .add_modifier(Modifier::BOLD),
             )
             .style(Style::default().bg(BOX_BG));
@@ -323,8 +343,8 @@ impl<'a> Widget for InputWidget<'a> {
             .max(1);
         let text_area = Rect::new(content_x, area.y + top_pad, content_width, text_height);
 
-        // 3. Line 0: the `> ` prompt plus the editable buffer. No placeholder
-        //    text is ever rendered.
+        // 3. Line 0: the editable buffer (or `[Subagent session: view-only]`
+        //    while inspecting a child subagent).
         let input_y = text_area.y;
         let lines = self.render_lines(text_area.width);
         write_line(buf, content_x, input_y, max_x, &lines[0]);
@@ -332,16 +352,19 @@ impl<'a> Widget for InputWidget<'a> {
         // 4. Steady vivid-cyan block caret at the cursor position. The caret
         //    never blinks: it is drawn on every frame as a full block in the
         //    theme accent color (`rgb(34, 211, 238)`). There is no `>` prompt
-        //    anymore, so the caret sits at `content_x + cursor`.
-        let cursor_x = content_x.saturating_add(self.state.cursor as u16);
-        if cursor_x < max_x {
-            let cell = &mut buf[(cursor_x, input_y)];
-            cell.set_symbol("█");
-            cell.set_style(
-                Style::default()
-                    .fg(self.theme.accent) // vivid cyan block
-                    .bg(BOX_BG),
-            );
+        //    anymore, so the caret sits at `content_x + cursor`. No caret is
+        //    drawn while view-only.
+        if !self.view_only {
+            let cursor_x = content_x.saturating_add(self.state.cursor as u16);
+            if cursor_x < max_x {
+                let cell = &mut buf[(cursor_x, input_y)];
+                cell.set_symbol("█");
+                cell.set_style(
+                    Style::default()
+                        .fg(self.theme.accent) // vivid cyan block
+                        .bg(BOX_BG),
+                );
+            }
         }
 
         // 5. Bottom row inside the card: the

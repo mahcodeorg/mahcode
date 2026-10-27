@@ -126,6 +126,7 @@ fn widgets_render_without_panicking() {
         InputWidget {
             state: &input,
             theme: &theme,
+            view_only: false,
         },
         area,
         &mut buf,

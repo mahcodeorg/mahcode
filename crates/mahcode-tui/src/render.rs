@@ -170,16 +170,38 @@ impl App {
                     .render(drawer_inner, buf);
                 }
                 SidePanelMode::Subagent(index) => {
-                    let body = self
-                        .subagents
-                        .get(index)
-                        .map(|agent| format!("{} — {}", agent.agent, agent.status))
-                        .unwrap_or_else(|| "—".to_string());
-                    Paragraph::new(Line::from(Span::styled(
-                        body,
-                        Style::default().fg(self.theme.text_muted),
-                    )))
-                    .render(drawer_inner, buf);
+                    let mut spans: Vec<Span> = Vec::new();
+                    if let Some(agent) = self.subagents.get(index) {
+                        let (icon, icon_style) = match agent.status.as_str() {
+                            "completed" => ("✓", self.theme.success),
+                            "failed" => ("✗", self.theme.danger),
+                            _ => ("⚡", self.theme.warning),
+                        };
+                        spans.push(Span::styled(
+                            icon,
+                            Style::default()
+                                .fg(icon_style)
+                                .add_modifier(Modifier::BOLD),
+                        ));
+                        spans.push(Span::styled(" ", Style::default()));
+                        spans.push(Span::styled(
+                            agent.agent.to_string(),
+                            Style::default()
+                                .fg(self.theme.text_primary)
+                                .add_modifier(Modifier::BOLD),
+                        ));
+                        let status_suffix = format!(" — {}", agent.status);
+                        spans.push(Span::styled(
+                            status_suffix,
+                            Style::default().fg(self.theme.text_muted),
+                        ));
+                    } else {
+                        spans.push(Span::styled(
+                            "—",
+                            Style::default().fg(self.theme.text_muted),
+                        ));
+                    }
+                    Paragraph::new(Line::from(spans)).render(drawer_inner, buf);
                 }
                 SidePanelMode::Overseer(_) => {
                     let body = self
@@ -208,6 +230,7 @@ impl App {
         InputWidget {
             state: &self.input,
             theme: &self.theme,
+            view_only: matches!(self.side_panel, SidePanelMode::Subagent(_)),
         }
         .render(
             Rect::new(
@@ -247,19 +270,35 @@ impl App {
         )))
         .render(areas.status, buf);
 
-        let right = format!(
+        let base = format!(
             "{}   ctrl+p commands   ?: help   tab: side panel",
             self.token_metric()
         );
-        let right_width = right.len().min(areas.status.width as usize) as u16;
+        let mut right_spans: Vec<Span> = Vec::new();
+        if let Some(hint) = &self.status_hint {
+            right_spans.push(Span::styled(
+                hint.as_str(),
+                Style::default()
+                    .fg(self.theme.success)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            right_spans.push(Span::styled(
+                "   ",
+                Style::default().fg(self.theme.text_muted),
+            ));
+        }
+        right_spans.push(Span::styled(
+            base.as_str(),
+            Style::default().fg(self.theme.text_muted),
+        ));
+        let right_width = (base.len()
+            + self.status_hint.as_deref().map_or(0, |hint| hint.len() + 3))
+            .min(areas.status.width as usize) as u16;
         let right_x = areas
             .status
             .x
             .saturating_add(areas.status.width.saturating_sub(right_width));
-        Paragraph::new(Line::from(Span::styled(
-            &right,
-            Style::default().fg(self.theme.text_muted),
-        )))
+        Paragraph::new(Line::from(right_spans))
         .render(Rect::new(right_x, areas.status.y, right_width, areas.status.height), buf);
 
         // ---- modal overlay ----

@@ -187,6 +187,7 @@ fn input_widget_renders_buffer_without_prompt() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
@@ -220,6 +221,7 @@ fn input_widget_caret_at_end_of_buffer() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
@@ -237,6 +239,7 @@ fn input_widget_caret_on_empty_buffer() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
@@ -253,6 +256,7 @@ fn input_widget_card_has_dark_surface_background() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
@@ -269,6 +273,7 @@ fn input_widget_has_single_left_accent_border() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
@@ -295,6 +300,7 @@ fn input_widget_renders_agent_model_reasoning_subline() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 80, 5);
     let buf = render_to_buffer(widget, area);
@@ -333,6 +339,7 @@ fn input_widget_subline_has_bottom_padding() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 80, 5);
     let buf = render_to_buffer(widget, area);
@@ -359,6 +366,7 @@ fn input_widget_subline_respects_custom_labels() {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let area = Rect::new(0, 0, 80, 5);
     let buf = render_to_buffer(widget, area);
@@ -383,8 +391,51 @@ fn render_input_on(area: Rect) -> Buffer {
     let widget = InputWidget {
         state: &state,
         theme: &theme(),
+        view_only: false,
     };
     let mut buf = Buffer::filled(area, Cell::from(' '));
     Widget::render(widget, area, &mut buf);
     buf
+}
+
+#[test]
+fn input_widget_view_only_renders_placeholder_instead_of_buffer() {
+    let state = InputState {
+        buffer: "secret".to_string(),
+        ..Default::default()
+    };
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        view_only: true,
+    };
+    let area = Rect::new(0, 0, 40, 5);
+    let buf = render_to_buffer(widget, area);
+    let text = all_text(&buf);
+
+    // View-only shows the placeholder even though the buffer holds text:
+    // nothing can be typed or sent while inspecting a child subagent.
+    assert!(text.contains("[Subagent session: view-only]"));
+    assert!(!text.contains("secret"));
+    // No caret is drawn while view-only.
+    assert!(!text.contains("█"));
+}
+
+#[test]
+fn input_widget_view_only_has_muted_border() {
+    let state = InputState::default();
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        view_only: true,
+    };
+    let area = Rect::new(0, 0, 40, 5);
+    let buf = render_to_buffer(widget, area);
+
+    // Border is the muted border color, not the active accent color.
+    for y in 0..area.height {
+        let cell = &buf.content()[(y as usize) * (area.width as usize)];
+        assert_eq!(cell.symbol(), "│");
+        assert_eq!(cell.fg, theme().border);
+    }
 }

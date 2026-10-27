@@ -61,6 +61,9 @@ pub enum TranscriptItem {
 pub struct TranscriptState {
     /// The transcript items, oldest first.
     pub items: Vec<TranscriptItem>,
+    /// Index of the selected item in `items` (set externally, e.g. by the
+    /// user selecting a message). `None` falls back to the last item.
+    pub selected: Option<usize>,
     /// Vertical scroll offset in rendered lines.
     pub scroll_offset: u16,
     /// Whether the viewport auto-scrolls to the bottom.
@@ -84,6 +87,7 @@ impl Clone for TranscriptState {
     fn clone(&self) -> Self {
         Self {
             items: self.items.clone(),
+            selected: self.selected,
             scroll_offset: self.scroll_offset,
             auto_scroll: self.auto_scroll,
             content_height: AtomicU16::new(self.content_height.load(Ordering::Relaxed)),
@@ -110,6 +114,15 @@ impl TranscriptState {
     /// Returns the transcript items, oldest first.
     pub fn items(&self) -> &[TranscriptItem] {
         &self.items
+    }
+
+    /// Returns the selected transcript item: the item at [`Self::selected`]
+    /// when set and in range, otherwise the last item (oldest-to-newest).
+    /// `None` when the transcript is empty.
+    pub fn selected_message(&self) -> Option<&TranscriptItem> {
+        self.selected
+            .and_then(|index| self.items.get(index))
+            .or_else(|| self.items.last())
     }
 
     /// Returns the current scroll offset.
