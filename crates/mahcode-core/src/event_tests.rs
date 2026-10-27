@@ -30,12 +30,14 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             message_id,
             call_id: "call-1".to_string(),
             tool_name: "read".to_string(),
+            arguments: None,
         },
         SystemEvent::ToolCompleted {
             session_id,
             message_id,
             call_id: "call-1".to_string(),
             is_error: false,
+            output: None,
         },
         SystemEvent::SubagentSpawned {
             parent_session_id: parent,

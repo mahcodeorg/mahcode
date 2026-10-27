@@ -306,6 +306,7 @@ impl SessionRunner {
                     message_id: message.id,
                     call_id: call.id.clone(),
                     is_error: result.is_error,
+                    output: Some(result.output.clone()),
                 });
             }
             for (call, result) in results {
@@ -396,11 +397,13 @@ impl SessionRunner {
 
         // Announce every invocation before any tool starts running.
         for call in &assistant_message.tool_calls {
+            let arguments = Some(call.arguments.clone());
             let _ = self.event_bus.publish(SystemEvent::ToolStarted {
                 session_id: self.session.id,
                 message_id,
                 call_id: call.id.clone(),
                 tool_name: call.name.clone(),
+                arguments,
             });
         }
 

@@ -364,6 +364,7 @@ impl<'a> TranscriptWidget<'a> {
                 // Turn footer only once the turn has completed.
                 if let Some(duration) = duration {
                     lines.push(self.turn_footer(*duration));
+                    lines.push(Line::from(""));
                 }
                 lines
             }

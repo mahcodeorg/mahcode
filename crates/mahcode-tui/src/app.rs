@@ -19,8 +19,7 @@ use crate::widgets::{
     CommandSuggestionState, InputState, ThinkingState, ToolCardState, TranscriptState,
 };
 
-/// Context window size used for telemetry percentages and gauges.
-pub(crate) const CONTEXT_TOKEN_LIMIT: u64 = 128_000;
+pub(crate) use self::app_modal::detect_context_limit;
 
 /// How many render ticks a transient status hint (for example "✓ Copied to
 /// clipboard") stays visible: 90 ticks at 30 FPS is about 3 seconds.
@@ -301,19 +300,28 @@ impl App {
         Self::default()
     }
 
-    /// Footer right-hand token metric, e.g. `"33.5K (26%)"` or `"0.0K (0%)"`.
+    /// Footer right-hand token metric, e.g. `"33.5K (26%)"`, `"0.0K (0%)"`, or `"33.5K"`.
     ///
     /// Computed dynamically from [`App::session_token_usage`]: total billable
-    /// tokens (input + output) as a kilo value, plus the percent of the
-    /// `CONTEXT_TOKEN_LIMIT` context window consumed.
+    /// tokens (input + output) as a kilo value. If the context limit can be
+    /// auto-detected from the active model, the percent of the context window is
+    /// appended in parentheses. If the context limit cannot be auto-detected,
+    /// only the kilo token amount is displayed without percentage.
     pub(crate) fn token_metric(&self) -> String {
         let total = self.session_token_usage.total();
         let used_k = total as f64 / 1_000.0;
-        let percent = total
-            .saturating_mul(100)
-            .checked_div(CONTEXT_TOKEN_LIMIT)
-            .unwrap_or(0);
-        format!("{used_k:.1}K ({percent}%)")
+        let limit = self
+            .active_model
+            .as_deref()
+            .or(Some(&self.input.model_label))
+            .and_then(detect_context_limit);
+
+        if let Some(limit) = limit {
+            let percent = total.saturating_mul(100).checked_div(limit).unwrap_or(0);
+            format!("{used_k:.1}K ({percent}%)")
+        } else {
+            format!("{used_k:.1}K")
+        }
     }
 
     /// Advances one render tick, expiring transient status hints once their
@@ -745,6 +753,7 @@ impl App {
                         message_id,
                         call_id,
                         tool_name,
+                        arguments,
                         ..
                     } => {
                         let pending = self.ensure_pending(message_id);
@@ -752,12 +761,13 @@ impl App {
                             call_id,
                             card: ToolCardState {
                                 tool_name,
+                                arguments: arguments.unwrap_or(serde_json::Value::Null),
                                 ..Default::default()
                             },
                         });
                         self.refresh_pending();
                     }
-                    SystemEvent::ToolCompleted { call_id, is_error, .. } => {
+                    SystemEvent::ToolCompleted { call_id, is_error, output, .. } => {
                         if let Some(pending) = &mut self.pending_assistant {
                             if let Some(tool) = pending
                                 .tools
@@ -766,6 +776,9 @@ impl App {
                             {
                                 tool.card.is_error = is_error;
                                 tool.card.completed = true;
+                                if let Some(out) = output {
+                                    tool.card.output = Some(out);
+                                }
                             }
                             self.refresh_pending();
                         }

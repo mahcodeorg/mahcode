@@ -189,6 +189,94 @@ impl AgentRegistry {
         registry
     }
 
+    /// Discover agent profiles from the standard agent directories and register
+    /// core built-in profiles as a fallback.
+    pub fn discover_with_builtins(workspace_root: &Path, config_dir: Option<&Path>) -> Self {
+        let mut registry = Self::with_builtins();
+
+        let global_dir = config_dir
+            .map(PathBuf::from)
+            .unwrap_or_else(|| default_config_dir().join("agents"));
+
+        let search_dirs = [
+            global_dir,
+            workspace_root.join(".opencode").join("agent"),
+            workspace_root.join(".mahcode").join("agents"),
+        ];
+
+        for dir in search_dirs {
+            discover_dir(dir, &mut registry);
+        }
+
+        registry
+    }
+
+    /// Registry pre-populated with standard core profiles so subagents
+    /// always work in any repository without manual setup.
+    pub fn with_builtins() -> Self {
+        let mut registry = Self::default();
+        registry.register(AgentProfile {
+            name: "coder".to_string(),
+            description: "General software development and code implementation agent".to_string(),
+            model: None,
+            mode: None,
+            tools: Some(vec![
+                "read".to_string(),
+                "write".to_string(),
+                "edit".to_string(),
+                "patch".to_string(),
+                "shell".to_string(),
+                "glob".to_string(),
+                "grep".to_string(),
+                "todo".to_string(),
+            ]),
+            system_prompt: "You are a professional software development agent. Write clean, idiomatic code, run commands to verify, and report results concisely.".to_string(),
+        });
+        registry.register(AgentProfile {
+            name: "reviewer".to_string(),
+            description: "Code review and quality audit agent".to_string(),
+            model: None,
+            mode: None,
+            tools: Some(vec![
+                "read".to_string(),
+                "glob".to_string(),
+                "grep".to_string(),
+                "shell".to_string(),
+            ]),
+            system_prompt: "You are a rigorous code reviewer. Audit code against architectural standards, run tests via shell, and report specific findings.".to_string(),
+        });
+        registry.register(AgentProfile {
+            name: "researcher".to_string(),
+            description: "Exploration, file inspection, and codebase investigation agent".to_string(),
+            model: None,
+            mode: None,
+            tools: Some(vec![
+                "read".to_string(),
+                "glob".to_string(),
+                "grep".to_string(),
+                "shell".to_string(),
+            ]),
+            system_prompt: "You are a codebase research agent. Locate relevant files, inspect patterns, and synthesize clear technical answers.".to_string(),
+        });
+        registry.register(AgentProfile {
+            name: "general".to_string(),
+            description: "General assistant for multi-step tasks and scripting".to_string(),
+            model: None,
+            mode: None,
+            tools: None,
+            system_prompt: "You are a versatile agent capable of executing shell commands and editing files to accomplish user goals.".to_string(),
+        });
+        registry.register(AgentProfile {
+            name: "assistant".to_string(),
+            description: "Default fallback assistant agent".to_string(),
+            model: None,
+            mode: None,
+            tools: None,
+            system_prompt: "You are an AI assistant. Execute the assigned task and report clear results.".to_string(),
+        });
+        registry
+    }
+
     /// Look up a profile by name.
     pub fn get(&self, name: &str) -> Option<&AgentProfile> {
         self.profiles.get(name)

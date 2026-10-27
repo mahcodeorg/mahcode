@@ -16,7 +16,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use crate::app::CONTEXT_TOKEN_LIMIT;
+use crate::app::detect_context_limit;
 use crate::theme::TuiTheme;
 use mahcode_core::TokenUsage;
 
@@ -120,13 +120,11 @@ pub(crate) fn telemetry_lines(
     cwd: &str,
     theme: &TuiTheme,
     width: u16,
+    model: Option<&str>,
 ) -> Vec<Line<'static>> {
     let _ = width; // reserved for future wrapping/gauges
     let total = usage.total();
-    let percent = total
-        .saturating_mul(100)
-        .checked_div(CONTEXT_TOKEN_LIMIT)
-        .unwrap_or(0);
+    let limit = model.and_then(detect_context_limit);
     let spend = estimated_spend(usage);
 
     let title_style = Style::default()
@@ -149,7 +147,10 @@ pub(crate) fn telemetry_lines(
         format!("{} tokens", format_tokens(total)),
         muted,
     )));
-    lines.push(Line::from(Span::styled(format!("{percent}% used"), muted)));
+    if let Some(limit) = limit {
+        let percent = total.saturating_mul(100).checked_div(limit).unwrap_or(0);
+        lines.push(Line::from(Span::styled(format!("{percent}% used"), muted)));
+    }
     lines.push(Line::from(Span::styled(format!("${spend:.2} spent"), muted)));
     lines.push(Line::from(""));
 

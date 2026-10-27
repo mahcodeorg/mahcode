@@ -10,9 +10,11 @@
 - Phase 6: High-Fidelity Web UI (`frontend/`) (100%)
 - Phase 7: Terminal TUI Client (`mahcode-tui`) (100%)
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
+- Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
+- Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **777/777 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all 128 Rust files ≤ 954 lines (well under the 1,000-line hard cap); zero inline test modules; audited and signed off by independent reviewers (`rust-reviewer`, `frontend-reviewer`).
-**Last Updated:** 2026-10-27 (clippy warning fix: `mahcode-tui` clipboard type alias + items-before-test-module)
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **802/802 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all Rust files strictly < 1,000 lines (hard cap enforced); zero inline test modules.
+**Last Updated:** 2026-10-27 (auto-detectable context limit and tool card diff polish)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---

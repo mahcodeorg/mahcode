@@ -55,8 +55,8 @@ fn status_line_shows_session_token_metric() {
     let text = buf_text(&buf);
 
     assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
-    // 33,500 total tokens out of the 128,000 context window: "33.5K (26%)".
-    assert!(text.contains("33.5K (26%)"));
+    // 33,500 total tokens out of the 1,000,000 context window: "33.5K (3%)".
+    assert!(text.contains("33.5K (3%)"));
     assert!(text.contains("ctrl+p commands"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
@@ -99,9 +99,9 @@ fn telemetry_drawer_renders_open_code_readout() {
     assert!(text.contains("Interactive Session"));
     // Context section.
     assert!(text.contains("Context"));
-    // 8,000 total tokens / 128,000 window = 6%; spend = (5,000*3 + 3,000*15)/1e6 = $0.06.
+    // 8,000 total tokens / 1,000,000 window = 0%; spend = (5,000*3 + 3,000*15)/1e6 = $0.06.
     assert!(text.contains("8,000 tokens"));
-    assert!(text.contains("6% used"));
+    assert!(text.contains("0% used"));
     assert!(text.contains("$0.06 spent"));
     // Overseer & MCP sections.
     assert!(text.contains("▼ Overseer"));
@@ -234,13 +234,13 @@ fn render_shows_running_animation_at_bottom_of_transcript() {
     assert!(text.contains("... █████ esc interrupt"));
 
     // The animation lives on the last row of the transcript area. The body
-    // is 32 rows tall (rows 2..33), so the animation is on row 33, one row
-    // above the input card (which starts at row 34).
+    // is 31 rows tall (rows 2..32), so the animation is on row 32, one row
+    // above the gap above the input card (which starts at row 34).
     //
     // Indented by 2 columns from the transcript's left edge: dots at cols
     // 2-4, space at 5, blocks at 6-10, space at 11, "esc interrupt" at
     // col 12+.
-    let anim_row = 33 * 100;
+    let anim_row = 32 * 100;
     let row: Vec<_> = buf.content()[anim_row..anim_row + 16].iter().collect();
     assert_eq!(row[0].symbol(), " "); // left of the indented animation
     assert_eq!(row[1].symbol(), " ");
@@ -268,18 +268,18 @@ fn render_running_animation_cycles_gradient_across_ticks() {
     app.is_running = true;
 
     let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
-    // The animation is indented by 2 columns: blocks start at column 6.
-    let first_block = &buf0.content()[(33 * 100) + 6];
+    // The animation is indented by 2 columns: blocks start at column 6, row 32.
+    let first_block = &buf0.content()[(32 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
 
     app.animation_tick = 1;
     let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf1.content()[(33 * 100) + 6];
+    let first_block = &buf1.content()[(32 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
 
     app.animation_tick = 4;
     let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf4.content()[(33 * 100) + 6];
+    let first_block = &buf4.content()[(32 * 100) + 6];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
 }
 
@@ -422,12 +422,12 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     assert!(text.contains("Context"));
 
     // Drawer: 30% of 100 columns below the header → x = 70, y = 2, 30
-    // columns wide. With the header gap the body is 32 rows tall (rows 2..33),
+    // columns wide. With the header gap and input gap the body is 31 rows tall (rows 2..32),
     // so the drawer border spans rows 2..33.
     let drawer_x = 70;
     // A single vertical left border (`│`) in a subtle dark color — no
     // corner glyphs and no title in the border.
-    for row in 2..34 {
+    for row in 2..33 {
         let cell = buf.cell((drawer_x, row)).expect("drawer border cell");
         assert_eq!(cell.symbol(), "│");
         assert_eq!(cell.style().fg, Some(Color::Rgb(40, 40, 48)));

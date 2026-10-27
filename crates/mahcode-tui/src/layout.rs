@@ -60,6 +60,7 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
             Constraint::Length(1), // header bar
             Constraint::Length(1), // gap below the header
             Constraint::Min(0),    // body: transcript (+ optional side drawer)
+            Constraint::Length(1), // vertical gap between transcript and input card
             Constraint::Length(4), // input card
             Constraint::Length(1), // blank gap (bottom spacing above status)
             Constraint::Length(1), // status line
@@ -67,8 +68,8 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
         .split(area);
     let header = bands[0];
     let body = bands[2];
-    let input = bands[3];
-    let status = bands[5];
+    let input = bands[4];
+    let status = bands[6];
 
     let (transcript, side_drawer) = match side_panel {
         Some(_) => {

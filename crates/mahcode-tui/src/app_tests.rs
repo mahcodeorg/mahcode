@@ -305,8 +305,16 @@ fn step_progress_accumulates_token_usage() {
     assert_eq!(app.session_token_usage.reasoning_tokens, 2_000);
     assert_eq!(app.session_token_usage.cache_read_tokens, 1_000);
     assert_eq!(app.session_token_usage.cache_write_tokens, 500);
-    // 28,000 total tokens / 128,000 context window = 21%.
+    // Default model is "main" (1,000,000 context limit): 28,000 / 1,000,000 = 2%.
+    assert_eq!(app.token_metric(), "28.0K (2%)");
+
+    // With a 128k model (e.g. gpt-4o), 28,000 / 128,000 = 21%.
+    app.active_model = Some("gpt-4o".to_string());
     assert_eq!(app.token_metric(), "28.0K (21%)");
+
+    // With an unrecognized model, context limit cannot be detected: displays without percentage.
+    app.active_model = Some("unknown-custom-model".to_string());
+    assert_eq!(app.token_metric(), "28.0K");
 
     // Step progress for another session never bleeds into this app's
     // accounting.
@@ -321,7 +329,7 @@ fn step_progress_accumulates_token_usage() {
         duration_ms: 0,
     }), &ws_sender());
     assert_eq!(app.session_token_usage.input_tokens, 20_000);
-    assert_eq!(app.token_metric(), "28.0K (21%)");
+    assert_eq!(app.token_metric(), "28.0K");
 }
 
 #[test]
@@ -556,6 +564,7 @@ fn tool_started_renders_running_tool_card() {
         message_id,
         call_id: call_id.clone(),
         tool_name: "read".into(),
+        arguments: None,
     }), &ws_sender());
 
     assert!(app.pending_assistant.is_some());
@@ -581,12 +590,14 @@ fn tool_completed_marks_tool_card() {
         message_id,
         call_id: call_id.clone(),
         tool_name: "read".into(),
+        arguments: None,
     }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
         session_id: session,
         message_id,
         call_id,
         is_error: false,
+        output: None,
     }), &ws_sender());
 
     match &app.transcript.items()[0] {
@@ -603,12 +614,14 @@ fn tool_completed_marks_tool_card() {
         message_id,
         call_id: "call_bad".to_string(),
         tool_name: "shell".into(),
+        arguments: None,
     }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
         session_id: session,
         message_id,
         call_id: "call_bad".to_string(),
         is_error: true,
+        output: None,
     }), &ws_sender());
     match &app.transcript.items()[0] {
         TranscriptItem::Assistant { tools, .. } => {
@@ -643,12 +656,14 @@ fn turn_completed_pushes_finalized_assistant_message() {
         message_id,
         call_id: call_id.clone(),
         tool_name: "edit".into(),
+        arguments: None,
     }), &ws_sender());
     app.handle_server_message(WsServerMessage::Event(SystemEvent::ToolCompleted {
         session_id: session,
         message_id,
         call_id,
         is_error: false,
+        output: None,
     }), &ws_sender());
 
     app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {

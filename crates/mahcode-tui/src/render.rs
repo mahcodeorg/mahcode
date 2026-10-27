@@ -160,12 +160,14 @@ impl App {
                     // Rich telemetry readout: session title, context
                     // window, estimated spend, overseer/MCP processes, and
                     // the project directory.
+                    let active_model = self.active_model.as_deref().or(Some(&self.input.model_label));
                     Paragraph::new(Text::from(crate::telemetry::telemetry_lines(
                         &self.session_title,
                         &self.session_token_usage,
                         &shorten_cwd(&self.cwd),
                         &self.theme,
                         drawer_inner.width,
+                        active_model,
                     )))
                     .render(drawer_inner, buf);
                 }

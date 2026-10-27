@@ -399,17 +399,11 @@ pub async fn dispatch_turn(
     // Discover agent profiles across the standard search paths for the
     // `subagent` tool: ~/.config/mahcode/agents (global, when it exists) plus
     // project-local .mahcode/agents and .opencode/agent relative to the
-    // workspace root. Directories that do not exist are skipped; when none
-    // exist the registry stays empty (the default).
-    let mut registry = AgentRegistry::default();
+    // workspace root, backed by built-in defaults (`coder`, `reviewer`, etc.).
     let global_agents = std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".config").join("mahcode").join("agents"))
         .unwrap_or_default();
-    let project_mahcode_agents = workspace_root.join(".mahcode").join("agents");
-    let project_opencode_agent = workspace_root.join(".opencode").join("agent");
-    if global_agents.is_dir() || project_mahcode_agents.is_dir() || project_opencode_agent.is_dir() {
-        registry = AgentRegistry::discover(&workspace_root, Some(&global_agents));
-    }
+    let registry = AgentRegistry::discover_with_builtins(&workspace_root, Some(&global_agents));
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider(&state);
@@ -445,14 +439,17 @@ pub async fn dispatch_turn(
         .strip_prefix("wirellm/")
         .unwrap_or(&chosen_model)
         .to_string();
+    let system_instructions = concat!(
+        "You are mahcode, an autonomous pure-Rust coding assistant. Use the available tools to help the user.\n",
+        "Subagents: The `subagent` tool spawns specialized child agents (`coder`, `reviewer`, `researcher`, `general`, `assistant`). ",
+        "You can also create project-specific subagents by writing a Markdown file with YAML frontmatter to `.mahcode/agents/<name>.md` using the `write` tool! ",
+        "Never say you cannot create agents — agent profiles are plain Markdown files in `.mahcode/agents/`."
+    );
     let config = ContextConfig {
-        system_prompt: Some(
-            "You are mahcode, an autonomous coding assistant. Use the available tools to help the user."
-                .to_string(),
-        ),
+        system_prompt: Some(system_instructions.to_string()),
         instruction_files: vec![PathBuf::from("AGENTS.md")],
         workspace_root,
-        max_context_tokens: 128_000,
+        max_context_tokens: 1_000_000,
         model: Some(normalized_model),
     };
     let assembler = ContextAssembler::new(config).with_messages(history);

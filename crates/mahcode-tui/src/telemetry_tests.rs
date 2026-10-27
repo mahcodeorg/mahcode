@@ -60,6 +60,7 @@ fn telemetry_lines_renders_session_title() {
         "/Users/nc/work/mahcode",
         &theme,
         80,
+        None,
     );
     let text = all_span_text(&lines);
 
@@ -86,8 +87,8 @@ fn telemetry_lines_renders_context_section() {
         output_tokens: 0,
         ..Default::default()
     };
-    // 64,000 / 128,000 = 50%, spend = 64,000 * 3 / 1e6 = $0.192 → $0.19.
-    let lines = telemetry_lines("Interactive Session", &usage, "/tmp/proj", &theme, 80);
+    // With gpt-4 (128,000 context limit): 64,000 / 128,000 = 50%, spend = 64,000 * 3 / 1e6 = $0.192 → $0.19.
+    let lines = telemetry_lines("Interactive Session", &usage, "/tmp/proj", &theme, 80, Some("gpt-4o"));
     let text = all_span_text(&lines);
 
     assert!(text.contains("Context"));
@@ -101,13 +102,20 @@ fn telemetry_lines_renders_context_section() {
     assert!(text.contains("64,000 tokens"));
     assert!(text.contains("50% used"));
     assert!(text.contains("$0.19 spent"));
+
+    // When model context limit cannot be detected, token count is displayed without percentage.
+    let lines_unknown = telemetry_lines("Interactive Session", &usage, "/tmp/proj", &theme, 80, Some("custom-unknown-model"));
+    let text_unknown = all_span_text(&lines_unknown);
+    assert!(text_unknown.contains("64,000 tokens"));
+    assert!(!text_unknown.contains("% used"));
+    assert!(text_unknown.contains("$0.19 spent"));
 }
 
 #[test]
 fn telemetry_lines_renders_zero_usage() {
     let theme = TuiTheme::dark();
     let lines =
-        telemetry_lines("Session", &TokenUsage::default(), "/tmp/proj", &theme, 80);
+        telemetry_lines("Session", &TokenUsage::default(), "/tmp/proj", &theme, 80, Some("main"));
     let text = all_span_text(&lines);
 
     assert!(text.contains("0 tokens"));
@@ -124,6 +132,7 @@ fn telemetry_lines_renders_overseer_and_mcp_sections() {
         "/tmp/proj",
         &theme,
         80,
+        None,
     );
     let text = all_span_text(&lines);
 
@@ -225,6 +234,7 @@ fn telemetry_lines_shortens_home_directory() {
         &cwd,
         &theme,
         80,
+        None,
     );
     let text = all_span_text(&lines);
     assert!(text.contains(&expected));
@@ -239,6 +249,7 @@ fn telemetry_lines_ends_with_project_directory() {
         "/tmp/work/mahcode",
         &theme,
         80,
+        None,
     );
     assert_eq!(
         lines.last(),

@@ -60,6 +60,9 @@ pub enum SystemEvent {
         call_id: String,
         /// Tool name, e.g. `"read"`, `"grep"`, `"subagent"`.
         tool_name: String,
+        /// Tool call arguments serialized as JSON or raw string.
+        #[serde(default)]
+        arguments: Option<serde_json::Value>,
     },
     /// A tool invocation finished executing.
     ToolCompleted {
@@ -71,6 +74,9 @@ pub enum SystemEvent {
         call_id: String,
         /// `true` when the invocation returned an error result.
         is_error: bool,
+        /// Tool execution output / result text, if captured.
+        #[serde(default)]
+        output: Option<String>,
     },
     /// A child subagent session was spawned from a parent session.
     SubagentSpawned {
