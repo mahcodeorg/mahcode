@@ -78,6 +78,22 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             tokens_before: 42_000,
             tokens_after: 12_000,
         },
+        SystemEvent::OverseerRunCompleted {
+            session_id,
+            recipe: "watcher".to_string(),
+            action_taken: "none (on track)".to_string(),
+            duration_ms: 42,
+        },
+        SystemEvent::OverseerActionTaken {
+            session_id,
+            recipe: "onstop".to_string(),
+            action: "interrupt".to_string(),
+        },
+        SystemEvent::TurnCompleted {
+            session_id,
+            message_count: 30,
+        },
+        SystemEvent::SessionIdle { session_id },
     ]
 }
 // ---------------------------------------------------------------------------

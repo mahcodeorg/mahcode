@@ -12,11 +12,13 @@
 pub mod compactor;
 pub mod context;
 pub mod error;
+pub mod overseer;
 pub mod runner;
 pub mod subagent;
 
 pub use compactor::{CompactorConfig, CompactionResult, ContextCompactor};
 pub use error::AgentError;
+pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
 pub use runner::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};
 pub use subagent::{AgentProfile, AgentRegistry, SubagentTool};
 
@@ -28,6 +30,8 @@ mod compactor_tests;
 mod context_tests;
 #[cfg(test)]
 mod lib_tests;
+#[cfg(test)]
+mod overseer_tests;
 #[cfg(test)]
 mod runner_tests;
 #[cfg(test)]

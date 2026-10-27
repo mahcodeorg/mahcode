@@ -144,6 +144,40 @@ pub enum SystemEvent {
         /// Estimated token count after compaction.
         tokens_after: usize,
     },
+    /// An overseer recipe evaluation finished for a session.
+    OverseerRunCompleted {
+        /// Session the recipe ran against.
+        session_id: SessionId,
+        /// Recipe name, e.g. `"watcher"`, `"onstop"`, `"compact"`.
+        recipe: String,
+        /// Human-readable description of the action taken.
+        action_taken: String,
+        /// Wall-clock duration of the run in milliseconds.
+        duration_ms: u64,
+    },
+    /// An overseer recipe took a concrete action (invoked a tool).
+    OverseerActionTaken {
+        /// Session the action is associated with.
+        session_id: SessionId,
+        /// Recipe that produced the action.
+        recipe: String,
+        /// Action description, e.g. `"send_message (poke)"` or `"interrupt"`.
+        action: String,
+    },
+    /// A runner turn completed for a session: consumed by the overseer's
+    /// background listener to drive message-count based triggers (`watcher`).
+    TurnCompleted {
+        /// Session whose turn completed.
+        session_id: SessionId,
+        /// Total messages in the session transcript after the turn.
+        message_count: usize,
+    },
+    /// A session has been idle with no activity: consumed by the overseer's
+    /// background listener to trigger `onstop.md` recovery.
+    SessionIdle {
+        /// Idle session.
+        session_id: SessionId,
+    },
 }
 
 // ---------------------------------------------------------------------------
