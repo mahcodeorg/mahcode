@@ -132,19 +132,16 @@ fn telemetry_drawer_renders_open_code_readout() {
 }
 
 #[test]
-fn status_line_shows_abort_message_instead_of_cwd() {
+fn status_line_hides_abort_message_when_session_is_idle() {
     let mut app = App::new();
     app.cwd = "/Users/nc/work/mahcode".to_string();
     app.git_branch = "main".to_string();
     app.handle_key_event(esc(), &ws_sender());
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     let text = buf_text(&buf);
-    assert!(text.contains("Press ESC again to abort"));
-    assert!(!text.contains("/Users/nc/work/mahcode:main"));
-
-    app.handle_key_event(esc(), &ws_sender());
-    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
-    assert!(buf_text(&buf).contains("Run aborted"));
+    assert!(!text.contains("Press ESC"));
+    assert!(!text.contains("esc to abort"));
+    assert!(text.contains("/Users/nc/work/mahcode:main"));
 }
 
 #[test]
@@ -213,49 +210,39 @@ fn render_draws_active_modal_overlay() {
 }
 
 #[test]
-fn render_shows_abort_status_line() {
+fn render_does_not_show_abort_prompt_when_idle() {
     let mut app = App::new();
     app.handle_key_event(esc(), &ws_sender());
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Press ESC again to abort"));
-
-    app.handle_key_event(esc(), &ws_sender());
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("Run aborted"));
+    assert!(!buf_text(&buf).contains("Press ESC"));
 }
 
 #[test]
-fn render_shows_running_animation_at_bottom_of_transcript() {
+fn render_shows_running_animation_in_status_bar() {
     let mut app = App::new();
     app.is_running = true;
-    // animation_tick 0: the five blocks run dark purple → bright magenta.
+    // animation_tick 0: the three compact squares cycle dark purple → magenta
+    // in the bottom status bar (`row 39`, starting at `col 1`).
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
-    assert!(text.contains("... █████ esc interrupt"));
+    assert!(text.contains("▪▪▪ thinking... · esc to abort"));
+    assert!(!text.contains("... █████ esc interrupt"));
 
-    // The animation lives on the last row of the transcript area. The body
-    // is 30 rows tall (rows 2..31), so the animation is on row 31, one row
-    // above the gap above the input card (which starts at row 33).
-    //
-    // Indented by 2 columns from the transcript's left edge: dots at cols
-    // 2-4, space at 5, blocks at 6-10, space at 11, "esc interrupt" at
-    // col 12+.
-    let anim_row = 31 * 100;
-    let row: Vec<_> = buf.content()[anim_row..anim_row + 16].iter().collect();
-    assert_eq!(row[0].symbol(), " "); // left of the indented animation
-    assert_eq!(row[1].symbol(), " ");
-    assert_eq!(row[2].symbol(), "."); // first magenta dot col 2
-    assert_eq!(row[2].style().fg, Some(Color::Rgb(217, 70, 239))); // magenta dots
-    assert_eq!(row[5].symbol(), " "); // space after the dots col 5
-    assert_eq!(row[6].symbol(), "█"); // first block col 6
-    assert_eq!(row[6].style().fg, Some(Color::Rgb(58, 20, 60))); // gradient start
-    assert_eq!(row[10].style().fg, Some(Color::Rgb(217, 70, 239))); // gradient end col 10
-    assert_eq!(row[11].symbol(), " "); // space before the hint col 11
-    assert_eq!(row[12].symbol(), "e"); // "esc interrupt" col 12
-    assert_eq!(row[12].style().fg, Some(Color::Rgb(200, 240, 255))); // light cyan
+    let status_row = 39 * 100;
+    let row: Vec<_> = buf.content()[status_row..status_row + 32].iter().collect();
+    assert_eq!(row[0].symbol(), " "); // 1-column left margin
+    assert_eq!(row[1].symbol(), "▪"); // first square col 1
+    assert_eq!(row[1].style().fg, Some(Color::Rgb(58, 20, 60)));
+    assert_eq!(row[2].symbol(), "▪"); // second square col 2
+    assert_eq!(row[2].style().fg, Some(Color::Rgb(88, 28, 90)));
+    assert_eq!(row[3].symbol(), "▪"); // third square col 3
+    assert_eq!(row[3].style().fg, Some(Color::Rgb(128, 38, 130)));
+    assert_eq!(row[4].symbol(), " "); // space before "thinking..."
+    assert_eq!(row[5].symbol(), "t");
+    assert_eq!(row[19].symbol(), "e"); // "esc" in light cyan
+    assert_eq!(row[19].style().fg, Some(Color::Rgb(200, 240, 255)));
 
-    // The animation never overlaps the input card's cyan left border: row 33
-    // is the card's first row and its left border at column 1 is untouched.
+    // The input card's cyan left border at row 33, col 1 is untouched.
     let border_cell = buf.cell((1, 33)).expect("input card border cell");
     assert_eq!(border_cell.symbol(), "│");
     assert_eq!(border_cell.style().fg, Some(Color::Rgb(34, 211, 238)));
@@ -268,18 +255,18 @@ fn render_running_animation_cycles_gradient_across_ticks() {
     app.is_running = true;
 
     let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
-    // The animation is indented by 2 columns: blocks start at column 6, row 31.
-    let first_block = &buf0.content()[(31 * 100) + 6];
+    // Compact squares start at column 1 on status row 39.
+    let first_block = &buf0.content()[(39 * 100) + 1];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
 
     app.animation_tick = 1;
     let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf1.content()[(31 * 100) + 6];
+    let first_block = &buf1.content()[(39 * 100) + 1];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
 
     app.animation_tick = 4;
     let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf4.content()[(31 * 100) + 6];
+    let first_block = &buf4.content()[(39 * 100) + 1];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
 }
 

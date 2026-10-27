@@ -134,13 +134,17 @@ impl TranscriptState {
         Self::default()
     }
 
-    /// Appends an item to the transcript. When auto-scroll is enabled the
-    /// offset is moved to the end on the next render.
+    /// Appends an item to the transcript. When auto-scroll is enabled (or the
+    /// rendered viewport is already at the bottom of the transcript) the
+    /// offset is pinned to the end on the next render.
     pub fn push(&mut self, item: TranscriptItem) {
-        self.items.push(item);
-        if self.auto_scroll {
+        let vh = self.viewport_height.load(Ordering::Relaxed);
+        let max_scroll = self.content_height.load(Ordering::Relaxed).saturating_sub(vh);
+        if self.auto_scroll || (vh > 0 && self.scroll_offset >= max_scroll) {
+            self.auto_scroll = true;
             self.scroll_offset = u16::MAX;
         }
+        self.items.push(item);
     }
 
     /// Returns the transcript items, oldest first.
@@ -219,10 +223,11 @@ impl TranscriptState {
         self.auto_scroll = enabled;
     }
 
-    /// Removes all items and resets the scroll offset.
+    /// Removes all items, resets the scroll offset, and re-enables auto-scroll.
     pub fn clear(&mut self) {
         self.items.clear();
         self.scroll_offset = 0;
+        self.auto_scroll = true;
         self.content_height.store(0, Ordering::Relaxed);
         self.viewport_height.store(0, Ordering::Relaxed);
     }
@@ -231,8 +236,16 @@ impl TranscriptState {
     ///
     /// Used to stream a transcript item (for example an in-progress assistant
     /// message) in place instead of appending a new item for every delta.
+    /// Keeps the viewport pinned to the bottom whenever auto-scroll is active
+    /// or the user is already at the end of the transcript.
     pub fn replace_at(&mut self, index: usize, item: TranscriptItem) {
         if index < self.items.len() {
+            let vh = self.viewport_height.load(Ordering::Relaxed);
+            let max_scroll = self.content_height.load(Ordering::Relaxed).saturating_sub(vh);
+            if self.auto_scroll || (vh > 0 && self.scroll_offset >= max_scroll) {
+                self.auto_scroll = true;
+                self.scroll_offset = u16::MAX;
+            }
             self.items[index] = item;
         } else {
             self.push(item);

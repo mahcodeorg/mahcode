@@ -88,15 +88,13 @@ fn app_new_defaults() {
 }
 
 #[test]
-fn double_esc_drives_abort_state_machine() {
+fn esc_when_idle_stays_idle() {
     let mut app = App::new();
     assert_eq!(app.abort_state, AbortState::Idle);
+    assert!(app.transcript.auto_scroll());
 
     app.handle_key_event(esc(), &ws_sender());
-    assert_eq!(app.abort_state, AbortState::Armed);
-
-    app.handle_key_event(esc(), &ws_sender());
-    assert_eq!(app.abort_state, AbortState::Aborted);
+    assert_eq!(app.abort_state, AbortState::Idle);
 
     app.handle_key_event(esc(), &ws_sender());
     assert_eq!(app.abort_state, AbortState::Idle);
@@ -789,10 +787,9 @@ fn esc_while_running_does_not_arm_abort_state() {
 
     assert!(!app.is_running);
     assert_eq!(app.abort_state, AbortState::Idle);
-    // A second ESC starts the abort machine from Idle rather than
-    // confirming an abort.
+    // Subsequent ESC when idle keeps abort_state at Idle.
     app.handle_key_event(esc(), &ws_sender());
-    assert_eq!(app.abort_state, AbortState::Armed);
+    assert_eq!(app.abort_state, AbortState::Idle);
 }
 
 #[test]

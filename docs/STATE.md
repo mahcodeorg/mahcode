@@ -485,6 +485,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 312/312 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.24) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.24) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 982 / `app_tests.rs` 979 / `transcript.rs` 958 / `tool_card.rs` 944 lines (hard cap 1,000) |
+| Phase 9 Unit 9.25 | Auto-Scroll Bottom Pinning & Status-Bar Compact Running Indicator | **DONE** | 100% | Enabled `auto_scroll = true` by default in `App::default()`, `SubagentViewState::default()`, and `TranscriptState::clear()`, and auto-pinned `push`/`replace_at` to `u16::MAX` whenever the viewport is at the end (`scroll_offset >= max_scroll`) or a new message is submitted; removed the misaligned `... █████ esc interrupt` overlay from the transcript area, hid `Press ESC again to abort` when the session is idle, and rendered a compact `▪▪▪ thinking... · esc to abort` gradient indicator in the bottom-left status bar only while running |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.25) |
+| Test Suite | `cargo test --workspace` | **Pass — 312/312 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.25) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.25) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app.rs` 990 / `app_tests.rs` 976 / `transcript.rs` 971 lines (hard cap 1,000) |
 
 ---
 

@@ -100,12 +100,25 @@ pub(crate) struct PendingTool {
 
 /// Live view-only state (transcript, streaming turn, and token usage) for a
 /// spawned child subagent session.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct SubagentViewState {
     pub transcript: TranscriptState,
     pub(crate) pending_assistant: Option<PendingAssistant>,
     pub token_usage: TokenUsage,
     pub is_running: bool,
+}
+
+impl Default for SubagentViewState {
+    fn default() -> Self {
+        let mut transcript = TranscriptState::default();
+        transcript.set_auto_scroll(true);
+        Self {
+            transcript,
+            pending_assistant: None,
+            token_usage: TokenUsage::default(),
+            is_running: false,
+        }
+    }
 }
 
 /// The full-screen TUI application.
@@ -179,10 +192,12 @@ pub struct App {
 
 impl Default for App {
     fn default() -> Self {
+        let mut transcript = TranscriptState::default();
+        transcript.set_auto_scroll(true);
         Self {
             theme: TuiTheme::dark(),
             renderer: MarkdownRenderer::new(),
-            transcript: TranscriptState::default(),
+            transcript,
             input: InputState::default(),
             command_suggestions: CommandSuggestionState::default(),
             side_panel: SidePanelMode::None,
@@ -462,16 +477,7 @@ impl App {
                     self.is_running = false;
                     self.abort_state = AbortState::Idle;
                 } else {
-                    match self.abort_state {
-                        AbortState::Idle => self.abort_state = AbortState::Armed,
-                        AbortState::Armed => {
-                            self.abort_state = AbortState::Aborted;
-                            if let Some(session_id) = self.active_session_id {
-                                ws_sender.send(crate::WsCommand::Cancel { session_id });
-                            }
-                        }
-                        AbortState::Aborted => self.abort_state = AbortState::Idle,
-                    }
+                    self.abort_state = AbortState::Idle;
                 }
             }
             KeyCode::Tab => {
@@ -584,11 +590,13 @@ impl App {
                                     id,
                                     content: content.clone(),
                                 });
+                                self.transcript.scroll_to_bottom();
                                 self.transcript.push(TranscriptItem::QueuedUser {
                                     text: content,
                                     id,
                                 });
                             } else {
+                                self.transcript.scroll_to_bottom();
                                 self.transcript.push(TranscriptItem::User(content.clone()));
                                 ws_sender.send(WsCommand::SendMessage {
                                     session_id,

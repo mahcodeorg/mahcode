@@ -80,9 +80,8 @@ impl App {
         .render(Rect::new(areas.header.x, areas.header.y, left_width, 1), buf);
 
         // ---- central transcript viewport ----
-        // While a turn is running the bottom row of the transcript area is
-        // reserved for the OpenCode running animation. A one-column left
-        // margin and right margin keep the transcript text off the window edges.
+        // A one-column left margin and right margin keep the transcript text
+        // off the window edges.
         let transcript_x = areas.transcript.x.saturating_add(1);
         let transcript_width = areas.transcript.width.saturating_sub(2).max(1);
         let inspected_subagent = match self.side_panel {
@@ -95,16 +94,12 @@ impl App {
         let effective_running = inspected_subagent
             .map(|(_, view)| view.is_running)
             .unwrap_or(self.is_running);
-        let transcript_area = if effective_running && areas.transcript.height > 1 {
-            Rect::new(
-                transcript_x,
-                areas.transcript.y,
-                transcript_width,
-                areas.transcript.height - 1,
-            )
-        } else {
-            Rect::new(transcript_x, areas.transcript.y, transcript_width, areas.transcript.height)
-        };
+        let transcript_area = Rect::new(
+            transcript_x,
+            areas.transcript.y,
+            transcript_width,
+            areas.transcript.height,
+        );
         // `TranscriptWidget` normalizes scrolling while rendering, so render
         // onto a clone and keep `&self` on this method.
         if let Some((sub, view)) = inspected_subagent {
@@ -162,18 +157,6 @@ impl App {
             self.transcript
                 .viewport_y
                 .store(transcript.viewport_y.load(Ordering::Relaxed), Ordering::Relaxed);
-        }
-
-        // ---- running animation at the bottom of the transcript ----
-        if effective_running {
-            let anim_area = Rect::new(
-                areas.transcript.x.saturating_add(2),
-                areas.transcript.y.saturating_add(areas.transcript.height.saturating_sub(1)),
-                areas.transcript.width.saturating_sub(4),
-                1,
-            );
-            Clear.render(anim_area, buf);
-            render_running_animation(buf, anim_area, self.animation_tick);
         }
 
         // ---- optional right-hand side drawer ----
@@ -317,8 +300,9 @@ impl App {
             }
         }
 
-        // Left: cwd + git branch (superseded by the abort hint while
-        // armed/aborted). Right: token metric and keybinding hints.
+        // Left: compact running indicator (`▪▪▪ thinking... · esc to abort`)
+        // while a turn is active, or `cwd:git_branch` when idle (never shows
+        // "Press ESC to abort" when the session is idle).
         // Left margin: 1 column so the status line is perfectly aligned with
         // the input card above it.
         let status_left_area = Rect::new(
@@ -327,16 +311,19 @@ impl App {
             areas.status.width.saturating_sub(1),
             areas.status.height,
         );
-        let left = match self.abort_state {
-            AbortState::Armed => "Press ESC again to abort".to_string(),
-            AbortState::Aborted => "Run aborted".to_string(),
-            _ => format!("{}:{}", self.cwd, self.git_branch),
-        };
-        Paragraph::new(Line::from(Span::styled(
-            &left,
-            Style::default().fg(self.theme.text_muted),
-        )))
-        .render(status_left_area, buf);
+        if effective_running {
+            render_running_animation(buf, status_left_area, self.animation_tick, &self.theme);
+        } else {
+            let left = match self.abort_state {
+                AbortState::Aborted => "Run aborted".to_string(),
+                _ => format!("{}:{}", self.cwd, self.git_branch),
+            };
+            Paragraph::new(Line::from(Span::styled(
+                &left,
+                Style::default().fg(self.theme.text_muted),
+            )))
+            .render(status_left_area, buf);
+        }
 
         let base = format!(
             "{}   ctrl+p commands   ?: help   tab: side panel",
@@ -393,50 +380,64 @@ impl App {
     }
 }
 
-/// Draws the OpenCode running animation — `... █████ esc interrupt` — into a
-/// single row at the bottom of the transcript.
+/// Draws the compact running indicator — `▪▪▪ thinking... · esc to abort` —
+/// into the left side of the bottom status bar.
 ///
-/// The three dots are magenta, the five block characters cycle through the
-/// dark-purple-to-bright-magenta gradient on every tick, and `esc interrupt`
-/// is light cyan.
-fn render_running_animation(buf: &mut Buffer, area: Rect, tick: u64) {
+/// The three small centered squares cycle smoothly through the
+/// dark-purple-to-bright-magenta gradient on every tick, `thinking... · ` and
+/// ` to abort` use muted text, and `esc` uses light cyan.
+fn render_running_animation(
+    buf: &mut Buffer,
+    area: Rect,
+    tick: u64,
+    theme: &crate::theme::TuiTheme,
+) {
     let mut x = area.x;
     let right = area.x.saturating_add(area.width);
     let y = area.y;
 
-    // Three magenta dots.
-    for ch in "...".chars() {
-        if x >= right {
-            return;
-        }
-        let cell = &mut buf[(x, y)];
-        cell.set_symbol(&ch.to_string());
-        cell.set_style(Style::default().fg(Color::Rgb(217, 70, 239)));
-        x = x.saturating_add(1);
-    }
-    x = x.saturating_add(1); // space
-
-    // Five block characters cycling through the gradient across ticks.
-    for i in 0..5 {
+    // Three compact centered squares cycling through the gradient across ticks.
+    for i in 0..3 {
         if x >= right {
             return;
         }
         let color = RUNNING_GRADIENT[((i as u64).wrapping_add(tick) % 5) as usize];
         let cell = &mut buf[(x, y)];
-        cell.set_symbol("█");
+        cell.set_symbol("▪");
         cell.set_style(Style::default().fg(color));
         x = x.saturating_add(1);
     }
-    x = x.saturating_add(1); // space
 
-    // Light-cyan interrupt hint.
-    for ch in "esc interrupt".chars() {
+    // Muted " thinking... · " label.
+    for ch in " thinking... · ".chars() {
+        if x >= right {
+            return;
+        }
+        let cell = &mut buf[(x, y)];
+        cell.set_symbol(&ch.to_string());
+        cell.set_style(Style::default().fg(theme.text_muted));
+        x = x.saturating_add(1);
+    }
+
+    // Light-cyan "esc" key hint.
+    for ch in "esc".chars() {
         if x >= right {
             return;
         }
         let cell = &mut buf[(x, y)];
         cell.set_symbol(&ch.to_string());
         cell.set_style(Style::default().fg(RUNNING_INTERRUPT));
+        x = x.saturating_add(1);
+    }
+
+    // Muted " to abort" suffix.
+    for ch in " to abort".chars() {
+        if x >= right {
+            return;
+        }
+        let cell = &mut buf[(x, y)];
+        cell.set_symbol(&ch.to_string());
+        cell.set_style(Style::default().fg(theme.text_muted));
         x = x.saturating_add(1);
     }
 }
