@@ -12,10 +12,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
 use crate::layout::{header_chunks, layout, modal_rect};
-use crate::modals::{ModalWidget, TuiModal};
+use crate::modals::{filtered_models, modal_row_count, ModalWidget, TuiModal};
 use crate::widgets::{InputState, InputWidget, TranscriptState, TranscriptWidget};
 use crate::{
-    MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsServerMessage,
+    MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
 };
 use mahcode_core::{SessionId, SystemEvent};
 
@@ -64,7 +64,6 @@ pub enum AbortState {
 }
 
 /// The full-screen TUI application.
-#[derive(Default)]
 pub struct App {
     /// The active theme.
     pub theme: TuiTheme,
@@ -92,6 +91,33 @@ pub struct App {
     pub subagents: Vec<SubagentInfo>,
     /// Completed overseer recipe runs.
     pub overseer_runs: Vec<OverseerRunInfo>,
+    /// The active LLM model, shown in the header chip (`None` renders "—").
+    pub active_model: Option<String>,
+    /// Zero-based selected row inside the active list-based modal.
+    pub modal_selected: usize,
+    /// Filter text typed into the active list-based modal.
+    pub modal_filter: String,
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self {
+            theme: TuiTheme::dark(),
+            renderer: MarkdownRenderer::new(),
+            transcript: TranscriptState::default(),
+            input: InputState::default(),
+            side_panel: SidePanelMode::None,
+            active_modal: None,
+            abort_state: AbortState::Idle,
+            connected: false,
+            active_session_id: None,
+            subagents: Vec::new(),
+            overseer_runs: Vec::new(),
+            active_model: Some("claude-3-7-sonnet".to_string()),
+            modal_selected: 0,
+            modal_filter: String::new(),
+        }
+    }
 }
 
 impl Clone for App {
@@ -108,6 +134,9 @@ impl Clone for App {
             active_session_id: self.active_session_id,
             subagents: self.subagents.clone(),
             overseer_runs: self.overseer_runs.clone(),
+            active_model: self.active_model.clone(),
+            modal_selected: self.modal_selected,
+            modal_filter: self.modal_filter.clone(),
         }
     }
 }
@@ -126,6 +155,9 @@ impl std::fmt::Debug for App {
             .field("active_session_id", &self.active_session_id)
             .field("subagents", &self.subagents)
             .field("overseer_runs", &self.overseer_runs)
+            .field("active_model", &self.active_model)
+            .field("modal_selected", &self.modal_selected)
+            .field("modal_filter", &self.modal_filter)
             .finish()
     }
 }
@@ -174,7 +206,48 @@ impl App {
             }
             KeyCode::Enter => {
                 if let Some(content) = self.input.submit() {
-                    self.transcript.push(TranscriptItem::User(content));
+                    let command = content
+                        .split_whitespace()
+                        .next()
+                        .and_then(|word| word.strip_prefix('/'));
+                    let is_slash = content.trim_start().starts_with('/');
+                    match command {
+                        Some("model") | Some("models") => {
+                            self.active_modal = Some(TuiModal::ModelPicker);
+                            self.modal_selected = 0;
+                            self.modal_filter.clear();
+                        }
+                        Some("sessions") => {
+                            self.active_modal = Some(TuiModal::Sessions);
+                            self.modal_selected = 0;
+                            self.modal_filter.clear();
+                        }
+                        Some("overseer") => {
+                            self.active_modal = Some(TuiModal::Overseer);
+                            self.modal_selected = 0;
+                            self.modal_filter.clear();
+                        }
+                        Some("help") => {
+                            self.active_modal = Some(TuiModal::Help);
+                        }
+                        Some("clear") => {
+                            self.transcript.clear();
+                        }
+                        Some(_) if is_slash => {
+                            self.transcript.push(TranscriptItem::System(format!(
+                                "Unknown command '{content}'. Type /help for available commands."
+                            )));
+                        }
+                        _ => {
+                            self.transcript.push(TranscriptItem::User(content.clone()));
+                            if let Some(session_id) = self.active_session_id {
+                                ws_sender.send(WsCommand::SendMessage {
+                                    session_id,
+                                    content,
+                                });
+                            }
+                        }
+                    }
                 }
             }
             KeyCode::Char(c) => {
@@ -184,21 +257,67 @@ impl App {
         }
     }
 
-    /// Routes keys to the active modal: `ESC` closes it and a question modal
-    /// accepts write-in input into its buffer.
+    /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
+    /// the modal's list, `Enter` confirms a selection, and any other modal
+    /// types their characters into the modal's filter (a question modal
+    /// types into its write-in buffer instead).
     fn handle_modal_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => {
                 self.active_modal = None;
+                self.modal_selected = 0;
+                self.modal_filter.clear();
+            }
+            KeyCode::Up => {
+                let len = modal_row_count(
+                    self.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
+                    &self.modal_filter,
+                );
+                self.modal_selected = self.modal_selected.saturating_sub(1).min(len);
+            }
+            KeyCode::Down => {
+                let len = modal_row_count(
+                    self.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
+                    &self.modal_filter,
+                );
+                self.modal_selected = (self.modal_selected + 1).min(len);
+            }
+            KeyCode::Enter => {
+                match self.active_modal {
+                    Some(TuiModal::ModelPicker) => {
+                        let items = filtered_models(&self.modal_filter);
+                        if let Some(row) = items.get(self.modal_selected) {
+                            // Keep just the model name, dropping the " (Provider)" suffix.
+                            let model = row.split(" (").next().unwrap_or(row);
+                            self.active_model = Some(model.to_string());
+                        }
+                    }
+                    Some(TuiModal::Sessions) => {
+                        // Session switching is wired to the session store in a
+                        // later unit; for now the modal simply closes.
+                    }
+                    Some(TuiModal::Help) => {}
+                    _ => {}
+                }
+                self.active_modal = None;
+                self.modal_selected = 0;
+                self.modal_filter.clear();
             }
             KeyCode::Backspace => {
                 if let Some(TuiModal::Question(question)) = self.active_modal.as_mut() {
                     let _ = question.backspace();
+                } else if let Some(c) = self.modal_filter.chars().next_back() {
+                    let len = c.len_utf8();
+                    self.modal_filter.truncate(self.modal_filter.len() - len);
+                    self.modal_selected = 0;
                 }
             }
             KeyCode::Char(c) => {
                 if let Some(TuiModal::Question(question)) = self.active_modal.as_mut() {
                     question.insert_char(c);
+                } else {
+                    self.modal_filter.push(c);
+                    self.modal_selected = 0;
                 }
             }
             _ => {}
@@ -294,8 +413,14 @@ impl App {
         let status_color = if self.connected { self.theme.success } else { self.theme.danger };
         Paragraph::new(Line::from(Span::styled(status, Style::default().fg(status_color))))
             .render(connection, buf);
-        Paragraph::new(Line::from(Span::styled("Model: —", Style::default().fg(self.theme.text_muted))))
-            .render(model, buf);
+        Paragraph::new(Line::from(Span::styled(
+            format!(
+                "Model: {}",
+                self.active_model.as_deref().unwrap_or("—")
+            ),
+            Style::default().fg(self.theme.text_muted),
+        )))
+        .render(model, buf);
         let overseer_label = match self.side_panel {
             SidePanelMode::Overseer(_) => "Overseer: active",
             _ => "Overseer: idle",
@@ -378,8 +503,8 @@ impl App {
             ModalWidget {
                 modal,
                 theme: &self.theme,
-                filter: "",
-                selected: 0,
+                filter: &self.modal_filter,
+                selected: self.modal_selected,
             }
             .render(popup, buf);
         }

@@ -37,6 +37,9 @@ pub enum TranscriptItem {
         action: String,
         content: String,
     },
+    /// A system message or hint (for example an unknown slash command
+    /// suggestion).
+    System(String),
 }
 
 /// State for the transcript viewport.
@@ -189,6 +192,15 @@ impl<'a> TranscriptWidget<'a> {
                         .into(),
                     );
                     lines.extend(self.markdown_lines(content, width));
+                }
+                TranscriptItem::System(hint) => {
+                    lines.push(
+                        Span::styled(
+                            hint.clone(),
+                            Style::default().fg(self.theme.text_muted),
+                        )
+                        .into(),
+                    );
                 }
             }
         }

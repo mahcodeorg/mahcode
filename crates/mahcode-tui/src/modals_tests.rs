@@ -114,9 +114,9 @@ fn model_picker_highlights_selected_row() {
 
     let buf = render_modal(&TuiModal::ModelPicker, area);
     let text = buf_text(&buf);
-    assert!(text.contains("▶ anthropic · claude-3-5-sonnet"));
-    assert!(!text.contains("▶ openai · gpt-4o"));
-    assert!(text.contains("openai · gpt-4o"));
+    assert!(text.contains("▶ claude-3-7-sonnet (Anthropic)"));
+    assert!(!text.contains("▶ claude-3-5-sonnet (Anthropic)"));
+    assert!(text.contains("gpt-4o (OpenAI)"));
 
     // selected indexes into the filtered row list.
     let widget = ModalWidget {
@@ -127,7 +127,7 @@ fn model_picker_highlights_selected_row() {
     };
     let mut buf = Buffer::filled(area, Cell::from(' '));
     Widget::render(widget, area, &mut buf);
-    assert!(buf_text(&buf).contains("▶ gemini · gemini-2.5-pro"));
+    assert!(buf_text(&buf).contains("▶ gpt-4o (OpenAI)"));
 }
 
 #[test]
@@ -195,4 +195,76 @@ fn modal_title_falls_back_to_variant_name() {
 
     let buf = render_modal(&TuiModal::Overseer, Rect::new(0, 0, 60, 20));
     assert!(buf_text(&buf).contains("Overseer Recipes"));
+}
+
+#[test]
+fn model_picker_rows_contains_expected_models() {
+    let rows = model_picker_rows();
+    assert_eq!(
+        rows,
+        vec![
+            "claude-3-7-sonnet (Anthropic)",
+            "claude-3-5-sonnet (Anthropic)",
+            "gpt-4o (OpenAI)",
+            "o3-mini (OpenAI)",
+            "gemini-2.5-pro (Gemini)",
+            "gemini-2.5-flash (Gemini)",
+            "wirellm/main (WireLLM Gateway)",
+        ]
+    );
+}
+
+#[test]
+fn filtered_models_matches_case_insensitively() {
+    let gemini = filtered_models("gemini");
+    assert_eq!(gemini.len(), 2);
+    assert!(gemini.iter().any(|row| row.contains("gemini-2.5-pro")));
+    assert!(gemini.iter().any(|row| row.contains("gemini-2.5-flash")));
+
+    let wirellm = filtered_models("WIRELLM");
+    assert_eq!(wirellm, vec!["wirellm/main (WireLLM Gateway)"]);
+
+    let claude = filtered_models("claude");
+    assert_eq!(claude.len(), 2);
+
+    let none = filtered_models("nope");
+    assert!(none.is_empty());
+
+    let all = filtered_models("");
+    assert_eq!(all.len(), model_picker_rows().len());
+}
+
+#[test]
+fn filtered_sessions_match_case_insensitively() {
+    let rows = filtered_rows(&session_rows(), "web");
+    assert_eq!(rows, vec!["sess-0002 · project web"]);
+
+    let empty = filtered_rows(&session_rows(), "missing");
+    assert!(empty.is_empty());
+}
+
+#[test]
+fn modal_row_count_respects_filter() {
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, ""), 7);
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "gemini"), 2);
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "nope"), 0);
+    assert_eq!(modal_row_count(&TuiModal::Sessions, ""), 3);
+    assert_eq!(modal_row_count(&TuiModal::Help, ""), 0);
+}
+
+#[test]
+fn model_picker_modal_renders_filtered_rows() {
+    let widget = ModalWidget {
+        modal: &TuiModal::ModelPicker,
+        theme: &theme(),
+        filter: "gemini",
+        selected: 0,
+    };
+    let mut buf = Buffer::filled(Rect::new(0, 0, 60, 20), Cell::from(' '));
+    Widget::render(widget, Rect::new(0, 0, 60, 20), &mut buf);
+    let text = buf_text(&buf);
+    assert!(text.contains("Filter: gemini"));
+    assert!(text.contains("gemini-2.5-pro (Gemini)"));
+    assert!(text.contains("gemini-2.5-flash (Gemini)"));
+    assert!(!text.contains("claude-3-7-sonnet"));
 }

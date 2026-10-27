@@ -134,10 +134,24 @@ impl<'a> Widget for ModalWidget<'a> {
         match self.modal {
             TuiModal::Help => render_help(inner, buf, self.theme),
             TuiModal::ModelPicker => {
-                render_list(inner, buf, self.theme, &model_picker_rows(), self.selected, self.filter)
+                render_list(
+                    inner,
+                    buf,
+                    self.theme,
+                    &filtered_models(self.filter),
+                    self.selected,
+                    self.filter,
+                )
             }
             TuiModal::Sessions => {
-                render_list(inner, buf, self.theme, &session_rows(), self.selected, self.filter)
+                render_list(
+                    inner,
+                    buf,
+                    self.theme,
+                    &filtered_rows(&session_rows(), self.filter),
+                    self.selected,
+                    self.filter,
+                )
             }
             TuiModal::Overseer => render_overseer(inner, buf, self.theme),
             TuiModal::Question(q) => render_question(inner, buf, self.theme, q),
@@ -216,15 +230,50 @@ fn render_list(
     Paragraph::new(Text::from(lines)).render(inner, buf);
 }
 
-/// Demo model catalog rows (provider · model). Wired to a live catalog in a
+/// The model catalog offered by the model picker modal.
+///
+/// Rows are `"{name} ({provider})"` strings and are filtered by the user's
+/// typed filter before rendering. Wired to a live provider catalog in a
 /// later unit.
-fn model_picker_rows() -> Vec<String> {
+pub fn model_picker_rows() -> Vec<String> {
     vec![
-        "anthropic · claude-3-5-sonnet".to_string(),
-        "openai · gpt-4o".to_string(),
-        "gemini · gemini-2.5-pro".to_string(),
-        "groq · llama-3.1-70b".to_string(),
+        "claude-3-7-sonnet (Anthropic)".to_string(),
+        "claude-3-5-sonnet (Anthropic)".to_string(),
+        "gpt-4o (OpenAI)".to_string(),
+        "o3-mini (OpenAI)".to_string(),
+        "gemini-2.5-pro (Gemini)".to_string(),
+        "gemini-2.5-flash (Gemini)".to_string(),
+        "wirellm/main (WireLLM Gateway)".to_string(),
     ]
+}
+
+/// Returns `rows` filtered to those containing `filter` as a case
+/// insensitive substring. An empty filter returns every row.
+pub fn filtered_rows(rows: &[String], filter: &str) -> Vec<String> {
+    if filter.is_empty() {
+        return rows.to_vec();
+    }
+    let needle = filter.to_lowercase();
+    rows.iter()
+        .filter(|row| row.to_lowercase().contains(&needle))
+        .cloned()
+        .collect()
+}
+
+/// Returns the model picker rows matching `filter` (case insensitive
+/// substring match on the full `"{name} ({provider})"` row).
+pub fn filtered_models(filter: &str) -> Vec<String> {
+    filtered_rows(&model_picker_rows(), filter)
+}
+
+/// Returns the number of rows a list-based modal shows for `filter`, or
+/// `0` for non-list modals such as [`TuiModal::Help`].
+pub fn modal_row_count(modal: &TuiModal, filter: &str) -> usize {
+    match modal {
+        TuiModal::ModelPicker => filtered_models(filter).len(),
+        TuiModal::Sessions => filtered_rows(&session_rows(), filter).len(),
+        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) => 0,
+    }
 }
 
 /// Demo session rows (id · project tag). Wired to the session store in a
