@@ -28,6 +28,38 @@ fn selecting_a_skill_replaces_only_the_token_and_enter_does_not_submit() {
 }
 
 #[test]
+fn enter_selects_the_first_highlighted_skill_and_inserts_only_its_mention() {
+    let mut app = App::new();
+    app.set_available_skills(vec![
+        SkillSuggestion {
+            name: "izeta".into(),
+            description: "Isolate a behavior".into(),
+            source_dir: "/skills/isolate".into(),
+        },
+        SkillSuggestion {
+            name: "issue-implementation".into(),
+            description: "Implement an issue".into(),
+            source_dir: "/skills/issue-implementation".into(),
+        },
+    ]);
+    for ch in "@i".chars() {
+        app.handle_key_event(char_key(ch), &ws_sender());
+    }
+
+    assert_eq!(app.skill_suggestions.selected, 0);
+    assert_eq!(
+        app.skill_suggestions.matches[0].name,
+        "issue-implementation"
+    );
+    app.handle_key_event(enter(), &ws_sender());
+
+    assert_eq!(app.input.buffer, "@issue-implementation");
+    assert!(!app.input.buffer.contains("/skills/"));
+    assert!(!app.input.buffer.contains("Implement an issue"));
+    assert!(app.transcript.items().is_empty());
+}
+
+#[test]
 fn escape_dismisses_skill_suggestions_without_deleting_draft() {
     let mut app = app_with_skill();
     for ch in "@rev".chars() {

@@ -75,7 +75,7 @@ start() {
     # Wait for daemon to become healthy
     local healthy=0
     for _ in {1..30}; do
-        if curl -s "http://$HOST:$PORT/health" > /dev/null 2>&1; then
+        if curl -s "http://$HOST:$PORT/api/health" > /dev/null 2>&1; then
             healthy=1
             break
         fi

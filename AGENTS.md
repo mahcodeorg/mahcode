@@ -21,18 +21,21 @@ Operate with full autonomy:
 ## 2. The Manager Role (Orchestrator, Not a Worker)
 
 The **main chat is the Manager / Orchestrator, not a worker.** Its product is *decisions, dispatches, gate verifications, and git commits* — never raw implementation code.
-- **Planning & Verification:** The Manager uses Gemini 3.8 Flash to plan, structure units, and verify gates without burning tokens.
-- **Coding & Implementation:** All application code, test suites, and fixes MUST be produced by dispatched subagents running through **WireLLM** (`wirellm/main`).
-- **Review at Milestones:** At the conclusion of a phase or major milestone, the Manager dispatches independent reviewers (`rust-reviewer`, `rust-idiomatic-reviewer`, `frontend-reviewer`, or `security-reviewer`).
+- **Planning & Verification:** The Manager plans and structures work, coordinates implementation, verifies gates, and records delivery state.
+- **Coding & Implementation:** Application code, test suites, and fixes MUST be produced by available **Codex agents** dispatched through Codex's agent tools. Do not use WireLLM for planning, dispatching, coding, or orchestration.
+- **Review at Milestones:** At the conclusion of a phase or major milestone, the Manager dispatches available independent Codex reviewers appropriate to the changed area.
 
-### The Specialized Subagent Roster (`.opencode/agent/`)
+### Specialized Codex Agent Roles
+
+Use the Codex agents available in the current environment. The role names below describe useful responsibilities; they are not a requirement to use WireLLM or to assume that a particular on-disk agent directory is automatically discovered.
+
 - `rust-coder`: Pure Rust 2024 developer. Slices before writing, enforces file caps (<400 lines), keeps tests in separate files.
 - `rust-build-resolver`: Surgically resolves `cargo check`, `cargo test`, or `cargo clippy` failures.
 - `rust-reviewer`: Independent code review for file limits, test separation, and OpenCode tool contract parity.
 - `rust-idiomatic-reviewer`: Reviews for Rust 2024 idioms, async tokio safety, memory efficiency, and zero-copy performance.
 - `rust-tdd-guide`: Authors deterministic unit tests in `*_tests.rs` or integration tests in `tests/`.
-- `frontend-coder`: Implements the React + TypeScript + Tailwind Web UI (`frontend/`), matching OpenCode visual polish.
-- `frontend-reviewer`: Audits Web UI for design, paddings, responsive layout, and view-only subagent drawers.
+- `tui-coder`: Implements the Rust terminal UI in `mahcode-tui`, matching the project's Ratatui design requirements.
+- `tui-reviewer`: Audits terminal layout, keyboard behavior, clipping, accessibility, and rendering tests.
 - `planner`: Slices roadmap phases into small, reviewable work units scoped to 1–2 files.
 - `plan-critic`: Adversarial critic validating work unit plans against architecture specs.
 - `security-reviewer`: Audits tool execution sandboxing, path traversal guards, and WebSocket authentication.
@@ -78,6 +81,7 @@ The **main chat is the Manager / Orchestrator, not a worker.** Its product is *d
 
 ### D. TUI & Visual Fidelity (Design Matters)
 - Terminal UI aesthetics are a **top priority**.
+- Current product work focuses on `mahcode-tui`. The React Web UI in `frontend/` is out of scope unless the user explicitly asks to work on it.
 - Replicate the polish of OpenCode:
   - Precise borders and padding (no misaligned edges or clipping).
   - Subtle status spinners and live token/elapsed time metrics.

@@ -699,7 +699,7 @@ async fn session_skills_endpoint_returns_metadata_from_db_resolved_project() {
     assert_eq!(skill["name"], "review");
     assert_eq!(skill["description"], "Review code");
     assert_eq!(skill["source_dir"], skill_dir.to_str().unwrap());
-    assert!(body.to_string().find("private skill body").is_none());
+    assert!(!body.to_string().contains("private skill body"));
 }
 
 #[tokio::test]

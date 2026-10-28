@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Unit 9.35 delivered.
+**Current Status:** Phase 9 complete — Unit 9.36 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -13,8 +13,8 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-Latest Unit 9.35 verification: workspace check, full workspace tests, and Clippy pass. The CLI no-config test now uses an isolated temporary home. All Rust files remain at or below 1,000 lines.
-**Last Updated:** 2026-10-28 (instruction and skill discovery for TUI)
+Latest Unit 9.36 verification: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace --all-targets -- -D warnings` pass. Skill suggestions use one styled row per result, fuzzy matching, and Enter selects the first highlighted skill into the input as `@skill-name` without submitting the message. Codex agent instructions now replace the obsolete WireLLM workflow and scope current product work to the TUI. The daemon health check uses the registered `/api/health` route. Rust files remain below the 1,000-line cap.
+**Last Updated:** 2026-10-28 (TUI skill suggestion polish and agent workflow update)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
