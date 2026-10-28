@@ -10,6 +10,8 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
 
 use crate::theme::TuiTheme;
 
+const MAX_VISIBLE_SKILLS: usize = 5;
+
 /// Skill metadata returned by the server's session-scoped catalog endpoint.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct SkillSuggestion {
@@ -78,7 +80,7 @@ impl Widget for SkillSuggestionsWidget<'_> {
             return;
         }
 
-        let visible_count = (usize::from(inner.height) / 2).max(1);
+        let visible_count = (usize::from(inner.height) / 2).clamp(1, MAX_VISIBLE_SKILLS);
         let selected = self
             .state
             .selected

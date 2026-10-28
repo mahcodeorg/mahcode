@@ -183,18 +183,18 @@ fn narrow_popup_keeps_the_source_visible_after_truncating_description() {
 #[test]
 fn popup_scrolls_to_keep_a_later_selection_visible() {
     let theme = TuiTheme::dark();
-    let area = Rect::new(0, 0, 60, 6);
+    let area = Rect::new(0, 0, 60, 14);
     let mut buffer = Buffer::empty(area);
     let state = SkillSuggestionState {
         active: true,
-        matches: (0..5)
+        matches: (0..8)
             .map(|index| SkillSuggestion {
                 name: format!("skill-{index}"),
                 description: format!("Description {index}"),
                 source_dir: format!("/skills/skill-{index}").into(),
             })
             .collect(),
-        selected: 4,
+        selected: 7,
         mention_start: 0,
         mention_end: 7,
     };
@@ -215,8 +215,10 @@ fn popup_scrolls_to_keep_a_later_selection_visible() {
     assert!(!text.contains("@skill-0"));
     assert!(!text.contains("@skill-2"));
     assert!(text.contains("@skill-3"));
-    assert!(text.contains("▶ @skill-4"));
-    assert!(text.contains("Description 4"));
+    assert!(text.contains("@skill-6"));
+    assert!(text.contains("▶ @skill-7"));
+    assert!(text.contains("Description 7"));
+    assert_eq!(text.matches("@skill-").count(), 5);
 }
 
 #[test]

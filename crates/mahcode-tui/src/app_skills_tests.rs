@@ -1,4 +1,4 @@
-use super::app_tests::{char_key, enter, esc, ws_sender};
+use super::app_tests::{char_key, down, enter, esc, up, ws_sender};
 use crate::{App, SkillSuggestion};
 fn app_with_skill() -> App {
     let mut app = App::new();
@@ -58,6 +58,30 @@ fn enter_selects_the_first_highlighted_skill_and_adds_a_trailing_space() {
     assert!(!app.input.buffer.contains("/skills/"));
     assert!(!app.input.buffer.contains("Implement an issue"));
     assert!(app.transcript.items().is_empty());
+}
+
+#[test]
+fn down_and_up_navigate_all_matches_beyond_the_visible_five() {
+    let mut app = App::new();
+    app.set_available_skills(
+        (0..8)
+            .map(|index| SkillSuggestion {
+                name: format!("skill-{index}"),
+                description: format!("Skill {index}"),
+                source_dir: format!("/skills/skill-{index}").into(),
+            })
+            .collect(),
+    );
+    app.handle_key_event(char_key('@'), &ws_sender());
+
+    for _ in 0..6 {
+        app.handle_key_event(down(), &ws_sender());
+    }
+    assert_eq!(app.skill_suggestions.matches.len(), 8);
+    assert_eq!(app.skill_suggestions.selected, 6);
+
+    app.handle_key_event(up(), &ws_sender());
+    assert_eq!(app.skill_suggestions.selected, 5);
 }
 
 #[test]
