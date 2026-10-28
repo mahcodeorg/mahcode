@@ -498,6 +498,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     match result {
                         Ok(messages) => {
                             populate_transcript_from_messages(&mut app, messages);
+                            app.restore_queued_transcript(new_id);
                         }
                         Err(e) => {
                             app.transcript.push(TranscriptItem::System(format!(
@@ -515,6 +516,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             Some((new_id, result)) = model_rx.recv() => {
                 if app.active_session_id == Some(new_id) {
                     if let Ok(session) = result {
+                        app.is_running = session.status == mahcode_core::SessionStatus::Running;
                         let default_model = config
                             .default_model
                             .as_deref()

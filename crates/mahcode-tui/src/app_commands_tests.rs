@@ -322,6 +322,13 @@ fn slash_compact_sends_compact_ws_command_streams_summary_and_recalculates_token
         }),
         &sender,
     );
+    app.handle_server_message(
+        crate::WsServerMessage::Event(mahcode_core::SystemEvent::SessionStatusChanged {
+            session_id: sid,
+            status: mahcode_core::SessionStatus::Idle,
+        }),
+        &sender,
+    );
 
     // 3. Visual history remains intact AND the streamed compaction result is appended.
     assert!(!app.is_running);

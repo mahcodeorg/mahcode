@@ -34,7 +34,7 @@ use crate::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
     TranscriptManager, assets::static_handler,
 };
-use mahcode_agent::{CancellationToken, SkillRegistry};
+use mahcode_agent::{CancellationToken, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
 use mahcode_provider::LlmProvider;
 
@@ -52,6 +52,8 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub transcript_mgr: Arc<TranscriptManager>,
     pub active_cancellations: Arc<RwLock<HashMap<SessionId, CancellationToken>>>,
+    /// Live user-input channels for running turns, used by the steer command.
+    pub active_steers: Arc<RwLock<HashMap<SessionId, ActiveSteerSession>>>,
     /// Optional LLM provider handle. Stored behind `Arc<dyn LlmProvider>`;
     /// `Arc` is `Clone` for any `T` (refcount bump only), so [`AppState`]
     /// derives `Clone` fine, which axum's [`State`] extractor requires.
@@ -65,6 +67,13 @@ pub struct AppState {
     /// Optional default model; guaranteed to name an entry in `models`.
     pub default_model: Option<String>,
     pub event_bus: EventBus,
+}
+
+/// Live input channel and skill catalog for one running session.
+#[derive(Clone)]
+pub struct ActiveSteerSession {
+    pub sender: tokio::sync::mpsc::UnboundedSender<SteerInput>,
+    pub skills: SkillRegistry,
 }
 
 // ---------------------------------------------------------------------------

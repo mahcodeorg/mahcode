@@ -17,9 +17,12 @@ use tempfile::TempDir;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use super::dispatch_turn;
+use super::{dispatch_turn, dispatch_turn_with_messages};
 use crate::db::{ProjectRecord, SessionRecord};
 use crate::{AppState, Database, TranscriptManager};
+
+#[path = "dispatch_batch_tests.rs"]
+mod dispatch_batch_tests;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -70,6 +73,7 @@ pub(super) fn test_state() -> (AppState, EventBus) {
         db: Arc::clone(&db),
         transcript_mgr: Arc::clone(&transcript_mgr),
         active_cancellations: Arc::default(),
+        active_steers: Arc::default(),
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
@@ -109,6 +113,7 @@ fn fixture() -> Fixture {
         db: Arc::clone(&db),
         transcript_mgr: Arc::new(TranscriptManager::new(_temp_dir.path())),
         active_cancellations: Arc::default(),
+        active_steers: Arc::default(),
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
@@ -291,28 +296,13 @@ async fn dispatch_rejects_requests_when_no_models_are_configured() {
             if message.contains("no model configured")
     )));
     let error_index = events.iter().position(|event| matches!(event, SystemEvent::ErrorOccurred { message, .. } if message.contains("no model configured"))).unwrap();
-    let idle_index = events
-        .iter()
-        .position(|event| {
-            matches!(
-                event,
-                SystemEvent::SessionStatusChanged {
-                    status: SessionStatus::Idle,
-                    ..
-                }
-            )
-        })
-        .unwrap();
-    assert!(
-        error_index < idle_index,
-        "error must precede idle status so a later turn cannot visually overwrite it"
-    );
+    assert_eq!(error_index, events.len() - 1, "error is the terminal event");
     let session = state
         .db
         .get_session(&session_id)
         .expect("session lookup succeeds")
         .expect("session is created before model validation");
-    assert_eq!(session.status, SessionStatus::Idle);
+    assert_eq!(session.status, SessionStatus::Faulted);
     let messages = state.db.list_messages(&session_id).expect("messages load");
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].role, Role::User);
@@ -608,6 +598,10 @@ async fn provider_error_marks_session_faulted() {
     assert!(
         events.iter().any(|event| matches!(event, SystemEvent::ErrorOccurred { session_id: Some(id), message } if *id == session_id && message.contains("boom"))),
         "expected an ErrorOccurred(boom) event, got: {events:?}"
+    );
+    assert!(
+        matches!(events.last(), Some(SystemEvent::ErrorOccurred { .. })),
+        "failure terminal event is last"
     );
 }
 

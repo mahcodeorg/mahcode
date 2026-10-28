@@ -71,6 +71,20 @@ impl ContextAssembler {
         self.messages.push(message);
     }
 
+    /// Append runtime-resolved instructions to the base system prompt.
+    pub fn append_system_context(&mut self, context: &str) {
+        if context.trim().is_empty() {
+            return;
+        }
+        match &mut self.config.system_prompt {
+            Some(prompt) => {
+                prompt.push_str("\n\n");
+                prompt.push_str(context);
+            }
+            None => self.config.system_prompt = Some(context.to_string()),
+        }
+    }
+
     /// Returns the configured workspace root.
     pub fn workspace_root(&self) -> &Path {
         &self.config.workspace_root

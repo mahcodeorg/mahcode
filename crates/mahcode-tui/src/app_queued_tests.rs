@@ -59,6 +59,17 @@ fn assert_queued_message_sent(
     );
 }
 
+fn assert_queued_batch_sent(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<WsCommand>,
+    expected: &[&str],
+) {
+    let command = rx.try_recv().expect("queued batch is dispatched");
+    assert!(
+        matches!(command, WsCommand::SendMessages { ref messages, .. }
+        if messages.iter().map(|(_, content)| content.as_str()).collect::<Vec<_>>() == expected)
+    );
+}
+
 #[test]
 fn enter_queues_message_while_turn_is_running() {
     let (mut app, _session) = running(SessionId::new());
@@ -133,6 +144,15 @@ fn queued_message_renders_with_queued_badge() {
     let text = buf_text(&buf);
     assert!(text.contains("[Queued]"));
     assert!(text.contains("do the thing"));
+    assert!(
+        (0..buf.area().height).any(|y| {
+            (0..buf.area().width).any(|x| {
+                let cell = &buf[(x, y)];
+                cell.symbol() == "│" && cell.bg == ratatui::style::Color::Rgb(18, 25, 31)
+            })
+        }),
+        "queued cards have their own background color"
+    );
 }
 
 #[test]
@@ -213,7 +233,7 @@ fn keys_behave_normally_when_no_queued_message_selected() {
 }
 
 #[test]
-fn turn_completed_dispatches_next_queued_message_and_stays_running() {
+fn turn_completed_waits_for_idle_then_dispatches_one_batch() {
     let (mut app, session) = running(SessionId::new());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let sender = TuiWsSender::test_new(tx);
@@ -222,8 +242,8 @@ fn turn_completed_dispatches_next_queued_message_and_stays_running() {
     queue(&mut app, "second queued", &ws_sender());
     assert_eq!(app.queued_messages.len(), 2);
 
-    // First turn completed: the next queued message is dispatched and the
-    // app stays running until the queue is drained.
+    // TurnCompleted finalizes transcript content but does not race the
+    // subsequent Idle terminal event to dispatch the queue.
     app.handle_server_message(
         WsServerMessage::Event(SystemEvent::TurnCompleted {
             session_id: session,
@@ -231,60 +251,44 @@ fn turn_completed_dispatches_next_queued_message_and_stays_running() {
         }),
         &sender,
     );
-    assert_eq!(app.queued_messages.len(), 1);
+    assert_eq!(app.queued_messages.len(), 2);
     assert!(app.is_running);
     {
         let items = app.transcript.items();
         assert_eq!(items.len(), 2);
-        assert!(matches!(&items[0], TranscriptItem::User(text) if text == "first queued"));
+        assert!(matches!(&items[0], TranscriptItem::QueuedUser { .. }));
         assert!(matches!(&items[1], TranscriptItem::QueuedUser { .. }));
     }
-    assert_queued_message_sent(&mut rx, "first queued");
-}
-
-#[test]
-fn turn_completed_drains_queue_and_stops_running() {
-    let (mut app, session) = running(SessionId::new());
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let sender = TuiWsSender::test_new(tx);
-
-    queue(&mut app, "first queued", &ws_sender());
-    queue(&mut app, "second queued", &ws_sender());
-
     app.handle_server_message(
-        WsServerMessage::Event(SystemEvent::TurnCompleted {
+        WsServerMessage::Event(SystemEvent::SessionStatusChanged {
             session_id: session,
-            duration_ms: 42,
-        }),
-        &sender,
-    );
-    assert!(app.is_running);
-    assert_queued_message_sent(&mut rx, "first queued");
-
-    // Second turn completed: the last queued message is dispatched and a
-    // new turn starts for it, so the app stays running.
-    app.handle_server_message(
-        WsServerMessage::Event(SystemEvent::TurnCompleted {
-            session_id: session,
-            duration_ms: 7,
+            status: SessionStatus::Idle,
         }),
         &sender,
     );
     assert_eq!(app.queued_messages.len(), 0);
     assert!(app.is_running);
     let items = app.transcript.items();
+    assert!(matches!(&items[0], TranscriptItem::User(text) if text == "first queued"));
     assert!(matches!(&items[1], TranscriptItem::User(text) if text == "second queued"));
-    assert_queued_message_sent(&mut rx, "second queued");
+    assert_queued_batch_sent(&mut rx, &["first queued", "second queued"]);
 
-    // With the queue drained, the next completion stops the animation.
+    // A duplicate terminal status cannot dispatch a second batch.
     app.handle_server_message(
-        WsServerMessage::Event(SystemEvent::TurnCompleted {
+        WsServerMessage::Event(SystemEvent::SessionStatusChanged {
             session_id: session,
-            duration_ms: 0,
+            status: SessionStatus::Idle,
         }),
         &sender,
     );
-    assert!(!app.is_running);
+    assert!(matches!(
+        rx.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    assert!(
+        app.is_running,
+        "a repeated Idle cannot stop a newly dispatched batch"
+    );
 }
 
 #[test]
@@ -296,6 +300,14 @@ fn session_idle_dispatches_queued_message() {
     queue(&mut app, "queued while idle", &ws_sender());
 
     app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TurnCompleted {
+            session_id: session,
+            duration_ms: 3,
+        }),
+        &sender,
+    );
+
+    app.handle_server_message(
         WsServerMessage::Event(SystemEvent::SessionStatusChanged {
             session_id: session,
             status: SessionStatus::Idle,
@@ -305,9 +317,152 @@ fn session_idle_dispatches_queued_message() {
 
     assert_eq!(app.queued_messages.len(), 0);
     assert!(app.is_running);
-    assert_queued_message_sent(&mut rx, "queued while idle");
+    assert_queued_batch_sent(&mut rx, &["queued while idle"]);
     let items = app.transcript.items();
     assert!(matches!(&items[0], TranscriptItem::User(text) if text == "queued while idle"));
+}
+
+#[test]
+fn compact_while_running_stays_in_input_with_hint() {
+    let (mut app, _) = running(SessionId::new());
+    type_text(&mut app, "/compact", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    assert_eq!(app.input.buffer, "/compact");
+    assert_eq!(
+        app.status_hint.as_deref(),
+        Some("Run /compact after generation finishes")
+    );
+    assert!(app.queued_messages.is_empty());
+}
+
+#[test]
+fn rejected_steer_falls_back_to_editable_queued_message() {
+    let (mut app, session) = running(SessionId::new());
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    type_text(&mut app, "please do this", &ws_sender());
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL),
+        &sender,
+    );
+    let steer_id = match app.transcript.items()[0] {
+        TranscriptItem::SteeringUser {
+            id,
+            accepted: false,
+            ..
+        } => id,
+        ref other => panic!("expected pending steering card, got {other:?}"),
+    };
+    app.handle_server_message(
+        WsServerMessage::SteerRejected {
+            steer_id,
+            reason: "turn finished".into(),
+        },
+        &sender,
+    );
+    assert_eq!(app.queued_messages.len(), 1);
+    assert!(
+        matches!(&app.transcript.items()[0], TranscriptItem::QueuedUser { text, .. } if text == "please do this")
+    );
+    assert_eq!(app.active_session_id, Some(session));
+}
+
+#[test]
+fn rejected_steer_stays_queued_for_its_originating_session() {
+    let (mut app, source_session) = running(SessionId::new());
+    let other_session = SessionId::new();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    type_text(&mut app, "do not cross sessions", &ws_sender());
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL),
+        &sender,
+    );
+    assert!(matches!(rx.try_recv(), Ok(WsCommand::Steer { .. })));
+    let steer_id = match app.transcript.items()[0] {
+        TranscriptItem::SteeringUser { id, .. } => id,
+        ref other => panic!("expected steering card, got {other:?}"),
+    };
+
+    // Simulate switching to another session and loading its transcript before
+    // the original session's rejection response arrives.
+    app.active_session_id = Some(other_session);
+    app.transcript.clear();
+    app.is_running = false;
+    app.handle_server_message(
+        WsServerMessage::SteerRejected {
+            steer_id,
+            reason: "turn finished".into(),
+        },
+        &sender,
+    );
+    assert!(
+        app.queued_messages
+            .iter()
+            .any(|message| message.session_id == source_session)
+    );
+    assert!(!app.dispatch_next_queued(&sender));
+    assert!(
+        rx.try_recv().is_err(),
+        "no message is sent to the other session"
+    );
+
+    app.active_session_id = Some(source_session);
+    app.restore_queued_transcript(source_session);
+    assert!(matches!(
+        app.transcript.items().last(),
+        Some(TranscriptItem::QueuedUser { text, .. }) if text == "do not cross sessions"
+    ));
+}
+
+#[test]
+fn accepted_steer_is_marked_in_transcript() {
+    let (mut app, _) = running(SessionId::new());
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    type_text(&mut app, "steer request", &ws_sender());
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL),
+        &sender,
+    );
+    let steer_id = match app.transcript.items()[0] {
+        TranscriptItem::SteeringUser { id, .. } => id,
+        ref other => panic!("expected steering card, got {other:?}"),
+    };
+    app.handle_server_message(WsServerMessage::SteerAccepted { steer_id }, &sender);
+    assert!(matches!(
+        app.transcript.items()[0],
+        TranscriptItem::SteeringUser { accepted: true, .. }
+    ));
+    assert!(app.steering_messages.is_empty());
+}
+
+#[test]
+fn error_terminal_event_dispatches_queued_batch_once() {
+    let (mut app, session) = running(SessionId::new());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    queue(&mut app, "queued after failure", &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ErrorOccurred {
+            session_id: Some(session),
+            message: "failed".into(),
+        }),
+        &sender,
+    );
+    assert!(app.is_running, "queue starts after the terminal failure");
+    assert_queued_batch_sent(&mut rx, &["queued after failure"]);
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ErrorOccurred {
+            session_id: Some(session),
+            message: "duplicate".into(),
+        }),
+        &sender,
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
 }
 
 #[test]

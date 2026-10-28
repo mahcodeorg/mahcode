@@ -180,6 +180,13 @@ fn session_status_changed_idle_stops_running() {
     );
     app.is_running = true;
     app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TurnCompleted {
+            session_id: session,
+            duration_ms: 0,
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
         WsServerMessage::Event(SystemEvent::SessionStatusChanged {
             session_id: session,
             status: SessionStatus::Idle,

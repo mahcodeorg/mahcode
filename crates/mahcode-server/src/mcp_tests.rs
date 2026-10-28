@@ -73,6 +73,7 @@ fn harness() -> Harness {
             db: Arc::clone(&db),
             transcript_mgr: Arc::clone(&transcript_mgr),
             active_cancellations: Arc::clone(&cancellations),
+            active_steers: Arc::default(),
             provider: None,
             wirellm_url: None,
             wirellm_key: None,

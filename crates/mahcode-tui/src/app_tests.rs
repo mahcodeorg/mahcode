@@ -729,6 +729,17 @@ fn is_running_true_while_turn_streams_and_false_on_completion() {
         }),
         &ws_sender(),
     );
+    assert!(
+        app.is_running,
+        "TurnCompleted is followed by the terminal Idle event"
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SessionStatusChanged {
+            session_id: session,
+            status: SessionStatus::Idle,
+        }),
+        &ws_sender(),
+    );
     assert!(!app.is_running);
 }
 

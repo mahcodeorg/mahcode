@@ -1,0 +1,278 @@
+use mahcode_core::{SessionId, SessionStatus, SystemEvent, TokenUsage};
+
+use super::{App, OverseerRunInfo, PendingTool, STATUS_HINT_TTL, app_modal};
+use crate::widgets::{ThinkingState, ToolCardState};
+use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
+
+/// The session that `event` is about, if any. Mirrors the server-side
+/// routing in `mahcode_server::ws::event_session_id` so the TUI only applies
+/// events to its active session.
+pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
+    match event {
+        SystemEvent::TokenDelta { session_id, .. }
+        | SystemEvent::ToolStarted { session_id, .. }
+        | SystemEvent::ToolCompleted { session_id, .. }
+        | SystemEvent::ThinkingDelta { session_id, .. }
+        | SystemEvent::StepProgress { session_id, .. }
+        | SystemEvent::CompactionCompleted { session_id, .. }
+        | SystemEvent::OverseerRunCompleted { session_id, .. }
+        | SystemEvent::OverseerActionTaken { session_id, .. }
+        | SystemEvent::TurnCompleted { session_id, .. }
+        | SystemEvent::SessionIdle { session_id }
+        | SystemEvent::SessionRenamed { session_id, .. }
+        | SystemEvent::SessionCreated { session_id }
+        | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
+        SystemEvent::SubagentSpawned {
+            parent_session_id, ..
+        }
+        | SystemEvent::SubagentCompleted {
+            parent_session_id, ..
+        } => Some(*parent_session_id),
+        SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
+    }
+}
+
+impl App {
+    /// Incorporates one server message into app state. `ws_sender` is used to
+    /// dispatch the next queued message when the active turn completes.
+    pub fn handle_server_message(&mut self, msg: WsServerMessage, ws_sender: &TuiWsSender) {
+        match msg {
+            WsServerMessage::Subscribed { session_id } => {
+                self.connected = true;
+                if session_id.is_some() {
+                    self.active_session_id = session_id;
+                }
+            }
+            WsServerMessage::Pong
+            | WsServerMessage::MessageAccepted { .. }
+            | WsServerMessage::MessagesAccepted { .. } => self.connected = true,
+            WsServerMessage::SteerAccepted { steer_id } => {
+                self.handle_steer_accepted(steer_id);
+            }
+            WsServerMessage::SteerRejected { steer_id, .. } => {
+                self.handle_steer_rejected(steer_id, ws_sender);
+            }
+            WsServerMessage::Error { .. } => {
+                self.connected = false;
+            }
+            WsServerMessage::Event(event) => {
+                // Keep the sessions switcher list updated across all sessions
+                // whenever a session is created or renamed.
+                app_modal::record_session_meta_event(self, &event);
+                if app_modal::handle_subagent_event(self, &event) {
+                    return;
+                }
+
+                // Events are routed to the active session; a global error
+                // (ErrorOccurred with no session) is shown regardless.
+                let targeted = match (event_session_id(&event), self.active_session_id) {
+                    (Some(id), Some(active)) => id == active,
+                    (None, _) => matches!(event, SystemEvent::ErrorOccurred { .. }),
+                    _ => false,
+                };
+                if !targeted {
+                    return;
+                }
+
+                match event {
+                    SystemEvent::ThinkingDelta {
+                        message_id, delta, ..
+                    } => {
+                        let pending = self.ensure_pending(message_id);
+                        match &mut pending.thinking {
+                            Some(thinking) => thinking.thinking.push_str(&delta),
+                            None => pending.thinking = Some(ThinkingState::new(delta)),
+                        }
+                        self.refresh_pending();
+                    }
+                    SystemEvent::TokenDelta {
+                        message_id, delta, ..
+                    } => {
+                        if delta.is_empty() {
+                            return;
+                        }
+                        let pending = self.ensure_pending(message_id);
+                        // As soon as content tokens stream, the thinking trace
+                        // is done: freeze the `+ Thought` timer.
+                        pending.thinking = match pending.thinking.take() {
+                            Some(thinking) if thinking.is_active => Some(thinking.finish()),
+                            other => other,
+                        };
+                        pending.content.push_str(&delta);
+                        self.refresh_pending();
+                    }
+                    SystemEvent::ToolStarted {
+                        message_id,
+                        call_id,
+                        tool_name,
+                        arguments,
+                        ..
+                    } => {
+                        let pending = self.ensure_pending(message_id);
+                        // Freeze the thinking timer as soon as tool execution
+                        // starts so tool-only steps never keep counting.
+                        pending.thinking = match pending.thinking.take() {
+                            Some(thinking) if thinking.is_active => Some(thinking.finish()),
+                            other => other,
+                        };
+                        pending.tools.push(PendingTool {
+                            call_id,
+                            card: ToolCardState {
+                                tool_name,
+                                arguments: arguments.unwrap_or(serde_json::Value::Null),
+                                ..Default::default()
+                            },
+                        });
+                        self.refresh_pending();
+                    }
+                    SystemEvent::ToolCompleted {
+                        call_id,
+                        is_error,
+                        output,
+                        ..
+                    } => {
+                        if let Some(pending) = &mut self.pending_assistant {
+                            if let Some(tool) = pending
+                                .tools
+                                .iter_mut()
+                                .find(|tool| tool.call_id == call_id)
+                            {
+                                tool.card.is_error = is_error;
+                                tool.card.completed = true;
+                                if let Some(out) = output {
+                                    tool.card.output = Some(out);
+                                }
+                            }
+                            self.refresh_pending();
+                        }
+                    }
+                    SystemEvent::SessionStatusChanged { status, .. } => {
+                        if status == SessionStatus::Idle && self.awaiting_terminal_idle {
+                            self.awaiting_terminal_idle = false;
+                            // Drain queued input before stopping.
+                            if !self.dispatch_next_queued(ws_sender) {
+                                self.is_running = false;
+                            }
+                        }
+                    }
+                    SystemEvent::TurnCompleted { .. } => {
+                        self.awaiting_terminal_idle = true;
+                        let Some(pending) = self.pending_assistant.take() else {
+                            return;
+                        };
+                        let thinking = pending.thinking.map(|thinking| thinking.finish());
+                        let item = TranscriptItem::Assistant {
+                            content: pending.content,
+                            thinking,
+                            tools: pending.tools.into_iter().map(|tool| tool.card).collect(),
+                            duration: Some(pending.started_at.elapsed()),
+                        };
+
+                        self.transcript.replace_at(pending.transcript_index, item);
+                        // Successful turns end with SessionStatusChanged(Idle).
+                        // That terminal event owns the once-only queue drain.
+                    }
+                    SystemEvent::ErrorOccurred { message, .. } => {
+                        self.awaiting_terminal_idle = false;
+                        if let Some(pending) = self.pending_assistant.take() {
+                            self.transcript.replace_at(
+                                pending.transcript_index,
+                                TranscriptItem::Assistant {
+                                    content: pending.content,
+                                    thinking: pending.thinking.map(|thinking| thinking.finish()),
+                                    tools: pending
+                                        .tools
+                                        .into_iter()
+                                        .map(|tool| tool.card)
+                                        .collect(),
+                                    duration: Some(pending.started_at.elapsed()),
+                                },
+                            );
+                        }
+                        self.transcript
+                            .push(TranscriptItem::System(format!("Error: {message}")));
+                        if !self.dispatch_next_queued(ws_sender) {
+                            self.is_running = false;
+                        }
+                    }
+                    SystemEvent::SubagentSpawned {
+                        child_session_id,
+                        agent,
+                        ..
+                    } => {
+                        app_modal::record_subagent_spawned(self, child_session_id, agent);
+                    }
+                    SystemEvent::SubagentCompleted {
+                        child_session_id,
+                        success,
+                        ..
+                    } => {
+                        app_modal::record_subagent_completed(self, child_session_id, success);
+                    }
+                    SystemEvent::OverseerRunCompleted {
+                        session_id,
+                        recipe,
+                        action_taken,
+                        duration_ms,
+                    } => {
+                        self.overseer_runs.push(OverseerRunInfo {
+                            session_id,
+                            recipe,
+                            action_taken,
+                            duration_ms,
+                        });
+                    }
+                    SystemEvent::StepProgress {
+                        session_id,
+                        token_usage,
+                        ..
+                    } if Some(session_id) == self.active_session_id => {
+                        // Accumulate live token accounting from the runner so
+                        // the footer metric and telemetry panel stay current.
+                        self.session_token_usage.input_tokens = self
+                            .session_token_usage
+                            .input_tokens
+                            .saturating_add(token_usage.input_tokens);
+                        self.session_token_usage.output_tokens = self
+                            .session_token_usage
+                            .output_tokens
+                            .saturating_add(token_usage.output_tokens);
+                        self.session_token_usage.reasoning_tokens = self
+                            .session_token_usage
+                            .reasoning_tokens
+                            .saturating_add(token_usage.reasoning_tokens);
+                        self.session_token_usage.cache_read_tokens = self
+                            .session_token_usage
+                            .cache_read_tokens
+                            .saturating_add(token_usage.cache_read_tokens);
+                        self.session_token_usage.cache_write_tokens = self
+                            .session_token_usage
+                            .cache_write_tokens
+                            .saturating_add(token_usage.cache_write_tokens);
+                    }
+                    SystemEvent::CompactionCompleted {
+                        tokens_before,
+                        tokens_after,
+                        ..
+                    } => {
+                        self.session_token_usage = TokenUsage {
+                            input_tokens: tokens_after as u64,
+                            output_tokens: 0,
+                            reasoning_tokens: 0,
+                            cache_read_tokens: 0,
+                            cache_write_tokens: 0,
+                        };
+                        self.status_hint = Some(format!(
+                            "✓ Context compacted ({tokens_before} → {tokens_after} tokens)"
+                        ));
+                        self.status_hint_ttl = STATUS_HINT_TTL;
+                    }
+                    SystemEvent::SessionRenamed { title, .. } => {
+                        self.session_title = title;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}

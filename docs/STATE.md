@@ -551,6 +551,11 @@ Latest Unit 9.39 verification: `cargo check --workspace`, `cargo test --workspac
 | Test Suite | `cargo test --workspace` | **Pass — 868 tests, 0 failed** (2026-10-28, Phase 9 Unit 9.39) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.39) |
 | Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — verified tracked Rust source files remain below the 1,000-line cap |
+| Phase 9 Unit 9.40 | TUI Queued Messages and Safe-Boundary Steering | **DONE** | 100% | While generating, ordinary messages appear as editable/deletable queued transcript cards and are sent together as distinct user messages in one runner turn after terminal completion; `/compact` stays in the composer with a post-generation hint. Ctrl+Enter sends a stable-ID steer input, visibly marks it as steering, and only acknowledges after the runner records it at a safe model/tool boundary and the server persists it. Rejected or late inputs fall back to the editable queue bound to their originating session; returning to that session restores its queued transcript. The client lets Cancel bypass a steer awaiting persistence while retaining FIFO replay for later durable commands. Server skill context resolves mentions across all messages in a batch and for steer input. Queue handoff occurs once after runner cleanup from the final Idle/ErrorOccurred event; early model-resolution failures use the same terminal error path. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.40) |
+| Test Suite | `cargo test --workspace --quiet` | **Pass — 880 tests, 0 failed** (2026-10-28, Phase 9 Unit 9.40; includes reconnect, persistence-before-ack, batch skill context, and session-bound fallback regressions) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.40) |
+| Max File Size (≤1000 lines) | all Rust files excluding `target/`, `wc -l` check | **Compliant** — maximum file `app_tests.rs` is 1,000 lines; all other Rust files are below the cap. `handle_server_message` was moved to `app_events.rs` to keep `app.rs` within the limit. |
 
 ---
 

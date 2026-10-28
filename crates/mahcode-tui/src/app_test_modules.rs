@@ -1,0 +1,29 @@
+#[path = "app_tests.rs"]
+mod app_tests;
+
+#[path = "app_input_tests.rs"]
+mod app_input_tests;
+
+#[path = "app_sessions_tests.rs"]
+mod app_sessions_tests;
+
+#[path = "app_commands_tests.rs"]
+mod app_commands_tests;
+
+#[path = "app_skills_tests.rs"]
+mod app_skills_tests;
+
+#[path = "app_modals_tests.rs"]
+mod app_modals_tests;
+
+#[path = "app_render_tests.rs"]
+mod app_render_tests;
+
+#[path = "app_clipboard_tests.rs"]
+mod app_clipboard_tests;
+
+#[path = "app_subagent_tests.rs"]
+mod app_subagent_tests;
+
+#[path = "app_queued_tests.rs"]
+mod app_queued_tests;

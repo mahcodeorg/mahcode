@@ -11,10 +11,12 @@
 //! and stops when the turn completes, the model asks an interactive
 //! question, the caller cancels, or the step budget is exhausted.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::{StreamExt, future::join_all};
+use tokio::sync::mpsc;
 use tracing::trace;
 
 use crate::context::ContextAssembler;
@@ -126,6 +128,22 @@ pub enum TurnResult {
     },
 }
 
+/// A stable, client-originated instruction delivered to a running turn.
+#[derive(Debug)]
+pub struct SteerInput {
+    /// Identifier used for acknowledgement and reconnect retries.
+    pub id: MessageId,
+    /// User text to add at the next safe model/tool boundary.
+    pub content: String,
+    /// Server-resolved skill instructions for recognized mentions in content.
+    pub skill_context: String,
+    /// The runner requests durable persistence at the safe boundary and waits
+    /// for the server to return this result before recording the steer.
+    pub persistence_request: tokio::sync::oneshot::Sender<tokio::sync::oneshot::Sender<bool>>,
+    /// Resolved only after the runner records the input at a safe boundary.
+    pub acknowledgment: tokio::sync::oneshot::Sender<bool>,
+}
+
 // ---------------------------------------------------------------------------
 // SessionRunner
 // ---------------------------------------------------------------------------
@@ -230,16 +248,46 @@ impl SessionRunner {
         user_input: Option<&str>,
         cancel_token: CancellationToken,
     ) -> Result<TurnResult, AgentError> {
+        let inputs = user_input.into_iter().map(str::to_owned).collect();
+        let (_tx, steer_rx) = mpsc::unbounded_channel();
+        self.run_turn_with_inputs(inputs, cancel_token, steer_rx)
+            .await
+    }
+
+    /// Run a turn with multiple distinct initial messages and live steering.
+    pub async fn run_turn_with_inputs(
+        &mut self,
+        user_inputs: Vec<String>,
+        cancel_token: CancellationToken,
+        mut steer_rx: mpsc::UnboundedReceiver<SteerInput>,
+    ) -> Result<TurnResult, AgentError> {
+        let result = self
+            .run_turn_inner(user_inputs, cancel_token, &mut steer_rx)
+            .await;
+        steer_rx.close();
+        while let Ok(input) = steer_rx.try_recv() {
+            let _ = input.acknowledgment.send(false);
+        }
+        result
+    }
+
+    async fn run_turn_inner(
+        &mut self,
+        user_inputs: Vec<String>,
+        cancel_token: CancellationToken,
+        steer_rx: &mut mpsc::UnboundedReceiver<SteerInput>,
+    ) -> Result<TurnResult, AgentError> {
         if cancel_token.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
 
-        if let Some(input) = user_input {
+        for input in user_inputs {
             self.record_message(Message::user(self.session.id, input));
         }
 
         let mut step_count: usize = 0;
         let mut total_usage = TokenUsage::default();
+        let mut seen_steers = HashSet::new();
 
         loop {
             if cancel_token.is_cancelled() {
@@ -288,8 +336,20 @@ impl SessionRunner {
                 duration_ms: 0,
             });
 
-            // No tool calls -> the turn is complete.
+            // A steer received during generation takes effect at this safe
+            // boundary. Retain any final answer and ask the model to continue.
             if message.tool_calls.is_empty() {
+                if step_count >= self.config.max_steps {
+                    return Ok(TurnResult::Completed {
+                        final_message: message,
+                        steps: step_count,
+                        total_usage,
+                    });
+                }
+                let steered = self.drain_steers(steer_rx, &mut seen_steers).await;
+                if steered {
+                    continue;
+                }
                 return Ok(TurnResult::Completed {
                     final_message: message,
                     steps: step_count,
@@ -332,7 +392,36 @@ impl SessionRunner {
             if step_count >= self.config.max_steps {
                 return Err(AgentError::MaxStepsExceeded(step_count));
             }
+
+            self.drain_steers(steer_rx, &mut seen_steers).await;
         }
+    }
+
+    async fn drain_steers(
+        &mut self,
+        receiver: &mut mpsc::UnboundedReceiver<SteerInput>,
+        seen: &mut HashSet<MessageId>,
+    ) -> bool {
+        let mut received = false;
+        while let Ok(input) = receiver.try_recv() {
+            let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
+            if input.persistence_request.send(persisted_tx).is_err()
+                || !matches!(persisted_rx.await, Ok(true))
+            {
+                let _ = input.acknowledgment.send(false);
+                continue;
+            }
+            if seen.insert(input.id) {
+                self.context_assembler
+                    .append_system_context(&input.skill_context);
+                let mut message = Message::user(self.session.id, input.content);
+                message.id = input.id;
+                self.record_message(message);
+                received = true;
+            }
+            let _ = input.acknowledgment.send(true);
+        }
+        received
     }
 
     /// Record `message` in both the runner transcript and the context

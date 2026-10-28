@@ -50,6 +50,20 @@ pub enum WsCommand {
         #[serde(default)]
         model: Option<String>,
     },
+    /// Send several queued messages as separate user entries in one runner turn.
+    SendMessages {
+        session_id: SessionId,
+        batch_id: mahcode_core::MessageId,
+        messages: Vec<(mahcode_core::MessageId, String)>,
+        #[serde(default)]
+        model: Option<String>,
+    },
+    /// Add an instruction to a running turn at the next safe step boundary.
+    Steer {
+        session_id: SessionId,
+        steer_id: mahcode_core::MessageId,
+        content: String,
+    },
     /// Compact the session's conversation context into a structured checkpoint,
     /// streaming thinking and summary deltas back to the client while keeping
     /// the visual transcript history intact.
@@ -75,6 +89,15 @@ pub enum WsServerMessage {
     Error { message: String },
     /// Confirmation that a user message was durably persisted.
     MessageAccepted { message_id: mahcode_core::MessageId },
+    /// Confirmation that every message in a queued batch was persisted.
+    MessagesAccepted { batch_id: mahcode_core::MessageId },
+    /// Confirmation that a steer was accepted by a live runner.
+    SteerAccepted { steer_id: mahcode_core::MessageId },
+    /// A steer arrived after the active runner stopped accepting input.
+    SteerRejected {
+        steer_id: mahcode_core::MessageId,
+        reason: String,
+    },
 }
 
 /// Configuration for [`TuiWsClient`].
@@ -333,20 +356,26 @@ async fn run_once(
                 Some(Ok(_)) => FrameEvent::Ignored, // binary frames, pings, pongs
                 Some(Err(_)) => FrameEvent::Closed,
             },
-            // Outbound commands from the TUI.
-            // Hold new sends until prior unacknowledged messages have been
-            // replayed in FIFO order after the subscription handshake.
-            command = cmd_rx.recv(), if subscribed && pending_messages.is_empty() => FrameEvent::Command(command),
+            // Outbound commands from the TUI. Cancel is control traffic and
+            // must pass while durable messages or steers await acknowledgement.
+            command = cmd_rx.recv(), if subscribed => FrameEvent::Command(command),
         };
 
         match event {
             FrameEvent::Text(payload) => {
                 if let Ok(message) = serde_json::from_str::<WsServerMessage>(&payload) {
-                    if let WsServerMessage::MessageAccepted { message_id } = &message {
+                    let accepted_id = match &message {
+                        WsServerMessage::MessageAccepted { message_id } => Some(*message_id),
+                        WsServerMessage::MessagesAccepted { batch_id } => Some(*batch_id),
+                        WsServerMessage::SteerAccepted { steer_id }
+                        | WsServerMessage::SteerRejected { steer_id, .. } => Some(*steer_id),
+                        _ => None,
+                    };
+                    if let Some(accepted_id) = accepted_id {
                         let was_front = pending_messages
                             .front()
-                            .is_some_and(|(id, _)| id == message_id);
-                        pending_messages.retain(|(id, _)| id != message_id);
+                            .is_some_and(|(id, _)| *id == accepted_id);
+                        pending_messages.retain(|(id, _)| *id != accepted_id);
                         if was_front {
                             if let Some((_, command)) = pending_messages.front() {
                                 let payload = serde_json::to_string(command)
@@ -383,7 +412,20 @@ async fn run_once(
             FrameEvent::Closed => return Ok(ConnectionOutcome::Reconnect),
             FrameEvent::Ignored => {}
             FrameEvent::Command(Some(command)) => {
-                let command = match command {
+                if matches!(&command, WsCommand::Cancel { .. }) {
+                    let payload = serde_json::to_string(&command)
+                        .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+                    if stream
+                        .send(TungsteniteMessage::text(payload))
+                        .await
+                        .is_err()
+                    {
+                        return Ok(ConnectionOutcome::Reconnect);
+                    }
+                    continue;
+                }
+
+                let (command, acknowledgment_id) = match command {
                     WsCommand::SendMessage {
                         session_id,
                         content,
@@ -397,19 +439,54 @@ async fn run_once(
                             model,
                             message_id: Some(message_id),
                         };
-                        pending_messages.push_back((message_id, command.clone()));
-                        command
+                        (command, Some(message_id))
                     }
-                    command => command,
+                    WsCommand::SendMessages {
+                        session_id,
+                        batch_id,
+                        messages,
+                        model,
+                    } => {
+                        let command = WsCommand::SendMessages {
+                            session_id,
+                            batch_id,
+                            messages,
+                            model,
+                        };
+                        (command, Some(batch_id))
+                    }
+                    WsCommand::Steer {
+                        session_id,
+                        steer_id,
+                        content,
+                    } => {
+                        let command = WsCommand::Steer {
+                            session_id,
+                            steer_id,
+                            content,
+                        };
+                        (command, Some(steer_id))
+                    }
+                    command => (command, None),
                 };
-                let payload = serde_json::to_string(&command)
-                    .map_err(|error| TuiWsError::Payload(error.to_string()))?;
-                if stream
-                    .send(TungsteniteMessage::text(payload))
-                    .await
-                    .is_err()
-                {
-                    return Ok(ConnectionOutcome::Reconnect); // socket died: reconnect
+                let was_empty = pending_messages.is_empty();
+                if let Some(id) = acknowledgment_id {
+                    pending_messages.push_back((id, command.clone()));
+                }
+                // Durable prompts and steers remain FIFO until acknowledged.
+                // Other commands still flow while that queue is occupied;
+                // Cancel is handled above so it can interrupt immediately.
+                let should_send = acknowledgment_id.is_none() || was_empty;
+                if should_send {
+                    let payload = serde_json::to_string(&command)
+                        .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+                    if stream
+                        .send(TungsteniteMessage::text(payload))
+                        .await
+                        .is_err()
+                    {
+                        return Ok(ConnectionOutcome::Reconnect); // socket died: reconnect
+                    }
                 }
             }
             FrameEvent::Command(None) => return Ok(ConnectionOutcome::Shutdown),

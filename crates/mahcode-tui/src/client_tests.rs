@@ -710,6 +710,206 @@ async fn unacknowledged_message_is_resent_with_same_id_after_reconnect() {
 }
 
 #[tokio::test]
+async fn batch_and_steer_outbox_commands_replay_with_stable_ids() {
+    let session_id = SessionId::new();
+    let batch_id = mahcode_core::MessageId::new();
+    let steer_id = mahcode_core::MessageId::new();
+    let (url, listener) = listen().await;
+    let client = TuiWsClient::connect(WsClientConfig {
+        url,
+        session_id: Some(session_id),
+        reconnect_interval: Duration::from_millis(20),
+    })
+    .await
+    .expect("client connects");
+    let sender = client.sender();
+    sender.send(WsCommand::SendMessages {
+        session_id,
+        batch_id,
+        messages: vec![(mahcode_core::MessageId::new(), "queued one".into())],
+        model: None,
+    });
+    let steer_sender = sender.clone();
+    let steer_task = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        steer_sender.send(WsCommand::Steer {
+            session_id,
+            steer_id,
+            content: "steer me".into(),
+        });
+    });
+
+    let task = tokio::spawn(async move {
+        let mut first = accept(&listener).await;
+        let _ = read_text_frame(&mut first).await;
+        send_frame(
+            &mut first,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        let batch: WsCommand = serde_json::from_str(&read_text_frame(&mut first).await).unwrap();
+        assert!(matches!(batch, WsCommand::SendMessages { batch_id: id, .. } if id == batch_id));
+        drop(first);
+
+        let mut second = accept(&listener).await;
+        let _ = read_text_frame(&mut second).await;
+        send_frame(
+            &mut second,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        let replayed_batch: WsCommand =
+            serde_json::from_str(&read_text_frame(&mut second).await).unwrap();
+        assert!(
+            matches!(replayed_batch, WsCommand::SendMessages { batch_id: id, .. } if id == batch_id)
+        );
+        send_frame(
+            &mut second,
+            &serde_json::to_string(&WsServerMessage::MessagesAccepted { batch_id }).unwrap(),
+        )
+        .await;
+        let steer: WsCommand = serde_json::from_str(&read_text_frame(&mut second).await).unwrap();
+        assert!(matches!(steer, WsCommand::Steer { steer_id: id, .. } if id == steer_id));
+        drop(second);
+
+        let mut third = accept(&listener).await;
+        let _ = read_text_frame(&mut third).await;
+        send_frame(
+            &mut third,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        let replayed_steer: WsCommand =
+            serde_json::from_str(&read_text_frame(&mut third).await).unwrap();
+        assert!(matches!(replayed_steer, WsCommand::Steer { steer_id: id, .. } if id == steer_id));
+        send_frame(
+            &mut third,
+            &serde_json::to_string(&WsServerMessage::SteerAccepted { steer_id }).unwrap(),
+        )
+        .await;
+    });
+
+    timeout(Duration::from_secs(5), async {
+        task.await.unwrap();
+        steer_task.await.unwrap();
+    })
+    .await
+    .expect("batch and steer each replay until acknowledged");
+    drop(client);
+}
+
+#[tokio::test]
+async fn cancel_bypasses_pending_steer_and_later_steers_keep_fifo_replay_order() {
+    let session_id = SessionId::new();
+    let first_steer_id = MessageId::new();
+    let second_steer_id = MessageId::new();
+    let (url, listener) = listen().await;
+    let client = TuiWsClient::connect(WsClientConfig {
+        url,
+        session_id: Some(session_id),
+        reconnect_interval: Duration::from_millis(20),
+    })
+    .await
+    .expect("client connects");
+    let sender = client.sender();
+    let (first_steer_seen_tx, first_steer_seen_rx) = tokio::sync::oneshot::channel();
+
+    let task = tokio::spawn(async move {
+        let mut first = accept(&listener).await;
+        let _ = read_text_frame(&mut first).await;
+        send_frame(
+            &mut first,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        let steer: WsCommand = serde_json::from_str(&read_text_frame(&mut first).await).unwrap();
+        assert!(matches!(steer, WsCommand::Steer { steer_id, .. } if steer_id == first_steer_id));
+        first_steer_seen_tx.send(()).unwrap();
+
+        let cancel: WsCommand = serde_json::from_str(&read_text_frame(&mut first).await).unwrap();
+        assert!(matches!(cancel, WsCommand::Cancel { session_id: id } if id == session_id));
+        assert!(
+            timeout(Duration::from_millis(60), first.next())
+                .await
+                .is_err(),
+            "the later steer stays behind the unacknowledged first steer"
+        );
+        drop(first);
+
+        let mut reconnected = accept(&listener).await;
+        let _ = read_text_frame(&mut reconnected).await;
+        send_frame(
+            &mut reconnected,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        let replayed_first: WsCommand =
+            serde_json::from_str(&read_text_frame(&mut reconnected).await).unwrap();
+        assert!(
+            matches!(replayed_first, WsCommand::Steer { steer_id, .. } if steer_id == first_steer_id)
+        );
+        send_frame(
+            &mut reconnected,
+            &serde_json::to_string(&WsServerMessage::SteerAccepted {
+                steer_id: first_steer_id,
+            })
+            .unwrap(),
+        )
+        .await;
+        let replayed_second: WsCommand =
+            serde_json::from_str(&read_text_frame(&mut reconnected).await).unwrap();
+        assert!(
+            matches!(replayed_second, WsCommand::Steer { steer_id, .. } if steer_id == second_steer_id)
+        );
+        send_frame(
+            &mut reconnected,
+            &serde_json::to_string(&WsServerMessage::SteerAccepted {
+                steer_id: second_steer_id,
+            })
+            .unwrap(),
+        )
+        .await;
+    });
+
+    sender.send(WsCommand::Steer {
+        session_id,
+        steer_id: first_steer_id,
+        content: "first steering input".into(),
+    });
+    timeout(Duration::from_secs(5), first_steer_seen_rx)
+        .await
+        .expect("server received first steer")
+        .unwrap();
+    sender.send(WsCommand::Cancel { session_id });
+    sender.send(WsCommand::Steer {
+        session_id,
+        steer_id: second_steer_id,
+        content: "second steering input".into(),
+    });
+
+    timeout(Duration::from_secs(5), task)
+        .await
+        .expect("cancel and ordered replay complete")
+        .unwrap();
+    drop(client);
+}
+
+#[tokio::test]
 async fn unparseable_frames_are_skipped() {
     let (url, listener) = listen().await;
     let config = WsClientConfig {

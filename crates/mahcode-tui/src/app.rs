@@ -5,15 +5,19 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
+use mahcode_core::{MessageId, SessionId, TokenUsage};
 
+#[cfg(test)]
+use crate::WsServerMessage;
 use crate::clipboard::ClipboardCopier;
 use crate::modals::{ModelSummary, SessionSummary, TuiModal};
 use crate::widgets::{
     CommandSuggestionState, InputState, SkillSuggestion, SkillSuggestionState, ThinkingState,
     ToolCardState, TranscriptState,
 };
-use crate::{MarkdownRenderer, TranscriptItem, TuiTheme, TuiWsSender, WsCommand, WsServerMessage};
+use crate::{MarkdownRenderer, TranscriptItem, TuiTheme, TuiWsSender, WsCommand};
+#[cfg(test)]
+use mahcode_core::SessionStatus;
 
 pub(crate) use self::app_modal::detect_context_limit;
 
@@ -63,7 +67,7 @@ pub enum AbortState {
     Aborted,
 }
 
-/// Accumulates a streaming assistant turn until [`SystemEvent::TurnCompleted`].
+/// Accumulates a streaming assistant turn until [`mahcode_core::SystemEvent::TurnCompleted`].
 #[derive(Clone, Debug)]
 pub(crate) struct PendingAssistant {
     /// The assistant message being streamed.
@@ -178,6 +182,10 @@ pub struct App {
     pub queued_messages: Vec<QueuedMessage>,
     /// Monotonically increasing id handed to newly queued messages.
     pub queued_next_id: usize,
+    /// Steers awaiting server acceptance or rejection.
+    pub(crate) steering_messages: Vec<SteeringMessage>,
+    /// Whether the current turn emitted TurnCompleted and awaits its terminal Idle.
+    pub(crate) awaiting_terminal_idle: bool,
     /// Hook for copying text to the system clipboard; tests inject a stub.
     pub copy_to_clipboard: ClipboardCopier,
     /// Session id queued for history reload by the CLI event loop after a
@@ -229,6 +237,8 @@ impl Default for App {
             status_hint_ttl: 0,
             queued_messages: Vec::new(),
             queued_next_id: 0,
+            steering_messages: Vec::new(),
+            awaiting_terminal_idle: false,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_session_switch: None,
             pending_session_rename: None,
@@ -273,6 +283,8 @@ impl Clone for App {
             status_hint_ttl: self.status_hint_ttl,
             queued_messages: self.queued_messages.clone(),
             queued_next_id: self.queued_next_id,
+            steering_messages: self.steering_messages.clone(),
+            awaiting_terminal_idle: self.awaiting_terminal_idle,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
             pending_session_switch: self.pending_session_switch,
             pending_session_rename: self.pending_session_rename.clone(),
@@ -328,7 +340,13 @@ mod app_skills;
 #[path = "app_queue.rs"]
 mod app_queue;
 
+#[path = "app_events.rs"]
+mod app_events;
+
+use self::app_events::event_session_id;
+
 pub use self::app_queue::QueuedMessage;
+pub(crate) use self::app_queue::SteeringMessage;
 
 impl App {
     /// Replace the active workspace's discovered skill catalog and refresh
@@ -397,6 +415,12 @@ impl App {
     pub fn handle_key_event(&mut self, key: KeyEvent, ws_sender: &TuiWsSender) {
         if self.active_modal.is_some() {
             app_modal::handle_modal_key(self, key);
+            return;
+        }
+
+        if self.is_running && key.code == KeyCode::Enter && self.input.buffer.trim() == "/compact" {
+            self.status_hint = Some("Run /compact after generation finishes".to_string());
+            self.status_hint_ttl = STATUS_HINT_TTL;
             return;
         }
 
@@ -540,6 +564,34 @@ impl App {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                     return; // view-only: sending messages to the child session is disabled
                 }
+                if key.modifiers.contains(KeyModifiers::CONTROL) && self.is_running {
+                    if let Some(content) = self.input.submit() {
+                        if let Some(session_id) = self.active_session_id {
+                            let steer_id = MessageId::new();
+                            self.transcript.push(TranscriptItem::SteeringUser {
+                                text: content.clone(),
+                                id: steer_id,
+                                accepted: false,
+                            });
+                            self.steering_messages.push(SteeringMessage {
+                                id: steer_id,
+                                content: content.clone(),
+                                session_id,
+                            });
+                            ws_sender.send(WsCommand::Steer {
+                                session_id,
+                                steer_id,
+                                content,
+                            });
+                        }
+                    }
+                    return;
+                }
+                if self.is_running && self.input.buffer.trim() == "/compact" {
+                    self.status_hint = Some("Run /compact after generation finishes".to_string());
+                    self.status_hint_ttl = STATUS_HINT_TTL;
+                    return;
+                }
                 // A focused queued message is popped back into the input
                 // buffer for editing instead of submitting the current buffer.
                 if self.pop_focused_queued_into_input() {
@@ -573,6 +625,7 @@ impl App {
                             self.queued_messages.push(QueuedMessage {
                                 id,
                                 content: content.clone(),
+                                session_id,
                             });
                             self.transcript.scroll_to_bottom();
                             self.transcript
@@ -703,295 +756,7 @@ impl App {
         };
         self.transcript.replace_at(pending.transcript_index, item);
     }
-
-    /// Incorporates one server message into app state. `ws_sender` is used to
-    /// dispatch the next queued message when the active turn completes.
-    pub fn handle_server_message(&mut self, msg: WsServerMessage, ws_sender: &TuiWsSender) {
-        match msg {
-            WsServerMessage::Subscribed { session_id } => {
-                self.connected = true;
-                if session_id.is_some() {
-                    self.active_session_id = session_id;
-                }
-            }
-            WsServerMessage::Pong | WsServerMessage::MessageAccepted { .. } => {
-                self.connected = true
-            }
-            WsServerMessage::Error { .. } => {
-                self.connected = false;
-            }
-            WsServerMessage::Event(event) => {
-                // Keep the sessions switcher list updated across all sessions
-                // whenever a session is created or renamed.
-                app_modal::record_session_meta_event(self, &event);
-                if app_modal::handle_subagent_event(self, &event) {
-                    return;
-                }
-
-                // Events are routed to the active session; a global error
-                // (ErrorOccurred with no session) is shown regardless.
-                let targeted = match (event_session_id(&event), self.active_session_id) {
-                    (Some(id), Some(active)) => id == active,
-                    (None, _) => matches!(event, SystemEvent::ErrorOccurred { .. }),
-                    _ => false,
-                };
-                if !targeted {
-                    return;
-                }
-
-                match event {
-                    SystemEvent::ThinkingDelta {
-                        message_id, delta, ..
-                    } => {
-                        let pending = self.ensure_pending(message_id);
-                        match &mut pending.thinking {
-                            Some(thinking) => thinking.thinking.push_str(&delta),
-                            None => pending.thinking = Some(ThinkingState::new(delta)),
-                        }
-                        self.refresh_pending();
-                    }
-                    SystemEvent::TokenDelta {
-                        message_id, delta, ..
-                    } => {
-                        if delta.is_empty() {
-                            return;
-                        }
-                        let pending = self.ensure_pending(message_id);
-                        // As soon as content tokens stream, the thinking trace
-                        // is done: freeze the `+ Thought` timer.
-                        pending.thinking = match pending.thinking.take() {
-                            Some(thinking) if thinking.is_active => Some(thinking.finish()),
-                            other => other,
-                        };
-                        pending.content.push_str(&delta);
-                        self.refresh_pending();
-                    }
-                    SystemEvent::ToolStarted {
-                        message_id,
-                        call_id,
-                        tool_name,
-                        arguments,
-                        ..
-                    } => {
-                        let pending = self.ensure_pending(message_id);
-                        // Freeze the thinking timer as soon as tool execution
-                        // starts so tool-only steps never keep counting.
-                        pending.thinking = match pending.thinking.take() {
-                            Some(thinking) if thinking.is_active => Some(thinking.finish()),
-                            other => other,
-                        };
-                        pending.tools.push(PendingTool {
-                            call_id,
-                            card: ToolCardState {
-                                tool_name,
-                                arguments: arguments.unwrap_or(serde_json::Value::Null),
-                                ..Default::default()
-                            },
-                        });
-                        self.refresh_pending();
-                    }
-                    SystemEvent::ToolCompleted {
-                        call_id,
-                        is_error,
-                        output,
-                        ..
-                    } => {
-                        if let Some(pending) = &mut self.pending_assistant {
-                            if let Some(tool) = pending
-                                .tools
-                                .iter_mut()
-                                .find(|tool| tool.call_id == call_id)
-                            {
-                                tool.card.is_error = is_error;
-                                tool.card.completed = true;
-                                if let Some(out) = output {
-                                    tool.card.output = Some(out);
-                                }
-                            }
-                            self.refresh_pending();
-                        }
-                    }
-                    SystemEvent::SessionStatusChanged { status, .. } => {
-                        if status == SessionStatus::Idle {
-                            // Drain queued input before stopping.
-                            if !self.dispatch_next_queued(ws_sender) {
-                                self.is_running = false;
-                            }
-                        }
-                    }
-                    SystemEvent::TurnCompleted { .. } => {
-                        let Some(pending) = self.pending_assistant.take() else {
-                            // No turn to finalize: just drain the queue.
-                            if !self.dispatch_next_queued(ws_sender) {
-                                self.is_running = false;
-                            }
-                            return;
-                        };
-                        let thinking = pending.thinking.map(|thinking| thinking.finish());
-                        let item = TranscriptItem::Assistant {
-                            content: pending.content,
-                            thinking,
-                            tools: pending.tools.into_iter().map(|tool| tool.card).collect(),
-                            duration: Some(pending.started_at.elapsed()),
-                        };
-
-                        self.transcript.replace_at(pending.transcript_index, item);
-                        // Dispatch the next queued message before stopping.
-                        if !self.dispatch_next_queued(ws_sender) {
-                            self.is_running = false;
-                        }
-                    }
-                    SystemEvent::ErrorOccurred { message, .. } => {
-                        self.is_running = false;
-                        self.transcript
-                            .push(TranscriptItem::System(format!("Error: {message}")));
-                    }
-                    SystemEvent::SubagentSpawned {
-                        child_session_id,
-                        agent,
-                        ..
-                    } => {
-                        app_modal::record_subagent_spawned(self, child_session_id, agent);
-                    }
-                    SystemEvent::SubagentCompleted {
-                        child_session_id,
-                        success,
-                        ..
-                    } => {
-                        app_modal::record_subagent_completed(self, child_session_id, success);
-                    }
-                    SystemEvent::OverseerRunCompleted {
-                        session_id,
-                        recipe,
-                        action_taken,
-                        duration_ms,
-                    } => {
-                        self.overseer_runs.push(OverseerRunInfo {
-                            session_id,
-                            recipe,
-                            action_taken,
-                            duration_ms,
-                        });
-                    }
-                    SystemEvent::StepProgress {
-                        session_id,
-                        token_usage,
-                        ..
-                    } if Some(session_id) == self.active_session_id => {
-                        // Accumulate live token accounting from the runner so
-                        // the footer metric and telemetry panel stay current.
-                        self.session_token_usage.input_tokens = self
-                            .session_token_usage
-                            .input_tokens
-                            .saturating_add(token_usage.input_tokens);
-                        self.session_token_usage.output_tokens = self
-                            .session_token_usage
-                            .output_tokens
-                            .saturating_add(token_usage.output_tokens);
-                        self.session_token_usage.reasoning_tokens = self
-                            .session_token_usage
-                            .reasoning_tokens
-                            .saturating_add(token_usage.reasoning_tokens);
-                        self.session_token_usage.cache_read_tokens = self
-                            .session_token_usage
-                            .cache_read_tokens
-                            .saturating_add(token_usage.cache_read_tokens);
-                        self.session_token_usage.cache_write_tokens = self
-                            .session_token_usage
-                            .cache_write_tokens
-                            .saturating_add(token_usage.cache_write_tokens);
-                    }
-                    SystemEvent::CompactionCompleted {
-                        tokens_before,
-                        tokens_after,
-                        ..
-                    } => {
-                        self.session_token_usage = TokenUsage {
-                            input_tokens: tokens_after as u64,
-                            output_tokens: 0,
-                            reasoning_tokens: 0,
-                            cache_read_tokens: 0,
-                            cache_write_tokens: 0,
-                        };
-                        self.status_hint = Some(format!(
-                            "✓ Context compacted ({tokens_before} → {tokens_after} tokens)"
-                        ));
-                        self.status_hint_ttl = STATUS_HINT_TTL;
-                    }
-                    SystemEvent::SessionRenamed { title, .. } => {
-                        self.session_title = title;
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-}
-
-/// The session that `event` is about, if any. Mirrors the server-side
-/// routing in `mahcode_server::ws::event_session_id` so the TUI only applies
-/// events to its active session.
-fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
-    match event {
-        SystemEvent::TokenDelta { session_id, .. }
-        | SystemEvent::ToolStarted { session_id, .. }
-        | SystemEvent::ToolCompleted { session_id, .. }
-        | SystemEvent::ThinkingDelta { session_id, .. }
-        | SystemEvent::StepProgress { session_id, .. }
-        | SystemEvent::CompactionCompleted { session_id, .. }
-        | SystemEvent::OverseerRunCompleted { session_id, .. }
-        | SystemEvent::OverseerActionTaken { session_id, .. }
-        | SystemEvent::TurnCompleted { session_id, .. }
-        | SystemEvent::SessionIdle { session_id }
-        | SystemEvent::SessionRenamed { session_id, .. }
-        | SystemEvent::SessionCreated { session_id }
-        | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
-        SystemEvent::SubagentSpawned {
-            parent_session_id, ..
-        }
-        | SystemEvent::SubagentCompleted {
-            parent_session_id, ..
-        } => Some(*parent_session_id),
-        SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
-    }
 }
 
 #[cfg(test)]
-#[path = "app_tests.rs"]
-mod app_tests;
-
-#[cfg(test)]
-#[path = "app_input_tests.rs"]
-mod app_input_tests;
-
-#[cfg(test)]
-#[path = "app_sessions_tests.rs"]
-mod app_sessions_tests;
-
-#[cfg(test)]
-#[path = "app_commands_tests.rs"]
-mod app_commands_tests;
-
-#[cfg(test)]
-#[path = "app_skills_tests.rs"]
-mod app_skills_tests;
-
-#[cfg(test)]
-#[path = "app_modals_tests.rs"]
-mod app_modals_tests;
-
-#[cfg(test)]
-#[path = "app_render_tests.rs"]
-mod app_render_tests;
-
-#[cfg(test)]
-#[path = "app_clipboard_tests.rs"]
-mod app_clipboard_tests;
-
-#[cfg(test)]
-#[path = "app_subagent_tests.rs"]
-mod app_subagent_tests;
-
-#[cfg(test)]
-#[path = "app_queued_tests.rs"]
-mod app_queued_tests;
+include!("app_test_modules.rs");

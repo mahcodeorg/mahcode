@@ -10,15 +10,17 @@ use std::time::Duration;
 
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
-use mahcode_agent::CancellationToken;
-use mahcode_core::{EventBus, MessageId, Role, Session, SessionId, SystemEvent};
+use mahcode_agent::{CancellationToken, SkillRegistry};
+use mahcode_core::{EventBus, Message, MessageId, Role, Session, SessionId, SystemEvent};
 use tempfile::TempDir;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
 use tokio_tungstenite::{MaybeTlsStream, connect_async};
 
 use super::{AppState, ClientCommand, Database, ServerMessage, TranscriptManager, build_router};
+use crate::routes::ActiveSteerSession;
 
 const WS_PATH: &str = "/api/ws";
 
@@ -36,6 +38,7 @@ fn test_state() -> (AppState, EventBus) {
         db: Arc::clone(&db),
         transcript_mgr: Arc::clone(&transcript_mgr),
         active_cancellations: Arc::default(),
+        active_steers: Arc::default(),
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
@@ -112,7 +115,7 @@ where
 #[tokio::test]
 async fn websocket_upgrade_returns_101() {
     let (state, _bus) = test_state();
-    let url = serve(state).await;
+    let url = serve(state.clone()).await;
     let (_stream, response) = connect_async(url)
         .await
         .expect("websocket handshake completes");
@@ -327,6 +330,132 @@ async fn send_message_appends_user_message() {
         "assistant should explain provider configuration, got: {}",
         messages[1].content
     );
+}
+
+#[tokio::test]
+async fn replayed_persisted_steer_is_acknowledged_after_turn_cleanup() {
+    let (state, _bus) = test_state();
+    state
+        .db
+        .insert_project(&crate::db::ProjectRecord {
+            id: "proj-steer-replay".into(),
+            path: "/tmp/steer-replay".into(),
+            name: "steer-replay".into(),
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    let session = Session::new("claude", "proj-steer-replay", None);
+    let session_id = state.db.insert_session(&session).unwrap();
+    let steer_id = MessageId::new();
+    let mut persisted = Message::user(session_id, "already applied steer");
+    persisted.id = steer_id;
+    state.db.insert_message_once(&persisted).unwrap();
+
+    let url = serve(state.clone()).await;
+    let (mut write, mut read) = connect(&url).await.split();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Steer {
+            session_id,
+            steer_id,
+            content: "already applied steer".into(),
+        })
+        .unwrap(),
+    )
+    .await;
+    let response: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(response, ServerMessage::SteerAccepted { steer_id: id } if id == steer_id));
+    assert_eq!(
+        state
+            .db
+            .list_messages(&session_id)
+            .unwrap()
+            .iter()
+            .filter(|message| message.id == steer_id)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn active_steer_is_persisted_before_runner_ack_and_carries_skill_context() {
+    let (state, _bus) = test_state();
+    state
+        .db
+        .insert_project(&crate::db::ProjectRecord {
+            id: "proj-steer-persist".into(),
+            path: "/tmp/steer-persist".into(),
+            name: "steer-persist".into(),
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    let session = Session::new("claude", "proj-steer-persist", None);
+    let session_id = state.db.insert_session(&session).unwrap();
+    let steer_id = MessageId::new();
+    let skill_root = TempDir::new().unwrap();
+    let skill_dir = skill_root.path().join(".mc/skills/steer-skill");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: steer-skill\ndescription: steer test\n---\nSTEER_SKILL_CONTEXT",
+    )
+    .unwrap();
+    let (steer_tx, mut steer_rx) = tokio::sync::mpsc::unbounded_channel();
+    state.active_steers.write().unwrap().insert(
+        session_id,
+        ActiveSteerSession {
+            sender: steer_tx,
+            skills: SkillRegistry::discover(skill_root.path()),
+        },
+    );
+
+    let url = serve(state.clone()).await;
+    let (mut write, mut read) = connect(&url).await.split();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Steer {
+            session_id,
+            steer_id,
+            content: "@steer-skill account for this".into(),
+        })
+        .unwrap(),
+    )
+    .await;
+
+    let steer = tokio::time::timeout(Duration::from_secs(5), steer_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(steer.skill_context.contains("STEER_SKILL_CONTEXT"));
+    let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
+    steer.persistence_request.send(persisted_tx).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if state
+                .db
+                .list_messages(&session_id)
+                .unwrap()
+                .iter()
+                .any(|message| message.id == steer_id)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("steer is durably inserted before runner continues");
+    assert!(
+        timeout(Duration::from_millis(60), read_text(&mut read))
+            .await
+            .is_err(),
+        "server waits for runner's post-persistence acknowledgement"
+    );
+    assert!(persisted_rx.await.unwrap());
+    steer.acknowledgment.send(true).unwrap();
+
+    let response: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(response, ServerMessage::SteerAccepted { steer_id: id } if id == steer_id));
 }
 
 #[tokio::test]

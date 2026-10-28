@@ -9,16 +9,76 @@
 use crate::app::app_modal::refresh_suggestions;
 use crate::app::{App, STATUS_HINT_TTL};
 use crate::{TranscriptItem, TuiWsSender, WsCommand};
-use mahcode_core::SessionId;
+use mahcode_core::{MessageId, SessionId};
 
 /// A user message queued while the agent is busy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueuedMessage {
     pub id: usize,
     pub content: String,
+    pub session_id: SessionId,
+}
+
+/// Stable client-side steer state, bound to the session that received it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SteeringMessage {
+    pub id: MessageId,
+    pub content: String,
+    pub session_id: SessionId,
 }
 
 impl App {
+    pub(crate) fn handle_steer_accepted(&mut self, steer_id: MessageId) {
+        if self
+            .steering_messages
+            .iter()
+            .any(|steer| steer.id == steer_id)
+        {
+            if let Some(TranscriptItem::SteeringUser { accepted, .. }) = self
+                .transcript
+                .items
+                .iter_mut()
+                .find(|item| matches!(item, TranscriptItem::SteeringUser { id, .. } if *id == steer_id))
+            {
+                *accepted = true;
+            }
+            self.steering_messages.retain(|steer| steer.id != steer_id);
+        }
+        self.connected = true;
+    }
+
+    pub(crate) fn handle_steer_rejected(&mut self, steer_id: MessageId, ws_sender: &TuiWsSender) {
+        if let Some(steer) = self
+            .steering_messages
+            .iter()
+            .find(|steer| steer.id == steer_id)
+            .cloned()
+        {
+            self.steering_messages.retain(|steer| steer.id != steer_id);
+            let id = self.queued_next_id;
+            self.queued_next_id = id.wrapping_add(1);
+            self.queued_messages.push(QueuedMessage {
+                id,
+                content: steer.content.clone(),
+                session_id: steer.session_id,
+            });
+            if self.active_session_id == Some(steer.session_id) {
+                if let Some(item) = self.transcript.items.iter_mut().find(
+                    |item| matches!(item, TranscriptItem::SteeringUser { id, .. } if *id == steer_id),
+                ) {
+                    *item = TranscriptItem::QueuedUser {
+                        text: steer.content,
+                        id,
+                    };
+                }
+            }
+            if !self.is_running && self.active_session_id == Some(steer.session_id) {
+                self.dispatch_next_queued(ws_sender);
+            }
+        }
+        self.connected = true;
+    }
+
     /// Removes the queued message with `id` from [`App::queued_messages`]
     /// and from the transcript (the matching
     /// [`TranscriptItem::QueuedUser`] row). [`TranscriptState::selected`] is
@@ -83,25 +143,59 @@ impl App {
     /// running. Returns `true` when a message was dispatched; `false` when
     /// the queue is empty and the caller should stop the running animation.
     pub(crate) fn dispatch_next_queued(&mut self, ws_sender: &TuiWsSender) -> bool {
-        let Some(queued) = self.queued_messages.first().cloned() else {
+        let Some(session_id) = self.active_session_id else {
             return false;
         };
-        self.queued_messages.remove(0);
-        // The queued message card becomes an active user message once it is
-        // dispatched: `[Queued]` → normal user card.
-        if let Some(pos) = self.transcript.items.iter().position(|item| {
-            matches!(item, TranscriptItem::QueuedUser { id: queued_id, .. } if *queued_id == queued.id)
-        }) {
-            self.transcript.items[pos] = TranscriptItem::User(queued.content.clone());
+        let mut queued = Vec::new();
+        self.queued_messages.retain(|message| {
+            if message.session_id == session_id {
+                queued.push(message.clone());
+                false
+            } else {
+                true
+            }
+        });
+        if queued.is_empty() {
+            return false;
         }
-        let session_id = self.active_session_id.unwrap_or_else(SessionId::new);
-        ws_sender.send(WsCommand::SendMessage {
+        let messages = queued
+            .iter()
+            .map(|message| (mahcode_core::MessageId::new(), message.content.clone()))
+            .collect::<Vec<_>>();
+        let batch_id = mahcode_core::MessageId::new();
+        for message in &queued {
+            if let Some(pos) = self.transcript.items.iter().position(|item| {
+                matches!(item, TranscriptItem::QueuedUser { id: queued_id, .. } if *queued_id == message.id)
+            }) {
+                self.transcript.items[pos] = TranscriptItem::User(message.content.clone());
+            }
+        }
+        ws_sender.send(WsCommand::SendMessages {
             session_id,
-            content: queued.content,
-            message_id: None,
+            batch_id,
+            messages,
             model: self.active_model.clone(),
         });
         self.is_running = true;
         true
+    }
+
+    /// Recreate queued cards after loading a session's persisted transcript.
+    pub fn restore_queued_transcript(&mut self, session_id: SessionId) {
+        for message in self
+            .queued_messages
+            .iter()
+            .filter(|message| message.session_id == session_id)
+        {
+            let already_visible = self.transcript.items.iter().any(
+                |item| matches!(item, TranscriptItem::QueuedUser { id, .. } if *id == message.id),
+            );
+            if !already_visible {
+                self.transcript.push(TranscriptItem::QueuedUser {
+                    text: message.content.clone(),
+                    id: message.id,
+                });
+            }
+        }
     }
 }

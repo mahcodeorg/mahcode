@@ -7,12 +7,12 @@
 //! `super::` is the crate root where runner's public items are
 //! re-exported; they are imported explicitly via `use super::{...}` below.
 
-use super::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};
+use super::{CancellationToken, RunnerConfig, SessionRunner, SteerInput, TurnResult};
 use crate::context::{ContextAssembler, ContextConfig};
 use crate::error::AgentError;
 use async_trait::async_trait;
 use mahcode_core::{
-    EventBus, Role, Session, SystemEvent, TokenUsage, ToolCall, ToolResult,
+    EventBus, MessageId, Role, Session, SystemEvent, TokenUsage, ToolCall, ToolResult,
     tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry},
 };
 use mahcode_provider::{
@@ -333,6 +333,175 @@ async fn test_text_only_response_completes_in_one_step() {
     assert_eq!(requests[0].messages.len(), 2);
     assert_eq!(requests[0].messages[0].role, Role::System);
     assert_eq!(requests[0].messages[1].role, Role::User);
+}
+
+#[tokio::test]
+async fn batch_inputs_remain_distinct_user_messages_in_one_runner_turn() {
+    let dir = TempDir::new().unwrap();
+    let (mut runner, provider, _) = test_runner(dir.path());
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["done".into()],
+        ..Default::default()
+    });
+    let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let result = runner
+        .run_turn_with_inputs(
+            vec!["first queued".into(), "second queued".into()],
+            CancellationToken::new(),
+            rx,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(result, TurnResult::Completed { steps: 1, .. }));
+    let messages = runner.messages();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| message.role == Role::User)
+            .map(|message| message.content.as_str())
+            .collect::<Vec<_>>(),
+        ["first queued", "second queued"]
+    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1, "the batch is one runner turn");
+    assert_eq!(
+        requests[0]
+            .messages
+            .iter()
+            .filter(|message| message.role == Role::User)
+            .map(|message| message.content.as_str())
+            .collect::<Vec<_>>(),
+        ["first queued", "second queued"]
+    );
+}
+
+#[tokio::test]
+async fn steer_is_acknowledged_at_boundary_and_duplicate_id_is_recorded_once() {
+    let dir = TempDir::new().unwrap();
+    let (mut runner, provider, _) = test_runner(dir.path());
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["working".into(), "done".into()],
+        delay_ms: 25,
+        ..Default::default()
+    });
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["continued".into()],
+        ..Default::default()
+    });
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let steer_id = MessageId::new();
+    let steer_tx = tx.clone();
+    let sender = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let (ack_tx, mut ack_rx) = tokio::sync::oneshot::channel();
+        let (persistence_tx, persistence_rx) = tokio::sync::oneshot::channel();
+        steer_tx
+            .send(SteerInput {
+                id: steer_id,
+                content: "take this into account".into(),
+                skill_context: "runtime skill context".into(),
+                persistence_request: persistence_tx,
+                acknowledgment: ack_tx,
+            })
+            .unwrap();
+        let (duplicate_ack, duplicate_rx) = tokio::sync::oneshot::channel();
+        let (duplicate_persistence_tx, duplicate_persistence_rx) = tokio::sync::oneshot::channel();
+        steer_tx
+            .send(SteerInput {
+                id: steer_id,
+                content: "take this into account".into(),
+                skill_context: "runtime skill context".into(),
+                persistence_request: duplicate_persistence_tx,
+                acknowledgment: duplicate_ack,
+            })
+            .unwrap();
+        let persist_first = persistence_rx.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert!(matches!(
+            ack_rx.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ));
+        persist_first.send(true).unwrap();
+        let persist_duplicate = duplicate_persistence_rx.await.unwrap();
+        persist_duplicate.send(true).unwrap();
+        assert!(
+            ack_rx.await.unwrap(),
+            "runner acknowledged only after durable persistence and recording"
+        );
+        assert!(
+            duplicate_rx.await.unwrap(),
+            "duplicate retry receives idempotent acknowledgement"
+        );
+    });
+    let result = runner
+        .run_turn_with_inputs(vec!["start".into()], CancellationToken::new(), rx)
+        .await
+        .unwrap();
+    sender.await.unwrap();
+    assert!(matches!(result, TurnResult::Completed { steps: 2, .. }));
+    assert_eq!(
+        runner
+            .messages()
+            .iter()
+            .filter(|message| message.role == Role::User && message.id == steer_id)
+            .count(),
+        1
+    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests[1]
+            .messages
+            .iter()
+            .any(|message| message.id == steer_id && message.content == "take this into account")
+    );
+    assert!(
+        requests[1].messages[0]
+            .content
+            .contains("runtime skill context")
+    );
+}
+
+#[tokio::test]
+async fn steer_is_rejected_without_recording_when_persistence_fails() {
+    let dir = TempDir::new().unwrap();
+    let (mut runner, provider, _) = test_runner(dir.path());
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["done".into()],
+        delay_ms: 25,
+        ..Default::default()
+    });
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let steer_id = MessageId::new();
+    let steer_tx = tx.clone();
+    let sender = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+        let (persistence_tx, persistence_rx) = tokio::sync::oneshot::channel();
+        steer_tx
+            .send(SteerInput {
+                id: steer_id,
+                content: "not durable".into(),
+                skill_context: String::new(),
+                persistence_request: persistence_tx,
+                acknowledgment: ack_tx,
+            })
+            .unwrap();
+        persistence_rx.await.unwrap().send(false).unwrap();
+        assert!(!ack_rx.await.unwrap());
+    });
+
+    runner
+        .run_turn_with_inputs(vec!["start".into()], CancellationToken::new(), rx)
+        .await
+        .unwrap();
+    sender.await.unwrap();
+    assert!(
+        !runner
+            .messages()
+            .iter()
+            .any(|message| message.id == steer_id)
+    );
 }
 
 // ---------------------------------------------------------------------------

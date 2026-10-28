@@ -31,6 +31,7 @@ fn app_state() -> (AppState, TempDir) {
         db,
         transcript_mgr,
         active_cancellations: Arc::default(),
+        active_steers: Arc::default(),
         provider: None,
         wirellm_url: None,
         wirellm_key: None,

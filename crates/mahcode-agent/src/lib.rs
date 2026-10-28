@@ -21,7 +21,7 @@ pub use compactor::{CompactionResult, CompactorConfig, ContextCompactor};
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
-pub use runner::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};
+pub use runner::{CancellationToken, RunnerConfig, SessionRunner, SteerInput, TurnResult};
 pub use subagent::{AgentProfile, AgentRegistry, SubagentTool};
 
 pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage, ToolDefinition};

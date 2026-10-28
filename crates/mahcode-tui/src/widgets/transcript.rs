@@ -43,6 +43,12 @@ pub enum TranscriptItem {
     /// with a `[Queued]` badge alongside the text, and editable or
     /// cancellable before it is dispatched.
     QueuedUser { text: String, id: usize },
+    /// A message sent with Ctrl+Enter while the assistant is running.
+    SteeringUser {
+        text: String,
+        id: mahcode_core::MessageId,
+        accepted: bool,
+    },
     /// An assistant message with optional thinking and tool calls.
     ///
     /// `duration` is `None` while the turn is still streaming and `Some`
@@ -288,6 +294,8 @@ impl TranscriptState {
 const USER_CARD_BORDER: Color = Color::Rgb(217, 70, 239);
 /// Dark surface background of user-message cards (`#121214`).
 const USER_CARD_BG: Color = Color::Rgb(18, 18, 20);
+/// Cool tinted surface used to distinguish queued/steering cards.
+const QUEUED_CARD_BG: Color = Color::Rgb(18, 25, 31);
 /// Yellow thinking indicator (`rgb(234, 179, 8)`).
 const THINKING_INDICATOR: Color = Color::Rgb(234, 179, 8);
 
@@ -296,6 +304,8 @@ const THINKING_INDICATOR: Color = Color::Rgb(234, 179, 8);
 struct RenderGroup {
     /// Whether this group represents a user card (`User` or `QueuedUser`).
     is_user: bool,
+    /// Queued or steering cards use a cool background and cyan rail.
+    is_queued: bool,
     /// The pre-rendered lines of the group, already wrapped to `width`.
     lines: Vec<Line<'static>>,
 }
@@ -372,6 +382,36 @@ impl<'a> TranscriptWidget<'a> {
                                 "[Queued] ",
                                 Style::default()
                                     .fg(self.theme.warning)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                        );
+                        first = false;
+                    }
+                    lines.push(line);
+                }
+                lines.push(Line::from(""));
+                lines
+            }
+            TranscriptItem::SteeringUser { text, accepted, .. } => {
+                if text.trim().is_empty() {
+                    return Vec::new();
+                }
+                let text_width = width.saturating_sub(2);
+                let mut lines = vec![Line::from("")];
+                let label = if *accepted {
+                    "[Steering] "
+                } else {
+                    "[Steering…] "
+                };
+                let mut first = true;
+                for mut line in self.markdown_lines(text, text_width) {
+                    if first {
+                        line.spans.insert(
+                            0,
+                            Span::styled(
+                                label,
+                                Style::default()
+                                    .fg(self.theme.accent)
                                     .add_modifier(Modifier::BOLD),
                             ),
                         );
@@ -600,6 +640,7 @@ impl<'a> TranscriptWidget<'a> {
         if win_start > 0 {
             groups.push(RenderGroup {
                 is_user: false,
+                is_queued: false,
                 lines: vec![Line::from(Span::styled(
                     format!("↑ {win_start} earlier messages offloaded — scroll up to load more"),
                     Style::default()
@@ -612,6 +653,7 @@ impl<'a> TranscriptWidget<'a> {
             if index > 0 || win_start > 0 {
                 groups.push(RenderGroup {
                     is_user: false,
+                    is_queued: false,
                     lines: vec![Line::from("")],
                 });
             }
@@ -619,10 +661,17 @@ impl<'a> TranscriptWidget<'a> {
             if !item_lines.is_empty() {
                 let is_user = matches!(
                     item,
-                    TranscriptItem::User(_) | TranscriptItem::QueuedUser { .. }
+                    TranscriptItem::User(_)
+                        | TranscriptItem::QueuedUser { .. }
+                        | TranscriptItem::SteeringUser { .. }
+                );
+                let is_queued = matches!(
+                    item,
+                    TranscriptItem::QueuedUser { .. } | TranscriptItem::SteeringUser { .. }
                 );
                 groups.push(RenderGroup {
                     is_user,
+                    is_queued,
                     lines: item_lines,
                 });
             }
@@ -652,10 +701,11 @@ impl<'a> TranscriptWidget<'a> {
         lines: &[Line<'static>],
         rect: GroupRect,
         is_user: bool,
+        is_queued: bool,
         start: u16,
     ) {
         if is_user {
-            self.render_user_card(buf, lines, rect, start);
+            self.render_user_card(buf, lines, rect, is_queued, start);
         } else {
             draw_lines(buf, rect.x.saturating_add(1), rect.y, rect.right, lines);
         }
@@ -678,8 +728,19 @@ impl<'a> TranscriptWidget<'a> {
         buf: &mut Buffer,
         lines: &[Line<'static>],
         rect: GroupRect,
+        is_queued: bool,
         start: u16,
     ) {
+        let background = if is_queued {
+            QUEUED_CARD_BG
+        } else {
+            USER_CARD_BG
+        };
+        let rail = if is_queued {
+            self.theme.accent
+        } else {
+            USER_CARD_BORDER
+        };
         let bottom = rect
             .y
             .saturating_add(lines.len() as u16)
@@ -690,14 +751,14 @@ impl<'a> TranscriptWidget<'a> {
             for col in rect.x..rect.right {
                 let cell = &mut buf[(col, row)];
                 cell.set_symbol(" ");
-                cell.set_style(Style::default().bg(USER_CARD_BG));
+                cell.set_style(Style::default().bg(background));
             }
             let border = &mut buf[(rect.x, row)];
             border.set_symbol("│");
             border.set_style(
                 Style::default()
-                    .fg(USER_CARD_BORDER)
-                    .bg(USER_CARD_BG)
+                    .fg(rail)
+                    .bg(background)
                     .add_modifier(Modifier::BOLD),
             );
         }
@@ -791,7 +852,7 @@ impl<'a> Widget for TranscriptWidget<'a> {
                 right: area.x.saturating_add(area.width),
                 view_bottom: area.y.saturating_add(area.height),
             };
-            self.render_group(buf, visible, rect, group.is_user, start);
+            self.render_group(buf, visible, rect, group.is_user, group.is_queued, start);
             line_index = group_end;
         }
     }

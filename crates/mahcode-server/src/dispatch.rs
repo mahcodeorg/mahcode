@@ -372,6 +372,35 @@ pub async fn dispatch_turn_with_message_id(
     message_id: Option<MessageId>,
     ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) {
+    dispatch_turn_with_messages(
+        state,
+        session_id,
+        vec![(user_content, message_id)],
+        model,
+        ack_tx,
+        None,
+    )
+    .await;
+}
+
+/// Dispatch a group of distinct user messages as one runner turn.
+pub async fn dispatch_turn_with_messages(
+    state: AppState,
+    session_id: SessionId,
+    messages: Vec<(String, Option<MessageId>)>,
+    model: Option<String>,
+    ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    batch_id: Option<MessageId>,
+) {
+    let user_content = messages
+        .first()
+        .map(|(content, _)| content.clone())
+        .unwrap_or_default();
+    let skill_selection_input = messages
+        .iter()
+        .map(|(content, _)| content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     // --- 1. Load or lazily create the session --------------------------------
     let (session_record, is_lazy_created) =
         match load_or_create_session(&state, session_id, &user_content) {
@@ -433,22 +462,26 @@ pub async fn dispatch_turn_with_message_id(
     }
 
     // --- 4. Persist the user message ----------------------------------------
-    let mut user_message = Message::user(session_id, user_content.clone());
-    if let Some(message_id) = message_id {
-        user_message.id = message_id;
-        match state.db.insert_message_once(&user_message) {
-            Ok(crate::db::MessageInsertResult::AlreadyPresent) => {
-                if let Some(ack_tx) = ack_tx {
-                    crate::ws::send_message_accepted(&ack_tx, message_id);
+    let mut accepted_inputs = Vec::new();
+    let mut accepted_ids = Vec::new();
+    for (content, message_id) in messages {
+        let mut user_message = Message::user(session_id, &content);
+        let inserted = if let Some(message_id) = message_id {
+            user_message.id = message_id;
+            match state.db.insert_message_once(&user_message) {
+                Ok(crate::db::MessageInsertResult::AlreadyPresent) => false,
+                Ok(crate::db::MessageInsertResult::Inserted) => true,
+                Err(error) => {
+                    publish_error(
+                        &state.event_bus,
+                        session_id,
+                        format!("failed to persist user message: {error}"),
+                    );
+                    return;
                 }
-                return;
             }
-            Ok(crate::db::MessageInsertResult::Inserted) => {
-                if let Some(ack_tx) = ack_tx {
-                    crate::ws::send_message_accepted(&ack_tx, message_id);
-                }
-            }
-            Err(error) => {
+        } else {
+            if let Err(error) = state.db.insert_message(&user_message) {
                 publish_error(
                     &state.event_bus,
                     session_id,
@@ -456,13 +489,23 @@ pub async fn dispatch_turn_with_message_id(
                 );
                 return;
             }
+            true
+        };
+        if inserted {
+            accepted_inputs.push(content);
         }
-    } else if let Err(error) = state.db.insert_message(&user_message) {
-        publish_error(
-            &state.event_bus,
-            session_id,
-            format!("failed to persist user message: {error}"),
-        );
+        if let Some(message_id) = message_id {
+            accepted_ids.push(message_id);
+        }
+    }
+    if let (Some(ack_tx), Some(batch_id)) = (&ack_tx, batch_id) {
+        crate::ws::send_messages_accepted(ack_tx, batch_id);
+    } else if let Some(ack_tx) = &ack_tx {
+        for message_id in accepted_ids {
+            crate::ws::send_message_accepted(ack_tx, message_id);
+        }
+    }
+    if accepted_inputs.is_empty() {
         return;
     }
 
@@ -472,14 +515,14 @@ pub async fn dispatch_turn_with_message_id(
     let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
         Ok(id) => id,
         Err(error) => {
-            publish_error(&state.event_bus, session_id, error.to_string());
             let _ = state
                 .db
-                .update_session_status(&session_id, SessionStatus::Idle);
+                .update_session_status(&session_id, SessionStatus::Faulted);
             let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                 session_id,
-                status: SessionStatus::Idle,
+                status: SessionStatus::Faulted,
             });
+            publish_error(&state.event_bus, session_id, error.to_string());
             return;
         }
     };
@@ -619,7 +662,7 @@ pub async fn dispatch_turn_with_message_id(
         ),
         model = normalized_model,
     );
-    let selected_skills = skills.selected_context(&user_content);
+    let selected_skills = skills.selected_context(&skill_selection_input);
     let config = ContextConfig {
         system_prompt: Some(format!("{system_instructions}{selected_skills}")),
         instruction_files: instruction_files(&workspace_root, false),
@@ -653,26 +696,41 @@ pub async fn dispatch_turn_with_message_id(
 
     // --- 9. Run the turn -----------------------------------------------------
     let turn_start = Instant::now();
-    let turn_result = runner.run_turn(Some(&user_content), cancel_token).await;
+    let (steer_tx, steer_rx) = tokio::sync::mpsc::unbounded_channel();
+    state
+        .active_steers
+        .write()
+        .expect("steer map lock poisoned")
+        .insert(
+            session_id,
+            crate::routes::ActiveSteerSession {
+                sender: steer_tx,
+                skills: skills.clone(),
+            },
+        );
+    let turn_result = runner
+        .run_turn_with_inputs(accepted_inputs, cancel_token, steer_rx)
+        .await;
+    state
+        .active_steers
+        .write()
+        .expect("steer map lock poisoned")
+        .remove(&session_id);
 
     // --- 10. Persist generated assistant messages and tool calls -------------
     let persist_result = persist_turn_messages(&state.db, session_id, &runner);
 
-    // --- 11. Publish turn completion -----------------------------------------
-    let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
-        session_id,
-        duration_ms: turn_start.elapsed().as_millis() as u64,
-    });
-
-    let final_status = match (&turn_result, &persist_result) {
-        (Ok(_), Ok(())) => SessionStatus::Idle,
-        _ => SessionStatus::Faulted,
-    };
-    let _ = state.db.update_session_status(&session_id, final_status);
-    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-        session_id,
-        status: final_status,
-    });
+    // --- 11. Release active controls before publishing the terminal outcome --
+    state
+        .active_steers
+        .write()
+        .expect("steer map lock poisoned")
+        .remove(&session_id);
+    state
+        .active_cancellations
+        .write()
+        .expect("cancellation map lock poisoned")
+        .remove(&session_id);
 
     // --- 12. Background LLM titling for untitled / initial sessions ---------
     //
@@ -728,24 +786,39 @@ pub async fn dispatch_turn_with_message_id(
         });
     }
 
-    // --- 13. Release the cancellation token ---------------------------------
-    {
-        let mut map = state
-            .active_cancellations
-            .write()
-            .expect("cancellation map lock poisoned");
-        map.remove(&session_id);
-    }
-
-    if let Err(error) = turn_result {
-        publish_error(&state.event_bus, session_id, error.to_string());
-    }
-    if let Err(error) = persist_result {
-        publish_error(
-            &state.event_bus,
-            session_id,
-            format!("failed to persist turn results: {error}"),
-        );
+    // Terminal events are published once, after persistence and active-token
+    // cleanup, so clients cannot drain the queue twice or race a stale steer.
+    match (turn_result, persist_result) {
+        (Ok(_), Ok(())) => {
+            let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
+                session_id,
+                duration_ms: turn_start.elapsed().as_millis() as u64,
+            });
+            let _ = state
+                .db
+                .update_session_status(&session_id, SessionStatus::Idle);
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                session_id,
+                status: SessionStatus::Idle,
+            });
+        }
+        (turn_result, persist_result) => {
+            let _ = state
+                .db
+                .update_session_status(&session_id, SessionStatus::Faulted);
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                session_id,
+                status: SessionStatus::Faulted,
+            });
+            let mut errors = Vec::new();
+            if let Err(error) = turn_result {
+                errors.push(error.to_string());
+            }
+            if let Err(error) = persist_result {
+                errors.push(format!("failed to persist turn results: {error}"));
+            }
+            publish_error(&state.event_bus, session_id, errors.join("; "));
+        }
     }
 }
 
