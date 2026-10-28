@@ -7,7 +7,11 @@
 //! tests can verify copy behavior without touching the real clipboard.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+
+#[cfg(test)]
+#[path = "clipboard_read_tests.rs"]
+mod clipboard_read_tests;
 
 /// Error while copying to the clipboard.
 #[derive(Debug, thiserror::Error)]
@@ -28,6 +32,9 @@ pub enum ClipboardError {
 /// (`pbcopy`/`xclip`/`wl-copy` via [`crate::clipboard`]); tests inject a stub.
 pub type ClipboardCopier = Box<dyn Fn(&str) -> Result<(), ClipboardError> + Send + Sync>;
 
+/// Injectable clipboard read hook used by the TUI paste shortcut.
+pub type ClipboardReader = Box<dyn Fn() -> Result<String, ClipboardError> + Send + Sync>;
+
 /// Copy `text` to the system clipboard.
 ///
 /// On macOS this uses `pbcopy`; on Linux it tries `wl-copy` (Wayland) and
@@ -41,6 +48,45 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), ClipboardError> {
             .or_else(|_| copy_via_command("xclip", &["-selection", "clipboard"], text)),
         _ => copy_via_command("clip", &[], text),
     }
+}
+
+/// Reads plain text from the system clipboard using the platform helper.
+pub fn read_from_clipboard() -> Result<String, ClipboardError> {
+    match std::env::consts::OS {
+        "macos" => read_via_command("pbpaste", &[]),
+        "linux" => read_via_command("wl-paste", &["--no-newline"])
+            .or_else(|_| read_via_command("xclip", &["-selection", "clipboard", "-o"])),
+        "windows" => read_via_command(
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-Command",
+                "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); [Console]::Out.Write((Get-Clipboard -Raw))",
+            ],
+        ),
+        _ => read_via_command("xclip", &["-selection", "clipboard", "-o"]),
+    }
+}
+
+fn read_via_command(command: &str, args: &[&str]) -> Result<String, ClipboardError> {
+    let output = Command::new(command).args(args).output().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            ClipboardError::CommandNotFound(command.to_string())
+        } else {
+            ClipboardError::Io(command.to_string(), error)
+        }
+    })?;
+    output_text(command, output)
+}
+
+fn output_text(command: &str, output: Output) -> Result<String, ClipboardError> {
+    if !output.status.success() {
+        return Err(ClipboardError::CommandFailed(
+            command.to_string(),
+            output.status.code(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Spawns `command` with `args`, pipes `text` into its stdin, and waits for

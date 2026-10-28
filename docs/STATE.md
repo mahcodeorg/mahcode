@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Unit 9.39 delivered.
+**Current Status:** Phase 9 complete — Unit 9.41 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -13,8 +13,8 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-Latest Unit 9.39 verification: `cargo check --workspace`, `cargo test --workspace` (868 tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass. The skill popup height now follows the visible results, capped at five entries, so a large catalog no longer leaves unused space below the list. Up/Down still navigates all matches. Rust source files remain below the 1,000-line cap.
-**Last Updated:** 2026-10-28 (compact scrollable skill picker)
+Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspace` (891 tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass. Transcript text can be selected by dragging; the rendered viewport is frozen and highlighted during the drag, then copied to the system clipboard on mouse-up with the existing copy hint. The selection highlight and snapshot clear on release. Ctrl/Cmd+V reads the system clipboard where the terminal does not provide a bracketed-paste event. Ctrl+Shift+C reaches the TUI copy shortcut while plain Ctrl+C still quits. Rust source files remain at or below the 1,000-line cap.
+**Last Updated:** 2026-10-28 (TUI clipboard selection and paste)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -556,6 +556,11 @@ Latest Unit 9.39 verification: `cargo check --workspace`, `cargo test --workspac
 | Test Suite | `cargo test --workspace --quiet` | **Pass — 880 tests, 0 failed** (2026-10-28, Phase 9 Unit 9.40; includes reconnect, persistence-before-ack, batch skill context, and session-bound fallback regressions) |
 | Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.40) |
 | Max File Size (≤1000 lines) | all Rust files excluding `target/`, `wc -l` check | **Compliant** — maximum file `app_tests.rs` is 1,000 lines; all other Rust files are below the cap. `handle_server_message` was moved to `app_events.rs` to keep `app.rs` within the limit. |
+| Phase 9 Unit 9.41 | TUI System Clipboard Selection and Paste | **DONE** | 100% | Added mouse drag selection over the visible transcript with a rendered-cell snapshot, selection highlighting, and copy-on-mouse-up feedback. The renderer restores the full snapshot during a drag so streaming cannot shift the copied content; selection highlight and snapshot clear on release after text is captured for copy. Preserved transcript click/scroll behavior, normalized wide-glyph continuation cells, and kept runtime selection out of cloned app state. Added `pbpaste`, `wl-paste`/`xclip`, and PowerShell clipboard reads; Ctrl/Cmd+V and Ctrl+Shift+V fallback while bracketed paste remains supported, with paired-event deduplication and modal/subagent input guards. Ctrl+Shift+C reaches the TUI copy shortcut while plain Ctrl+C still quits. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.41) |
+| Test Suite | `cargo test --workspace --quiet` | **Pass — 891 tests, 0 failed** (2026-10-28, Phase 9 Unit 9.41) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.41) |
+| Max File Size (≤1000 lines) | all Rust files excluding `target/`, `wc -l` check | **Compliant** — maximum file `app_tests.rs` is 1,000 lines; all other Rust files are below the cap. |
 
 ---
 

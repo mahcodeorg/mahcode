@@ -470,6 +470,17 @@ fn ctrl_c_always_quits() {
 }
 
 #[test]
+fn ctrl_shift_c_is_left_for_tui_copy_shortcut() {
+    let app = App::new();
+    let key = KeyEvent::new(
+        KeyCode::Char('c'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert!(!tui_should_quit(key, &app));
+    assert!(tui_should_quit(ctrl_c(), &app), "plain Ctrl+C still quits");
+}
+
+#[test]
 fn plain_q_never_quits() {
     // Plain `q` must never quit the TUI — it belongs in the input buffer so
     // users can type words like "quick", "query", "quit", "sequence".

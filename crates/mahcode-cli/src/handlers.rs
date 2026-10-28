@@ -161,7 +161,9 @@ pub async fn handle_web(
 /// the input buffer so users can type words like "quick", "query", "quit",
 /// "sequence".
 fn tui_should_quit(key: KeyEvent, _app: &App) -> bool {
-    key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
+    key.modifiers.contains(KeyModifiers::CONTROL)
+        && !key.modifiers.contains(KeyModifiers::SHIFT)
+        && matches!(key.code, KeyCode::Char('c' | 'C'))
 }
 
 /// Apply a saved session model only when the daemon currently advertises it.

@@ -216,6 +216,12 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
         row: 2,
         modifiers: KeyModifiers::NONE,
     });
+    app.handle_mouse_event(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: 10,
+        row: 2,
+        modifiers: KeyModifiers::NONE,
+    });
     assert_eq!(app.side_panel, SidePanelMode::Subagent(0));
 
     // Render the opened subagent session: shows child streaming output, tokens, and view-only input.

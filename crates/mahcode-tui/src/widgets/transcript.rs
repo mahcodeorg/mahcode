@@ -29,6 +29,9 @@ use crate::widgets::tool_card::{ToolCardState, ToolCardWidget};
 #[path = "transcript_click.rs"]
 mod transcript_click;
 use transcript_click::wrap_plain_line;
+#[path = "transcript_selection.rs"]
+mod transcript_selection;
+use transcript_selection::{Point, SharedSelection};
 
 #[cfg(test)]
 #[path = "transcript_tests.rs"]
@@ -121,6 +124,8 @@ pub struct TranscriptState {
     pub viewport_x: AtomicU16,
     /// Viewport top row from the last render pass.
     pub viewport_y: AtomicU16,
+    /// Rendered-cell snapshot and mouse selection, shared with render clones.
+    selection: SharedSelection,
 }
 
 impl Clone for TranscriptState {
@@ -136,6 +141,7 @@ impl Clone for TranscriptState {
             viewport_width: AtomicU16::new(self.viewport_width.load(Ordering::Relaxed)),
             viewport_x: AtomicU16::new(self.viewport_x.load(Ordering::Relaxed)),
             viewport_y: AtomicU16::new(self.viewport_y.load(Ordering::Relaxed)),
+            selection: self.selection.clone(),
         }
     }
 }
@@ -144,6 +150,54 @@ impl TranscriptState {
     /// Creates an empty transcript state.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Clones transcript content and scroll state but resets runtime mouse
+    /// interaction state for a cloned app/session.
+    pub(crate) fn clone_without_selection(&self) -> Self {
+        Self {
+            items: self.items.clone(),
+            window_start: self.window_start,
+            selected: self.selected,
+            scroll_offset: self.scroll_offset,
+            auto_scroll: self.auto_scroll,
+            content_height: AtomicU16::new(self.content_height.load(Ordering::Relaxed)),
+            viewport_height: AtomicU16::new(self.viewport_height.load(Ordering::Relaxed)),
+            viewport_width: AtomicU16::new(self.viewport_width.load(Ordering::Relaxed)),
+            viewport_x: AtomicU16::new(self.viewport_x.load(Ordering::Relaxed)),
+            viewport_y: AtomicU16::new(self.viewport_y.load(Ordering::Relaxed)),
+            selection: SharedSelection::default(),
+        }
+    }
+
+    /// Starts selecting cells in the last rendered viewport.
+    pub fn begin_selection(&self, x: u16, y: u16) -> bool {
+        self.selection.begin(Point { x, y })
+    }
+
+    /// Extends a mouse selection to a terminal cell.
+    pub fn update_selection(&self, x: u16, y: u16) -> bool {
+        self.selection.update(Point { x, y })
+    }
+
+    /// Finishes mouse selection and returns selected visible text.
+    pub fn finish_selection(&self, x: u16, y: u16) -> Option<String> {
+        self.selection.finish(Point { x, y })
+    }
+
+    /// Returns the text in the current selection, if any.
+    pub fn selected_text(&self) -> Option<String> {
+        self.selection.selected_text()
+    }
+
+    /// Clears the current selection.
+    pub fn cancel_selection(&self) {
+        self.selection.cancel();
+    }
+
+    /// Whether a drag selection is currently active.
+    pub fn selection_is_dragging(&self) -> bool {
+        self.selection.is_dragging()
     }
 
     /// Lazily offloads older items outside the latest [`MAX_ACTIVE_ITEMS`]
@@ -855,6 +909,7 @@ impl<'a> Widget for TranscriptWidget<'a> {
             self.render_group(buf, visible, rect, group.is_user, group.is_queued, start);
             line_index = group_end;
         }
+        self.state.selection.capture(area, buf);
     }
 }
 

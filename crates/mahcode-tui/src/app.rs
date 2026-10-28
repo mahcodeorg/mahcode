@@ -4,12 +4,12 @@
 
 use std::time::Instant;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use mahcode_core::{MessageId, SessionId, TokenUsage};
 
 #[cfg(test)]
 use crate::WsServerMessage;
-use crate::clipboard::ClipboardCopier;
+use crate::clipboard::{ClipboardCopier, ClipboardReader};
 use crate::modals::{ModelSummary, SessionSummary, TuiModal};
 use crate::widgets::{
     CommandSuggestionState, InputState, SkillSuggestion, SkillSuggestionState, ThinkingState,
@@ -23,6 +23,13 @@ pub(crate) use self::app_modal::detect_context_limit;
 
 /// Transient status-hint lifetime: about three seconds at 30 FPS.
 pub(crate) const STATUS_HINT_TTL: u64 = 90;
+const PASTE_PAIR_WINDOW: std::time::Duration = std::time::Duration::from_millis(200);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PasteSource {
+    Bracketed,
+    ClipboardKey,
+}
 
 /// Information about a tracked child subagent session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,6 +195,13 @@ pub struct App {
     pub(crate) awaiting_terminal_idle: bool,
     /// Hook for copying text to the system clipboard; tests inject a stub.
     pub copy_to_clipboard: ClipboardCopier,
+    /// Hook for reading plain text from the system clipboard.
+    pub read_from_clipboard: ClipboardReader,
+    /// Original left-button press, replayed as a click if no drag follows.
+    pub(crate) pending_mouse_down: Option<MouseEvent>,
+    /// Recent paste used to collapse terminals that report both a shortcut
+    /// key and its bracketed-paste payload as separate events.
+    recent_paste: Option<(String, Instant, PasteSource)>,
     /// Session id queued for history reload by the CLI event loop after a
     /// selection in the `/sessions` modal.
     pub pending_session_switch: Option<SessionId>,
@@ -240,6 +254,9 @@ impl Default for App {
             steering_messages: Vec::new(),
             awaiting_terminal_idle: false,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
+            read_from_clipboard: Box::new(crate::clipboard::read_from_clipboard),
+            pending_mouse_down: None,
+            recent_paste: None,
             pending_session_switch: None,
             pending_session_rename: None,
             subagent_views: std::collections::HashMap::new(),
@@ -253,7 +270,7 @@ impl Clone for App {
         Self {
             theme: self.theme.clone(),
             renderer: MarkdownRenderer::new(),
-            transcript: self.transcript.clone(),
+            transcript: self.transcript.clone_without_selection(),
             input: self.input.clone(),
             command_suggestions: self.command_suggestions.clone(),
             skill_suggestions: self.skill_suggestions.clone(),
@@ -286,9 +303,26 @@ impl Clone for App {
             steering_messages: self.steering_messages.clone(),
             awaiting_terminal_idle: self.awaiting_terminal_idle,
             copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
+            read_from_clipboard: Box::new(crate::clipboard::read_from_clipboard),
+            pending_mouse_down: None,
+            recent_paste: None,
             pending_session_switch: self.pending_session_switch,
             pending_session_rename: self.pending_session_rename.clone(),
-            subagent_views: self.subagent_views.clone(),
+            subagent_views: self
+                .subagent_views
+                .iter()
+                .map(|(id, view)| {
+                    (
+                        *id,
+                        SubagentViewState {
+                            transcript: view.transcript.clone_without_selection(),
+                            pending_assistant: view.pending_assistant.clone(),
+                            token_usage: view.token_usage,
+                            is_running: view.is_running,
+                        },
+                    )
+                })
+                .collect(),
             pending_assistant: self.pending_assistant.clone(),
         }
     }
@@ -324,6 +358,7 @@ impl std::fmt::Debug for App {
             .field("queued_messages", &self.queued_messages)
             .field("queued_next_id", &self.queued_next_id)
             .field("copy_to_clipboard", &"fn pointer")
+            .field("read_from_clipboard", &"fn pointer")
             .field("pending_assistant", &self.pending_assistant)
             .finish()
     }
@@ -342,6 +377,9 @@ mod app_queue;
 
 #[path = "app_events.rs"]
 mod app_events;
+
+#[path = "app_mouse.rs"]
+mod app_mouse;
 
 use self::app_events::event_session_id;
 
@@ -399,7 +437,11 @@ impl App {
             return;
         };
         let text = crate::clipboard::item_copy_text(item);
-        match (self.copy_to_clipboard)(&text) {
+        self.copy_text_to_clipboard(&text);
+    }
+
+    pub(crate) fn copy_text_to_clipboard(&mut self, text: &str) {
+        match (self.copy_to_clipboard)(text) {
             Ok(()) => {
                 self.status_hint = Some("✓ Copied to clipboard".to_string());
                 self.status_hint_ttl = STATUS_HINT_TTL;
@@ -413,6 +455,38 @@ impl App {
 
     /// Handles one terminal key event, issuing WebSocket commands through `ws_sender`.
     pub fn handle_key_event(&mut self, key: KeyEvent, ws_sender: &TuiWsSender) {
+        let paste_shortcut = matches!(key.code, KeyCode::Char('v' | 'V'))
+            && key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER);
+        let copy_shortcut = (matches!(key.code, KeyCode::Char('c' | 'C'))
+            && key.modifiers.contains(KeyModifiers::SUPER))
+            || (matches!(key.code, KeyCode::Char('c' | 'C'))
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+                && key.modifiers.contains(KeyModifiers::SHIFT));
+        if !paste_shortcut {
+            self.recent_paste = None;
+        }
+        if paste_shortcut || copy_shortcut {
+            if self.active_modal.is_some() || matches!(self.side_panel, SidePanelMode::Subagent(_))
+            {
+                return;
+            }
+            if paste_shortcut {
+                match (self.read_from_clipboard)() {
+                    Ok(text) => self.insert_paste(&text, PasteSource::ClipboardKey),
+                    Err(_) => {
+                        self.status_hint = Some("✗ Failed to paste from clipboard".to_string());
+                        self.status_hint_ttl = STATUS_HINT_TTL;
+                    }
+                }
+            } else if let Some(text) = self.transcript.selected_text() {
+                self.copy_text_to_clipboard(&text);
+            } else if self.input.is_empty() {
+                self.copy_selected_message();
+            }
+            return;
+        }
         if self.active_modal.is_some() {
             app_modal::handle_modal_key(self, key);
             return;
@@ -688,16 +762,32 @@ impl App {
     /// removing mouse capture) restores native OS text selection and Cmd+C in
     /// Terminal/iTerm2.
     pub fn handle_paste(&mut self, text: &str) {
-        if self.active_modal.is_none() {
-            self.input.insert_str(text);
-            app_modal::refresh_suggestions(self);
+        if self.active_modal.is_none() && !matches!(self.side_panel, SidePanelMode::Subagent(_)) {
+            self.insert_paste(text, PasteSource::Bracketed);
         }
+    }
+
+    fn insert_paste(&mut self, text: &str, source: PasteSource) {
+        let paired = self
+            .recent_paste
+            .as_ref()
+            .is_some_and(|(previous, at, previous_source)| {
+                *previous_source != source && previous == text && at.elapsed() <= PASTE_PAIR_WINDOW
+            });
+        if paired {
+            self.recent_paste = None;
+            return;
+        }
+        self.input.insert_str(text);
+        app_modal::refresh_suggestions(self);
+        self.recent_paste = Some((text.to_string(), Instant::now(), source));
     }
 
     /// Handles a terminal mouse event (clicking `+ Thought` to expand/collapse
     /// or scrolling the transcript with the mouse wheel).
     pub fn handle_mouse_event(&mut self, mouse: crossterm::event::MouseEvent) {
-        app_modal::handle_mouse_event(self, mouse);
+        self.recent_paste = None;
+        app_mouse::handle_mouse_event(self, mouse);
     }
 
     /// Returns the in-progress assistant turn for `message_id`, creating it
