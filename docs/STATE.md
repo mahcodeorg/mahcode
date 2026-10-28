@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Unit 9.38 delivered.
+**Current Status:** Phase 9 complete — Unit 9.39 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -13,8 +13,8 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-Latest Unit 9.38 verification: `cargo check --workspace`, `cargo test --workspace` (867 tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass. Skill suggestions show at most five entries at once; Up/Down navigates the complete fuzzy-match list, scrolling the popup to keep the selected skill visible. Rust source files remain below the 1,000-line cap.
-**Last Updated:** 2026-10-28 (scrollable five-entry skill picker)
+Latest Unit 9.39 verification: `cargo check --workspace`, `cargo test --workspace` (868 tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass. The skill popup height now follows the visible results, capped at five entries, so a large catalog no longer leaves unused space below the list. Up/Down still navigates all matches. Rust source files remain below the 1,000-line cap.
+**Last Updated:** 2026-10-28 (compact scrollable skill picker)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -546,6 +546,10 @@ Latest Unit 9.38 verification: `cargo check --workspace`, `cargo test --workspac
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.38) |
 | Test Suite | `cargo test --workspace` | **Pass — 867 tests, 0 failed** (2026-10-28, Phase 9 Unit 9.38) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.38) |
+| Phase 9 Unit 9.39 | Compact Skill Picker Popup | **DONE** | 100% | Size the popup for the number of currently displayed matches, capped at five entries, rather than reserving space for the full catalog. Preserve full-list navigation and cover the compact height in a render regression test. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.39) |
+| Test Suite | `cargo test --workspace` | **Pass — 868 tests, 0 failed** (2026-10-28, Phase 9 Unit 9.39) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.39) |
 | Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — verified tracked Rust source files remain below the 1,000-line cap |
 
 ---

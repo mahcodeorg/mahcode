@@ -315,7 +315,11 @@ impl App {
         }
 
         if self.skill_suggestions.active && !self.skill_suggestions.matches.is_empty() {
-            let rows = self.skill_suggestions.matches.len().saturating_mul(2);
+            // Each skill occupies two rows, but the widget only renders up to
+            // five entries at once. Size the popup to that visible window so
+            // a large catalog does not leave an empty block below the list.
+            let visible_skills = self.skill_suggestions.matches.len().min(5);
+            let rows = visible_skills.saturating_mul(2);
             if let Some(popup) = suggestion_popup_rect(areas.input, rows, areas.transcript.y) {
                 crate::SkillSuggestionsWidget {
                     state: &self.skill_suggestions,

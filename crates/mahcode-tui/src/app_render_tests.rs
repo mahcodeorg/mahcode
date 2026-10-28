@@ -5,7 +5,7 @@
 use super::App;
 use super::app_tests::{buf_text, enter, esc, render_app, type_text, ws_sender};
 use crate::app::{OverseerRunInfo, SidePanelMode, SubagentInfo};
-use crate::{TranscriptItem, TuiTheme, WsServerMessage};
+use crate::{SkillSuggestion, TranscriptItem, TuiTheme, WsServerMessage};
 use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
@@ -167,6 +167,37 @@ fn render_shows_agent_model_reasoning_subline() {
     app.input.model_label = "claude-3-7-sonnet".to_string();
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     assert!(buf_text(&buf).contains("Code · claude-3-7-sonnet · high"));
+}
+
+#[test]
+fn skill_suggestion_popup_height_tracks_five_visible_entries() {
+    let mut app = App::new();
+    app.set_available_skills(
+        (0..8)
+            .map(|index| SkillSuggestion {
+                name: format!("skill-{index}"),
+                description: format!("Description {index}"),
+                source_dir: format!("/skills/skill-{index}").into(),
+            })
+            .collect(),
+    );
+    type_text(&mut app, "@", &ws_sender());
+
+    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    let text = buf_text(&buf);
+
+    // Five entries occupy ten inner rows plus the popup borders. The popup
+    // starts at row 21 in this terminal, instead of reserving space for all
+    // eight matches and leaving a blank block beneath the rendered entries.
+    assert_eq!(
+        buf.content()
+            .iter()
+            .enumerate()
+            .find(|(_, cell)| cell.symbol() == "┌")
+            .map(|(index, _)| index / 100),
+        Some(21)
+    );
+    assert_eq!(text.matches("@skill-").count(), 5);
 }
 
 #[test]
