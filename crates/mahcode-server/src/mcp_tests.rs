@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
-use axum::body::{to_bytes, Body};
-use axum::http::{header::CONTENT_TYPE, Method, Request, StatusCode};
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode, header::CONTENT_TYPE};
 use chrono::Utc;
 use mahcode_agent::CancellationToken;
 use mahcode_core::{Message, MessageId, Role, Session, SessionId, SessionStatus};
@@ -18,11 +18,9 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use super::{
-    handle_mcp_request, Database, TranscriptEntry, TranscriptManager,
-};
 use super::mcp::{JsonRpcRequest, JsonRpcResponse};
 use super::routes::{AppState, build_router};
+use super::{Database, TranscriptEntry, TranscriptManager, handle_mcp_request};
 use crate::ProjectRecord;
 
 const TEST_PROJECT_ID: &str = "proj-mcp-001";
@@ -78,6 +76,8 @@ fn harness() -> Harness {
             provider: None,
             wirellm_url: None,
             wirellm_key: None,
+            models: Default::default(),
+            default_model: None,
             event_bus: Default::default(),
         },
         _temp_dir: temp_dir,
@@ -203,8 +203,14 @@ fn resources_read_sessions() {
         .as_array()
         .expect("sessions response is a JSON array");
     assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0].get("id").and_then(Value::as_str), Some(TEST_SESSION_ID_STR));
-    assert_eq!(sessions[0].get("agent").and_then(Value::as_str), Some("claude"));
+    assert_eq!(
+        sessions[0].get("id").and_then(Value::as_str),
+        Some(TEST_SESSION_ID_STR)
+    );
+    assert_eq!(
+        sessions[0].get("agent").and_then(Value::as_str),
+        Some("claude")
+    );
 }
 
 #[test]
@@ -221,7 +227,10 @@ fn resources_read_overseer_runs() {
         .as_array()
         .expect("overseer runs response is a JSON array");
     assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].get("id").and_then(Value::as_str), Some("run-mcp-001"));
+    assert_eq!(
+        runs[0].get("id").and_then(Value::as_str),
+        Some("run-mcp-001")
+    );
 }
 
 #[test]
@@ -252,10 +261,13 @@ fn resources_read_transcript() {
         Some(serde_json::json!({ "uri": format!("mahcode://transcript/{TEST_SESSION_ID_STR}") })),
     );
 
-    let body = result_of(&resp).as_str().expect("transcript is a JSONL string");
+    let body = result_of(&resp)
+        .as_str()
+        .expect("transcript is a JSONL string");
     assert!(!body.is_empty());
     let line = body.lines().next().expect("at least one transcript line");
-    let entry: TranscriptEntry = serde_json::from_str(line).expect("line parses as transcript entry");
+    let entry: TranscriptEntry =
+        serde_json::from_str(line).expect("line parses as transcript entry");
     assert_eq!(entry.content, "injected transcript step");
     assert_eq!(entry.role, Role::User);
 }
@@ -290,7 +302,12 @@ fn tools_list() {
             .get("inputSchema")
             .and_then(Value::as_object)
             .expect("tool declares an inputSchema object");
-        assert!(schema.get("properties").and_then(Value::as_object).is_some());
+        assert!(
+            schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .is_some()
+        );
         assert!(schema.get("required").and_then(Value::as_array).is_some());
     }
 }
@@ -312,8 +329,13 @@ fn tools_call_debug_inspect_session() {
     );
 
     let result = result_of(&resp);
-    let session = result.get("session").expect("inspect returns session metadata");
-    assert_eq!(session.get("id").and_then(Value::as_str), Some(TEST_SESSION_ID_STR));
+    let session = result
+        .get("session")
+        .expect("inspect returns session metadata");
+    assert_eq!(
+        session.get("id").and_then(Value::as_str),
+        Some(TEST_SESSION_ID_STR)
+    );
     assert_eq!(session.get("agent").and_then(Value::as_str), Some("claude"));
     let messages = result
         .get("messages")
@@ -326,28 +348,36 @@ fn tools_call_debug_inspect_session() {
 fn tools_call_debug_inspect_session_limits_messages() {
     let harness = harness();
     let session_id = test_session_id();
-    harness.state.db.insert_message(&Message {
-        id: MessageId::new(),
-        session_id,
-        role: Role::User,
-        content: "one".to_string(),
-        tool_calls: Vec::new(),
-        tool_results: Vec::new(),
-        thinking: None,
-        token_usage: None,
-        created_at: Utc::now(),
-    }).expect("insert message one");
-    harness.state.db.insert_message(&Message {
-        id: MessageId::new(),
-        session_id,
-        role: Role::Assistant,
-        content: "two".to_string(),
-        tool_calls: Vec::new(),
-        tool_results: Vec::new(),
-        thinking: None,
-        token_usage: None,
-        created_at: Utc::now(),
-    }).expect("insert message two");
+    harness
+        .state
+        .db
+        .insert_message(&Message {
+            id: MessageId::new(),
+            session_id,
+            role: Role::User,
+            content: "one".to_string(),
+            tool_calls: Vec::new(),
+            tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
+            created_at: Utc::now(),
+        })
+        .expect("insert message one");
+    harness
+        .state
+        .db
+        .insert_message(&Message {
+            id: MessageId::new(),
+            session_id,
+            role: Role::Assistant,
+            content: "two".to_string(),
+            tool_calls: Vec::new(),
+            tool_results: Vec::new(),
+            thinking: None,
+            token_usage: None,
+            created_at: Utc::now(),
+        })
+        .expect("insert message two");
 
     let resp = mcp(
         &harness.state,
@@ -363,7 +393,10 @@ fn tools_call_debug_inspect_session_limits_messages() {
         .and_then(Value::as_array)
         .expect("inspect returns message list");
     assert_eq!(messages.len(), 1);
-    assert_eq!(messages[0].get("content").and_then(Value::as_str), Some("two"));
+    assert_eq!(
+        messages[0].get("content").and_then(Value::as_str),
+        Some("two")
+    );
 }
 
 #[test]
@@ -421,18 +454,29 @@ fn tools_call_debug_inject_message_persists() {
     );
 
     let result = result_of(&resp);
-    assert_eq!(result.get("content").and_then(Value::as_str), Some("injected user message"));
+    assert_eq!(
+        result.get("content").and_then(Value::as_str),
+        Some("injected user message")
+    );
     assert_eq!(result.get("role").and_then(Value::as_str), Some("user"));
     assert!(result.get("id").and_then(Value::as_str).is_some());
 
     // persisted to the messages table.
-    let messages = harness.state.db.list_messages(&session_id).expect("list messages");
+    let messages = harness
+        .state
+        .db
+        .list_messages(&session_id)
+        .expect("list messages");
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].content, "injected user message");
     assert_eq!(messages[0].role, Role::User);
 
     // appended to the JSONL transcript.
-    let steps = harness.state.transcript_mgr.read_steps(&session_id, None).expect("read transcript");
+    let steps = harness
+        .state
+        .transcript_mgr
+        .read_steps(&session_id, None)
+        .expect("read transcript");
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0].content, "injected user message");
     assert_eq!(steps[0].role, Role::User);
@@ -451,8 +495,15 @@ fn tools_call_debug_inject_message_defaults_role_to_user() {
         })),
     );
 
-    assert_eq!(result_of(&resp).get("role").and_then(Value::as_str), Some("user"));
-    let messages = harness.state.db.list_messages(&session_id).expect("list messages");
+    assert_eq!(
+        result_of(&resp).get("role").and_then(Value::as_str),
+        Some("user")
+    );
+    let messages = harness
+        .state
+        .db
+        .list_messages(&session_id)
+        .expect("list messages");
     assert_eq!(messages[0].role, Role::User);
 }
 
@@ -479,7 +530,10 @@ fn tools_call_debug_cancel_subagent() {
     );
     let result = result_of(&resp);
     assert_eq!(result.get("cancelled").and_then(Value::as_bool), Some(true));
-    assert!(token.is_cancelled(), "the shared CancellationToken observes cancellation");
+    assert!(
+        token.is_cancelled(),
+        "the shared CancellationToken observes cancellation"
+    );
 
     // an unknown session reports not cancelled without erroring.
     let unknown = SessionId::new();
@@ -491,7 +545,10 @@ fn tools_call_debug_cancel_subagent() {
             "arguments": { "session_id": unknown.to_string() },
         })),
     );
-    assert_eq!(result_of(&resp).get("cancelled").and_then(Value::as_bool), Some(false));
+    assert_eq!(
+        result_of(&resp).get("cancelled").and_then(Value::as_bool),
+        Some(false)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +571,11 @@ fn invalid_arguments_return_invalid_params() {
     let harness = harness();
 
     // resources/read without a uri.
-    let resp = mcp(&harness.state, "resources/read", Some(serde_json::json!({})));
+    let resp = mcp(
+        &harness.state,
+        "resources/read",
+        Some(serde_json::json!({})),
+    );
     assert_eq!(resp.error.as_ref().map(|e| e.code), Some(-32602));
 
     // tools/call without a name.
@@ -607,7 +668,6 @@ async fn post_api_mcp_route_serves_json_rpc() {
     assert_eq!(resp.result, Some(serde_json::json!({})));
     assert!(resp.error.is_none());
 }
-
 
 // ---------------------------------------------------------------------------
 // (no further sections)

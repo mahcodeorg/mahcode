@@ -133,7 +133,7 @@ pub fn handle_mcp_request(state: &AppState, request: JsonRpcRequest) -> JsonRpcR
                     ERR_INVALID_PARAMS,
                     "resources/read requires a `uri` string parameter",
                     None,
-                )
+                );
             }
         },
         "tools/list" => Ok(handle_tools_list()),
@@ -145,7 +145,7 @@ pub fn handle_mcp_request(state: &AppState, request: JsonRpcRequest) -> JsonRpcR
                     ERR_INVALID_PARAMS,
                     "tools/call requires `name` and `arguments` parameters",
                     None,
-                )
+                );
             }
         },
         method => Err((
@@ -203,16 +203,13 @@ fn handle_resources_list() -> Value {
 
 /// `resources/read` — return the contents of a single resource.
 fn handle_resources_read(state: &AppState, params: &Value) -> Result<Value, MethodError> {
-    let uri = params
-        .get("uri")
-        .and_then(Value::as_str)
-        .ok_or_else(|| {
-            (
-                ERR_INVALID_PARAMS,
-                "resources/read requires a `uri` string parameter".to_string(),
-                None,
-            )
-        })?;
+    let uri = params.get("uri").and_then(Value::as_str).ok_or_else(|| {
+        (
+            ERR_INVALID_PARAMS,
+            "resources/read requires a `uri` string parameter".to_string(),
+            None,
+        )
+    })?;
 
     match uri {
         "mahcode://sessions" => {
@@ -236,22 +233,27 @@ fn handle_resources_read(state: &AppState, params: &Value) -> Result<Value, Meth
                 .transcript_mgr
                 .read_steps(&session_id, None)
                 .map_err(sqlite_error)?;
-            let lines: Result<Vec<String>, serde_json::Error> = entries
-                .iter()
-                .map(serde_json::to_string)
-                .collect();
+            let lines: Result<Vec<String>, serde_json::Error> =
+                entries.iter().map(serde_json::to_string).collect();
             let lines = lines.map_err(serialization_error)?;
             Ok(Value::String(lines.join("\n")))
         }
         "mahcode://overseer/runs" => {
-            let runs = state.db.list_overseer_runs(None, None).map_err(sqlite_error)?;
+            let runs = state
+                .db
+                .list_overseer_runs(None, None)
+                .map_err(sqlite_error)?;
             let values = runs
                 .into_iter()
                 .map(|run| serde_json::to_value(&run).map_err(serialization_error))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Value::Array(values))
         }
-        other => Err((ERR_INVALID_PARAMS, format!("unknown resource uri: {other}"), None)),
+        other => Err((
+            ERR_INVALID_PARAMS,
+            format!("unknown resource uri: {other}"),
+            None,
+        )),
     }
 }
 
@@ -316,16 +318,13 @@ fn handle_tools_list() -> Value {
 
 /// `tools/call` — invoke one of the embedded debugging tools.
 fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, MethodError> {
-    let name = params
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or_else(|| {
-            (
-                ERR_INVALID_PARAMS,
-                "tools/call requires a `name` string parameter".to_string(),
-                None,
-            )
-        })?;
+    let name = params.get("name").and_then(Value::as_str).ok_or_else(|| {
+        (
+            ERR_INVALID_PARAMS,
+            "tools/call requires a `name` string parameter".to_string(),
+            None,
+        )
+    })?;
     let arguments = params
         .get("arguments")
         .and_then(Value::as_object)
@@ -346,16 +345,13 @@ fn require_str<'a>(
     arguments: &'a serde_json::Map<String, Value>,
     key: &str,
 ) -> Result<&'a str, MethodError> {
-    arguments
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| {
-            (
-                ERR_INVALID_PARAMS,
-                format!("tool arguments require a `{key}` string parameter"),
-                None,
-            )
-        })
+    arguments.get(key).and_then(Value::as_str).ok_or_else(|| {
+        (
+            ERR_INVALID_PARAMS,
+            format!("tool arguments require a `{key}` string parameter"),
+            None,
+        )
+    })
 }
 
 /// Parse a role string, defaulting to `user`.
@@ -385,21 +381,26 @@ fn handle_tool_inspect_session(
             None,
         )
     })?;
-    if state.db.get_session(&session_id).map_err(sqlite_error)?.is_none() {
+    if state
+        .db
+        .get_session(&session_id)
+        .map_err(sqlite_error)?
+        .is_none()
+    {
         return Err((
             ERR_INVALID_PARAMS,
             format!("session not found: {session_id}"),
             None,
         ));
     }
-    let limit = arguments.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let limit = arguments
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
     let messages = state.db.list_messages(&session_id).map_err(sqlite_error)?;
     let total = messages.len();
     let messages = match limit {
-        Some(n) => messages
-            .into_iter()
-            .skip(total.saturating_sub(n))
-            .collect(),
+        Some(n) => messages.into_iter().skip(total.saturating_sub(n)).collect(),
         None => messages,
     };
     let session = state
@@ -417,7 +418,10 @@ fn handle_tool_inspect_overseer(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
 ) -> Result<Value, MethodError> {
-    let limit = arguments.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let limit = arguments
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
     let runs = if let Some(session_id_str) = arguments.get("session_id").and_then(Value::as_str) {
         let session_id = SessionId::from_str(session_id_str).map_err(|_| {
             (
@@ -426,16 +430,27 @@ fn handle_tool_inspect_overseer(
                 None,
             )
         })?;
-        if state.db.get_session(&session_id).map_err(sqlite_error)?.is_none() {
+        if state
+            .db
+            .get_session(&session_id)
+            .map_err(sqlite_error)?
+            .is_none()
+        {
             return Err((
                 ERR_INVALID_PARAMS,
                 format!("session not found: {session_id}"),
                 None,
             ));
         }
-        state.db.list_overseer_runs(Some(&session_id), limit).map_err(sqlite_error)?
+        state
+            .db
+            .list_overseer_runs(Some(&session_id), limit)
+            .map_err(sqlite_error)?
     } else {
-        state.db.list_overseer_runs(None, limit).map_err(sqlite_error)?
+        state
+            .db
+            .list_overseer_runs(None, limit)
+            .map_err(sqlite_error)?
     };
     Ok(serde_json::json!({ "runs": runs }))
 }
@@ -452,7 +467,12 @@ fn handle_tool_inject_message(
             None,
         )
     })?;
-    if state.db.get_session(&session_id).map_err(sqlite_error)?.is_none() {
+    if state
+        .db
+        .get_session(&session_id)
+        .map_err(sqlite_error)?
+        .is_none()
+    {
         return Err((
             ERR_INVALID_PARAMS,
             format!("session not found: {session_id}"),
@@ -460,7 +480,12 @@ fn handle_tool_inject_message(
         ));
     }
     let content = require_str(arguments, "content")?;
-    let role = parse_role(arguments.get("role").and_then(Value::as_str).unwrap_or("user"))?;
+    let role = parse_role(
+        arguments
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("user"),
+    )?;
 
     let message = Message {
         id: MessageId::new(),
@@ -492,7 +517,13 @@ fn handle_tool_inject_message(
     state
         .transcript_mgr
         .append_step(&session_id, &entry)
-        .map_err(|error| (ERR_INTERNAL_ERROR, format!("transcript append error: {error}"), None))?;
+        .map_err(|error| {
+            (
+                ERR_INTERNAL_ERROR,
+                format!("transcript append error: {error}"),
+                None,
+            )
+        })?;
 
     Ok(serde_json::json!({
         "id": message.id,
@@ -517,7 +548,10 @@ fn handle_tool_cancel_subagent(
     })?;
 
     let cancelled = {
-        let map = state.active_cancellations.read().expect("cancellation map lock poisoned");
+        let map = state
+            .active_cancellations
+            .read()
+            .expect("cancellation map lock poisoned");
         match map.get(&session_id) {
             Some(token) => {
                 token.cancel();
@@ -542,7 +576,11 @@ fn sqlite_error(error: ServerError) -> MethodError {
 }
 
 fn serialization_error(error: serde_json::Error) -> MethodError {
-    (ERR_INTERNAL_ERROR, format!("serialization error: {error}"), None)
+    (
+        ERR_INTERNAL_ERROR,
+        format!("serialization error: {error}"),
+        None,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -561,7 +599,6 @@ pub async fn mcp_handler(
 ) -> Json<JsonRpcResponse> {
     Json(handle_mcp_request(&state, request))
 }
-
 
 // ---------------------------------------------------------------------------
 // (no further sections)

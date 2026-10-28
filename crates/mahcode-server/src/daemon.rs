@@ -15,8 +15,8 @@ use axum::serve;
 use tokio::net::TcpListener;
 
 use crate::{
-    routes::{AppState, build_router},
     Database, ServerError, TranscriptManager,
+    routes::{AppState, build_router},
 };
 
 // ---------------------------------------------------------------------------
@@ -50,8 +50,9 @@ impl PidFile {
         }
         let pid = process::id();
 
-        if let Some(contents) =
-            std::fs::read_to_string(&path).ok().filter(|s| !s.trim().is_empty())
+        if let Some(contents) = std::fs::read_to_string(&path)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
         {
             if let Ok(recorded) = contents.trim().parse::<u32>() {
                 if recorded != pid && process_is_alive(recorded) {
@@ -113,6 +114,10 @@ pub struct DaemonConfig {
     pub db_path: PathBuf,
     /// Directory holding JSONL session transcripts.
     pub transcripts_dir: PathBuf,
+    /// Explicitly configured model catalog.
+    pub models: std::collections::BTreeMap<String, crate::routes::ConfiguredModel>,
+    /// Optional default model ID from that catalog.
+    pub default_model: Option<String>,
 }
 
 /// Returns the persistent data directory (`~/.local/share/mahcode`), falling
@@ -139,6 +144,8 @@ impl Default for DaemonConfig {
             pid_file: dir.join("mahcode-daemon.pid"),
             db_path: dir.join("mahcode.db"),
             transcripts_dir: dir.join("transcripts"),
+            models: std::collections::BTreeMap::new(),
+            default_model: None,
         }
     }
 }
@@ -152,7 +159,7 @@ impl Default for DaemonConfig {
 /// Steps:
 ///
 /// 1. Acquires [`PidFile`] at `config.pid_file` (held for the whole call;
-    ///    its `Drop` removes the file on return).
+///    its `Drop` removes the file on return).
 /// 2. Opens [`Database`] at `config.db_path` and [`TranscriptManager`] at
 ///    `config.transcripts_dir`.
 /// 3. Builds [`AppState`] and the Axum router via [`build_router`].
@@ -192,6 +199,8 @@ pub async fn start_server(
         transcript_mgr,
         active_cancellations: Arc::default(),
         provider: None,
+        models: config.models,
+        default_model: config.default_model,
         wirellm_url,
         wirellm_key,
         event_bus: Default::default(),
@@ -224,15 +233,16 @@ async fn wait_for_shutdown_signal() {
     #[cfg(unix)]
     wait_unix_signal().await;
     #[cfg(not(unix))]
-    tokio::signal::ctrl_c().await.expect("failed to install CTRL-C handler");
+    tokio::signal::ctrl_c()
+        .await
+        .expect("failed to install CTRL-C handler");
 }
 
 /// Wait for `SIGINT` or `SIGTERM` on Unix.
 #[cfg(unix)]
 async fn wait_unix_signal() {
-    let mut sigterm =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("failed to install SIGTERM handler");
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("failed to install SIGTERM handler");
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = sigterm.recv() => {}

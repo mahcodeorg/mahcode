@@ -229,8 +229,12 @@ Where is configuration stored for `mahcode`?
 
 ### Example `config.toml`:
 ```toml
-# Default model used when starting a new session
-default_model = "anthropic/claude-3-7-sonnet"
+# Model selection is empty unless explicitly configured.
+# Optional: this must match an entry in [models].
+default_model = "openai/gpt-5"
+
+[models."openai/gpt-5"]
+name = "GPT-5"
 
 # Provider definitions
 [providers.anthropic]

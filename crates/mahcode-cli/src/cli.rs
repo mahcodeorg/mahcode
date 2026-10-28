@@ -79,12 +79,10 @@ impl Cli {
     /// Resolve the effective subcommand, defaulting to [`Commands::Run`]
     /// when no subcommand was supplied on the command line.
     pub fn resolved_command(&self) -> Commands {
-        self.command
-            .clone()
-            .unwrap_or(Commands::Run {
-                prompt: None,
-                continue_session: None,
-            })
+        self.command.clone().unwrap_or(Commands::Run {
+            prompt: None,
+            continue_session: None,
+        })
     }
 }
 

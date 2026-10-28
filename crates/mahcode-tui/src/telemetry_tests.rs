@@ -88,7 +88,14 @@ fn telemetry_lines_renders_context_section() {
         ..Default::default()
     };
     // With gpt-4 (128,000 context limit): 64,000 / 128,000 = 50%, spend = 64,000 * 3 / 1e6 = $0.192 → $0.19.
-    let lines = telemetry_lines("Interactive Session", &usage, "/tmp/proj", &theme, 80, Some("gpt-4o"));
+    let lines = telemetry_lines(
+        "Interactive Session",
+        &usage,
+        "/tmp/proj",
+        &theme,
+        80,
+        Some("gpt-4o"),
+    );
     let text = all_span_text(&lines);
 
     assert!(text.contains("Context"));
@@ -96,7 +103,10 @@ fn telemetry_lines_renders_context_section() {
     assert!(lines.iter().any(|line| {
         line.spans.iter().any(|span| {
             span.content == "Context"
-                && span.style == Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+                && span.style
+                    == Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD)
         })
     }));
     assert!(text.contains("64,000 tokens"));
@@ -104,7 +114,14 @@ fn telemetry_lines_renders_context_section() {
     assert!(text.contains("$0.19 spent"));
 
     // When model context limit cannot be detected, token count is displayed without percentage.
-    let lines_unknown = telemetry_lines("Interactive Session", &usage, "/tmp/proj", &theme, 80, Some("custom-unknown-model"));
+    let lines_unknown = telemetry_lines(
+        "Interactive Session",
+        &usage,
+        "/tmp/proj",
+        &theme,
+        80,
+        Some("custom-unknown-model"),
+    );
     let text_unknown = all_span_text(&lines_unknown);
     assert!(text_unknown.contains("64,000 tokens"));
     assert!(!text_unknown.contains("% used"));
@@ -114,8 +131,14 @@ fn telemetry_lines_renders_context_section() {
 #[test]
 fn telemetry_lines_renders_zero_usage() {
     let theme = TuiTheme::dark();
-    let lines =
-        telemetry_lines("Session", &TokenUsage::default(), "/tmp/proj", &theme, 80, Some("main"));
+    let lines = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        "/tmp/proj",
+        &theme,
+        80,
+        Some("main"),
+    );
     let text = all_span_text(&lines);
 
     assert!(text.contains("0 tokens"));
@@ -143,14 +166,14 @@ fn telemetry_lines_renders_overseer_and_mcp_sections() {
 
     let overseer_idx = lines
         .iter()
-        .position(|line| {
-            line.spans.iter().any(|span| span.content == "▼ Overseer")
-        })
+        .position(|line| line.spans.iter().any(|span| span.content == "▼ Overseer"))
         .expect("▼ Overseer section header present");
     let mcp_idx = lines
         .iter()
         .position(|line| {
-            line.spans.iter().any(|span| span.content == "▼ MCP & Tools")
+            line.spans
+                .iter()
+                .any(|span| span.content == "▼ MCP & Tools")
         })
         .expect("▼ MCP & Tools section header present");
     assert!(overseer_idx < mcp_idx);
@@ -159,44 +182,65 @@ fn telemetry_lines_renders_overseer_and_mcp_sections() {
 
     // Each row: colored dot, name padded to STATUS_NAME_WIDTH, colored status.
     let find_row = |name: &str| {
-        lines.iter().find(|line| {
-            line.spans.iter().any(|span| span.content.trim() == name)
-        })
+        lines
+            .iter()
+            .find(|line| line.spans.iter().any(|span| span.content.trim() == name))
     };
 
     // Overseer processes are idle/gray by default.
     let watcher = find_row("watcher").expect("watcher row present");
-    assert!(watcher.spans.iter().any(|span| {
-        span.content == "● " && span.style.fg == Some(theme.text_muted)
-    }));
+    assert!(
+        watcher
+            .spans
+            .iter()
+            .any(|span| { span.content == "● " && span.style.fg == Some(theme.text_muted) })
+    );
     assert!(watcher.spans.iter().any(|span| {
         span.content.starts_with("watcher") && span.style.fg == Some(theme.text_muted)
     }));
-    assert!(watcher.spans.iter().any(|span| {
-        span.content == "Idle" && span.style.fg == Some(theme.text_muted)
-    }));
+    assert!(
+        watcher
+            .spans
+            .iter()
+            .any(|span| { span.content == "Idle" && span.style.fg == Some(theme.text_muted) })
+    );
 
     let onstop = find_row("onstop").expect("onstop row present");
-    assert!(onstop.spans.iter().any(|span| {
-        span.content == "Idle" && span.style.fg == Some(theme.text_muted)
-    }));
+    assert!(
+        onstop
+            .spans
+            .iter()
+            .any(|span| { span.content == "Idle" && span.style.fg == Some(theme.text_muted) })
+    );
 
     let compact = find_row("compact").expect("compact row present");
-    assert!(compact.spans.iter().any(|span| {
-        span.content == "● " && span.style.fg == Some(theme.text_muted)
-    }));
-    assert!(compact.spans.iter().any(|span| {
-        span.content == "Idle" && span.style.fg == Some(theme.text_muted)
-    }));
+    assert!(
+        compact
+            .spans
+            .iter()
+            .any(|span| { span.content == "● " && span.style.fg == Some(theme.text_muted) })
+    );
+    assert!(
+        compact
+            .spans
+            .iter()
+            .any(|span| { span.content == "Idle" && span.style.fg == Some(theme.text_muted) })
+    );
 
     // The gateway lives in the MCP section and is connected/green.
     let gateway = find_row("wirellm-gateway").expect("wirellm-gateway row present");
-    assert!(gateway.spans.iter().any(|span| {
-        span.content == "● " && span.style.fg == Some(theme.success)
-    }));
-    assert!(gateway.spans.iter().any(|span| {
-        span.content == "Connected" && span.style.fg == Some(theme.success)
-    }));
+    assert!(
+        gateway
+            .spans
+            .iter()
+            .any(|span| { span.content == "● " && span.style.fg == Some(theme.success) })
+    );
+    assert!(
+        gateway
+            .spans
+            .iter()
+            .any(|span| { span.content == "Connected" && span.style.fg == Some(theme.success) })
+    );
     // The gateway row sits in the MCP section, after the separator.
     let gateway_position = lines
         .iter()
@@ -228,14 +272,7 @@ fn telemetry_lines_shortens_home_directory() {
         "~/work/mahcode".to_string()
     };
 
-    let lines = telemetry_lines(
-        "Session",
-        &TokenUsage::default(),
-        &cwd,
-        &theme,
-        80,
-        None,
-    );
+    let lines = telemetry_lines("Session", &TokenUsage::default(), &cwd, &theme, 80, None);
     let text = all_span_text(&lines);
     assert!(text.contains(&expected));
 }

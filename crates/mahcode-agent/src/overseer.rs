@@ -37,16 +37,14 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tracing::warn;
 use tokio::sync::broadcast::error::RecvError;
+use tracing::warn;
 use uuid::Uuid;
 
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
 use mahcode_core::tool::{ToolContext, ToolError, ToolRegistry};
-use mahcode_core::{
-    EventBus, Message, Session, SessionId, SystemEvent, ToolCall, ToolDefinition,
-};
+use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent, ToolCall, ToolDefinition};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator};
 
 // ---------------------------------------------------------------------------
@@ -126,10 +124,9 @@ impl OverseerRecipe {
     pub fn parse_markdown(name: &str, content: &str) -> Result<Self, AgentError> {
         let (frontmatter, body) = split_frontmatter(content)?;
 
-        let fm: OverseerRecipeFrontmatter =
-            serde_yaml::from_str(frontmatter).map_err(|e| {
-                AgentError::Serialization(format!("invalid overseer recipe frontmatter: {e}"))
-            })?;
+        let fm: OverseerRecipeFrontmatter = serde_yaml::from_str(frontmatter).map_err(|e| {
+            AgentError::Serialization(format!("invalid overseer recipe frontmatter: {e}"))
+        })?;
 
         let prompt = body.trim_start().to_string();
         if prompt.is_empty() {
@@ -463,8 +460,7 @@ impl OverseerEngine {
                 None => continue,
             };
 
-            if !self.config.active_recipes.is_empty()
-                && !self.config.active_recipes.contains(&name)
+            if !self.config.active_recipes.is_empty() && !self.config.active_recipes.contains(&name)
             {
                 continue;
             }
@@ -495,10 +491,9 @@ impl OverseerEngine {
             return Err(AgentError::Cancelled);
         }
 
-        let recipe = self
-            .recipes
-            .get(recipe_name)
-            .ok_or_else(|| AgentError::OverseerError(format!("recipe '{recipe_name}' is not loaded")))?;
+        let recipe = self.recipes.get(recipe_name).ok_or_else(|| {
+            AgentError::OverseerError(format!("recipe '{recipe_name}' is not loaded"))
+        })?;
 
         let start = Instant::now();
 
@@ -527,7 +522,11 @@ impl OverseerEngine {
             .collect();
         request = request.with_tools(authorized);
 
-        let mut stream = self.provider.stream(&request).await.map_err(AgentError::from)?;
+        let mut stream = self
+            .provider
+            .stream(&request)
+            .await
+            .map_err(AgentError::from)?;
         let mut accumulator = StreamAccumulator::new(session.id);
 
         while let Some(chunk) = stream.next().await {
@@ -592,10 +591,7 @@ impl OverseerEngine {
         };
 
         {
-            let mut history = self
-                .run_history
-                .write()
-                .expect("overseer lock poisoned");
+            let mut history = self.run_history.write().expect("overseer lock poisoned");
             history.push(record.clone());
             while history.len() > RUN_HISTORY_CAPACITY {
                 history.remove(0);
@@ -615,10 +611,7 @@ impl OverseerEngine {
     /// Returns run records, optionally filtered by session. Records are
     /// returned oldest first.
     pub fn get_history(&self, session_id: Option<&SessionId>) -> Vec<OverseerRunRecord> {
-        let history = self
-            .run_history
-            .read()
-            .expect("overseer lock poisoned");
+        let history = self.run_history.read().expect("overseer lock poisoned");
         match session_id {
             Some(id) => history
                 .iter()
@@ -685,9 +678,7 @@ impl OverseerEngine {
                 // events now that the event carries duration instead of a
                 // message count.
                 let count = {
-                    let mut counts = message_counts
-                        .write()
-                        .expect("overseer lock poisoned");
+                    let mut counts = message_counts.write().expect("overseer lock poisoned");
                     let entry = counts.entry(session_id).or_insert(0);
                     *entry += 1;
                     *entry

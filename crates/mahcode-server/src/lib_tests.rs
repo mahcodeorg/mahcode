@@ -43,26 +43,24 @@ fn test_io_error_converts_into_server_error() {
     let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "database file missing");
     let server_err: ServerError = io_err.into();
     assert!(matches!(server_err, ServerError::Io(_)));
-    assert!(server_err
-        .to_string()
-        .starts_with("I/O error: database file missing"));
+    assert!(
+        server_err
+            .to_string()
+            .starts_with("I/O error: database file missing")
+    );
 }
 
 #[test]
 fn test_serde_error_converts_into_server_error() {
-    let serde_err =
-        serde_json::from_str::<serde_json::Value>("[unterminated").unwrap_err();
+    let serde_err = serde_json::from_str::<serde_json::Value>("[unterminated").unwrap_err();
     let server_err: ServerError = serde_err.into();
     assert!(matches!(server_err, ServerError::Serialization(_)));
-    assert!(server_err
-        .to_string()
-        .starts_with("serialization error:"));
+    assert!(server_err.to_string().starts_with("serialization error:"));
 }
 
 #[test]
 fn test_rusqlite_error_converts_into_server_error() {
-    let sqlite_err =
-        Error::InvalidColumnType(0, "created_at".to_string(), Type::Integer);
+    let sqlite_err = Error::InvalidColumnType(0, "created_at".to_string(), Type::Integer);
     let server_err: ServerError = sqlite_err.into();
     assert!(matches!(server_err, ServerError::Sqlite(_)));
 }

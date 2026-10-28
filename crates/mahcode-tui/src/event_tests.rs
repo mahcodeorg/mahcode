@@ -56,8 +56,14 @@ fn crossterm_events_map_to_tui_events() {
     ));
 
     // Events the TUI does not handle map to None.
-    assert_eq!(TuiEvent::from_crossterm(crossterm::event::Event::FocusGained), None);
-    assert_eq!(TuiEvent::from_crossterm(crossterm::event::Event::FocusLost), None);
+    assert_eq!(
+        TuiEvent::from_crossterm(crossterm::event::Event::FocusGained),
+        None
+    );
+    assert_eq!(
+        TuiEvent::from_crossterm(crossterm::event::Event::FocusLost),
+        None
+    );
 }
 
 #[tokio::test]

@@ -39,7 +39,11 @@ fn write_toml(dir: &Path, name: &str, contents: &str) -> PathBuf {
 }
 
 fn temp_dir(suffix: &str) -> PathBuf {
-    env::temp_dir().join(format!("mahcode-cli-config-test-{}-{}", std::process::id(), suffix))
+    env::temp_dir().join(format!(
+        "mahcode-cli-config-test-{}-{}",
+        std::process::id(),
+        suffix
+    ))
 }
 
 #[test]
@@ -48,12 +52,10 @@ fn defaults_when_no_config_files_exist() {
     let config = load_config(None, Some(&project)).expect("load succeeds with no files");
     assert_eq!(config.server_port(), 4040);
     assert_eq!(config.server_host(), "127.0.0.1");
-    assert_eq!(config.default_model.as_deref(), Some("main"));
+    assert_eq!(config.default_model, None);
+    assert!(config.models.is_empty());
     assert_eq!(config.default_agent.as_deref(), None);
-    assert_eq!(
-        config.wirellm_url.as_deref(),
-        Some("http://127.0.0.1:8765/v1")
-    );
+    assert_eq!(config.wirellm_url.as_deref(), None);
     assert!(config.wirellm_key.is_none());
     assert!(config.provider.is_none());
 }
@@ -65,18 +67,18 @@ fn global_config_overrides_defaults() {
     write_toml(
         &tmp.join(".config/mahcode"),
         "config.toml",
-        "default_model = \"claude-3-sonnet\"\nserver_port = 9090\n",
+        "default_model = \"anthropic/claude-3-sonnet\"\nserver_port = 9090\n[models.\"anthropic/claude-3-sonnet\"]\nname = \"Claude 3 Sonnet\"\n",
     );
     with_home(&tmp, || {
         let config = load_config(None, None).expect("global config loads");
-        assert_eq!(config.default_model.as_deref(), Some("claude-3-sonnet"));
+        assert_eq!(
+            config.default_model.as_deref(),
+            Some("anthropic/claude-3-sonnet")
+        );
         assert_eq!(config.server_port(), 9090);
         // Fields absent from the global file fall through to defaults.
         assert_eq!(config.server_host(), "127.0.0.1");
-        assert_eq!(
-            config.wirellm_url.as_deref(),
-            Some("http://127.0.0.1:8765/v1")
-        );
+        assert_eq!(config.wirellm_url.as_deref(), None);
     });
     let _ = fs::remove_dir_all(&tmp);
 }
@@ -118,7 +120,11 @@ fn custom_config_path_overrides_project() {
         "server_port = 8080\n",
     );
     let custom = tmp.join("custom.toml");
-    write_toml(&tmp, "custom.toml", "server_port = 5000\ndefault_agent = \"oversight\"\n");
+    write_toml(
+        &tmp,
+        "custom.toml",
+        "server_port = 5000\ndefault_agent = \"oversight\"\n",
+    );
     let config = load_config(Some(&custom), Some(&project)).expect("merged config loads");
     assert_eq!(config.server_port(), 5000);
     assert_eq!(config.default_agent.as_deref(), Some("oversight"));
@@ -126,8 +132,7 @@ fn custom_config_path_overrides_project() {
 
 #[test]
 fn missing_custom_config_path_is_error() {
-    let err = load_config(Some(Path::new("/no/such/mahcode/config.toml")), None)
-        .unwrap_err();
+    let err = load_config(Some(Path::new("/no/such/mahcode/config.toml")), None).unwrap_err();
     assert!(matches!(err, CliError::Config(_)));
     assert!(err.to_string().contains("configuration file not found"));
 }
@@ -146,11 +151,17 @@ fn malformed_toml_is_error() {
 fn merge_from_keeps_unset_fields_from_earlier_layers() {
     let mut base = MahcodeConfig::default();
     let overlay = MahcodeConfig {
-        default_model: Some("gemini-2.5".to_string()),
+        default_model: Some("gemini/gemini-2.5".to_string()),
+        models: [(
+            "gemini/gemini-2.5".to_string(),
+            ConfiguredModel { name: None },
+        )]
+        .into_iter()
+        .collect(),
         ..MahcodeConfig::default()
     };
     base.merge_from(&overlay);
-    assert_eq!(base.default_model.as_deref(), Some("gemini-2.5"));
+    assert_eq!(base.default_model.as_deref(), Some("gemini/gemini-2.5"));
     assert_eq!(base.server_port(), 4040); // unset in overlay, default preserved
     assert_eq!(base.server_host(), "127.0.0.1");
 }
@@ -164,4 +175,20 @@ fn server_port_and_host_helpers_respect_overrides() {
     config.server_host = Some("localhost".to_string());
     assert_eq!(config.server_port(), 3000);
     assert_eq!(config.server_host(), "localhost");
+}
+
+#[test]
+fn model_override_must_name_an_explicitly_configured_model() {
+    let mut config = MahcodeConfig::default();
+    assert!(config.apply_model_override(Some("openai/gpt-5")).is_err());
+    assert_eq!(config.default_model, None);
+
+    config.models.insert(
+        "openai/gpt-5".to_string(),
+        ConfiguredModel {
+            name: Some("GPT-5".to_string()),
+        },
+    );
+    config.apply_model_override(Some("openai/gpt-5")).unwrap();
+    assert_eq!(config.default_model.as_deref(), Some("openai/gpt-5"));
 }

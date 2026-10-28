@@ -60,7 +60,7 @@ export function App(): JSX.Element {
     ping,
   } = useWebSocket()
   const connected = wsStatus === "open"
-  const activeModel = models.find((model) => model.isActive) ?? models[0] ?? null
+  const activeModel = models.find((model) => model.isActive) ?? null
 
   const {
     runs: overseerRuns,

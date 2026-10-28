@@ -8,9 +8,9 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
-use axum::body::{to_bytes, Body};
-use axum::http::{header::CONTENT_TYPE, Method, Request, StatusCode};
 use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode, header::CONTENT_TYPE};
 use chrono::Utc;
 use mahcode_agent::CancellationToken;
 use mahcode_core::{Message, Role, SessionId, SessionStatus};
@@ -18,10 +18,10 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use super::{
-    AppState, build_router, Database, OverseerRunRecord, TranscriptEntry, TranscriptManager,
-};
 use super::routes::{CreateProjectRequest, CreateSessionRequest, HealthResponse};
+use super::{
+    AppState, Database, OverseerRunRecord, TranscriptEntry, TranscriptManager, build_router,
+};
 use crate::SessionRecord;
 
 const UNKNOWN_ID: &str = "11111111-1111-1111-1111-111111111111";
@@ -55,6 +55,8 @@ async fn harness() -> Harness {
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
+        models: Default::default(),
+        default_model: None,
         event_bus: Default::default(),
     };
 
@@ -92,12 +94,7 @@ async fn request_status(
 
 /// Issue a request and return the decoded JSON body.
 /// Every endpoint (including error responses) returns JSON.
-async fn response_json(
-    router: &Router,
-    method: Method,
-    path: &str,
-    json: Option<String>,
-) -> Value {
+async fn response_json(router: &Router, method: Method, path: &str, json: Option<String>) -> Value {
     let mut builder = Request::builder().method(method).uri(path);
     let body = match json {
         Some(text) => {
@@ -182,17 +179,32 @@ async fn project_registration_and_retrieval() {
     })
     .expect("payload serializes");
 
-    let body = response_json(&harness.router, Method::POST, "/api/projects", Some(payload.clone())).await;
+    let body = response_json(
+        &harness.router,
+        Method::POST,
+        "/api/projects",
+        Some(payload.clone()),
+    )
+    .await;
     let id = body
         .get("id")
         .and_then(Value::as_str)
         .expect("project creation returns an id")
         .to_string();
-    assert_eq!(body.get("path").and_then(Value::as_str), Some("/tmp/mahcode-demo"));
+    assert_eq!(
+        body.get("path").and_then(Value::as_str),
+        Some("/tmp/mahcode-demo")
+    );
     assert_eq!(body.get("name").and_then(Value::as_str), Some("demo"));
 
     // Registering the same path again conflicts.
-    let status = request_status(&harness.router, Method::POST, "/api/projects", Some(payload)).await;
+    let status = request_status(
+        &harness.router,
+        Method::POST,
+        "/api/projects",
+        Some(payload),
+    )
+    .await;
     assert_eq!(status, StatusCode::CONFLICT, "duplicate path conflicts");
 
     // Listing contains the project exactly once.
@@ -239,7 +251,13 @@ async fn session_lifecycle() {
     })
     .expect("payload serializes");
 
-    let body = response_json(&harness.router, Method::POST, "/api/sessions", Some(payload)).await;
+    let body = response_json(
+        &harness.router,
+        Method::POST,
+        "/api/sessions",
+        Some(payload),
+    )
+    .await;
     let session_id = body
         .get("id")
         .and_then(Value::as_str)
@@ -250,10 +268,7 @@ async fn session_lifecycle() {
         body.get("title").and_then(Value::as_str),
         Some("first session")
     );
-    assert_eq!(
-        body.get("status").and_then(Value::as_str),
-        Some("running")
-    );
+    assert_eq!(body.get("status").and_then(Value::as_str), Some("running"));
     assert_eq!(
         body.get("project_id").and_then(Value::as_str),
         Some(&*project_id)
@@ -263,7 +278,10 @@ async fn session_lifecycle() {
     let body = response_json(&harness.router, Method::GET, "/api/sessions", None).await;
     let list = body.as_array().expect("sessions response is an array");
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].get("id").and_then(Value::as_str), Some(&*session_id));
+    assert_eq!(
+        list[0].get("id").and_then(Value::as_str),
+        Some(&*session_id)
+    );
 
     // Get by id.
     let body = response_json(
@@ -343,7 +361,13 @@ async fn session_creation_validates_project_and_parent() {
         parent_session_id: None,
     })
     .expect("payload serializes");
-    let status = request_status(&harness.router, Method::POST, "/api/sessions", Some(payload)).await;
+    let status = request_status(
+        &harness.router,
+        Method::POST,
+        "/api/sessions",
+        Some(payload),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // A malformed parent_session_id is 400.
@@ -355,7 +379,13 @@ async fn session_creation_validates_project_and_parent() {
         parent_session_id: Some("not-a-uuid".to_string()),
     })
     .expect("payload serializes");
-    let status = request_status(&harness.router, Method::POST, "/api/sessions", Some(payload)).await;
+    let status = request_status(
+        &harness.router,
+        Method::POST,
+        "/api/sessions",
+        Some(payload),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
@@ -380,9 +410,14 @@ async fn session_list_filters_by_project_id() {
     let list = body.as_array().expect("sessions response is an array");
     assert_eq!(list.len(), 2);
     assert!(
-        list.iter().any(|item| item.get("id").and_then(Value::as_str) == Some(&*id_a1))
+        list.iter()
+            .any(|item| item.get("id").and_then(Value::as_str) == Some(&*id_a1))
     );
-    assert!(!list.iter().any(|item| item.get("id").and_then(Value::as_str) == Some(&*id_b1)));
+    assert!(
+        !list
+            .iter()
+            .any(|item| item.get("id").and_then(Value::as_str) == Some(&*id_b1))
+    );
 
     // No filtering returns everything.
     let body = response_json(&harness.router, Method::GET, "/api/sessions", None).await;
@@ -412,7 +447,10 @@ async fn message_listing_for_session() {
 
     let session_id = SessionId::from_str(&session_id).expect("session id is a uuid");
     let message = Message::user(session_id, "hello, world");
-    harness.db.insert_message(&message).expect("message is inserted");
+    harness
+        .db
+        .insert_message(&message)
+        .expect("message is inserted");
 
     let body = response_json(
         &harness.router,
@@ -424,7 +462,10 @@ async fn message_listing_for_session() {
     let list = body.as_array().expect("messages response is an array");
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].get("role").and_then(Value::as_str), Some("user"));
-    assert_eq!(list[0].get("content").and_then(Value::as_str), Some("hello, world"));
+    assert_eq!(
+        list[0].get("content").and_then(Value::as_str),
+        Some("hello, world")
+    );
 
     // Messages of an unknown session are 404.
     let status = request_status(
@@ -482,7 +523,10 @@ async fn transcript_endpoint_reads_jsonl_steps() {
     .await;
     let list = body.as_array().expect("transcript response is an array");
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].get("content").and_then(Value::as_str), Some("step one"));
+    assert_eq!(
+        list[0].get("content").and_then(Value::as_str),
+        Some("step one")
+    );
     assert_eq!(list[0].get("step_index").and_then(Value::as_u64), Some(0));
 }
 
@@ -552,7 +596,10 @@ async fn overseer_run_endpoint_returns_persisted_records() {
         duration_ms: 42,
         created_at: Utc::now(),
     };
-    harness.db.insert_overseer_run(&run).expect("run is inserted");
+    harness
+        .db
+        .insert_overseer_run(&run)
+        .expect("run is inserted");
 
     let body = response_json(
         &harness.router,
@@ -564,8 +611,14 @@ async fn overseer_run_endpoint_returns_persisted_records() {
     let list = body.as_array().expect("overseer runs response is an array");
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].get("id").and_then(Value::as_str), Some("run-001"));
-    assert_eq!(list[0].get("recipe").and_then(Value::as_str), Some("watcher"));
-    assert_eq!(list[0].get("trigger").and_then(Value::as_str), Some("turn_completed"));
+    assert_eq!(
+        list[0].get("recipe").and_then(Value::as_str),
+        Some("watcher")
+    );
+    assert_eq!(
+        list[0].get("trigger").and_then(Value::as_str),
+        Some("turn_completed")
+    );
     assert_eq!(
         list[0].get("messages_digested").and_then(Value::as_u64),
         Some(12)
@@ -579,7 +632,10 @@ async fn overseer_run_endpoint_returns_persisted_records() {
         None,
     )
     .await;
-    assert!(body.as_array().expect("array").is_empty(), "limit 0 is empty");
+    assert!(
+        body.as_array().expect("array").is_empty(),
+        "limit 0 is empty"
+    );
 
     // Overseer runs of an unknown session are 404.
     let status = request_status(

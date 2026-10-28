@@ -15,11 +15,11 @@ use mahcode_agent::{compactor::ContextCompactor, runner::CancellationToken};
 use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 use mahcode_provider::{CompletionRequest, StreamChunk};
 
+use crate::AppState;
 use crate::dispatch::{
-    load_or_create_session, load_session_history, publish_error, resolve_default_model,
+    load_or_create_session, load_session_history, publish_error, resolve_configured_model,
     resolve_provider,
 };
-use crate::AppState;
 
 /// System prompt used when streaming an OpenCode-style context compaction turn.
 const COMPACTION_SYSTEM_PROMPT: &str = concat!(
@@ -44,11 +44,14 @@ const COMPACTION_SYSTEM_PROMPT: &str = concat!(
 /// start from the compacted checkpoint while the user's visual scrollback
 /// history remains intact), and emits [`SystemEvent::CompactionCompleted`] with
 /// recalculated token counts.
-pub async fn dispatch_compact(
-    state: AppState,
-    session_id: SessionId,
-    model: Option<String>,
-) {
+pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
+    let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
+        Ok(id) => id,
+        Err(error) => {
+            publish_error(&state.event_bus, session_id, error.to_string());
+            return;
+        }
+    };
     if let Err(error) = load_or_create_session(&state, session_id, "Compacted Session") {
         publish_error(
             &state.event_bus,
@@ -70,7 +73,9 @@ pub async fn dispatch_compact(
         }
     };
 
-    let _ = state.db.update_session_status(&session_id, SessionStatus::Running);
+    let _ = state
+        .db
+        .update_session_status(&session_id, SessionStatus::Running);
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
         status: SessionStatus::Running,
@@ -89,7 +94,9 @@ pub async fn dispatch_compact(
             session_id,
             duration_ms: turn_start.elapsed().as_millis() as u64,
         });
-        let _ = state.db.update_session_status(&session_id, SessionStatus::Idle);
+        let _ = state
+            .db
+            .update_session_status(&session_id, SessionStatus::Idle);
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
             session_id,
             status: SessionStatus::Idle,
@@ -110,10 +117,10 @@ pub async fn dispatch_compact(
     let tokens_before = ContextCompactor::estimate_tokens(&history);
 
     let provider = resolve_provider(&state);
-    let chosen_model = model.unwrap_or_else(resolve_default_model);
-    let normalized_model = chosen_model
-        .strip_prefix("wirellm/")
-        .unwrap_or(&chosen_model)
+    let normalized_model = selected_model_id
+        .split_once('/')
+        .expect("configured model IDs were validated")
+        .1
         .to_string();
 
     let mut request_messages = Vec::with_capacity(history.len() + 2);
@@ -182,12 +189,18 @@ pub async fn dispatch_compact(
     }
 
     if let Some(err) = stream_err {
-        let _ = state.db.update_session_status(&session_id, SessionStatus::Faulted);
+        let _ = state
+            .db
+            .update_session_status(&session_id, SessionStatus::Faulted);
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
             session_id,
             status: SessionStatus::Faulted,
         });
-        publish_error(&state.event_bus, session_id, format!("compaction failed: {err}"));
+        publish_error(
+            &state.event_bus,
+            session_id,
+            format!("compaction failed: {err}"),
+        );
         return;
     }
 
@@ -201,9 +214,8 @@ pub async fn dispatch_compact(
             .trim()
             .to_string();
 
-        let checkpoint = format!(
-            "<conversation-checkpoint>\n{clean_summary}\n</conversation-checkpoint>"
-        );
+        let checkpoint =
+            format!("<conversation-checkpoint>\n{clean_summary}\n</conversation-checkpoint>");
         let checkpoint_sys_msg = Message::system(session_id, checkpoint.clone());
         let tokens_after = ContextCompactor::estimate_tokens(&[checkpoint_sys_msg]);
 
@@ -242,7 +254,9 @@ pub async fn dispatch_compact(
         session_id,
         duration_ms: turn_start.elapsed().as_millis() as u64,
     });
-    let _ = state.db.update_session_status(&session_id, SessionStatus::Idle);
+    let _ = state
+        .db
+        .update_session_status(&session_id, SessionStatus::Idle);
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
         status: SessionStatus::Idle,

@@ -7,13 +7,13 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use mahcode_core::SystemEvent;
 
-use crate::{
-    CommandSuggestionState, COMMAND_CATALOG, SidePanelMode, TranscriptItem, TranscriptWidget,
-    filter_commands,
-};
 use crate::app::App;
 use crate::modals::{
-    modal_row_count, modal_rows, sessions_rows, NEW_SESSION_LABEL, SessionSummary, TuiModal,
+    NEW_SESSION_LABEL, SessionSummary, TuiModal, modal_row_count, modal_rows, sessions_rows,
+};
+use crate::{
+    COMMAND_CATALOG, CommandSuggestionState, SidePanelMode, TranscriptItem, TranscriptWidget,
+    filter_commands,
 };
 
 /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
@@ -29,18 +29,24 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Up => {
             let len = modal_row_count(
-                app.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
+                app.active_modal
+                    .as_ref()
+                    .expect("handle_modal_key is only called with a modal open"),
                 &app.modal_filter,
                 &app.available_sessions,
+                &app.available_models,
             );
             let max = len.saturating_sub(1);
             app.modal_selected = app.modal_selected.saturating_sub(1).min(max);
         }
         KeyCode::Down => {
             let len = modal_row_count(
-                app.active_modal.as_ref().expect("handle_modal_key is only called with a modal open"),
+                app.active_modal
+                    .as_ref()
+                    .expect("handle_modal_key is only called with a modal open"),
                 &app.modal_filter,
                 &app.available_sessions,
+                &app.available_models,
             );
             let max = len.saturating_sub(1);
             app.modal_selected = (app.modal_selected + 1).min(max);
@@ -48,14 +54,24 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter => {
             match app.active_modal {
                 Some(TuiModal::ModelPicker) => {
-                    let rows = modal_rows(&TuiModal::ModelPicker, &app.modal_filter, &app.available_sessions);
+                    let rows = modal_rows(
+                        &TuiModal::ModelPicker,
+                        &app.modal_filter,
+                        &app.available_sessions,
+                        &app.available_models,
+                    );
                     if let Some(row) = rows.get(app.modal_selected) {
-                        app.active_model = Some(row.label.clone());
+                        app.active_model = row.id.clone();
                         app.input.model_label = row.label.clone();
                     }
                 }
                 Some(TuiModal::Sessions) => {
-                    let rows = modal_rows(&TuiModal::Sessions, &app.modal_filter, &app.available_sessions);
+                    let rows = modal_rows(
+                        &TuiModal::Sessions,
+                        &app.modal_filter,
+                        &app.available_sessions,
+                        &app.available_models,
+                    );
                     if let Some(row) = rows.get(app.modal_selected) {
                         if row.label == NEW_SESSION_LABEL {
                             start_new_session(app);
@@ -78,13 +94,10 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                 Some(TuiModal::Question(_)) => {
                     // Submit the rename prompt: apply the write-in buffer
                     // as the new session title.
-                    let answer = app
-                        .active_modal
-                        .as_mut()
-                        .and_then(|modal| match modal {
-                            TuiModal::Question(q) => Some(q.buffer.trim().to_string()),
-                            _ => None,
-                        });
+                    let answer = app.active_modal.as_mut().and_then(|modal| match modal {
+                        TuiModal::Question(q) => Some(q.buffer.trim().to_string()),
+                        _ => None,
+                    });
                     app.active_modal = None;
                     app.modal_filter.clear();
                     app.modal_selected = 0;
@@ -314,7 +327,10 @@ pub(crate) fn handle_input_navigation_key(app: &mut App, key: KeyEvent) -> bool 
             if !view_only {
                 if key.modifiers.contains(KeyModifiers::ALT) {
                     app.input.cursor_word_left();
-                } else if key.modifiers.intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL) {
+                } else if key
+                    .modifiers
+                    .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL)
+                {
                     app.input.cursor_home();
                 } else {
                     app.input.cursor_left();
@@ -326,7 +342,10 @@ pub(crate) fn handle_input_navigation_key(app: &mut App, key: KeyEvent) -> bool 
             if !view_only {
                 if key.modifiers.contains(KeyModifiers::ALT) {
                     app.input.cursor_word_right();
-                } else if key.modifiers.intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL) {
+                } else if key
+                    .modifiers
+                    .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL)
+                {
                     app.input.cursor_end();
                 } else {
                     app.input.cursor_right();
@@ -410,7 +429,10 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
             }
         }
         SystemEvent::SessionRenamed { session_id, title } => {
-            if let Some(session) = app.available_sessions.iter_mut().find(|s| s.id == *session_id)
+            if let Some(session) = app
+                .available_sessions
+                .iter_mut()
+                .find(|s| s.id == *session_id)
             {
                 session.title = title.clone();
             } else {
@@ -521,10 +543,8 @@ pub(crate) fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
                 }) => {
                     let target_idx = if ordinal < app.subagents.len() {
                         ordinal
-                    } else if let Some(pos) = app
-                        .subagents
-                        .iter()
-                        .rposition(|s| s.agent == agent_name)
+                    } else if let Some(pos) =
+                        app.subagents.iter().rposition(|s| s.agent == agent_name)
                     {
                         pos
                     } else {
@@ -691,7 +711,9 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
             if let Some(pending) = &mut view.pending_assistant {
                 match &mut pending.thinking {
                     Some(thinking) => thinking.thinking.push_str(delta),
-                    None => pending.thinking = Some(crate::widgets::ThinkingState::new(delta.clone())),
+                    None => {
+                        pending.thinking = Some(crate::widgets::ThinkingState::new(delta.clone()))
+                    }
                 }
             }
             refresh_child_pending(view);
@@ -806,8 +828,7 @@ pub(crate) fn start_new_session(app: &mut App) {
 
 /// Opens the interactive session rename modal prefilled with the current title.
 pub(crate) fn open_rename_modal(app: &mut App) {
-    let mut question =
-        crate::modals::QuestionState::single("Rename session", "New title:", vec![]);
+    let mut question = crate::modals::QuestionState::single("Rename session", "New title:", vec![]);
     question.buffer = app.session_title.clone();
     question.cursor = question.buffer.len();
     app.active_modal = Some(TuiModal::Question(question));
@@ -819,7 +840,11 @@ pub(crate) fn open_rename_modal(app: &mut App) {
 pub(crate) fn rename_session(app: &mut App, title: String) {
     app.session_title = title.clone();
     if let Some(session_id) = app.active_session_id {
-        if let Some(session) = app.available_sessions.iter_mut().find(|s| s.id == session_id) {
+        if let Some(session) = app
+            .available_sessions
+            .iter_mut()
+            .find(|s| s.id == session_id)
+        {
             session.title = title.clone();
         } else {
             app.available_sessions.insert(
@@ -856,7 +881,11 @@ pub(crate) fn detect_context_limit(model: &str) -> Option<u64> {
     }
 
     // 200k token models (Claude 3.x, Claude 3.5, Claude 3.7)
-    if lower.contains("claude") || lower.contains("sonnet") || lower.contains("haiku") || lower.contains("opus") {
+    if lower.contains("claude")
+        || lower.contains("sonnet")
+        || lower.contains("haiku")
+        || lower.contains("opus")
+    {
         return Some(200_000);
     }
 

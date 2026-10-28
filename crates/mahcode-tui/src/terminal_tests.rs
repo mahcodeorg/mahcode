@@ -30,7 +30,9 @@ fn explicit_restore_is_idempotent_and_drop_afterwards_is_safe() {
     guard.restore().expect("first restore should succeed");
     assert!(!guard.is_active());
 
-    guard.restore().expect("second restore should be a no-op success");
+    guard
+        .restore()
+        .expect("second restore should be a no-op success");
     assert!(!guard.is_active());
 
     drop(guard); // drop after restore must not panic or return an error

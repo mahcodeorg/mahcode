@@ -62,7 +62,6 @@ impl MockProvider {
     fn queue_turn(&self, turn: ScriptedTurn) {
         self.turns.lock().unwrap().push(turn);
     }
-
 }
 
 #[async_trait]
@@ -71,10 +70,7 @@ impl LlmProvider for MockProvider {
         "mock"
     }
 
-    async fn stream(
-        &self,
-        req: &CompletionRequest,
-    ) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         self.requests.lock().unwrap().push(req.clone());
         let turn = self.turns.lock().unwrap().remove(0);
         if let Some(message) = turn.error {
@@ -170,7 +166,10 @@ fn test_session(session_id: SessionId, message_count: usize) -> Session {
     let mut messages = Vec::new();
     for i in 0..message_count {
         messages.push(Message::user(session_id, format!("user message {i}")));
-        messages.push(Message::assistant(session_id, format!("assistant response {i}")));
+        messages.push(Message::assistant(
+            session_id,
+            format!("assistant response {i}"),
+        ));
     }
     Session {
         id: session_id,
@@ -192,8 +191,7 @@ fn test_engine(
 ) -> (OverseerEngine, MockProvider, EventBus) {
     let config = OverseerConfig::new(workspace_root);
     let event_bus = EventBus::default();
-    let engine =
-        OverseerEngine::new(config, Arc::new(provider.clone()), tools, event_bus.clone());
+    let engine = OverseerEngine::new(config, Arc::new(provider.clone()), tools, event_bus.clone());
     (engine, provider, event_bus)
 }
 
@@ -259,7 +257,10 @@ Just a prompt.
 "#;
 
     let recipe = OverseerRecipe::parse_markdown("minimal", content).unwrap();
-    assert_eq!(recipe.context_window, OverseerRecipe::watcher_template().context_window);
+    assert_eq!(
+        recipe.context_window,
+        OverseerRecipe::watcher_template().context_window
+    );
     assert_eq!(recipe.context_window, 20);
     assert!(recipe.model.is_none());
     assert!(recipe.tools.is_empty());
@@ -325,7 +326,10 @@ fn test_ensure_scaffolded_creates_overseer_directory_and_files() {
         let path = OverseerRecipe::ensure_scaffolded(root.path(), recipe_name).unwrap();
         assert_eq!(
             path,
-            root.path().join(".mahcode").join("overseer").join(format!("{recipe_name}.md"))
+            root.path()
+                .join(".mahcode")
+                .join("overseer")
+                .join(format!("{recipe_name}.md"))
         );
         assert!(path.is_file());
 
@@ -360,7 +364,8 @@ async fn test_evaluate_recipe_no_tool_calls() {
     let root = TempDir::new().expect("temp dir");
     OverseerRecipe::ensure_scaffolded(root.path(), "watcher").unwrap();
 
-    let (mut engine, provider, _) = test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
+    let (mut engine, provider, _) =
+        test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
     engine.load_recipes().unwrap();
 
     let session_id = SessionId::new();
@@ -372,7 +377,12 @@ async fn test_evaluate_recipe_no_tool_calls() {
     });
 
     let record = engine
-        .evaluate_recipe(&session, "watcher", "message_count:30", CancellationToken::new())
+        .evaluate_recipe(
+            &session,
+            "watcher",
+            "message_count:30",
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
 
@@ -414,7 +424,12 @@ async fn test_evaluate_recipe_send_message_poke() {
     });
 
     let record = engine
-        .evaluate_recipe(&session, "watcher", "message_count:30", CancellationToken::new())
+        .evaluate_recipe(
+            &session,
+            "watcher",
+            "message_count:30",
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
 
@@ -474,7 +489,10 @@ async fn test_evaluate_recipe_interrupt() {
     // 5 user + 5 assistant messages, all within the context window of 20.
     assert_eq!(record.messages_digested, 10);
     let log = log.lock().unwrap();
-    assert!(log.iter().any(|entry| entry == "interrupt:call-interrupt-1"));
+    assert!(
+        log.iter()
+            .any(|entry| entry == "interrupt:call-interrupt-1")
+    );
 }
 
 #[tokio::test]
@@ -516,7 +534,8 @@ async fn test_evaluate_recipe_records_thinking_trace_and_duration() {
     let root = TempDir::new().expect("temp dir");
     OverseerRecipe::ensure_scaffolded(root.path(), "watcher").unwrap();
 
-    let (mut engine, provider, _) = test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
+    let (mut engine, provider, _) =
+        test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
     engine.load_recipes().unwrap();
 
     let session_id = SessionId::new();
@@ -529,11 +548,19 @@ async fn test_evaluate_recipe_records_thinking_trace_and_duration() {
     });
 
     let record = engine
-        .evaluate_recipe(&session, "watcher", "message_count:30", CancellationToken::new())
+        .evaluate_recipe(
+            &session,
+            "watcher",
+            "message_count:30",
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
 
-    assert_eq!(record.thinking.as_deref(), Some("Weighing progress against drift"));
+    assert_eq!(
+        record.thinking.as_deref(),
+        Some("Weighing progress against drift")
+    );
     // A mocked turn completes in far under a second; just sanity-bound it.
     assert!(record.duration_ms <= 1_000);
 }
@@ -543,7 +570,8 @@ async fn test_evaluate_recipe_propagates_provider_errors() {
     let root = TempDir::new().expect("temp dir");
     OverseerRecipe::ensure_scaffolded(root.path(), "watcher").unwrap();
 
-    let (mut engine, provider, _) = test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
+    let (mut engine, provider, _) =
+        test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
     engine.load_recipes().unwrap();
 
     let session = test_session(SessionId::new(), 2);
@@ -553,7 +581,12 @@ async fn test_evaluate_recipe_propagates_provider_errors() {
     });
 
     let error = engine
-        .evaluate_recipe(&session, "watcher", "message_count:30", CancellationToken::new())
+        .evaluate_recipe(
+            &session,
+            "watcher",
+            "message_count:30",
+            CancellationToken::new(),
+        )
         .await
         .unwrap_err();
     assert!(matches!(error, AgentError::Provider(_)));
@@ -581,7 +614,8 @@ async fn test_run_history_is_stored_and_searchable_by_session() {
     let root = TempDir::new().expect("temp dir");
     OverseerRecipe::ensure_scaffolded(root.path(), "watcher").unwrap();
 
-    let (mut engine, provider, _) = test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
+    let (mut engine, provider, _) =
+        test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
     engine.load_recipes().unwrap();
 
     let session_a = SessionId::new();
@@ -591,7 +625,13 @@ async fn test_run_history_is_stored_and_searchable_by_session() {
         content: vec!["run one".to_string()],
         ..Default::default()
     });
-    engine.evaluate_recipe(&test_session(session_a, 5), "watcher", "message_count:30", CancellationToken::new())
+    engine
+        .evaluate_recipe(
+            &test_session(session_a, 5),
+            "watcher",
+            "message_count:30",
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
 
@@ -600,7 +640,13 @@ async fn test_run_history_is_stored_and_searchable_by_session() {
         content: vec!["run two".to_string()],
         ..Default::default()
     });
-    engine.evaluate_recipe(&test_session(session_a, 8), "watcher", "message_count:60", CancellationToken::new())
+    engine
+        .evaluate_recipe(
+            &test_session(session_a, 8),
+            "watcher",
+            "message_count:60",
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
 
@@ -608,7 +654,13 @@ async fn test_run_history_is_stored_and_searchable_by_session() {
         content: vec!["run three".to_string()],
         ..Default::default()
     });
-    engine.evaluate_recipe(&test_session(session_b, 2), "watcher", "onstop", CancellationToken::new())
+    engine
+        .evaluate_recipe(
+            &test_session(session_b, 2),
+            "watcher",
+            "onstop",
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
 
@@ -624,10 +676,20 @@ async fn test_run_history_is_stored_and_searchable_by_session() {
     assert_eq!(all_history.len(), 3);
 
     // Records carry thinking traces and durations.
-    let with_thinking: Vec<_> = all_history.iter().filter(|r| r.thinking.is_some()).collect();
+    let with_thinking: Vec<_> = all_history
+        .iter()
+        .filter(|r| r.thinking.is_some())
+        .collect();
     assert_eq!(with_thinking.len(), 1);
-    assert_eq!(with_thinking[0].thinking.as_deref(), Some("thinking trace b"));
-    assert!(all_history.iter().all(|r| !r.id.is_empty() && r.created_at <= Utc::now()));
+    assert_eq!(
+        with_thinking[0].thinking.as_deref(),
+        Some("thinking trace b")
+    );
+    assert!(
+        all_history
+            .iter()
+            .all(|r| !r.id.is_empty() && r.created_at <= Utc::now())
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -651,7 +713,12 @@ async fn test_event_bus_receives_overseer_run_completed() {
 
     let session = test_session(SessionId::new(), 6);
     let record = engine
-        .evaluate_recipe(&session, "watcher", "message_count:30", CancellationToken::new())
+        .evaluate_recipe(
+            &session,
+            "watcher",
+            "message_count:30",
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
 
@@ -698,7 +765,9 @@ async fn test_background_listener_shuts_down_on_cancel() {
     });
 
     cancel_clone.cancel();
-    handle.await.expect("listener task completes on cancellation");
+    handle
+        .await
+        .expect("listener task completes on cancellation");
 }
 
 #[tokio::test]

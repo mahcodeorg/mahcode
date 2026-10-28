@@ -11,13 +11,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 
 use crate::clipboard::ClipboardCopier;
-use crate::{
-    MarkdownRenderer, TuiTheme, TuiWsSender, TranscriptItem, WsCommand, WsServerMessage,
-};
-use crate::modals::{SessionSummary, TuiModal};
+use crate::modals::{ModelSummary, SessionSummary, TuiModal};
 use crate::widgets::{
     CommandSuggestionState, InputState, ThinkingState, ToolCardState, TranscriptState,
 };
+use crate::{MarkdownRenderer, TranscriptItem, TuiTheme, TuiWsSender, WsCommand, WsServerMessage};
 
 pub(crate) use self::app_modal::detect_context_limit;
 
@@ -166,6 +164,8 @@ pub struct App {
     pub session_title: String,
     /// Sessions offered by the sessions modal (live store or demo sessions).
     pub available_sessions: Vec<SessionSummary>,
+    /// Models explicitly configured on the connected daemon.
+    pub available_models: Vec<ModelSummary>,
     /// Current working directory for the bottom status line.
     pub cwd: String,
     /// Current git branch for the bottom status line.
@@ -209,7 +209,7 @@ impl Default for App {
             active_session_id: None,
             subagents: Vec::new(),
             overseer_runs: Vec::new(),
-            active_model: Some("main".to_string()),
+            active_model: None,
             modal_selected: 0,
             modal_filter: String::new(),
             session_token_usage: TokenUsage::default(),
@@ -217,6 +217,7 @@ impl Default for App {
             animation_tick: 0,
             session_title: "Interactive Session".to_string(),
             available_sessions: Vec::new(),
+            available_models: Vec::new(),
             cwd: String::new(),
             git_branch: String::new(),
             status_hint: None,
@@ -255,6 +256,7 @@ impl Clone for App {
             animation_tick: self.animation_tick,
             session_title: self.session_title.clone(),
             available_sessions: self.available_sessions.clone(),
+            available_models: self.available_models.clone(),
             cwd: self.cwd.clone(),
             git_branch: self.git_branch.clone(),
             status_hint: self.status_hint.clone(),
@@ -373,7 +375,6 @@ impl App {
             }
         }
     }
-
 
     /// Handles one terminal key event, issuing WebSocket commands through `ws_sender`.
     pub fn handle_key_event(&mut self, key: KeyEvent, ws_sender: &TuiWsSender) {
@@ -550,10 +551,8 @@ impl App {
                                 content: content.clone(),
                             });
                             self.transcript.scroll_to_bottom();
-                            self.transcript.push(TranscriptItem::QueuedUser {
-                                text: content,
-                                id,
-                            });
+                            self.transcript
+                                .push(TranscriptItem::QueuedUser { text: content, id });
                         } else {
                             self.transcript.scroll_to_bottom();
                             self.transcript.push(TranscriptItem::User(content.clone()));
@@ -570,9 +569,10 @@ impl App {
             KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 app_modal::open_rename_modal(self);
             }
-            KeyCode::Char('c') if self.input.is_empty()
-                && self.active_modal.is_none()
-                && matches!(self.side_panel, SidePanelMode::None) =>
+            KeyCode::Char('c')
+                if self.input.is_empty()
+                    && self.active_modal.is_none()
+                    && matches!(self.side_panel, SidePanelMode::None) =>
             {
                 // `c` copies the selected transcript message (or the last
                 // message when nothing is explicitly selected) to the system
@@ -580,9 +580,9 @@ impl App {
                 self.copy_selected_message();
             }
             KeyCode::Char(c)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) =>
+                if !key.modifiers.intersects(
+                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                ) =>
             {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                     return; // view-only: cannot type into the child session
@@ -681,11 +681,7 @@ impl App {
 
     /// Incorporates one server message into app state. `ws_sender` is used to
     /// dispatch the next queued message when the active turn completes.
-    pub fn handle_server_message(
-        &mut self,
-        msg: WsServerMessage,
-        ws_sender: &TuiWsSender,
-    ) {
+    pub fn handle_server_message(&mut self, msg: WsServerMessage, ws_sender: &TuiWsSender) {
         match msg {
             WsServerMessage::Subscribed { session_id } => {
                 self.connected = true;
@@ -719,7 +715,9 @@ impl App {
                 }
 
                 match event {
-                    SystemEvent::ThinkingDelta { message_id, delta, .. } => {
+                    SystemEvent::ThinkingDelta {
+                        message_id, delta, ..
+                    } => {
                         let pending = self.ensure_pending(message_id);
                         match &mut pending.thinking {
                             Some(thinking) => thinking.thinking.push_str(&delta),
@@ -727,7 +725,9 @@ impl App {
                         }
                         self.refresh_pending();
                     }
-                    SystemEvent::TokenDelta { message_id, delta, .. } => {
+                    SystemEvent::TokenDelta {
+                        message_id, delta, ..
+                    } => {
                         if delta.is_empty() {
                             return;
                         }
@@ -765,7 +765,12 @@ impl App {
                         });
                         self.refresh_pending();
                     }
-                    SystemEvent::ToolCompleted { call_id, is_error, output, .. } => {
+                    SystemEvent::ToolCompleted {
+                        call_id,
+                        is_error,
+                        output,
+                        ..
+                    } => {
                         if let Some(pending) = &mut self.pending_assistant {
                             if let Some(tool) = pending
                                 .tools
@@ -817,7 +822,8 @@ impl App {
                     }
                     SystemEvent::ErrorOccurred { message, .. } => {
                         self.is_running = false;
-                        self.transcript.push(TranscriptItem::System(format!("Error: {message}")));
+                        self.transcript
+                            .push(TranscriptItem::System(format!("Error: {message}")));
                     }
                     SystemEvent::SubagentSpawned {
                         child_session_id,
@@ -899,7 +905,6 @@ impl App {
             }
         }
     }
-
 }
 
 /// The session that `event` is about, if any. Mirrors the server-side
@@ -920,8 +925,12 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
         | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
-        SystemEvent::SubagentSpawned { parent_session_id, .. }
-        | SystemEvent::SubagentCompleted { parent_session_id, .. } => Some(*parent_session_id),
+        SystemEvent::SubagentSpawned {
+            parent_session_id, ..
+        }
+        | SystemEvent::SubagentCompleted {
+            parent_session_id, ..
+        } => Some(*parent_session_id),
         SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
     }
 }
@@ -929,6 +938,10 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod app_tests;
+
+#[cfg(test)]
+#[path = "app_input_tests.rs"]
+mod app_input_tests;
 
 #[cfg(test)]
 #[path = "app_sessions_tests.rs"]

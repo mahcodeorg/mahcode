@@ -16,7 +16,10 @@ fn render(markdown: &str) -> Text<'static> {
 
 /// Concatenates the text content of every span in a line.
 fn line_text(line: &Line) -> String {
-    line.spans.iter().map(|span| span.content.as_ref()).collect()
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
 }
 
 /// A blank line carries no visible text (no spans, or only empty spans).
@@ -79,13 +82,16 @@ fn wrapped_paragraph_has_no_blank_lines_between_wrapped_lines() {
         &theme,
         24,
     );
-    assert!(text.lines.len() > 1, "paragraph should wrap: {:?}", text.lines);
+    assert!(
+        text.lines.len() > 1,
+        "paragraph should wrap: {:?}",
+        text.lines
+    );
     // Lines wrapped within the same paragraph flow tight: zero blank lines
     // between them.
     assert!(
         text.lines.iter().all(|line| {
-            !line.spans.is_empty()
-                && line.spans.iter().any(|span| !span.content.is_empty())
+            !line.spans.is_empty() && line.spans.iter().any(|span| !span.content.is_empty())
         }),
         "wrapped paragraph lines must stay tight: {:?}",
         text.lines
@@ -124,15 +130,18 @@ fn headings_render_as_bold_text_without_hash_markers() {
     let theme = TuiTheme::dark();
     let expected_body = base_style(&theme).add_modifier(Modifier::BOLD);
 
-    for (marker, body) in [("# ", "Title one"), ("## ", "Title two"), ("### ", "Title three")] {
+    for (marker, body) in [
+        ("# ", "Title one"),
+        ("## ", "Title two"),
+        ("### ", "Title three"),
+    ] {
         let text = render(&format!("{marker}{body}"));
         assert_eq!(text.lines.len(), 1, "{marker}heading is a single line");
         let line = &text.lines[0];
         assert_eq!(line_text(line), body);
         assert!(!line_text(line).contains('#'));
         assert_eq!(
-            line.spans[0].style,
-            expected_body,
+            line.spans[0].style, expected_body,
             "{marker}body is bold primary text"
         );
     }
@@ -148,10 +157,22 @@ fn inline_styles_are_applied_to_segments() {
     assert_eq!(text.lines.len(), 1);
     let line = &text.lines[0];
     let contents: Vec<String> = line.spans.iter().map(|s| s.content.to_string()).collect();
-    assert!(contents.iter().any(|c| c.trim() == "bold"), "bold segment present: {contents:?}");
-    assert!(contents.iter().any(|c| c.trim() == "italic"), "italic segment present: {contents:?}");
-    assert!(contents.iter().any(|c| c.trim() == "strike"), "strikethrough segment present: {contents:?}");
-    assert!(contents.iter().any(|c| c.trim() == "code"), "inline code segment present: {contents:?}");
+    assert!(
+        contents.iter().any(|c| c.trim() == "bold"),
+        "bold segment present: {contents:?}"
+    );
+    assert!(
+        contents.iter().any(|c| c.trim() == "italic"),
+        "italic segment present: {contents:?}"
+    );
+    assert!(
+        contents.iter().any(|c| c.trim() == "strike"),
+        "strikethrough segment present: {contents:?}"
+    );
+    assert!(
+        contents.iter().any(|c| c.trim() == "code"),
+        "inline code segment present: {contents:?}"
+    );
 
     let theme = TuiTheme::dark();
     let base = base_style(&theme);
@@ -197,8 +218,7 @@ fn unordered_list_renders_bullets() {
     assert_eq!(line_text(&text.lines[1]), "• bananas");
     let theme = TuiTheme::dark();
     assert_eq!(
-        text.lines[0].spans[0].content,
-        "• ",
+        text.lines[0].spans[0].content, "• ",
         "bullet marker is present"
     );
     assert_eq!(text.lines[0].spans[0].style.fg, Some(theme.accent));
@@ -234,17 +254,30 @@ fn list_item_marker_replaces_continuation_indent() {
 #[test]
 fn fenced_code_block_has_language_label_box() {
     let text = render("```rust\nfn main() {\n    println!(\"hi\");\n}\n```");
-    assert!(text.lines.len() >= 5, "code block draws a box: {:?}", text.lines);
+    assert!(
+        text.lines.len() >= 5,
+        "code block draws a box: {:?}",
+        text.lines
+    );
 
     let top = line_text(&text.lines[0]);
-    assert!(top.starts_with("┌─ rust"), "top border labels the language: {top}");
+    assert!(
+        top.starts_with("┌─ rust"),
+        "top border labels the language: {top}"
+    );
     assert!(top.ends_with('┐'), "top border closes: {top}");
 
     // Every content line is wrapped in the box borders.
     for line in &text.lines[1..text.lines.len() - 1] {
         let content = line_text(line);
-        assert!(content.starts_with("│ "), "content line opens with border: {content}");
-        assert!(content.ends_with('│'), "content line closes with border: {content}");
+        assert!(
+            content.starts_with("│ "),
+            "content line opens with border: {content}"
+        );
+        assert!(
+            content.ends_with('│'),
+            "content line closes with border: {content}"
+        );
     }
 
     let bottom = line_text(text.lines.last().unwrap());
@@ -264,7 +297,9 @@ fn fenced_code_block_has_language_label_box() {
         .collect();
     assert!(!tokens.is_empty(), "code tokens were rendered");
     assert!(
-        tokens.iter().any(|span| span.style.fg != Some(theme.text_primary)),
+        tokens
+            .iter()
+            .any(|span| span.style.fg != Some(theme.text_primary)),
         "fenced code blocks are syntax highlighted"
     );
 }
@@ -274,7 +309,10 @@ fn unknown_language_falls_back_gracefully() {
     let text = render("```totally-unknown-language\nlet x = 1;\n```");
     assert!(!text.lines.is_empty());
     let top = line_text(&text.lines[0]);
-    assert!(top.starts_with("┌─ totally-unknown-language"), "label survives: {top}");
+    assert!(
+        top.starts_with("┌─ totally-unknown-language"),
+        "label survives: {top}"
+    );
     assert!(top.ends_with('┐'));
     let bottom = line_text(text.lines.last().unwrap());
     assert!(bottom.starts_with("└") && bottom.ends_with('┘'));
@@ -282,7 +320,10 @@ fn unknown_language_falls_back_gracefully() {
     // No language at all falls back to "text".
     let text = render("```\nplain code\n```");
     let top = line_text(&text.lines[0]);
-    assert!(top.starts_with("┌─ text"), "unnamed block is labelled text: {top}");
+    assert!(
+        top.starts_with("┌─ text"),
+        "unnamed block is labelled text: {top}"
+    );
     assert!(top.ends_with('┐'));
 }
 
@@ -298,7 +339,8 @@ fn horizontal_rule_renders_filler_line() {
 
 #[test]
 fn markdown_table_renders_aligned_columns() {
-    let text = render("| Entry | Type |\n|-------|-------|\n| foo   | bar   |\n| longentry | baz |");
+    let text =
+        render("| Entry | Type |\n|-------|-------|\n| foo   | bar   |\n| longentry | baz |");
     let lines: Vec<String> = text.lines.iter().map(line_text).collect();
     assert_eq!(text.lines.len(), 6);
     let line_width = |line: &Line| line.width();
@@ -317,7 +359,10 @@ fn markdown_table_renders_aligned_columns() {
     let sep = &lines[2];
     assert!(sep.starts_with('├') && sep.ends_with('┤'));
     assert_eq!(sep.matches('┼').count(), 1);
-    assert!(sep.chars().all(|c| c == '─' || c == '┼' || c == '├' || c == '┤'));
+    assert!(
+        sep.chars()
+            .all(|c| c == '─' || c == '┼' || c == '├' || c == '┤')
+    );
     assert_eq!(line_width(&text.lines[2]), line_width(&text.lines[1]));
 
     // Bottom border (`└───┴───┘`).
@@ -325,7 +370,8 @@ fn markdown_table_renders_aligned_columns() {
     assert_eq!(lines[5].matches('┴').count(), 1);
 
     let char_find = |line: &str, pat: &str| {
-        line.find(pat).map(|byte_idx| line[..byte_idx].chars().count())
+        line.find(pat)
+            .map(|byte_idx| line[..byte_idx].chars().count())
     };
     let type_col = char_find(&lines[1], "Type").expect("header cell `Type`");
 
@@ -362,14 +408,16 @@ fn tight_list_items_keep_bold_italic_and_no_phantom_punctuation_spaces() {
         text.lines[0]
             .spans
             .iter()
-            .any(|s| s.content.contains("New signature:") && s.style.add_modifier.contains(Modifier::BOLD)),
+            .any(|s| s.content.contains("New signature:")
+                && s.style.add_modifier.contains(Modifier::BOLD)),
         "opening **bold** in tight list item must stay bold"
     );
     assert!(
         text.lines[1]
             .spans
             .iter()
-            .any(|s| s.content.contains("Fallback:") && s.style.add_modifier.contains(Modifier::ITALIC)),
+            .any(|s| s.content.contains("Fallback:")
+                && s.style.add_modifier.contains(Modifier::ITALIC)),
         "opening *italic* in tight list item must stay italic"
     );
 }
@@ -390,10 +438,7 @@ fn markdown_table_clamps_to_available_width() {
             line_text(line)
         );
     }
-    assert!(text
-        .lines
-        .iter()
-        .any(|line| line_text(line).contains('┼')));
+    assert!(text.lines.iter().any(|line| line_text(line).contains('┼')));
 }
 
 #[test]
@@ -421,10 +466,18 @@ fn hard_and_soft_breaks() {
 fn long_lines_wrap_at_width() {
     let renderer = MarkdownRenderer::new();
     let theme = TuiTheme::dark();
-    let text = renderer.render("aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll", &theme, 24);
+    let text = renderer.render(
+        "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll",
+        &theme,
+        24,
+    );
     assert!(text.lines.len() > 1, "text wraps: {:?}", text.lines);
     for line in &text.lines {
-        assert!(line.width() <= 24, "no line exceeds the width: {:?}", line_text(line));
+        assert!(
+            line.width() <= 24,
+            "no line exceeds the width: {:?}",
+            line_text(line)
+        );
     }
 
     // A code block truncates over-long lines at the inner width.
@@ -435,7 +488,11 @@ fn long_lines_wrap_at_width() {
         .iter()
         .map(line_text)
         .collect();
-    assert_eq!(content_lines.len(), 1, "over-long code line truncates: {content_lines:?}");
+    assert_eq!(
+        content_lines.len(),
+        1,
+        "over-long code line truncates: {content_lines:?}"
+    );
     assert!(content_lines[0].starts_with("│ foooobaaaar booo"));
     assert!(content_lines[0].ends_with(" │"));
 }

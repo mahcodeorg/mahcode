@@ -7,8 +7,8 @@
 
 use super::app_tests::{char_key, type_text, ws_sender};
 use super::{App, STATUS_HINT_TTL};
-use crate::clipboard::ClipboardCopier;
 use crate::TranscriptItem;
+use crate::clipboard::ClipboardCopier;
 
 fn stub_copier() -> (
     std::sync::Arc<std::sync::Mutex<Option<String>>>,
@@ -16,14 +16,13 @@ fn stub_copier() -> (
 ) {
     let captured: std::sync::Arc<std::sync::Mutex<Option<String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
-    let copier: ClipboardCopier =
-        Box::new({
-            let captured = captured.clone();
-            move |text| {
-                *captured.lock().expect("lock") = Some(text.to_string());
-                Ok(())
-            }
-        });
+    let copier: ClipboardCopier = Box::new({
+        let captured = captured.clone();
+        move |text| {
+            *captured.lock().expect("lock") = Some(text.to_string());
+            Ok(())
+        }
+    });
     (captured, copier)
 }
 
@@ -36,15 +35,13 @@ fn c_key_copies_selected_message_and_shows_hint() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
-    app.transcript.push(TranscriptItem::User("hello world".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("hello world".to_string()));
 
     app.handle_key_event(char_key('c'), &ws_sender());
 
     assert_eq!(captured_text(&captured), Some("hello world".to_string()));
-    assert_eq!(
-        app.status_hint,
-        Some("✓ Copied to clipboard".to_string())
-    );
+    assert_eq!(app.status_hint, Some("✓ Copied to clipboard".to_string()));
     assert_eq!(app.status_hint_ttl, super::STATUS_HINT_TTL);
 }
 
@@ -53,8 +50,10 @@ fn c_key_copies_explicitly_selected_message() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
-    app.transcript.push(TranscriptItem::User("first".to_string()));
-    app.transcript.push(TranscriptItem::User("second".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("first".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("second".to_string()));
     app.transcript.selected = Some(0);
 
     app.handle_key_event(char_key('c'), &ws_sender());
@@ -95,7 +94,8 @@ fn c_key_copies_full_message_when_there_is_no_code_block() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
-    app.transcript.push(TranscriptItem::User("plain message".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("plain message".to_string()));
 
     app.handle_key_event(char_key('c'), &ws_sender());
 
@@ -146,7 +146,8 @@ fn c_key_expires_after_status_hint_ttl_ticks() {
     let (_captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
-    app.transcript.push(TranscriptItem::User("temporary".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("temporary".to_string()));
 
     app.handle_key_event(char_key('c'), &ws_sender());
     assert_eq!(app.status_hint, Some("✓ Copied to clipboard".to_string()));
@@ -185,5 +186,3 @@ fn c_key_is_ignored_while_a_modal_is_active() {
     assert_eq!(app.status_hint, None);
     assert!(matches!(app.active_modal, Some(crate::TuiModal::Help)));
 }
-
-

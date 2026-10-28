@@ -2,13 +2,13 @@
 //! Tests live in this sibling file per the project's mandatory test-separation
 //! rule: never at the bottom of `app.rs`.
 
-use super::app_tests::{buf_text, enter, esc, render_app, type_text, ws_sender};
 use super::App;
-use crate::{TuiTheme, TranscriptItem, WsServerMessage};
+use super::app_tests::{buf_text, enter, esc, render_app, type_text, ws_sender};
 use crate::app::{OverseerRunInfo, SidePanelMode, SubagentInfo};
+use crate::{TranscriptItem, TuiTheme, WsServerMessage};
 use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
-use ratatui::style::{Color, Modifier};
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -28,8 +28,8 @@ fn render_draws_body_input_and_status_without_panicking() {
     // No placeholder text is rendered on the input card.
     assert!(!text.contains("Type a message..."));
     assert!(text.contains("/work/mahcode:main"));
-    assert!(text.contains("0.0K (0%)"));
-    assert!(text.contains("Code · WireLLM / main · high"));
+    assert!(text.contains("0.0K"));
+    assert!(text.contains("Code · high"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
 }
@@ -40,23 +40,30 @@ fn status_line_shows_session_token_metric() {
     app.cwd = "/Users/nc/work/mahcode".to_string();
     app.git_branch = "feature-input-box".to_string();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
-        session_id: session,
-        step_index: 0,
-        token_usage: TokenUsage {
-            input_tokens: 33_500,
-            ..Default::default()
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(session),
         },
-        duration_ms: 0,
-    }), &ws_sender());
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::StepProgress {
+            session_id: session,
+            step_index: 0,
+            token_usage: TokenUsage {
+                input_tokens: 33_500,
+                ..Default::default()
+            },
+            duration_ms: 0,
+        }),
+        &ws_sender(),
+    );
 
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     let text = buf_text(&buf);
 
     assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
-    // 33,500 total tokens out of the 1,000,000 context window: "33.5K (3%)".
-    assert!(text.contains("33.5K (3%)"));
+    assert!(text.contains("33.5K"));
     assert!(text.contains("ctrl+p commands"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
@@ -70,7 +77,7 @@ fn status_line_shows_zero_token_metric_before_any_usage() {
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     let text = buf_text(&buf);
 
-    assert!(text.contains("0.0K (0%)"));
+    assert!(text.contains("0.0K"));
     assert_eq!(app.session_token_usage.total(), 0);
 }
 
@@ -78,17 +85,25 @@ fn status_line_shows_zero_token_metric_before_any_usage() {
 fn telemetry_drawer_renders_open_code_readout() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::StepProgress {
-        session_id: session,
-        step_index: 0,
-        token_usage: TokenUsage {
-            input_tokens: 5_000,
-            output_tokens: 3_000,
-            ..Default::default()
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(session),
         },
-        duration_ms: 0,
-    }), &ws_sender());
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::StepProgress {
+            session_id: session,
+            step_index: 0,
+            token_usage: TokenUsage {
+                input_tokens: 5_000,
+                output_tokens: 3_000,
+                ..Default::default()
+            },
+            duration_ms: 0,
+        }),
+        &ws_sender(),
+    );
     app.side_panel = SidePanelMode::Telemetry;
     app.cwd = "/Users/nc/work/mahcode".to_string();
 
@@ -101,7 +116,7 @@ fn telemetry_drawer_renders_open_code_readout() {
     assert!(text.contains("Context"));
     // 8,000 total tokens / 1,000,000 window = 0%; spend = (5,000*3 + 3,000*15)/1e6 = $0.06.
     assert!(text.contains("8,000 tokens"));
-    assert!(text.contains("0% used"));
+    assert!(!text.contains("% used"));
     assert!(text.contains("$0.06 spent"));
     // Overseer & MCP sections.
     assert!(text.contains("▼ Overseer"));
@@ -121,14 +136,16 @@ fn telemetry_drawer_renders_open_code_readout() {
     // Green dots for Active/Connected rows, gray dot for Idle.
     let theme = TuiTheme::dark();
     let buf = render_app(&app, Rect::new(0, 0, 200, 60));
-    assert!(buf
-        .content()
-        .iter()
-        .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.success)));
-    assert!(buf
-        .content()
-        .iter()
-        .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.text_muted)));
+    assert!(
+        buf.content()
+            .iter()
+            .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.success))
+    );
+    assert!(
+        buf.content()
+            .iter()
+            .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.text_muted))
+    );
 }
 
 #[test]
@@ -155,7 +172,8 @@ fn render_shows_agent_model_reasoning_subline() {
 #[test]
 fn render_shows_transcript_items() {
     let mut app = App::new();
-    app.transcript.push(TranscriptItem::User("ping".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("ping".to_string()));
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     // No "You" header; no ">" prompt; the user message lives in its card.
@@ -273,7 +291,8 @@ fn render_running_animation_cycles_gradient_across_ticks() {
 #[test]
 fn render_shows_user_message_card() {
     let mut app = App::new();
-    app.transcript.push(TranscriptItem::User("ping".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("ping".to_string()));
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
 
@@ -306,13 +325,21 @@ fn render_shows_user_message_card() {
 fn render_shows_thinking_indicator_while_turn_streams() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(session),
+        },
+        &ws_sender(),
+    );
     let message_id = MessageId::new();
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::ThinkingDelta {
-        session_id: session,
-        message_id,
-        delta: "planning the edit".into(),
-    }), &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ThinkingDelta {
+            session_id: session,
+            message_id,
+            delta: "planning the edit".into(),
+        }),
+        &ws_sender(),
+    );
 
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
@@ -327,27 +354,38 @@ fn render_shows_thinking_indicator_while_turn_streams() {
 fn render_shows_turn_footer_after_completion() {
     let mut app = App::new();
     let session = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(session) }, &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(session),
+        },
+        &ws_sender(),
+    );
     let message_id = MessageId::new();
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::TokenDelta {
-        session_id: session,
-        message_id,
-        delta: "Done.".into(),
-    }), &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: session,
+            message_id,
+            delta: "Done.".into(),
+        }),
+        &ws_sender(),
+    );
     // Backdate the turn start so the footer shows 1.2s.
     app.pending_assistant
         .as_mut()
         .expect("pending assistant is tracked")
         .started_at = Instant::now() - Duration::from_secs_f64(1.2);
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::TurnCompleted {
-        session_id: session,
-        duration_ms: 1200,
-    }), &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TurnCompleted {
+            session_id: session,
+            duration_ms: 1200,
+        }),
+        &ws_sender(),
+    );
 
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("Done."));
-    assert!(text.contains("Code · WireLLM / main · 1.2s"));
+    assert!(text.contains("Code · 1.2s"));
     assert!(!text.contains("+ Thought ·"));
     // Agent name: magenta bold ("Code").
     assert!(buf.content().iter().any(|cell| {

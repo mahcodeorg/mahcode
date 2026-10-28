@@ -28,6 +28,10 @@ pub enum AgentError {
     #[error("cancelled")]
     Cancelled,
 
+    /// No explicitly configured model is available for a provider request.
+    #[error("no model configured for provider request")]
+    MissingModel,
+
     /// The agent exceeded its step budget (`0` steps taken).
     #[error("max steps exceeded ({0})")]
     MaxStepsExceeded(usize),

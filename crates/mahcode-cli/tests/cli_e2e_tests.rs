@@ -26,7 +26,10 @@ fn test_cli_version_flag() {
 
     assert!(output.status.success(), "exit status must be success");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("mahcode"), "must contain binary name: {stdout}");
+    assert!(
+        stdout.contains("mahcode"),
+        "must contain binary name: {stdout}"
+    );
     assert!(stdout.contains("0.1.0"), "must contain version: {stdout}");
 }
 
@@ -56,8 +59,14 @@ fn test_cli_config_full_dump() {
 
     assert!(output.status.success(), "exit status must be success");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("server_port = 4040"), "must show default server_port: {stdout}");
-    assert!(stdout.contains("server_host = \"127.0.0.1\""), "must show default server_host: {stdout}");
+    assert!(
+        stdout.contains("server_port = 4040"),
+        "must show default server_port: {stdout}"
+    );
+    assert!(
+        stdout.contains("server_host = \"127.0.0.1\""),
+        "must show default server_host: {stdout}"
+    );
 }
 
 #[test]
@@ -79,7 +88,13 @@ fn test_cli_config_unknown_key_fails() {
         .output()
         .expect("runs mahcode config with unknown key");
 
-    assert!(!output.status.success(), "exit status must be non-zero for unknown key");
+    assert!(
+        !output.status.success(),
+        "exit status must be non-zero for unknown key"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("unknown configuration key"), "must report unknown key: {stderr}");
+    assert!(
+        stderr.contains("unknown configuration key"),
+        "must report unknown key: {stderr}"
+    );
 }

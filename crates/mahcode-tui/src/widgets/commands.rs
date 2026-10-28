@@ -106,20 +106,28 @@ pub fn filter_commands(catalog: &[CommandSuggestion], query: &str) -> Vec<Comman
 
     let needle = query.to_lowercase();
     let starts_with = |suggestion: &CommandSuggestion| -> bool {
-        strip_prefix_slash(suggestion.command).to_lowercase().starts_with(&needle)
-            || suggestion
-                .aliases
-                .iter()
-                .any(|alias| strip_prefix_slash(alias).to_lowercase().starts_with(&needle))
+        strip_prefix_slash(suggestion.command)
+            .to_lowercase()
+            .starts_with(&needle)
+            || suggestion.aliases.iter().any(|alias| {
+                strip_prefix_slash(alias)
+                    .to_lowercase()
+                    .starts_with(&needle)
+            })
     };
 
-    let mut matches: Vec<CommandSuggestion> =
-        catalog.iter().filter(|suggestion| starts_with(suggestion)).cloned().collect();
+    let mut matches: Vec<CommandSuggestion> = catalog
+        .iter()
+        .filter(|suggestion| starts_with(suggestion))
+        .cloned()
+        .collect();
     if matches.is_empty() {
         matches = catalog
             .iter()
             .filter(|suggestion| {
-                strip_prefix_slash(suggestion.command).to_lowercase().contains(&needle)
+                strip_prefix_slash(suggestion.command)
+                    .to_lowercase()
+                    .contains(&needle)
                     || suggestion
                         .aliases
                         .iter()
@@ -143,11 +151,7 @@ fn strip_prefix_slash(s: &str) -> &str {
 /// the top edge of `input`. It is clamped so it never crosses above `floor_y`
 /// (the bottom of the header band) and never overlaps the input itself.
 /// Returns `None` when there is no room to render even a minimal popup.
-pub fn suggestion_popup_rect(
-    input: Rect,
-    row_count: usize,
-    floor_y: u16,
-) -> Option<Rect> {
+pub fn suggestion_popup_rect(input: Rect, row_count: usize, floor_y: u16) -> Option<Rect> {
     let height = (row_count + 2).clamp(3, usize::from(u16::MAX)) as u16;
     let y = input.y.saturating_sub(height).max(floor_y);
     let height = input.y.saturating_sub(y);
@@ -215,8 +219,14 @@ impl<'a> Widget for CommandSuggestionsWidget<'a> {
             while desc_end > 0 && !suggestion.description.is_char_boundary(desc_end) {
                 desc_end -= 1;
             }
-            let desc_end_x =
-                write_text(buf, x, row_y, max_x, &suggestion.description[..desc_end], muted);
+            let desc_end_x = write_text(
+                buf,
+                x,
+                row_y,
+                max_x,
+                &suggestion.description[..desc_end],
+                muted,
+            );
             if desc_end < suggestion.description.len() && desc_end_x < max_x {
                 let cell = &mut buf[(desc_end_x, row_y)];
                 cell.set_symbol("…");

@@ -221,9 +221,8 @@ impl ContextCompactor {
             }
         }
 
-        let checkpoint = format!(
-            "<conversation-checkpoint>\n{summary}\n</conversation-checkpoint>"
-        );
+        let checkpoint =
+            format!("<conversation-checkpoint>\n{summary}\n</conversation-checkpoint>");
 
         let mut compacted = Vec::with_capacity(1 + tail.len());
         compacted.push(Message::system(session.id, checkpoint.clone()));

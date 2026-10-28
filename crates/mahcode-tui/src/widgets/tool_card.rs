@@ -225,7 +225,10 @@ impl<'a> ToolCardWidget<'a> {
             ),
             "read" | "write" | "edit" | "patch" => format!(
                 "{name} {}",
-                self.state.path().map(|path| path.to_string()).unwrap_or_default()
+                self.state
+                    .path()
+                    .map(|path| path.to_string())
+                    .unwrap_or_default()
             ),
             "subagent" | "spawn_agent" => {
                 let agent = self
@@ -250,9 +253,7 @@ impl<'a> ToolCardWidget<'a> {
         Line::from(vec![
             Span::styled(
                 icon,
-                Style::default()
-                    .fg(icon_style)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(icon_style).add_modifier(Modifier::BOLD),
             ),
             Span::styled(" ", Style::default()),
             Span::styled(
@@ -270,27 +271,34 @@ impl<'a> ToolCardWidget<'a> {
     fn render_bash(&self, lines: &mut Vec<Line<'static>>) {
         match &self.state.output {
             Some(output) if self.state.is_expanded => {
-                lines.push(Span::styled(
-                    "stdout",
-                    Style::default()
-                        .fg(self.theme.text_muted)
-                        .add_modifier(Modifier::BOLD),
-                )
-                .into());
+                lines.push(
+                    Span::styled(
+                        "stdout",
+                        Style::default()
+                            .fg(self.theme.text_muted)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                    .into(),
+                );
                 append_output_lines(
                     output.split('\n').map(|line| {
-                        (line.to_string(), Style::default().fg(self.theme.text_primary))
+                        (
+                            line.to_string(),
+                            Style::default().fg(self.theme.text_primary),
+                        )
                     }),
                     Style::default().fg(self.theme.text_muted),
                     lines,
                 );
             }
             Some(_) => {
-                lines.push(Span::styled(
-                    "... output hidden (expand to view)",
-                    Style::default().fg(self.theme.text_muted),
-                )
-                .into());
+                lines.push(
+                    Span::styled(
+                        "... output hidden (expand to view)",
+                        Style::default().fg(self.theme.text_muted),
+                    )
+                    .into(),
+                );
             }
             None => {}
         }
@@ -303,27 +311,34 @@ impl<'a> ToolCardWidget<'a> {
     fn render_file(&self, lines: &mut Vec<Line<'static>>) {
         match &self.state.output {
             Some(output) if self.state.is_expanded => {
-                lines.push(Span::styled(
-                    "content",
-                    Style::default()
-                        .fg(self.theme.text_muted)
-                        .add_modifier(Modifier::BOLD),
-                )
-                .into());
+                lines.push(
+                    Span::styled(
+                        "content",
+                        Style::default()
+                            .fg(self.theme.text_muted)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                    .into(),
+                );
                 append_output_lines(
                     output.split('\n').map(|line| {
-                        (line.to_string(), Style::default().fg(self.theme.text_primary))
+                        (
+                            line.to_string(),
+                            Style::default().fg(self.theme.text_primary),
+                        )
                     }),
                     Style::default().fg(self.theme.text_muted),
                     lines,
                 );
             }
             Some(_) => {
-                lines.push(Span::styled(
-                    "... content hidden (expand to view)",
-                    Style::default().fg(self.theme.text_muted),
-                )
-                .into());
+                lines.push(
+                    Span::styled(
+                        "... content hidden (expand to view)",
+                        Style::default().fg(self.theme.text_muted),
+                    )
+                    .into(),
+                );
             }
             None => {}
         }
@@ -333,8 +348,14 @@ impl<'a> ToolCardWidget<'a> {
     /// 1-based starting line numbers.
     fn collect_diff_entries(&self) -> (u32, u32, Vec<(char, String)>) {
         if let (Some(old_str), Some(new_str)) = (
-            self.state.arguments.get("old_string").and_then(Value::as_str),
-            self.state.arguments.get("new_string").and_then(Value::as_str),
+            self.state
+                .arguments
+                .get("old_string")
+                .and_then(Value::as_str),
+            self.state
+                .arguments
+                .get("new_string")
+                .and_then(Value::as_str),
         ) {
             return compute_contextual_diff(self.state.path(), old_str, new_str);
         }
@@ -452,7 +473,10 @@ impl<'a> ToolCardWidget<'a> {
                     let piece = truncate_to(&body, body_avail);
                     let pad = body_avail.saturating_sub(piece.chars().count());
                     row_spans.push(Span::styled(gutter, rem_num_style));
-                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), rem_text_style));
+                    row_spans.push(Span::styled(
+                        format!("{piece}{}", " ".repeat(pad)),
+                        rem_text_style,
+                    ));
                 }
                 Some((ln, _, text)) => {
                     let gutter = format!("  {ln:>2}   ");
@@ -461,7 +485,10 @@ impl<'a> ToolCardWidget<'a> {
                     let piece = truncate_to(&text, body_avail);
                     let pad = body_avail.saturating_sub(piece.chars().count());
                     row_spans.push(Span::styled(gutter, ctx_num_style));
-                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), ctx_text_style));
+                    row_spans.push(Span::styled(
+                        format!("{piece}{}", " ".repeat(pad)),
+                        ctx_text_style,
+                    ));
                 }
                 None => {
                     row_spans.push(Span::styled(" ".repeat(left_w), panel_style));
@@ -478,7 +505,10 @@ impl<'a> ToolCardWidget<'a> {
                     let piece = truncate_to(&body, body_avail);
                     let pad = body_avail.saturating_sub(piece.chars().count());
                     row_spans.push(Span::styled(gutter, add_num_style));
-                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), add_text_style));
+                    row_spans.push(Span::styled(
+                        format!("{piece}{}", " ".repeat(pad)),
+                        add_text_style,
+                    ));
                 }
                 Some((ln, _, text)) => {
                     let gutter = format!(" {ln:>2}   ");
@@ -487,7 +517,10 @@ impl<'a> ToolCardWidget<'a> {
                     let piece = truncate_to(&text, body_avail);
                     let pad = body_avail.saturating_sub(piece.chars().count());
                     row_spans.push(Span::styled(gutter, ctx_num_style));
-                    row_spans.push(Span::styled(format!("{piece}{}", " ".repeat(pad)), ctx_text_style));
+                    row_spans.push(Span::styled(
+                        format!("{piece}{}", " ".repeat(pad)),
+                        ctx_text_style,
+                    ));
                 }
                 None => {
                     row_spans.push(Span::styled(" ".repeat(right_w), panel_style));
@@ -583,45 +616,53 @@ impl<'a> ToolCardWidget<'a> {
     fn render_subagent_block(&self, lines: &mut Vec<Line<'static>>, width: u16) {
         const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
         let agent = self.state.subagent_name();
-        let (block_bg, border_fg, delegate_fg, icon_fg, accent_fg, hint_fg, status_icon, status_text) =
-            if self.state.is_error {
-                (
-                    Color::Rgb(42, 16, 22),
-                    Color::Rgb(248, 113, 113),
-                    Color::Rgb(254, 202, 202),
-                    Color::Rgb(248, 113, 113),
-                    Color::Rgb(248, 113, 113),
-                    Color::Rgb(252, 165, 165),
-                    "✗",
-                    format!("running agent - {agent} (failed)"),
-                )
-            } else if self.state.completed || self.state.output.is_some() {
-                (
-                    Color::Rgb(28, 20, 48),
-                    Color::Rgb(168, 85, 247),
-                    Color::Rgb(233, 213, 255),
-                    Color::Rgb(56, 189, 248),
-                    Color::Rgb(52, 211, 153),
-                    Color::Rgb(167, 139, 250),
-                    "✓",
-                    format!("running agent - {agent} (done)"),
-                )
-            } else {
-                let frame_idx = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| (d.as_millis() / 80) as usize % SPINNER_FRAMES.len())
-                    .unwrap_or(0);
-                (
-                    Color::Rgb(28, 20, 48),
-                    Color::Rgb(168, 85, 247),
-                    Color::Rgb(233, 213, 255),
-                    Color::Rgb(56, 189, 248),
-                    Color::Rgb(250, 204, 21),
-                    Color::Rgb(167, 139, 250),
-                    SPINNER_FRAMES[frame_idx],
-                    format!("running agent - {agent}"),
-                )
-            };
+        let (
+            block_bg,
+            border_fg,
+            delegate_fg,
+            icon_fg,
+            accent_fg,
+            hint_fg,
+            status_icon,
+            status_text,
+        ) = if self.state.is_error {
+            (
+                Color::Rgb(42, 16, 22),
+                Color::Rgb(248, 113, 113),
+                Color::Rgb(254, 202, 202),
+                Color::Rgb(248, 113, 113),
+                Color::Rgb(248, 113, 113),
+                Color::Rgb(252, 165, 165),
+                "✗",
+                format!("running agent - {agent} (failed)"),
+            )
+        } else if self.state.completed || self.state.output.is_some() {
+            (
+                Color::Rgb(28, 20, 48),
+                Color::Rgb(168, 85, 247),
+                Color::Rgb(233, 213, 255),
+                Color::Rgb(56, 189, 248),
+                Color::Rgb(52, 211, 153),
+                Color::Rgb(167, 139, 250),
+                "✓",
+                format!("running agent - {agent} (done)"),
+            )
+        } else {
+            let frame_idx = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| (d.as_millis() / 80) as usize % SPINNER_FRAMES.len())
+                .unwrap_or(0);
+            (
+                Color::Rgb(28, 20, 48),
+                Color::Rgb(168, 85, 247),
+                Color::Rgb(233, 213, 255),
+                Color::Rgb(56, 189, 248),
+                Color::Rgb(250, 204, 21),
+                Color::Rgb(167, 139, 250),
+                SPINNER_FRAMES[frame_idx],
+                format!("running agent - {agent}"),
+            )
+        };
         let border_style = Style::default()
             .fg(border_fg)
             .bg(block_bg)
@@ -700,11 +741,10 @@ impl<'a> ToolCardWidget<'a> {
         }
         if let Ok(pretty) = serde_json::to_string_pretty(&self.state.arguments) {
             for line in pretty.split('\n') {
-                lines.push(Span::styled(
-                    line.to_string(),
-                    Style::default().fg(self.theme.text_muted),
-                )
-                .into());
+                lines.push(
+                    Span::styled(line.to_string(), Style::default().fg(self.theme.text_muted))
+                        .into(),
+                );
             }
         }
     }
@@ -712,11 +752,8 @@ impl<'a> ToolCardWidget<'a> {
 
 /// Appends output lines to `lines`, truncating to the first 5 lines and
 /// appending a muted `... (+N more lines)` line when output is longer.
-fn append_output_lines<I>(
-    lines_iter: I,
-    muted_style: Style,
-    lines: &mut Vec<Line<'static>>,
-) where
+fn append_output_lines<I>(lines_iter: I, muted_style: Style, lines: &mut Vec<Line<'static>>)
+where
     I: Iterator<Item = (String, Style)>,
 {
     let items: Vec<(String, Style)> = lines_iter.collect();
@@ -735,9 +772,10 @@ fn append_output_lines<I>(
 /// Truncates `text` to at most `width` columns, always cutting on a character
 /// boundary so multi-byte characters are never split.
 fn truncate_to(text: &str, width: usize) -> String {
-    text.char_indices()
-        .nth(width)
-        .map_or_else(|| text.to_string(), |(byte_idx, _)| text[..byte_idx].to_string())
+    text.char_indices().nth(width).map_or_else(
+        || text.to_string(),
+        |(byte_idx, _)| text[..byte_idx].to_string(),
+    )
 }
 
 /// Computes a context-aware diff from `old_str` and `new_str`, identifying
@@ -941,4 +979,3 @@ impl<'a> Widget for ToolCardWidget<'a> {
         }
     }
 }
-

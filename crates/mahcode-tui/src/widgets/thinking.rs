@@ -182,10 +182,7 @@ impl<'a> ThinkingWidget<'a> {
                 Style::default().fg(self.theme.text_muted),
             ));
         } else {
-            spans.push(Span::styled(
-                "✓ ",
-                Style::default().fg(self.theme.success),
-            ));
+            spans.push(Span::styled("✓ ", Style::default().fg(self.theme.success)));
             spans.push(Span::styled(
                 "Thought",
                 Style::default()
@@ -221,4 +218,3 @@ impl<'a> Widget for ThinkingWidget<'a> {
             .render(area, buf);
     }
 }
-

@@ -11,29 +11,29 @@
 //! malformed input, `500` otherwise), so the `?` operator works directly
 //! in handlers.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
 use axum::{
+    Router,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Json, Response},
     routing::{get, post},
-    Router,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
-use crate::{
-    assets::static_handler, Database, MessageRecord, OverseerRunRecord, ProjectRecord,
-    SessionRecord, TranscriptEntry, TranscriptManager,
-};
 use crate::error::ServerError;
 use crate::mcp::mcp_handler;
 use crate::ws::ws_handler;
+use crate::{
+    Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
+    TranscriptManager, assets::static_handler,
+};
 use mahcode_agent::CancellationToken;
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
 use mahcode_provider::LlmProvider;
@@ -44,11 +44,9 @@ use mahcode_provider::LlmProvider;
 
 /// Shared state for every HTTP handler.
 ///
-/// `provider` and `event_bus` are optional handles that are not yet wired
-/// into handlers by this unit; they are populated by later units (the
-/// WebSocket bridge and model registry). `wirellm_url`/`wirellm_key` carry
-/// the config-driven WireLLM gateway connection details resolved by
-/// [`crate::dispatch::resolve_provider`].
+/// `provider` and `event_bus` are runtime handles. The model registry and
+/// optional default are copied from the CLI's resolved config. `wirellm_url`/
+/// `wirellm_key` carry explicitly configured gateway connection details.
 #[derive(Clone)]
 pub struct AppState {
     pub db: Arc<Database>,
@@ -62,6 +60,10 @@ pub struct AppState {
     pub wirellm_url: Option<String>,
     /// Configured API key for the WireLLM gateway, if any.
     pub wirellm_key: Option<String>,
+    /// Models explicitly declared in the user's configuration.
+    pub models: BTreeMap<String, ConfiguredModel>,
+    /// Optional default model; guaranteed to name an entry in `models`.
+    pub default_model: Option<String>,
     pub event_bus: EventBus,
 }
 
@@ -83,15 +85,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route(
             "/api/sessions/{id}",
-            get(get_session).patch(update_session).delete(delete_session),
+            get(get_session)
+                .patch(update_session)
+                .delete(delete_session),
         )
         .route("/api/sessions/{id}/messages", get(list_messages))
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
-        .route(
-            "/api/sessions/{id}/overseer/runs",
-            get(list_overseer_runs),
-        )
+        .route("/api/sessions/{id}/overseer/runs", get(list_overseer_runs))
         .route("/api/models", get(list_models))
         .route("/api/agents", get(list_agents))
         .route("/api/ws", get(ws_handler))
@@ -206,14 +207,13 @@ async fn create_session(
         return Err(ServerError::NotFoundProject(payload.project_id.clone()));
     }
 
-    let parent_session_id = match &payload.parent_session_id {
-        Some(pid) => Some(
-            SessionId::from_str(pid).map_err(|_| {
+    let parent_session_id =
+        match &payload.parent_session_id {
+            Some(pid) => Some(SessionId::from_str(pid).map_err(|_| {
                 ServerError::BadRequest(format!("invalid parent_session_id: {pid}"))
-            })?,
-        ),
-        None => None,
-    };
+            })?),
+            None => None,
+        };
 
     let mut session = Session::new(&payload.agent, &payload.project_id, parent_session_id);
     session.title = payload.title;
@@ -265,7 +265,9 @@ async fn update_session(
         None => return Err(ServerError::NotFoundSession(id.clone())),
     };
     if let Some(title) = payload.title {
-        state.db.update_session_title(&session_id, Some(title.clone()))?;
+        state
+            .db
+            .update_session_title(&session_id, Some(title.clone()))?;
         session.title = Some(title);
     }
     if let Some(status) = payload.status {
@@ -381,7 +383,9 @@ async fn list_overseer_runs(
     if state.db.get_session(&session_id)?.is_none() {
         return Err(ServerError::NotFoundSession(id));
     }
-    let runs = state.db.list_overseer_runs(Some(&session_id), query.limit)?;
+    let runs = state
+        .db
+        .list_overseer_runs(Some(&session_id), query.limit)?;
     Ok(Json(runs))
 }
 
@@ -389,24 +393,39 @@ async fn list_overseer_runs(
 // Models & agents
 // ---------------------------------------------------------------------------
 
-/// `GET /api/models` — configured models and provider status.
-async fn list_models(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<ModelInfo>>, ServerError> {
-    let mut models = Vec::new();
-    if let Some(provider) = &state.provider {
-        models.push(ModelInfo {
-            provider: provider.provider_name().to_string(),
-            status: "configured".to_string(),
-        });
-    }
-    Ok(Json(models))
+/// `GET /api/models` — explicitly configured models.
+async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo>>, ServerError> {
+    Ok(Json(
+        state
+            .models
+            .iter()
+            .map(|(id, model)| ModelInfo {
+                id: id.clone(),
+                provider: id
+                    .split_once('/')
+                    .map_or("", |(provider, _)| provider)
+                    .to_string(),
+                name: model.name.clone().unwrap_or_else(|| id.clone()),
+                status: "configured".to_string(),
+                is_active: state.default_model.as_deref() == Some(id.as_str()),
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ConfiguredModel {
+    pub name: Option<String>,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
+    pub id: String,
     pub provider: String,
+    pub name: String,
     pub status: String,
+    pub is_active: bool,
 }
 
 /// `GET /api/agents` — discovered agents.
@@ -450,7 +469,8 @@ struct ApiError {
 /// Parse a path segment into a [`SessionId`], yielding `400 Bad Request`
 /// for anything that is not a valid UUID.
 fn parse_session_id(id: &str) -> Result<SessionId, ServerError> {
-    SessionId::from_str(id).map_err(|_| ServerError::BadRequest(format!("invalid session id: {id}")))
+    SessionId::from_str(id)
+        .map_err(|_| ServerError::BadRequest(format!("invalid session id: {id}")))
 }
 
 // ---------------------------------------------------------------------------

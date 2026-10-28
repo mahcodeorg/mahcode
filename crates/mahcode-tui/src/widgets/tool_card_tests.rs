@@ -45,7 +45,10 @@ fn tool_card_state_bash_defaults() {
     let state = ToolCardState::bash("echo hi".to_string());
     assert_eq!(state.tool_name, "bash");
     assert_eq!(state.command(), Some("echo hi"));
-    assert_eq!(state.arguments.get("command").and_then(|v| v.as_str()), Some("echo hi"));
+    assert_eq!(
+        state.arguments.get("command").and_then(|v| v.as_str()),
+        Some("echo hi")
+    );
     assert!(state.output.is_none());
     assert!(!state.is_error);
     assert!(!state.is_expanded);
@@ -144,9 +147,8 @@ fn tool_card_title_shows_status_icon_and_argument() {
 
 #[test]
 fn tool_card_output_truncates_after_five_lines() {
-    let mut state = ToolCardState::bash("ls").with_output(
-        "a.txt\nb.txt\nc.txt\nd.txt\ne.txt\nf.txt\n".to_string(),
-    );
+    let mut state = ToolCardState::bash("ls")
+        .with_output("a.txt\nb.txt\nc.txt\nd.txt\ne.txt\nf.txt\n".to_string());
     state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
@@ -281,11 +283,17 @@ fn tool_card_widget_diff_colors() {
 
     // Backgrounds run full width: the padding cell at the right edge is still colored.
     assert_eq!(
-        buf.cell((78, 2)).expect("removed line extends to the right edge").style().bg,
+        buf.cell((78, 2))
+            .expect("removed line extends to the right edge")
+            .style()
+            .bg,
         Some(Color::Rgb(50, 20, 20))
     );
     assert_eq!(
-        buf.cell((78, 3)).expect("added line extends to the right edge").style().bg,
+        buf.cell((78, 3))
+            .expect("added line extends to the right edge")
+            .style()
+            .bg,
         Some(Color::Rgb(20, 50, 20))
     );
 
@@ -480,8 +488,16 @@ fn tool_card_widget_renders_diff_from_old_and_new_string_arguments() {
     // Verify colors
     let removed_row = &buf.content()[(2 * 80)..(3 * 80)];
     let added_row = &buf.content()[(3 * 80)..(4 * 80)];
-    assert!(removed_row.iter().any(|c| c.style().bg == Some(Color::Rgb(50, 20, 20))));
-    assert!(added_row.iter().any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20))));
+    assert!(
+        removed_row
+            .iter()
+            .any(|c| c.style().bg == Some(Color::Rgb(50, 20, 20)))
+    );
+    assert!(
+        added_row
+            .iter()
+            .any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20)))
+    );
 }
 
 #[test]
@@ -492,10 +508,7 @@ fn compute_contextual_diff_separates_context_from_added_lines() {
     assert_eq!(new_start, 2);
     assert_eq!(
         entries,
-        vec![
-            (' ', "hey".to_string()),
-            ('+', "hey".to_string()),
-        ]
+        vec![(' ', "hey".to_string()), ('+', "hey".to_string()),]
     );
 }
 
@@ -522,6 +535,14 @@ fn tool_card_widget_renders_opencode_split_diff_block_at_wide_viewport() {
     assert!(text.contains("← Edit hello.txt"));
     assert!(text.contains("+ hey"));
     // Panel dark background (#141414) and dark green added background (#143214) are present.
-    assert!(buf.content().iter().any(|c| c.style().bg == Some(Color::Rgb(20, 20, 20))));
-    assert!(buf.content().iter().any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20))));
+    assert!(
+        buf.content()
+            .iter()
+            .any(|c| c.style().bg == Some(Color::Rgb(20, 20, 20)))
+    );
+    assert!(
+        buf.content()
+            .iter()
+            .any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20)))
+    );
 }

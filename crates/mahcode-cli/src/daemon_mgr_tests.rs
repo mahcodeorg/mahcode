@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use super::{check_daemon_health, ensure_daemon_running, open_browser};
 use crate::config::MahcodeConfig;
 use crate::error::CliError;
-use super::{check_daemon_health, ensure_daemon_running, open_browser};
 
 const HEALTH_OK: &str = r#"{"status":"ok","version":"0.1.0"}"#;
 

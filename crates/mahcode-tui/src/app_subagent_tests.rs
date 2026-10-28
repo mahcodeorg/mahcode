@@ -2,13 +2,13 @@
 //! Tests live in this sibling file per the project's mandatory test-separation
 //! rule: never at the bottom of `app.rs`.
 
-use super::app_tests::{char_key, enter, esc, render_app, tab, type_text, up, buf_text, ws_sender};
 use super::App;
-use crate::{SidePanelMode, SubagentInfo};
-use mahcode_core::{SessionId, SystemEvent};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::Rect;
+use super::app_tests::{buf_text, char_key, enter, esc, render_app, tab, type_text, up, ws_sender};
 use crate::WsServerMessage;
+use crate::{SidePanelMode, SubagentInfo};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mahcode_core::{SessionId, SystemEvent};
+use ratatui::layout::Rect;
 
 fn subagent_app() -> App {
     let mut app = App::new();
@@ -95,32 +95,49 @@ fn subagent_status_updates_on_completed_and_failed_events() {
     let mut app = App::new();
     let parent = SessionId::new();
     let child = SessionId::new();
-    app.handle_server_message(WsServerMessage::Subscribed { session_id: Some(parent) }, &ws_sender());
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentSpawned {
-        parent_session_id: parent,
-        child_session_id: child,
-        agent: "researcher".to_string(),
-    }), &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(parent),
+        },
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentSpawned {
+            parent_session_id: parent,
+            child_session_id: child,
+            agent: "researcher".to_string(),
+        }),
+        &ws_sender(),
+    );
     assert_eq!(app.subagents[0].status, "running");
 
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentCompleted {
-        parent_session_id: parent,
-        child_session_id: child,
-        success: true,
-    }), &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentCompleted {
+            parent_session_id: parent,
+            child_session_id: child,
+            success: true,
+        }),
+        &ws_sender(),
+    );
     assert_eq!(app.subagents[0].status, "completed");
 
     let failing = SessionId::new();
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentSpawned {
-        parent_session_id: parent,
-        child_session_id: failing,
-        agent: "frontend-coder".to_string(),
-    }), &ws_sender());
-    app.handle_server_message(WsServerMessage::Event(SystemEvent::SubagentCompleted {
-        parent_session_id: parent,
-        child_session_id: failing,
-        success: false,
-    }), &ws_sender());
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentSpawned {
+            parent_session_id: parent,
+            child_session_id: failing,
+            agent: "frontend-coder".to_string(),
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentCompleted {
+            parent_session_id: parent,
+            child_session_id: failing,
+            success: false,
+        }),
+        &ws_sender(),
+    );
     assert_eq!(app.subagents[1].status, "failed");
 }
 

@@ -3,8 +3,8 @@
 //! Shared helpers live in `app_tests.rs` and are re-exported here via
 //! `pub(crate)`.
 
-use super::app_tests::{buf_text, enter, esc, render_app, tab, type_text, up, ws_sender};
 use super::CommandSuggestionState;
+use super::app_tests::{buf_text, enter, esc, render_app, tab, type_text, up, ws_sender};
 use crate::{App, TuiModal};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
@@ -28,7 +28,8 @@ fn slash_new_and_rename_execute_session_commands() {
     let mut app = App::new();
     let sid = mahcode_core::SessionId::new();
     app.active_session_id = Some(sid);
-    app.transcript.push(crate::TranscriptItem::User("hello".to_string()));
+    app.transcript
+        .push(crate::TranscriptItem::User("hello".to_string()));
 
     // `/rename` without args opens the Rename session modal.
     type_text(&mut app, "/rename", &ws_sender());
@@ -227,7 +228,10 @@ fn render_shows_suggestions_popup_above_input() {
         }
     }
     let (_, row) = found.expect("the highlighted suggestion row is rendered");
-    assert!(row < input_y, "suggestion row {row} is not above the input at {input_y}");
+    assert!(
+        row < input_y,
+        "suggestion row {row} is not above the input at {input_y}"
+    );
 }
 
 #[test]
@@ -279,7 +283,7 @@ fn slash_compact_sends_compact_ws_command_streams_summary_and_recalculates_token
         cmd,
         crate::WsCommand::Compact {
             session_id: sid,
-            model: Some("main".to_string()),
+            model: None,
         }
     );
 

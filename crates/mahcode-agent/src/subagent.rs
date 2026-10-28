@@ -4,7 +4,7 @@
 //! the [`AgentRegistry`], and the [`SubagentTool`] which spawns hierarchical
 //! child sessions (foreground and background) following the OpenCode model.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -99,18 +99,15 @@ impl AgentProfile {
             }
         };
 
-        let fm: AgentProfileFrontmatter =
-            serde_yaml::from_str(frontmatter).map_err(|e| {
-                AgentError::Serialization(format!("invalid agent profile frontmatter: {e}"))
-            })?;
+        let fm: AgentProfileFrontmatter = serde_yaml::from_str(frontmatter).map_err(|e| {
+            AgentError::Serialization(format!("invalid agent profile frontmatter: {e}"))
+        })?;
 
         let name = fm
             .name
             .or_else(|| fallback_name.map(str::to_string))
             .ok_or_else(|| {
-                AgentError::Serialization(
-                    "agent profile frontmatter missing 'name'".to_string(),
-                )
+                AgentError::Serialization("agent profile frontmatter missing 'name'".to_string())
             })?;
         let description = fm.description.unwrap_or_default();
         let system_prompt = fm
@@ -293,8 +290,7 @@ fn discover_dir(dir: PathBuf, registry: &mut AgentRegistry) {
     }
 }
 
-/// Normalize a model identifier by stripping any `"wirellm/"` prefix and
-/// treating empty / `"default"` / `"inherit"` values as unset (`None`).
+/// Treat empty / `"default"` / `"inherit"` values as unset (`None`).
 fn normalize_model_id(raw: Option<&str>) -> Option<String> {
     let trimmed = raw?.trim();
     if trimmed.is_empty()
@@ -303,12 +299,7 @@ fn normalize_model_id(raw: Option<&str>) -> Option<String> {
     {
         return None;
     }
-    let stripped = trimmed.strip_prefix("wirellm/").unwrap_or(trimmed);
-    if stripped.is_empty() {
-        None
-    } else {
-        Some(stripped.to_string())
-    }
+    Some(trimmed.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +370,8 @@ pub struct SubagentTool {
     /// Active model inherited from the parent session when neither the call
     /// arguments nor the profile specify a concrete model.
     default_model: Option<String>,
+    /// Configured model IDs allowed for explicit/profile child model choices.
+    available_models: HashSet<String>,
 }
 
 impl SubagentTool {
@@ -398,6 +391,7 @@ impl SubagentTool {
             event_bus,
             workspace_root,
             default_model: None,
+            available_models: HashSet::new(),
         }
     }
 
@@ -415,6 +409,12 @@ impl SubagentTool {
         self
     }
 
+    /// Restrict explicit/profile model choices to configured model IDs.
+    pub fn with_available_models(mut self, models: impl IntoIterator<Item = String>) -> Self {
+        self.available_models = models.into_iter().collect();
+        self
+    }
+
     /// Resolve or synthesize an [`AgentProfile`] from the invocation arguments.
     fn resolve_profile(&self, args: &SubagentArgs) -> Result<AgentProfile, ToolError> {
         let requested_name = args
@@ -425,7 +425,12 @@ impl SubagentTool {
             .filter(|s| !s.is_empty());
 
         // 1. If `path` is specified, try loading the markdown profile from disk.
-        let mut base_profile = if let Some(raw_path) = args.path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let mut base_profile = if let Some(raw_path) = args
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             let candidate = Path::new(raw_path);
             let resolved = if candidate.is_absolute() {
                 candidate.to_path_buf()
@@ -438,8 +443,16 @@ impl SubagentTool {
                 .or(requested_name)
                 .unwrap_or("agent");
             match std::fs::read_to_string(&resolved) {
-                Ok(content) => AgentProfile::parse_markdown_with_fallback_name(&content, Some(stem))
-                    .map_err(|e| ToolError::InvalidArguments(format!("invalid agent file '{}': {e}", resolved.display())))?,
+                Ok(content) => {
+                    AgentProfile::parse_markdown_with_fallback_name(&content, Some(stem)).map_err(
+                        |e| {
+                            ToolError::InvalidArguments(format!(
+                                "invalid agent file '{}': {e}",
+                                resolved.display()
+                            ))
+                        },
+                    )?
+                }
                 Err(e) => {
                     return Err(ToolError::NotFound(format!(
                         "agent file not found at '{}': {e}",
@@ -474,16 +487,22 @@ impl SubagentTool {
                 model: None,
                 mode: None,
                 tools: None,
-                system_prompt: "You are an autonomous subagent process spawned to complete a focused task. \
+                system_prompt:
+                    "You are an autonomous subagent process spawned to complete a focused task. \
                     Use the available tools, verify your work, and return a clear, concise result."
-                    .to_string(),
+                        .to_string(),
             }
         };
 
         if let Some(name) = requested_name {
             base_profile.name = name.to_string();
         }
-        if let Some(sys) = args.system_prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(sys) = args
+            .system_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             base_profile.system_prompt = sys.to_string();
         }
         if let Some(tools) = &args.tools {
@@ -494,6 +513,14 @@ impl SubagentTool {
         base_profile.model = normalize_model_id(args.model.as_deref())
             .or_else(|| normalize_model_id(base_profile.model.as_deref()))
             .or_else(|| self.default_model.clone());
+
+        if let Some(model) = &base_profile.model {
+            if !self.available_models.is_empty() && !self.available_models.contains(model) {
+                return Err(ToolError::InvalidArguments(format!(
+                    "subagent model '{model}' is not configured"
+                )));
+            }
+        }
 
         Ok(base_profile)
     }
@@ -534,7 +561,10 @@ impl SubagentTool {
             instruction_files: Vec::new(),
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
-            model: profile.model.clone(),
+            model: profile
+                .model
+                .as_deref()
+                .and_then(|model| model.split_once('/').map(|(_, model)| model.to_string())),
         };
         let context_assembler = ContextAssembler::new(context_config);
 
@@ -572,10 +602,7 @@ impl SubagentTool {
 
         let result = runner.run_turn(Some(task), cancel_token).await;
 
-        let success = matches!(
-            result,
-            Ok(crate::runner::TurnResult::Completed { .. })
-        );
+        let success = matches!(result, Ok(crate::runner::TurnResult::Completed { .. }));
         if let Some(parent_session_id) = parent_session_id {
             let _ = self.event_bus.publish(SystemEvent::SubagentCompleted {
                 parent_session_id,
@@ -585,18 +612,14 @@ impl SubagentTool {
         }
 
         match result {
-            Ok(crate::runner::TurnResult::Completed {
-                final_message, ..
-            }) => Ok(ToolResult {
+            Ok(crate::runner::TurnResult::Completed { final_message, .. }) => Ok(ToolResult {
                 call_id: call_id.to_string(),
                 output: final_message.content,
                 is_error: false,
             }),
-            Ok(crate::runner::TurnResult::QuestionAsked { .. }) => {
-                Err(ToolError::ExecutionFailed(
-                    "subagent requested an interactive question".to_string(),
-                ))
-            }
+            Ok(crate::runner::TurnResult::QuestionAsked { .. }) => Err(ToolError::ExecutionFailed(
+                "subagent requested an interactive question".to_string(),
+            )),
             Err(error) => Err(ToolError::ExecutionFailed(error.to_string())),
         }
     }
@@ -648,10 +671,7 @@ impl SubagentTool {
 
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;
 
-            let success = matches!(
-                result,
-                Ok(crate::runner::TurnResult::Completed { .. })
-            );
+            let success = matches!(result, Ok(crate::runner::TurnResult::Completed { .. }));
 
             let _ = event_bus.publish(SystemEvent::SubagentCompleted {
                 parent_session_id,
@@ -773,7 +793,8 @@ impl AsyncTool for SubagentTool {
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| {
                     ToolError::InvalidArguments(
-                        "missing required `prompt` (or `task`) argument for spawned agent".to_string(),
+                        "missing required `prompt` (or `task`) argument for spawned agent"
+                            .to_string(),
                     )
                 })?
                 .to_string();
@@ -786,22 +807,25 @@ impl AsyncTool for SubagentTool {
 
             let profile = self.resolve_profile(&args)?;
 
-            let child_session = Session::new(
-                profile.name.clone(),
-                "subagent",
-                Some(ctx.session_id),
-            );
+            let child_session =
+                Session::new(profile.name.clone(), "subagent", Some(ctx.session_id));
 
             let allowed_tools = profile.tools.as_deref();
-            let child_tools = self.build_child_registry(
-                allowed_tools.map(|names| names.to_vec()).as_deref(),
-            );
+            let child_tools =
+                self.build_child_registry(allowed_tools.map(|names| names.to_vec()).as_deref());
 
             match mode {
                 "foreground" => {
                     let cancel_token = CancellationToken::shared(ctx.cancellation_flag.clone());
-                    self.run_foreground(&profile, &task, child_session, child_tools, cancel_token, call_id)
-                        .await
+                    self.run_foreground(
+                        &profile,
+                        &task,
+                        child_session,
+                        child_tools,
+                        cancel_token,
+                        call_id,
+                    )
+                    .await
                 }
                 "background" => {
                     self.run_background(&profile, task, child_session, child_tools, call_id)

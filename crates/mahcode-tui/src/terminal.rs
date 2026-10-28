@@ -6,10 +6,10 @@
 //! state even across panics or early returns.
 
 use crate::TuiError;
-use crossterm::execute;
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
 };
+use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -63,8 +63,7 @@ impl TerminalGuard {
             DisableMouseCapture
         )
         .map_err(|e| TuiError::Crossterm(e.to_string()))?;
-        disable_raw_mode()
-            .map_err(|e| TuiError::Crossterm(e.to_string()))?;
+        disable_raw_mode().map_err(|e| TuiError::Crossterm(e.to_string()))?;
         self.active = false;
         Ok(())
     }

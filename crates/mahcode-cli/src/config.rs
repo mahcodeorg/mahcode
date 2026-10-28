@@ -10,6 +10,7 @@
 //! fall through to the next higher-priority layer.
 
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::CliError;
@@ -17,15 +18,18 @@ use crate::error::CliError;
 /// Top-level mahcode configuration deserialized from TOML files.
 #[derive(Debug, Clone, Deserialize)]
 pub struct MahcodeConfig {
-    /// Default LLM model used when `--model` is not supplied on the command line.
+    /// Default model ID. It must also appear as a key in `models`.
     pub default_model: Option<String>,
+    /// Explicit model catalog keyed by stable `provider/model-id` identifiers.
+    #[serde(default)]
+    pub models: BTreeMap<String, ConfiguredModel>,
     /// Default agent name used when `--agent` is not supplied on the command line.
     pub default_agent: Option<String>,
     /// TCP port the daemon binds to (default 4040).
     pub server_port: Option<u16>,
     /// Host the daemon binds to (default "127.0.0.1").
     pub server_host: Option<String>,
-    /// Base URL of the WireLLM gateway, if any.
+    /// Base URL of an explicitly configured WireLLM gateway, if any.
     pub wirellm_url: Option<String>,
     /// API key for the WireLLM gateway, if any.
     pub wirellm_key: Option<String>,
@@ -33,14 +37,22 @@ pub struct MahcodeConfig {
     pub provider: Option<String>,
 }
 
+/// User-facing metadata for one explicitly configured model.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct ConfiguredModel {
+    /// Display name. When omitted, the stable model ID is displayed.
+    pub name: Option<String>,
+}
+
 impl Default for MahcodeConfig {
     fn default() -> Self {
         Self {
-            default_model: Some("main".to_string()),
+            default_model: None,
+            models: BTreeMap::new(),
             default_agent: None,
             server_port: Some(4040),
             server_host: Some("127.0.0.1".to_string()),
-            wirellm_url: Some("http://127.0.0.1:8765/v1".to_string()),
+            wirellm_url: None,
             wirellm_key: None,
             provider: None,
         }
@@ -48,6 +60,19 @@ impl Default for MahcodeConfig {
 }
 
 impl MahcodeConfig {
+    /// Apply a one-invocation model override only when its ID is configured.
+    pub fn apply_model_override(&mut self, model: Option<&str>) -> Result<(), CliError> {
+        if let Some(model) = model {
+            if !self.models.contains_key(model) {
+                return Err(CliError::Config(format!(
+                    "model '{model}' is not present in the configured models"
+                )));
+            }
+            self.default_model = Some(model.to_string());
+        }
+        Ok(())
+    }
+
     /// Effective server port, falling back to the built-in default of 4040.
     pub fn server_port(&self) -> u16 {
         self.server_port.unwrap_or(4040)
@@ -65,6 +90,7 @@ impl MahcodeConfig {
         if other.default_model.is_some() {
             self.default_model = other.default_model.clone();
         }
+        self.models.extend(other.models.clone());
         if other.default_agent.is_some() {
             self.default_agent = other.default_agent.clone();
         }
@@ -141,6 +167,26 @@ pub fn load_config(
 
     if let Some(path) = custom_path {
         apply_layer(&mut config, path, true)?;
+    }
+
+    if let Some(default_model) = config.default_model.as_deref() {
+        if !config.models.contains_key(default_model) {
+            return Err(CliError::Config(format!(
+                "default_model '{default_model}' is not present in the configured models"
+            )));
+        }
+    }
+    for model_id in config.models.keys() {
+        let Some((provider, name)) = model_id.split_once('/') else {
+            return Err(CliError::Config(format!(
+                "model ID '{model_id}' must use provider/model-id format"
+            )));
+        };
+        if provider.trim().is_empty() || name.trim().is_empty() {
+            return Err(CliError::Config(format!(
+                "model ID '{model_id}' must include both a provider and model name"
+            )));
+        }
     }
 
     Ok(config)

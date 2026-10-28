@@ -29,7 +29,9 @@ fn e_key() -> KeyEvent {
 fn running(session: SessionId) -> (App, SessionId) {
     let mut app = App::new();
     app.handle_server_message(
-        WsServerMessage::Subscribed { session_id: Some(session) },
+        WsServerMessage::Subscribed {
+            session_id: Some(session),
+        },
         &ws_sender(),
     );
     app.is_running = true;
@@ -48,7 +50,9 @@ fn assert_queued_message_sent(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<WsCommand>,
     expected: &str,
 ) {
-    let command = rx.try_recv().expect("a SendMessage command should be dispatched");
+    let command = rx
+        .try_recv()
+        .expect("a SendMessage command should be dispatched");
     assert!(
         matches!(command, WsCommand::SendMessage { ref content, .. } if content == expected),
         "expected SendMessage of {expected:?}, got {command:?}"
@@ -91,11 +95,12 @@ fn multiple_messages_can_be_queued_while_running() {
     );
     assert!(app.input.is_empty());
     assert_eq!(app.transcript.items().len(), 4);
-    assert!(app
-        .transcript
-        .items()
-        .iter()
-        .all(|item| matches!(item, TranscriptItem::QueuedUser { .. })));
+    assert!(
+        app.transcript
+            .items()
+            .iter()
+            .all(|item| matches!(item, TranscriptItem::QueuedUser { .. }))
+    );
     assert!(app.is_running);
 }
 

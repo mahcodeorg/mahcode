@@ -61,6 +61,8 @@ async fn spawn_daemon(port: u16, dir: &std::path::Path) -> tokio::sync::oneshot:
         pid_file: dir.join("daemon.pid"),
         db_path: dir.join("daemon.db"),
         transcripts_dir: dir.join("transcripts"),
+        models: Default::default(),
+        default_model: None,
     };
     tokio::spawn(async move {
         let _ = start_server(config, Some(rx), None, None).await;
@@ -72,7 +74,10 @@ async fn spawn_daemon(port: u16, dir: &std::path::Path) -> tokio::sync::oneshot:
 async fn wait_for_health(port: u16) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
-        if check_daemon_health("127.0.0.1", port).await.unwrap_or(false) {
+        if check_daemon_health("127.0.0.1", port)
+            .await
+            .unwrap_or(false)
+        {
             return;
         }
         if std::time::Instant::now() >= deadline {
@@ -109,13 +114,9 @@ fn handle_config_known_key_and_full_dump_succeed() {
 #[tokio::test]
 async fn handle_serve_rejects_invalid_listen_address() {
     let config = MahcodeConfig::default();
-    let err = handle_serve(
-        Some(0),
-        Some("not-an-address".to_string()),
-        &config,
-    )
-    .await
-    .unwrap_err();
+    let err = handle_serve(Some(0), Some("not-an-address".to_string()), &config)
+        .await
+        .unwrap_err();
     assert!(matches!(err, CliError::Server(_)));
 }
 
@@ -166,16 +167,13 @@ async fn handle_run_without_prompt_delegates_to_tui() {
     // `ensure_daemon_running` is invoked and before the TUI event loop ever
     // starts. That proves `handle_run(None, ...)` delegates to `handle_tui`
     // (passing the session through) instead of running an inline agent turn.
-    let err = handle_run(
-        None,
-        Some("invalid-session-uuid".into()),
-        &config,
-    )
-    .await
-    .unwrap_err();
+    let err = handle_run(None, Some("invalid-session-uuid".into()), &config)
+        .await
+        .unwrap_err();
     assert!(matches!(err, CliError::Config(_)), "{err:?}");
     assert!(
-        err.to_string().contains("invalid session id 'invalid-session-uuid'"),
+        err.to_string()
+            .contains("invalid session id 'invalid-session-uuid'"),
         "{err:?}"
     );
 }
@@ -245,8 +243,9 @@ async fn resolve_or_create_session_creates_interactive_session_when_empty() {
     wait_for_health(port).await;
 
     let base_url = format!("http://127.0.0.1:{port}");
-    let session_id =
-        resolve_or_create_session(&base_url).await.expect("session resolves when daemon is empty");
+    let session_id = resolve_or_create_session(&base_url)
+        .await
+        .expect("session resolves when daemon is empty");
 
     let client = reqwest::Client::new();
     let sessions: Vec<SessionRecord> = client
@@ -411,11 +410,17 @@ fn quit_key() -> KeyEvent {
 fn ctrl_c_always_quits() {
     // `Ctrl+C` quits on an empty buffer...
     let app = App::new();
-    assert!(tui_should_quit(ctrl_c(), &app), "Ctrl+C on an empty buffer quits");
+    assert!(
+        tui_should_quit(ctrl_c(), &app),
+        "Ctrl+C on an empty buffer quits"
+    );
     // ...even with a non-empty input buffer...
     let mut app = App::new();
     app.input.insert_char('x');
-    assert!(tui_should_quit(ctrl_c(), &app), "Ctrl+C quits with a non-empty buffer");
+    assert!(
+        tui_should_quit(ctrl_c(), &app),
+        "Ctrl+C quits with a non-empty buffer"
+    );
     // ...and even with a modal open.
     app.active_modal = Some(TuiModal::Help);
     assert!(
@@ -449,7 +454,10 @@ fn non_quit_keys_never_exit() {
         KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE), // plain `c`, no Ctrl
         KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
     ] {
-        assert!(!tui_should_quit(key, &app), "{key:?} should not quit the TUI");
+        assert!(
+            !tui_should_quit(key, &app),
+            "{key:?} should not quit the TUI"
+        );
     }
 }
 

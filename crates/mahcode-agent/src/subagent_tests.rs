@@ -15,8 +15,12 @@ use super::{AgentProfile, AgentRegistry, SubagentTool};
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
-use mahcode_core::{EventBus, MessageId, Role, SessionId, SystemEvent, TokenUsage, ToolCall, ToolResult};
-use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta};
+use mahcode_core::{
+    EventBus, MessageId, Role, SessionId, SystemEvent, TokenUsage, ToolCall, ToolResult,
+};
+use mahcode_provider::{
+    BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
+};
 
 // ---------------------------------------------------------------------------
 // Mock provider
@@ -68,10 +72,7 @@ impl LlmProvider for MockProvider {
         "mock"
     }
 
-    async fn stream(
-        &self,
-        req: &CompletionRequest,
-    ) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         self.requests.lock().unwrap().push(req.clone());
         let turn = self.turns.lock().unwrap().remove(0);
         if let Some(message) = turn.error {
@@ -110,7 +111,9 @@ struct EchoTool {
 
 impl EchoTool {
     fn new(name: &str) -> Self {
-        Self { name: name.to_string() }
+        Self {
+            name: name.to_string(),
+        }
     }
 }
 
@@ -169,8 +172,17 @@ fn profile_md(name: &str, description: &str, tools: Option<&[&str]>) -> String {
 
 fn build_registry() -> AgentRegistry {
     let mut registry = AgentRegistry::default();
-    registry.register(AgentProfile::parse_markdown(&profile_md("rust-coder", "Writes Rust code", None)).unwrap());
-    registry.register(AgentProfile::parse_markdown(&profile_md("ts-coder", "Writes TypeScript code", Some(&["read"]))).unwrap());
+    registry.register(
+        AgentProfile::parse_markdown(&profile_md("rust-coder", "Writes Rust code", None)).unwrap(),
+    );
+    registry.register(
+        AgentProfile::parse_markdown(&profile_md(
+            "ts-coder",
+            "Writes TypeScript code",
+            Some(&["read"]),
+        ))
+        .unwrap(),
+    );
     registry
 }
 
@@ -189,13 +201,48 @@ fn build_provider_and_tool(
         tools,
         event_bus.clone(),
         dir.path().to_path_buf(),
-    );
+    )
+    .with_default_model("test-provider/test-model");
     (tool, provider, event_bus, dir)
 }
 
 // ---------------------------------------------------------------------------
 // AgentProfile::parse_markdown
 // ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn subagent_rejects_models_missing_from_configured_registry() {
+    let mut profile =
+        AgentProfile::parse_markdown(&profile_md("profile-model", "Uses an explicit model", None))
+            .unwrap();
+    profile.model = Some("provider/unknown".to_string());
+    let mut registry = AgentRegistry::default();
+    registry.register(profile);
+    let (tool, _provider, _bus, _dir) = build_provider_and_tool(registry);
+    let tool = tool.with_available_models(["provider/allowed".to_string()]);
+
+    let profile_error = tool
+        .execute(
+            &test_ctx(),
+            "profile-model-call",
+            json!({"name": "profile-model", "prompt": "run"}),
+        )
+        .await;
+    assert!(
+        matches!(profile_error, Err(ToolError::InvalidArguments(message)) if message.contains("not configured"))
+    );
+
+    let explicit_error = tool
+        .execute(
+            &test_ctx(),
+            "explicit-model-call",
+            json!({"name": "on-the-fly", "model": "provider/unknown", "prompt": "run"}),
+        )
+        .await;
+    assert!(
+        matches!(explicit_error, Err(ToolError::InvalidArguments(message)) if message.contains("not configured"))
+    );
+}
 
 #[test]
 fn test_parse_markdown_extracts_frontmatter_and_body() {
@@ -219,7 +266,10 @@ fn test_parse_markdown_parses_optional_fields() {
     assert_eq!(profile.description, "");
     assert_eq!(profile.model, Some("claude-3-5-sonnet".to_string()));
     assert_eq!(profile.mode, Some("background".to_string()));
-    assert_eq!(profile.tools, Some(vec!["read".to_string(), "write".to_string()]));
+    assert_eq!(
+        profile.tools,
+        Some(vec!["read".to_string(), "write".to_string()])
+    );
     assert_eq!(profile.system_prompt, "Do everything.");
 }
 
@@ -261,7 +311,8 @@ fn test_registry_get_and_register() {
     assert!(registry.is_empty());
     assert_eq!(registry.len(), 0);
 
-    let profile = AgentProfile::parse_markdown(&profile_md("rust-coder", "Writes Rust code", None)).unwrap();
+    let profile =
+        AgentProfile::parse_markdown(&profile_md("rust-coder", "Writes Rust code", None)).unwrap();
     registry.register(profile.clone());
 
     assert_eq!(registry.len(), 1);
@@ -275,7 +326,11 @@ fn test_registry_discover_scans_mahcode_agents_dir() {
     let dir = TempDir::new().unwrap();
     let agents_dir = dir.path().join(".mahcode").join("agents");
     std::fs::create_dir_all(&agents_dir).unwrap();
-    std::fs::write(agents_dir.join("rust-coder.md"), profile_md("rust-coder", "Writes Rust code", None)).unwrap();
+    std::fs::write(
+        agents_dir.join("rust-coder.md"),
+        profile_md("rust-coder", "Writes Rust code", None),
+    )
+    .unwrap();
 
     let registry = AgentRegistry::discover(dir.path(), None);
 
@@ -289,7 +344,11 @@ fn test_registry_discover_scans_opencode_agent_dir() {
     let dir = TempDir::new().unwrap();
     let agent_dir = dir.path().join(".opencode").join("agent");
     std::fs::create_dir_all(&agent_dir).unwrap();
-    std::fs::write(agent_dir.join("ts-coder.md"), profile_md("ts-coder", "Writes TS", Some(&["read"]))).unwrap();
+    std::fs::write(
+        agent_dir.join("ts-coder.md"),
+        profile_md("ts-coder", "Writes TS", Some(&["read"])),
+    )
+    .unwrap();
 
     let registry = AgentRegistry::discover(dir.path(), None);
 
@@ -310,7 +369,11 @@ fn test_registry_discover_skips_missing_dirs() {
 fn test_registry_discover_uses_config_dir() {
     let dir = TempDir::new().unwrap();
     let global_dir = TempDir::new().unwrap();
-    std::fs::write(global_dir.path().join("global.md"), profile_md("global-agent", "global", None)).unwrap();
+    std::fs::write(
+        global_dir.path().join("global.md"),
+        profile_md("global-agent", "global", None),
+    )
+    .unwrap();
 
     let registry = AgentRegistry::discover(dir.path(), Some(global_dir.path()));
 
@@ -322,11 +385,19 @@ fn test_registry_discover_uses_config_dir() {
 fn test_registry_discover_project_overrides_global() {
     let dir = TempDir::new().unwrap();
     let global_dir = TempDir::new().unwrap();
-    std::fs::write(global_dir.path().join("dup.md"), profile_md("dup", "global version", None)).unwrap();
+    std::fs::write(
+        global_dir.path().join("dup.md"),
+        profile_md("dup", "global version", None),
+    )
+    .unwrap();
 
     let project_agents = dir.path().join(".mahcode").join("agents");
     std::fs::create_dir_all(&project_agents).unwrap();
-    std::fs::write(project_agents.join("dup.md"), profile_md("dup", "project version", None)).unwrap();
+    std::fs::write(
+        project_agents.join("dup.md"),
+        profile_md("dup", "project version", None),
+    )
+    .unwrap();
 
     let registry = AgentRegistry::discover(dir.path(), Some(global_dir.path()));
 
@@ -364,13 +435,22 @@ async fn test_foreground_subagent_returns_completion_text() {
     assert_eq!(result.output, "The child says hello.");
 
     // The provider received one request with the system prompt + task. The
-    // profile declares no model, so the assembler falls back to "default"
-    // instead of deriving the model from the agent name.
+    // profile declares no model, so the configured parent model is inherited.
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].model, "default");
-    assert!(requests[0].messages.iter().any(|m| matches!(m.role, Role::System)));
-    assert!(requests[0].messages.iter().any(|m| matches!(m.role, Role::User) && m.content == "say hello"));
+    assert_eq!(requests[0].model, "test-model");
+    assert!(
+        requests[0]
+            .messages
+            .iter()
+            .any(|m| matches!(m.role, Role::System))
+    );
+    assert!(
+        requests[0]
+            .messages
+            .iter()
+            .any(|m| matches!(m.role, Role::User) && m.content == "say hello")
+    );
 }
 
 #[tokio::test]
@@ -427,7 +507,10 @@ async fn test_foreground_subagent_missing_required_arg_errors() {
 
     // Missing `task`.
     let params = json!({ "agent": "rust-coder" });
-    let err = tool.execute(&test_ctx(), "call-4", params).await.unwrap_err();
+    let err = tool
+        .execute(&test_ctx(), "call-4", params)
+        .await
+        .unwrap_err();
     assert!(matches!(err, ToolError::InvalidArguments(_)));
 }
 
@@ -491,15 +574,19 @@ async fn test_background_subagent_publishes_completion_notification() {
     for _ in 0..50 {
         if let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(100), rx.recv()).await {
             match event {
-                SystemEvent::SubagentSpawned { parent_session_id, child_session_id, agent }
-                    if child_session_id.to_string() == child_id && agent == "rust-coder" =>
-                {
+                SystemEvent::SubagentSpawned {
+                    parent_session_id,
+                    child_session_id,
+                    agent,
+                } if child_session_id.to_string() == child_id && agent == "rust-coder" => {
                     saw_spawned = true;
                     assert_eq!(parent_session_id, ctx.session_id);
                 }
-                SystemEvent::SubagentCompleted { parent_session_id, child_session_id, success }
-                    if child_session_id.to_string() == child_id =>
-                {
+                SystemEvent::SubagentCompleted {
+                    parent_session_id,
+                    child_session_id,
+                    success,
+                } if child_session_id.to_string() == child_id => {
                     saw_completed = true;
                     assert!(success);
                     assert_eq!(parent_session_id, ctx.session_id);
@@ -527,7 +614,9 @@ async fn test_background_subagent_publishes_completion_notification() {
 #[tokio::test]
 async fn test_subagent_filters_child_tools() {
     // ts-coder profile allows only `read`.
-    let profile = AgentProfile::parse_markdown(&profile_md("ts-coder", "Writes TS", Some(&["read"]))).unwrap();
+    let profile =
+        AgentProfile::parse_markdown(&profile_md("ts-coder", "Writes TS", Some(&["read"])))
+            .unwrap();
     let mut registry = AgentRegistry::default();
     registry.register(profile);
 
@@ -544,7 +633,8 @@ async fn test_subagent_filters_child_tools() {
         tools,
         event_bus,
         dir.path().to_path_buf(),
-    );
+    )
+    .with_default_model("test-provider/test-model");
 
     provider.queue_turn(ScriptedTurn {
         content: vec!["only read allowed".into()],

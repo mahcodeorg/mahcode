@@ -7,13 +7,13 @@
 //! `super::` is the crate root where runner's public items are
 //! re-exported; they are imported explicitly via `use super::{...}` below.
 
-use async_trait::async_trait;
 use super::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};
 use crate::context::{ContextAssembler, ContextConfig};
 use crate::error::AgentError;
+use async_trait::async_trait;
 use mahcode_core::{
-    tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry},
     EventBus, Role, Session, SystemEvent, TokenUsage, ToolCall, ToolResult,
+    tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry},
 };
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
@@ -81,10 +81,7 @@ impl LlmProvider for MockProvider {
         self.name
     }
 
-    async fn stream(
-        &self,
-        req: &CompletionRequest,
-    ) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         self.requests.lock().unwrap().push(req.clone());
         let turn = self.turns.lock().unwrap().remove(0);
         if let Some(message) = turn.error {
@@ -110,8 +107,8 @@ impl LlmProvider for MockProvider {
         chunks.push(StreamChunk::Done(turn.finish_reason));
 
         let delay = turn.delay_ms;
-        let stream = futures_util::stream::unfold((chunks, delay), move |(mut chunks, delay)| {
-            async move {
+        let stream =
+            futures_util::stream::unfold((chunks, delay), move |(mut chunks, delay)| async move {
                 if chunks.is_empty() {
                     return None;
                 }
@@ -120,8 +117,7 @@ impl LlmProvider for MockProvider {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                 }
                 Some((Ok(chunk), (chunks, delay)))
-            }
-        });
+            });
         Ok(Box::pin(stream))
     }
 }
@@ -198,7 +194,9 @@ impl AsyncTool for MockTool {
             if ctx.is_cancelled() {
                 return Err(ToolError::Cancelled);
             }
-            log.lock().unwrap().push((format!("{name}:end"), call_id.to_string()));
+            log.lock()
+                .unwrap()
+                .push((format!("{name}:end"), call_id.to_string()));
             if is_error {
                 return Err(ToolError::ExecutionFailed("simulated failure".into()));
             }
@@ -231,7 +229,7 @@ fn test_runner_with_config(
         instruction_files: vec![],
         workspace_root: workspace_root.to_path_buf(),
         max_context_tokens: usize::MAX,
-        model: None,
+        model: Some("test-model".to_string()),
     };
     let context_assembler = ContextAssembler::new(context_config);
     let runner = SessionRunner::new(
@@ -311,15 +309,21 @@ async fn test_text_only_response_completes_in_one_step() {
 
     let events = collect_events(&mut rx).await;
     assert!(
-        events.iter().any(|e| matches!(e, SystemEvent::ThinkingDelta { .. })),
+        events
+            .iter()
+            .any(|e| matches!(e, SystemEvent::ThinkingDelta { .. })),
         "thinking deltas published"
     );
     assert!(
-        events.iter().any(|e| matches!(e, SystemEvent::TokenDelta { .. })),
+        events
+            .iter()
+            .any(|e| matches!(e, SystemEvent::TokenDelta { .. })),
         "token deltas published"
     );
     assert!(
-        events.iter().any(|e| matches!(e, SystemEvent::StepProgress { .. })),
+        events
+            .iter()
+            .any(|e| matches!(e, SystemEvent::StepProgress { .. })),
         "step progress published"
     );
 
@@ -541,10 +545,7 @@ async fn test_cancelled_before_start_returns_cancelled() {
 
     let token = CancellationToken::new();
     token.cancel();
-    let err = runner
-        .run_turn(Some("hello"), token)
-        .await
-        .unwrap_err();
+    let err = runner.run_turn(Some("hello"), token).await.unwrap_err();
     assert!(matches!(err, AgentError::Cancelled));
 }
 
@@ -568,10 +569,7 @@ async fn test_cancellation_aborts_mid_stream() {
         token_clone.cancel();
     });
 
-    let err = runner
-        .run_turn(Some("stream me"), token)
-        .await
-        .unwrap_err();
+    let err = runner.run_turn(Some("stream me"), token).await.unwrap_err();
     handle.await.expect("cancel task joined");
     assert!(matches!(err, AgentError::Cancelled));
 
@@ -703,8 +701,14 @@ async fn test_event_bus_receives_streaming_and_tool_lifecycle_events() {
             _ => "other",
         });
     }
-    assert!(types.contains(&"thinking_delta"), "thinking deltas observed: {types:?}");
-    assert!(types.contains(&"token_delta"), "token deltas observed: {types:?}");
+    assert!(
+        types.contains(&"thinking_delta"),
+        "thinking deltas observed: {types:?}"
+    );
+    assert!(
+        types.contains(&"token_delta"),
+        "token deltas observed: {types:?}"
+    );
     assert_eq!(
         types.iter().filter(|t| **t == "tool_started").count(),
         1,
@@ -733,12 +737,16 @@ async fn test_event_bus_receives_streaming_and_tool_lifecycle_events() {
     assert_eq!(requests[0].messages.len(), 2);
     assert_eq!(requests[0].messages[0].role, Role::System);
     assert_eq!(requests[0].messages[1].role, Role::User);
-    assert!(requests[1]
-        .messages
-        .iter()
-        .any(|m| matches!(m.role, Role::Assistant) && !m.tool_calls.is_empty()));
-    assert!(requests[1]
-        .messages
-        .iter()
-        .any(|m| matches!(m.role, Role::Tool)));
+    assert!(
+        requests[1]
+            .messages
+            .iter()
+            .any(|m| matches!(m.role, Role::Assistant) && !m.tool_calls.is_empty())
+    );
+    assert!(
+        requests[1]
+            .messages
+            .iter()
+            .any(|m| matches!(m.role, Role::Tool))
+    );
 }

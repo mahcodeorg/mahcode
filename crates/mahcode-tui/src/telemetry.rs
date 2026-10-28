@@ -142,7 +142,10 @@ pub(crate) fn telemetry_lines(
     )));
     lines.push(Line::from(""));
 
-    lines.push(Line::from(Span::styled("Context".to_string(), section_style)));
+    lines.push(Line::from(Span::styled(
+        "Context".to_string(),
+        section_style,
+    )));
     lines.push(Line::from(Span::styled(
         format!("{} tokens", format_tokens(total)),
         muted,
@@ -151,7 +154,10 @@ pub(crate) fn telemetry_lines(
         let percent = total.saturating_mul(100).checked_div(limit).unwrap_or(0);
         lines.push(Line::from(Span::styled(format!("{percent}% used"), muted)));
     }
-    lines.push(Line::from(Span::styled(format!("${spend:.2} spent"), muted)));
+    lines.push(Line::from(Span::styled(
+        format!("${spend:.2} spent"),
+        muted,
+    )));
     lines.push(Line::from(""));
 
     // ▼ Overseer — watcher, onstop, compact (idle by default).
@@ -167,10 +173,7 @@ pub(crate) fn telemetry_lines(
         };
         lines.push(Line::from(vec![
             Span::styled("● ".to_string(), Style::default().fg(color)),
-            Span::styled(
-                format!("{:<STATUS_NAME_WIDTH$}", row.name),
-                muted,
-            ),
+            Span::styled(format!("{:<STATUS_NAME_WIDTH$}", row.name), muted),
             Span::styled(row.status.to_string(), Style::default().fg(color)),
         ]));
     }
@@ -191,10 +194,7 @@ pub(crate) fn telemetry_lines(
         };
         lines.push(Line::from(vec![
             Span::styled("● ".to_string(), Style::default().fg(color)),
-            Span::styled(
-                format!("{:<STATUS_NAME_WIDTH$}", row.name),
-                muted,
-            ),
+            Span::styled(format!("{:<STATUS_NAME_WIDTH$}", row.name), muted),
             Span::styled(row.status.to_string(), Style::default().fg(color)),
         ]));
     }

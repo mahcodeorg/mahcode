@@ -66,9 +66,16 @@ where
 
 /// Accept one connection on `listener`, perform the server handshake, and
 /// return the stream.
-async fn accept(listener: &TcpListener) -> tokio_tungstenite::WebSocketStream<tokio::net::TcpStream> {
-    let (stream, _) = listener.accept().await.expect("incoming connection accepts");
-    accept_async(stream).await.expect("websocket handshake completes")
+async fn accept(
+    listener: &TcpListener,
+) -> tokio_tungstenite::WebSocketStream<tokio::net::TcpStream> {
+    let (stream, _) = listener
+        .accept()
+        .await
+        .expect("incoming connection accepts");
+    accept_async(stream)
+        .await
+        .expect("websocket handshake completes")
 }
 
 // ---------------------------------------------------------------------------
@@ -143,7 +150,8 @@ fn ws_server_message_serializes_with_kind_tag() {
         r#"{"kind":"pong"}"#
     );
     assert_eq!(
-        serde_json::to_string(&WsServerMessage::Subscribed { session_id: None }).expect("serializes"),
+        serde_json::to_string(&WsServerMessage::Subscribed { session_id: None })
+            .expect("serializes"),
         r#"{"kind":"subscribed","session_id":null}"#
     );
     assert_eq!(
@@ -162,7 +170,10 @@ fn ws_server_message_serializes_with_kind_tag() {
         r#"{"kind":"event","type":"thinking_delta","session_id":"00000000-0000-0000-0000-000000000000","message_id":"00000000-0000-0000-0000-000000000000","delta":"tok"}"#,
     )
     .expect("event deserializes");
-    assert!(matches!(message, WsServerMessage::Event(SystemEvent::ThinkingDelta { .. })));
+    assert!(matches!(
+        message,
+        WsServerMessage::Event(SystemEvent::ThinkingDelta { .. })
+    ));
 }
 
 #[test]
@@ -281,19 +292,18 @@ async fn subscribe_auto_subscribes_with_none_when_no_session_configured() {
             matches!(command, WsCommand::Subscribe { session_id: None }),
             "unexpected: {frame}"
         );
-        let ack = serde_json::to_string(&WsServerMessage::Subscribed {
-            session_id: None,
-        })
-        .expect("ack serializes");
+        let ack = serde_json::to_string(&WsServerMessage::Subscribed { session_id: None })
+            .expect("ack serializes");
         send_frame(&mut ws, &ack).await;
     });
 
     let message = timeout(Duration::from_secs(5), client.next())
         .await
         .expect("subscribed ack arrives");
-    assert!(
-        matches!(message, Some(WsServerMessage::Subscribed { session_id: None }))
-    );
+    assert!(matches!(
+        message,
+        Some(WsServerMessage::Subscribed { session_id: None })
+    ));
 
     drop(client);
     timeout(Duration::from_secs(5), handle)
@@ -327,8 +337,11 @@ async fn server_event_is_delivered() {
             message_id,
             delta: "thinking hard".into(),
         });
-        send_frame(&mut ws, &serde_json::to_string(&event).expect("event serializes"))
-            .await;
+        send_frame(
+            &mut ws,
+            &serde_json::to_string(&event).expect("event serializes"),
+        )
+        .await;
     });
 
     let message = timeout(Duration::from_secs(5), client.next())
@@ -370,17 +383,16 @@ async fn server_error_is_delivered() {
 
     let handle = tokio::spawn(async move {
         let mut ws = accept(&listener).await;
-        send_frame(
-            &mut ws,
-            r#"{"kind":"error","message":"something broke"}"#,
-        )
-        .await;
+        send_frame(&mut ws, r#"{"kind":"error","message":"something broke"}"#).await;
     });
 
     let message = timeout(Duration::from_secs(5), client.next())
         .await
         .expect("error arrives");
-    let Some(WsServerMessage::Error { message: error_message }) = message else {
+    let Some(WsServerMessage::Error {
+        message: error_message,
+    }) = message
+    else {
         panic!("expected error message");
     };
     assert_eq!(error_message, "something broke");
@@ -474,8 +486,7 @@ async fn reconnect_resubscribes_and_delivers_after_reconnect() {
             message_id: MessageId::new(),
             delta: "after reconnect".into(),
         });
-        send_frame(&mut ws, &serde_json::to_string(&event).expect("serializes"))
-            .await;
+        send_frame(&mut ws, &serde_json::to_string(&event).expect("serializes")).await;
     });
 
     let message = timeout(Duration::from_secs(5), client.next())

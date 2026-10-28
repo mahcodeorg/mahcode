@@ -37,7 +37,10 @@ fn drop_removes_pid_file() {
         assert!(path.exists(), "pid file exists while the guard is alive");
     }
 
-    assert!(!path.exists(), "pid file is removed when the guard is dropped");
+    assert!(
+        !path.exists(),
+        "pid file is removed when the guard is dropped"
+    );
 }
 
 #[cfg(unix)]
@@ -97,7 +100,10 @@ fn daemon_config_defaults_to_persistent_data_dir_not_temp_dir() {
     );
     if std::env::var_os("HOME").is_some() && std::env::var_os("MAHCODE_DATA_DIR").is_none() {
         assert!(
-            config.db_path.to_string_lossy().contains(".local/share/mahcode"),
+            config
+                .db_path
+                .to_string_lossy()
+                .contains(".local/share/mahcode"),
             "expected persistent ~/.local/share/mahcode directory so sessions survive OS reboots, got {:?}",
             config.db_path
         );

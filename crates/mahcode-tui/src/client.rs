@@ -104,7 +104,10 @@ pub enum TuiWsError {
 
     /// Sending a command frame over the socket failed.
     #[error("websocket send failed: {source}")]
-    Send { #[source] source: Box<tokio_tungstenite::tungstenite::Error> },
+    Send {
+        #[source]
+        source: Box<tokio_tungstenite::tungstenite::Error>,
+    },
 
     /// Serializing a command payload to JSON failed.
     #[error("failed to serialize websocket payload: {0}")]
@@ -303,12 +306,14 @@ async fn run_once(
     let command = WsCommand::Subscribe {
         session_id: config.session_id,
     };
-    let payload = serde_json::to_string(&command)
-        .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+    let payload =
+        serde_json::to_string(&command).map_err(|error| TuiWsError::Payload(error.to_string()))?;
     stream
         .send(TungsteniteMessage::text(payload))
         .await
-        .map_err(|error| TuiWsError::Send { source: Box::new(error) })?;
+        .map_err(|error| TuiWsError::Send {
+            source: Box::new(error),
+        })?;
 
     loop {
         let event = tokio::select! {

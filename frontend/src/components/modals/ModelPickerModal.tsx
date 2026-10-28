@@ -19,23 +19,8 @@ import { Modal } from "@/components/ui/Modal"
 import { cn } from "@/components/ui"
 import type { ModelInfo } from "@/types"
 
-// ---------------------------------------------------------------------------
-// Provider catalog — enriches the wire `ModelInfo` (provider + status only)
-// with display names, context windows and free-tier flags.
-// ---------------------------------------------------------------------------
-
-const PROVIDER_ORDER = ["Anthropic", "OpenAI", "Gemini", "Local"]
-
-const PROVIDER_CATALOG: Record<string, { label: string; contextWindow: number; isFree: boolean }> = {
-  Anthropic: { label: "Claude 3.5 Sonnet", contextWindow: 200_000, isFree: false },
-  OpenAI: { label: "GPT-4o", contextWindow: 128_000, isFree: false },
-  Gemini: { label: "Gemini 2.0 Flash", contextWindow: 1_000_000, isFree: true },
-  Local: { label: "Llama-3.1 8B", contextWindow: 128_000, isFree: true },
-}
-
 interface ModelEntry {
   model: ModelInfo
-  catalog: { label: string; contextWindow: number; isFree: boolean } | null
 }
 
 interface ModelPickerModalProps {
@@ -58,10 +43,7 @@ export function ModelPickerModal({
   const [highlighted, setHighlighted] = useState(-1)
 
   const entries = useMemo<ModelEntry[]>(() => {
-    return models.map((model) => ({
-      model,
-      catalog: PROVIDER_CATALOG[model.provider] ?? null,
-    }))
+    return models.map((model) => ({ model }))
   }, [models])
 
   const activeId = activeModel?.id ?? null
@@ -71,8 +53,8 @@ export function ModelPickerModal({
     return entries.filter(
       (entry) =>
         entry.model.provider.toLowerCase().includes(q) ||
-        (entry.model.name ?? entry.model.provider).toLowerCase().includes(q) ||
-        (entry.catalog?.label.toLowerCase() ?? "").includes(q),
+        (entry.model.name ?? entry.model.id ?? entry.model.provider).toLowerCase().includes(q) ||
+        (entry.model.id ?? "").toLowerCase().includes(q),
     )
   }, [entries, query])
 
@@ -83,17 +65,9 @@ export function ModelPickerModal({
       group.push(entry)
       byProvider.set(entry.model.provider, group)
     }
-    const ordered: Array<{ provider: string; entries: ModelEntry[] }> = []
-    for (const provider of PROVIDER_ORDER) {
-      const group = byProvider.get(provider)
-      if (group) {
-        ordered.push({ provider, entries: group })
-        byProvider.delete(provider)
-      }
-    }
-    for (const [provider, group] of byProvider) {
-      ordered.push({ provider, entries: group })
-    }
+    const ordered = [...byProvider.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([provider, entries]) => ({ provider, entries }))
     return ordered
   }, [filteredEntries])
 
@@ -153,11 +127,6 @@ export function ModelPickerModal({
     [flatRows, highlighted, handleSelect, onClose],
   )
 
-  const formatContextWindow = (tokens: number): string =>
-    tokens >= 1_000_000
-      ? `${(tokens / 1_000_000).toFixed(0)}m`
-      : `${(tokens / 1_000).toFixed(0)}k`
-
   if (!open) {
     return null
   }
@@ -208,19 +177,15 @@ export function ModelPickerModal({
                 <span
                   className="block px-3 py-1.5 text-[9px] font-mono text-terminal-muted uppercase tracking-wider"
                 >
-                  {group.entries.length > 1 ? group.provider : "recent"}
+                  {group.provider}
                 </span>
                 {group.entries.map((entry) => {
-                  const catalog = entry.catalog
-                  const label = entry.model.name ?? (catalog?.label ?? entry.model.provider)
-                  const contextWindow =
-                    entry.model.contextWindow ?? catalog?.contextWindow ?? 0
-                  const isFree = entry.model.isFree ?? catalog?.isFree ?? false
+                  const label = entry.model.name ?? entry.model.id ?? entry.model.provider
                   const active = isActiveRow(entry)
                   const rowIndex = flatRows.indexOf(entry)
                   return (
                     <button
-                      key={`${entry.model.provider}:${entry.model.id ?? label}`}
+                      key={entry.model.id ?? `${entry.model.provider}:${label}`}
                       type="button"
                       role="option"
                       aria-selected={active}
@@ -246,18 +211,6 @@ export function ModelPickerModal({
                         <span className="font-mono text-sm text-terminal-text truncate">
                           {label}
                         </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {isFree && (
-                          <span className="text-[10px] font-mono text-terminal-accent">
-                            free
-                          </span>
-                        )}
-                        {contextWindow > 0 && (
-                          <span className="text-[10px] font-mono text-terminal-muted">
-                            {formatContextWindow(contextWindow)}
-                          </span>
-                        )}
                       </div>
                     </button>
                   )

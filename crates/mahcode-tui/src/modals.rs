@@ -42,6 +42,8 @@ pub enum TuiModal {
 /// `badge` is an optional right-aligned status badge, e.g. `[active]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModalRow {
+    /// Stable identifier used when this row represents a configured model.
+    pub id: Option<String>,
     /// Primary display text.
     pub label: String,
     /// Muted secondary text shown on the same row.
@@ -54,10 +56,17 @@ impl ModalRow {
     /// Creates a row with `label` and `detail` and no badge.
     pub fn new(label: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
+            id: None,
             label: label.into(),
             detail: detail.into(),
             badge: String::new(),
         }
+    }
+
+    /// Attaches a stable selection identifier to a model row.
+    pub fn with_id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 
     /// Attaches a right-aligned status badge to the row.
@@ -92,6 +101,14 @@ pub struct SessionSummary {
     pub status: String,
 }
 
+/// A model supplied by the daemon's explicit configuration registry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelSummary {
+    pub id: String,
+    pub provider: String,
+    pub name: String,
+}
+
 /// State for [`TuiModal::Question`]: a title and prompt, selectable options,
 /// optional multi-select, and a write-in buffer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,7 +132,11 @@ pub struct QuestionState {
 impl QuestionState {
     /// Creates a single-choice question with the given title, prompt, and
     /// options.
-    pub fn single(title: impl Into<String>, prompt: impl Into<String>, options: Vec<String>) -> Self {
+    pub fn single(
+        title: impl Into<String>,
+        prompt: impl Into<String>,
+        options: Vec<String>,
+    ) -> Self {
         Self {
             title: title.into(),
             prompt: prompt.into(),
@@ -157,6 +178,8 @@ pub struct ModalWidget<'a> {
     /// Live sessions offered by the sessions modal. When non-empty these are
     /// shown; otherwise the modal falls back to its built-in catalog.
     pub available_sessions: &'a [SessionSummary],
+    /// Models explicitly configured in the daemon.
+    pub available_models: &'a [ModelSummary],
 }
 
 impl<'a> ModalWidget<'a> {
@@ -166,9 +189,7 @@ impl<'a> ModalWidget<'a> {
     /// sizing.
     fn popup_rect(&self, area: Rect) -> Rect {
         match self.modal {
-            TuiModal::ModelPicker | TuiModal::Sessions => {
-                modal_rect(area, 75, 70, 76, 86, 20, 26)
-            }
+            TuiModal::ModelPicker | TuiModal::Sessions => modal_rect(area, 75, 70, 76, 86, 20, 26),
             _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
         }
     }
@@ -211,7 +232,10 @@ impl<'a> Widget for ModalWidget<'a> {
                 buf,
                 self.theme,
                 ListModalContent {
-                    sections: &filter_sections(&model_picker_sections(), self.filter),
+                    sections: &filter_sections(
+                        &model_picker_sections(self.available_models),
+                        self.filter,
+                    ),
                     filter: self.filter,
                     selected: self.selected,
                     header_title: "Select model",
@@ -248,7 +272,9 @@ fn render_help(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
     let lines = vec![
         Line::from(Span::styled(
             "Keybindings",
-            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         key_line("↑/↓", "scroll transcript", theme),
@@ -268,7 +294,10 @@ fn render_help(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
 /// One help line: a key hint left-aligned in a fixed column, then the action.
 fn key_line<'a>(key: &'a str, action: &'a str, theme: &'a TuiTheme) -> Line<'a> {
     Line::from(vec![
-        Span::styled(format!("{key:<12}"), Style::default().fg(theme.border_active)),
+        Span::styled(
+            format!("{key:<12}"),
+            Style::default().fg(theme.border_active),
+        ),
         Span::styled(action, Style::default().fg(theme.text_primary)),
     ])
 }
@@ -359,12 +388,25 @@ fn render_list_modal(
             .fg(theme.text_primary)
             .add_modifier(Modifier::BOLD),
     );
-    write_right_aligned(buf, inner, inner.y, "esc", Style::default().fg(theme.text_muted));
+    write_right_aligned(
+        buf,
+        inner,
+        inner.y,
+        "esc",
+        Style::default().fg(theme.text_muted),
+    );
 
     // 2. Focused search row: `Search <filter>█` with a steady cyan block
     //    caret immediately after the filter text.
     let search_y = inner.y.saturating_add(1);
-    write_text(buf, inner.x, search_y, max_x, "Search ", Style::default().fg(theme.text_primary));
+    write_text(
+        buf,
+        inner.x,
+        search_y,
+        max_x,
+        "Search ",
+        Style::default().fg(theme.text_primary),
+    );
     let search_label_x = inner.x.saturating_add(7); // len("Search ")
     write_text(
         buf,
@@ -523,7 +565,14 @@ fn render_list_row(
         };
         let badge_x = max_x.saturating_sub(row.badge.len() as u16);
         if badge_x > x {
-            write_text(buf, badge_x, y, max_x, &row.badge, Style::default().fg(badge_color));
+            write_text(
+                buf,
+                badge_x,
+                y,
+                max_x,
+                &row.badge,
+                Style::default().fg(badge_color),
+            );
         }
     } else if !row.detail.is_empty() {
         // Right-align ` · detail` at the inner edge.
@@ -557,42 +606,24 @@ fn write_right_aligned(buf: &mut Buffer, inner: Rect, y: u16, text: &str, style:
     write_text(buf, x, y, max_x, text, style);
 }
 
-/// The model catalog offered by the model picker modal, organized into
-/// categorized sections with provider detail tags.
-///
-/// Wired to a live provider catalog in a later unit.
-pub fn model_picker_sections() -> Vec<ModalSection> {
-    vec![
-        ModalSection {
-            heading: "Recent".to_string(),
-            rows: vec![ModalRow::new("WireLLM: Main", "WireLLM Proxy (Local)")],
-        },
-        ModalSection {
-            heading: "WireLLM Gateway".to_string(),
-            rows: vec![ModalRow::new("WireLLM: Main", "WireLLM Proxy (Local)")],
-        },
-        ModalSection {
-            heading: "Anthropic".to_string(),
-            rows: vec![
-                ModalRow::new("Claude 3.7 Sonnet", "Hybrid Reasoning & Coding"),
-                ModalRow::new("Claude 3.5 Sonnet", "Fast Coding"),
-            ],
-        },
-        ModalSection {
-            heading: "OpenAI".to_string(),
-            rows: vec![
-                ModalRow::new("GPT-4o", "Multimodal Intelligence"),
-                ModalRow::new("o3-mini", "Advanced STEM Reasoning"),
-            ],
-        },
-        ModalSection {
-            heading: "Gemini".to_string(),
-            rows: vec![
-                ModalRow::new("Gemini 2.5 Pro", "1M+ Context Thinking"),
-                ModalRow::new("Gemini 2.5 Flash", "Ultra-Fast Lightweight"),
-            ],
-        },
-    ]
+/// Configured models offered by the model picker, grouped by provider.
+pub fn model_picker_sections(models: &[ModelSummary]) -> Vec<ModalSection> {
+    let mut sections = Vec::<ModalSection>::new();
+    for model in models {
+        let section = sections
+            .iter_mut()
+            .find(|section| section.heading == model.provider);
+        let row = ModalRow::new(&model.name, &model.id).with_id(&model.id);
+        if let Some(section) = section {
+            section.rows.push(row);
+        } else {
+            sections.push(ModalSection {
+                heading: model.provider.clone(),
+                rows: vec![row],
+            });
+        }
+    }
+    sections
 }
 
 /// Label of the sentinel row that always tops the sessions modal. Selecting
@@ -612,17 +643,22 @@ fn sessions_modal_rows(available_sessions: &[SessionSummary], filter: &str) -> V
     // to "new"/"session"; otherwise it is hidden so filtering can narrow to
     // real sessions only.
     let needle = filter.to_lowercase();
-    let show_sentinel = filter.is_empty()
-        || needle.contains("new")
-        || needle.contains("session");
+    let show_sentinel = filter.is_empty() || needle.contains("new") || needle.contains("session");
     if show_sentinel {
         rows.push(ModalRow::new(NEW_SESSION_LABEL, NEW_SESSION_DETAIL));
     }
     for item in filter_session_summaries(available_sessions, filter) {
         let is_raw_uuid = item.project.len() == 36
             && item.project.chars().filter(|c| *c == '-').count() == 4
-            && item.project.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
-        let project = if is_raw_uuid { "" } else { item.project.as_str() };
+            && item
+                .project
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == '-');
+        let project = if is_raw_uuid {
+            ""
+        } else {
+            item.project.as_str()
+        };
         rows.push(
             ModalRow::new(&item.title, project)
                 .with_badge(format!("[{}]", item.status.to_lowercase())),
@@ -689,9 +725,10 @@ pub fn modal_rows(
     modal: &TuiModal,
     filter: &str,
     available_sessions: &[SessionSummary],
+    available_models: &[ModelSummary],
 ) -> Vec<ModalRow> {
     match modal {
-        TuiModal::ModelPicker => filter_sections(&model_picker_sections(), filter)
+        TuiModal::ModelPicker => filter_sections(&model_picker_sections(available_models), filter)
             .into_iter()
             .flat_map(|section| section.rows)
             .collect(),
@@ -702,8 +739,13 @@ pub fn modal_rows(
 
 /// Returns the number of rows a list-based modal shows for `filter`, or
 /// `0` for non-list modals such as [`TuiModal::Help`].
-pub fn modal_row_count(modal: &TuiModal, filter: &str, available_sessions: &[SessionSummary]) -> usize {
-    modal_rows(modal, filter, available_sessions).len()
+pub fn modal_row_count(
+    modal: &TuiModal,
+    filter: &str,
+    available_sessions: &[SessionSummary],
+    available_models: &[ModelSummary],
+) -> usize {
+    modal_rows(modal, filter, available_sessions, available_models).len()
 }
 
 /// Render overseer recipe toggle checkboxes.
@@ -715,7 +757,10 @@ fn render_overseer(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
             let toggle = if *enabled { "[x]" } else { "[ ]" };
             Line::from(vec![
                 Span::styled(toggle, Style::default().fg(theme.success)),
-                Span::styled(format!("  {recipe}"), Style::default().fg(theme.text_primary)),
+                Span::styled(
+                    format!("  {recipe}"),
+                    Style::default().fg(theme.text_primary),
+                ),
             ])
         })
         .collect();
@@ -723,32 +768,35 @@ fn render_overseer(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
 }
 
 /// Render a question: prompt, selectable options, and the write-in buffer.
-fn render_question(
-    inner: Rect,
-    buf: &mut Buffer,
-    theme: &TuiTheme,
-    question: &QuestionState,
-) {
+fn render_question(inner: Rect, buf: &mut Buffer, theme: &TuiTheme, question: &QuestionState) {
     let mut lines: Vec<Line> = vec![
         Line::from(Span::styled(
             question.prompt.as_str(),
-            Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
     ];
     for (index, option) in question.options.iter().enumerate() {
-        let marker = if question.is_selected(index) { "[x]" } else { "[ ]" };
+        let marker = if question.is_selected(index) {
+            "[x]"
+        } else {
+            "[ ]"
+        };
         lines.push(Line::from(vec![
             Span::styled(
                 marker,
-                Style::default()
-                    .fg(if question.is_selected(index) {
-                        theme.accent
-                    } else {
-                        theme.text_muted
-                    }),
+                Style::default().fg(if question.is_selected(index) {
+                    theme.accent
+                } else {
+                    theme.text_muted
+                }),
             ),
-            Span::styled(format!("  {option}"), Style::default().fg(theme.text_primary)),
+            Span::styled(
+                format!("  {option}"),
+                Style::default().fg(theme.text_primary),
+            ),
         ]));
     }
     if question.options.is_empty() {
@@ -760,7 +808,10 @@ fn render_question(
     lines.push(Line::from(""));
     lines.push(Line::from(vec![
         Span::styled("> ", Style::default().fg(theme.border_active)),
-        Span::styled(question.buffer.as_str(), Style::default().fg(theme.text_primary)),
+        Span::styled(
+            question.buffer.as_str(),
+            Style::default().fg(theme.text_primary),
+        ),
     ]));
     Paragraph::new(Text::from(lines)).render(inner, buf);
 }

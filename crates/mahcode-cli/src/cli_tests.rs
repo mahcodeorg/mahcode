@@ -77,8 +77,8 @@ fn serve_command_defaults() {
 
 #[test]
 fn web_command_with_no_open() {
-    let cli = Cli::try_parse_from(["mahcode", "web", "--port", "3000", "--no-open"])
-        .expect("parses");
+    let cli =
+        Cli::try_parse_from(["mahcode", "web", "--port", "3000", "--no-open"]).expect("parses");
     match cli.resolved_command() {
         Commands::Web { port, no_open } => {
             assert_eq!(port, Some(3000));

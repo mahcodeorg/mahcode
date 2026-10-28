@@ -19,15 +19,15 @@
 //! `{"kind":"event","type":"thinking_delta",...}`,
 //! `{"kind":"error","message":"..."}`.
 
+use axum::extract::ws::{Message, WebSocket};
 use axum::{
     extract::{State, WebSocketUpgrade},
     response::IntoResponse,
 };
-use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::AppState;
@@ -50,9 +50,8 @@ pub enum ClientCommand {
     Cancel { session_id: SessionId },
     /// Append a user message to a session's transcript.
     ///
-    /// When `model` is `Some`, it overrides the environment-derived default
-    /// model for this turn (`dispatch_turn`). Missing on the wire defaults to
-    /// `None`, which lets the server resolve the model from the environment.
+    /// When `model` is `Some`, it overrides the configured default model for
+    /// this turn (`dispatch_turn`). Missing on the wire defaults to `None`.
     SendMessage {
         session_id: SessionId,
         content: String,
@@ -93,10 +92,7 @@ pub enum ServerMessage {
 /// Every accepted connection runs [`connection_task`]: one logical direction
 /// forwards bus events to the socket, the other interprets client frames as
 /// commands.
-pub async fn ws_handler(
-    ws: WebSocketUpgrade,
-    State(state): State<AppState>,
-) -> impl IntoResponse {
+pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
     ws.on_upgrade(move |socket| connection_task(socket, state))
 }
 
@@ -110,8 +106,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
     let (mut sink, mut stream) = socket.split();
     let mut bus_rx = state.event_bus.subscribe();
     let mut subscribed_session: Option<SessionId> = None;
-    let mut child_sessions: std::collections::HashSet<SessionId> =
-        std::collections::HashSet::new();
+    let mut child_sessions: std::collections::HashSet<SessionId> = std::collections::HashSet::new();
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
 
@@ -216,8 +211,12 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
         | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
-        SystemEvent::SubagentSpawned { parent_session_id, .. }
-        | SystemEvent::SubagentCompleted { parent_session_id, .. } => Some(*parent_session_id),
+        SystemEvent::SubagentSpawned {
+            parent_session_id, ..
+        }
+        | SystemEvent::SubagentCompleted {
+            parent_session_id, ..
+        } => Some(*parent_session_id),
         SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
     }
 }
@@ -236,9 +235,12 @@ fn process_command(
     let command: ClientCommand = match serde_json::from_str(text) {
         Ok(command) => command,
         Err(error) => {
-            send_json(out_tx, ServerMessage::Error {
-                message: format!("invalid command: {error}"),
-            });
+            send_json(
+                out_tx,
+                ServerMessage::Error {
+                    message: format!("invalid command: {error}"),
+                },
+            );
             return Ok(());
         }
     };
@@ -249,9 +251,12 @@ fn process_command(
         }
         ClientCommand::Subscribe { session_id } => {
             *subscribed_session = session_id;
-            send_json(out_tx, ServerMessage::Subscribed {
-                session_id: *subscribed_session,
-            });
+            send_json(
+                out_tx,
+                ServerMessage::Subscribed {
+                    session_id: *subscribed_session,
+                },
+            );
         }
         ClientCommand::Cancel { session_id } => {
             let token = {

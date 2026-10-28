@@ -18,13 +18,18 @@ async fn main() {
     fmt().with_env_filter(EnvFilter::from_default_env()).init();
 
     let cli = Cli::parse();
-    let config = match load_config(cli.config.as_deref(), cli.project.as_deref()) {
+    let mut config = match load_config(cli.config.as_deref(), cli.project.as_deref()) {
         Ok(config) => config,
         Err(e) => {
             eprintln!("mahcode: {e}");
             process::exit(1);
         }
     };
+
+    if let Err(e) = config.apply_model_override(cli.model.as_deref()) {
+        eprintln!("mahcode: {e}");
+        process::exit(1);
+    }
 
     let command = cli.resolved_command();
     if let Err(e) = dispatch(command, &config).await {

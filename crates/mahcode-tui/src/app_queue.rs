@@ -6,8 +6,8 @@
 //! completes. When the turn finishes, the next queued message is dispatched
 //! automatically and the app stays running until the queue is drained.
 
-use crate::app::{App, STATUS_HINT_TTL};
 use crate::app::app_modal::refresh_suggestions;
+use crate::app::{App, STATUS_HINT_TTL};
 use crate::{TranscriptItem, TuiWsSender, WsCommand};
 use mahcode_core::SessionId;
 
@@ -68,8 +68,7 @@ impl App {
         let Some(index) = self.transcript.selected else {
             return false;
         };
-        let Some(TranscriptItem::QueuedUser { id, .. }) =
-            self.transcript.items.get(index).cloned()
+        let Some(TranscriptItem::QueuedUser { id, .. }) = self.transcript.items.get(index).cloned()
         else {
             return false;
         };

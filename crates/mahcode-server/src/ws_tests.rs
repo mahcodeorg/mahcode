@@ -14,13 +14,11 @@ use mahcode_agent::CancellationToken;
 use mahcode_core::{EventBus, MessageId, Role, Session, SessionId, SystemEvent};
 use tempfile::TempDir;
 use tokio::net::{TcpListener, TcpStream};
-use tokio_tungstenite::{connect_async, MaybeTlsStream};
-use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
 use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
+use tokio_tungstenite::{MaybeTlsStream, connect_async};
 
-use super::{
-    AppState, build_router, ClientCommand, Database, ServerMessage, TranscriptManager,
-};
+use super::{AppState, ClientCommand, Database, ServerMessage, TranscriptManager, build_router};
 
 const WS_PATH: &str = "/api/ws";
 
@@ -41,6 +39,15 @@ fn test_state() -> (AppState, EventBus) {
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
+        models: [(
+            "test/test-model".to_string(),
+            crate::routes::ConfiguredModel {
+                name: Some("Test Model".to_string()),
+            },
+        )]
+        .into_iter()
+        .collect(),
+        default_model: Some("test/test-model".to_string()),
         event_bus: event_bus.clone(),
     };
     (state, event_bus)
@@ -48,11 +55,15 @@ fn test_state() -> (AppState, EventBus) {
 
 /// Serve `state` on an ephemeral `127.0.0.1` port and return the WS URL.
 async fn serve(state: AppState) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("ephemeral port binds");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port binds");
     let addr = listener.local_addr().expect("local address is readable");
     let router: axum::Router = build_router(state);
     tokio::spawn(async move {
-        axum::serve(listener, router).await.expect("websocket server task");
+        axum::serve(listener, router)
+            .await
+            .expect("websocket server task");
     });
     format!("ws://{addr}{WS_PATH}")
 }
@@ -85,9 +96,7 @@ where
 {
     loop {
         match read.next().await {
-            Some(Ok(TungsteniteMessage::Text(payload))) => {
-                return String::from(payload.as_str())
-            }
+            Some(Ok(TungsteniteMessage::Text(payload))) => return String::from(payload.as_str()),
             Some(Ok(TungsteniteMessage::Close(_))) => panic!("server closed the websocket"),
             Some(Ok(_)) => continue,
             Some(Err(error)) => panic!("websocket read error: {error:?}"),
@@ -135,9 +144,11 @@ async fn ping_receives_pong() {
     send_frame(&mut write, r#"{"command":"ping"}"#).await;
 
     let frame = read_text(&mut read).await;
-    let message: ServerMessage =
-        serde_json::from_str(&frame).expect("server message is JSON");
-    assert!(matches!(message, ServerMessage::Pong), "unexpected: {frame}");
+    let message: ServerMessage = serde_json::from_str(&frame).expect("server message is JSON");
+    assert!(
+        matches!(message, ServerMessage::Pong),
+        "unexpected: {frame}"
+    );
 }
 
 #[tokio::test]
@@ -244,8 +255,7 @@ async fn cancel_command_cancels_session_token() {
 
     send_frame(
         &mut write,
-        &serde_json::to_string(&ClientCommand::Cancel { session_id })
-            .expect("cancel serializes"),
+        &serde_json::to_string(&ClientCommand::Cancel { session_id }).expect("cancel serializes"),
     )
     .await;
 
@@ -277,10 +287,7 @@ async fn send_message_appends_user_message() {
 
     let mut session = Session::new("claude", &project_id, None);
     session.title = Some("ws test".into());
-    let session_id = state
-        .db
-        .insert_session(&session)
-        .expect("session inserts");
+    let session_id = state.db.insert_session(&session).expect("session inserts");
     assert_eq!(session_id, session.id);
 
     let url = serve(state.clone()).await;
@@ -309,16 +316,13 @@ async fn send_message_appends_user_message() {
     .await
     .expect("user and assistant messages arrive in the database");
     let roles: Vec<Role> = messages.iter().map(|message| message.role).collect();
-    assert_eq!(
-        roles,
-        vec![Role::User, Role::Assistant],
-        "roles: {roles:?}"
-    );
+    assert_eq!(roles, vec![Role::User, Role::Assistant], "roles: {roles:?}");
     assert_eq!(messages[0].content, "hello from the socket");
     assert_eq!(messages[0].session_id, session_id);
     // The echo provider (no credentials configured) explains how to configure one.
     assert!(
-        messages[1].content.contains("ANTHROPIC_API_KEY") || messages[1].content.contains("WireLLM"),
+        messages[1].content.contains("ANTHROPIC_API_KEY")
+            || messages[1].content.contains("WireLLM"),
         "assistant should explain provider configuration, got: {}",
         messages[1].content
     );
@@ -363,8 +367,7 @@ async fn send_message_to_unknown_session_receives_error() {
 
     let frame = read_text(&mut read).await;
     let message: ServerMessage = serde_json::from_str(&frame).expect("session_created is JSON");
-    let ServerMessage::Event(SystemEvent::SessionCreated { session_id }) = message
-    else {
+    let ServerMessage::Event(SystemEvent::SessionCreated { session_id }) = message else {
         panic!("expected a session_created event, got {frame}");
     };
     assert_eq!(session_id, ghost);

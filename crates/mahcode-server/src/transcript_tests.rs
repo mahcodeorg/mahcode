@@ -108,7 +108,9 @@ fn test_steps_preserve_append_order() {
 #[test]
 fn test_read_steps_missing_file_returns_empty() {
     let (_dir, manager, session) = transcript_dir();
-    let steps = manager.read_steps(&session, None).expect("read missing file");
+    let steps = manager
+        .read_steps(&session, None)
+        .expect("read missing file");
     assert!(steps.is_empty());
 }
 
@@ -124,7 +126,10 @@ fn test_limit_returns_last_n_entries() {
     let steps = manager.read_steps(&session, Some(3)).expect("read limited");
     assert_eq!(steps.len(), 3);
     assert_eq!(
-        steps.iter().map(|step| step.step_index).collect::<Vec<usize>>(),
+        steps
+            .iter()
+            .map(|step| step.step_index)
+            .collect::<Vec<usize>>(),
         vec![7, 8, 9]
     );
 }
@@ -136,7 +141,9 @@ fn test_limit_exceeding_entry_count_returns_all() {
         .append_step(&session, &entry(0, Role::User, "only one"))
         .expect("append step");
 
-    let steps = manager.read_steps(&session, Some(100)).expect("read limited");
+    let steps = manager
+        .read_steps(&session, Some(100))
+        .expect("read limited");
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0].content, "only one");
 }
@@ -164,7 +171,9 @@ fn test_optional_fields_survive_jsonl_round_trip() {
         }),
         duration_ms: Some(1_234),
     };
-    manager.append_step(&session, &entry).expect("append rich entry");
+    manager
+        .append_step(&session, &entry)
+        .expect("append rich entry");
 
     let steps = manager.read_steps(&session, None).expect("read steps");
     assert_eq!(steps.len(), 1);
@@ -178,10 +187,12 @@ fn test_optional_fields_survive_jsonl_round_trip() {
 #[test]
 fn test_overseer_runs_append_and_read() {
     let (_dir, manager, session) = transcript_dir();
-    assert!(manager
-        .read_overseer_runs(&session, None)
-        .expect("read missing overseer log")
-        .is_empty());
+    assert!(
+        manager
+            .read_overseer_runs(&session, None)
+            .expect("read missing overseer log")
+            .is_empty()
+    );
 
     let record = crate::OverseerRunRecord {
         id: "run-001".to_string(),
@@ -199,7 +210,9 @@ fn test_overseer_runs_append_and_read() {
         .append_overseer_run(&session, &record)
         .expect("append overseer run");
 
-    let records = manager.read_overseer_runs(&session, None).expect("read overseer");
+    let records = manager
+        .read_overseer_runs(&session, None)
+        .expect("read overseer");
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].id, "run-001");
     assert_eq!(records[0].session_id, session);
@@ -212,7 +225,12 @@ fn test_overseer_runs_append_and_read() {
     assert_eq!(records[0].duration_ms, 7);
 
     // Step and overseer logs are separate files; steps stay empty.
-    assert!(manager.read_steps(&session, None).expect("read steps").is_empty());
+    assert!(
+        manager
+            .read_steps(&session, None)
+            .expect("read steps")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -236,7 +254,9 @@ fn test_overseer_limit_returns_last_n_records() {
             .expect("append overseer run");
     }
 
-    let records = manager.read_overseer_runs(&session, Some(2)).expect("read limited");
+    let records = manager
+        .read_overseer_runs(&session, Some(2))
+        .expect("read limited");
     assert_eq!(records.len(), 2);
     assert_eq!(
         records.iter().map(|r| r.id.as_str()).collect::<Vec<&str>>(),
@@ -267,7 +287,9 @@ fn test_corrupted_jsonl_line_is_skipped() {
         .append_step(&session, &entry(2, Role::User, "third"))
         .expect("append step after corruption");
 
-    let steps = manager.read_steps(&session, None).expect("read skips corruption");
+    let steps = manager
+        .read_steps(&session, None)
+        .expect("read skips corruption");
     assert_eq!(steps.len(), 2);
     assert_eq!(steps[0].content, "first");
     assert_eq!(steps[1].content, "third");
@@ -300,7 +322,9 @@ fn test_corrupted_overseer_jsonl_line_is_skipped() {
         .write_all(b"{not json\n")
         .expect("write corrupted line");
 
-    let records = manager.read_overseer_runs(&session, None).expect("read skips corruption");
+    let records = manager
+        .read_overseer_runs(&session, None)
+        .expect("read skips corruption");
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].id, "run-001");
 }
@@ -317,21 +341,23 @@ fn test_session_and_overseer_paths_are_distinct() {
         manager.overseer_path(&session)
     );
     assert_eq!(
-        manager.session_path(&session).extension().and_then(|ext| ext.to_str()),
+        manager
+            .session_path(&session)
+            .extension()
+            .and_then(|ext| ext.to_str()),
         Some("jsonl")
     );
-    assert!(manager
-        .overseer_path(&session)
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .ends_with(".overseer.jsonl"));
+    assert!(
+        manager
+            .overseer_path(&session)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with(".overseer.jsonl")
+    );
     // Paths embed the session id so different sessions collide nowhere.
     let other = SessionId::new();
-    assert_ne!(
-        manager.session_path(&session),
-        manager.session_path(&other)
-    );
+    assert_ne!(manager.session_path(&session), manager.session_path(&other));
     assert_ne!(
         manager.overseer_path(&session),
         manager.overseer_path(&other)

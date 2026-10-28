@@ -53,28 +53,30 @@ fn copy_via_command(command: &str, args: &[&str], text: &str) -> Result<(), Clip
     {
         Ok(child) => child,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(ClipboardError::CommandNotFound(command.to_string()))
+            return Err(ClipboardError::CommandNotFound(command.to_string()));
         }
-        Err(error) => {
-            return Err(ClipboardError::Io(command.to_string(), error))
-        }
+        Err(error) => return Err(ClipboardError::Io(command.to_string(), error)),
     };
 
     {
-        let stdin = child
-            .stdin
-            .as_mut()
-            .ok_or_else(|| ClipboardError::Io(command.to_string(), std::io::ErrorKind::BrokenPipe.into()))?;
+        let stdin = child.stdin.as_mut().ok_or_else(|| {
+            ClipboardError::Io(command.to_string(), std::io::ErrorKind::BrokenPipe.into())
+        })?;
         stdin
             .write_all(text.as_bytes())
             .map_err(|error| ClipboardError::Io(command.to_string(), error))?;
     }
 
-    let status = child.wait().map_err(|error| ClipboardError::Io(command.to_string(), error))?;
+    let status = child
+        .wait()
+        .map_err(|error| ClipboardError::Io(command.to_string(), error))?;
     if status.success() {
         Ok(())
     } else {
-        Err(ClipboardError::CommandFailed(command.to_string(), status.code()))
+        Err(ClipboardError::CommandFailed(
+            command.to_string(),
+            status.code(),
+        ))
     }
 }
 
@@ -126,7 +128,9 @@ mod clipboard_tests {
     fn nonexistent_command_reports_command_not_found() {
         let error = copy_via_command("__mahcode_clipboard_does_not_exist__", &[], "hello")
             .expect_err("a missing command must yield CommandNotFound");
-        assert!(matches!(error, ClipboardError::CommandNotFound(cmd) if cmd == "__mahcode_clipboard_does_not_exist__"));
+        assert!(
+            matches!(error, ClipboardError::CommandNotFound(cmd) if cmd == "__mahcode_clipboard_does_not_exist__")
+        );
     }
 
     #[test]
@@ -134,11 +138,16 @@ mod clipboard_tests {
         // `tee` is available on every POSIX host the TUI targets: copy text
         // through it and verify the text arrived on disk — this exercises
         // `copy_via_command`'s stdin piping without touching a real clipboard.
-        let path = std::env::temp_dir().join(format!(
-            "mahcode-clipboard-test-{}.txt",
-            std::process::id()
-        ));
-        assert!(copy_via_command("tee", &[path.to_str().expect("temp path is valid")], "clipboard contents").is_ok());
+        let path =
+            std::env::temp_dir().join(format!("mahcode-clipboard-test-{}.txt", std::process::id()));
+        assert!(
+            copy_via_command(
+                "tee",
+                &[path.to_str().expect("temp path is valid")],
+                "clipboard contents"
+            )
+            .is_ok()
+        );
         let contents = std::fs::read_to_string(&path).expect("tee wrote the file");
         assert_eq!(contents, "clipboard contents");
         let _ = std::fs::remove_file(&path);
@@ -148,13 +157,12 @@ mod clipboard_tests {
     fn item_copy_text_prefers_the_first_code_block() {
         use crate::widgets::transcript::TranscriptItem;
 
-        let with_block = TranscriptItem::User("intro\n```rust\nfn main() {}\n```\noutro".to_string());
-        assert_eq!(
-            item_copy_text(&with_block),
-            "fn main() {}\n"
-        );
+        let with_block =
+            TranscriptItem::User("intro\n```rust\nfn main() {}\n```\noutro".to_string());
+        assert_eq!(item_copy_text(&with_block), "fn main() {}\n");
 
-        let with_lang_and_fence = TranscriptItem::User("see below:\n```\nselect 1;\n```".to_string());
+        let with_lang_and_fence =
+            TranscriptItem::User("see below:\n```\nselect 1;\n```".to_string());
         assert_eq!(item_copy_text(&with_lang_and_fence), "select 1;\n");
 
         let no_block = TranscriptItem::User("plain message, no fence".to_string());

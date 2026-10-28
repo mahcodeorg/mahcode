@@ -5,8 +5,8 @@
 
 use super::app_tests::{down, enter, esc, type_text, up};
 use super::{App, TuiModal};
-use crate::modals::{modal_row_count, SessionSummary};
 use crate::TuiWsSender;
+use crate::modals::{ModelSummary, SessionSummary, modal_row_count};
 use mahcode_core::SessionId;
 
 /// A few realistic sessions used by the sessions-modal tests.
@@ -27,11 +27,37 @@ fn test_sessions() -> Vec<SessionSummary> {
     ]
 }
 
+fn test_models() -> Vec<ModelSummary> {
+    vec![
+        ModelSummary {
+            id: "wirellm/main".to_string(),
+            provider: "wirellm".to_string(),
+            name: "Main".to_string(),
+        },
+        ModelSummary {
+            id: "anthropic/claude-3-7-sonnet".to_string(),
+            provider: "anthropic".to_string(),
+            name: "Claude 3.7 Sonnet".to_string(),
+        },
+        ModelSummary {
+            id: "anthropic/claude-3-5-sonnet".to_string(),
+            provider: "anthropic".to_string(),
+            name: "Claude 3.5 Sonnet".to_string(),
+        },
+        ModelSummary {
+            id: "openai/gpt-4o".to_string(),
+            provider: "openai".to_string(),
+            name: "GPT-4o".to_string(),
+        },
+    ]
+}
+
 #[test]
 fn modal_navigates_and_selects_model() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let sender = TuiWsSender::test_new(tx);
     let mut app = App::new();
+    app.available_models = test_models();
     app.active_modal = Some(TuiModal::ModelPicker);
 
     // Up from the top stays at the top.
@@ -48,8 +74,11 @@ fn modal_navigates_and_selects_model() {
 
     // Enter selects the highlighted model and closes the modal.
     app.handle_key_event(enter(), &sender);
-    assert_eq!(app.active_model, Some("Claude 3.7 Sonnet".to_string()));
-    assert_eq!(app.input.model_label, "Claude 3.7 Sonnet");
+    assert_eq!(
+        app.active_model,
+        Some("anthropic/claude-3-5-sonnet".to_string())
+    );
+    assert_eq!(app.input.model_label, "Claude 3.5 Sonnet");
     assert_eq!(app.active_modal, None);
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
@@ -60,9 +89,10 @@ fn modal_down_is_capped_at_items_length() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let sender = TuiWsSender::test_new(tx);
     let mut app = App::new();
+    app.available_models = test_models();
     app.active_modal = Some(TuiModal::ModelPicker);
 
-    let total = modal_row_count(&TuiModal::ModelPicker, "", &[]);
+    let total = modal_row_count(&TuiModal::ModelPicker, "", &[], &app.available_models);
 
     // Well past the bottom: selected stops at the last valid row index,
     // never at `total` (out of range).
@@ -80,14 +110,20 @@ fn modal_down_is_capped_at_items_length() {
     // Down once and Enter selects the second row.
     app.handle_key_event(down(), &sender);
     app.handle_key_event(enter(), &sender);
-    assert_eq!(app.active_model, Some("WireLLM: Main".to_string()));
+    assert_eq!(
+        app.active_model,
+        Some("anthropic/claude-3-7-sonnet".to_string())
+    );
     assert_eq!(app.active_modal, None);
 
     // Reopen with an out-of-range selection: Enter selects nothing.
     app.active_modal = Some(TuiModal::ModelPicker);
     app.modal_selected = total;
     app.handle_key_event(enter(), &sender);
-    assert_eq!(app.active_model, Some("WireLLM: Main".to_string()));
+    assert_eq!(
+        app.active_model,
+        Some("anthropic/claude-3-7-sonnet".to_string())
+    );
     assert_eq!(app.active_modal, None);
 }
 
@@ -96,6 +132,7 @@ fn modal_filter_applies_before_selecting_model() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let sender = TuiWsSender::test_new(tx);
     let mut app = App::new();
+    app.available_models = test_models();
     app.active_modal = Some(TuiModal::ModelPicker);
 
     // Typing into the filter resets the selection and filters rows live.
@@ -108,7 +145,10 @@ fn modal_filter_applies_before_selecting_model() {
     assert_eq!(app.modal_selected, 1);
 
     app.handle_key_event(enter(), &sender);
-    assert_eq!(app.active_model, Some("Claude 3.5 Sonnet".to_string()));
+    assert_eq!(
+        app.active_model,
+        Some("anthropic/claude-3-5-sonnet".to_string())
+    );
     assert_eq!(app.input.model_label, "Claude 3.5 Sonnet");
     assert_eq!(app.active_modal, None);
     assert!(app.modal_filter.is_empty());

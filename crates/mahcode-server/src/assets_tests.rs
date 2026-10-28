@@ -12,13 +12,13 @@
 
 use std::sync::Arc;
 
-use axum::body::{to_bytes, Body};
-use axum::http::{header::CONTENT_TYPE, Request, StatusCode, Uri};
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, Uri, header::CONTENT_TYPE};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
 use super::assets::static_handler;
-use super::routes::{build_router, AppState};
+use super::routes::{AppState, build_router};
 use crate::{Database, TranscriptManager};
 
 /// Build an [`AppState`] backed by an in-memory database and a temporary
@@ -34,6 +34,8 @@ fn app_state() -> (AppState, TempDir) {
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
+        models: Default::default(),
+        default_model: None,
         event_bus: Default::default(),
     };
     (state, temp_dir)
@@ -68,7 +70,10 @@ mod without_web_ui {
             "root is served as HTML",
         );
         let text = body_text(response).await;
-        assert!(text.starts_with("<html>"), "body is an HTML document: {text:?}");
+        assert!(
+            text.starts_with("<html>"),
+            "body is an HTML document: {text:?}"
+        );
         assert!(
             text.contains("mahcode daemon running"),
             "body names the daemon: {text}"
@@ -82,8 +87,7 @@ mod without_web_ui {
     #[tokio::test]
     async fn client_route_serves_default_status_page() {
         for path in ["/sessions/abc-123", "/dashboard", "/projects/demo/settings"] {
-            let response =
-                static_handler(path.parse::<Uri>().expect("valid URI")).await;
+            let response = static_handler(path.parse::<Uri>().expect("valid URI")).await;
             assert_eq!(
                 response.status(),
                 StatusCode::OK,
@@ -170,10 +174,7 @@ mod with_web_ui {
         let asset = FrontendAssets::iter()
             .find(|name| name.ends_with(".js"))
             .expect("at least one JavaScript asset is embedded");
-        let response = static_handler(
-            format!("/{asset}").parse::<Uri>().expect("valid URI"),
-        )
-        .await;
+        let response = static_handler(format!("/{asset}").parse::<Uri>().expect("valid URI")).await;
         assert_eq!(
             response.status(),
             StatusCode::OK,

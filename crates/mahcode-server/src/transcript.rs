@@ -78,8 +78,7 @@ impl TranscriptManager {
 
     /// Path of the overseer run log for `session_id`.
     pub fn overseer_path(&self, session_id: &SessionId) -> PathBuf {
-        self.base_dir
-            .join(format!("{session_id}.overseer.jsonl"))
+        self.base_dir.join(format!("{session_id}.overseer.jsonl"))
     }
 
     /// Ensure the base directory exists, creating it (and any missing
@@ -162,7 +161,10 @@ impl TranscriptManager {
 /// Append one JSON-serialized record as a single line to `path`, creating
 /// the file if it does not exist.
 fn append_json_line<T: Serialize>(path: &Path, value: &T) -> Result<(), ServerError> {
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
     let line = serde_json::to_string(value)?;
     writeln!(file, "{line}")?;
     Ok(())

@@ -30,7 +30,9 @@ fn cell_symbol(buf: &Buffer, area: Rect, x: u16, y: u16) -> &str {
 }
 
 fn row_text(buf: &Buffer, area: Rect, y: u16) -> String {
-    (0..area.width).map(|x| cell_symbol(buf, area, x, y)).collect()
+    (0..area.width)
+        .map(|x| cell_symbol(buf, area, x, y))
+        .collect()
 }
 
 #[test]
@@ -109,7 +111,11 @@ fn thinking_widget_renders_active_header() {
     let area = Rect::new(0, 0, 60, 5);
     let buf = render_to_buffer(widget, area);
 
-    let joined: String = buf.content().iter().map(|c| c.symbol().to_string()).collect();
+    let joined: String = buf
+        .content()
+        .iter()
+        .map(|c| c.symbol().to_string())
+        .collect();
     assert!(joined.contains("Thinking"));
     assert!(joined.contains("0s"));
     // The first inner cell of row 1 holds the spinner frame.
@@ -131,7 +137,11 @@ fn thinking_widget_renders_completed_summary() {
     let area = Rect::new(0, 0, 60, 5);
     let buf = render_to_buffer(widget, area);
 
-    let joined: String = buf.content().iter().map(|c| c.symbol().to_string()).collect();
+    let joined: String = buf
+        .content()
+        .iter()
+        .map(|c| c.symbol().to_string())
+        .collect();
     assert!(joined.contains("Thought"));
     assert!(joined.contains("0s"));
     assert!(!joined.contains("Thinking"));
@@ -151,7 +161,11 @@ fn thinking_widget_renders_expanded_content() {
     let area = Rect::new(0, 0, 60, 20);
     let buf = render_to_buffer(widget, area);
 
-    let joined: String = buf.content().iter().map(|c| c.symbol().to_string()).collect();
+    let joined: String = buf
+        .content()
+        .iter()
+        .map(|c| c.symbol().to_string())
+        .collect();
     assert!(joined.contains("A thought"));
     assert!(joined.contains("some content"));
     // Header remains on the first inner row.
@@ -170,7 +184,11 @@ fn thinking_widget_collapsed_hides_content() {
     let area = Rect::new(0, 0, 60, 10);
     let buf = render_to_buffer(widget, area);
 
-    let joined: String = buf.content().iter().map(|c| c.symbol().to_string()).collect();
+    let joined: String = buf
+        .content()
+        .iter()
+        .map(|c| c.symbol().to_string())
+        .collect();
     assert!(!joined.contains("secret content"));
     // Only the completed/active header is shown when collapsed.
     assert!(row_text(&buf, area, 1).contains("Thinking"));

@@ -58,7 +58,9 @@ fn transcript_selected_message_defaults_to_last_item() {
         tools: Vec::new(),
         duration: None,
     });
-    let selected = state.selected_message().expect("last item is selected by default");
+    let selected = state
+        .selected_message()
+        .expect("last item is selected by default");
     assert!(matches!(selected, TranscriptItem::Assistant { content, .. } if content == "two"));
 }
 
@@ -68,7 +70,9 @@ fn transcript_selected_message_uses_explicit_selection() {
     state.push(TranscriptItem::User("one".to_string()));
     state.push(TranscriptItem::User("two".to_string()));
     state.selected = Some(0);
-    let selected = state.selected_message().expect("explicit selection is in range");
+    let selected = state
+        .selected_message()
+        .expect("explicit selection is in range");
     assert!(matches!(selected, TranscriptItem::User(text) if text == "one"));
 }
 
@@ -77,7 +81,9 @@ fn transcript_selected_message_out_of_range_falls_back_to_last() {
     let mut state = TranscriptState::new();
     state.push(TranscriptItem::User("only".to_string()));
     state.selected = Some(99);
-    let selected = state.selected_message().expect("falls back to the last item");
+    let selected = state
+        .selected_message()
+        .expect("falls back to the last item");
     assert!(matches!(selected, TranscriptItem::User(text) if text == "only"));
 }
 
@@ -153,10 +159,11 @@ fn transcript_widget_renders_user_message_in_card() {
 
     // Every row of the card sits on the dark surface background, including
     // the top and bottom padding rows.
-    assert!(buf
-        .content()
-        .iter()
-        .any(|cell| cell.style().bg == Some(Color::Rgb(18, 18, 20))));
+    assert!(
+        buf.content()
+            .iter()
+            .any(|cell| cell.style().bg == Some(Color::Rgb(18, 18, 20)))
+    );
     // Single magenta left border on every card row.
     assert!(buf.content().iter().any(|cell| {
         cell.symbol() == "│"
@@ -166,7 +173,11 @@ fn transcript_widget_renders_user_message_in_card() {
     }));
     // The padding row above the text is blank except for the bar.
     let pad_row = &buf.content()[0..60];
-    assert!(pad_row.iter().all(|cell| cell.symbol() == " " || cell.symbol() == "│"));
+    assert!(
+        pad_row
+            .iter()
+            .all(|cell| cell.symbol() == " " || cell.symbol() == "│")
+    );
     // Text starts two columns from the left bar: bar at col 0, text at col 2,
     // on the row below the top padding row.
     let text_cell = &buf.content()[60 + 2];
@@ -177,7 +188,9 @@ fn transcript_widget_renders_user_message_in_card() {
 #[test]
 fn transcript_widget_user_message_card_wraps_within_card() {
     let mut state = TranscriptState::new();
-    state.push(TranscriptItem::User("a long line that should wrap inside the narrow card".to_string()));
+    state.push(TranscriptItem::User(
+        "a long line that should wrap inside the narrow card".to_string(),
+    ));
     let widget = TranscriptWidget {
         state: &mut state,
         theme: &theme(),
@@ -237,10 +250,7 @@ fn transcript_widget_user_card_scrolled_past_top_padding() {
     assert!(text.contains("line 1"));
     // The magenta bar renders on every row of the visible card, including row 0.
     assert_eq!(buf.content()[0].symbol(), "│");
-    assert_eq!(
-        buf.content()[0].style().fg,
-        Some(Color::Rgb(217, 70, 239))
-    );
+    assert_eq!(buf.content()[0].style().fg, Some(Color::Rgb(217, 70, 239)));
     // The card's visible lines are absolute 5-6 (line 4 scrolled past, line 7
     // is the separator): viewport rows 0-1, all on the dark surface background.
     let width = area.width as usize;
@@ -308,10 +318,11 @@ fn transcript_widget_renders_overseer_poke() {
     assert!(text.contains("taste"));
     assert!(text.contains("it is delicious"));
     // Banner is drawn in the warning color.
-    assert!(buf
-        .content()
-        .iter()
-        .any(|cell| cell.symbol() == "⚡" && cell.style().fg == Some(theme().warning)));
+    assert!(
+        buf.content()
+            .iter()
+            .any(|cell| cell.symbol() == "⚡" && cell.style().fg == Some(theme().warning))
+    );
 }
 
 #[test]
@@ -352,16 +363,15 @@ fn transcript_widget_inlines_thinking_and_tools() {
 fn blank_line_count(lines: &[Line<'static>]) -> usize {
     lines
         .iter()
-        .filter(|line| {
-            line.spans
-                .iter()
-                .all(|span| span.content.is_empty())
-        })
+        .filter(|line| line.spans.iter().all(|span| span.content.is_empty()))
         .count()
 }
 
 fn line_text(line: &Line<'static>) -> String {
-    line.spans.iter().map(|span| span.content.as_ref()).collect()
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
 }
 
 #[test]
@@ -418,8 +428,16 @@ fn transcript_widget_inserts_blank_lines_between_content_and_tools() {
     let lines = widget.item_lines(&item, 80);
     // One blank between content and first card, one blank between cards.
     assert_eq!(blank_line_count(&lines), 2);
-    assert!(lines.iter().any(|line| line_text(line).contains("✓ read a.txt")));
-    assert!(lines.iter().any(|line| line_text(line).contains("✓ read b.txt")));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line_text(line).contains("✓ read a.txt"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line_text(line).contains("✓ read b.txt"))
+    );
 }
 
 #[test]
@@ -524,13 +542,21 @@ fn transcript_widget_renders_expanded_thinking_body_and_padding_before_tools() {
     };
     let lines = widget.item_lines(&item, 80);
     assert!(lines.iter().any(|l| line_text(l).contains("- Thought ·")));
-    assert!(lines
-        .iter()
-        .any(|l| line_text(l).contains(" │  First I will inspect hello.txt")));
-    assert!(lines
-        .iter()
-        .any(|l| line_text(l).contains(" │  Second paragraph")));
-    assert!(lines.iter().any(|l| line_text(l).contains("✓ read hello.txt")));
+    assert!(
+        lines
+            .iter()
+            .any(|l| line_text(l).contains(" │  First I will inspect hello.txt"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| line_text(l).contains(" │  Second paragraph"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| line_text(l).contains("✓ read hello.txt"))
+    );
     // One blank line after header before expanded body, one blank line before tool card.
     assert!(blank_line_count(&lines) >= 2);
 }
@@ -605,12 +631,11 @@ fn transcript_widget_renders_turn_footer() {
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
     // Model name: text primary.
-    assert!(buf
-        .content()
-        .iter()
-        .any(|cell| {
-            cell.symbol() == "W" && cell.style().fg == Some(theme().text_primary)
-        }));
+    assert!(
+        buf.content()
+            .iter()
+            .any(|cell| { cell.symbol() == "W" && cell.style().fg == Some(theme().text_primary) })
+    );
     // Duration: text muted.
     let duration_cell = buf
         .content()
@@ -756,7 +781,10 @@ fn transcript_widget_system_hint_wraps_across_rows_at_narrow_width() {
 
     // System text starts at column 1 (left margin).
     let width = area.width as usize;
-    let row0: String = buf.content()[0..width].iter().map(|cell| cell.symbol().to_string()).collect();
+    let row0: String = buf.content()[0..width]
+        .iter()
+        .map(|cell| cell.symbol().to_string())
+        .collect();
     assert!(row0.contains("alpha"));
 
     // The first and last words must land on different buffer rows.
@@ -776,11 +804,7 @@ fn transcript_widget_system_hint_wraps_across_rows_at_narrow_width() {
     }
     assert!(first_row.is_some(), "first word 'alpha' should render");
     assert!(last_row.is_some(), "last word 'theta' should render");
-    assert_ne!(
-        first_row,
-        last_row,
-        "hint should wrap across multiple rows"
-    );
+    assert_ne!(first_row, last_row, "hint should wrap across multiple rows");
 }
 
 #[test]
@@ -798,9 +822,11 @@ fn transcript_widget_system_error_hint_uses_danger_color() {
     let area = Rect::new(0, 0, 60, 10);
     let buf = render_to_buffer(widget, area);
 
-    assert!(buf.content().iter().any(|cell| {
-        cell.symbol() == "E" && cell.style().fg == Some(theme().danger)
-    }));
+    assert!(
+        buf.content()
+            .iter()
+            .any(|cell| { cell.symbol() == "E" && cell.style().fg == Some(theme().danger) })
+    );
     // Non-error hints keep the muted color instead.
     let mut ok_state = TranscriptState::new();
     ok_state.push(TranscriptItem::System("context compacted".to_string()));
@@ -813,9 +839,12 @@ fn transcript_widget_system_error_hint_uses_danger_color() {
         model_label: "main",
     };
     let ok_buf = render_to_buffer(ok_widget, area);
-    assert!(ok_buf.content().iter().any(|cell| {
-        cell.symbol() == "c" && cell.style().fg == Some(theme().text_muted)
-    }));
+    assert!(
+        ok_buf
+            .content()
+            .iter()
+            .any(|cell| { cell.symbol() == "c" && cell.style().fg == Some(theme().text_muted) })
+    );
 }
 
 #[test]

@@ -32,10 +32,8 @@ fn cli_error_display_strings() {
         "TUI error: terminal init failed"
     );
     assert_eq!(
-        CliError::Toml(
-            toml::from_str::<serde_json::Value>("[unterminated").unwrap_err()
-        )
-        .to_string(),
+        CliError::Toml(toml::from_str::<serde_json::Value>("[unterminated").unwrap_err())
+            .to_string(),
         format!(
             "TOML error: {}",
             toml::from_str::<serde_json::Value>("[unterminated").unwrap_err()
@@ -48,9 +46,7 @@ fn io_error_converts_into_cli_error() {
     let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "file missing");
     let cli_err: CliError = io_err.into();
     assert!(matches!(cli_err, CliError::Io(_)));
-    assert!(cli_err
-        .to_string()
-        .starts_with("I/O error: file missing"));
+    assert!(cli_err.to_string().starts_with("I/O error: file missing"));
 }
 
 #[test]
@@ -65,12 +61,9 @@ fn mahcode_config_defaults() {
     let config = MahcodeConfig::default();
     assert_eq!(config.server_port(), 4040);
     assert_eq!(config.server_host(), "127.0.0.1");
-    assert_eq!(config.default_model.as_deref(), Some("main"));
+    assert_eq!(config.default_model, None);
     assert!(config.default_agent.is_none());
-    assert_eq!(
-        config.wirellm_url.as_deref(),
-        Some("http://127.0.0.1:8765/v1")
-    );
+    assert_eq!(config.wirellm_url, None);
     assert!(config.wirellm_key.is_none());
     assert!(config.provider.is_none());
 }

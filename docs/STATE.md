@@ -13,8 +13,8 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **793/793 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all Rust files strictly < 1,000 lines (hard cap enforced); zero inline test modules.
-**Last Updated:** 2026-10-27 (macOS input navigation shortcuts and diff display polish)
+All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **813 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all tracked Rust files strictly < 1,000 lines (hard cap enforced); zero inline test modules.
+**Last Updated:** 2026-10-28 (configuration-authoritative model registry)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -515,6 +515,12 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 317/317 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.30) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.30) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 976 / `app.rs` 959 / `tool_card.rs` 944 / `markdown.rs` 942 / `transcript.rs` 790 lines (hard cap 1,000) |
+| Phase 9 Unit 9.31 | Configuration-Authoritative Model Registry | **DONE** | 100% | Made explicit `[models."provider/model-id"]` entries the sole model catalog; empty config returns no models; removed implicit `main`/provider defaults and fabricated picker models; stable provider/model IDs are validated at CLI, dispatch, compaction, and subagent ingress; TUI and web pickers render only configured API models; split input/modal tests into `app_input_tests.rs` to keep every tracked Rust file under 1,000 lines. OAuth integration remains a separate follow-up unit. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.31) |
+| Test Suite | `cargo test --workspace` | **Pass — 813 workspace tests, 0 failed** (2026-10-28, Phase 9 Unit 9.31) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.31) |
+| Frontend | `npm run build` | **Pass — TypeScript and Vite production build** (2026-10-28, Phase 9 Unit 9.31) |
+| Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — max tracked file `app_tests.rs` 989 lines (hard cap 1,000) |
 
 ---
 

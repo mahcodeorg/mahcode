@@ -5,8 +5,8 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::widgets::tool_card::ToolCardWidget;
 use super::{TranscriptClick, TranscriptItem, TranscriptWidget};
+use crate::widgets::tool_card::ToolCardWidget;
 
 impl<'a> TranscriptWidget<'a> {
     /// Toggles expansion of a thinking block when the user left-clicks at
@@ -84,29 +84,29 @@ impl<'a> TranscriptWidget<'a> {
                     ..
                 } = &self.state.items[index]
                 {
-                    if let Some(t) = thinking.as_ref().filter(|t| {
-                        t.is_active || !t.thinking.trim().is_empty()
-                    }) {
-                        let thinking_rows = if t.transcript_expanded
-                            && !t.thinking.trim().is_empty()
-                        {
-                            let bw = inner_w.saturating_sub(5).max(12) as usize;
-                            let body_rows: usize = t
-                                .thinking
-                                .trim()
-                                .split('\n')
-                                .map(|l| {
-                                    if l.trim().is_empty() {
-                                        1
-                                    } else {
-                                        wrap_plain_line(l, bw).len()
-                                    }
-                                })
-                                .sum();
-                            2 + body_rows
-                        } else {
-                            1
-                        };
+                    if let Some(t) = thinking
+                        .as_ref()
+                        .filter(|t| t.is_active || !t.thinking.trim().is_empty())
+                    {
+                        let thinking_rows =
+                            if t.transcript_expanded && !t.thinking.trim().is_empty() {
+                                let bw = inner_w.saturating_sub(5).max(12) as usize;
+                                let body_rows: usize = t
+                                    .thinking
+                                    .trim()
+                                    .split('\n')
+                                    .map(|l| {
+                                        if l.trim().is_empty() {
+                                            1
+                                        } else {
+                                            wrap_plain_line(l, bw).len()
+                                        }
+                                    })
+                                    .sum();
+                                2 + body_rows
+                            } else {
+                                1
+                            };
                         if rel_line < thinking_rows {
                             toggle_thinking = true;
                         }

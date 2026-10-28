@@ -81,7 +81,10 @@ pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
             let transcript_width = body.width.saturating_sub(drawer_width);
             let parts = Layout::default()
                 .direction(Direction::Horizontal)
-                .constraints([Constraint::Length(transcript_width), Constraint::Length(drawer_width)])
+                .constraints([
+                    Constraint::Length(transcript_width),
+                    Constraint::Length(drawer_width),
+                ])
                 .split(body);
             (parts[0], Some(parts[1]))
         }

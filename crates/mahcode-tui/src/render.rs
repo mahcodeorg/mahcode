@@ -4,20 +4,20 @@
 //! viewport, side drawer, input card, status line, running animation, and
 //! modal overlay — plus the OpenCode running animation itself.
 
-use ratatui::buffer::Buffer;
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Clear, Paragraph, Widget};
 use std::sync::atomic::Ordering;
 
-use crate::app::{App, AbortState, SidePanelMode};
+use crate::app::{AbortState, App, SidePanelMode};
 use crate::layout::{layout, modal_rect};
 use crate::modals::{ModalWidget, TuiModal};
 use crate::telemetry::shorten_cwd;
-use crate::widgets::{CommandSuggestionsWidget, InputWidget, TranscriptWidget};
 use crate::widgets::commands::suggestion_popup_rect;
+use crate::widgets::{CommandSuggestionsWidget, InputWidget, TranscriptWidget};
 
 /// Colors for the OpenCode running animation gradient, cycling from dark
 /// purple to bright magenta.
@@ -66,7 +66,8 @@ impl App {
         } else {
             HEADER_DISCONNECTED_DOT
         };
-        let left_width = (2usize.saturating_add(self.session_title.len())).min(areas.header.width as usize) as u16;
+        let left_width = (2usize.saturating_add(self.session_title.len()))
+            .min(areas.header.width as usize) as u16;
         Paragraph::new(Line::from(vec![
             Span::styled("●", Style::default().fg(dot_color)),
             Span::styled(" ", Style::default()),
@@ -77,7 +78,10 @@ impl App {
                     .add_modifier(Modifier::BOLD),
             ),
         ]))
-        .render(Rect::new(areas.header.x, areas.header.y, left_width, 1), buf);
+        .render(
+            Rect::new(areas.header.x, areas.header.y, left_width, 1),
+            buf,
+        );
 
         // ---- central transcript viewport ----
         // A one-column left margin and right margin keep the transcript text
@@ -113,21 +117,26 @@ impl App {
                 model_label: &self.input.model_label,
             }
             .render(transcript_area, buf);
-            view.transcript
-                .content_height
-                .store(transcript.content_height.load(Ordering::Relaxed), Ordering::Relaxed);
-            view.transcript
-                .viewport_height
-                .store(transcript.viewport_height.load(Ordering::Relaxed), Ordering::Relaxed);
-            view.transcript
-                .viewport_width
-                .store(transcript.viewport_width.load(Ordering::Relaxed), Ordering::Relaxed);
-            view.transcript
-                .viewport_x
-                .store(transcript.viewport_x.load(Ordering::Relaxed), Ordering::Relaxed);
-            view.transcript
-                .viewport_y
-                .store(transcript.viewport_y.load(Ordering::Relaxed), Ordering::Relaxed);
+            view.transcript.content_height.store(
+                transcript.content_height.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            view.transcript.viewport_height.store(
+                transcript.viewport_height.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            view.transcript.viewport_width.store(
+                transcript.viewport_width.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            view.transcript.viewport_x.store(
+                transcript.viewport_x.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            view.transcript.viewport_y.store(
+                transcript.viewport_y.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
         } else {
             let mut transcript = self.transcript.clone();
             TranscriptWidget {
@@ -142,21 +151,26 @@ impl App {
             // Mirror the rendered content/viewport dimensions onto the real
             // state so key-driven scrolling can detect when the viewport reaches
             // the bottom and re-enable auto-scroll.
-            self.transcript
-                .content_height
-                .store(transcript.content_height.load(Ordering::Relaxed), Ordering::Relaxed);
-            self.transcript
-                .viewport_height
-                .store(transcript.viewport_height.load(Ordering::Relaxed), Ordering::Relaxed);
-            self.transcript
-                .viewport_width
-                .store(transcript.viewport_width.load(Ordering::Relaxed), Ordering::Relaxed);
-            self.transcript
-                .viewport_x
-                .store(transcript.viewport_x.load(Ordering::Relaxed), Ordering::Relaxed);
-            self.transcript
-                .viewport_y
-                .store(transcript.viewport_y.load(Ordering::Relaxed), Ordering::Relaxed);
+            self.transcript.content_height.store(
+                transcript.content_height.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            self.transcript.viewport_height.store(
+                transcript.viewport_height.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            self.transcript.viewport_width.store(
+                transcript.viewport_width.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            self.transcript.viewport_x.store(
+                transcript.viewport_x.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            self.transcript.viewport_y.store(
+                transcript.viewport_y.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
         }
 
         // ---- optional right-hand side drawer ----
@@ -167,8 +181,7 @@ impl App {
         // with 2 columns of inner left padding and 1 row of top padding.
         if let Some(drawer) = areas.side_drawer {
             let drawer_bg = Color::Rgb(16, 16, 18);
-            let drawer_block = Block::default()
-                .style(Style::default().bg(drawer_bg));
+            let drawer_block = Block::default().style(Style::default().bg(drawer_bg));
             let mut drawer_inner = drawer_block.inner(drawer);
             // 2-col left padding, 1-row top padding inside the drawer.
             drawer_inner = Rect::new(
@@ -183,7 +196,10 @@ impl App {
                     // Rich telemetry readout: session title, context
                     // window, estimated spend, overseer/MCP processes, and
                     // the project directory.
-                    let active_model = self.active_model.as_deref().or(Some(&self.input.model_label));
+                    let active_model = self
+                        .active_model
+                        .as_deref()
+                        .or(Some(&self.input.model_label));
                     Paragraph::new(Text::from(crate::telemetry::telemetry_lines(
                         &self.session_title,
                         &self.session_token_usage,
@@ -205,9 +221,7 @@ impl App {
                         drawer_lines.push(Line::from(vec![
                             Span::styled(
                                 icon,
-                                Style::default()
-                                    .fg(icon_style)
-                                    .add_modifier(Modifier::BOLD),
+                                Style::default().fg(icon_style).add_modifier(Modifier::BOLD),
                             ),
                             Span::styled(" ", Style::default()),
                             Span::styled(
@@ -348,13 +362,15 @@ impl App {
         ));
         let right_width = (base.len()
             + self.status_hint.as_deref().map_or(0, |hint| hint.len() + 3))
-            .min(areas.status.width as usize) as u16;
+        .min(areas.status.width as usize) as u16;
         let right_x = areas
             .status
             .x
             .saturating_add(areas.status.width.saturating_sub(right_width));
-        Paragraph::new(Line::from(right_spans))
-        .render(Rect::new(right_x, areas.status.y, right_width, areas.status.height), buf);
+        Paragraph::new(Line::from(right_spans)).render(
+            Rect::new(right_x, areas.status.y, right_width, areas.status.height),
+            buf,
+        );
 
         // ---- modal overlay ----
         if let Some(modal) = &self.active_modal {
@@ -374,6 +390,7 @@ impl App {
                 filter: &self.modal_filter,
                 selected: self.modal_selected,
                 available_sessions: &self.available_sessions,
+                available_models: &self.available_models,
             }
             .render(popup, buf);
         }

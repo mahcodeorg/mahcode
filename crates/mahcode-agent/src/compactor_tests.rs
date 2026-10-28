@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::timeout;
 
-use super::{CompactorConfig, ContextCompactor};
 use super::compactor::DEFAULT_COMPACTION_PROMPT;
+use super::{CompactorConfig, ContextCompactor};
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
 use mahcode_core::{Message, Role, Session, SystemEvent};
@@ -57,10 +57,7 @@ impl LlmProvider for ScriptedProvider {
         "mock-compactor"
     }
 
-    async fn stream(
-        &self,
-        req: &CompletionRequest,
-    ) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         self.requests.lock().unwrap().push(req.clone());
         if let Some(error) = &self.error {
             return Err(ProviderError::Other(error.clone()));
@@ -73,22 +70,22 @@ impl LlmProvider for ScriptedProvider {
             .chunks(32)
             .map(|chunk| chunk.iter().collect())
             .collect();
-        let stream = futures_util::stream::unfold((deltas.into_iter(), delay), move |(
-            mut iter,
-            delay,
-        )| async move {
-            let chunk = match iter.next() {
-                Some(chunk) => chunk,
-                None => return None,
-            };
-            if delay > 0 {
-                tokio::time::sleep(Duration::from_millis(delay)).await;
-            }
-            Some((
-                Ok::<StreamChunk, ProviderError>(StreamChunk::Content(chunk)),
-                (iter, delay),
-            ))
-        })
+        let stream = futures_util::stream::unfold(
+            (deltas.into_iter(), delay),
+            move |(mut iter, delay)| async move {
+                let chunk = match iter.next() {
+                    Some(chunk) => chunk,
+                    None => return None,
+                };
+                if delay > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+                Some((
+                    Ok::<StreamChunk, ProviderError>(StreamChunk::Content(chunk)),
+                    (iter, delay),
+                ))
+            },
+        )
         .chain(futures_util::stream::once(async {
             Ok::<StreamChunk, ProviderError>(StreamChunk::Done(None))
         }));
@@ -123,7 +120,10 @@ fn should_compact_is_false_below_threshold() {
         ..Default::default()
     };
     let session = test_session(5);
-    assert!(!ContextCompactor::should_compact(&session.messages, &config));
+    assert!(!ContextCompactor::should_compact(
+        &session.messages,
+        &config
+    ));
 }
 
 #[test]
@@ -217,7 +217,12 @@ async fn compact_uses_custom_prompt() {
     let provider: Arc<dyn LlmProvider> = Arc::new(mock.clone());
 
     let result = ContextCompactor::new()
-        .compact(&mut session, Arc::clone(&provider), &config, CancellationToken::new())
+        .compact(
+            &mut session,
+            Arc::clone(&provider),
+            &config,
+            CancellationToken::new(),
+        )
         .await
         .expect("compaction must succeed");
 
@@ -250,7 +255,12 @@ async fn compact_short_history_does_not_drop_messages() {
     let provider: Arc<dyn LlmProvider> = Arc::new(mock.clone());
 
     let result = ContextCompactor::new()
-        .compact(&mut session, Arc::clone(&provider), &config, CancellationToken::new())
+        .compact(
+            &mut session,
+            Arc::clone(&provider),
+            &config,
+            CancellationToken::new(),
+        )
         .await
         .expect("short-history compaction must succeed");
 
@@ -341,7 +351,12 @@ async fn checkpoint_content_parses_into_structured_sections() {
     let provider: Arc<dyn LlmProvider> = Arc::new(mock.clone());
 
     let result = ContextCompactor::new()
-        .compact(&mut session, Arc::clone(&provider), &config, CancellationToken::new())
+        .compact(
+            &mut session,
+            Arc::clone(&provider),
+            &config,
+            CancellationToken::new(),
+        )
         .await
         .expect("compaction must succeed");
 
@@ -387,7 +402,12 @@ async fn compact_publishes_compaction_completed_event() {
 
     let result = ContextCompactor::new()
         .with_event_bus(event_bus.clone())
-        .compact(&mut session, Arc::clone(&provider), &config, CancellationToken::new())
+        .compact(
+            &mut session,
+            Arc::clone(&provider),
+            &config,
+            CancellationToken::new(),
+        )
         .await
         .expect("compaction must succeed");
 
@@ -428,7 +448,12 @@ async fn compact_without_event_bus_does_not_fail() {
     let provider: Arc<dyn LlmProvider> = Arc::new(mock.clone());
 
     let result = ContextCompactor::new()
-        .compact(&mut session, Arc::clone(&provider), &config, CancellationToken::new())
+        .compact(
+            &mut session,
+            Arc::clone(&provider),
+            &config,
+            CancellationToken::new(),
+        )
         .await
         .expect("compaction must succeed");
 

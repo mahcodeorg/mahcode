@@ -8,9 +8,7 @@ use rusqlite::params;
 use tempfile::tempdir;
 
 use super::*;
-use mahcode_core::{
-    Message, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall,
-};
+use mahcode_core::{Message, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall};
 
 const PROJECT_PATH: &str = "/tmp/mahcode-demo";
 const PROJECT_NAME: &str = "mahcode-demo";
@@ -72,9 +70,7 @@ fn test_open_in_memory_initializes_pragmas_and_tables() {
     );
 
     let tables: Vec<String> = conn
-        .prepare(
-            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
-        )
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .expect("schema query prepares")
         .query_map(params![], |row| row.get::<_, String>(0))
         .expect("schema query maps")
@@ -109,15 +105,19 @@ fn test_file_backed_database_uses_wal_mode() {
 
     // The schema tables exist in the new file database.
     let tables: Vec<String> = conn
-        .prepare(
-            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
-        )
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .expect("schema query prepares")
         .query_map(params![], |row| row.get::<_, String>(0))
         .expect("schema query maps")
         .map(|row| row.expect("table name readable"))
         .collect();
-    for expected in ["projects", "sessions", "messages", "tool_calls", "overseer_runs"] {
+    for expected in [
+        "projects",
+        "sessions",
+        "messages",
+        "tool_calls",
+        "overseer_runs",
+    ] {
         assert!(
             tables.contains(&expected.to_string()),
             "schema missing table '{expected}'"
@@ -190,7 +190,10 @@ fn test_session_crud() {
     db.insert_session(&session).expect("insert session");
 
     // Get by id.
-    let got = db.get_session(&session_id).expect("get session").expect("session exists");
+    let got = db
+        .get_session(&session_id)
+        .expect("get session")
+        .expect("session exists");
     assert_eq!(got.id, session_id);
     assert_eq!(got.project_id, "proj-001");
     assert_eq!(got.parent_session_id, None);
@@ -238,10 +241,16 @@ fn test_session_crud() {
     // Delete.
     db.delete_session(&session_id).expect("delete session");
     assert!(db.get_session(&session_id).expect("get session").is_none());
-    assert!(db.list_sessions(None).expect("list all sessions").is_empty());
+    assert!(
+        db.list_sessions(None)
+            .expect("list all sessions")
+            .is_empty()
+    );
 
     // Deleting an unknown session fails.
-    let err = db.delete_session(&session_id).expect_err("deleting unknown session should fail");
+    let err = db
+        .delete_session(&session_id)
+        .expect_err("deleting unknown session should fail");
     assert!(matches!(err, ServerError::NotFoundSession(_)));
 }
 
@@ -276,15 +285,22 @@ fn test_subagent_session_hierarchy() {
     assert_eq!(got_b.parent_session_id, Some(parent.id));
 
     // The project lists all three sessions.
-    let all = db.list_sessions(Some("proj-001")).expect("list sessions by project");
+    let all = db
+        .list_sessions(Some("proj-001"))
+        .expect("list sessions by project");
     assert_eq!(all.len(), 3);
 
     // Deleting the parent cascades to children (ON DELETE CASCADE).
-    db.delete_session(&parent.id).expect("delete parent session");
+    db.delete_session(&parent.id)
+        .expect("delete parent session");
     assert!(db.get_session(&parent.id).expect("get parent").is_none());
     assert!(db.get_session(&child_a.id).expect("get child a").is_none());
     assert!(db.get_session(&child_b.id).expect("get child b").is_none());
-    assert!(db.list_sessions(Some("proj-001")).expect("list sessions").is_empty());
+    assert!(
+        db.list_sessions(Some("proj-001"))
+            .expect("list sessions")
+            .is_empty()
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -356,7 +372,8 @@ fn test_tool_call_persistence() {
     db.insert_session(&session).expect("insert session");
 
     let message = Message::tool(session.id, "call-001", "file contents", false);
-    db.insert_message(&message).expect("insert tool result message");
+    db.insert_message(&message)
+        .expect("insert tool result message");
 
     let call = ToolCallRecord {
         id: "tc-001".to_string(),
@@ -396,7 +413,8 @@ fn test_tool_call_persistence() {
         duration_ms: None,
         created_at: Utc::now(),
     };
-    db.insert_tool_call(&failing).expect("insert failing tool call");
+    db.insert_tool_call(&failing)
+        .expect("insert failing tool call");
     let calls = db.list_tool_calls(&session.id).expect("list tool calls");
     assert_eq!(calls.len(), 2);
     assert!(calls[1].is_error);
@@ -464,7 +482,9 @@ fn test_overseer_run_persistence() {
     assert!(empty.is_empty());
 
     // No session filter returns everything.
-    let all = db.list_overseer_runs(None, None).expect("list all overseer runs");
+    let all = db
+        .list_overseer_runs(None, None)
+        .expect("list all overseer runs");
     assert_eq!(all.len(), 1);
 
     // Limit truncates newest first.
@@ -473,7 +493,8 @@ fn test_overseer_run_persistence() {
         created_at: run.created_at + Duration::seconds(1),
         ..run.clone()
     };
-    db.insert_overseer_run(&run2).expect("insert second overseer run");
+    db.insert_overseer_run(&run2)
+        .expect("insert second overseer run");
     let limited = db
         .list_overseer_runs(None, Some(1))
         .expect("list overseer runs limited");
@@ -535,8 +556,16 @@ fn test_foreign_key_cascade_deletes_project_tree() {
 
     // Sanity: the whole tree exists before deletion.
     assert!(db.get_session(&session_id).expect("get session").is_some());
-    assert_eq!(db.list_messages(&session_id).expect("list messages").len(), 1);
-    assert_eq!(db.list_tool_calls(&session_id).expect("list tool calls").len(), 1);
+    assert_eq!(
+        db.list_messages(&session_id).expect("list messages").len(),
+        1
+    );
+    assert_eq!(
+        db.list_tool_calls(&session_id)
+            .expect("list tool calls")
+            .len(),
+        1
+    );
     assert_eq!(
         db.list_overseer_runs(Some(&session_id), None)
             .expect("list overseer runs")
@@ -547,20 +576,27 @@ fn test_foreign_key_cascade_deletes_project_tree() {
     // Delete the project: sessions, messages, tool calls, and overseer
     // runs cascade away (ON DELETE CASCADE on every session-owned table).
     db.delete_project(&project.id).expect("delete project");
-    assert!(db
-        .get_project_by_id(&project.id)
-        .expect("get project")
-        .is_none());
+    assert!(
+        db.get_project_by_id(&project.id)
+            .expect("get project")
+            .is_none()
+    );
     assert!(db.get_session(&session_id).expect("get session").is_none());
-    assert!(db.list_messages(&session_id).expect("list messages").is_empty());
-    assert!(db
-        .list_tool_calls(&session_id)
-        .expect("list tool calls")
-        .is_empty());
-    assert!(db
-        .list_overseer_runs(Some(&session_id), None)
-        .expect("list overseer runs")
-        .is_empty());
+    assert!(
+        db.list_messages(&session_id)
+            .expect("list messages")
+            .is_empty()
+    );
+    assert!(
+        db.list_tool_calls(&session_id)
+            .expect("list tool calls")
+            .is_empty()
+    );
+    assert!(
+        db.list_overseer_runs(Some(&session_id), None)
+            .expect("list overseer runs")
+            .is_empty()
+    );
 
     // Deleting an unknown project fails.
     let err = db

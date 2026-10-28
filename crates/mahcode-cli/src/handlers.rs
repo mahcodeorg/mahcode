@@ -25,8 +25,10 @@ use mahcode_server::{
 };
 use mahcode_tui::{
     App, EventHandler, SidePanelMode, TerminalGuard, ThinkingState, ToolCardState, TranscriptItem,
-    TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage, modals::SessionSummary,
+    TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage,
+    modals::{ModelSummary, SessionSummary},
 };
+use serde::Deserialize;
 use serde_json::json;
 use tokio::time;
 
@@ -43,6 +45,13 @@ const WS_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// gradient running animation fluid instead of stuttering at 4 FPS.
 const TUI_TICK_RATE: Duration = Duration::from_millis(33);
 
+#[derive(Deserialize)]
+struct ModelApiInfo {
+    id: String,
+    provider: String,
+    name: String,
+}
+
 /// Daemon paths shared by every handler; only host/port are overridden per
 /// invocation. Stored under `~/.local/share/mahcode/` (or `MAHCODE_DATA_DIR`)
 /// so sessions and transcripts survive OS reboots.
@@ -57,7 +66,7 @@ fn daemon_paths() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf
 
 /// Build the [`DaemonConfig`] for `serve` on `host:port`, reusing the
 /// standard daemon data directories from `config`'s defaults.
-fn daemon_config(host: &str, port: u16) -> DaemonConfig {
+fn daemon_config(host: &str, port: u16, config: &MahcodeConfig) -> DaemonConfig {
     let (pid_file, db_path, transcripts_dir) = daemon_paths();
     DaemonConfig {
         host: host.to_string(),
@@ -65,6 +74,19 @@ fn daemon_config(host: &str, port: u16) -> DaemonConfig {
         pid_file,
         db_path,
         transcripts_dir,
+        models: config
+            .models
+            .iter()
+            .map(|(id, model)| {
+                (
+                    id.clone(),
+                    mahcode_server::routes::ConfiguredModel {
+                        name: model.name.clone(),
+                    },
+                )
+            })
+            .collect(),
+        default_model: config.default_model.clone(),
     }
 }
 
@@ -87,7 +109,7 @@ pub async fn handle_serve(
 
     tracing::info!(%host, %port, "starting mahcode daemon in foreground");
     start_server(
-        daemon_config(&host, port),
+        daemon_config(&host, port, config),
         None,
         config.wirellm_url.clone(),
         config.wirellm_key.clone(),
@@ -121,9 +143,8 @@ pub async fn handle_web(
     ensure_daemon_running(&runtime_config, DAEMON_STARTUP_TIMEOUT)?;
 
     if !no_open {
-        open_browser(&url).map_err(|e| {
-            CliError::Daemon(format!("failed to open browser at {url}: {e}"))
-        })?;
+        open_browser(&url)
+            .map_err(|e| CliError::Daemon(format!("failed to open browser at {url}: {e}")))?;
     }
 
     println!("mahcode Web UI: {url}");
@@ -188,10 +209,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
     let mut guard = TerminalGuard::new().map_err(|e| CliError::Tui(e.to_string()))?;
     let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
-    let mut terminal =
-        ratatui::Terminal::new(backend).map_err(|e| CliError::Tui(e.to_string()))?;
-    let mut events =
-        EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
+    let mut terminal = ratatui::Terminal::new(backend).map_err(|e| CliError::Tui(e.to_string()))?;
+    let mut events = EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
     let http_client = reqwest::Client::new();
     let mut app = App::new();
     app.active_session_id = Some(session_id);
@@ -212,7 +231,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             app.cwd = cwd.to_string();
         }
     }
-    if let Ok(output) = Command::new("git").arg("branch").arg("--show-current").output() {
+    if let Ok(output) = Command::new("git")
+        .arg("branch")
+        .arg("--show-current")
+        .output()
+    {
         if let Ok(branch) = String::from_utf8(output.stdout) {
             let branch = branch.trim();
             if !branch.is_empty() {
@@ -223,11 +246,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
     // Populate the sessions modal from the daemon's session store so the
     // user can switch between existing sessions.
-    if let Ok(sessions) = get_json::<Vec<SessionRecord>>(
-        &http_client,
-        &format!("{base_url}/api/sessions"),
-    )
-    .await
+    if let Ok(sessions) =
+        get_json::<Vec<SessionRecord>>(&http_client, &format!("{base_url}/api/sessions")).await
     {
         app.available_sessions = sessions
             .into_iter()
@@ -239,13 +259,29 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 status: format!("{:?}", session.status).to_lowercase(),
             })
             .collect();
-        if let Some(active) = app
-            .available_sessions
-            .iter()
-            .find(|s| s.id == session_id)
-        {
+        if let Some(active) = app.available_sessions.iter().find(|s| s.id == session_id) {
             if !active.title.trim().is_empty() {
                 app.session_title = active.title.clone();
+            }
+        }
+    }
+
+    if let Ok(models) =
+        get_json::<Vec<ModelApiInfo>>(&http_client, &format!("{base_url}/api/models")).await
+    {
+        app.available_models = models
+            .into_iter()
+            .map(|model| ModelSummary {
+                id: model.id,
+                provider: model.provider,
+                name: model.name,
+            })
+            .collect();
+        if let Some(active) = app.active_model.as_deref() {
+            if let Some(model) = app.available_models.iter().find(|model| model.id == active) {
+                app.input.model_label = model.name.clone();
+            } else {
+                app.active_model = None;
             }
         }
     }
@@ -266,10 +302,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let mut subscribed_session = app.active_session_id;
     // Session-switch history results are delivered here from spawned fetch
     // tasks so the event loop stays synchronous.
-    let (switch_tx, mut switch_rx) = tokio::sync::mpsc::unbounded_channel::<(
-        SessionId,
-        Result<Vec<MessageRecord>, CliError>,
-    )>();
+    let (switch_tx, mut switch_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<Vec<MessageRecord>, CliError>)>();
 
     loop {
         terminal
@@ -374,7 +408,8 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
     app.transcript.clear();
     app.session_token_usage = TokenUsage::default();
     for message in messages {
-        if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>") {
+        if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
+        {
             // A compaction checkpoint replaces earlier context token usage with
             // the compacted checkpoint size; subsequent turns add on top of it.
             app.session_token_usage = message.token_usage.unwrap_or_default();
@@ -447,19 +482,20 @@ async fn resolve_or_create_session(base_url: &str) -> Result<SessionId, CliError
     let client = reqwest::Client::new();
 
     // 1. Resume the most recent session, if any exist.
-    let sessions: Vec<SessionRecord> = get_json(&client, &format!("{base_url}/api/sessions")).await?;
+    let sessions: Vec<SessionRecord> =
+        get_json(&client, &format!("{base_url}/api/sessions")).await?;
     if let Some(session) = sessions.into_iter().last() {
         return Ok(session.id);
     }
 
     // 2. No sessions yet: register a project for this project if needed.
-    let projects: Vec<ProjectRecord> = get_json(&client, &format!("{base_url}/api/projects")).await?;
+    let projects: Vec<ProjectRecord> =
+        get_json(&client, &format!("{base_url}/api/projects")).await?;
     let project_id = match projects.into_iter().last() {
         Some(project) => project.id,
         None => {
-            let cwd = env::current_dir().map_err(|e| {
-                CliError::Daemon(format!("failed to read current directory: {e}"))
-            })?;
+            let cwd = env::current_dir()
+                .map_err(|e| CliError::Daemon(format!("failed to read current directory: {e}")))?;
             let name = cwd
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -557,9 +593,8 @@ pub async fn handle_run(
 
     // Fail fast on a malformed session id before involving the daemon.
     let session_id = match continue_session.as_deref() {
-        Some(s) => SessionId::from_str(s).map_err(|e| {
-            CliError::Config(format!("invalid session id '{s}': {e}"))
-        })?,
+        Some(s) => SessionId::from_str(s)
+            .map_err(|e| CliError::Config(format!("invalid session id '{s}': {e}")))?,
         None => SessionId::new(),
     };
 
@@ -575,9 +610,7 @@ pub async fn handle_run(
         ..Default::default()
     })
     .await
-    .map_err(|e| {
-        CliError::Tui(format!("failed to connect to daemon at {ws_url}: {e}"))
-    })?;
+    .map_err(|e| CliError::Tui(format!("failed to connect to daemon at {ws_url}: {e}")))?;
     client.sender().send(WsCommand::SendMessage {
         session_id,
         content: prompt,
@@ -587,7 +620,9 @@ pub async fn handle_run(
     if let Ok(Some(WsServerMessage::Error { message })) =
         time::timeout(WS_REPLY_TIMEOUT, client.next()).await
     {
-        return Err(CliError::Daemon(format!("daemon rejected message: {message}")));
+        return Err(CliError::Daemon(format!(
+            "daemon rejected message: {message}"
+        )));
     }
 
     println!(
@@ -625,6 +660,7 @@ pub fn handle_config(key: Option<String>, config: &MahcodeConfig) -> Result<(), 
 /// Recognized configuration keys, in file order.
 const CONFIG_KEYS: &[&str] = &[
     "default_model",
+    "models",
     "default_agent",
     "server_port",
     "server_host",
@@ -636,6 +672,7 @@ const CONFIG_KEYS: &[&str] = &[
 fn config_value(key: &str, config: &MahcodeConfig) -> String {
     match key {
         "default_model" => opt_string(config.default_model.as_deref()),
+        "models" => format!("{:?}", config.models.keys().collect::<Vec<_>>()),
         "default_agent" => opt_string(config.default_agent.as_deref()),
         "server_port" => config.server_port().to_string(),
         "server_host" => format!("{:?}", config.server_host()),
@@ -665,10 +702,7 @@ fn config_entries(config: &MahcodeConfig) -> Vec<(String, String)> {
 // ---------------------------------------------------------------------------
 
 /// Route a resolved [`Commands`] subcommand to its handler.
-pub async fn dispatch(
-    command: Commands,
-    config: &MahcodeConfig,
-) -> Result<(), CliError> {
+pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), CliError> {
     match command {
         Commands::Run {
             prompt,

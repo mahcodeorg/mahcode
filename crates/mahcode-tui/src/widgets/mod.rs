@@ -21,7 +21,7 @@ pub mod tool_card;
 pub mod transcript;
 
 pub use commands::{
-    CommandSuggestion, CommandSuggestionState, CommandSuggestionsWidget, COMMAND_CATALOG,
+    COMMAND_CATALOG, CommandSuggestion, CommandSuggestionState, CommandSuggestionsWidget,
     filter_commands, suggestion_popup_rect,
 };
 pub use input::{InputState, InputWidget};

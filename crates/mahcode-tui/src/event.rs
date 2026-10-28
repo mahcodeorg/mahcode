@@ -83,7 +83,7 @@ impl EventHandler {
             Err(_) => {
                 return Err(TuiError::Crossterm(
                     "crossterm event stream requires a controlling TTY".to_string(),
-                ))
+                ));
             }
         };
 

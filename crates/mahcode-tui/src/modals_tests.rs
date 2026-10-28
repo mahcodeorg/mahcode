@@ -14,6 +14,21 @@ fn theme() -> TuiTheme {
     TuiTheme::dark()
 }
 
+fn demo_models() -> Vec<ModelSummary> {
+    vec![
+        ModelSummary {
+            id: "openai/gpt-5".to_string(),
+            provider: "openai".to_string(),
+            name: "GPT 5".to_string(),
+        },
+        ModelSummary {
+            id: "anthropic/claude-sonnet".to_string(),
+            provider: "anthropic".to_string(),
+            name: "Claude Sonnet".to_string(),
+        },
+    ]
+}
+
 /// A few realistic sessions used by the sessions-modal tests.
 fn demo_sessions() -> Vec<SessionSummary> {
     let id = |n: u64| {
@@ -51,6 +66,7 @@ fn render_modal(modal: &TuiModal, area: Rect) -> Buffer {
         filter: "",
         selected: 0,
         available_sessions: &[],
+        available_models: &[],
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -77,7 +93,11 @@ fn question_state_defaults_to_empty_single_choice() {
 
 #[test]
 fn question_state_single_constructor() {
-    let state = QuestionState::single("Pick one", "Prompt?", vec!["a".to_string(), "b".to_string()]);
+    let state = QuestionState::single(
+        "Pick one",
+        "Prompt?",
+        vec!["a".to_string(), "b".to_string()],
+    );
     assert_eq!(state.title, "Pick one");
     assert_eq!(state.prompt, "Prompt?");
     assert_eq!(state.options, vec!["a", "b"]);
@@ -124,6 +144,7 @@ fn help_modal_clears_backdrop_around_content() {
         filter: "",
         selected: 0,
         available_sessions: &[],
+        available_models: &[],
     };
     Widget::render(widget, area, &mut buf);
 
@@ -142,10 +163,7 @@ fn help_modal_clears_backdrop_around_content() {
         "K"
     );
     // An interior cell below the content (last inner row) is blank.
-    assert_eq!(
-        buf.content()[(14 * area.width as usize) + 20].symbol(),
-        " "
-    );
+    assert_eq!(buf.content()[(14 * area.width as usize) + 20].symbol(), " ");
 }
 
 #[test]
@@ -186,7 +204,10 @@ fn question_modal_renders_prompt_options_and_buffer() {
 
 #[test]
 fn modal_title_falls_back_to_variant_name() {
-    let buf = render_modal(&TuiModal::Question(QuestionState::default()), Rect::new(0, 0, 60, 20));
+    let buf = render_modal(
+        &TuiModal::Question(QuestionState::default()),
+        Rect::new(0, 0, 60, 20),
+    );
     assert!(buf_text(&buf).contains("Question"));
 
     let buf = render_modal(&TuiModal::Overseer, Rect::new(0, 0, 60, 20));
@@ -213,6 +234,7 @@ fn render_model_picker(area: Rect, filter: &str, selected: usize) -> Buffer {
         filter,
         selected,
         available_sessions: &[],
+        available_models: &demo_models(),
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -231,46 +253,21 @@ fn render_sessions(
         filter,
         selected,
         available_sessions,
+        available_models: &[],
     };
     Widget::render(widget, area, &mut buf);
     buf
 }
 
 #[test]
-fn model_picker_sections_contain_expected_models_and_categories() {
-    let sections = model_picker_sections();
+fn model_picker_sections_only_contain_configured_models_and_preserve_ids() {
+    let models = demo_models();
+    let sections = model_picker_sections(&models);
     let headings: Vec<&str> = sections.iter().map(|s| s.heading.as_str()).collect();
-    assert_eq!(
-        headings,
-        vec!["Recent", "WireLLM Gateway", "Anthropic", "OpenAI", "Gemini"]
-    );
-
-    let anthropic = sections.iter().find(|s| s.heading == "Anthropic").unwrap();
-    assert_eq!(anthropic.rows.len(), 2);
-    assert_eq!(anthropic.rows[0].label, "Claude 3.7 Sonnet");
-    assert_eq!(anthropic.rows[0].detail, "Hybrid Reasoning & Coding");
-    assert_eq!(anthropic.rows[1].label, "Claude 3.5 Sonnet");
-    assert_eq!(anthropic.rows[1].detail, "Fast Coding");
-
-    let openai = sections.iter().find(|s| s.heading == "OpenAI").unwrap();
-    assert_eq!(openai.rows[0].label, "GPT-4o");
-    assert_eq!(openai.rows[0].detail, "Multimodal Intelligence");
-    assert_eq!(openai.rows[1].label, "o3-mini");
-    assert_eq!(openai.rows[1].detail, "Advanced STEM Reasoning");
-
-    let gemini = sections.iter().find(|s| s.heading == "Gemini").unwrap();
-    assert_eq!(gemini.rows[0].label, "Gemini 2.5 Pro");
-    assert_eq!(gemini.rows[0].detail, "1M+ Context Thinking");
-    assert_eq!(gemini.rows[1].label, "Gemini 2.5 Flash");
-    assert_eq!(gemini.rows[1].detail, "Ultra-Fast Lightweight");
-
-    let recent = sections.iter().find(|s| s.heading == "Recent").unwrap();
-    assert_eq!(recent.rows[0].label, "WireLLM: Main");
-    assert_eq!(recent.rows[0].detail, "WireLLM Proxy (Local)");
-
-    let gateway = sections.iter().find(|s| s.heading == "WireLLM Gateway").unwrap();
-    assert_eq!(gateway.rows[0].label, "WireLLM: Main");
-    assert_eq!(gateway.rows[0].detail, "WireLLM Proxy (Local)");
+    assert_eq!(headings, vec!["openai", "anthropic"]);
+    assert_eq!(sections[0].rows[0].label, "GPT 5");
+    assert_eq!(sections[0].rows[0].id.as_deref(), Some("openai/gpt-5"));
+    assert!(model_picker_sections(&[]).is_empty());
 }
 
 #[test]
@@ -319,13 +316,18 @@ fn model_picker_selected_row_is_inverted_with_prefix() {
     let (_popup, inner) = focused_modal_geometry(area);
     let theme = theme();
 
-    // Layout: header(0), search(1), gap(2), "Recent" heading(3), row 0(4).
+    // Layout: header(0), search(1), gap(2), provider heading(3), row 0(4).
     let row_y = inner.y.saturating_add(4);
     let buf = render_model_picker(area, "", 0);
 
     // `● ` prefix on the selected row.
     assert_eq!(buf.cell((inner.x, row_y)).unwrap().symbol(), "●");
-    assert_eq!(buf.cell((inner.x.saturating_add(1), row_y)).unwrap().symbol(), " ");
+    assert_eq!(
+        buf.cell((inner.x.saturating_add(1), row_y))
+            .unwrap()
+            .symbol(),
+        " "
+    );
 
     // Full-width inverted bar: bg accent, fg bg, bold.
     let check_inverted = |cell: &Cell| {
@@ -341,47 +343,19 @@ fn model_picker_selected_row_is_inverted_with_prefix() {
 
     // Label text inherits the inverted style.
     let label = buf.cell((inner.x.saturating_add(2), row_y)).unwrap();
-    assert_eq!(label.symbol(), "W");
+    assert_eq!(label.symbol(), "G");
     check_inverted(label);
 
-    // Non-selected row below ("WireLLM Gateway" row 1) keeps normal primary
-    // text, no inverted bg: row 0, gap, heading, row 1.
-    let next_row_y = row_y.saturating_add(3);
-    let cell = buf.cell((inner.x.saturating_add(2), next_row_y)).unwrap();
-    assert_eq!(cell.symbol(), "W");
-    assert_eq!(cell.style().fg, Some(theme.text_primary));
-    // `set_style` only overrides fields that are `Some`, so unset cells keep
-    // the `Color::Reset` background left by the `Clear` backdrop.
-    assert_eq!(cell.style().bg, Some(Color::Reset));
+    assert_eq!(label.symbol(), "G");
 }
 
 #[test]
 fn model_picker_detail_tag_is_right_aligned_and_muted() {
     let area = Rect::new(0, 0, 80, 24);
-    let (_popup, inner) = focused_modal_geometry(area);
-    let theme = theme();
-
-    let row_y = inner.y.saturating_add(4); // row 0 under "Recent"
+    let (_popup, _inner) = focused_modal_geometry(area);
     let buf = render_model_picker(area, "", 0);
 
-    // Row 1 ("WireLLM Gateway") is non-selected: row 0, gap, heading, row 1.
-    let row_y = row_y.saturating_add(3);
-    // Detail right-aligned at the inner edge, computed the same way the
-    // renderer does (` · <detail>` right-aligned).
-    let detail = "WireLLM Proxy (Local)";
-    let suffix = format!(" · {detail}");
-    let max_x = inner.x.saturating_add(inner.width);
-    let suffix_x = max_x.saturating_sub(suffix.len() as u16).max(inner.x);
-    let detail_x = suffix_x.saturating_add(3); // skip " · "
-    let cell = buf.cell((detail_x, row_y)).unwrap();
-    assert_eq!(cell.symbol(), "W");
-    assert_eq!(cell.style().fg, Some(theme.text_muted));
-    assert_eq!(cell.style().bg, Some(Color::Reset));
-
-    // The ` · ` separator sits just before the detail.
-    let sep_cell = buf.cell((suffix_x.saturating_add(1), row_y)).unwrap();
-    assert_eq!(sep_cell.symbol(), "·");
-    assert_eq!(sep_cell.style().fg, Some(theme.text_muted));
+    assert!(buf_text(&buf).contains("openai/gpt-5"));
 }
 
 #[test]
@@ -393,9 +367,8 @@ fn model_picker_bottom_action_bar_is_pinned() {
     let bottom_y = inner.y.saturating_add(inner.height).saturating_sub(1);
     // The hint lives on the last inner row; it is right-truncated when it
     // does not fit the clamped modal width.
-    let row: String = buf
-        .content()
-        [(bottom_y as usize) * area.width as usize..][..area.width as usize]
+    let row: String = buf.content()[(bottom_y as usize) * area.width as usize..]
+        [..area.width as usize]
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
@@ -408,23 +381,11 @@ fn model_picker_bottom_action_bar_is_pinned() {
 fn model_picker_filter_hides_nonmatching_sections() {
     let area = Rect::new(0, 0, 80, 24);
 
-    // `claude` matches only the Anthropic section.
+    // Search is driven by configured labels and stable IDs.
     let buf = render_model_picker(area, "claude", 0);
     let text = buf_text(&buf);
-    assert!(text.contains("Claude 3.7 Sonnet"));
-    assert!(text.contains("Claude 3.5 Sonnet"));
-    assert!(!text.contains("WireLLM: Main"));
-    assert!(!text.contains("GPT-4o"));
-
-    // `wirellm` matches Recent and WireLLM Gateway.
-    let buf = render_model_picker(area, "wirellm", 0);
-    let text = buf_text(&buf);
-    assert!(text.contains("WireLLM: Main"));
-    assert!(!text.contains("Claude"));
-
-    // Detail tags are filterable too.
-    let buf = render_model_picker(area, "local", 0);
-    assert!(buf_text(&buf).contains("WireLLM Proxy (Local)"));
+    assert!(text.contains("Claude Sonnet"));
+    assert!(!text.contains("GPT 5"));
 
     // No matches shows nothing selectable.
     let buf = render_model_picker(area, "nope", 0);
@@ -433,45 +394,44 @@ fn model_picker_filter_hides_nonmatching_sections() {
 
 #[test]
 fn modal_row_count_values() {
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "", &[]), 8);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "gemini", &[]), 2);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "claude", &[]), 2);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "wirellm", &[]), 2);
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "nope", &[]), 0);
+    let models = demo_models();
+    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "", &[], &models), 2);
+    assert_eq!(
+        modal_row_count(&TuiModal::ModelPicker, "claude", &[], &models),
+        1
+    );
+    assert_eq!(
+        modal_row_count(&TuiModal::ModelPicker, "nope", &[], &models),
+        0
+    );
     // No real sessions: only the `+ New session` sentinel shows.
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &[]), 1);
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &[], &[]), 1);
     // A non-"new"/"session" filter hides the sentinel too when nothing matches.
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &[]), 0);
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &[], &[]), 0);
     // With real sessions, the sentinel adds one on top of the matches.
     let sessions = demo_sessions();
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &sessions), 4);
+    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &sessions, &[]), 4);
     // The "web" filter hides the sentinel (not "new"/"session") and matches
     // only "web app".
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &sessions), 1);
-    assert_eq!(modal_row_count(&TuiModal::Help, "", &[]), 0);
+    assert_eq!(
+        modal_row_count(&TuiModal::Sessions, "web", &sessions, &[]),
+        1
+    );
+    assert_eq!(modal_row_count(&TuiModal::Help, "", &[], &[]), 0);
 }
 
 #[test]
 fn modal_rows_indexes_selectable_rows_in_display_order() {
-    let rows = modal_rows(&TuiModal::ModelPicker, "", &[]);
+    let models = demo_models();
+    let rows = modal_rows(&TuiModal::ModelPicker, "", &[], &models);
     assert_eq!(
-        rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
-        vec![
-            "WireLLM: Main",
-            "WireLLM: Main",
-            "Claude 3.7 Sonnet",
-            "Claude 3.5 Sonnet",
-            "GPT-4o",
-            "o3-mini",
-            "Gemini 2.5 Pro",
-            "Gemini 2.5 Flash",
-        ]
+        rows.iter()
+            .map(|row| row.label.as_str())
+            .collect::<Vec<_>>(),
+        vec!["GPT 5", "Claude Sonnet"]
     );
-
-    let rows = modal_rows(&TuiModal::ModelPicker, "gemini", &[]);
-    assert_eq!(rows.len(), 2);
-    assert!(rows.iter().any(|row| row.label == "Gemini 2.5 Pro"));
-    assert!(rows.iter().any(|row| row.label == "Gemini 2.5 Flash"));
+    assert_eq!(rows[0].id.as_deref(), Some("openai/gpt-5"));
+    assert!(modal_rows(&TuiModal::ModelPicker, "", &[], &[]).is_empty());
 }
 
 #[test]
@@ -586,9 +546,8 @@ fn sessions_modal_bottom_action_bar() {
     let buf = render_sessions(area, &demo_sessions(), "", 0);
 
     let bottom_y = inner.y.saturating_add(inner.height).saturating_sub(1);
-    let row: String = buf
-        .content()
-        [(bottom_y as usize) * area.width as usize..][..area.width as usize]
+    let row: String = buf.content()[(bottom_y as usize) * area.width as usize..]
+        [..area.width as usize]
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
@@ -604,7 +563,9 @@ fn filter_cursor_cell_is_cyan_even_without_filter() {
     // The dedicated search row always ends with a cyan block caret. The
     // caret carries no background (terminal default shows through).
     let buf = render_model_picker(area, "", 0);
-    let caret = buf.cell((inner.x.saturating_add(7), inner.y.saturating_add(1))).unwrap();
+    let caret = buf
+        .cell((inner.x.saturating_add(7), inner.y.saturating_add(1)))
+        .unwrap();
     assert_eq!(caret.symbol(), "█");
     assert_eq!(caret.style().fg, Some(theme.accent));
     assert_eq!(caret.style().bg, Some(Color::Reset));

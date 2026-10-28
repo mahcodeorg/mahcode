@@ -17,9 +17,9 @@ use tempfile::TempDir;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{AppState, Database, TranscriptManager};
-use crate::db::{ProjectRecord, SessionRecord};
 use super::dispatch_turn;
+use crate::db::{ProjectRecord, SessionRecord};
+use crate::{AppState, Database, TranscriptManager};
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -73,6 +73,15 @@ fn test_state() -> (AppState, EventBus) {
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
+        models: [(
+            "wirellm/main".to_string(),
+            crate::routes::ConfiguredModel {
+                name: Some("Main".to_string()),
+            },
+        )]
+        .into_iter()
+        .collect(),
+        default_model: Some("wirellm/main".to_string()),
         event_bus: event_bus.clone(),
     };
     (state, event_bus)
@@ -90,8 +99,10 @@ struct Fixture {
 fn fixture() -> Fixture {
     let _temp_dir = TempDir::new().expect("temp dir creates");
     let db = Arc::new(Database::open_in_memory().expect("database opens"));
-    let project =
-        create_project(db.as_ref(), _temp_dir.path().to_str().expect("path is utf-8"));
+    let project = create_project(
+        db.as_ref(),
+        _temp_dir.path().to_str().expect("path is utf-8"),
+    );
     let (session_id, _record) = create_session(db.as_ref(), &project.id);
     let bus = EventBus::default();
     let state = AppState {
@@ -101,6 +112,15 @@ fn fixture() -> Fixture {
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
+        models: [(
+            "wirellm/main".to_string(),
+            crate::routes::ConfiguredModel {
+                name: Some("Main".to_string()),
+            },
+        )]
+        .into_iter()
+        .collect(),
+        default_model: Some("wirellm/main".to_string()),
         event_bus: bus.clone(),
     };
     Fixture {
@@ -189,10 +209,7 @@ impl LlmProvider for ScriptedProvider {
         "scripted"
     }
 
-    async fn stream(
-        &self,
-        req: &CompletionRequest,
-    ) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         self.requests.lock().expect("lock").push(req.clone());
         let turn = self.turns.lock().expect("lock").remove(0);
         Ok(Box::pin(iter(turn.into_iter().map(Ok))) as BoxStreamChunk)
@@ -208,10 +225,7 @@ impl LlmProvider for FailingProvider {
         "failing"
     }
 
-    async fn stream(
-        &self,
-        _req: &CompletionRequest,
-    ) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, _req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         Err(ProviderError::Other("boom".to_string()))
     }
 }
@@ -254,17 +268,37 @@ async fn unknown_session_is_lazily_created_with_provisional_title() {
 }
 
 #[tokio::test]
+async fn dispatch_rejects_requests_when_no_models_are_configured() {
+    let (mut state, bus) = test_state();
+    state.models.clear();
+    state.default_model = None;
+    let mut rx = bus.subscribe();
+    let session_id = SessionId::new();
+
+    dispatch_turn(state.clone(), session_id, "hello".to_string(), None).await;
+
+    let event = rx.recv().await.expect("error event published");
+    assert!(matches!(
+        event,
+        SystemEvent::ErrorOccurred { message, .. }
+            if message.contains("no model configured")
+    ));
+    assert!(state.db.get_session(&session_id).unwrap().is_none());
+}
+
+#[tokio::test]
 async fn background_titling_renames_lazily_created_session() {
-    let Fixture {
-        mut state, bus, ..
-    } = fixture();
+    let Fixture { mut state, bus, .. } = fixture();
     let mut rx = bus.subscribe();
     let new_id = SessionId::new();
 
     // Turn 1: echo provider streams "ok. " then Done.
     // Turn 2 (titling): echo provider streams "My Session" then Done.
     let provider = Arc::new(ScriptedProvider::new(vec![
-        vec![StreamChunk::Content("ok. ".to_string()), StreamChunk::Done(None)],
+        vec![
+            StreamChunk::Content("ok. ".to_string()),
+            StreamChunk::Done(None),
+        ],
         vec![
             StreamChunk::Content("My Session".to_string()),
             StreamChunk::Done(None),
@@ -277,9 +311,7 @@ async fn background_titling_renames_lazily_created_session() {
     // Wait for the detached background titling task to publish SessionRenamed.
     let mut renamed = None;
     for _ in 0..500 {
-        if let Ok(Ok(event)) =
-            tokio::time::timeout(Duration::from_millis(20), rx.recv()).await
-        {
+        if let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(20), rx.recv()).await {
             if matches!(
                 event,
                 SystemEvent::SessionRenamed { session_id, .. }
@@ -403,7 +435,13 @@ async fn tool_call_is_executed_and_persisted() {
     ]));
     state.provider = Some(provider.clone());
 
-    dispatch_turn(state.clone(), session_id, "read the readme".to_string(), None).await;
+    dispatch_turn(
+        state.clone(),
+        session_id,
+        "read the readme".to_string(),
+        None,
+    )
+    .await;
 
     let session = state
         .db
@@ -446,12 +484,7 @@ async fn tool_call_is_executed_and_persisted() {
     let roles: Vec<Role> = messages.iter().map(|message| message.role).collect();
     assert_eq!(
         roles,
-        vec![
-            Role::User,
-            Role::Assistant,
-            Role::Tool,
-            Role::Assistant
-        ],
+        vec![Role::User, Role::Assistant, Role::Tool, Role::Assistant],
         "roles: {roles:?}"
     );
 
@@ -461,7 +494,10 @@ async fn tool_call_is_executed_and_persisted() {
         .find(|message| message.role == Role::Assistant)
         .expect("assistant message")
         .id;
-    let tool_calls = state.db.list_tool_calls(&session_id).expect("tool calls load");
+    let tool_calls = state
+        .db
+        .list_tool_calls(&session_id)
+        .expect("tool calls load");
     assert_eq!(tool_calls.len(), 1);
     assert_eq!(tool_calls[0].tool_name, "read");
     assert_eq!(tool_calls[0].message_id, Some(assistant_id));
@@ -702,7 +738,13 @@ async fn second_turn_reconstructs_tool_calls_and_results_in_history() {
     state.provider = Some(provider.clone());
 
     dispatch_turn(state.clone(), session_id, "read note".to_string(), None).await;
-    dispatch_turn(state.clone(), session_id, "what did you read?".to_string(), None).await;
+    dispatch_turn(
+        state.clone(),
+        session_id,
+        "what did you read?".to_string(),
+        None,
+    )
+    .await;
 
     let requests = provider.requests();
     assert_eq!(requests.len(), 3);
@@ -712,18 +754,23 @@ async fn second_turn_reconstructs_tool_calls_and_results_in_history() {
     let turn2_msgs = &requests[2].messages;
     assert!(
         turn2_msgs.iter().any(|m| m.role == Role::Assistant
-            && m.tool_calls.iter().any(|tc| tc.id == "call_note_1" && tc.name == "read")),
+            && m.tool_calls
+                .iter()
+                .any(|tc| tc.id == "call_note_1" && tc.name == "read")),
         "expected reconstructed assistant tool_calls in Turn 2 history, got: {turn2_msgs:?}"
     );
     assert!(
         turn2_msgs.iter().any(|m| m.role == Role::Tool
-            && m.tool_results.iter().any(|tr| tr.call_id == "call_note_1" && tr.output.contains("important note"))),
+            && m.tool_results
+                .iter()
+                .any(|tr| tr.call_id == "call_note_1" && tr.output.contains("important note"))),
         "expected reconstructed tool_results with call_id in Turn 2 history, got: {turn2_msgs:?}"
     );
 }
 
 #[tokio::test]
-async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_next_turn_context() {
+async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_next_turn_context()
+{
     let Fixture {
         mut state,
         bus,
@@ -741,7 +788,9 @@ async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_
         // Compaction turn: streams Thinking + Content
         vec![
             StreamChunk::Thinking("Summarizing key decisions...".to_string()),
-            StreamChunk::Content("### Objective & Current Goal\nArchitecture established.".to_string()),
+            StreamChunk::Content(
+                "### Objective & Current Goal\nArchitecture established.".to_string(),
+            ),
             StreamChunk::Done(None),
         ],
         // Turn 2 (after compaction): follow-up turn
@@ -753,7 +802,13 @@ async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_
     state.provider = Some(provider.clone());
 
     // 1. Run Turn 1
-    dispatch_turn(state.clone(), session_id, "explain the architecture".to_string(), None).await;
+    dispatch_turn(
+        state.clone(),
+        session_id,
+        "explain the architecture".to_string(),
+        None,
+    )
+    .await;
     let _ = collect_events(&mut rx).await;
 
     // 2. Run Compaction (`/compact`)
@@ -792,7 +847,11 @@ async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_
     assert_eq!(db_messages[2].role, Role::Assistant);
     assert!(db_messages[2].content.contains("Architecture established."));
     assert_eq!(db_messages[3].role, Role::System);
-    assert!(db_messages[3].content.starts_with("<conversation-checkpoint>"));
+    assert!(
+        db_messages[3]
+            .content
+            .starts_with("<conversation-checkpoint>")
+    );
 
     // 4. Run Turn 2: verify the LLM request starts from `<conversation-checkpoint>` and does NOT resend Turn 1!
     dispatch_turn(state.clone(), session_id, "what is next?".to_string(), None).await;
@@ -801,13 +860,15 @@ async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_
     assert_eq!(requests.len(), 3);
     let post_compact_msgs = &requests[2].messages;
     assert!(
-        post_compact_msgs.iter().any(|m| m.role == Role::System && m.content.starts_with("<conversation-checkpoint>")),
+        post_compact_msgs
+            .iter()
+            .any(|m| m.role == Role::System && m.content.starts_with("<conversation-checkpoint>")),
         "expected `<conversation-checkpoint>` in post-compaction request, got: {post_compact_msgs:?}"
     );
     assert!(
-        !post_compact_msgs.iter().any(|m| m.content == "explain the architecture"),
+        !post_compact_msgs
+            .iter()
+            .any(|m| m.content == "explain the architecture"),
         "pre-compaction user message must NOT be resent to LLM after compaction, got: {post_compact_msgs:?}"
     );
 }
-
-

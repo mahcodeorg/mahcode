@@ -8,7 +8,7 @@
 //! page with `200 OK`.
 
 use axum::body::Body;
-use axum::http::{header::CONTENT_TYPE, StatusCode, Uri};
+use axum::http::{StatusCode, Uri, header::CONTENT_TYPE};
 use axum::response::Response;
 
 /// The default status page served when no Web UI bundle is embedded.

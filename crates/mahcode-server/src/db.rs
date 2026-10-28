@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{params, types::Type, Connection, Error};
+use rusqlite::{Connection, Error, params, types::Type};
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 use uuid::Uuid;
@@ -207,7 +207,11 @@ fn status_from_string(value: &str) -> Result<SessionStatus, Error> {
         "idle" => Ok(SessionStatus::Idle),
         "faulted" => Ok(SessionStatus::Faulted),
         "completed" => Ok(SessionStatus::Completed),
-        _other => Err(Error::InvalidColumnType(0, "status".to_string(), Type::Text)),
+        _other => Err(Error::InvalidColumnType(
+            0,
+            "status".to_string(),
+            Type::Text,
+        )),
     }
 }
 
@@ -456,7 +460,8 @@ impl Database {
             "SELECT id, path, name, created_at FROM projects ORDER BY created_at ASC, id ASC",
         )?;
         let rows = stmt.query_map(params![], project_from_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 
     // ------------------------------------------------------------------
@@ -654,14 +659,18 @@ impl Database {
     }
 
     /// List every tool invocation of a session, oldest first.
-    pub fn list_tool_calls(&self, session_id: &SessionId) -> Result<Vec<ToolCallRecord>, ServerError> {
+    pub fn list_tool_calls(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<ToolCallRecord>, ServerError> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at
              FROM tool_calls WHERE session_id = ?1 ORDER BY created_at ASC, id ASC",
         )?;
         let rows = stmt.query_map(params![session_id.0], tool_call_from_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 
     // ------------------------------------------------------------------
@@ -738,4 +747,3 @@ impl Database {
         Ok(rows)
     }
 }
-

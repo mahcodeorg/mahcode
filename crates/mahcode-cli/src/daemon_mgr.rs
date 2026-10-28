@@ -53,8 +53,7 @@ pub async fn check_daemon_health(host: &str, port: u16) -> Result<bool, CliError
         return Ok(false);
     };
 
-    let valid = health.is_object()
-        && health.get("status").and_then(Value::as_str).is_some();
+    let valid = health.is_object() && health.get("status").and_then(Value::as_str).is_some();
     Ok(valid)
 }
 
@@ -170,9 +169,9 @@ pub fn open_browser(url: &str) -> Result<(), CliError> {
     }
     command.arg(url);
 
-    let child = command
-        .spawn()
-        .map_err(|e| CliError::Daemon(format!("failed to open browser with `{opener} {url}`: {e}")))?;
+    let child = command.spawn().map_err(|e| {
+        CliError::Daemon(format!("failed to open browser with `{opener} {url}`: {e}"))
+    })?;
     std::mem::forget(child);
     Ok(())
 }

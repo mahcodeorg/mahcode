@@ -15,31 +15,31 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use futures_util::stream::iter;
 use futures_util::StreamExt;
-use uuid::Uuid;
+use futures_util::stream::iter;
 use mahcode_agent::{
+    AgentRegistry, SubagentTool,
     context::{ContextAssembler, ContextConfig},
     runner::{CancellationToken, RunnerConfig, SessionRunner},
-    AgentRegistry, SubagentTool,
 };
 use mahcode_core::{
-    tool::ToolRegistry, EventBus, Message, MessageId, Role, Session, SessionId, SessionStatus,
-    SystemEvent, ToolCall,
+    EventBus, Message, MessageId, Role, Session, SessionId, SessionStatus, SystemEvent, ToolCall,
+    tool::ToolRegistry,
 };
 use mahcode_provider::{
-    openai::{OpenAiConfig, OpenAiProvider},
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
+    openai::{OpenAiConfig, OpenAiProvider},
 };
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
 };
 use tracing::debug;
+use uuid::Uuid;
 
+use crate::AppState;
 use crate::db::{Database, ProjectRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
-use crate::AppState;
 
 // ---------------------------------------------------------------------------
 // EchoProvider — built-in fallback when no external credentials exist
@@ -115,10 +115,7 @@ impl LlmProvider for EchoProvider {
         "echo"
     }
 
-    async fn stream(
-        &self,
-        req: &CompletionRequest,
-    ) -> Result<BoxStreamChunk, ProviderError> {
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
         let user_text = req
             .messages
             .iter()
@@ -217,10 +214,36 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 ///    `Idle` (or `Faulted` on failure), emit the status change, and release the
 ///    cancellation token.
 ///
-/// The default model is `"main"` — the `wirellm/` provider prefix is stripped
-/// before the model id reaches the provider (see [`dispatch_turn`]).
-pub(crate) fn resolve_default_model() -> String {
-    "main".to_string()
+/// Resolve a requested/default model against the explicit configuration
+/// registry and return the bare model name expected by the provider.
+pub(crate) fn resolve_configured_model(
+    state: &AppState,
+    requested: Option<&str>,
+) -> Result<String, ServerError> {
+    let id = requested
+        .or(state.default_model.as_deref())
+        .ok_or_else(|| {
+            ServerError::BadRequest(
+                "no model configured; add a model under [models] or pass a configured model ID"
+                    .to_string(),
+            )
+        })?;
+    if !state.models.contains_key(id) {
+        return Err(ServerError::BadRequest(format!(
+            "model '{id}' is not configured"
+        )));
+    }
+    let (_, model_id) = id.split_once('/').ok_or_else(|| {
+        ServerError::BadRequest(format!(
+            "configured model ID '{id}' must be provider/model-id"
+        ))
+    })?;
+    if model_id.is_empty() {
+        return Err(ServerError::BadRequest(format!(
+            "configured model ID '{id}' has no model name"
+        )));
+    }
+    Ok(id.to_string())
 }
 
 /// Returns the id of a default project to attach lazily-created sessions to.
@@ -251,7 +274,12 @@ fn default_project_id(db: &Database) -> Result<String, ServerError> {
 /// Provisional title for a lazily created session: the first 50 characters of
 /// the user prompt, trimmed.
 fn provisional_title(user_content: &str) -> String {
-    user_content.chars().take(50).collect::<String>().trim().to_string()
+    user_content
+        .chars()
+        .take(50)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// Load `session_id`, creating it (and a default project if the store is
@@ -280,7 +308,9 @@ pub(crate) fn load_or_create_session(
                 updated_at: now,
             };
             state.db.insert_session(&session)?;
-            let _ = state.event_bus.publish(SystemEvent::SessionCreated { session_id });
+            let _ = state
+                .event_bus
+                .publish(SystemEvent::SessionCreated { session_id });
             Ok((
                 SessionRecord {
                     id: session.id,
@@ -301,30 +331,36 @@ pub(crate) fn load_or_create_session(
 
 /// Execute one agent turn triggered by a client `SendMessage` command.
 ///
-/// `model` is an optional client-supplied override (from
-/// [`ClientCommand::SendMessage`]). When `Some`, it wins over the
-/// environment-derived default; otherwise [`resolve_default_model`] picks the
-/// model name based on the configured credentials. The model name is passed
-/// to [`ContextConfig`] and is fully decoupled from the session's agent name.
+/// `model` is an optional client-supplied configured ID (from
+/// [`ClientCommand::SendMessage`]). When `None`, only the explicitly configured
+/// `default_model` can be used. The provider-facing name comes from the
+/// configured ID after its provider prefix.
 pub async fn dispatch_turn(
     state: AppState,
     session_id: SessionId,
     user_content: String,
     model: Option<String>,
 ) {
-    // --- 1. Load or lazily create the session --------------------------------
-    let (session_record, is_lazy_created) = match load_or_create_session(&state, session_id, &user_content)
-    {
-        Ok((record, created)) => (record, created),
+    let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
+        Ok(id) => id,
         Err(error) => {
-            publish_error(
-                &state.event_bus,
-                session_id,
-                format!("failed to load session: {error}"),
-            );
+            publish_error(&state.event_bus, session_id, error.to_string());
             return;
         }
     };
+    // --- 1. Load or lazily create the session --------------------------------
+    let (session_record, is_lazy_created) =
+        match load_or_create_session(&state, session_id, &user_content) {
+            Ok((record, created)) => (record, created),
+            Err(error) => {
+                publish_error(
+                    &state.event_bus,
+                    session_id,
+                    format!("failed to load session: {error}"),
+                );
+                return;
+            }
+        };
 
     // --- 2. Resolve the workspace root from the owning project --------------
     let project = match state.db.get_project_by_id(&session_record.project_id) {
@@ -384,7 +420,10 @@ pub async fn dispatch_turn(
     }
 
     // --- 5. Mark the session running ----------------------------------------
-    if let Err(error) = state.db.update_session_status(&session_id, SessionStatus::Running) {
+    if let Err(error) = state
+        .db
+        .update_session_status(&session_id, SessionStatus::Running)
+    {
         publish_error(
             &state.event_bus,
             session_id,
@@ -425,19 +464,21 @@ pub async fn dispatch_turn(
     // workspace root. When no matching profile file exists, the tool
     // synthesizes the agent on the fly using the active model and prompt.
     let global_agents = std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(".config").join("mahcode").join("agents"))
+        .map(|home| {
+            PathBuf::from(home)
+                .join(".config")
+                .join("mahcode")
+                .join("agents")
+        })
         .unwrap_or_default();
     let registry = AgentRegistry::discover(&workspace_root, Some(&global_agents));
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider(&state);
-    let chosen_model = model.unwrap_or_else(resolve_default_model);
-    // Strip the `wirellm/` provider prefix so providers receive the bare model
-    // id (e.g. `wirellm/main` -> `main`), whether it comes from the client or
-    // from [`resolve_default_model`].
-    let normalized_model = chosen_model
-        .strip_prefix("wirellm/")
-        .unwrap_or(&chosen_model)
+    let normalized_model = selected_model_id
+        .split_once('/')
+        .expect("configured model IDs were validated")
+        .1
         .to_string();
 
     // A parent registry for `spawn_agent` / `subagent`: every base tool is
@@ -467,7 +508,8 @@ pub async fn dispatch_turn(
         workspace_root.clone(),
     )
     .with_tool_name("spawn_agent")
-    .with_default_model(normalized_model.clone());
+    .with_default_model(selected_model_id.clone())
+    .with_available_models(state.models.keys().cloned());
     tools.register(Arc::new(spawn_agent_tool));
 
     let subagent_tool = SubagentTool::new(
@@ -477,7 +519,8 @@ pub async fn dispatch_turn(
         state.event_bus.clone(),
         workspace_root.clone(),
     )
-    .with_default_model(normalized_model.clone());
+    .with_default_model(selected_model_id)
+    .with_available_models(state.models.keys().cloned());
     tools.register(Arc::new(subagent_tool));
 
     let system_instructions = format!(
@@ -566,10 +609,8 @@ pub async fn dispatch_turn(
             let prompt = format!(
                 "Generate a concise 3 to 5 word title for a conversation starting with: {user_prompt}. Output ONLY the title."
             );
-            let request = CompletionRequest::new(
-                title_model,
-                vec![Message::user(session_id, prompt)],
-            );
+            let request =
+                CompletionRequest::new(title_model, vec![Message::user(session_id, prompt)]);
             let fallback = provisional_title(&user_prompt);
             let mut title = String::new();
             if let Ok(mut stream) = provider.stream(&request).await {
@@ -671,11 +712,7 @@ pub(crate) fn load_session_history(
 
         let prefix = format!("{}:", record.id);
         for tc in msg_tool_records {
-            let raw_call_id = tc
-                .id
-                .strip_prefix(&prefix)
-                .unwrap_or(&tc.id)
-                .to_string();
+            let raw_call_id = tc.id.strip_prefix(&prefix).unwrap_or(&tc.id).to_string();
             tool_calls.push(ToolCall {
                 id: raw_call_id.clone(),
                 name: tc.tool_name,
@@ -721,10 +758,7 @@ fn persist_turn_messages(
     for message in runner.messages().iter().skip(1) {
         if message.role == Role::Tool {
             for res in &message.tool_results {
-                tool_outputs.insert(
-                    res.call_id.clone(),
-                    (res.output.clone(), res.is_error),
-                );
+                tool_outputs.insert(res.call_id.clone(), (res.output.clone(), res.is_error));
             }
         }
     }

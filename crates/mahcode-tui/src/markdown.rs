@@ -7,10 +7,10 @@
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
+use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{FontStyle, Style as SyntectStyle, Theme, ThemeSet};
 use syntect::parsing::SyntaxSet;
-use std::sync::OnceLock;
 
 use crate::theme::TuiTheme;
 
@@ -77,7 +77,8 @@ impl MarkdownRenderer {
 
     /// Returns the lazily initialized default [`SyntaxSet`].
     fn syntax_set(&self) -> &SyntaxSet {
-        self.syntax_set.get_or_init(SyntaxSet::load_defaults_newlines)
+        self.syntax_set
+            .get_or_init(SyntaxSet::load_defaults_newlines)
     }
 
     /// Returns the lazily initialized default [`ThemeSet`].
@@ -105,9 +106,11 @@ impl MarkdownRenderer {
             bq_depth: 0,
             lists: Vec::new(),
         };
-        let mut events =
-            Parser::new_ext(markdown, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH)
-                .peekable();
+        let mut events = Parser::new_ext(
+            markdown,
+            Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
+        )
+        .peekable();
         state.render_blocks(&mut events);
         state.text
     }
@@ -185,8 +188,7 @@ impl RenderState<'_> {
                     self.separate_block();
                     self.bq_depth += 1;
                     self.render_blocks(events);
-                    if let Some(Event::End(TagEnd::BlockQuote(_))) = events.next() {
-                    }
+                    if let Some(Event::End(TagEnd::BlockQuote(_))) = events.next() {}
                     self.bq_depth -= 1;
                 }
                 Event::Start(Tag::List(start)) => {
@@ -223,8 +225,7 @@ impl RenderState<'_> {
                         Some(Event::Text(text)) => text.to_string(),
                         _ => String::new(),
                     };
-                    if let Some(Event::End(TagEnd::CodeBlock)) = events.next() {
-                    }
+                    if let Some(Event::End(TagEnd::CodeBlock)) = events.next() {}
                     self.render_code_block(&lang, &code);
                 }
                 Event::Rule => {
@@ -250,7 +251,12 @@ impl RenderState<'_> {
     /// Inline end tags (`Strong`, `Emphasis`, `Strikethrough`) are processed
     /// as modifier pops. Only `stop` ends the scan; any other block-level tag
     /// is left unconsumed for the block layer.
-    fn render_inlines(&mut self, events: &mut std::iter::Peekable<Parser<'_>>, stop: TagEnd, out: &mut Vec<Inline>) {
+    fn render_inlines(
+        &mut self,
+        events: &mut std::iter::Peekable<Parser<'_>>,
+        stop: TagEnd,
+        out: &mut Vec<Inline>,
+    ) {
         while let Some(event) = events.peek().cloned() {
             match event {
                 Event::End(end) if end == stop => {
@@ -272,12 +278,16 @@ impl RenderState<'_> {
                 }
                 Event::End(_) => break, // block-level end: leave it for the caller
                 Event::Text(_) => {
-                    let Some(Event::Text(text)) = events.next() else { break };
+                    let Some(Event::Text(text)) = events.next() else {
+                        break;
+                    };
                     let style = self.inline_style();
                     self.push_inline(out, text.to_string(), style);
                 }
                 Event::Code(_) => {
-                    let Some(Event::Code(text)) = events.next() else { break };
+                    let Some(Event::Code(text)) = events.next() else {
+                        break;
+                    };
                     // Inline code: distinct surface background, no inline modifiers.
                     self.push_inline(
                         out,
@@ -349,7 +359,9 @@ impl RenderState<'_> {
             .add_modifier(self.mods);
         if self.code_span {
             // Inline code: distinct surface background.
-            Style::default().bg(self.theme.surface).fg(self.theme.text_primary)
+            Style::default()
+                .bg(self.theme.surface)
+                .fg(self.theme.text_primary)
         } else {
             base
         }
@@ -597,7 +609,9 @@ impl RenderState<'_> {
         let avail = self.width.saturating_sub(prefix_width);
         let inner = avail.saturating_sub(4).max(1); // "│ " + " │"
         let border_style = Style::default().fg(self.theme.border);
-        let code_bg = Style::default().bg(self.theme.surface).fg(self.theme.text_primary);
+        let code_bg = Style::default()
+            .bg(self.theme.surface)
+            .fg(self.theme.text_primary);
 
         let syntax = self
             .syntax_set
@@ -614,7 +628,10 @@ impl RenderState<'_> {
         let syn_theme = self.syn_theme;
 
         let label = if lang.is_empty() { "text" } else { lang };
-        let label = label.chars().take(avail.saturating_sub(6)).collect::<String>();
+        let label = label
+            .chars()
+            .take(avail.saturating_sub(6))
+            .collect::<String>();
         let mut top = String::from("┌─ ");
         top.push_str(&label);
         top.push(' ');
@@ -645,7 +662,10 @@ impl RenderState<'_> {
             .collect();
         let mut pending = base_line.clone();
         let mut col = 0usize;
-        let emit = |pending: &mut Vec<Span<'static>>, col: &mut usize, lines: &mut Vec<Line<'static>>, base_line: &[Span<'static>]| {
+        let emit = |pending: &mut Vec<Span<'static>>,
+                    col: &mut usize,
+                    lines: &mut Vec<Line<'static>>,
+                    base_line: &[Span<'static>]| {
             let pad = inner.saturating_sub(*col);
             pending.push(Span::styled(" ".repeat(pad), code_bg));
             pending.push(Span::styled(" │", border_style));
@@ -922,8 +942,16 @@ impl RenderState<'_> {
 /// Converts a Syntect style into a Ratatui style.
 fn to_ratatui_style(style: &SyntectStyle) -> Style {
     Style::default()
-        .fg(Color::Rgb(style.foreground.r, style.foreground.g, style.foreground.b))
-        .bg(Color::Rgb(style.background.r, style.background.g, style.background.b))
+        .fg(Color::Rgb(
+            style.foreground.r,
+            style.foreground.g,
+            style.foreground.b,
+        ))
+        .bg(Color::Rgb(
+            style.background.r,
+            style.background.g,
+            style.background.b,
+        ))
         .add_modifier(if style.font_style.contains(FontStyle::BOLD) {
             Modifier::BOLD
         } else {
@@ -939,4 +967,3 @@ fn to_ratatui_style(style: &SyntectStyle) -> Style {
 #[cfg(test)]
 #[path = "markdown_tests.rs"]
 mod markdown_tests;
-

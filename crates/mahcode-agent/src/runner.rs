@@ -11,18 +11,18 @@
 //! and stops when the turn completes, the model asks an interactive
 //! question, the caller cancels, or the step budget is exhausted.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_util::{future::join_all, StreamExt};
+use futures_util::{StreamExt, future::join_all};
 use tracing::trace;
 
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
 use mahcode_core::{
-    tool::{ToolContext, ToolError, ToolRegistry},
     EventBus, Message, MessageId, Session, SystemEvent, TokenUsage, ToolCall, ToolDefinition,
     ToolResult,
+    tool::{ToolContext, ToolError, ToolRegistry},
 };
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator, StreamChunk};
 
@@ -255,18 +255,27 @@ impl SessionRunner {
                 "starting runner step"
             );
 
-            let request =
-                self.context_assembler
-                    .assemble(&self.session, &self.tool_definitions())?;
+            let request = self
+                .context_assembler
+                .assemble(&self.session, &self.tool_definitions())?;
 
             let message = self.run_step(&request, &cancel_token).await?;
 
             if let Some(usage) = message.token_usage {
-                total_usage.input_tokens = total_usage.input_tokens.saturating_add(usage.input_tokens);
-                total_usage.output_tokens = total_usage.output_tokens.saturating_add(usage.output_tokens);
-                total_usage.reasoning_tokens = total_usage.reasoning_tokens.saturating_add(usage.reasoning_tokens);
-                total_usage.cache_read_tokens = total_usage.cache_read_tokens.saturating_add(usage.cache_read_tokens);
-                total_usage.cache_write_tokens = total_usage.cache_write_tokens.saturating_add(usage.cache_write_tokens);
+                total_usage.input_tokens =
+                    total_usage.input_tokens.saturating_add(usage.input_tokens);
+                total_usage.output_tokens = total_usage
+                    .output_tokens
+                    .saturating_add(usage.output_tokens);
+                total_usage.reasoning_tokens = total_usage
+                    .reasoning_tokens
+                    .saturating_add(usage.reasoning_tokens);
+                total_usage.cache_read_tokens = total_usage
+                    .cache_read_tokens
+                    .saturating_add(usage.cache_read_tokens);
+                total_usage.cache_write_tokens = total_usage
+                    .cache_write_tokens
+                    .saturating_add(usage.cache_write_tokens);
             }
 
             self.record_message(message.clone());
@@ -290,8 +299,10 @@ impl SessionRunner {
 
             // Interactive question -> hand control back to the caller without
             // executing any tool calls.
-            if let Some(question_call) =
-                message.tool_calls.iter().find(|call| call.name == "question")
+            if let Some(question_call) = message
+                .tool_calls
+                .iter()
+                .find(|call| call.name == "question")
             {
                 return Ok(TurnResult::QuestionAsked {
                     question_tool_call: question_call.clone(),
@@ -342,7 +353,11 @@ impl SessionRunner {
         cancel_token: &CancellationToken,
     ) -> Result<Message, AgentError> {
         let message_id = MessageId::new();
-        let mut stream = self.provider.stream(request).await.map_err(AgentError::from)?;
+        let mut stream = self
+            .provider
+            .stream(request)
+            .await
+            .map_err(AgentError::from)?;
         let mut accumulator = StreamAccumulator::new(self.session.id);
 
         while let Some(chunk) = stream.next().await {

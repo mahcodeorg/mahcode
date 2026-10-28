@@ -42,10 +42,7 @@ pub enum TranscriptItem {
     /// A user message queued while a turn is running: rendered immediately
     /// with a `[Queued]` badge alongside the text, and editable or
     /// cancellable before it is dispatched.
-    QueuedUser {
-        text: String,
-        id: usize,
-    },
+    QueuedUser { text: String, id: usize },
     /// An assistant message with optional thinking and tool calls.
     ///
     /// `duration` is `None` while the turn is still streaming and `Some`
@@ -159,7 +156,10 @@ impl TranscriptState {
     /// [`MAX_ACTIVE_ITEMS`] are lazily offloaded.
     pub fn push(&mut self, item: TranscriptItem) {
         let vh = self.viewport_height.load(Ordering::Relaxed);
-        let max_scroll = self.content_height.load(Ordering::Relaxed).saturating_sub(vh);
+        let max_scroll = self
+            .content_height
+            .load(Ordering::Relaxed)
+            .saturating_sub(vh);
         if self.auto_scroll || (vh > 0 && self.scroll_offset >= max_scroll) {
             self.auto_scroll = true;
             self.scroll_offset = u16::MAX;
@@ -268,7 +268,10 @@ impl TranscriptState {
     pub fn replace_at(&mut self, index: usize, item: TranscriptItem) {
         if index < self.items.len() {
             let vh = self.viewport_height.load(Ordering::Relaxed);
-            let max_scroll = self.content_height.load(Ordering::Relaxed).saturating_sub(vh);
+            let max_scroll = self
+                .content_height
+                .load(Ordering::Relaxed)
+                .saturating_sub(vh);
             if self.auto_scroll || (vh > 0 && self.scroll_offset >= max_scroll) {
                 self.auto_scroll = true;
                 self.scroll_offset = u16::MAX;
@@ -393,9 +396,10 @@ impl<'a> TranscriptWidget<'a> {
                 // Render the thinking header and optional expanded body whenever
                 // a thinking trace exists (both while active and after completion,
                 // matching OpenCode's persistent ReasoningPart / ThoughtEntry).
-                if let Some(thinking) = thinking.as_ref().filter(|t| {
-                    t.is_active || !t.thinking.trim().is_empty()
-                }) {
+                if let Some(thinking) = thinking
+                    .as_ref()
+                    .filter(|t| t.is_active || !t.thinking.trim().is_empty())
+                {
                     let elapsed = thinking.opencode_duration_text();
                     let prefix = if thinking.transcript_expanded {
                         "-"
@@ -560,21 +564,22 @@ impl<'a> TranscriptWidget<'a> {
     fn turn_footer(&self, duration: Duration) -> Line<'static> {
         let secs = duration.as_secs_f64();
         let muted = Style::default().fg(self.theme.text_muted);
-        Line::from(vec![
-            Span::styled(
-                self.agent_label.to_string(),
-                Style::default()
-                    .fg(USER_CARD_BORDER)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(" · ".to_string(), muted),
-            Span::styled(
+        let mut spans = vec![Span::styled(
+            self.agent_label.to_string(),
+            Style::default()
+                .fg(USER_CARD_BORDER)
+                .add_modifier(Modifier::BOLD),
+        )];
+        if !self.model_label.is_empty() {
+            spans.push(Span::styled(" · ".to_string(), muted));
+            spans.push(Span::styled(
                 self.model_label.to_string(),
                 Style::default().fg(self.theme.text_primary),
-            ),
-            Span::styled(" · ".to_string(), muted),
-            Span::styled(format!("{secs:.1}s"), muted),
-        ])
+            ));
+        }
+        spans.push(Span::styled(" · ".to_string(), muted));
+        spans.push(Span::styled(format!("{secs:.1}s"), muted));
+        Line::from(spans)
     }
 
     /// Renders Markdown content into lines at `width` columns.
@@ -711,7 +716,13 @@ impl<'a> TranscriptWidget<'a> {
         let first = if start == 0 { 1 } else { 0 };
         let text_lines = &lines[first..lines.len().min(first + text_rows)];
         // 2-col indent: bar at rect.x, text at rect.x + 2.
-        draw_lines(buf, rect.x.saturating_add(2), text_start, rect.right, text_lines);
+        draw_lines(
+            buf,
+            rect.x.saturating_add(2),
+            text_start,
+            rect.right,
+            text_lines,
+        );
     }
 }
 
@@ -741,8 +752,12 @@ impl<'a> Widget for TranscriptWidget<'a> {
         };
         self.state.scroll_offset = offset;
         self.state.content_height.store(total, Ordering::Relaxed);
-        self.state.viewport_height.store(area.height, Ordering::Relaxed);
-        self.state.viewport_width.store(area.width, Ordering::Relaxed);
+        self.state
+            .viewport_height
+            .store(area.height, Ordering::Relaxed);
+        self.state
+            .viewport_width
+            .store(area.width, Ordering::Relaxed);
         self.state.viewport_x.store(area.x, Ordering::Relaxed);
         self.state.viewport_y.store(area.y, Ordering::Relaxed);
 
@@ -809,5 +824,3 @@ fn draw_lines(buf: &mut Buffer, x: u16, mut y: u16, max_x: u16, lines: &[Line<'s
         y = y.saturating_add(1);
     }
 }
-
-

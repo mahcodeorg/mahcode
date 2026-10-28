@@ -21,8 +21,8 @@
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
 pub mod assets;
-pub mod db;
 pub mod daemon;
+pub mod db;
 pub mod dispatch;
 pub mod dispatch_compact;
 pub mod error;
@@ -31,14 +31,14 @@ pub mod routes;
 pub mod transcript;
 pub mod ws;
 
+pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use db::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
 };
-pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use dispatch::dispatch_turn;
 pub use dispatch_compact::dispatch_compact;
 pub use error::ServerError;
-pub use mcp::{handle_mcp_request, mcp_handler, JsonRpcRequest, JsonRpcResponse};
+pub use mcp::{JsonRpcRequest, JsonRpcResponse, handle_mcp_request, mcp_handler};
 pub use routes::{AppState, build_router};
 pub use transcript::{TranscriptEntry, TranscriptManager};
 pub use ws::{ClientCommand, ServerMessage, ws_handler};
@@ -48,9 +48,9 @@ mod assets_tests;
 #[cfg(test)]
 mod daemon_tests;
 #[cfg(test)]
-mod lib_tests;
-#[cfg(test)]
 mod db_tests;
+#[cfg(test)]
+mod lib_tests;
 #[cfg(test)]
 mod mcp_tests;
 #[cfg(test)]

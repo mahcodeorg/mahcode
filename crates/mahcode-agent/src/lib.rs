@@ -16,7 +16,7 @@ pub mod overseer;
 pub mod runner;
 pub mod subagent;
 
-pub use compactor::{CompactorConfig, CompactionResult, ContextCompactor};
+pub use compactor::{CompactionResult, CompactorConfig, ContextCompactor};
 pub use error::AgentError;
 pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
 pub use runner::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};

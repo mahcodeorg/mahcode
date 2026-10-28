@@ -52,7 +52,7 @@ pub struct InputState {
     pub history_index: Option<usize>,
     /// Agent name shown in the input subline (e.g. `"Code"`).
     pub agent_label: String,
-    /// Model shown in the input subline (e.g. `"WireLLM / main"`).
+    /// Configured model's display name shown in the input subline.
     pub model_label: String,
     /// Reasoning-effort indicator shown in the input subline (e.g. `"high"`).
     pub reasoning_label: String,
@@ -68,7 +68,7 @@ impl Default for InputState {
             history: Vec::new(),
             history_index: None,
             agent_label: "Code".to_string(),
-            model_label: "WireLLM / main".to_string(),
+            model_label: String::new(),
             reasoning_label: "high".to_string(),
             tick: 0,
         }
@@ -289,11 +289,7 @@ impl InputState {
         }
         let rest = &trimmed[1..];
         let word = rest.split_whitespace().next()?;
-        if word.is_empty() {
-            None
-        } else {
-            Some(word)
-        }
+        if word.is_empty() { None } else { Some(word) }
     }
 
     /// Returns `true` if the buffer is empty.
@@ -336,9 +332,7 @@ impl<'a> InputWidget<'a> {
         let buffer_span = if self.view_only {
             Span::styled(
                 VIEW_ONLY_PLACEHOLDER,
-                Style::default()
-                    .fg(self.theme.text_muted)
-                    .bg(BOX_BG),
+                Style::default().fg(self.theme.text_muted).bg(BOX_BG),
             )
         } else if self.state.buffer.is_empty() {
             // No prompt and no placeholder text: render nothing on an empty
@@ -347,40 +341,34 @@ impl<'a> InputWidget<'a> {
         } else {
             Span::styled(
                 &self.state.buffer,
-                Style::default()
-                    .fg(self.theme.text_primary)
-                    .bg(BOX_BG),
+                Style::default().fg(self.theme.text_primary).bg(BOX_BG),
             )
         };
 
-        let subline = Line::from(vec![
-            Span::styled(
-                &self.state.agent_label,
-                Style::default()
-                    .fg(AGENT_NAME_COLOR)
-                    .add_modifier(Modifier::BOLD)
-                    .bg(BOX_BG),
-            ),
-            Span::styled(
-                " · ",
-                Style::default().fg(self.theme.text_muted).bg(BOX_BG),
-            ),
-            Span::styled(
+        let separator = Style::default().fg(self.theme.text_muted).bg(BOX_BG);
+        let mut subline = vec![Span::styled(
+            &self.state.agent_label,
+            Style::default()
+                .fg(AGENT_NAME_COLOR)
+                .add_modifier(Modifier::BOLD)
+                .bg(BOX_BG),
+        )];
+        if !self.state.model_label.is_empty() {
+            subline.push(Span::styled(" · ", separator));
+            subline.push(Span::styled(
                 &self.state.model_label,
                 Style::default()
                     .fg(self.theme.text_primary)
                     .add_modifier(Modifier::BOLD)
                     .bg(BOX_BG),
-            ),
-            Span::styled(
-                " · ",
-                Style::default().fg(self.theme.text_muted).bg(BOX_BG),
-            ),
-            Span::styled(
-                &self.state.reasoning_label,
-                Style::default().fg(self.theme.warning).bg(BOX_BG),
-            ),
-        ]);
+            ));
+        }
+        subline.push(Span::styled(" · ", separator));
+        subline.push(Span::styled(
+            &self.state.reasoning_label,
+            Style::default().fg(self.theme.warning).bg(BOX_BG),
+        ));
+        let subline = Line::from(subline);
 
         vec![Line::from(vec![buffer_span]), subline]
     }
@@ -388,9 +376,7 @@ impl<'a> InputWidget<'a> {
 
 impl<'a> Widget for InputWidget<'a> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        if area.height < 3
-            || (area.width as usize) < 1 + usize::from(LEFT_PAD) + 1
-        {
+        if area.height < 3 || (area.width as usize) < 1 + usize::from(LEFT_PAD) + 1 {
             return;
         }
 
