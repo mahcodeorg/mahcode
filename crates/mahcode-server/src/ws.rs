@@ -68,6 +68,14 @@ pub enum ClientCommand {
         #[serde(default)]
         model: Option<String>,
     },
+    /// Persist the user's answer for an outstanding question tool call and
+    /// resume that assistant turn.
+    AnswerQuestion {
+        session_id: SessionId,
+        message_id: MessageId,
+        call_id: String,
+        answer: String,
+    },
     /// Deliver a steer to the active runner at its next safe boundary.
     Steer {
         session_id: SessionId,
@@ -231,6 +239,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::OverseerRunCompleted { session_id, .. }
         | SystemEvent::OverseerActionTaken { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
+        | SystemEvent::QuestionRequested { session_id, .. }
         | SystemEvent::SessionIdle { session_id }
         | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
@@ -281,6 +290,24 @@ fn process_command(
                     session_id: *subscribed_session,
                 },
             );
+            if let Some(session_id) = session_id {
+                if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
+                    send_json(
+                        out_tx,
+                        ServerMessage::Error {
+                            message: format!(
+                                "failed to load completed subagent reports: {error}"
+                            ),
+                        },
+                    );
+                }
+                if let Ok(Some(record)) = state.db.pending_question_call(&session_id)
+                    && let Ok(event) =
+                        crate::dispatch::event_from_pending_question(session_id, record)
+                {
+                    send_json(out_tx, ServerMessage::Event(event));
+                }
+            }
         }
         ClientCommand::Cancel { session_id } => {
             let token = {
@@ -343,6 +370,27 @@ fn process_command(
                     model,
                     Some(ack_tx),
                     Some(batch_id),
+                )
+                .await;
+            });
+        }
+        ClientCommand::AnswerQuestion {
+            session_id,
+            message_id,
+            call_id,
+            answer,
+        } => {
+            if subscribed_session.is_some() {
+                *subscribed_session = Some(session_id);
+            }
+            let state = state.clone();
+            tokio::spawn(async move {
+                crate::dispatch::dispatch_answer_question(
+                    state,
+                    session_id,
+                    message_id,
+                    call_id,
+                    answer,
                 )
                 .await;
             });

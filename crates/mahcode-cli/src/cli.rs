@@ -78,6 +78,11 @@ pub enum Commands {
         #[command(subcommand)]
         action: AuthAction,
     },
+    /// Trust or untrust the current project's MCP configuration.
+    Mcp {
+        #[command(subcommand)]
+        action: McpAction,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, clap::Subcommand)]
@@ -90,6 +95,15 @@ pub enum AuthAction {
     Logout,
     /// Show account-specific model slugs without adding them to config.
     Models,
+}
+
+/// Per-project MCP trust management.
+#[derive(Debug, Clone, PartialEq, clap::Subcommand)]
+pub enum McpAction {
+    /// Allow project-local MCP servers to launch or connect for this project.
+    Trust,
+    /// Block project-local MCP servers for this project.
+    Untrust,
 }
 
 impl Cli {

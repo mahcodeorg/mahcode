@@ -1,6 +1,7 @@
 use mahcode_core::{SessionId, SessionStatus, SystemEvent, TokenUsage};
 
 use super::{App, OverseerRunInfo, PendingTool, STATUS_HINT_TTL, app_modal};
+use crate::modals::{QuestionOption, QuestionState, TuiModal};
 use crate::widgets::{ThinkingState, ToolCardState};
 use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
 
@@ -18,6 +19,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::OverseerRunCompleted { session_id, .. }
         | SystemEvent::OverseerActionTaken { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
+        | SystemEvent::QuestionRequested { session_id, .. }
         | SystemEvent::SessionIdle { session_id }
         | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
@@ -205,9 +207,52 @@ impl App {
                     SystemEvent::SubagentCompleted {
                         child_session_id,
                         success,
+                        summary,
                         ..
                     } => {
                         app_modal::record_subagent_completed(self, child_session_id, success);
+                        if let Some(summary) = summary {
+                            self.transcript.push(TranscriptItem::System(format!(
+                                "Subagent summary (untrusted report):\n{summary}"
+                            )));
+                        }
+                    }
+                    SystemEvent::QuestionRequested {
+                        session_id,
+                        message_id,
+                        call_id,
+                        question,
+                        options,
+                        multi,
+                    } => {
+                        if let Some(pending) = self.pending_assistant.take() {
+                            self.transcript.replace_at(
+                                pending.transcript_index,
+                                TranscriptItem::Assistant {
+                                    content: pending.content,
+                                    thinking: pending.thinking.map(|thinking| thinking.finish()),
+                                    tools: pending.tools.into_iter().map(|tool| tool.card).collect(),
+                                    duration: Some(pending.started_at.elapsed()),
+                                },
+                            );
+                        }
+                        self.awaiting_terminal_idle = false;
+                        self.is_running = false;
+                        self.active_question_request = Some((session_id, message_id, call_id));
+                        self.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+                            "Question",
+                            question,
+                            options
+                                .into_iter()
+                                .map(|option| QuestionOption {
+                                    label: option.label,
+                                    description: option.description,
+                                    recommended: option.recommended,
+                                })
+                                .collect(),
+                            multi,
+                        )));
+                        self.modal_selected = 0;
                     }
                     SystemEvent::OverseerRunCompleted {
                         session_id,

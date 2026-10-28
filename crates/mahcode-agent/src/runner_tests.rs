@@ -689,6 +689,7 @@ async fn test_interactive_question_tool_returns_question_asked() {
         TurnResult::QuestionAsked {
             question_tool_call,
             steps,
+            ..
         } => {
             assert_eq!(steps, 1);
             assert_eq!(question_tool_call.name, "question");

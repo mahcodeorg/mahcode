@@ -253,7 +253,8 @@ fn dragging_over_transcript_copies_visible_text_and_shows_hint() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
-    app.transcript.push(TranscriptItem::User("copy me".to_string()));
+    app.transcript
+        .push(TranscriptItem::User("copy me".to_string()));
     let buffer = render_app(&app, Rect::new(0, 0, 80, 24));
     let start = (0..buffer.area.height)
         .find_map(|y| {

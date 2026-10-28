@@ -17,8 +17,11 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Padding, Paragraph, Widget};
 
 use crate::layout::modal_rect;
+#[path = "question_modal.rs"]
+mod question_modal;
 use crate::theme::TuiTheme;
 use mahcode_core::SessionId;
+pub use question_modal::{QuestionMode, QuestionOption, QuestionState};
 
 /// Kinds of modal popups the TUI can show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,61 +110,6 @@ pub struct ModelSummary {
     pub id: String,
     pub provider: String,
     pub name: String,
-}
-
-/// State for [`TuiModal::Question`]: a title and prompt, selectable options,
-/// optional multi-select, and a write-in buffer.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct QuestionState {
-    /// Modal title shown in the header block.
-    pub title: String,
-    /// Prompt shown above the options.
-    pub prompt: String,
-    /// Selectable options.
-    pub options: Vec<String>,
-    /// Whether more than one option may be selected.
-    pub multi: bool,
-    /// Indices of selected options.
-    pub selected: Vec<usize>,
-    /// Write-in buffer holding the free-form answer.
-    pub buffer: String,
-    /// Cursor position as a byte index into `buffer`.
-    pub cursor: usize,
-}
-
-impl QuestionState {
-    /// Creates a single-choice question with the given title, prompt, and
-    /// options.
-    pub fn single(
-        title: impl Into<String>,
-        prompt: impl Into<String>,
-        options: Vec<String>,
-    ) -> Self {
-        Self {
-            title: title.into(),
-            prompt: prompt.into(),
-            options,
-            ..Default::default()
-        }
-    }
-
-    /// Inserts `c` at the end of the write-in buffer.
-    pub fn insert_char(&mut self, c: char) {
-        self.buffer.push(c);
-    }
-
-    /// Removes the last char of the write-in buffer, if any.
-    pub fn backspace(&mut self) -> Option<char> {
-        let c = self.buffer.chars().next_back()?;
-        let len = c.len_utf8();
-        self.buffer.truncate(self.buffer.len() - len);
-        Some(c)
-    }
-
-    /// Returns `true` if the option at `index` is selected.
-    pub fn is_selected(&self, index: usize) -> bool {
-        self.selected.contains(&index)
-    }
 }
 
 /// Renders the active modal over a centered floating block with a `Clear`
@@ -262,7 +210,7 @@ impl<'a> Widget for ModalWidget<'a> {
                 );
             }
             TuiModal::Overseer => render_overseer(inner, buf, self.theme),
-            TuiModal::Question(q) => render_question(inner, buf, self.theme, q),
+            TuiModal::Question(q) => question_modal::render_question(inner, buf, self.theme, q),
         }
     }
 }
@@ -764,55 +712,6 @@ fn render_overseer(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
             ])
         })
         .collect();
-    Paragraph::new(Text::from(lines)).render(inner, buf);
-}
-
-/// Render a question: prompt, selectable options, and the write-in buffer.
-fn render_question(inner: Rect, buf: &mut Buffer, theme: &TuiTheme, question: &QuestionState) {
-    let mut lines: Vec<Line> = vec![
-        Line::from(Span::styled(
-            question.prompt.as_str(),
-            Style::default()
-                .fg(theme.text_primary)
-                .add_modifier(Modifier::BOLD),
-        )),
-        Line::from(""),
-    ];
-    for (index, option) in question.options.iter().enumerate() {
-        let marker = if question.is_selected(index) {
-            "[x]"
-        } else {
-            "[ ]"
-        };
-        lines.push(Line::from(vec![
-            Span::styled(
-                marker,
-                Style::default().fg(if question.is_selected(index) {
-                    theme.accent
-                } else {
-                    theme.text_muted
-                }),
-            ),
-            Span::styled(
-                format!("  {option}"),
-                Style::default().fg(theme.text_primary),
-            ),
-        ]));
-    }
-    if question.options.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "(no options)",
-            Style::default().fg(theme.text_muted),
-        )));
-    }
-    lines.push(Line::from(""));
-    lines.push(Line::from(vec![
-        Span::styled("> ", Style::default().fg(theme.border_active)),
-        Span::styled(
-            question.buffer.as_str(),
-            Style::default().fg(theme.text_primary),
-        ),
-    ]));
     Paragraph::new(Text::from(lines)).render(inner, buf);
 }
 

@@ -43,6 +43,10 @@ use uuid::Uuid;
 
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
+use crate::system_prompts::{
+    COMPACT_OVERSEER_PROMPT, DEFAULT_OVERSEER_PROMPT, ONSTOP_OVERSEER_PROMPT,
+    WATCHER_OVERSEER_PROMPT,
+};
 use mahcode_core::tool::{ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent, ToolCall, ToolDefinition};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator};
@@ -156,7 +160,7 @@ impl OverseerRecipe {
             context_window: 20,
             model: None,
             tools: vec!["send_message".to_string()],
-            prompt: WATCHER_PROMPT.to_string(),
+            prompt: WATCHER_OVERSEER_PROMPT.to_string(),
         }
     }
 
@@ -169,7 +173,7 @@ impl OverseerRecipe {
             context_window: 25,
             model: None,
             tools: vec!["send_message".to_string(), "interrupt".to_string()],
-            prompt: ONSTOP_PROMPT.to_string(),
+            prompt: ONSTOP_OVERSEER_PROMPT.to_string(),
         }
     }
 
@@ -181,7 +185,7 @@ impl OverseerRecipe {
             context_window: 20,
             model: None,
             tools: vec!["send_message".to_string()],
-            prompt: COMPACT_PROMPT.to_string(),
+            prompt: COMPACT_OVERSEER_PROMPT.to_string(),
         }
     }
 
@@ -236,7 +240,7 @@ impl OverseerRecipe {
                 context_window: DEFAULT_CONTEXT_WINDOW,
                 model: None,
                 tools: Vec::new(),
-                prompt: DEFAULT_PROMPT.to_string(),
+                prompt: DEFAULT_OVERSEER_PROMPT.to_string(),
             },
         };
 
@@ -281,37 +285,6 @@ fn split_frontmatter(content: &str) -> Result<(&str, &str), AgentError> {
         "overseer recipe frontmatter is not terminated by a closing `---` fence".to_string(),
     ))
 }
-
-// ---------------------------------------------------------------------------
-// Default recipe prompts
-// ---------------------------------------------------------------------------
-
-const WATCHER_PROMPT: &str = r#"# Watcher Overseer
-
-You monitor a coding session for drift and stalls. You are shown the most
-recent conversation messages. If the assistant is making progress toward the
-user's goal, take no action. If the session appears stalled or off-track, use
-the `send_message` tool to poke the user with a brief, tentative nudge. When
-in doubt, take no action."#;
-
-const ONSTOP_PROMPT: &str = r#"# Onstop Overseer
-
-You run when a session stops: idle, errored, or just compacted. Decide whether
-the session should be resumed, interrupted, or left alone. Use `interrupt` to
-halt a runaway session, or `send_message` to ask the user how to proceed.
-Otherwise take no action."#;
-
-const COMPACT_PROMPT: &str = r#"# Compact Overseer
-
-You run after context compaction. Verify that the synthesized checkpoint
-preserved the task-critical facts. If information was lost, use `send_message`
-to flag it; otherwise take no action."#;
-
-const DEFAULT_PROMPT: &str = r#"# Overseer
-
-You are an unopinionated meta-supervisor for this session. Review the recent
-conversation messages and decide whether any action is needed. When in doubt,
-take no action."#;
 
 // ---------------------------------------------------------------------------
 // OverseerRunRecord

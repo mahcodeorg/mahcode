@@ -58,6 +58,13 @@ pub enum WsCommand {
         #[serde(default)]
         model: Option<String>,
     },
+    /// Answer a pending question tool call and resume its assistant turn.
+    AnswerQuestion {
+        session_id: SessionId,
+        message_id: mahcode_core::MessageId,
+        call_id: String,
+        answer: String,
+    },
     /// Add an instruction to a running turn at the next safe step boundary.
     Steer {
         session_id: SessionId,

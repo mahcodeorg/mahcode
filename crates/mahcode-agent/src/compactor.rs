@@ -17,21 +17,9 @@ use tracing::{debug, info};
 
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
+pub use crate::system_prompts::DEFAULT_COMPACTION_PROMPT;
 use mahcode_core::{EventBus, Message, Session, SystemEvent};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
-
-// ---------------------------------------------------------------------------
-// Default compaction system prompt
-// ---------------------------------------------------------------------------
-
-/// System prompt used to synthesize a conversation checkpoint when no
-/// [`custom_prompt`](CompactorConfig::custom_prompt) is configured.
-///
-/// The model is instructed to emit a `<conversation-checkpoint>` block with
-/// the sections below. The compactor additionally wraps the model's output
-/// in those tags so the synthesized checkpoint is always well-formed,
-/// regardless of provider compliance with the prompt.
-pub const DEFAULT_COMPACTION_PROMPT: &str = "You are a context compaction engine. Summarize the preceding conversation into a structured checkpoint:\n<conversation-checkpoint>\n### Objective & Current Goal\nBrief summary of the primary task.\n### Constraints & Technical Decisions\nKey architectural decisions, rules, and constraints established.\n### Completed Work & Verified Gates\nUnits completed and verified test gates.\n### Active State & Blockers\nCurrent in-flight unit, remaining tasks, or unresolved questions.\n</conversation-checkpoint>\nBe concise, highly accurate, and preserve critical paths and file references.";
 
 // ---------------------------------------------------------------------------
 // Configuration

@@ -11,7 +11,11 @@
 use std::time::Instant;
 
 use futures_util::StreamExt;
-use mahcode_agent::{compactor::ContextCompactor, runner::CancellationToken};
+use mahcode_agent::{
+    compactor::ContextCompactor,
+    runner::CancellationToken,
+    system_prompts::MANUAL_COMPACTION_SYSTEM_PROMPT,
+};
 use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 use mahcode_provider::{CompletionRequest, StreamChunk};
 
@@ -20,21 +24,6 @@ use crate::dispatch::{
     load_or_create_session, load_session_history, publish_error, resolve_configured_model,
     resolve_provider_for_model,
 };
-
-/// System prompt used when streaming an OpenCode-style context compaction turn.
-const COMPACTION_SYSTEM_PROMPT: &str = concat!(
-    "You are a context compaction engine for mahcode.\n",
-    "Summarize the preceding conversation into a structured Markdown checkpoint with these sections:\n",
-    "### Objective & Current Goal\n",
-    "Brief summary of the user's primary goal and current request.\n",
-    "### Constraints & Technical Decisions\n",
-    "Key architectural decisions, user preferences, and constraints established.\n",
-    "### Completed Work & Key Files\n",
-    "Files inspected or modified, commands run, and verified outcomes.\n",
-    "### Active State & Next Steps\n",
-    "Current in-flight state, remaining work, or open questions.\n\n",
-    "Do NOT call any tools. Output clean Markdown directly (do not wrap in XML tags)."
-);
 
 /// Execute an OpenCode-style context compaction turn triggered by `/compact`.
 ///
@@ -124,7 +113,7 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         .to_string();
 
     let mut request_messages = Vec::with_capacity(history.len() + 2);
-    request_messages.push(Message::system(session_id, COMPACTION_SYSTEM_PROMPT));
+    request_messages.push(Message::system(session_id, MANUAL_COMPACTION_SYSTEM_PROMPT));
     request_messages.extend(history);
     request_messages.push(Message::user(
         session_id,

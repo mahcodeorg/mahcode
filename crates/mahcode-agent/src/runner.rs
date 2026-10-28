@@ -123,6 +123,8 @@ pub enum TurnResult {
     QuestionAsked {
         /// The `question` tool call the assistant requested.
         question_tool_call: ToolCall,
+        /// Assistant message containing the tool call.
+        message_id: MessageId,
         /// Number of steps taken.
         steps: usize,
     },
@@ -366,6 +368,7 @@ impl SessionRunner {
             {
                 return Ok(TurnResult::QuestionAsked {
                     question_tool_call: question_call.clone(),
+                    message_id: message.id,
                     steps: step_count,
                 });
             }

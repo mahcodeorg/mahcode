@@ -13,201 +13,48 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use async_trait::async_trait;
 use chrono::Utc;
 use futures_util::StreamExt;
-use futures_util::stream::iter;
 use mahcode_agent::{
     AgentRegistry, SkillRegistry, SubagentTool,
     context::{ContextAssembler, ContextConfig},
     instruction_files,
     runner::{CancellationToken, RunnerConfig, SessionRunner},
+    subagent::{BackgroundSubagentResult, BackgroundSubagentResultSink},
+    system_prompts::manager_system_prompt,
 };
 use mahcode_core::{
-    EventBus, Message, MessageId, Role, Session, SessionId, SessionStatus, SystemEvent, ToolCall,
+    EventBus, Message, MessageId, QuestionOption as EventQuestionOption, Role, Session, SessionId,
+    SessionStatus, SystemEvent, ToolCall,
     tool::ToolRegistry,
 };
-use mahcode_provider::{
-    BoxStreamChunk, ChatGptProvider, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
-    openai::{OpenAiConfig, OpenAiProvider},
-};
+use mahcode_provider::{CompletionRequest, StreamChunk};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
 };
-use tracing::debug;
+use mahcode_tools::question::{QuestionArgs, QuestionOption};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::db::{Database, ProjectRecord, SessionRecord, ToolCallRecord};
+use crate::db::{Database, PendingSubagentResult, ProjectRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
 
-// ---------------------------------------------------------------------------
-// EchoProvider — built-in fallback when no external credentials exist
-// ---------------------------------------------------------------------------
+pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
+#[cfg(test)]
+use crate::dispatch_provider::resolve_provider;
 
-/// Built-in LLM provider used when no external credentials are configured.
-///
-/// Streams a helpful explanation of how to configure API keys or a WireLLM
-/// gateway, and answers a few basic commands so a turn is never a dead end.
-#[derive(Clone, Debug, Default)]
-struct EchoProvider;
-
-impl EchoProvider {
-    /// Helpful onboarding text shown when no provider is configured.
-    fn help_text() -> String {
-        concat!(
-            "No LLM provider is configured for this session.\n\n",
-            "Responses are handled by a built-in fallback that can only explain or echo.\n",
-            "To get real model replies, configure one of these environment variables\n",
-            "and restart the daemon:\n",
-            "  - ANTHROPIC_API_KEY   (Anthropic Claude)\n",
-            "  - OPENAI_API_KEY      (OpenAI and OpenAI-compatible endpoints)\n",
-            "  - GEMINI_API_KEY      (Google Gemini)\n\n",
-            "Or point at a WireLLM-compatible gateway:\n",
-            "  - WIRELLM_BASE_URL=https://gateway.example.com/v1\n\n",
-            "Basic commands: `help`, `echo <text>`, `status`.",
-        )
-        .to_string()
+impl BackgroundSubagentResultSink for Database {
+    fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
+        self.store_pending_subagent_result(&PendingSubagentResult {
+            parent_session_id: result.parent_session_id,
+            child_session_id: result.child_session_id,
+            agent: result.agent,
+            success: result.success,
+            summary: result.summary,
+        })
+        .map_err(|error| error.to_string())
     }
-
-    /// Turn the user's input into a response. Recognizes `help`, `echo ...`,
-    /// and `status`; anything else gets the configuration explanation.
-    fn response(user_text: &str) -> String {
-        let trimmed = user_text.trim();
-        if trimmed.is_empty() {
-            return Self::help_text();
-        }
-        match trimmed.to_lowercase().as_str() {
-            "help" => Self::help_text(),
-            s if s.starts_with("echo ") => trimmed["echo ".len()..].trim().to_string(),
-            "status" => [
-                "Provider: echo (built-in fallback)",
-                "External LLM provider: not configured",
-                "Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or WIRELLM_BASE_URL and restart the daemon.",
-            ]
-            .join("\n"),
-            s if s.starts_with("summarize our conversation") => [
-                "### Objective & Current Goal",
-                "Interactive coding session compacted.",
-                "### Constraints & Technical Decisions",
-                "Retained active session context and decisions.",
-                "### Completed Work & Key Files",
-                "Previous turns summarized into this checkpoint.",
-                "### Active State & Next Steps",
-                "Ready to continue from the compacted checkpoint.",
-            ]
-            .join("\n"),
-            _ => {
-                let mut message = Self::help_text();
-                message.push_str(
-                    "\n\nYour message was delivered, but no model is connected to answer it.\n",
-                );
-                message.push_str("Try `help`, `echo <text>`, or `status`.");
-                message
-            }
-        }
-    }
-}
-
-#[async_trait]
-impl LlmProvider for EchoProvider {
-    fn provider_name(&self) -> &'static str {
-        "echo"
-    }
-
-    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
-        let user_text = req
-            .messages
-            .iter()
-            .rev()
-            .find(|message| message.role == Role::User)
-            .map(|message| message.content.as_str())
-            .unwrap_or("");
-        let response = Self::response(user_text);
-        let mut chunks: Vec<StreamChunk> = response
-            .split_whitespace()
-            .map(|word| StreamChunk::Content(format!("{word} ")))
-            .collect();
-        chunks.push(StreamChunk::Done(None));
-        Ok(Box::pin(iter(chunks.into_iter().map(Ok))) as BoxStreamChunk)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Provider resolution
-// ---------------------------------------------------------------------------
-
-/// Resolve the LLM provider for a turn.
-///
-/// Resolution is strictly config-driven — no ambient scanning of vendor API
-/// keys. Precedence:
-/// 1. An explicitly configured provider instance on [`AppState`]
-///    (`state.provider`); this covers explicitly configured vendor providers
-///    such as Anthropic/Gemini injected as instances.
-/// 2. A WireLLM-compatible gateway: `state.wirellm_url` else the
-///    `WIRELLM_BASE_URL` env var, when non-empty, yields an OpenAI-shaped
-///    provider keyed by `state.wirellm_key` else `WIRELLM_API_KEY` else `""`.
-/// 3. Explicit OpenAI-compatible config: `OPENAI_API_BASE` or
-///    `OPENAI_API_KEY` set in the environment → `OpenAiProvider` (key from
-///    `OPENAI_API_KEY`, base from `OPENAI_API_BASE` when set).
-/// 4. Else → the built-in [`EchoProvider`].
-pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
-    if let Some(provider) = state.provider.as_ref() {
-        return Arc::clone(provider);
-    }
-
-    // WireLLM-compatible gateway (OpenAI-shaped chat completions).
-    let env_url = std::env::var("WIRELLM_BASE_URL").ok();
-    let url = state
-        .wirellm_url
-        .as_deref()
-        .or(env_url.as_deref())
-        .filter(|url| !url.trim().is_empty());
-    if let Some(url) = url {
-        let env_key = std::env::var("WIRELLM_API_KEY").ok();
-        let key = state
-            .wirellm_key
-            .as_deref()
-            .or(env_key.as_deref())
-            .unwrap_or("");
-        debug!(%url, "resolved WireLLM-compatible OpenAI provider");
-        return Arc::new(OpenAiProvider::new(
-            OpenAiConfig::new(key).with_base_url(url.to_string()),
-        ));
-    }
-
-    // Explicit OpenAI-compatible configuration from the environment.
-    if std::env::var("OPENAI_API_BASE").is_ok() || std::env::var("OPENAI_API_KEY").is_ok() {
-        let key = std::env::var("OPENAI_API_KEY").unwrap_or_default();
-        let config = OpenAiConfig::new(&key);
-        let config = match std::env::var("OPENAI_API_BASE").ok() {
-            Some(base) => config.with_base_url(base),
-            None => config,
-        };
-        debug!("resolved OpenAI-compatible provider from environment");
-        return Arc::new(OpenAiProvider::new(config));
-    }
-
-    debug!("no external LLM credentials configured; using built-in echo provider");
-    Arc::new(EchoProvider)
-}
-
-/// Resolve the provider selected by an explicitly configured `provider/model`
-/// identifier. ChatGPT subscription inference is opt-in through the
-/// `chatgpt/` provider prefix and never changes the configured model list.
-pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Arc<dyn LlmProvider> {
-    if model_id
-        .split_once('/')
-        .is_some_and(|(provider, slug)| provider == "chatgpt" && !slug.is_empty())
-    {
-        let config_dir = mahcode_provider::chatgpt_auth::default_config_dir();
-        return Arc::new(ChatGptProvider::new(config_dir));
-    }
-    if let Some(provider) = state.provider.as_ref() {
-        return Arc::clone(provider);
-    }
-    resolve_provider(state)
 }
 
 // ---------------------------------------------------------------------------
@@ -392,6 +239,7 @@ pub async fn dispatch_turn_with_messages(
     ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     batch_id: Option<MessageId>,
 ) {
+    let is_question_resume = messages.is_empty();
     let user_content = messages
         .first()
         .map(|(content, _)| content.clone())
@@ -414,6 +262,31 @@ pub async fn dispatch_turn_with_messages(
                 return;
             }
         };
+
+    if !is_question_resume {
+        match state.db.pending_question_call(&session_id) {
+            Ok(Some(record)) => {
+                if let Ok(event) = event_from_pending_question(session_id, record) {
+                    let _ = state.event_bus.publish(event);
+                }
+                publish_error(
+                    &state.event_bus,
+                    session_id,
+                    "answer the outstanding question before sending another message".to_string(),
+                );
+                return;
+            }
+            Err(error) => {
+                publish_error(
+                    &state.event_bus,
+                    session_id,
+                    format!("failed to check for an outstanding question: {error}"),
+                );
+                return;
+            }
+            Ok(None) => {}
+        }
+    }
 
     // --- 2. Resolve the workspace root from the owning project --------------
     let project = match state.db.get_project_by_id(&session_record.project_id) {
@@ -438,6 +311,14 @@ pub async fn dispatch_turn_with_messages(
     let workspace_root = PathBuf::from(&project.path);
 
     // --- 3. Snapshot history before the user message is appended ------------
+    if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
+        publish_error(
+            &state.event_bus,
+            session_id,
+            format!("failed to deliver background subagent reports: {error}"),
+        );
+        return;
+    }
     let history: Vec<Message> = match load_session_history(&state.db, &session_id) {
         Ok(messages) => messages,
         Err(error) => {
@@ -505,7 +386,7 @@ pub async fn dispatch_turn_with_messages(
             crate::ws::send_message_accepted(ack_tx, message_id);
         }
     }
-    if accepted_inputs.is_empty() {
+    if accepted_inputs.is_empty() && !is_question_resume {
         return;
     }
 
@@ -566,6 +447,13 @@ pub async fn dispatch_turn_with_messages(
     tools.register(Arc::new(TodoTool::default()));
     tools.register(Arc::new(QuestionTool));
 
+    let (mcp_tools, mcp_statuses) = crate::mcp_client::discover_tools(&workspace_root).await;
+    for tool in &mcp_tools {
+        tools.register(Arc::clone(tool));
+    }
+    let mcp_status_tool = crate::mcp_client::status_tool(mcp_statuses);
+    tools.register(Arc::clone(&mcp_status_tool));
+
     // Discover agent profiles through the shared priority registry. When no
     // matching profile file exists, the tool synthesizes the agent on the fly.
     let registry = AgentRegistry::discover(&workspace_root, None);
@@ -595,6 +483,10 @@ pub async fn dispatch_turn_with_messages(
         reg.register(Arc::new(GrepTool));
         reg.register(Arc::new(TodoTool::default()));
         reg.register(Arc::new(QuestionTool));
+        for tool in &mcp_tools {
+            reg.register(Arc::clone(tool));
+        }
+        reg.register(Arc::clone(&mcp_status_tool));
         reg
     };
 
@@ -631,6 +523,7 @@ pub async fn dispatch_turn_with_messages(
         state.event_bus.clone(),
         workspace_root.clone(),
     )
+    .with_result_sink(state.db.clone())
     .with_default_model(selected_model_id)
     .with_available_models(state.models.keys().cloned())
     .with_provider_resolver({
@@ -644,24 +537,7 @@ pub async fn dispatch_turn_with_messages(
     });
     tools.register(Arc::new(subagent_tool));
 
-    let system_instructions = format!(
-        concat!(
-            "You are mahcode, an interactive pure-Rust coding assistant.\n",
-            "Conversation & Tool Discipline:\n",
-            "- Treat every session as a fresh, isolated conversation. Do NOT assume leftover files or agent profiles on disk belong to the current conversation unless the user mentions them.\n",
-            "- When the user sends a greeting, asks a general question (e.g. \"can you help me?\"), or sends a brief/ambiguous follow-up (e.g. \"and\"), reply conversationally and ask what they would like to do. Do NOT autonomously scan the workspace, read files, or spawn agents unless the user asks you to inspect files or perform a task.\n",
-            "- Never call `spawn_agent` / `subagent` or modify files unless the user explicitly asks you to run an agent or make changes.\n",
-            "Spawning Agents (`spawn_agent` / `subagent`) when requested:\n",
-            "- An agent is an isolated child/background process with its own context and tool loop.\n",
-            "- If a specific agent file exists (e.g. in `.mc/agents/<name>.md`, `.mahcode/agents/<name>.md`, or `.opencode/agents/<name>.md`, or specified via `path`), ",
-            "`spawn_agent` loads its initial settings (`system_prompt`, `model`, `tools`) automatically.\n",
-            "- If no predefined agent profile is found, invent the agent on the fly by calling ",
-            "`spawn_agent({{ \"name\": \"<role-name>\", \"model\": \"{model}\", \"prompt\": \"<task instructions>\", \"system_prompt\": \"<agent persona/instructions>\" }})` ",
-            "or `spawn_agent({{ \"path\": \"<path-to-agent.md>\", \"prompt\": \"<task instructions>\" }})`.\n",
-            "- Always pass your current model (`\"{model}\"`) unless the user explicitly instructed you to use a specific model."
-        ),
-        model = normalized_model,
-    );
+    let system_instructions = manager_system_prompt(&normalized_model);
     let selected_skills = skills.selected_context(&skill_selection_input);
     let config = ContextConfig {
         system_prompt: Some(format!("{system_instructions}{selected_skills}")),
@@ -789,6 +665,35 @@ pub async fn dispatch_turn_with_messages(
     // Terminal events are published once, after persistence and active-token
     // cleanup, so clients cannot drain the queue twice or race a stale steer.
     match (turn_result, persist_result) {
+        (
+            Ok(mahcode_agent::runner::TurnResult::QuestionAsked {
+                question_tool_call,
+                message_id,
+                ..
+            }),
+            Ok(()),
+        ) => match question_requested_event(session_id, message_id, question_tool_call) {
+            Ok(event) => {
+                let _ = state.event_bus.publish(event);
+                let _ = state
+                    .db
+                    .update_session_status(&session_id, SessionStatus::Idle);
+                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                    session_id,
+                    status: SessionStatus::Idle,
+                });
+            }
+            Err(error) => {
+                let _ = state
+                    .db
+                    .update_session_status(&session_id, SessionStatus::Faulted);
+                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                    session_id,
+                    status: SessionStatus::Faulted,
+                });
+                publish_error(&state.event_bus, session_id, error);
+            }
+        },
         (Ok(_), Ok(())) => {
             let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
                 session_id,
@@ -820,6 +725,110 @@ pub async fn dispatch_turn_with_messages(
             publish_error(&state.event_bus, session_id, errors.join("; "));
         }
     }
+}
+
+/// Completes a persisted interactive question call and resumes the original
+/// assistant turn using its stored tool result.
+pub async fn dispatch_answer_question(
+    state: AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    call_id: String,
+    answer: String,
+) {
+    match state
+        .db
+        .answer_question_call(&session_id, message_id, &call_id, &answer)
+    {
+        Ok(true) => {
+            let selected_model = match state.db.get_session(&session_id) {
+                Ok(session) => session.and_then(|session| session.selected_model),
+                Err(error) => {
+                    publish_error(
+                        &state.event_bus,
+                        session_id,
+                        format!("failed to load session model for question continuation: {error}"),
+                    );
+                    return;
+                }
+            };
+            dispatch_turn_with_messages(state, session_id, Vec::new(), selected_model, None, None)
+                .await;
+        }
+        Ok(false) => publish_error(
+            &state.event_bus,
+            session_id,
+            "the question is no longer pending or the answer was already submitted".to_string(),
+        ),
+        Err(error) => publish_error(
+            &state.event_bus,
+            session_id,
+            format!("failed to save question answer: {error}"),
+        ),
+    }
+}
+
+pub(crate) fn question_requested_event(
+    session_id: SessionId,
+    message_id: MessageId,
+    call: ToolCall,
+) -> Result<SystemEvent, String> {
+    let args: QuestionArgs = serde_json::from_value(call.arguments)
+        .map_err(|error| format!("invalid question tool arguments: {error}"))?;
+    if args.options.len() < 2 {
+        return Err("question tool must provide at least two options".to_string());
+    }
+    let options = args
+        .options
+        .into_iter()
+        .map(|option| match option {
+            QuestionOption::Label(label) => EventQuestionOption {
+                label,
+                description: String::new(),
+                recommended: false,
+            },
+            QuestionOption::Detailed {
+                label,
+                description,
+                recommended,
+            } => EventQuestionOption {
+                label,
+                description,
+                recommended,
+            },
+        })
+        .collect();
+    Ok(SystemEvent::QuestionRequested {
+        session_id,
+        message_id,
+        call_id: call.id,
+        question: args.question,
+        options,
+        multi: args.is_multi_select.unwrap_or(false),
+    })
+}
+
+pub(crate) fn event_from_pending_question(
+    session_id: SessionId,
+    record: ToolCallRecord,
+) -> Result<SystemEvent, String> {
+    let message_id = record
+        .message_id
+        .ok_or_else(|| "pending question has no assistant message id".to_string())?;
+    let prefix = format!("{message_id}:");
+    let call_id = record
+        .id
+        .strip_prefix(&prefix)
+        .ok_or_else(|| "pending question has an invalid tool call id".to_string())?;
+    question_requested_event(
+        session_id,
+        message_id,
+        ToolCall {
+            id: call_id.to_string(),
+            name: record.tool_name,
+            arguments: record.arguments,
+        },
+    )
 }
 
 /// Reconstructs the full domain [`Message`] history for `session_id`,
@@ -908,7 +917,7 @@ fn persist_turn_messages(
 ) -> Result<(), ServerError> {
     let mut tool_outputs: std::collections::HashMap<String, (String, bool)> =
         std::collections::HashMap::new();
-    for message in runner.messages().iter().skip(1) {
+    for message in runner.messages() {
         if message.role == Role::Tool {
             for res in &message.tool_results {
                 tool_outputs.insert(res.call_id.clone(), (res.output.clone(), res.is_error));
@@ -916,7 +925,7 @@ fn persist_turn_messages(
         }
     }
 
-    for message in runner.messages().iter().skip(1) {
+    for message in runner.messages() {
         match message.role {
             Role::Assistant => {
                 db.insert_message(message)?;

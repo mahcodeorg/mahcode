@@ -100,7 +100,14 @@ fn question_state_single_constructor() {
     );
     assert_eq!(state.title, "Pick one");
     assert_eq!(state.prompt, "Prompt?");
-    assert_eq!(state.options, vec!["a", "b"]);
+    assert_eq!(
+        state
+            .options
+            .iter()
+            .map(|option| option.label.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a", "b"]
+    );
     assert!(!state.multi);
     assert!(!state.is_selected(0));
     assert!(!state.is_selected(1));
@@ -117,6 +124,83 @@ fn question_state_buffer_editing_is_utf8_safe() {
     assert_eq!(state.backspace(), Some('é'));
     assert_eq!(state.buffer, "");
     assert_eq!(state.backspace(), None);
+}
+
+#[test]
+fn structured_question_selects_recommended_options_and_composes_answer() {
+    let mut state = QuestionState::from_prompt(
+        "Choose tools",
+        "Which tools should be used?",
+        vec![
+            QuestionOption::new("read").with_description("Inspect source files"),
+            QuestionOption::new("test").recommended(),
+            QuestionOption::new("clippy").recommended(),
+        ],
+        true,
+    );
+
+    assert_eq!(state.selected, vec![1, 2]);
+    assert_eq!(state.focused, 1);
+    assert_eq!(
+        state.preview_answer(),
+        "Selected options:\n- test\n- clippy"
+    );
+
+    state.insert_char('c');
+    state.insert_char('u');
+    state.insert_char('s');
+    state.insert_char('t');
+    state.insert_char('o');
+    state.insert_char('m');
+    assert_eq!(
+        state.take_answer().as_deref(),
+        Some("Selected options:\n- test\n- clippy\n\nFree-text answer:\ncustom")
+    );
+}
+
+#[test]
+fn structured_question_renders_descriptions_and_recommendation_badges() {
+    let state = QuestionState::from_prompt(
+        "Choose tools",
+        "Which tools?",
+        vec![
+            QuestionOption::new("read").with_description("Inspect source files"),
+            QuestionOption::new("test").recommended(),
+        ],
+        false,
+    );
+    let text = buf_text(&render_modal(
+        &TuiModal::Question(state),
+        Rect::new(0, 0, 80, 24),
+    ));
+
+    assert!(text.contains("Inspect source files"));
+    assert!(text.contains("Recommended"));
+    assert!(text.contains("Enter select"));
+}
+
+#[test]
+fn structured_question_navigation_toggle_and_single_recommendation_work() {
+    let mut state = QuestionState::from_prompt(
+        "Choose one",
+        "Pick a mode",
+        vec![
+            QuestionOption::new("safe"),
+            QuestionOption::new("fast").recommended(),
+            QuestionOption::new("thorough").recommended(),
+        ],
+        false,
+    );
+
+    assert_eq!(state.selected, vec![1]);
+    state.move_focus(1);
+    assert_eq!(state.focused, 2);
+    state.toggle_focused();
+    assert_eq!(state.selected, vec![2]);
+    state.move_focus(20);
+    assert_eq!(state.focused, 2);
+    state.move_focus(-20);
+    assert_eq!(state.focused, 0);
 }
 
 #[test]
@@ -188,9 +272,11 @@ fn question_modal_renders_prompt_options_and_buffer() {
     assert!(text.contains("Theme:"));
     assert!(text.contains("[ ]  light"));
     assert!(text.contains("[ ]  dark"));
+    assert!(text.contains("Tab preview"));
 
     let mut state = state;
     state.selected.push(1);
+    state.focused = 1;
     let buf = render_modal(&TuiModal::Question(state), Rect::new(0, 0, 60, 20));
     assert!(buf_text(&buf).contains("[x]  dark"));
 

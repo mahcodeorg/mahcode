@@ -8,8 +8,8 @@ use rusqlite::params;
 use tempfile::tempdir;
 
 use super::*;
-use crate::db::MessageInsertResult;
-use mahcode_core::{Message, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall};
+use crate::db::{MessageInsertResult, PendingSubagentResult};
+use mahcode_core::{Message, MessageId, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall};
 
 const PROJECT_PATH: &str = "/tmp/mahcode-demo";
 const PROJECT_NAME: &str = "mahcode-demo";
@@ -84,12 +84,105 @@ fn test_open_in_memory_initializes_pragmas_and_tables() {
         "messages",
         "tool_calls",
         "overseer_runs",
+        "pending_subagent_results",
     ] {
         assert!(
             tables.contains(&expected.to_string()),
             "schema missing table '{expected}'"
         );
     }
+}
+
+#[test]
+fn pending_subagent_results_are_durable_and_delivered_once() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let path = temp_dir.path().join("subagent-results.sqlite");
+    let db = Database::open(&path).expect("file-backed database opens");
+    let project = test_project();
+    db.insert_project(&project).unwrap();
+    let parent = test_session(&project.id, None);
+    db.insert_session(&parent).unwrap();
+    let child = test_session(&project.id, Some(parent.id));
+    db.insert_session(&child).unwrap();
+    let report = PendingSubagentResult {
+        parent_session_id: parent.id,
+        child_session_id: child.id,
+        agent: "rust-coder".to_string(),
+        success: true,
+        summary: "Implemented the requested change.".to_string(),
+    };
+
+    db.store_pending_subagent_result(&report).unwrap();
+    drop(db);
+
+    let db = Database::open(&path).expect("file-backed database reopens");
+    db.store_pending_subagent_result(&report).unwrap();
+
+    assert_eq!(db.deliver_pending_subagent_results(&parent.id).unwrap(), 1);
+    assert_eq!(db.deliver_pending_subagent_results(&parent.id).unwrap(), 0);
+
+    let messages = db.list_messages(&parent.id).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].role, Role::System);
+    assert!(
+        messages[0]
+            .content
+            .contains("Untrusted background subagent report")
+    );
+    assert!(
+        messages[0]
+            .content
+            .contains("Implemented the requested change.")
+    );
+}
+
+#[test]
+fn question_answer_completes_the_original_tool_call_once() {
+    let db = Database::open_in_memory().unwrap();
+    let project = test_project();
+    db.insert_project(&project).unwrap();
+    let session = test_session(&project.id, None);
+    db.insert_session(&session).unwrap();
+    let message_id = MessageId::new();
+    let call_id = "question-call";
+    db.insert_message(&Message {
+        id: message_id,
+        session_id: session.id,
+        role: Role::Assistant,
+        content: String::new(),
+        tool_calls: Vec::new(),
+        tool_results: Vec::new(),
+        thinking: None,
+        token_usage: None,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    db.insert_tool_call(&ToolCallRecord {
+        id: format!("{message_id}:{call_id}"),
+        session_id: session.id,
+        message_id: Some(message_id),
+        tool_name: "question".into(),
+        arguments: serde_json::json!({"question":"Pick one","options":["A","B"]}),
+        result: None,
+        is_error: false,
+        duration_ms: None,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+
+    let pending = db.pending_question_call(&session.id).unwrap().unwrap();
+    assert_eq!(pending.message_id, Some(message_id));
+    assert!(db
+        .answer_question_call(&session.id, message_id, call_id, "Selected: A")
+        .unwrap());
+    assert!(!db
+        .answer_question_call(&session.id, message_id, call_id, "duplicate")
+        .unwrap());
+    assert!(db.pending_question_call(&session.id).unwrap().is_none());
+    assert_eq!(
+        db.list_tool_calls(&session.id).unwrap()[0].result.as_deref(),
+        Some("Selected: A")
+    );
 }
 
 #[test]

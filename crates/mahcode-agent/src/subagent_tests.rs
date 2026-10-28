@@ -14,6 +14,7 @@ use tempfile::TempDir;
 use super::{AgentProfile, AgentRegistry, SubagentTool};
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
+use crate::subagent::{BackgroundSubagentResult, BackgroundSubagentResultSink};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{
     EventBus, MessageId, Role, SessionId, SystemEvent, TokenUsage, ToolCall, ToolResult,
@@ -21,6 +22,21 @@ use mahcode_core::{
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
 };
+
+#[derive(Clone, Default)]
+struct RecordingSubagentResultSink {
+    reports: Arc<Mutex<Vec<BackgroundSubagentResult>>>,
+}
+
+impl BackgroundSubagentResultSink for RecordingSubagentResultSink {
+    fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
+        self.reports
+            .lock()
+            .map_err(|_| "recording sink lock poisoned".to_string())?
+            .push(result);
+        Ok(())
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Mock provider
@@ -677,7 +693,10 @@ async fn test_background_subagent_returns_spawned_status() {
 async fn test_background_subagent_publishes_completion_notification() {
     let registry = build_registry();
     let (tool, provider, event_bus, _dir) = build_provider_and_tool(registry);
-    let tool = tool.with_default_model("wirellm/main");
+    let result_sink = RecordingSubagentResultSink::default();
+    let tool = tool
+        .with_default_model("wirellm/main")
+        .with_result_sink(Arc::new(result_sink.clone()));
 
     provider.queue_turn(ScriptedTurn {
         content: vec!["background done".into()],
@@ -714,10 +733,12 @@ async fn test_background_subagent_publishes_completion_notification() {
                     parent_session_id,
                     child_session_id,
                     success,
+                    summary,
                 } if child_session_id.to_string() == child_id => {
                     saw_completed = true;
                     assert!(success);
                     assert_eq!(parent_session_id, ctx.session_id);
+                    assert_eq!(summary.as_deref(), Some("background done"));
                 }
                 _ => {}
             }
@@ -729,6 +750,16 @@ async fn test_background_subagent_publishes_completion_notification() {
 
     assert!(saw_spawned, "expected SubagentSpawned event");
     assert!(saw_completed, "expected SubagentCompleted event");
+    assert_eq!(
+        result_sink.reports.lock().unwrap().as_slice(),
+        &[BackgroundSubagentResult {
+            parent_session_id: ctx.session_id,
+            child_session_id: mahcode_core::SessionId(child_id.parse().unwrap()),
+            agent: "rust-coder".to_string(),
+            success: true,
+            summary: "background done".to_string(),
+        }]
+    );
 
     // The provider eventually served the child request.
     let requests = provider.requests();

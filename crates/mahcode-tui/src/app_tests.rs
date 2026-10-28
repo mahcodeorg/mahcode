@@ -4,7 +4,7 @@
 
 use super::*;
 
-use crate::{QuestionState, TranscriptItem, TuiModal, WsCommand};
+use crate::{TranscriptItem, TuiModal, WsCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use ratatui::Terminal;
@@ -160,6 +160,7 @@ fn server_events_track_subagents() {
             parent_session_id: parent,
             child_session_id: child,
             success: true,
+            summary: None,
         }),
         &ws_sender(),
     );
@@ -179,6 +180,7 @@ fn server_events_track_subagents() {
             parent_session_id: parent,
             child_session_id: failing,
             success: false,
+            summary: None,
         }),
         &ws_sender(),
     );
@@ -191,6 +193,7 @@ fn server_events_track_subagents() {
             parent_session_id: parent,
             child_session_id: SessionId::new(),
             success: true,
+            summary: None,
         }),
         &ws_sender(),
     );
@@ -262,36 +265,6 @@ fn tab_toggles_side_panel() {
     assert_eq!(app.side_panel, SidePanelMode::Telemetry);
     app.handle_key_event(tab(), &ws_sender());
     assert_eq!(app.side_panel, SidePanelMode::None);
-}
-
-#[test]
-fn question_modal_accepts_write_in_buffer() {
-    let mut app = App::new();
-    app.active_modal = Some(TuiModal::Question(QuestionState::single(
-        "Pick a theme",
-        "Theme:",
-        vec!["light".to_string(), "dark".to_string()],
-    )));
-
-    app.handle_key_event(char_key('d'), &ws_sender());
-    app.handle_key_event(char_key('a'), &ws_sender());
-    app.handle_key_event(char_key('r'), &ws_sender());
-    if let Some(TuiModal::Question(q)) = &app.active_modal {
-        assert_eq!(q.buffer, "dar");
-    } else {
-        panic!("expected a question modal");
-    }
-
-    app.handle_key_event(
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
-        &ws_sender(),
-    );
-    if let Some(TuiModal::Question(q)) = &app.active_modal {
-        assert_eq!(q.buffer, "da");
-    }
-
-    app.handle_key_event(esc(), &ws_sender());
-    assert_eq!(app.active_modal, None);
 }
 
 #[test]

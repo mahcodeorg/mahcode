@@ -207,6 +207,10 @@ pub struct App {
     pub pending_session_switch: Option<SessionId>,
     /// Session rename queued for persistence to the daemon store.
     pub pending_session_rename: Option<(SessionId, String)>,
+    /// Structured question answer queued for submission by the CLI event loop.
+    pub pending_question_answer: Option<String>,
+    /// Original session/message/tool-call identity for the active question.
+    pub active_question_request: Option<(SessionId, mahcode_core::MessageId, String)>,
     /// Live transcript and token usage per spawned child subagent session.
     pub subagent_views: std::collections::HashMap<SessionId, SubagentViewState>,
     /// The assistant turn currently being streamed for the active session,
@@ -259,6 +263,8 @@ impl Default for App {
             recent_paste: None,
             pending_session_switch: None,
             pending_session_rename: None,
+            pending_question_answer: None,
+            active_question_request: None,
             subagent_views: std::collections::HashMap::new(),
             pending_assistant: None,
         }
@@ -308,6 +314,8 @@ impl Clone for App {
             recent_paste: None,
             pending_session_switch: self.pending_session_switch,
             pending_session_rename: self.pending_session_rename.clone(),
+            pending_question_answer: self.pending_question_answer.clone(),
+            active_question_request: self.active_question_request.clone(),
             subagent_views: self
                 .subagent_views
                 .iter()
@@ -357,6 +365,8 @@ impl std::fmt::Debug for App {
             .field("status_hint_ttl", &self.status_hint_ttl)
             .field("queued_messages", &self.queued_messages)
             .field("queued_next_id", &self.queued_next_id)
+            .field("pending_question_answer", &self.pending_question_answer)
+            .field("active_question_request", &self.active_question_request)
             .field("copy_to_clipboard", &"fn pointer")
             .field("read_from_clipboard", &"fn pointer")
             .field("pending_assistant", &self.pending_assistant)
@@ -387,6 +397,16 @@ pub use self::app_queue::QueuedMessage;
 pub(crate) use self::app_queue::SteeringMessage;
 
 impl App {
+    /// Takes a completed structured question answer for the CLI event loop to
+    /// submit over the session WebSocket.
+    pub fn take_pending_question_answer(
+        &mut self,
+    ) -> Option<(SessionId, mahcode_core::MessageId, String, String)> {
+        let answer = self.pending_question_answer.take()?;
+        let (session_id, message_id, call_id) = self.active_question_request.take()?;
+        Some((session_id, message_id, call_id, answer))
+    }
+
     /// Replace the active workspace's discovered skill catalog and refresh
     /// any suggestion currently shown in the input.
     pub fn set_available_skills(&mut self, skills: Vec<SkillSuggestion>) {

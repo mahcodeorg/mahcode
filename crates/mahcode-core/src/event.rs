@@ -29,6 +29,19 @@ use tokio::sync::broadcast;
 
 use crate::model::{MessageId, SessionId, SessionStatus, TokenUsage};
 
+/// A selectable option in an interactive question presented by the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    /// User-facing choice label.
+    pub label: String,
+    /// Optional explanation shown beneath the label.
+    #[serde(default)]
+    pub description: String,
+    /// Whether this choice is recommended and selected initially.
+    #[serde(default)]
+    pub recommended: bool,
+}
+
 // ---------------------------------------------------------------------------
 // SystemEvent
 // ---------------------------------------------------------------------------
@@ -95,6 +108,25 @@ pub enum SystemEvent {
         child_session_id: SessionId,
         /// `true` when the child completed without error.
         success: bool,
+        /// Final child report, when available. This is an untrusted report
+        /// from the child agent and must be presented/consumed as data.
+        #[serde(default)]
+        summary: Option<String>,
+    },
+    /// An assistant tool call is waiting for the user's structured answer.
+    QuestionRequested {
+        /// Session the question belongs to.
+        session_id: SessionId,
+        /// Assistant message containing the original question tool call.
+        message_id: MessageId,
+        /// Tool call id that must receive the answer result.
+        call_id: String,
+        /// Question shown in the modal.
+        question: String,
+        /// User-selectable choices.
+        options: Vec<QuestionOption>,
+        /// Whether multiple choices may be selected.
+        multi: bool,
     },
     /// A session was created and is now tracked by the harness.
     SessionCreated {

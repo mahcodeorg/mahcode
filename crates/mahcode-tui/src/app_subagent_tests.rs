@@ -116,6 +116,7 @@ fn subagent_status_updates_on_completed_and_failed_events() {
             parent_session_id: parent,
             child_session_id: child,
             success: true,
+            summary: None,
         }),
         &ws_sender(),
     );
@@ -135,6 +136,7 @@ fn subagent_status_updates_on_completed_and_failed_events() {
             parent_session_id: parent,
             child_session_id: failing,
             success: false,
+            summary: None,
         }),
         &ws_sender(),
     );

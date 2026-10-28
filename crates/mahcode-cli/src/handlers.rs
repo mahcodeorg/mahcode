@@ -403,6 +403,17 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                     app.handle_key_event(key, &sender);
 
+                    if let Some((session_id, message_id, call_id, answer)) =
+                        app.take_pending_question_answer()
+                    {
+                        sender.send(mahcode_tui::WsCommand::AnswerQuestion {
+                            session_id,
+                            message_id,
+                            call_id,
+                            answer,
+                        });
+                    }
+
                     if let Some((rename_id, new_title)) = app.pending_session_rename.take() {
                         let client = http_client.clone();
                         let base_url = base_url.clone();
@@ -876,7 +887,28 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
         Commands::Tui { session } => handle_tui(session, config).await,
         Commands::Config { key } => handle_config(key, config),
         Commands::Auth { action } => handle_auth(action).await,
+        Commands::Mcp { action } => handle_mcp(action),
     }
+}
+
+/// Persist a user-level project trust decision for project MCP configurations.
+pub fn handle_mcp(action: crate::cli::McpAction) -> Result<(), CliError> {
+    let project = std::env::current_dir()
+        .map_err(|error| CliError::Config(format!("cannot read current project path: {error}")))?;
+    let trusted = matches!(action, crate::cli::McpAction::Trust);
+    mahcode_server::mcp_client::set_project_trusted(&project, trusted).map_err(CliError::Config)?;
+    if trusted {
+        println!(
+            "Trusted project MCP configuration for {}",
+            project.display()
+        );
+    } else {
+        println!(
+            "Untrusted project MCP configuration for {}",
+            project.display()
+        );
+    }
+    Ok(())
 }
 
 /// Complete the local ChatGPT OAuth lifecycle without changing model config.

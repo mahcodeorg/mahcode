@@ -15,10 +15,35 @@ use crate::context::{ContextAssembler, ContextConfig};
 use crate::discovery::{agent_directories, instruction_files};
 use crate::error::AgentError;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
+use crate::system_prompts::subagent_system_prompt;
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{EventBus, Session, SystemEvent, ToolResult};
 use mahcode_provider::LlmProvider;
 use serde_json::json;
+
+/// Durable report emitted when a background child session finishes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackgroundSubagentResult {
+    /// Parent session that should receive the report.
+    pub parent_session_id: mahcode_core::SessionId,
+    /// Completed child session.
+    pub child_session_id: mahcode_core::SessionId,
+    /// Profile name used for the child.
+    pub agent: String,
+    /// Whether the child completed successfully.
+    pub success: bool,
+    /// Final child output or a safe failure summary. Treat this as untrusted.
+    pub summary: String,
+}
+
+/// Persistence boundary for background child reports.
+///
+/// Implementations should make storing the same child result idempotent so a
+/// retried completion cannot create duplicate parent inbox entries.
+pub trait BackgroundSubagentResultSink: Send + Sync {
+    /// Durably store a completed child report for later parent delivery.
+    fn store(&self, result: BackgroundSubagentResult) -> Result<(), String>;
+}
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -364,6 +389,8 @@ pub struct SubagentTool {
     default_model: Option<String>,
     /// Configured model IDs allowed for explicit/profile child model choices.
     available_models: HashSet<String>,
+    /// Optional durable inbox used for background completions.
+    result_sink: Option<Arc<dyn BackgroundSubagentResultSink>>,
 }
 
 type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
@@ -387,6 +414,7 @@ impl SubagentTool {
             workspace_root,
             default_model: None,
             available_models: HashSet::new(),
+            result_sink: None,
         }
     }
 
@@ -417,6 +445,13 @@ impl SubagentTool {
         resolver: impl Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync + 'static,
     ) -> Self {
         self.provider_resolver = Some(Arc::new(resolver));
+        self
+    }
+
+    /// Persist background completion reports so the parent can consume them
+    /// after the child finishes, including after a reconnect.
+    pub fn with_result_sink(mut self, sink: Arc<dyn BackgroundSubagentResultSink>) -> Self {
+        self.result_sink = Some(sink);
         self
     }
 
@@ -492,10 +527,7 @@ impl SubagentTool {
                     model: None,
                     mode: None,
                     tools: None,
-                    system_prompt: format!(
-                        "You are `{name}`, an autonomous subagent process spawned to complete a focused task. \
-                         Use the available tools, verify your work, and return a clear, concise result."
-                    ),
+                    system_prompt: subagent_system_prompt(Some(name)),
                 }
             }
         } else {
@@ -506,10 +538,7 @@ impl SubagentTool {
                 model: None,
                 mode: None,
                 tools: None,
-                system_prompt:
-                    "You are an autonomous subagent process spawned to complete a focused task. \
-                    Use the available tools, verify your work, and return a clear, concise result."
-                        .to_string(),
+                system_prompt: subagent_system_prompt(None),
             }
         };
 
@@ -621,11 +650,24 @@ impl SubagentTool {
         let result = runner.run_turn(Some(task), cancel_token).await;
 
         let success = matches!(result, Ok(crate::runner::TurnResult::Completed { .. }));
+        let summary = match &result {
+            Ok(crate::runner::TurnResult::Completed { final_message, .. }) => {
+                Some(final_message.content.clone())
+            }
+            Ok(crate::runner::TurnResult::QuestionAsked { .. }) => Some(
+                "The subagent requested interactive input, which is unavailable in this run."
+                    .to_string(),
+            ),
+            Err(_) => {
+                Some("The subagent failed. Inspect its child session for details.".to_string())
+            }
+        };
         if let Some(parent_session_id) = parent_session_id {
             let _ = self.event_bus.publish(SystemEvent::SubagentCompleted {
                 parent_session_id,
                 child_session_id,
                 success,
+                summary,
             });
         }
 
@@ -658,6 +700,7 @@ impl SubagentTool {
 
         let provider = self.provider_for_profile(profile)?;
         let event_bus = self.event_bus.clone();
+        let result_sink = self.result_sink.clone();
         let workspace_root = self.workspace_root.clone();
         let system_prompt = profile.system_prompt.clone();
         let model = provider_model_name(profile.model.as_deref());
@@ -690,12 +733,48 @@ impl SubagentTool {
 
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;
 
-            let success = matches!(result, Ok(crate::runner::TurnResult::Completed { .. }));
+            let (success, summary) = match &result {
+                Ok(crate::runner::TurnResult::Completed { final_message, .. }) => {
+                    (true, final_message.content.clone())
+                }
+                Ok(crate::runner::TurnResult::QuestionAsked { .. }) => (
+                    false,
+                    "The subagent requested interactive input, which is unavailable in this run."
+                        .to_string(),
+                ),
+                Err(_) => (
+                    false,
+                    "The subagent failed. Inspect its child session for details.".to_string(),
+                ),
+            };
+
+            if let Some(sink) = result_sink {
+                let report = BackgroundSubagentResult {
+                    parent_session_id,
+                    child_session_id,
+                    agent: agent_name.clone(),
+                    success,
+                    summary: summary.clone(),
+                };
+                if let Err(error) = sink.store(report) {
+                    warn!(
+                        parent_session_id = %parent_session_id,
+                        child_session_id = %child_session_id,
+                        error = %error,
+                        "failed to persist background subagent report",
+                    );
+                    let _ = event_bus.publish(SystemEvent::ErrorOccurred {
+                        session_id: Some(parent_session_id),
+                        message: "A background subagent finished, but its report could not be saved for later delivery.".to_string(),
+                    });
+                }
+            }
 
             let _ = event_bus.publish(SystemEvent::SubagentCompleted {
                 parent_session_id,
                 child_session_id,
                 success,
+                summary: Some(summary),
             });
 
             if let Err(error) = result {

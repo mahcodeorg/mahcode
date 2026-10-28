@@ -1,0 +1,386 @@
+use std::collections::BTreeMap;
+use std::collections::HashSet;
+use std::process::Stdio;
+use std::sync::atomic::AtomicU64;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+
+use super::config::{McpServerConfig, ServerTransport};
+
+static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(super) struct McpConnection(ConnectedTransport);
+
+enum ConnectedTransport {
+    Stdio(StdioClient),
+    Http(HttpClient),
+}
+
+impl McpConnection {
+    pub(super) async fn connect(config: &McpServerConfig) -> Result<(Self, Vec<Value>), String> {
+        let mut connection = Self(match &config.transport {
+            ServerTransport::Stdio {
+                command,
+                args,
+                env,
+                cwd,
+            } => ConnectedTransport::Stdio(
+                StdioClient::start(command, args, env, cwd.as_deref()).await?,
+            ),
+            ServerTransport::Http { url, headers } => {
+                ConnectedTransport::Http(HttpClient::new(url, headers)?)
+            }
+            ServerTransport::Unsupported(reason) => return Err(reason.clone()),
+        });
+        connection.initialize().await?;
+        let tools = connection.list_tools().await?;
+        Ok((connection, tools))
+    }
+
+    async fn initialize(&mut self) -> Result<(), String> {
+        let init = json!({
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "mahcode", "version": env!("CARGO_PKG_VERSION")}
+        });
+        let result = self.request("initialize", init).await?;
+        if let ConnectedTransport::Http(client) = &mut self.0 {
+            let version = result
+                .get("protocolVersion")
+                .and_then(Value::as_str)
+                .ok_or("MCP initialize response has no protocol version")?;
+            client.protocol_version = Some(version.to_owned());
+        }
+        self.notify("notifications/initialized", json!({})).await
+    }
+
+    async fn list_tools(&mut self) -> Result<Vec<Value>, String> {
+        let mut all = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors = HashSet::new();
+        loop {
+            if seen_cursors.len() >= 100 {
+                return Err("tools/list exceeded 100 pages".into());
+            }
+            let params = cursor
+                .as_ref()
+                .map(|c| json!({"cursor":c}))
+                .unwrap_or_else(|| json!({}));
+            let result = self.request("tools/list", params).await?;
+            let page = result
+                .get("tools")
+                .and_then(Value::as_array)
+                .ok_or("tools/list returned no tools array")?;
+            all.extend(page.iter().cloned());
+            cursor = result
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if cursor
+                .as_ref()
+                .is_some_and(|value| !seen_cursors.insert(value.clone()))
+            {
+                return Err("tools/list repeated a pagination cursor".into());
+            }
+            if cursor.is_none() {
+                return Ok(all);
+            }
+        }
+    }
+
+    pub(super) async fn call_tool(
+        &mut self,
+        tool_name: &str,
+        arguments: Value,
+    ) -> Result<Value, String> {
+        self.request(
+            "tools/call",
+            json!({"name":tool_name, "arguments":arguments}),
+        )
+        .await
+    }
+
+    async fn notify(&mut self, method: &str, params: Value) -> Result<(), String> {
+        match &mut self.0 {
+            ConnectedTransport::Stdio(client) => client.notify(method, params).await,
+            ConnectedTransport::Http(client) => client.notify(method, params).await,
+        }
+    }
+
+    async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        match &mut self.0 {
+            ConnectedTransport::Stdio(client) => client.request(method, params).await,
+            ConnectedTransport::Http(client) => client.request(method, params).await,
+        }
+    }
+}
+
+struct StdioClient {
+    child: Child,
+    input: tokio::process::ChildStdin,
+    output: BufReader<tokio::process::ChildStdout>,
+}
+
+impl StdioClient {
+    async fn start(
+        command: &str,
+        args: &[String],
+        env: &BTreeMap<String, String>,
+        cwd: Option<&std::path::Path>,
+    ) -> Result<Self, String> {
+        let mut process = Command::new(command);
+        process
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        process.envs(env);
+        if let Some(cwd) = cwd {
+            process.current_dir(cwd);
+        }
+        let mut child = process
+            .spawn()
+            .map_err(|_| "failed to start stdio MCP server".to_string())?;
+        let input = child
+            .stdin
+            .take()
+            .ok_or("stdio MCP server stdin unavailable")?;
+        let output = child
+            .stdout
+            .take()
+            .ok_or("stdio MCP server stdout unavailable")?;
+        Ok(Self {
+            child,
+            input,
+            output: BufReader::new(output),
+        })
+    }
+
+    async fn notify(&mut self, method: &str, params: Value) -> Result<(), String> {
+        let request = json!({"jsonrpc":"2.0", "method":method, "params":params});
+        let mut bytes =
+            serde_json::to_vec(&request).map_err(|_| "failed to encode MCP notification")?;
+        bytes.push(b'\n');
+        self.input
+            .write_all(&bytes)
+            .await
+            .map_err(|_| "failed to write MCP notification")?;
+        self.input
+            .flush()
+            .await
+            .map_err(|_| "failed to flush MCP notification".to_string())
+    }
+
+    async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let request = json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
+        let mut bytes = serde_json::to_vec(&request).map_err(|_| "failed to encode MCP request")?;
+        bytes.push(b'\n');
+        self.input
+            .write_all(&bytes)
+            .await
+            .map_err(|_| "failed to write MCP request")?;
+        self.input
+            .flush()
+            .await
+            .map_err(|_| "failed to flush MCP request")?;
+        let response = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let mut line = String::new();
+                let count = self
+                    .output
+                    .read_line(&mut line)
+                    .await
+                    .map_err(|_| "failed to read MCP server output")?;
+                if count == 0 {
+                    return Err("stdio MCP server closed its output".to_string());
+                }
+                if line.len() > 8 * 1024 * 1024 {
+                    return Err("MCP response exceeded 8 MiB".into());
+                }
+                let Ok(value) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if value.get("id").and_then(Value::as_u64) != Some(id) {
+                    continue;
+                }
+                return parse_rpc_result(value);
+            }
+        })
+        .await
+        .map_err(|_| "stdio MCP server timed out".to_string())??;
+        Ok(response)
+    }
+}
+
+impl Drop for StdioClient {
+    fn drop(&mut self) {
+        let _ = self.child.start_kill();
+    }
+}
+
+struct HttpClient {
+    client: reqwest::Client,
+    url: String,
+    headers: reqwest::header::HeaderMap,
+    session_id: Option<String>,
+    protocol_version: Option<String>,
+}
+
+impl HttpClient {
+    fn new(url: &str, configured_headers: &BTreeMap<String, String>) -> Result<Self, String> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::ACCEPT,
+            "application/json, text/event-stream"
+                .parse()
+                .expect("constant header"),
+        );
+        for (name, value) in configured_headers {
+            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| "invalid MCP HTTP header name")?;
+            let value = reqwest::header::HeaderValue::from_str(value)
+                .map_err(|_| "invalid MCP HTTP header value")?;
+            headers.insert(name, value);
+        }
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|_| "failed to initialize MCP HTTP client")?;
+        Ok(Self {
+            client,
+            url: url.to_owned(),
+            headers,
+            session_id: None,
+            protocol_version: None,
+        })
+    }
+
+    async fn notify(&mut self, method: &str, params: Value) -> Result<(), String> {
+        let request = json!({"jsonrpc":"2.0", "method":method, "params":params});
+        self.post(request).await.map(|_| ())
+    }
+
+    async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let request = json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
+        let response = self.post(request).await?;
+        parse_rpc_result(response)
+    }
+
+    async fn post(&mut self, request: Value) -> Result<Value, String> {
+        let request_id = request.get("id").cloned();
+        let mut builder = self
+            .client
+            .post(&self.url)
+            .headers(self.headers.clone())
+            .json(&request);
+        if let Some(id) = &self.session_id {
+            builder = builder.header("Mcp-Session-Id", id);
+        }
+        if let Some(version) = &self.protocol_version {
+            builder = builder.header("MCP-Protocol-Version", version);
+        }
+        let response = builder
+            .send()
+            .await
+            .map_err(|_| "MCP HTTP request failed".to_string())?;
+        if let Some(id) = response
+            .headers()
+            .get("Mcp-Session-Id")
+            .and_then(|h| h.to_str().ok())
+        {
+            self.session_id = Some(id.to_owned());
+        }
+        let status = response.status();
+        if status == reqwest::StatusCode::ACCEPTED {
+            return Ok(Value::Null);
+        }
+        if !status.is_success() {
+            return Err(format!("MCP HTTP server returned status {status}"));
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let body = response
+            .text()
+            .await
+            .map_err(|_| "failed to read MCP HTTP response")?;
+        if body.is_empty() {
+            return Ok(Value::Null);
+        }
+        if content_type.contains("text/event-stream") {
+            parse_sse_response(&body, request_id.as_ref())
+        } else {
+            serde_json::from_str(&body).map_err(|_| "invalid JSON from MCP HTTP server".to_string())
+        }
+    }
+}
+
+impl Drop for HttpClient {
+    fn drop(&mut self) {
+        let Some(session_id) = self.session_id.take() else {
+            return;
+        };
+        let client = self.client.clone();
+        let url = self.url.clone();
+        let headers = self.headers.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                let _ = client
+                    .delete(url)
+                    .headers(headers)
+                    .header("Mcp-Session-Id", session_id)
+                    .send()
+                    .await;
+            });
+        }
+    }
+}
+
+pub(super) fn parse_sse_response(body: &str, request_id: Option<&Value>) -> Result<Value, String> {
+    let normalized = body.replace("\r\n", "\n");
+    let mut candidates = Vec::new();
+    for event in normalized.split("\n\n") {
+        let data = event
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .map(str::trim_start)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if data.is_empty() || data == "[DONE]" {
+            continue;
+        }
+        let value = serde_json::from_str::<Value>(&data)
+            .map_err(|_| "invalid JSON in MCP event stream".to_string())?;
+        if request_id.is_some_and(|id| value.get("id") == Some(id)) {
+            return Ok(value);
+        }
+        candidates.push(value);
+    }
+    if request_id.is_none() {
+        return candidates
+            .into_iter()
+            .next()
+            .ok_or_else(|| "MCP event stream contained no data".into());
+    }
+    Err("MCP event stream contained no response for the request".into())
+}
+
+fn parse_rpc_result(response: Value) -> Result<Value, String> {
+    if let Some(error) = response.get("error") {
+        let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
+        return Err(format!("MCP JSON-RPC error {code}"));
+    }
+    response
+        .get("result")
+        .cloned()
+        .ok_or_else(|| "MCP JSON-RPC response has no result".into())
+}

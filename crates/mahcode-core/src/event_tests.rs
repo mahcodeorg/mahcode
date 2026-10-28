@@ -48,6 +48,19 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             parent_session_id: parent,
             child_session_id: child,
             success: true,
+            summary: Some("done".to_string()),
+        },
+        SystemEvent::QuestionRequested {
+            session_id,
+            message_id,
+            call_id: "question-1".to_string(),
+            question: "Pick one".to_string(),
+            options: vec![QuestionOption {
+                label: "Recommended".to_string(),
+                description: "Fits the project".to_string(),
+                recommended: true,
+            }],
+            multi: false,
         },
         SystemEvent::SessionCreated { session_id },
         SystemEvent::SessionStatusChanged {

@@ -229,3 +229,22 @@ fn unknown_subcommand_is_rejected() {
     assert!(err.to_string().contains("frobnicate"));
     assert!(err.to_string().contains("run") || err.to_string().contains("subcommand"));
 }
+
+#[test]
+fn mcp_project_trust_actions_parse() {
+    let trust = Cli::try_parse_from(["mahcode", "mcp", "trust"]).expect("trust parses");
+    assert!(matches!(
+        trust.resolved_command(),
+        Commands::Mcp {
+            action: crate::cli::McpAction::Trust
+        }
+    ));
+
+    let untrust = Cli::try_parse_from(["mahcode", "mcp", "untrust"]).expect("untrust parses");
+    assert!(matches!(
+        untrust.resolved_command(),
+        Commands::Mcp {
+            action: crate::cli::McpAction::Untrust
+        }
+    ));
+}

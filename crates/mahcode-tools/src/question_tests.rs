@@ -40,9 +40,21 @@ fn question_tool_name_description_and_schema() {
                 "options": {
                     "type": "array",
                     "items": {
-                        "type": "string",
+                        "oneOf": [
+                            { "type": "string" },
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "label": { "type": "string" },
+                                    "description": { "type": "string" },
+                                    "recommended": { "type": "boolean" }
+                                },
+                                "required": ["label"],
+                                "additionalProperties": false
+                            }
+                        ]
                     },
-                    "description": "List of choices for the user to select from.",
+                    "description": "Options. Use objects to provide a short description and mark recommended choices.",
                 },
                 "is_multi_select": {
                     "type": "boolean",
@@ -51,6 +63,30 @@ fn question_tool_name_description_and_schema() {
             },
             "required": ["question", "options"]
         })
+    );
+}
+
+#[tokio::test]
+async fn structured_options_keep_description_and_recommendation() {
+    let tool = QuestionTool;
+    let result = tool
+        .execute(
+            &test_ctx(),
+            "call-1",
+            json!({
+                "question": "Which option?",
+                "options": [
+                    { "label": "Recommended", "description": "Fits current setup", "recommended": true },
+                    "Other"
+                ]
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        result.output,
+        "Question: Which option?\nMode: single-select\n[1] Recommended (recommended)\n    Fits current setup\n[2] Other"
     );
 }
 

@@ -1,0 +1,45 @@
+//! Tests for centralized built-in system prompts.
+
+use super::system_prompts::{
+    ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, COMPACT_OVERSEER_PROMPT, DEFAULT_COMPACTION_PROMPT,
+    DEFAULT_OVERSEER_PROMPT, MANAGER_SYSTEM_PROMPT_TEMPLATE, MANUAL_COMPACTION_SYSTEM_PROMPT,
+    ONSTOP_OVERSEER_PROMPT, WATCHER_OVERSEER_PROMPT, manager_system_prompt, subagent_system_prompt,
+};
+
+#[test]
+fn manager_prompt_interpolates_model_in_both_examples() {
+    let prompt = manager_system_prompt("provider/model-x");
+
+    assert!(prompt.contains("\"model\": \"provider/model-x\""));
+    assert!(prompt.contains("Always pass your current model (`\"provider/model-x\"`)"));
+    assert!(!prompt.contains("{model}"));
+    assert!(MANAGER_SYSTEM_PROMPT_TEMPLATE.contains("spawn_agent"));
+}
+
+#[test]
+fn subagent_fallback_prompts_cover_named_and_anonymous_agents() {
+    assert_eq!(
+        subagent_system_prompt(Some("reviewer")),
+        "You are `reviewer`, an autonomous subagent process spawned to complete a focused task. Use the available tools, verify your work, and return a clear, concise result."
+    );
+    assert_eq!(
+        subagent_system_prompt(None),
+        ANONYMOUS_SUBAGENT_SYSTEM_PROMPT
+    );
+}
+
+#[test]
+fn built_in_prompt_catalog_contains_both_compaction_modes_and_overseers() {
+    for prompt in [DEFAULT_COMPACTION_PROMPT, MANUAL_COMPACTION_SYSTEM_PROMPT] {
+        assert!(prompt.contains("### Objective & Current Goal"));
+    }
+
+    for prompt in [
+        WATCHER_OVERSEER_PROMPT,
+        ONSTOP_OVERSEER_PROMPT,
+        COMPACT_OVERSEER_PROMPT,
+        DEFAULT_OVERSEER_PROMPT,
+    ] {
+        assert!(!prompt.trim().is_empty());
+    }
+}

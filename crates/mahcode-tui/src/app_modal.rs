@@ -10,7 +10,8 @@ use mahcode_core::SystemEvent;
 use super::app_skills::refresh_skill_suggestions;
 use crate::app::App;
 use crate::modals::{
-    NEW_SESSION_LABEL, SessionSummary, TuiModal, modal_row_count, modal_rows, sessions_rows,
+    NEW_SESSION_LABEL, QuestionMode, SessionSummary, TuiModal, modal_row_count, modal_rows,
+    sessions_rows,
 };
 use crate::{
     COMMAND_CATALOG, CommandSuggestionState, SidePanelMode, TranscriptItem, TranscriptWidget,
@@ -22,6 +23,11 @@ use crate::{
 /// types their characters into the modal's filter (a question modal
 /// types into its write-in buffer instead).
 pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
+    if matches!(app.active_modal, Some(TuiModal::Question(_))) {
+        handle_question_key(app, key);
+        return;
+    }
+
     match key.code {
         KeyCode::Esc => {
             app.active_modal = None;
@@ -137,6 +143,67 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                 app.modal_filter.push(c);
                 app.modal_selected = 0;
             }
+        }
+        _ => {}
+    }
+}
+
+/// Handles the structured question modal independently of list-modal
+/// navigation. Enter selects while editing and submits only from preview.
+fn handle_question_key(app: &mut App, key: KeyEvent) {
+    let question = match app.active_modal.as_mut() {
+        Some(TuiModal::Question(question)) => question,
+        _ => return,
+    };
+
+    match key.code {
+        KeyCode::Esc => {
+            if question.mode == QuestionMode::Interactive && question.preview {
+                question.preview = false;
+            } else {
+                app.active_modal = None;
+                app.modal_selected = 0;
+                app.modal_filter.clear();
+                app.active_question_request = None;
+            }
+        }
+        KeyCode::Tab if question.mode == QuestionMode::Interactive => {
+            question.preview = !question.preview;
+        }
+        KeyCode::Up if question.mode == QuestionMode::Interactive && !question.preview => {
+            question.move_focus(-1);
+        }
+        KeyCode::Down if question.mode == QuestionMode::Interactive && !question.preview => {
+            question.move_focus(1);
+        }
+        KeyCode::Enter if question.mode == QuestionMode::Rename => {
+            let answer = question.buffer.trim().to_string();
+            app.active_modal = None;
+            app.modal_filter.clear();
+            app.modal_selected = 0;
+            if !answer.is_empty() {
+                rename_session(app, answer);
+            }
+        }
+        KeyCode::Enter if question.preview => {
+            if let Some(answer) = question.take_answer() {
+                app.pending_question_answer = Some(answer);
+                app.active_modal = None;
+                app.modal_filter.clear();
+                app.modal_selected = 0;
+            }
+        }
+        KeyCode::Enter => question.toggle_focused(),
+        KeyCode::Backspace if !question.preview => {
+            let _ = question.backspace();
+        }
+        KeyCode::Char(c)
+            if !question.preview
+                && !key.modifiers.intersects(
+                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                ) =>
+        {
+            question.insert_char(c);
         }
         _ => {}
     }
@@ -849,9 +916,11 @@ pub(crate) fn start_new_session(app: &mut App) {
 
 /// Opens the interactive session rename modal prefilled with the current title.
 pub(crate) fn open_rename_modal(app: &mut App) {
-    let mut question = crate::modals::QuestionState::single("Rename session", "New title:", vec![]);
-    question.buffer = app.session_title.clone();
-    question.cursor = question.buffer.len();
+    let question = crate::modals::QuestionState::rename(
+        "Rename session",
+        "New title:",
+        app.session_title.clone(),
+    );
     app.active_modal = Some(TuiModal::Question(question));
 }
 

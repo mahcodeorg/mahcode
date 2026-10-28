@@ -16,6 +16,7 @@ pub mod error;
 pub mod overseer;
 pub mod runner;
 pub mod subagent;
+pub mod system_prompts;
 
 pub use compactor::{CompactionResult, CompactorConfig, ContextCompactor};
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
@@ -38,3 +39,5 @@ mod overseer_tests;
 mod runner_tests;
 #[cfg(test)]
 mod subagent_tests;
+#[cfg(test)]
+mod system_prompts_tests;
