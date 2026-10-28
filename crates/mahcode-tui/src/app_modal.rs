@@ -5,7 +5,7 @@
 //! `pub`, so no accessor changes are required.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use mahcode_core::SystemEvent;
+use mahcode_core::{SystemEvent, active_skill_mention};
 
 use crate::app::App;
 use crate::modals::{
@@ -13,7 +13,7 @@ use crate::modals::{
 };
 use crate::{
     COMMAND_CATALOG, CommandSuggestionState, SidePanelMode, TranscriptItem, TranscriptWidget,
-    filter_commands,
+    filter_commands, filter_skills,
 };
 
 /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
@@ -143,6 +143,8 @@ pub(crate) fn refresh_suggestions(app: &mut App) {
     if !app.command_suggestions.active {
         app.command_suggestions.matches.clear();
         app.command_suggestions.selected = 0;
+        app.skill_suggestions = Default::default();
+        refresh_skill_suggestions(app);
         return;
     }
     let query = &app.input.buffer[1..];
@@ -154,6 +156,76 @@ pub(crate) fn refresh_suggestions(app: &mut App) {
     } else {
         let last = app.command_suggestions.matches.len().saturating_sub(1);
         app.command_suggestions.selected = app.command_suggestions.selected.min(last);
+    }
+    refresh_skill_suggestions(app);
+}
+
+/// Handle keys owned by the active skill autocomplete popup. Returns true
+/// when the key is consumed instead of continuing through normal input flow.
+pub(crate) fn handle_skill_suggestion_key(app: &mut App, key: KeyEvent) -> bool {
+    if !app.skill_suggestions.active {
+        return false;
+    }
+    match key.code {
+        KeyCode::Esc => {
+            app.skill_suggestions.active = false;
+            app.skill_suggestions.matches.clear();
+            true
+        }
+        KeyCode::Enter | KeyCode::Tab => {
+            if let Some(skill) = app
+                .skill_suggestions
+                .matches
+                .get(app.skill_suggestions.selected)
+                .cloned()
+            {
+                let start = app.skill_suggestions.mention_start;
+                let end = app.skill_suggestions.mention_end;
+                let replacement = format!("@{}", skill.name);
+                app.input.buffer.replace_range(start..end, &replacement);
+                app.input.cursor = start + replacement.len();
+                app.skill_suggestions = Default::default();
+                refresh_suggestions(app);
+                return true;
+            }
+            if key.code == KeyCode::Enter {
+                app.skill_suggestions.active = false;
+            }
+            false
+        }
+        KeyCode::Up => {
+            app.skill_suggestions.selected = app.skill_suggestions.selected.saturating_sub(1);
+            true
+        }
+        KeyCode::Down => {
+            let last = app.skill_suggestions.matches.len().saturating_sub(1);
+            app.skill_suggestions.selected = (app.skill_suggestions.selected + 1).min(last);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn refresh_skill_suggestions(app: &mut App) {
+    let Some(mention) = active_skill_mention(&app.input.buffer, app.input.cursor) else {
+        app.skill_suggestions.active = false;
+        app.skill_suggestions.matches.clear();
+        app.skill_suggestions.selected = 0;
+        return;
+    };
+    let matches = filter_skills(&app.available_skills, &mention.query);
+    let changed = matches != app.skill_suggestions.matches
+        || app.skill_suggestions.mention_start != mention.start
+        || app.skill_suggestions.mention_end != mention.end;
+    app.skill_suggestions.active = true;
+    app.skill_suggestions.matches = matches;
+    app.skill_suggestions.mention_start = mention.start;
+    app.skill_suggestions.mention_end = mention.end;
+    if changed {
+        app.skill_suggestions.selected = 0;
+    } else {
+        let last = app.skill_suggestions.matches.len().saturating_sub(1);
+        app.skill_suggestions.selected = app.skill_suggestions.selected.min(last);
     }
 }
 

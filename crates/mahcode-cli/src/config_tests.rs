@@ -49,15 +49,22 @@ fn temp_dir(suffix: &str) -> PathBuf {
 #[test]
 fn defaults_when_no_config_files_exist() {
     let project = temp_dir("no-files");
-    let config = load_config(None, Some(&project)).expect("load succeeds with no files");
-    assert_eq!(config.server_port(), 4040);
-    assert_eq!(config.server_host(), "127.0.0.1");
-    assert_eq!(config.default_model, None);
-    assert!(config.models.is_empty());
-    assert_eq!(config.default_agent.as_deref(), None);
-    assert_eq!(config.wirellm_url.as_deref(), None);
-    assert!(config.wirellm_key.is_none());
-    assert!(config.provider.is_none());
+    let home = temp_dir("no-files-home");
+    let _ = fs::remove_dir_all(&project);
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).expect("isolated home directory created");
+    with_home(&home, || {
+        let config = load_config(None, Some(&project)).expect("load succeeds with no files");
+        assert_eq!(config.server_port(), 4040);
+        assert_eq!(config.server_host(), "127.0.0.1");
+        assert_eq!(config.default_model, None);
+        assert!(config.models.is_empty());
+        assert_eq!(config.default_agent.as_deref(), None);
+        assert_eq!(config.wirellm_url.as_deref(), None);
+        assert!(config.wirellm_key.is_none());
+        assert!(config.provider.is_none());
+    });
+    let _ = fs::remove_dir_all(home);
 }
 
 #[test]

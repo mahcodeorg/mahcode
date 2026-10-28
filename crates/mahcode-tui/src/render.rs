@@ -314,6 +314,17 @@ impl App {
             }
         }
 
+        if self.skill_suggestions.active && !self.skill_suggestions.matches.is_empty() {
+            let rows = self.skill_suggestions.matches.len().saturating_mul(3);
+            if let Some(popup) = suggestion_popup_rect(areas.input, rows, areas.transcript.y) {
+                crate::SkillSuggestionsWidget {
+                    state: &self.skill_suggestions,
+                    theme: &self.theme,
+                }
+                .render(popup, buf);
+            }
+        }
+
         // Left: compact running indicator (`▪▪▪ thinking... · esc to abort`)
         // while a turn is active, or `cwd:git_branch` when idle (never shows
         // "Press ESC to abort" when the session is idle).

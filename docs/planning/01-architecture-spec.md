@@ -93,13 +93,28 @@ In `mahcode`:
 
 ## 3. Agent Definition & YAML Frontmatter
 
-Specialized agents are defined as markdown files with YAML frontmatter headers. `mahcode` discovers agent profiles dynamically from:
-- **Project-Local:**
-  - `.mahcode/agents/*.md`
-  - `.opencode/agent/*.md` (backwards-compatible with OpenCode agent directories)
-- **Global:**
-  - `~/.config/mahcode/agents/*.md`
-  - `~/.config/opencode/agents/*.md`
+Specialized agents are defined as markdown files with YAML frontmatter headers. Discovery is high-to-low priority; the first valid definition for a name wins:
+1. Project `.mc/agents/*.md`
+2. Project `.mahcode/agents/*.md`
+3. Global Mahcode config `agents/*.md` (`$XDG_CONFIG_HOME/mahcode`, or `~/.config/mahcode`)
+4. Project `.opencode/agents/*.md`, then legacy `.opencode/agent/*.md`
+5. Global `~/.config/opencode/agents/*.md`
+
+Project instructions are resolved separately from agent profiles. The manager loads root `AGENTS.md`, falling back to `Agents.md`; children load `SUBAGENTS.md`, falling back to `SubAgents.md`, and then fall back to the manager instruction file if no child file exists. Uppercase spellings win if both variants exist.
+
+## 3.1 Skill Discovery and Mentions
+
+Skills use the OpenCode layout `<skills-root>/<skill-name>/SKILL.md`. Discovery order is:
+1. Project `.mc/skills`
+2. Project `.mahcode/skills`
+3. Global Mahcode config `skills` (`$XDG_CONFIG_HOME/mahcode`, or `~/.config/mahcode`)
+4. Project `.opencode/skills`
+5. Project `.agents/skills`
+6. Global Codex `$CODEX_HOME/skills` (default `~/.codex/skills`)
+7. Global `~/.config/opencode/skills`
+8. Global `~/.agents/skills`
+
+Each skill must have YAML frontmatter with both `name` and a non-empty `description`; `name` must be safe and match the containing skill directory. Definitions missing either field or using a mismatched name are ignored. The session-scoped skills API exposes name, description, and source directory only. When a user message contains a recognized exact `@skill-name`, the server adds the bounded skill body to that turn's system context without rewriting the stored user message. Unknown `@` text is retained unchanged. The TUI shows matching names and source directories and replaces only the token under the cursor.
 
 ### Example Agent Spec (`refactor-cleaner.md`):
 ```markdown
@@ -121,7 +136,7 @@ Rules: Find duplicated blocks, extract shared helpers, and verify full test suit
 
 ### Context Assembly When a Subagent is Spawned:
 When the Manager calls `subagent(agent = "refactor-cleaner", prompt = "...")`:
-1. **System Prompt:** Constructed from the agent's markdown body (the role/instructions defined in the file) plus workspace ground rules (`AGENTS.md`).
+1. **System Prompt:** Constructed from the agent's markdown body (the role/instructions defined in the file) plus child workspace instructions (`SUBAGENTS.md`/`SubAgents.md`, falling back to `AGENTS.md`/`Agents.md`).
 2. **Initial User Message:** Set strictly to the `prompt` parameter provided by the Manager.
 3. **Model Selection:** Uses the model defined in the agent's frontmatter (e.g. `wirellm/main`), falling back to the workspace default.
 4. **Tool Access:** Configures the toolset allowed by the agent's frontmatter `tools` list.

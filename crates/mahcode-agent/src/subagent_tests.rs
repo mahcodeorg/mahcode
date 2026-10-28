@@ -437,6 +437,26 @@ fn test_registry_discover_project_overrides_global() {
     assert_eq!(registry.get("dup").unwrap().description, "project version");
 }
 
+#[test]
+fn test_mc_agents_have_priority_over_mahcode_and_opencode() {
+    let dir = TempDir::new().unwrap();
+    for (relative, description) in [
+        (".mc/agents", "mc version"),
+        (".mahcode/agents", "mahcode version"),
+        (".opencode/agents", "opencode version"),
+    ] {
+        let agent_dir = dir.path().join(relative);
+        std::fs::create_dir_all(&agent_dir).unwrap();
+        std::fs::write(
+            agent_dir.join("shared.md"),
+            profile_md("shared", description, None),
+        )
+        .unwrap();
+    }
+    let registry = AgentRegistry::discover(dir.path(), None);
+    assert_eq!(registry.get("shared").unwrap().description, "mc version");
+}
+
 // ---------------------------------------------------------------------------
 // SubagentTool foreground mode
 // ---------------------------------------------------------------------------

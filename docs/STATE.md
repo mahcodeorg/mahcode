@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Units 9.12 through 9.18 delivered.
+**Current Status:** Phase 9 complete — Unit 9.35 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -13,8 +13,8 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **813 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all tracked Rust files strictly < 1,000 lines (hard cap enforced); zero inline test modules.
-**Last Updated:** 2026-10-28 (configured model routing and subscription auth)
+Latest Unit 9.35 verification: workspace check, full workspace tests, and Clippy pass. The CLI no-config test now uses an isolated temporary home. All Rust files remain at or below 1,000 lines.
+**Last Updated:** 2026-10-28 (instruction and skill discovery for TUI)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -532,10 +532,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.33) |
 | Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — max tracked file `app_tests.rs` 989 lines; newly added ChatGPT modules/tests are all below cap |
 | Phase 9 Unit 9.34 | Provider-Aware Subagent Model Routing | **DONE** | 100% | Routed both foreground and background child sessions using the configured provider for their explicit model ID; model lookup remains restricted to the configured catalog, and children without an explicit model inherit the parent model/provider. Added fake-provider regression tests for cross-provider foreground/background selection and parent-default inheritance. |
-| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.34) |
-| Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.34) |
-| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.34) |
-| Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — maximum tracked Rust file is `app_tests.rs` at 989 lines (hard cap 1,000) |
+| Phase 9 Unit 9.35 | Workspace Instructions and Skill Discovery | **DONE** | 100% | Added prioritized `.mc`/Mahcode/OpenCode/Codex instruction, agent, and `SKILL.md` discovery; manager and child instruction fallback; exact `@skill-name` context loading; server-resolved session skills catalog; TUI suggestions showing name, description, and source path while inserting only the mention; terminal control characters are escaped. Made the CLI no-config test use an isolated home so workspace tests do not depend on user configuration. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.35) |
+| Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.35) |
+| Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.35) |
+| Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — maximum tracked Rust file is `app.rs` at 996 lines (hard cap 1,000) |
 
 ---
 

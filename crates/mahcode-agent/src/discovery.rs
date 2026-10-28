@@ -1,0 +1,277 @@
+//! Workspace instruction, agent, and skill discovery.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tracing::warn;
+
+use mahcode_core::{active_skill_mention, skill_name_is_safe};
+
+const MAX_FRONTMATTER_BYTES: u64 = 16 * 1024;
+
+/// Metadata returned to clients for a discovered skill. The file body remains
+/// server-side and is read only when a recognized mention is submitted.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillInfo {
+    pub name: String,
+    pub description: String,
+    pub source_dir: PathBuf,
+}
+
+#[derive(Clone, Debug)]
+struct SkillDefinition {
+    info: SkillInfo,
+    file: PathBuf,
+}
+
+/// Effective skills indexed by exact name. Earlier search roots have priority.
+#[derive(Clone, Debug, Default)]
+pub struct SkillRegistry {
+    skills: HashMap<String, SkillDefinition>,
+}
+
+impl SkillRegistry {
+    /// Discover valid `<root>/<name>/SKILL.md` definitions in precedence order.
+    pub fn discover(workspace_root: &Path) -> Self {
+        let config = mahcode_config_dir();
+        let opencode = user_home().join(".config").join("opencode");
+        let roots = [
+            workspace_root.join(".mc").join("skills"),
+            workspace_root.join(".mahcode").join("skills"),
+            config.join("skills"),
+            workspace_root.join(".opencode").join("skills"),
+            workspace_root.join(".agents").join("skills"),
+            codex_skills_dir(),
+            opencode.join("skills"),
+            user_home().join(".agents").join("skills"),
+        ];
+        let mut registry = Self::default();
+        for root in roots {
+            registry.discover_root(&root);
+        }
+        registry
+    }
+
+    fn discover_root(&mut self, root: &Path) {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let dir = entry.path();
+            let file = dir.join("SKILL.md");
+            let Ok(frontmatter) = read_frontmatter(&file) else {
+                warn!(path = %file.display(), "skill definition has invalid frontmatter");
+                continue;
+            };
+            let Ok(metadata) = serde_yaml::from_str::<SkillFrontmatter>(&frontmatter) else {
+                warn!(path = %file.display(), "skill definition has invalid YAML");
+                continue;
+            };
+            let name = metadata.name;
+            let directory_name = dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
+            if !skill_name_is_safe(&name)
+                || name != directory_name
+                || metadata.description.trim().is_empty()
+                || self.skills.contains_key(&name)
+            {
+                warn!(path = %file.display(), skill_name = %name, directory = directory_name, "skill name must be safe and match its directory");
+                continue;
+            }
+            self.skills.insert(
+                name.clone(),
+                SkillDefinition {
+                    info: SkillInfo {
+                        name,
+                        description: metadata.description,
+                        source_dir: dir,
+                    },
+                    file,
+                },
+            );
+        }
+    }
+
+    /// Return visible metadata sorted by name for stable API/autocomplete output.
+    pub fn list(&self) -> Vec<SkillInfo> {
+        let mut skills: Vec<_> = self
+            .skills
+            .values()
+            .map(|skill| skill.info.clone())
+            .collect();
+        skills.sort_by(|left, right| left.name.cmp(&right.name));
+        skills
+    }
+
+    /// Build bounded system-context text for exact skill mentions in a new user
+    /// message. Repeated names are included once; unknown mentions are ignored.
+    pub fn selected_context(&self, message: &str) -> String {
+        const MAX_SKILLS: usize = 4;
+        const MAX_SKILL_BYTES: usize = 32 * 1024;
+        const MAX_TOTAL_BYTES: usize = 64 * 1024;
+
+        let mut selected = Vec::new();
+        let mut seen = HashSet::new();
+        let mut cursor = 0;
+        while cursor <= message.len() && selected.len() < MAX_SKILLS {
+            let Some(mention) = active_skill_mention(message, cursor) else {
+                // Advance on a UTF-8 boundary so every potential mention can be found.
+                if cursor == message.len() {
+                    break;
+                }
+                cursor += message[cursor..].chars().next().unwrap().len_utf8();
+                continue;
+            };
+            if mention.end >= message.len() {
+                cursor = message.len();
+            } else {
+                let next = message[mention.end..].chars().next().unwrap();
+                cursor = mention.end + next.len_utf8();
+            }
+            if mention.query.is_empty() || !seen.insert(mention.query.clone()) {
+                if mention.end >= message.len() {
+                    break;
+                }
+                continue;
+            }
+            if let Some(skill) = self.skills.get(&mention.query) {
+                selected.push(skill);
+            }
+        }
+
+        let mut remaining = MAX_TOTAL_BYTES;
+        let mut sections = Vec::new();
+        for skill in selected {
+            if remaining == 0 {
+                break;
+            }
+            let limit = MAX_SKILL_BYTES.min(remaining);
+            let Ok(body) = read_skill_body(&skill.file, limit) else {
+                continue;
+            };
+            let mut end = body.len().min(limit);
+            while !body.is_char_boundary(end) {
+                end -= 1;
+            }
+            if end == 0 {
+                continue;
+            }
+            let content = &body[..end];
+            remaining -= content.len();
+            sections.push(format!(
+                "\n\n--- selected skill: {} ---\n{}",
+                skill.info.name, content
+            ));
+        }
+        sections.join("")
+    }
+}
+
+/// Select the manager instruction file, or the child-specific file with a
+/// deterministic fallback to manager instructions.
+pub fn instruction_files(workspace_root: &Path, child: bool) -> Vec<PathBuf> {
+    if child {
+        if let Some(path) = first_existing(workspace_root, &["SUBAGENTS.md", "SubAgents.md"]) {
+            return vec![path];
+        }
+    }
+    first_existing(workspace_root, &["AGENTS.md", "Agents.md"])
+        .into_iter()
+        .collect()
+}
+
+/// Agent discovery directories in high-to-low precedence order.
+pub(crate) fn agent_directories(
+    workspace_root: &Path,
+    explicit_global: Option<&Path>,
+) -> Vec<PathBuf> {
+    let global_mahcode = explicit_global
+        .map(PathBuf::from)
+        .unwrap_or_else(|| mahcode_config_dir().join("agents"));
+    let global_opencode = user_home().join(".config").join("opencode").join("agents");
+    vec![
+        workspace_root.join(".mc").join("agents"),
+        workspace_root.join(".mahcode").join("agents"),
+        global_mahcode,
+        workspace_root.join(".opencode").join("agents"),
+        workspace_root.join(".opencode").join("agent"),
+        global_opencode,
+    ]
+}
+
+/// Mahcode config directory honoring XDG_CONFIG_HOME.
+pub fn mahcode_config_dir() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| user_home().join(".config"))
+        .join("mahcode")
+}
+
+fn codex_skills_dir() -> PathBuf {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| user_home().join(".codex"))
+        .join("skills")
+}
+
+fn user_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+fn first_existing(root: &Path, candidates: &[&str]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+        .map(|path| path.strip_prefix(root).unwrap_or(&path).to_path_buf())
+}
+
+fn split_frontmatter(content: &str) -> Result<(&str, &str), ()> {
+    let content = content.strip_prefix("---\n").ok_or(())?;
+    let pos = content.find("\n---\n").ok_or(())?;
+    Ok((&content[..pos], &content[pos + 5..]))
+}
+
+fn read_frontmatter(path: &Path) -> std::io::Result<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_FRONTMATTER_BYTES)
+        .read_to_end(&mut bytes)?;
+    let content = String::from_utf8_lossy(&bytes);
+    split_frontmatter(&content)
+        .map(|(frontmatter, _)| frontmatter.to_owned())
+        .map_err(|()| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid skill frontmatter")
+        })
+}
+
+fn read_skill_body(path: &Path, body_limit: usize) -> std::io::Result<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_FRONTMATTER_BYTES + body_limit as u64 + 5)
+        .read_to_end(&mut bytes)?;
+    let content = String::from_utf8_lossy(&bytes);
+    split_frontmatter(&content)
+        .map(|(_, body)| body.to_owned())
+        .map_err(|()| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid skill frontmatter")
+        })
+}
+
+#[derive(Deserialize)]
+struct SkillFrontmatter {
+    name: String,
+    description: String,
+}
+
+#[cfg(test)]
+#[path = "discovery_tests.rs"]
+mod tests;

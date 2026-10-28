@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{trace, warn};
 
 use crate::context::{ContextAssembler, ContextConfig};
+use crate::discovery::{agent_directories, instruction_files};
 use crate::error::AgentError;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
@@ -189,29 +190,12 @@ pub struct AgentRegistry {
 impl AgentRegistry {
     /// Discover agent profiles from the standard agent directories.
     ///
-    /// Scans (in priority order, later entries override earlier ones):
-    ///
-    /// 1. `config_dir` (or `~/.config/mahcode/agents/*.md` when `None`)
-    /// 2. `workspace_root/.opencode/agent/*.md`
-    /// 3. `workspace_root/.mahcode/agents/*.md`
-    ///
-    /// Project-local profiles override global ones so per-workspace
-    /// customization takes precedence. Directories that do not exist or
-    /// files that fail to parse are skipped with a tracing warning.
+    /// Scans project `.mc`, project `.mahcode`, global Mahcode, project
+    /// OpenCode, and global OpenCode directories in high-to-low precedence.
+    /// The first valid definition for a name wins.
     pub fn discover(workspace_root: &Path, config_dir: Option<&Path>) -> Self {
         let mut registry = Self::default();
-
-        let global_dir = config_dir
-            .map(PathBuf::from)
-            .unwrap_or_else(|| default_config_dir().join("agents"));
-
-        let search_dirs = [
-            global_dir,
-            workspace_root.join(".opencode").join("agent"),
-            workspace_root.join(".mahcode").join("agents"),
-        ];
-
-        for dir in search_dirs {
+        for dir in agent_directories(workspace_root, config_dir) {
             discover_dir(dir, &mut registry);
         }
 
@@ -241,17 +225,8 @@ impl AgentRegistry {
     }
 }
 
-/// Default per-user config directory (`~/.config/mahcode`).
-fn default_config_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join(".config")
-        .join("mahcode")
-}
-
 /// Read every `*.md` file in `dir`, parse it as an agent profile, and
-/// register it into `registry`.
+/// register it into `registry` if a higher-priority profile has not won.
 fn discover_dir(dir: PathBuf, registry: &mut AgentRegistry) {
     if !dir.is_dir() {
         return;
@@ -282,7 +257,11 @@ fn discover_dir(dir: PathBuf, registry: &mut AgentRegistry) {
 
         let stem = path.file_stem().and_then(|s| s.to_str());
         match AgentProfile::parse_markdown_with_fallback_name(&content, stem) {
-            Ok(profile) => registry.register(profile),
+            Ok(profile) => {
+                if !registry.profiles.contains_key(&profile.name) {
+                    registry.register(profile);
+                }
+            }
             Err(e) => {
                 warn!(path = %path.display(), error = %e, "failed to parse agent profile");
             }
@@ -599,7 +578,7 @@ impl SubagentTool {
     ) -> SessionRunner {
         let context_config = ContextConfig {
             system_prompt: Some(profile.system_prompt.clone()),
-            instruction_files: Vec::new(),
+            instruction_files: instruction_files(&self.workspace_root, true),
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
             model: provider_model_name(profile.model.as_deref()),
@@ -683,6 +662,7 @@ impl SubagentTool {
         let system_prompt = profile.system_prompt.clone();
         let model = provider_model_name(profile.model.as_deref());
         let agent_name = profile.name.clone();
+        let child_instruction_files = instruction_files(&workspace_root, true);
 
         let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
             parent_session_id,
@@ -693,7 +673,7 @@ impl SubagentTool {
         tokio::spawn(async move {
             let context_config = ContextConfig {
                 system_prompt: Some(system_prompt),
-                instruction_files: Vec::new(),
+                instruction_files: child_instruction_files,
                 workspace_root,
                 max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
                 model,

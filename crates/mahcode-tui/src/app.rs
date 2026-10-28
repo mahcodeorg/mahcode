@@ -13,7 +13,8 @@ use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage}
 use crate::clipboard::ClipboardCopier;
 use crate::modals::{ModelSummary, SessionSummary, TuiModal};
 use crate::widgets::{
-    CommandSuggestionState, InputState, ThinkingState, ToolCardState, TranscriptState,
+    CommandSuggestionState, InputState, SkillSuggestion, SkillSuggestionState, ThinkingState,
+    ToolCardState, TranscriptState,
 };
 use crate::{MarkdownRenderer, TranscriptItem, TuiTheme, TuiWsSender, WsCommand, WsServerMessage};
 
@@ -132,6 +133,10 @@ pub struct App {
     /// Floating slash-command suggestions shown above the input bar when the
     /// buffer starts with `/`.
     pub command_suggestions: CommandSuggestionState,
+    /// Skill suggestions for the token at the input cursor.
+    pub skill_suggestions: SkillSuggestionState,
+    /// Effective metadata catalog for the active session's workspace.
+    pub available_skills: Vec<SkillSuggestion>,
     /// Active side panel mode.
     pub side_panel: SidePanelMode,
     /// Modal currently shown over the UI, if any.
@@ -202,6 +207,8 @@ impl Default for App {
             transcript,
             input: InputState::default(),
             command_suggestions: CommandSuggestionState::default(),
+            skill_suggestions: SkillSuggestionState::default(),
+            available_skills: Vec::new(),
             side_panel: SidePanelMode::None,
             active_modal: None,
             abort_state: AbortState::Idle,
@@ -241,6 +248,8 @@ impl Clone for App {
             transcript: self.transcript.clone(),
             input: self.input.clone(),
             command_suggestions: self.command_suggestions.clone(),
+            skill_suggestions: self.skill_suggestions.clone(),
+            available_skills: self.available_skills.clone(),
             side_panel: self.side_panel,
             active_modal: self.active_modal.clone(),
             abort_state: self.abort_state,
@@ -321,6 +330,13 @@ mod app_queue;
 pub use self::app_queue::QueuedMessage;
 
 impl App {
+    /// Replace the active workspace's discovered skill catalog and refresh
+    /// any suggestion currently shown in the input.
+    pub fn set_available_skills(&mut self, skills: Vec<SkillSuggestion>) {
+        self.available_skills = skills;
+        app_modal::refresh_suggestions(self);
+    }
+
     /// Creates a fresh app with the dark theme, no modal, and the abort
     /// state machine idle.
     pub fn new() -> Self {
@@ -380,6 +396,10 @@ impl App {
     pub fn handle_key_event(&mut self, key: KeyEvent, ws_sender: &TuiWsSender) {
         if self.active_modal.is_some() {
             app_modal::handle_modal_key(self, key);
+            return;
+        }
+
+        if app_modal::handle_skill_suggestion_key(self, key) {
             return;
         }
 
@@ -950,6 +970,10 @@ mod app_sessions_tests;
 #[cfg(test)]
 #[path = "app_commands_tests.rs"]
 mod app_commands_tests;
+
+#[cfg(test)]
+#[path = "app_skills_tests.rs"]
+mod app_skills_tests;
 
 #[cfg(test)]
 #[path = "app_modals_tests.rs"]

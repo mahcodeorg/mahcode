@@ -11,12 +11,14 @@
 
 pub mod compactor;
 pub mod context;
+pub mod discovery;
 pub mod error;
 pub mod overseer;
 pub mod runner;
 pub mod subagent;
 
 pub use compactor::{CompactionResult, CompactorConfig, ContextCompactor};
+pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
 pub use runner::{CancellationToken, RunnerConfig, SessionRunner, TurnResult};

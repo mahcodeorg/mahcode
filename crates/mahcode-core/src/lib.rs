@@ -38,5 +38,8 @@ pub use tool::*;
 pub mod hook;
 pub use hook::*;
 
+pub mod mentions;
+pub use mentions::{SkillMention, active_skill_mention, skill_name_is_safe};
+
 #[cfg(test)]
 mod lib_tests;

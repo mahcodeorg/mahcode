@@ -16,6 +16,7 @@
 
 pub mod commands;
 pub mod input;
+pub mod skills;
 pub mod thinking;
 pub mod tool_card;
 pub mod transcript;
@@ -25,6 +26,7 @@ pub use commands::{
     filter_commands, suggestion_popup_rect,
 };
 pub use input::{InputState, InputWidget};
+pub use skills::{SkillSuggestion, SkillSuggestionState, SkillSuggestionsWidget, filter_skills};
 pub use thinking::{ThinkingState, ThinkingWidget};
 pub use tool_card::{ToolCardState, ToolCardWidget};
 pub use transcript::{TranscriptItem, TranscriptState, TranscriptWidget};

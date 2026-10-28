@@ -18,8 +18,9 @@ use chrono::Utc;
 use futures_util::StreamExt;
 use futures_util::stream::iter;
 use mahcode_agent::{
-    AgentRegistry, SubagentTool,
+    AgentRegistry, SkillRegistry, SubagentTool,
     context::{ContextAssembler, ContextConfig},
+    instruction_files,
     runner::{CancellationToken, RunnerConfig, SessionRunner},
 };
 use mahcode_core::{
@@ -475,20 +476,10 @@ pub async fn dispatch_turn(
     tools.register(Arc::new(TodoTool::default()));
     tools.register(Arc::new(QuestionTool));
 
-    // Discover agent profiles across the standard search paths for the
-    // `spawn_agent` / `subagent` tools: ~/.config/mahcode/agents (global) plus
-    // project-local .mahcode/agents and .opencode/agent relative to the
-    // workspace root. When no matching profile file exists, the tool
-    // synthesizes the agent on the fly using the active model and prompt.
-    let global_agents = std::env::var_os("HOME")
-        .map(|home| {
-            PathBuf::from(home)
-                .join(".config")
-                .join("mahcode")
-                .join("agents")
-        })
-        .unwrap_or_default();
-    let registry = AgentRegistry::discover(&workspace_root, Some(&global_agents));
+    // Discover agent profiles through the shared priority registry. When no
+    // matching profile file exists, the tool synthesizes the agent on the fly.
+    let registry = AgentRegistry::discover(&workspace_root, None);
+    let skills = SkillRegistry::discover(&workspace_root);
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider_for_model(&state, &selected_model_id);
@@ -572,7 +563,7 @@ pub async fn dispatch_turn(
             "- Never call `spawn_agent` / `subagent` or modify files unless the user explicitly asks you to run an agent or make changes.\n",
             "Spawning Agents (`spawn_agent` / `subagent`) when requested:\n",
             "- An agent is an isolated child/background process with its own context and tool loop.\n",
-            "- If a specific agent file exists (e.g. in `.mahcode/agents/<name>.md` or `.opencode/agent/<name>.md`, or specified via `path`), ",
+            "- If a specific agent file exists (e.g. in `.mc/agents/<name>.md`, `.mahcode/agents/<name>.md`, or `.opencode/agents/<name>.md`, or specified via `path`), ",
             "`spawn_agent` loads its initial settings (`system_prompt`, `model`, `tools`) automatically.\n",
             "- If no predefined agent profile is found, invent the agent on the fly by calling ",
             "`spawn_agent({{ \"name\": \"<role-name>\", \"model\": \"{model}\", \"prompt\": \"<task instructions>\", \"system_prompt\": \"<agent persona/instructions>\" }})` ",
@@ -581,9 +572,10 @@ pub async fn dispatch_turn(
         ),
         model = normalized_model,
     );
+    let selected_skills = skills.selected_context(&user_content);
     let config = ContextConfig {
-        system_prompt: Some(system_instructions),
-        instruction_files: vec![PathBuf::from("AGENTS.md")],
+        system_prompt: Some(format!("{system_instructions}{selected_skills}")),
+        instruction_files: instruction_files(&workspace_root, false),
         workspace_root,
         max_context_tokens: 1_000_000,
         model: Some(normalized_model.clone()),

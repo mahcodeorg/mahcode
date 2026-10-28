@@ -24,8 +24,8 @@ use mahcode_server::{
     DaemonConfig, MessageRecord, ProjectRecord, SessionRecord, default_data_dir, start_server,
 };
 use mahcode_tui::{
-    App, EventHandler, SidePanelMode, TerminalGuard, ThinkingState, ToolCardState, TranscriptItem,
-    TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage,
+    App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, ThinkingState, ToolCardState,
+    TranscriptItem, TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage,
     modals::{ModelSummary, SessionSummary},
 };
 use serde::Deserialize;
@@ -215,6 +215,14 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let mut app = App::new();
     app.active_session_id = Some(session_id);
     app.active_model = config.default_model.clone();
+    if let Ok(skills) = get_json::<Vec<SkillSuggestion>>(
+        &http_client,
+        &format!("{base_url}/api/sessions/{session_id}/skills"),
+    )
+    .await
+    {
+        app.set_available_skills(skills);
+    }
 
     // Telemetry is visible by default on wide terminals (≥120 columns).
     if let Ok((cols, _rows)) = terminal_size() {
@@ -304,6 +312,10 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     // tasks so the event loop stays synchronous.
     let (switch_tx, mut switch_rx) =
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<Vec<MessageRecord>, CliError>)>();
+    let (skill_tx, mut skill_rx) = tokio::sync::mpsc::unbounded_channel::<(
+        SessionId,
+        Result<Vec<SkillSuggestion>, CliError>,
+    )>();
 
     loop {
         terminal
@@ -349,17 +361,29 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             .flatten()
                     });
                     if let Some(new_id) = switch_target {
+                        app.set_available_skills(Vec::new());
                         sender.send(WsCommand::Subscribe {
                             session_id: Some(new_id),
                         });
                         subscribed_session = Some(new_id);
                         let tx = switch_tx.clone();
                         let client = http_client.clone();
-                        let base_url = base_url.clone();
+                        let history_base_url = base_url.clone();
                         tokio::spawn(async move {
                             let result = get_json::<Vec<MessageRecord>>(
                                 &client,
-                                &format!("{base_url}/api/sessions/{new_id}/messages"),
+                                &format!("{history_base_url}/api/sessions/{new_id}/messages"),
+                            )
+                            .await;
+                            let _ = tx.send((new_id, result));
+                        });
+                        let tx = skill_tx.clone();
+                        let client = http_client.clone();
+                        let skills_base_url = base_url.clone();
+                        tokio::spawn(async move {
+                            let result = get_json::<Vec<SkillSuggestion>>(
+                                &client,
+                                &format!("{skills_base_url}/api/sessions/{new_id}/skills"),
                             )
                             .await;
                             let _ = tx.send((new_id, result));
@@ -393,6 +417,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             )));
                         }
                     }
+                }
+            },
+            Some((new_id, result)) = skill_rx.recv() => {
+                if app.active_session_id == Some(new_id) {
+                    app.set_available_skills(result.unwrap_or_default());
                 }
             },
         }

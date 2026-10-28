@@ -34,7 +34,7 @@ use crate::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
     TranscriptManager, assets::static_handler,
 };
-use mahcode_agent::CancellationToken;
+use mahcode_agent::{CancellationToken, SkillRegistry};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
 use mahcode_provider::LlmProvider;
 
@@ -93,6 +93,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
         .route("/api/sessions/{id}/overseer/runs", get(list_overseer_runs))
+        .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/models", get(list_models))
         .route("/api/agents", get(list_agents))
         .route("/api/ws", get(ws_handler))
@@ -430,11 +431,29 @@ pub struct ModelInfo {
 
 /// `GET /api/agents` — discovered agents.
 ///
-/// Agent discovery is driven by [`mahcode_agent::AgentRegistry`], which is
-/// not yet part of [`AppState`]; this endpoint returns the empty discovered
-/// set until a later unit wires the registry in.
+/// This legacy global endpoint has no project/session context and therefore
+/// cannot select a workspace-specific registry.
 async fn list_agents(State(_state): State<AppState>) -> Result<Json<Vec<AgentInfo>>, ServerError> {
     Ok(Json(Vec::new()))
+}
+
+/// `GET /api/sessions/{id}/skills` — effective skill metadata for a session.
+/// The workspace is resolved from the persisted session/project records.
+async fn list_session_skills(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<mahcode_agent::SkillInfo>>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    let session = state
+        .db
+        .get_session(&session_id)?
+        .ok_or_else(|| ServerError::NotFoundSession(id.clone()))?;
+    let project = state
+        .db
+        .get_project_by_id(&session.project_id)?
+        .ok_or_else(|| ServerError::NotFoundProject(session.project_id.clone()))?;
+    let registry = SkillRegistry::discover(std::path::Path::new(&project.path));
+    Ok(Json(registry.list()))
 }
 
 #[derive(Serialize)]

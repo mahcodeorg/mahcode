@@ -661,11 +661,45 @@ async fn models_endpoint_returns_configured_providers() {
 }
 
 #[tokio::test]
-async fn agents_endpoint_returns_discovered_agents() {
+async fn agents_endpoint_returns_empty_when_no_registry_is_configured() {
     let harness = harness().await;
     let body = response_json(&harness.router, Method::GET, "/api/agents", None).await;
     let list = body.as_array().expect("agents response is an array");
-    assert!(list.is_empty(), "registry not yet wired => empty list");
+    assert!(list.is_empty(), "no project context was requested");
+}
+
+#[tokio::test]
+async fn session_skills_endpoint_returns_metadata_from_db_resolved_project() {
+    let harness = harness().await;
+    let workspace = TempDir::new().unwrap();
+    let skill_dir = workspace.path().join(".mc/skills/review");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: review\ndescription: Review code\n---\nprivate skill body",
+    )
+    .unwrap();
+    let project_id =
+        seed_project(&harness.router, workspace.path().to_str().unwrap(), "test").await;
+    let session_id = seed_session(&harness.router, &project_id, "skills").await;
+
+    let body = response_json(
+        &harness.router,
+        Method::GET,
+        &format!("/api/sessions/{session_id}/skills"),
+        None,
+    )
+    .await;
+    let skill = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|skill| skill["name"] == "review")
+        .expect("project-local review skill is discoverable alongside global skills");
+    assert_eq!(skill["name"], "review");
+    assert_eq!(skill["description"], "Review code");
+    assert_eq!(skill["source_dir"], skill_dir.to_str().unwrap());
+    assert!(body.to_string().find("private skill body").is_none());
 }
 
 #[tokio::test]

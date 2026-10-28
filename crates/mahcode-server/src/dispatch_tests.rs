@@ -710,6 +710,50 @@ async fn subagent_tool_is_registered_in_tool_registry() {
 }
 
 #[tokio::test]
+async fn recognized_skill_body_is_injected_into_provider_system_context() {
+    let Fixture {
+        mut state,
+        session_id,
+        _temp_dir,
+        ..
+    } = fixture();
+    let skill_dir = _temp_dir.path().join(".mc/skills/review");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: review\ndescription: Review code\n---\nUse the test review rubric.",
+    )
+    .unwrap();
+    let provider = Arc::new(ScriptedProvider::new(vec![vec![
+        StreamChunk::Content("ok".to_string()),
+        StreamChunk::Done(None),
+    ]]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(
+        state,
+        session_id,
+        "Please apply @review to this change.".to_string(),
+        None,
+    )
+    .await;
+
+    let requests = provider.requests();
+    let system = requests[0]
+        .messages
+        .iter()
+        .find(|message| message.role == Role::System)
+        .expect("system message is present");
+    assert!(system.content.contains("Use the test review rubric."));
+    let user = requests[0]
+        .messages
+        .iter()
+        .find(|message| message.role == Role::User)
+        .expect("original user message is retained");
+    assert_eq!(user.content, "Please apply @review to this change.");
+}
+
+#[tokio::test]
 async fn second_turn_reconstructs_tool_calls_and_results_in_history() {
     let Fixture {
         mut state,
