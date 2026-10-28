@@ -817,3 +817,49 @@ fn transcript_widget_system_error_hint_uses_danger_color() {
         cell.symbol() == "c" && cell.style().fg == Some(theme().text_muted)
     }));
 }
+
+#[test]
+fn transcript_lazy_offloading_and_lazy_loading_window() {
+    let mut state = TranscriptState::new();
+    state.set_auto_scroll(true);
+
+    // Push 90 items (> MAX_ACTIVE_ITEMS = 50).
+    for i in 0..90 {
+        state.push(TranscriptItem::User(format!("msg {i}")));
+    }
+
+    // 1. Lazy offloading keeps only the latest 50 items in the active window.
+    assert_eq!(state.items().len(), 90);
+    assert_eq!(state.window_start, 40);
+    assert_eq!(state.active_items().len(), 50);
+
+    // Render to initialize content_height and viewport_height.
+    let area = Rect::new(0, 0, 80, 15);
+    let _ = render_to_buffer(
+        TranscriptWidget {
+            state: &mut state,
+            theme: &theme(),
+            renderer: &renderer(),
+            width: 80,
+            agent_label: "Code",
+            model_label: "main",
+        },
+        area,
+    );
+
+    // 2. Scrolling up to the top of the active window lazily loads older items in steps of 25.
+    state.scroll_offset = 2;
+    state.set_auto_scroll(false);
+    state.scroll_up(5);
+    assert_eq!(state.window_start, 15);
+    assert_eq!(state.active_items().len(), 75);
+
+    state.scroll_up(5);
+    assert_eq!(state.window_start, 0);
+    assert_eq!(state.active_items().len(), 90);
+
+    // 3. Scrolling back to the bottom lazily offloads older items again.
+    state.scroll_to_bottom();
+    assert_eq!(state.window_start, 40);
+    assert_eq!(state.active_items().len(), 50);
+}

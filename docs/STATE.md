@@ -510,6 +510,11 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Test Suite | `cargo test --workspace` | **Pass — 316/316 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.29) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.29) |
 | Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `transcript.rs` 979 / `app_tests.rs` 976 / `app.rs` 959 / `tool_card.rs` 944 / `markdown.rs` 942 lines (hard cap 1,000) |
+| Phase 9 Unit 9.30 | Transcript Windowed Lazy Offloading, Lazy Loading & Single-Pass Rendering | **DONE** | 100% | Added `MAX_ACTIVE_ITEMS` (`50`), `LAZY_LOAD_STEP` (`25`), and `window_start` to `TranscriptState` so long sessions lazily offload older messages from the per-frame Markdown/Syntect render pass while pinned to the bottom, and lazily page older messages back in when scrolling up to the top of the window; eliminated the duplicate `build_groups` pass per frame in `TranscriptWidget::render`; extracted `transcript_click.rs` to keep `transcript.rs` at 790 lines |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.30) |
+| Test Suite | `cargo test --workspace` | **Pass — 317/317 `mahcode-tui` tests, all workspace tests passing** (2026-10-28, Phase 9 Unit 9.30) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.30) |
+| Max File Size (<1000 lines) | `wc -l` script check | **Compliant** — max file `app_tests.rs` 976 / `app.rs` 959 / `tool_card.rs` 944 / `markdown.rs` 942 / `transcript.rs` 790 lines (hard cap 1,000) |
 
 ---
 

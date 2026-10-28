@@ -26,6 +26,10 @@ use crate::theme::TuiTheme;
 use crate::widgets::thinking::ThinkingState;
 use crate::widgets::tool_card::{ToolCardState, ToolCardWidget};
 
+#[path = "transcript_click.rs"]
+mod transcript_click;
+use transcript_click::wrap_plain_line;
+
 #[cfg(test)]
 #[path = "transcript_tests.rs"]
 mod transcript_tests;
@@ -79,11 +83,24 @@ pub enum TranscriptClick {
     },
 }
 
+/// Maximum number of recent transcript items kept in the active render window
+/// while auto-scrolling at the bottom. Older items are lazily offloaded from
+/// the per-frame Markdown/Syntect pass to prevent overload on long sessions.
+pub const MAX_ACTIVE_ITEMS: usize = 50;
+
+/// Number of offloaded older items lazily paged back into the active window
+/// each time the user scrolls up to the top of the current window.
+pub const LAZY_LOAD_STEP: usize = 25;
+
 /// State for the transcript viewport.
 #[derive(Debug, Default)]
 pub struct TranscriptState {
     /// The transcript items, oldest first.
     pub items: Vec<TranscriptItem>,
+    /// Start index in `items` of the active render window (`items[window_start..]`).
+    /// Items before `window_start` are lazily offloaded while at the bottom and
+    /// paged back in on upward scroll.
+    pub window_start: usize,
     /// Index of the selected item in `items` (set externally, e.g. by the
     /// user selecting a message). `None` falls back to the last item.
     pub selected: Option<usize>,
@@ -91,18 +108,9 @@ pub struct TranscriptState {
     pub scroll_offset: u16,
     /// Whether the viewport auto-scrolls to the bottom.
     pub auto_scroll: bool,
-    /// Total rendered height of all content in lines (updated at render
-    /// time), used to detect when a manual scroll-down reaches the bottom.
-    ///
-    /// Stored in an [`AtomicU16`] so [`TranscriptWidget::render`] can update
-    /// it even though [`App::render`] borrows the app immutably (`AtomicU16`
-    /// is `Sync`, unlike [`Cell`]).
+    /// Total rendered height of the active window in lines (updated at render time).
     pub content_height: AtomicU16,
-    /// Viewport height in lines from the last render pass (updated at
-    /// render time), used together with `content_height` to detect the
-    /// bottom of the scrollable area.
-    ///
-    /// Stored in an [`AtomicU16`] for the same reason as `content_height`.
+    /// Viewport height in lines from the last render pass.
     pub viewport_height: AtomicU16,
     /// Viewport width in columns from the last render pass.
     pub viewport_width: AtomicU16,
@@ -116,6 +124,7 @@ impl Clone for TranscriptState {
     fn clone(&self) -> Self {
         Self {
             items: self.items.clone(),
+            window_start: self.window_start,
             selected: self.selected,
             scroll_offset: self.scroll_offset,
             auto_scroll: self.auto_scroll,
@@ -134,9 +143,20 @@ impl TranscriptState {
         Self::default()
     }
 
+    /// Lazily offloads older items outside the latest [`MAX_ACTIVE_ITEMS`]
+    /// window when the viewport is pinned to the bottom (`auto_scroll`).
+    pub fn rebalance_window(&mut self) {
+        if self.auto_scroll {
+            self.window_start = self.items.len().saturating_sub(MAX_ACTIVE_ITEMS);
+        } else if self.window_start > self.items.len() {
+            self.window_start = 0;
+        }
+    }
+
     /// Appends an item to the transcript. When auto-scroll is enabled (or the
     /// rendered viewport is already at the bottom of the transcript) the
-    /// offset is pinned to the end on the next render.
+    /// offset is pinned to the end on the next render and older items beyond
+    /// [`MAX_ACTIVE_ITEMS`] are lazily offloaded.
     pub fn push(&mut self, item: TranscriptItem) {
         let vh = self.viewport_height.load(Ordering::Relaxed);
         let max_scroll = self.content_height.load(Ordering::Relaxed).saturating_sub(vh);
@@ -145,11 +165,18 @@ impl TranscriptState {
             self.scroll_offset = u16::MAX;
         }
         self.items.push(item);
+        self.rebalance_window();
     }
 
     /// Returns the transcript items, oldest first.
     pub fn items(&self) -> &[TranscriptItem] {
         &self.items
+    }
+
+    /// Returns the active (non-offloaded) window of transcript items.
+    pub fn active_items(&self) -> &[TranscriptItem] {
+        let start = self.window_start.min(self.items.len());
+        &self.items[start..]
     }
 
     /// Returns the selected transcript item: the item at [`Self::selected`]
@@ -173,11 +200,9 @@ impl TranscriptState {
 
     /// Scrolls the viewport up by `lines` lines toward the top (`0`).
     ///
-    /// When auto-scroll is active (or `scroll_offset` still holds the
-    /// `u16::MAX` sentinel), the first upward step anchors at `max_scroll`
-    /// (`content_height - viewport_height`) and subtracts `lines`. Subsequent
-    /// calls continue subtracting `lines` from the current `scroll_offset` so
-    /// the user can scroll all the way to the very top (`scroll_offset == 0`).
+    /// When the scroll reaches the top of the active window while earlier
+    /// items are offloaded (`window_start > 0`), the previous [`LAZY_LOAD_STEP`]
+    /// items are lazily paged into the active window.
     pub fn scroll_up(&mut self, lines: u16) {
         let max_scroll = self
             .content_height
@@ -188,6 +213,9 @@ impl TranscriptState {
         } else {
             self.scroll_offset
         };
+        if base <= lines && self.window_start > 0 {
+            self.window_start = self.window_start.saturating_sub(LAZY_LOAD_STEP);
+        }
         self.scroll_offset = base.saturating_sub(lines);
         self.auto_scroll = false;
     }
@@ -195,7 +223,8 @@ impl TranscriptState {
     /// Scrolls the viewport down by `lines` lines; clamped at render time.
     ///
     /// When the scroll reaches the very bottom of the content, auto-scroll
-    /// is re-enabled so new output keeps pushing the viewport down.
+    /// is re-enabled and older items beyond [`MAX_ACTIVE_ITEMS`] are lazily
+    /// offloaded again.
     pub fn scroll_down(&mut self, lines: u16) {
         let max_scroll = self
             .content_height
@@ -209,13 +238,15 @@ impl TranscriptState {
         self.scroll_offset = base.saturating_add(lines).min(max_scroll);
         if self.scroll_offset >= max_scroll {
             self.auto_scroll = true;
+            self.rebalance_window();
         }
     }
 
-    /// Scrolls the viewport to the bottom.
+    /// Scrolls the viewport to the bottom and lazily offloads older items.
     pub fn scroll_to_bottom(&mut self) {
         self.scroll_offset = u16::MAX;
         self.auto_scroll = true;
+        self.rebalance_window();
     }
 
     /// Enables or disables auto-scroll to bottom.
@@ -226,6 +257,7 @@ impl TranscriptState {
     /// Removes all items, resets the scroll offset, and re-enables auto-scroll.
     pub fn clear(&mut self) {
         self.items.clear();
+        self.window_start = 0;
         self.scroll_offset = 0;
         self.auto_scroll = true;
         self.content_height.store(0, Ordering::Relaxed);
@@ -233,11 +265,6 @@ impl TranscriptState {
     }
 
     /// Replaces the item at `index` when it exists, otherwise appends it.
-    ///
-    /// Used to stream a transcript item (for example an in-progress assistant
-    /// message) in place instead of appending a new item for every delta.
-    /// Keeps the viewport pinned to the bottom whenever auto-scroll is active
-    /// or the user is already at the end of the transcript.
     pub fn replace_at(&mut self, index: usize, item: TranscriptItem) {
         if index < self.items.len() {
             let vh = self.viewport_height.load(Ordering::Relaxed);
@@ -247,6 +274,7 @@ impl TranscriptState {
                 self.scroll_offset = u16::MAX;
             }
             self.items[index] = item;
+            self.rebalance_window();
         } else {
             self.push(item);
         }
@@ -262,9 +290,9 @@ const THINKING_INDICATOR: Color = Color::Rgb(234, 179, 8);
 
 /// One rendered group of lines: either one transcript item's lines or a
 /// blank separator row between items.
-struct RenderGroup<'a> {
-    /// `None` for a blank separator row.
-    item: Option<&'a TranscriptItem>,
+struct RenderGroup {
+    /// Whether this group represents a user card (`User` or `QueuedUser`).
+    is_user: bool,
     /// The pre-rendered lines of the group, already wrapped to `width`.
     lines: Vec<Line<'static>>,
 }
@@ -528,162 +556,6 @@ impl<'a> TranscriptWidget<'a> {
         ))
     }
 
-    /// Toggles expansion of a thinking block when the user left-clicks at
-    /// terminal coordinates `(col, row)`. Returns `Some(item_index)` when an
-    /// assistant item's thinking block was toggled.
-    pub fn handle_click(&mut self, col: u16, row: u16) -> Option<usize> {
-        match self.handle_click_action(col, row) {
-            Some(TranscriptClick::ThinkingToggled(idx)) => Some(idx),
-            _ => None,
-        }
-    }
-
-    /// Handles a mouse left-click at `(col, row)` inside the transcript:
-    /// toggles thinking blocks (`+ Thought` / `- Thought`) or activates a
-    /// clicked subagent delegation block (`spawn_agent` / `subagent`).
-    pub fn handle_click_action(&mut self, col: u16, row: u16) -> Option<TranscriptClick> {
-        let vx = self.state.viewport_x.load(Ordering::Relaxed);
-        let vy = self.state.viewport_y.load(Ordering::Relaxed);
-        let vw = {
-            let w = self.state.viewport_width.load(Ordering::Relaxed);
-            if w == 0 { self.width.max(80) } else { w }
-        };
-        let vh = {
-            let h = self.state.viewport_height.load(Ordering::Relaxed);
-            if h == 0 { 40 } else { h }
-        };
-        if row < vy || row >= vy.saturating_add(vh) || col < vx || col >= vx.saturating_add(vw) {
-            return None;
-        }
-        let total = self.content_height(vw);
-        let max_scroll = total.saturating_sub(vh);
-        let offset = if self.state.auto_scroll {
-            max_scroll
-        } else {
-            self.state.scroll_offset.min(max_scroll)
-        };
-        let target_line = offset.saturating_add(row.saturating_sub(vy));
-        let inner_w = vw.saturating_sub(3).max(1);
-
-        let mut current_line: u16 = 0;
-        let mut subagent_ordinal: usize = 0;
-        let len = self.state.items.len();
-        for index in 0..len {
-            if index > 0 {
-                current_line = current_line.saturating_add(1);
-            }
-            let item_lines = self.item_lines(&self.state.items[index], vw);
-            if item_lines.is_empty() {
-                continue;
-            }
-            let item_height = item_lines.len() as u16;
-            if target_line >= current_line && target_line < current_line.saturating_add(item_height)
-            {
-                let rel_line = (target_line - current_line) as usize;
-                let mut cursor = 0usize;
-                let mut toggle_thinking = false;
-                let mut clicked_subagent = None;
-
-                if let TranscriptItem::Assistant {
-                    content,
-                    thinking,
-                    tools,
-                    ..
-                } = &self.state.items[index]
-                {
-                    if let Some(t) = thinking.as_ref().filter(|t| {
-                        t.is_active || !t.thinking.trim().is_empty()
-                    }) {
-                        let thinking_rows = if t.transcript_expanded
-                            && !t.thinking.trim().is_empty()
-                        {
-                            let bw = inner_w.saturating_sub(5).max(12) as usize;
-                            let body_rows: usize = t
-                                .thinking
-                                .trim()
-                                .split('\n')
-                                .map(|l| {
-                                    if l.trim().is_empty() {
-                                        1
-                                    } else {
-                                        wrap_plain_line(l, bw).len()
-                                    }
-                                })
-                                .sum();
-                            2 + body_rows
-                        } else {
-                            1
-                        };
-                        if rel_line < thinking_rows {
-                            toggle_thinking = true;
-                        }
-                        cursor += thinking_rows;
-                    }
-                    if !toggle_thinking && !content.trim().is_empty() {
-                        if cursor > 0 {
-                            cursor += 1;
-                        }
-                        cursor += self.markdown_lines(content, inner_w).len();
-                    }
-                    if !toggle_thinking && !tools.is_empty() {
-                        if cursor > 0 {
-                            cursor += 1;
-                        }
-                        for (t_idx, tool) in tools.iter().enumerate() {
-                            if t_idx > 0 {
-                                cursor += 1;
-                            }
-                            let t_rows = ToolCardWidget {
-                                state: tool,
-                                theme: self.theme,
-                                renderer: self.renderer,
-                            }
-                            .render_lines(inner_w)
-                            .len();
-                            let is_subagent =
-                                matches!(tool.tool_name.as_str(), "subagent" | "spawn_agent");
-                            if is_subagent && rel_line >= cursor && rel_line < cursor + t_rows {
-                                clicked_subagent = Some(TranscriptClick::SubagentClicked {
-                                    agent_name: tool.subagent_name().to_string(),
-                                    prompt: tool.subagent_prompt().map(str::to_string),
-                                    output: tool.output.clone(),
-                                    is_error: tool.is_error,
-                                    completed: tool.completed || tool.output.is_some(),
-                                    ordinal: subagent_ordinal,
-                                });
-                                break;
-                            }
-                            if is_subagent {
-                                subagent_ordinal += 1;
-                            }
-                            cursor += t_rows;
-                        }
-                    }
-                }
-
-                if toggle_thinking {
-                    if let TranscriptItem::Assistant {
-                        thinking: Some(thinking),
-                        ..
-                    } = &mut self.state.items[index]
-                    {
-                        thinking.toggle_expand();
-                        return Some(TranscriptClick::ThinkingToggled(index));
-                    }
-                }
-                return clicked_subagent;
-            }
-            if let TranscriptItem::Assistant { tools, .. } = &self.state.items[index] {
-                subagent_ordinal += tools
-                    .iter()
-                    .filter(|t| matches!(t.tool_name.as_str(), "subagent" | "spawn_agent"))
-                    .count();
-            }
-            current_line = current_line.saturating_add(item_height);
-        }
-        None
-    }
-
     /// The turn footer: `<Agent> · <Model> · {duration}s`.
     fn turn_footer(&self, duration: Duration) -> Line<'static> {
         let secs = duration.as_secs_f64();
@@ -706,28 +578,46 @@ impl<'a> TranscriptWidget<'a> {
     }
 
     /// Renders Markdown content into lines at `width` columns.
-    fn markdown_lines(&self, content: &str, width: u16) -> Vec<Line<'static>> {
+    pub(crate) fn markdown_lines(&self, content: &str, width: u16) -> Vec<Line<'static>> {
         if content.trim().is_empty() {
             return Vec::new();
         }
         self.renderer.render(content, self.theme, width).lines
     }
 
-    /// Builds one [`RenderGroup`] per transcript item (plus blank separator
-    /// rows between items), already wrapped to `width`.
-    fn build_groups(&self, width: u16) -> Vec<RenderGroup<'_>> {
-        let mut groups: Vec<RenderGroup<'_>> = Vec::new();
-        for (index, item) in self.state.items().iter().enumerate() {
-            if index > 0 {
+    /// Builds one [`RenderGroup`] per active transcript item (plus blank
+    /// separator rows between items), already wrapped to `width`. Older items
+    /// before `state.window_start` are offloaded from rendering and summarized
+    /// by a dim top banner.
+    fn build_groups(&self, width: u16) -> Vec<RenderGroup> {
+        let mut groups: Vec<RenderGroup> = Vec::new();
+        let win_start = self.state.window_start.min(self.state.items.len());
+        if win_start > 0 {
+            groups.push(RenderGroup {
+                is_user: false,
+                lines: vec![Line::from(Span::styled(
+                    format!("↑ {win_start} earlier messages offloaded — scroll up to load more"),
+                    Style::default()
+                        .fg(self.theme.text_muted)
+                        .add_modifier(Modifier::DIM),
+                ))],
+            });
+        }
+        for (index, item) in self.state.active_items().iter().enumerate() {
+            if index > 0 || win_start > 0 {
                 groups.push(RenderGroup {
-                    item: None,
+                    is_user: false,
                     lines: vec![Line::from("")],
                 });
             }
             let item_lines = self.item_lines(item, width);
             if !item_lines.is_empty() {
+                let is_user = matches!(
+                    item,
+                    TranscriptItem::User(_) | TranscriptItem::QueuedUser { .. }
+                );
                 groups.push(RenderGroup {
-                    item: Some(item),
+                    is_user,
                     lines: item_lines,
                 });
             }
@@ -735,9 +625,8 @@ impl<'a> TranscriptWidget<'a> {
         groups
     }
 
-    /// Total rendered height of the transcript in lines, used to clamp the
-    /// scroll offset. Borrows `self` only long enough to compute the sum.
-    fn content_height(&self, width: u16) -> u16 {
+    /// Total rendered height of the active transcript window in lines.
+    pub(crate) fn content_height(&self, width: u16) -> u16 {
         self.build_groups(width)
             .iter()
             .map(|group| group.lines.len() as u16)
@@ -840,13 +729,10 @@ struct GroupRect {
 
 impl<'a> Widget for TranscriptWidget<'a> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        // The transcript floats cleanly without an enclosing block: groups
-        // render straight onto `area`. Assistant lines keep a 1-column left
-        // margin so nothing touches column 0; user cards draw their own bar.
-        //
-        // Clamp the scroll offset to the total content height first, while
-        // the borrow on `self` is still temporary.
-        let total = self.content_height(area.width);
+        // Build the active window groups once per render pass and derive total
+        // height directly from `groups` (avoiding a duplicate Markdown/Syntect pass).
+        let groups = self.build_groups(area.width);
+        let total: u16 = groups.iter().map(|group| group.lines.len() as u16).sum();
         let max_scroll = total.saturating_sub(area.height);
         let offset = if self.state.auto_scroll {
             max_scroll
@@ -860,10 +746,6 @@ impl<'a> Widget for TranscriptWidget<'a> {
         self.state.viewport_x.store(area.x, Ordering::Relaxed);
         self.state.viewport_y.store(area.y, Ordering::Relaxed);
 
-        // Render every group that intersects the visible window. Blank
-        // separator groups (item == None) draw nothing but still consume
-        // rows, which the line-index arithmetic below accounts for.
-        let groups = self.build_groups(area.width);
         let mut line_index: u16 = 0;
         for group in &groups {
             let group_height = group.lines.len() as u16;
@@ -888,64 +770,16 @@ impl<'a> Widget for TranscriptWidget<'a> {
                 .saturating_add(line_index)
                 .saturating_add(start)
                 .saturating_sub(offset);
-            let is_user = matches!(
-                group.item,
-                Some(TranscriptItem::User(_) | TranscriptItem::QueuedUser { .. })
-            );
             let rect = GroupRect {
                 x: area.x,
                 y: render_y,
                 right: area.x.saturating_add(area.width),
                 view_bottom: area.y.saturating_add(area.height),
             };
-            self.render_group(buf, visible, rect, is_user, start);
+            self.render_group(buf, visible, rect, group.is_user, start);
             line_index = group_end;
         }
     }
-}
-
-/// Word-wraps a single plain-text line to at most `max_width` characters per row.
-fn wrap_plain_line(line: &str, max_width: usize) -> Vec<String> {
-    if max_width == 0 {
-        return vec![line.to_string()];
-    }
-    let mut rows = Vec::new();
-    let mut current = String::new();
-    let mut current_len = 0usize;
-    for word in line.split_whitespace() {
-        let word_len = word.chars().count();
-        if current_len == 0 {
-            if word_len <= max_width {
-                current.push_str(word);
-                current_len = word_len;
-            } else {
-                let chars: Vec<char> = word.chars().collect();
-                for chunk in chars.chunks(max_width) {
-                    rows.push(chunk.iter().collect());
-                }
-            }
-        } else if current_len + 1 + word_len <= max_width {
-            current.push(' ');
-            current.push_str(word);
-            current_len += 1 + word_len;
-        } else {
-            rows.push(std::mem::take(&mut current));
-            current_len = 0;
-            if word_len <= max_width {
-                current.push_str(word);
-                current_len = word_len;
-            } else {
-                let chars: Vec<char> = word.chars().collect();
-                for chunk in chars.chunks(max_width) {
-                    rows.push(chunk.iter().collect());
-                }
-            }
-        }
-    }
-    if !current.is_empty() || rows.is_empty() {
-        rows.push(current);
-    }
-    rows
 }
 
 /// Writes `lines` into `buf` starting at column `x` on row `y`, never writing
