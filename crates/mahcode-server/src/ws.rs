@@ -31,7 +31,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::AppState;
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId, SystemEvent};
 
 // ---------------------------------------------------------------------------
 // Wire protocol
@@ -55,6 +55,8 @@ pub enum ClientCommand {
     SendMessage {
         session_id: SessionId,
         content: String,
+        #[serde(default)]
+        message_id: Option<MessageId>,
         #[serde(default)]
         model: Option<String>,
     },
@@ -80,6 +82,8 @@ pub enum ServerMessage {
     Event(SystemEvent),
     /// An error condition reported back to the client.
     Error { message: String },
+    /// The user message has been durably persisted and may be removed from the client outbox.
+    MessageAccepted { message_id: MessageId },
 }
 
 // ---------------------------------------------------------------------------
@@ -275,6 +279,7 @@ fn process_command(
             session_id,
             content,
             model,
+            message_id,
         } => {
             if subscribed_session.is_some() {
                 *subscribed_session = Some(session_id);
@@ -283,8 +288,17 @@ fn process_command(
             // stays fast; progress and results stream back through the event
             // bus as [`SystemEvent`]s.
             let state = state.clone();
+            let ack_tx = out_tx.clone();
             tokio::spawn(async move {
-                crate::dispatch::dispatch_turn(state, session_id, content, model).await;
+                crate::dispatch::dispatch_turn_with_message_id(
+                    state,
+                    session_id,
+                    content,
+                    model,
+                    message_id,
+                    Some(ack_tx),
+                )
+                .await;
             });
         }
         ClientCommand::Compact { session_id, model } => {
@@ -309,4 +323,8 @@ fn send_json(out_tx: &mpsc::UnboundedSender<String>, message: ServerMessage) -> 
         .ok()
         .and_then(|payload| out_tx.send(payload).ok())
         .is_some()
+}
+
+pub(super) fn send_message_accepted(out_tx: &mpsc::UnboundedSender<String>, message_id: MessageId) {
+    send_json(out_tx, ServerMessage::MessageAccepted { message_id });
 }

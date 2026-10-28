@@ -14,7 +14,7 @@ use axum::http::{Method, Request, StatusCode, header::CONTENT_TYPE};
 use chrono::Utc;
 use mahcode_agent::CancellationToken;
 use mahcode_core::{Message, Role, SessionId, SessionStatus};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -43,6 +43,12 @@ struct Harness {
 }
 
 async fn harness() -> Harness {
+    harness_with_models(Default::default()).await
+}
+
+async fn harness_with_models(
+    models: std::collections::BTreeMap<String, crate::routes::ConfiguredModel>,
+) -> Harness {
     let db = Arc::new(Database::open_in_memory().expect("in-memory database opens"));
     let temp_dir = TempDir::new().expect("transcript base directory is created");
     let transcript_mgr = Arc::new(TranscriptManager::new(temp_dir.path()));
@@ -55,7 +61,7 @@ async fn harness() -> Harness {
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
-        models: Default::default(),
+        models,
         default_model: None,
         event_bus: Default::default(),
     };
@@ -347,6 +353,57 @@ async fn session_lifecycle() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn session_model_patch_persists_only_explicitly_configured_models() {
+    let mut models = std::collections::BTreeMap::new();
+    models.insert(
+        "openai/gpt-4o".to_string(),
+        crate::routes::ConfiguredModel {
+            name: Some("GPT-4o".to_string()),
+        },
+    );
+    let harness = harness_with_models(models).await;
+    let project_id = seed_project(&harness.router, "/tmp/model-proj", "Model project").await;
+    let session = response_json(
+        &harness.router,
+        Method::POST,
+        "/api/sessions",
+        Some(json!({ "project_id": project_id, "agent": "Code" }).to_string()),
+    )
+    .await;
+    let session_id = session["id"].as_str().unwrap();
+    assert_eq!(session["selected_model"], Value::Null);
+
+    let updated = response_json(
+        &harness.router,
+        Method::PATCH,
+        &format!("/api/sessions/{session_id}"),
+        Some(json!({ "selected_model": "openai/gpt-4o" }).to_string()),
+    )
+    .await;
+    assert_eq!(updated["selected_model"], "openai/gpt-4o");
+
+    let invalid_status = request_status(
+        &harness.router,
+        Method::PATCH,
+        &format!("/api/sessions/{session_id}"),
+        Some(json!({ "selected_model": "unconfigured/model" }).to_string()),
+    )
+    .await;
+    assert_eq!(invalid_status, StatusCode::BAD_REQUEST);
+
+    let stored = response_json(
+        &harness.router,
+        Method::GET,
+        &format!("/api/sessions/{session_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(stored["selected_model"], "openai/gpt-4o");
+    let sessions = response_json(&harness.router, Method::GET, "/api/sessions", None).await;
+    assert_eq!(sessions[0]["selected_model"], "openai/gpt-4o");
 }
 
 #[tokio::test]
@@ -729,6 +786,7 @@ fn _record_type_guard() {
         agent: String::new(),
         title: None,
         status: SessionStatus::Idle,
+        selected_model: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };

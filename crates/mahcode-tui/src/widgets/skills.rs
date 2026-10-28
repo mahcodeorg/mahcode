@@ -58,7 +58,7 @@ fn is_subsequence(query: &str, name: &str) -> bool {
         .all(|query_char| name_chars.any(|name_char| name_char == query_char))
 }
 
-/// Floating popup displaying a skill name, description, and source path per row.
+/// Floating popup displaying each skill as a name/location row and description row.
 pub struct SkillSuggestionsWidget<'a> {
     pub state: &'a SkillSuggestionState,
     pub theme: &'a TuiTheme,
@@ -74,26 +74,56 @@ impl Widget for SkillSuggestionsWidget<'_> {
         let inner = block.inner(area);
         block.render(area, buf);
         let max_y = inner.y.saturating_add(inner.height);
-        for (index, skill) in self.state.matches.iter().enumerate() {
-            let row = inner.y.saturating_add(index as u16);
+        if inner.width == 0 || inner.height == 0 || self.state.matches.is_empty() {
+            return;
+        }
+
+        let visible_count = (usize::from(inner.height) / 2).max(1);
+        let selected = self
+            .state
+            .selected
+            .min(self.state.matches.len().saturating_sub(1));
+        let max_start = self.state.matches.len().saturating_sub(visible_count);
+        let start = selected
+            .saturating_sub(visible_count.saturating_sub(1))
+            .min(max_start);
+        let end = start
+            .saturating_add(visible_count)
+            .min(self.state.matches.len());
+
+        for (visible_index, index) in (start..end).enumerate() {
+            let skill = &self.state.matches[index];
+            let row = inner
+                .y
+                .saturating_add((visible_index as u16).saturating_mul(2));
             if row >= max_y {
                 break;
             }
-            let selected = index == self.state.selected;
-            let source = skill.source_dir.display().to_string();
-            let line = suggestion_line(skill, &source, inner.width as usize, selected, self.theme);
-            Paragraph::new(line).render(Rect::new(inner.x, row, inner.width, 1), buf);
+            let source = abbreviate_home(&skill.source_dir.display().to_string());
+            let (heading, description) = suggestion_lines(
+                skill,
+                &source,
+                inner.width as usize,
+                index == selected,
+                self.theme,
+            );
+            Paragraph::new(heading).render(Rect::new(inner.x, row, inner.width, 1), buf);
+            let description_y = row.saturating_add(1);
+            if description_y < max_y {
+                Paragraph::new(description)
+                    .render(Rect::new(inner.x, description_y, inner.width, 1), buf);
+            }
         }
     }
 }
 
-fn suggestion_line(
+fn suggestion_lines(
     skill: &SkillSuggestion,
     source: &str,
     width: usize,
     selected: bool,
     theme: &TuiTheme,
-) -> Line<'static> {
+) -> (Line<'static>, Line<'static>) {
     let name = printable_text(&format!(
         "{} @{}",
         if selected { "▶" } else { " " },
@@ -103,14 +133,11 @@ fn suggestion_line(
     let description = printable_text(&description);
     let source = printable_text(source);
 
-    let name_budget = width.min((width / 3).max(1));
+    let source_width = text_width(&source);
+    let gap_width = usize::from(width > 4) * 2;
+    let name_budget = width.saturating_sub(source_width.min(width / 2) + gap_width);
     let name = truncate_to_width(&name, name_budget);
-    let remaining = width.saturating_sub(text_width(&name));
-    let gap_width = if remaining >= 4 { 2 } else { 0 };
-    let remaining = remaining.saturating_sub(gap_width * 2);
-    let source_budget = text_width(&source).min(remaining / 3);
-    let description_budget = remaining.saturating_sub(source_budget);
-    let description = truncate_to_width(&description, description_budget);
+    let source_budget = width.saturating_sub(text_width(&name) + gap_width);
     let source = truncate_to_width(&source, source_budget);
     let gap = " ".repeat(gap_width);
     let name_style = if selected {
@@ -121,13 +148,36 @@ fn suggestion_line(
         Style::default().fg(theme.text_primary)
     };
 
-    Line::from(vec![
+    let heading = Line::from(vec![
         Span::styled(name, name_style),
-        Span::raw(gap.clone()),
-        Span::styled(description, Style::default().fg(theme.text_muted)),
         Span::raw(gap),
         Span::styled(source, Style::default().fg(theme.success)),
-    ])
+    ]);
+    let description = truncate_to_width(&description, width.saturating_sub(2));
+    let description = Line::from(vec![
+        Span::raw("  "),
+        Span::styled(description, Style::default().fg(theme.text_muted)),
+    ]);
+    (heading, description)
+}
+
+fn abbreviate_home(source: &str) -> String {
+    let Some(home) = std::env::var_os("HOME") else {
+        return source.to_owned();
+    };
+    abbreviate_home_from(source, &home.to_string_lossy())
+}
+
+fn abbreviate_home_from(source: &str, home: &str) -> String {
+    if source == home {
+        "~".to_owned()
+    } else if let Some(suffix) = source.strip_prefix(home)
+        && suffix.starts_with(std::path::MAIN_SEPARATOR)
+    {
+        format!("~{suffix}")
+    } else {
+        source.to_owned()
+    }
 }
 
 fn printable_text(text: &str) -> String {

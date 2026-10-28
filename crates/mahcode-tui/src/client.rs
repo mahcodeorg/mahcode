@@ -14,7 +14,7 @@
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::{collections::VecDeque, time::Duration};
 
 use futures_util::{SinkExt, Stream, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,8 @@ pub enum WsCommand {
     SendMessage {
         session_id: SessionId,
         content: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message_id: Option<mahcode_core::MessageId>,
         #[serde(default)]
         model: Option<String>,
     },
@@ -71,6 +73,8 @@ pub enum WsServerMessage {
     Event(SystemEvent),
     /// An error condition reported back to the client.
     Error { message: String },
+    /// Confirmation that a user message was durably persisted.
+    MessageAccepted { message_id: mahcode_core::MessageId },
 }
 
 /// Configuration for [`TuiWsClient`].
@@ -256,12 +260,13 @@ async fn run_connection_loop(
     mut cmd_rx: mpsc::UnboundedReceiver<WsCommand>,
     msg_tx: mpsc::UnboundedSender<WsServerMessage>,
 ) {
+    let mut pending_messages = VecDeque::new();
     loop {
         // All senders were dropped: the TUI no longer needs this connection.
         if cmd_rx.is_closed() {
             return;
         }
-        match run_once(&config, &mut cmd_rx, &msg_tx).await {
+        match run_once(&config, &mut cmd_rx, &msg_tx, &mut pending_messages).await {
             Ok(ConnectionOutcome::Reconnect) => {
                 tracing::warn!(
                     url = %config.url,
@@ -295,6 +300,7 @@ async fn run_once(
     config: &WsClientConfig,
     cmd_rx: &mut mpsc::UnboundedReceiver<WsCommand>,
     msg_tx: &mpsc::UnboundedSender<WsServerMessage>,
+    pending_messages: &mut VecDeque<(mahcode_core::MessageId, WsCommand)>,
 ) -> Result<ConnectionOutcome, TuiWsError> {
     let (stream, _response) = tokio_tungstenite::connect_async(&config.url)
         .await
@@ -315,6 +321,7 @@ async fn run_once(
             source: Box::new(error),
         })?;
 
+    let mut subscribed = false;
     loop {
         let event = tokio::select! {
             // Inbound frames from the daemon.
@@ -327,12 +334,47 @@ async fn run_once(
                 Some(Err(_)) => FrameEvent::Closed,
             },
             // Outbound commands from the TUI.
-            command = cmd_rx.recv() => FrameEvent::Command(command),
+            // Hold new sends until prior unacknowledged messages have been
+            // replayed in FIFO order after the subscription handshake.
+            command = cmd_rx.recv(), if subscribed && pending_messages.is_empty() => FrameEvent::Command(command),
         };
 
         match event {
             FrameEvent::Text(payload) => {
                 if let Ok(message) = serde_json::from_str::<WsServerMessage>(&payload) {
+                    if let WsServerMessage::MessageAccepted { message_id } = &message {
+                        let was_front = pending_messages
+                            .front()
+                            .is_some_and(|(id, _)| id == message_id);
+                        pending_messages.retain(|(id, _)| id != message_id);
+                        if was_front {
+                            if let Some((_, command)) = pending_messages.front() {
+                                let payload = serde_json::to_string(command)
+                                    .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+                                if stream
+                                    .send(TungsteniteMessage::text(payload))
+                                    .await
+                                    .is_err()
+                                {
+                                    return Ok(ConnectionOutcome::Reconnect);
+                                }
+                            }
+                        }
+                    }
+                    if matches!(&message, WsServerMessage::Subscribed { .. }) && !subscribed {
+                        subscribed = true;
+                        if let Some((_, command)) = pending_messages.front() {
+                            let payload = serde_json::to_string(command)
+                                .map_err(|error| TuiWsError::Payload(error.to_string()))?;
+                            if stream
+                                .send(TungsteniteMessage::text(payload))
+                                .await
+                                .is_err()
+                            {
+                                return Ok(ConnectionOutcome::Reconnect);
+                            }
+                        }
+                    }
                     let _ = msg_tx.send(message);
                 } else {
                     tracing::warn!(payload = %payload, "unparseable websocket message");
@@ -341,6 +383,25 @@ async fn run_once(
             FrameEvent::Closed => return Ok(ConnectionOutcome::Reconnect),
             FrameEvent::Ignored => {}
             FrameEvent::Command(Some(command)) => {
+                let command = match command {
+                    WsCommand::SendMessage {
+                        session_id,
+                        content,
+                        model,
+                        message_id,
+                    } => {
+                        let message_id = message_id.unwrap_or_else(mahcode_core::MessageId::new);
+                        let command = WsCommand::SendMessage {
+                            session_id,
+                            content,
+                            model,
+                            message_id: Some(message_id),
+                        };
+                        pending_messages.push_back((message_id, command.clone()));
+                        command
+                    }
+                    command => command,
+                };
                 let payload = serde_json::to_string(&command)
                     .map_err(|error| TuiWsError::Payload(error.to_string()))?;
                 if stream

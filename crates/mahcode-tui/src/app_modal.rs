@@ -5,15 +5,16 @@
 //! `pub`, so no accessor changes are required.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use mahcode_core::{SystemEvent, active_skill_mention};
+use mahcode_core::SystemEvent;
 
+use super::app_skills::refresh_skill_suggestions;
 use crate::app::App;
 use crate::modals::{
     NEW_SESSION_LABEL, SessionSummary, TuiModal, modal_row_count, modal_rows, sessions_rows,
 };
 use crate::{
     COMMAND_CATALOG, CommandSuggestionState, SidePanelMode, TranscriptItem, TranscriptWidget,
-    filter_commands, filter_skills,
+    filter_commands,
 };
 
 /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
@@ -63,6 +64,13 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                     if let Some(row) = rows.get(app.modal_selected) {
                         app.active_model = row.id.clone();
                         app.input.model_label = row.label.clone();
+                        if let Some(model_id) = row.id.as_ref() {
+                            if let Some(session_id) = app.active_session_id {
+                                app.pending_model_update = Some((session_id, model_id.clone()));
+                            } else {
+                                app.pending_new_session_model = Some(model_id.clone());
+                            }
+                        }
                     }
                 }
                 Some(TuiModal::Sessions) => {
@@ -86,6 +94,8 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                                 app.active_session_id = Some(summary.id);
                                 app.pending_session_switch = Some(summary.id);
                                 app.session_title = summary.title.clone();
+                                app.active_model = None;
+                                app.input.model_label.clear();
                             }
                         }
                     }
@@ -158,75 +168,6 @@ pub(crate) fn refresh_suggestions(app: &mut App) {
         app.command_suggestions.selected = app.command_suggestions.selected.min(last);
     }
     refresh_skill_suggestions(app);
-}
-
-/// Handle keys owned by the active skill autocomplete popup. Returns true
-/// when the key is consumed instead of continuing through normal input flow.
-pub(crate) fn handle_skill_suggestion_key(app: &mut App, key: KeyEvent) -> bool {
-    if !app.skill_suggestions.active {
-        return false;
-    }
-    match key.code {
-        KeyCode::Esc => {
-            app.skill_suggestions.active = false;
-            app.skill_suggestions.matches.clear();
-            true
-        }
-        KeyCode::Enter | KeyCode::Tab => {
-            if let Some(skill) = app
-                .skill_suggestions
-                .matches
-                .get(app.skill_suggestions.selected)
-                .cloned()
-            {
-                let start = app.skill_suggestions.mention_start;
-                let end = app.skill_suggestions.mention_end;
-                let replacement = format!("@{}", skill.name);
-                app.input.buffer.replace_range(start..end, &replacement);
-                app.input.cursor = start + replacement.len();
-                app.skill_suggestions = Default::default();
-                refresh_suggestions(app);
-                return true;
-            }
-            if key.code == KeyCode::Enter {
-                app.skill_suggestions.active = false;
-            }
-            false
-        }
-        KeyCode::Up => {
-            app.skill_suggestions.selected = app.skill_suggestions.selected.saturating_sub(1);
-            true
-        }
-        KeyCode::Down => {
-            let last = app.skill_suggestions.matches.len().saturating_sub(1);
-            app.skill_suggestions.selected = (app.skill_suggestions.selected + 1).min(last);
-            true
-        }
-        _ => false,
-    }
-}
-
-fn refresh_skill_suggestions(app: &mut App) {
-    let Some(mention) = active_skill_mention(&app.input.buffer, app.input.cursor) else {
-        app.skill_suggestions.active = false;
-        app.skill_suggestions.matches.clear();
-        app.skill_suggestions.selected = 0;
-        return;
-    };
-    let matches = filter_skills(&app.available_skills, &mention.query);
-    let changed = matches != app.skill_suggestions.matches
-        || app.skill_suggestions.mention_start != mention.start
-        || app.skill_suggestions.mention_end != mention.end;
-    app.skill_suggestions.active = true;
-    app.skill_suggestions.matches = matches;
-    app.skill_suggestions.mention_start = mention.start;
-    app.skill_suggestions.mention_end = mention.end;
-    if changed {
-        app.skill_suggestions.selected = 0;
-    } else {
-        let last = app.skill_suggestions.matches.len().saturating_sub(1);
-        app.skill_suggestions.selected = app.skill_suggestions.selected.min(last);
-    }
 }
 
 /// Executes a command chosen from the suggestions popup: opens the
@@ -888,6 +829,14 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
 /// at which point the server lazily creates the session.
 pub(crate) fn start_new_session(app: &mut App) {
     app.active_session_id = None;
+    app.pending_new_session_model = None;
+    app.active_model = app.configured_default_model.clone();
+    app.input.model_label = app
+        .active_model
+        .as_deref()
+        .and_then(|id| app.available_models.iter().find(|model| model.id == id))
+        .map(|model| model.name.clone())
+        .unwrap_or_default();
     app.pending_session_switch = None;
     app.session_title = "New session".to_string();
     app.session_token_usage = mahcode_core::TokenUsage::default();

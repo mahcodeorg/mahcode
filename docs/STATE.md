@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Unit 9.36 delivered.
+**Current Status:** Phase 9 complete — Unit 9.37 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -13,8 +13,8 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-Latest Unit 9.36 verification: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace --all-targets -- -D warnings` pass. Skill suggestions use one styled row per result, fuzzy matching, and Enter selects the first highlighted skill into the input as `@skill-name` without submitting the message. Codex agent instructions now replace the obsolete WireLLM workflow and scope current product work to the TUI. The daemon health check uses the registered `/api/health` route. Rust files remain below the 1,000-line cap.
-**Last Updated:** 2026-10-28 (TUI skill suggestion polish and agent workflow update)
+Latest Unit 9.37 verification: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace --all-targets -- -D warnings` pass. Skill suggestions show a colored name and abbreviated source path on the first row, a muted description on the second, and support fuzzy matching; Enter inserts the highlighted mention plus a space. Session model choices persist across runs and session switches. WebSocket user messages are retained in a client outbox until the server confirms durable storage, replayed in FIFO order after reconnect, and deduplicated by stable message ID. Prompts rejected for missing model configuration remain in history so a later successful turn sees both the unanswered prompt and the new one. Rust files remain below the 1,000-line cap.
+**Last Updated:** 2026-10-28 (TUI skill suggestions, session model persistence, and reconnect-safe message delivery)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -537,6 +537,12 @@ Latest Unit 9.36 verification: `cargo check --workspace`, `cargo test --workspac
 | Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.35) |
 | Linter | `cargo clippy --workspace -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.35) |
 | Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — maximum tracked Rust file is `app.rs` at 996 lines (hard cap 1,000) |
+| Phase 9 Unit 9.36 | TUI Skill Picker Layout and Completion | **DONE** | 100% | Fuzzy-matched skill suggestions render a colored name and home-abbreviated source path on row one and a muted description on row two; Enter and Tab insert `@skill-name` with one trailing space. Updated project agent workflow instructions to use Codex agents and keep current product work scoped to the TUI. |
+| Phase 9 Unit 9.37 | Per-Session Model Persistence and Reconnect-Safe User Messages | **DONE** | 100% | Persist selected models in session records and hydrate them on startup/switch; preserve model choices for lazily-created sessions and discard stale draft choices. Persist a prompt before model validation, retain it on failure, and ensure later prompts receive the unanswered prompt in model history. Add a stable-ID TUI outbox with FIFO replay after reconnect, persistence ACKs, and idempotent server insertion to avoid duplicate turns. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.37) |
+| Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.37) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.37) |
+| Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — verified tracked Rust source files remain below the 1,000-line cap |
 
 ---
 

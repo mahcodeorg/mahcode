@@ -227,6 +227,7 @@ async fn create_session(
         agent: session.agent,
         title: session.title,
         status: session.status,
+        selected_model: None,
         created_at: session.created_at,
         updated_at: session.updated_at,
     }))
@@ -275,6 +276,17 @@ async fn update_session(
         state.db.update_session_status(&session_id, status)?;
         session.status = status;
     }
+    if let Some(selected_model) = payload.selected_model.as_deref() {
+        if !state.models.contains_key(selected_model) {
+            return Err(ServerError::BadRequest(format!(
+                "selected_model is not configured: {selected_model}"
+            )));
+        }
+        state
+            .db
+            .update_session_selected_model(&session_id, Some(selected_model))?;
+        session.selected_model = Some(selected_model.to_string());
+    }
     Ok(Json(session))
 }
 
@@ -294,6 +306,8 @@ pub struct UpdateSessionRequest {
     pub title: Option<String>,
     #[serde(default)]
     pub status: Option<SessionStatus>,
+    #[serde(default)]
+    pub selected_model: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

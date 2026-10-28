@@ -2,7 +2,10 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
 
-use super::{SkillSuggestion, SkillSuggestionState, SkillSuggestionsWidget, filter_skills};
+use super::{
+    SkillSuggestion, SkillSuggestionState, SkillSuggestionsWidget, abbreviate_home_from,
+    filter_skills,
+};
 use crate::theme::TuiTheme;
 
 #[test]
@@ -37,9 +40,9 @@ fn fuzzy_filter_prioritizes_prefix_then_substring_then_subsequence() {
 }
 
 #[test]
-fn popup_displays_skill_name_description_and_full_source_path() {
+fn popup_displays_name_and_location_above_description() {
     let theme = TuiTheme::dark();
-    let area = Rect::new(0, 0, 90, 3);
+    let area = Rect::new(0, 0, 90, 4);
     let mut buffer = Buffer::empty(area);
     let state = SkillSuggestionState {
         active: true,
@@ -57,23 +60,26 @@ fn popup_displays_skill_name_description_and_full_source_path() {
         theme: &theme,
     }
     .render(area, &mut buffer);
-    let text: String = (0..area.height)
+    let text = (0..area.height)
         .map(|y| {
             (0..area.width)
                 .filter_map(|x| buffer.cell((x, y)).map(|cell| cell.symbol()))
                 .collect::<String>()
         })
-        .collect();
-    assert!(text.contains("▶ @review  Review code  /work/.mc/skills/review"));
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("▶ @review  /work/.mc/skills/review"));
+    assert!(text.contains("  Review code"));
+    assert!(!text.lines().nth(1).unwrap().contains("Review code"));
     assert_eq!(buffer.cell((1, 1)).unwrap().fg, theme.accent);
-    assert_eq!(buffer.cell((12, 1)).unwrap().fg, theme.text_muted);
-    assert_eq!(buffer.cell((25, 1)).unwrap().fg, theme.success);
+    assert_eq!(buffer.cell((12, 1)).unwrap().fg, theme.success);
+    assert_eq!(buffer.cell((3, 2)).unwrap().fg, theme.text_muted);
 }
 
 #[test]
 fn popup_renders_control_characters_as_printable_escapes() {
     let theme = TuiTheme::dark();
-    let area = Rect::new(0, 0, 100, 3);
+    let area = Rect::new(0, 0, 100, 4);
     let mut buffer = Buffer::empty(area);
     let state = SkillSuggestionState {
         active: true,
@@ -108,7 +114,7 @@ fn popup_renders_control_characters_as_printable_escapes() {
 #[test]
 fn popup_caps_description_at_200_characters() {
     let theme = TuiTheme::dark();
-    let area = Rect::new(0, 0, 400, 3);
+    let area = Rect::new(0, 0, 400, 4);
     let mut buffer = Buffer::empty(area);
     let state = SkillSuggestionState {
         active: true,
@@ -127,20 +133,23 @@ fn popup_caps_description_at_200_characters() {
     }
     .render(area, &mut buffer);
     let row: String = (1..area.width - 1)
-        .filter_map(|x| buffer.cell((x, 1)).map(|cell| cell.symbol()))
+        .filter_map(|x| buffer.cell((x, 2)).map(|cell| cell.symbol()))
         .collect();
 
     assert_eq!(
         row.chars().filter(|character| *character == 'x').count(),
         200
     );
-    assert!(row.contains("/work/skill"));
+    let heading: String = (1..area.width - 1)
+        .filter_map(|x| buffer.cell((x, 1)).map(|cell| cell.symbol()))
+        .collect();
+    assert!(heading.contains("/work/skill"));
 }
 
 #[test]
 fn narrow_popup_keeps_the_source_visible_after_truncating_description() {
     let theme = TuiTheme::dark();
-    let area = Rect::new(0, 0, 70, 3);
+    let area = Rect::new(0, 0, 70, 4);
     let mut buffer = Buffer::empty(area);
     let state = SkillSuggestionState {
         active: true,
@@ -163,7 +172,99 @@ fn narrow_popup_keeps_the_source_visible_after_truncating_description() {
         .collect();
 
     assert!(row.contains("@review"));
-    assert!(row.contains("Review"));
     assert!(row.contains("/skills/review"));
-    assert!(row.contains('…'));
+    let description: String = (1..area.width - 1)
+        .filter_map(|x| buffer.cell((x, 2)).map(|cell| cell.symbol()))
+        .collect();
+    assert!(description.contains("Review"));
+    assert!(description.contains('…'));
+}
+
+#[test]
+fn popup_scrolls_to_keep_a_later_selection_visible() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 60, 6);
+    let mut buffer = Buffer::empty(area);
+    let state = SkillSuggestionState {
+        active: true,
+        matches: (0..5)
+            .map(|index| SkillSuggestion {
+                name: format!("skill-{index}"),
+                description: format!("Description {index}"),
+                source_dir: format!("/skills/skill-{index}").into(),
+            })
+            .collect(),
+        selected: 4,
+        mention_start: 0,
+        mention_end: 7,
+    };
+
+    SkillSuggestionsWidget {
+        state: &state,
+        theme: &theme,
+    }
+    .render(area, &mut buffer);
+
+    let text: String = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .filter_map(|x| buffer.cell((x, y)).map(|cell| cell.symbol()))
+                .collect::<String>()
+        })
+        .collect();
+    assert!(!text.contains("@skill-0"));
+    assert!(!text.contains("@skill-2"));
+    assert!(text.contains("@skill-3"));
+    assert!(text.contains("▶ @skill-4"));
+    assert!(text.contains("Description 4"));
+}
+
+#[test]
+fn very_short_popup_shows_the_selected_name_without_panicking() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 50, 3);
+    let mut buffer = Buffer::empty(area);
+    let state = SkillSuggestionState {
+        active: true,
+        matches: vec![
+            SkillSuggestion {
+                name: "first".into(),
+                description: "First skill".into(),
+                source_dir: "/skills/first".into(),
+            },
+            SkillSuggestion {
+                name: "selected".into(),
+                description: "Selected skill".into(),
+                source_dir: "/skills/selected".into(),
+            },
+        ],
+        selected: 1,
+        mention_start: 0,
+        mention_end: 7,
+    };
+
+    SkillSuggestionsWidget {
+        state: &state,
+        theme: &theme,
+    }
+    .render(area, &mut buffer);
+
+    let heading: String = (0..area.width)
+        .filter_map(|x| buffer.cell((x, 1)).map(|cell| cell.symbol()))
+        .collect();
+    assert!(heading.contains("▶ @selected"));
+    assert!(!heading.contains("@first"));
+}
+
+#[test]
+fn home_directory_is_abbreviated_only_at_a_path_boundary() {
+    assert_eq!(
+        abbreviate_home_from("/Users/nc/.codex/skills", "/Users/nc"),
+        "~/.codex/skills"
+    );
+    assert_eq!(abbreviate_home_from("/Users/nc", "/Users/nc"), "~");
+    assert_eq!(
+        abbreviate_home_from("/Users/nc2/skills", "/Users/nc"),
+        "/Users/nc2/skills"
+    );
 }

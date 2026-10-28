@@ -8,6 +8,7 @@ use rusqlite::params;
 use tempfile::tempdir;
 
 use super::*;
+use crate::db::MessageInsertResult;
 use mahcode_core::{Message, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall};
 
 const PROJECT_PATH: &str = "/tmp/mahcode-demo";
@@ -92,6 +93,41 @@ fn test_open_in_memory_initializes_pragmas_and_tables() {
 }
 
 #[test]
+fn opening_legacy_database_adds_selected_model_column() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let path = temp_dir.path().join("legacy.sqlite");
+    let conn = rusqlite::Connection::open(&path).expect("legacy database opens");
+    conn.execute_batch(
+        "CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE sessions (
+             id TEXT PRIMARY KEY,
+             project_id TEXT NOT NULL,
+             parent_session_id TEXT,
+             agent TEXT NOT NULL,
+             title TEXT,
+             status TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )
+    .expect("legacy schema is created");
+    drop(conn);
+
+    let db = Database::open(&path).expect("legacy database migrates");
+    let has_column: bool = db
+        .conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'selected_model')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("migration column is present");
+    assert!(has_column);
+}
+
+#[test]
 fn test_file_backed_database_uses_wal_mode() {
     let dir = tempdir().expect("temp directory creates");
     let path = dir.path().join("mahcode.db");
@@ -123,6 +159,34 @@ fn test_file_backed_database_uses_wal_mode() {
             "schema missing table '{expected}'"
         );
     }
+}
+
+#[test]
+fn client_message_insert_is_idempotent_but_rejects_id_collisions() {
+    let db = Database::open_in_memory().unwrap();
+    let project = test_project();
+    db.insert_project(&project).unwrap();
+    let session = test_session(&project.id, None);
+    db.insert_session(&session).unwrap();
+    let message = Message::user(session.id, "retryable input");
+
+    assert_eq!(
+        db.insert_message_once(&message).unwrap(),
+        MessageInsertResult::Inserted
+    );
+    assert_eq!(
+        db.insert_message_once(&message).unwrap(),
+        MessageInsertResult::AlreadyPresent
+    );
+    assert_eq!(db.list_messages(&session.id).unwrap().len(), 1);
+
+    let mut collision = Message::user(session.id, "different content");
+    collision.id = message.id;
+    assert!(matches!(
+        db.insert_message_once(&collision),
+        Err(ServerError::BadRequest(_))
+    ));
+    assert_eq!(db.list_messages(&session.id).unwrap().len(), 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +264,7 @@ fn test_session_crud() {
     assert_eq!(got.agent, "coder");
     assert_eq!(got.title, None);
     assert_eq!(got.status, SessionStatus::Running);
+    assert_eq!(got.selected_model, None);
 
     // List all sessions.
     let all = db.list_sessions(None).expect("list all sessions");
@@ -220,6 +285,17 @@ fn test_session_crud() {
         .expect("get session")
         .expect("session exists");
     assert_eq!(got.title, Some("sprint planning".to_string()));
+
+    db.update_session_selected_model(&session_id, Some("openai/gpt-4o"))
+        .expect("persist selected model");
+    assert_eq!(
+        db.get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .selected_model
+            .as_deref(),
+        Some("openai/gpt-4o")
+    );
 
     // Update status.
     db.update_session_status(&session_id, SessionStatus::Idle)

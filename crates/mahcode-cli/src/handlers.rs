@@ -164,6 +164,20 @@ fn tui_should_quit(key: KeyEvent, _app: &App) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')
 }
 
+/// Apply a saved session model only when the daemon currently advertises it.
+/// The configured default is used when the saved choice is absent or stale.
+fn apply_session_model(app: &mut App, saved: Option<&str>, default: Option<&str>) {
+    app.configured_default_model = default.map(str::to_string);
+    let selected = saved
+        .filter(|id| app.available_models.iter().any(|model| model.id == *id))
+        .or_else(|| default.filter(|id| app.available_models.iter().any(|model| model.id == *id)));
+    app.active_model = selected.map(str::to_string);
+    app.input.model_label = selected
+        .and_then(|id| app.available_models.iter().find(|model| model.id == id))
+        .map(|model| model.name.clone())
+        .unwrap_or_default();
+}
+
 /// Ensure a daemon is running, then enter terminal raw mode, connect the
 /// WebSocket client to the daemon, and run the [`App`] event loop until the
 /// user quits (`Ctrl+C`) or the connection drops.
@@ -214,7 +228,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let http_client = reqwest::Client::new();
     let mut app = App::new();
     app.active_session_id = Some(session_id);
-    app.active_model = config.default_model.clone();
+    app.active_model = None;
     if let Ok(skills) = get_json::<Vec<SkillSuggestion>>(
         &http_client,
         &format!("{base_url}/api/sessions/{session_id}/skills"),
@@ -285,13 +299,18 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 name: model.name,
             })
             .collect();
-        if let Some(active) = app.active_model.as_deref() {
-            if let Some(model) = app.available_models.iter().find(|model| model.id == active) {
-                app.input.model_label = model.name.clone();
-            } else {
-                app.active_model = None;
-            }
-        }
+        let configured_default = config
+            .default_model
+            .as_deref()
+            .filter(|id| app.available_models.iter().any(|model| model.id == *id));
+        let saved_model = get_json::<SessionRecord>(
+            &http_client,
+            &format!("{base_url}/api/sessions/{session_id}"),
+        )
+        .await
+        .ok()
+        .and_then(|record| record.selected_model);
+        apply_session_model(&mut app, saved_model.as_deref(), configured_default);
     }
 
     // Load the initial session's persisted message history (including thinking
@@ -316,6 +335,52 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         SessionId,
         Result<Vec<SkillSuggestion>, CliError>,
     )>();
+    let (model_tx, mut model_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<SessionRecord, CliError>)>();
+    let (model_update_tx, mut model_update_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(SessionId, String)>();
+    let (model_update_result_tx, mut model_update_result_rx) =
+        tokio::sync::mpsc::unbounded_channel::<Result<(), String>>();
+    let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
+    let update_client = http_client.clone();
+    let update_base_url = base_url.clone();
+    let model_update_task = tokio::spawn(async move {
+        while let Some((session_id, model_id)) = model_update_rx.recv().await {
+            let mut result = Err("model selection could not be saved".to_string());
+            for attempt in 0..10 {
+                match update_client
+                    .patch(format!("{update_base_url}/api/sessions/{session_id}"))
+                    .json(&json!({ "selected_model": model_id }))
+                    .timeout(Duration::from_millis(250))
+                    .send()
+                    .await
+                {
+                    Ok(response) if response.status().is_success() => {
+                        result = Ok(());
+                        break;
+                    }
+                    Ok(response) if response.status() != reqwest::StatusCode::NOT_FOUND => {
+                        result = Err(format!(
+                            "model selection save failed ({})",
+                            response.status()
+                        ));
+                        break;
+                    }
+                    Ok(_) | Err(_) if attempt < 9 => {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    Ok(response) => {
+                        result = Err(format!(
+                            "model selection save failed ({})",
+                            response.status()
+                        ));
+                    }
+                    Err(_) => {}
+                }
+            }
+            let _ = model_update_result_tx.send(result);
+        }
+    });
 
     loop {
         terminal
@@ -348,6 +413,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         });
                     }
 
+                    if let Some((model_session, model_id)) = app.pending_model_update.take() {
+                        pending_model_selections.insert(model_session, model_id.clone());
+                        let _ = model_update_tx.send((model_session, model_id));
+                    }
+
                     if app.active_session_id.is_none() {
                         subscribed_session = None;
                     }
@@ -362,10 +432,28 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     });
                     if let Some(new_id) = switch_target {
                         app.set_available_skills(Vec::new());
+                        let default_model = config
+                            .default_model
+                            .as_deref()
+                            .filter(|id| app.available_models.iter().any(|model| model.id == *id));
+                        let pending_model = pending_model_selections
+                            .get(&new_id)
+                            .map(String::as_str);
+                        apply_session_model(&mut app, pending_model, default_model);
                         sender.send(WsCommand::Subscribe {
                             session_id: Some(new_id),
                         });
                         subscribed_session = Some(new_id);
+                        let tx = model_tx.clone();
+                        let client = http_client.clone();
+                        let model_base_url = base_url.clone();
+                        tokio::spawn(async move {
+                            let result = get_json::<SessionRecord>(
+                                &client,
+                                &format!("{model_base_url}/api/sessions/{new_id}"),
+                            ).await;
+                            let _ = tx.send((new_id, result));
+                        });
                         let tx = switch_tx.clone();
                         let client = http_client.clone();
                         let history_base_url = base_url.clone();
@@ -424,7 +512,38 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     app.set_available_skills(result.unwrap_or_default());
                 }
             },
+            Some((new_id, result)) = model_rx.recv() => {
+                if app.active_session_id == Some(new_id) {
+                    if let Ok(session) = result {
+                        let default_model = config
+                            .default_model
+                            .as_deref()
+                            .filter(|id| app.available_models.iter().any(|model| model.id == *id));
+                        let saved_model = pending_model_selections
+                            .get(&new_id)
+                            .map(String::as_str)
+                            .or(session.selected_model.as_deref());
+                        apply_session_model(&mut app, saved_model, default_model);
+                    }
+                }
+            },
+            Some(result) = model_update_result_rx.recv() => {
+                if let Err(message) = result {
+                    app.status_hint = Some(message);
+                    app.status_hint_ttl = 90;
+                }
+            },
         }
+    }
+
+    drop(model_update_tx);
+    let mut model_update_task = model_update_task;
+    if tokio::time::timeout(Duration::from_secs(4), &mut model_update_task)
+        .await
+        .is_err()
+    {
+        model_update_task.abort();
+        let _ = model_update_task.await;
     }
 
     let _ = guard.restore();
@@ -667,6 +786,7 @@ fn run_message_command(
     WsCommand::SendMessage {
         session_id,
         content,
+        message_id: None,
         model: config.default_model.clone(),
     }
 }

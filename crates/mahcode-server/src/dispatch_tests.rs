@@ -61,7 +61,7 @@ where
 }
 
 /// Build `AppState` backed by an in-memory database and a fresh event bus.
-fn test_state() -> (AppState, EventBus) {
+pub(super) fn test_state() -> (AppState, EventBus) {
     let db = Arc::new(Database::open_in_memory().expect("in-memory database opens"));
     let temp_dir = TempDir::new().expect("transcript directory is created");
     let transcript_mgr = Arc::new(TranscriptManager::new(temp_dir.path()));
@@ -149,6 +149,7 @@ fn create_session(db: &Database, project_id: &str) -> (SessionId, SessionRecord)
         id: session.id,
         project_id: project_id.to_string(),
         parent_session_id: None,
+        selected_model: None,
         agent: session.agent,
         title: session.title,
         status: session.status,
@@ -275,15 +276,82 @@ async fn dispatch_rejects_requests_when_no_models_are_configured() {
     let mut rx = bus.subscribe();
     let session_id = SessionId::new();
 
-    dispatch_turn(state.clone(), session_id, "hello".to_string(), None).await;
+    dispatch_turn(
+        state.clone(),
+        session_id,
+        "first unanswered message".to_string(),
+        None,
+    )
+    .await;
 
-    let event = rx.recv().await.expect("error event published");
-    assert!(matches!(
+    let events = collect_events(&mut rx).await;
+    assert!(events.iter().any(|event| matches!(
         event,
         SystemEvent::ErrorOccurred { message, .. }
             if message.contains("no model configured")
-    ));
-    assert!(state.db.get_session(&session_id).unwrap().is_none());
+    )));
+    let error_index = events.iter().position(|event| matches!(event, SystemEvent::ErrorOccurred { message, .. } if message.contains("no model configured"))).unwrap();
+    let idle_index = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                SystemEvent::SessionStatusChanged {
+                    status: SessionStatus::Idle,
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    assert!(
+        error_index < idle_index,
+        "error must precede idle status so a later turn cannot visually overwrite it"
+    );
+    let session = state
+        .db
+        .get_session(&session_id)
+        .expect("session lookup succeeds")
+        .expect("session is created before model validation");
+    assert_eq!(session.status, SessionStatus::Idle);
+    let messages = state.db.list_messages(&session_id).expect("messages load");
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].role, Role::User);
+    assert_eq!(messages[0].content, "first unanswered message");
+
+    // After model configuration is restored, the next turn receives both
+    // user messages as separate entries in its completion history.
+    let provider = Arc::new(ScriptedProvider::new(vec![vec![
+        StreamChunk::Content("response".to_string()),
+        StreamChunk::Done(None),
+    ]]));
+    state.provider = Some(provider.clone());
+    state.models.insert(
+        "wirellm/main".to_string(),
+        crate::routes::ConfiguredModel {
+            name: Some("Main".to_string()),
+        },
+    );
+    state.default_model = Some("wirellm/main".to_string());
+
+    dispatch_turn(
+        state.clone(),
+        session_id,
+        "second message".to_string(),
+        None,
+    )
+    .await;
+
+    let requests = provider.requests();
+    let user_messages: Vec<_> = requests[0]
+        .messages
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .map(|message| message.content.as_str())
+        .collect();
+    assert_eq!(
+        user_messages,
+        vec!["first unanswered message", "second message"]
+    );
 }
 
 #[tokio::test]

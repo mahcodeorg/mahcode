@@ -315,7 +315,7 @@ impl App {
         }
 
         if self.skill_suggestions.active && !self.skill_suggestions.matches.is_empty() {
-            let rows = self.skill_suggestions.matches.len();
+            let rows = self.skill_suggestions.matches.len().saturating_mul(2);
             if let Some(popup) = suggestion_popup_rect(areas.input, rows, areas.transcript.y) {
                 crate::SkillSuggestionsWidget {
                     state: &self.skill_suggestions,

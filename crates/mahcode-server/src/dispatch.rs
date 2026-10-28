@@ -334,6 +334,7 @@ pub(crate) fn load_or_create_session(
                     id: session.id,
                     project_id: session.project_id,
                     parent_session_id: None,
+                    selected_model: None,
                     agent: session.agent,
                     title: session.title,
                     status: session.status,
@@ -359,13 +360,18 @@ pub async fn dispatch_turn(
     user_content: String,
     model: Option<String>,
 ) {
-    let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
-        Ok(id) => id,
-        Err(error) => {
-            publish_error(&state.event_bus, session_id, error.to_string());
-            return;
-        }
-    };
+    dispatch_turn_with_message_id(state, session_id, user_content, model, None, None).await;
+}
+
+/// Dispatch a websocket message, acknowledging a supplied stable ID only after persistence.
+pub async fn dispatch_turn_with_message_id(
+    state: AppState,
+    session_id: SessionId,
+    user_content: String,
+    model: Option<String>,
+    message_id: Option<MessageId>,
+    ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+) {
     // --- 1. Load or lazily create the session --------------------------------
     let (session_record, is_lazy_created) =
         match load_or_create_session(&state, session_id, &user_content) {
@@ -427,8 +433,31 @@ pub async fn dispatch_turn(
     }
 
     // --- 4. Persist the user message ----------------------------------------
-    let user_message = Message::user(session_id, user_content.clone());
-    if let Err(error) = state.db.insert_message(&user_message) {
+    let mut user_message = Message::user(session_id, user_content.clone());
+    if let Some(message_id) = message_id {
+        user_message.id = message_id;
+        match state.db.insert_message_once(&user_message) {
+            Ok(crate::db::MessageInsertResult::AlreadyPresent) => {
+                if let Some(ack_tx) = ack_tx {
+                    crate::ws::send_message_accepted(&ack_tx, message_id);
+                }
+                return;
+            }
+            Ok(crate::db::MessageInsertResult::Inserted) => {
+                if let Some(ack_tx) = ack_tx {
+                    crate::ws::send_message_accepted(&ack_tx, message_id);
+                }
+            }
+            Err(error) => {
+                publish_error(
+                    &state.event_bus,
+                    session_id,
+                    format!("failed to persist user message: {error}"),
+                );
+                return;
+            }
+        }
+    } else if let Err(error) = state.db.insert_message(&user_message) {
         publish_error(
             &state.event_bus,
             session_id,
@@ -436,6 +465,24 @@ pub async fn dispatch_turn(
         );
         return;
     }
+
+    // Keep the user's input in the transcript even when model configuration
+    // is invalid. A later send then sees this unanswered message as part of
+    // the conversation history.
+    let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
+        Ok(id) => id,
+        Err(error) => {
+            publish_error(&state.event_bus, session_id, error.to_string());
+            let _ = state
+                .db
+                .update_session_status(&session_id, SessionStatus::Idle);
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                session_id,
+                status: SessionStatus::Idle,
+            });
+            return;
+        }
+    };
 
     // --- 5. Mark the session running ----------------------------------------
     if let Err(error) = state
@@ -838,3 +885,7 @@ pub(crate) fn publish_error(bus: &EventBus, session_id: SessionId, message: Stri
 #[cfg(test)]
 #[path = "dispatch_tests.rs"]
 mod dispatch_tests;
+
+#[cfg(test)]
+#[path = "dispatch_retry_tests.rs"]
+mod dispatch_retry_tests;

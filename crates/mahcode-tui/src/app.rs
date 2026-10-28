@@ -1,9 +1,6 @@
 //! Full-screen terminal application loop.
 //!
-//! [`App`] coordinates TUI state — the transcript, the input bar, the side
-//! panel, active modals, and the double-ESC abort state machine — handles
-//! key events and server messages, and renders one frame at a time with
-//! Ratatui.
+//! [`App`] owns TUI state, handles events, and renders frames with Ratatui.
 
 use std::time::Instant;
 
@@ -20,8 +17,7 @@ use crate::{MarkdownRenderer, TranscriptItem, TuiTheme, TuiWsSender, WsCommand, 
 
 pub(crate) use self::app_modal::detect_context_limit;
 
-/// How many render ticks a transient status hint (for example "✓ Copied to
-/// clipboard") stays visible: 90 ticks at 30 FPS is about 3 seconds.
+/// Transient status-hint lifetime: about three seconds at 30 FPS.
 pub(crate) const STATUS_HINT_TTL: u64 = 90;
 
 /// Information about a tracked child subagent session.
@@ -41,8 +37,7 @@ pub struct OverseerRunInfo {
     pub duration_ms: u64,
 }
 
-/// Which inspection drawer (if any) is open on the right-hand side of the
-/// central viewport.
+/// Which inspection drawer is open on the right-hand side of the viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidePanelMode {
     /// No drawer; the transcript uses the full body width.
@@ -68,11 +63,7 @@ pub enum AbortState {
     Aborted,
 }
 
-/// An assistant turn currently being streamed for the active session.
-///
-/// Thinking deltas, content deltas, and tool invocations accumulate here
-/// until [`SystemEvent::TurnCompleted`] finalizes the item into the
-/// transcript.
+/// Accumulates a streaming assistant turn until [`SystemEvent::TurnCompleted`].
 #[derive(Clone, Debug)]
 pub(crate) struct PendingAssistant {
     /// The assistant message being streamed.
@@ -97,8 +88,7 @@ pub(crate) struct PendingTool {
     pub(crate) card: ToolCardState,
 }
 
-/// Live view-only state (transcript, streaming turn, and token usage) for a
-/// spawned child subagent session.
+/// Live view-only state for a spawned child subagent session.
 #[derive(Clone, Debug)]
 pub struct SubagentViewState {
     pub transcript: TranscriptState,
@@ -154,6 +144,11 @@ pub struct App {
     pub overseer_runs: Vec<OverseerRunInfo>,
     /// The active LLM model, shown in the header chip (`None` renders "—").
     pub active_model: Option<String>,
+    /// Configured fallback model used when a session has no saved choice.
+    pub configured_default_model: Option<String>,
+    /// Session model selection awaiting persistence by the CLI event loop.
+    pub pending_model_update: Option<(SessionId, String)>,
+    pub pending_new_session_model: Option<String>,
     /// Zero-based selected row inside the active list-based modal.
     pub modal_selected: usize,
     /// Filter text typed into the active list-based modal.
@@ -217,6 +212,9 @@ impl Default for App {
             subagents: Vec::new(),
             overseer_runs: Vec::new(),
             active_model: None,
+            configured_default_model: None,
+            pending_model_update: None,
+            pending_new_session_model: None,
             modal_selected: 0,
             modal_filter: String::new(),
             session_token_usage: TokenUsage::default(),
@@ -258,6 +256,9 @@ impl Clone for App {
             subagents: self.subagents.clone(),
             overseer_runs: self.overseer_runs.clone(),
             active_model: self.active_model.clone(),
+            configured_default_model: self.configured_default_model.clone(),
+            pending_model_update: self.pending_model_update.clone(),
+            pending_new_session_model: self.pending_new_session_model.clone(),
             modal_selected: self.modal_selected,
             modal_filter: self.modal_filter.clone(),
             session_token_usage: self.session_token_usage,
@@ -316,14 +317,14 @@ impl std::fmt::Debug for App {
     }
 }
 
-// Modal and command-suggestion handling, sliced out to keep app.rs under the
-// file-size cap. Same module as `App`, so its methods are callable on `self`.
+// Modal and command-suggestion handling.
 #[path = "app_modal.rs"]
 mod app_modal;
 
-// Queued-message handling (queue, edit, delete, auto-dispatch), sliced out
-// to keep app.rs under the file-size cap. Same module as `App`, so its
-// methods are callable on `self`.
+#[path = "app_skills.rs"]
+mod app_skills;
+
+// Queued-message handling (queue, edit, delete, auto-dispatch).
 #[path = "app_queue.rs"]
 mod app_queue;
 
@@ -399,7 +400,7 @@ impl App {
             return;
         }
 
-        if app_modal::handle_skill_suggestion_key(self, key) {
+        if app_skills::handle_skill_suggestion_key(self, key) {
             return;
         }
 
@@ -556,6 +557,9 @@ impl App {
                                 // first message.
                                 let id = SessionId::new();
                                 self.active_session_id = Some(id);
+                                if let Some(model_id) = self.pending_new_session_model.take() {
+                                    self.pending_model_update = Some((id, model_id));
+                                }
                                 id
                             }
                         };
@@ -579,6 +583,7 @@ impl App {
                             ws_sender.send(WsCommand::SendMessage {
                                 session_id,
                                 content,
+                                message_id: None,
                                 model: self.active_model.clone(),
                             });
                             self.is_running = true;
@@ -709,8 +714,8 @@ impl App {
                     self.active_session_id = session_id;
                 }
             }
-            WsServerMessage::Pong => {
-                self.connected = true;
+            WsServerMessage::Pong | WsServerMessage::MessageAccepted { .. } => {
+                self.connected = true
             }
             WsServerMessage::Error { .. } => {
                 self.connected = false;
@@ -808,9 +813,7 @@ impl App {
                     }
                     SystemEvent::SessionStatusChanged { status, .. } => {
                         if status == SessionStatus::Idle {
-                            // Drain the queue before stopping: the next queued
-                            // message starts a fresh turn and keeps the app
-                            // running.
+                            // Drain queued input before stopping.
                             if !self.dispatch_next_queued(ws_sender) {
                                 self.is_running = false;
                             }
@@ -833,9 +836,7 @@ impl App {
                         };
 
                         self.transcript.replace_at(pending.transcript_index, item);
-                        // Stay running while queued messages remain: dispatch
-                        // the next one now. Only stop when the queue is
-                        // drained.
+                        // Dispatch the next queued message before stopping.
                         if !self.dispatch_next_queued(ws_sender) {
                             self.is_running = false;
                         }

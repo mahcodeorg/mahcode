@@ -110,6 +110,7 @@ fn ws_command_serializes_with_command_tag() {
         serde_json::to_string(&WsCommand::SendMessage {
             session_id,
             content: "hello".into(),
+            message_id: None,
             model: None,
         })
         .expect("serializes"),
@@ -148,6 +149,13 @@ fn ws_server_message_serializes_with_kind_tag() {
     assert_eq!(
         serde_json::to_string(&WsServerMessage::Pong).expect("serializes"),
         r#"{"kind":"pong"}"#
+    );
+    let id = MessageId::new();
+    let accepted = serde_json::to_string(&WsServerMessage::MessageAccepted { message_id: id })
+        .expect("accepted message serializes");
+    assert_eq!(
+        serde_json::from_str::<WsServerMessage>(&accepted).unwrap(),
+        WsServerMessage::MessageAccepted { message_id: id }
     );
     assert_eq!(
         serde_json::to_string(&WsServerMessage::Subscribed { session_id: None })
@@ -213,6 +221,11 @@ async fn ping_receives_pong() {
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("command is JSON");
         assert!(matches!(command, WsCommand::Subscribe { session_id: None }));
+        send_frame(
+            &mut ws,
+            &serde_json::to_string(&WsServerMessage::Subscribed { session_id: None }).unwrap(),
+        )
+        .await;
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("command is JSON");
         assert!(matches!(command, WsCommand::Ping), "unexpected: {frame}");
@@ -220,6 +233,13 @@ async fn ping_receives_pong() {
     });
 
     sender.send(WsCommand::Ping);
+    let subscribed = timeout(Duration::from_secs(5), client.next())
+        .await
+        .expect("subscription acknowledgment arrives");
+    assert!(matches!(
+        subscribed,
+        Some(WsServerMessage::Subscribed { .. })
+    ));
     let message = timeout(Duration::from_secs(5), client.next())
         .await
         .expect("pong arrives within timeout");
@@ -420,6 +440,11 @@ async fn client_commands_reach_server() {
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("subscribe is JSON");
         assert!(matches!(command, WsCommand::Subscribe { session_id: None }));
+        send_frame(
+            &mut ws,
+            &serde_json::to_string(&WsServerMessage::Subscribed { session_id: None }).unwrap(),
+        )
+        .await;
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("cancel is JSON");
         assert!(
@@ -525,6 +550,166 @@ async fn reconnect_resubscribes_and_delivers_after_reconnect() {
 }
 
 #[tokio::test]
+async fn queued_send_message_is_delivered_after_reconnect() {
+    let session_id = SessionId::new();
+    let (url, listener) = listen().await;
+    let config = WsClientConfig {
+        url,
+        session_id: Some(session_id),
+        reconnect_interval: Duration::from_millis(500),
+    };
+    let client = TuiWsClient::connect(config).await.expect("client connects");
+    let sender = client.sender();
+    let (disconnected_tx, disconnected_rx) = tokio::sync::oneshot::channel();
+
+    let handle = tokio::spawn(async move {
+        // Connection 1: wait until the client has subscribed, then disconnect.
+        let mut ws = accept(&listener).await;
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("subscribe is JSON");
+        assert!(
+            matches!(command, WsCommand::Subscribe { session_id: Some(id) } if id == session_id)
+        );
+        drop(ws);
+        let _ = disconnected_tx.send(());
+
+        // Connection 2: the command sent during the reconnect delay must still
+        // be waiting in the client's command channel after resubscription.
+        let mut ws = accept(&listener).await;
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("subscribe is JSON");
+        assert!(
+            matches!(command, WsCommand::Subscribe { session_id: Some(id) } if id == session_id)
+        );
+        send_frame(
+            &mut ws,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("send message is JSON");
+        assert!(
+            matches!(command, WsCommand::SendMessage { session_id: id, ref content, .. }
+                if id == session_id && content == "queued while disconnected"),
+            "unexpected command: {command:?}"
+        );
+    });
+
+    timeout(Duration::from_secs(5), disconnected_rx)
+        .await
+        .expect("initial connection disconnects")
+        .expect("disconnect signal arrives");
+    // Let the client observe closure and enter its configured reconnect delay.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    sender.send(WsCommand::SendMessage {
+        session_id,
+        content: "queued while disconnected".into(),
+        message_id: None,
+        model: Some("wirellm/main".into()),
+    });
+
+    timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("reconnected server receives queued command")
+        .expect("server task does not panic");
+    drop(client);
+}
+
+#[tokio::test]
+async fn unacknowledged_message_is_resent_with_same_id_after_reconnect() {
+    let session_id = SessionId::new();
+    let (url, listener) = listen().await;
+    let client = TuiWsClient::connect(WsClientConfig {
+        url,
+        session_id: Some(session_id),
+        reconnect_interval: Duration::from_millis(30),
+    })
+    .await
+    .expect("client connects");
+    let sender = client.sender();
+    let later_sender = sender.clone();
+    let later_send = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        later_sender.send(WsCommand::SendMessage {
+            session_id,
+            content: "later message".into(),
+            message_id: None,
+            model: None,
+        });
+    });
+    let handle = tokio::spawn(async move {
+        let mut first = accept(&listener).await;
+        let _subscribe = read_text_frame(&mut first).await;
+        send_frame(
+            &mut first,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        sender.send(WsCommand::SendMessage {
+            session_id,
+            content: "retry me".into(),
+            message_id: None,
+            model: None,
+        });
+        let first_send: WsCommand =
+            serde_json::from_str(&read_text_frame(&mut first).await).unwrap();
+        let first_id = match first_send {
+            WsCommand::SendMessage {
+                message_id: Some(id),
+                ..
+            } => id,
+            command => panic!("expected stable ID on first send, got {command:?}"),
+        };
+        drop(first); // Simulate response loss after server received the message.
+
+        let mut second = accept(&listener).await;
+        let _subscribe = read_text_frame(&mut second).await;
+        // Let a newer prompt enter the client's channel before acknowledging
+        // the subscription; replay must still write the older message first.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        send_frame(
+            &mut second,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(session_id),
+            })
+            .unwrap(),
+        )
+        .await;
+        let retry: WsCommand = serde_json::from_str(&read_text_frame(&mut second).await).unwrap();
+        assert!(
+            matches!(retry, WsCommand::SendMessage { message_id: Some(id), ref content, .. }
+            if id == first_id && content == "retry me")
+        );
+        send_frame(
+            &mut second,
+            &serde_json::to_string(&WsServerMessage::MessageAccepted {
+                message_id: first_id,
+            })
+            .unwrap(),
+        )
+        .await;
+        let later: WsCommand = serde_json::from_str(&read_text_frame(&mut second).await).unwrap();
+        assert!(
+            matches!(later, WsCommand::SendMessage { ref content, .. } if content == "later message")
+        );
+        drop(second);
+        (listener, first_id)
+    });
+    let (_listener, _) = timeout(Duration::from_secs(5), handle)
+        .await
+        .unwrap()
+        .unwrap();
+    later_send.await.expect("later prompt sender completes");
+    drop(client);
+}
+
+#[tokio::test]
 async fn unparseable_frames_are_skipped() {
     let (url, listener) = listen().await;
     let config = WsClientConfig {
@@ -568,6 +753,11 @@ async fn sender_clone_delivers_over_one_connection() {
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("subscribe is JSON");
         assert!(matches!(command, WsCommand::Subscribe { session_id: None }));
+        send_frame(
+            &mut ws,
+            &serde_json::to_string(&WsServerMessage::Subscribed { session_id: None }).unwrap(),
+        )
+        .await;
         let frame = read_text_frame(&mut ws).await;
         let command: WsCommand = serde_json::from_str(&frame).expect("ping 1 is JSON");
         assert!(matches!(command, WsCommand::Ping), "unexpected: {frame}");

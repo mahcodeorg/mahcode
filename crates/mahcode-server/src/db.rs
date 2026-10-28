@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     agent TEXT NOT NULL,
     title TEXT,
     status TEXT NOT NULL,
+    selected_model TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -116,6 +117,8 @@ pub struct SessionRecord {
     pub agent: String,
     pub title: Option<String>,
     pub status: SessionStatus,
+    #[serde(default)]
+    pub selected_model: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -132,6 +135,13 @@ pub struct MessageRecord {
     pub created_at: DateTime<Utc>,
     #[serde(default)]
     pub tool_calls: Vec<ToolCallRecord>,
+}
+
+/// Result of inserting a message whose identifier came from a reconnecting client.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MessageInsertResult {
+    Inserted,
+    AlreadyPresent,
 }
 
 /// A persisted tool invocation record.
@@ -236,7 +246,7 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> 
 
 fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     // Columns: id(0), project_id(1), parent_session_id(2), agent(3),
-    // title(4), status(5), created_at(6), updated_at(7).
+    // title(4), status(5), selected_model(6), created_at(7), updated_at(8).
     let parent: Option<Uuid> = row.get(2)?;
     Ok(SessionRecord {
         id: SessionId(row.get(0)?),
@@ -245,8 +255,9 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         agent: row.get(3)?,
         title: row.get(4)?,
         status: status_from_string(&row.get::<_, String>(5)?)?,
-        created_at: timestamp_to_datetime(row.get::<_, i64>(6)?)?,
-        updated_at: timestamp_to_datetime(row.get::<_, i64>(7)?)?,
+        selected_model: row.get(6)?,
+        created_at: timestamp_to_datetime(row.get::<_, i64>(7)?)?,
+        updated_at: timestamp_to_datetime(row.get::<_, i64>(8)?)?,
     })
 }
 
@@ -372,6 +383,17 @@ impl Database {
              PRAGMA busy_timeout = 5000;\n",
         )?;
         conn.execute_batch(SCHEMA)?;
+        let has_selected_model = {
+            let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
+            let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+            columns
+                .collect::<rusqlite::Result<Vec<_>>>()?
+                .iter()
+                .any(|name| name == "selected_model")
+        };
+        if !has_selected_model {
+            conn.execute("ALTER TABLE sessions ADD COLUMN selected_model TEXT", [])?;
+        }
         Ok(Database {
             conn: Mutex::new(conn),
         })
@@ -493,7 +515,7 @@ impl Database {
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();
         match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, created_at, updated_at
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, created_at, updated_at
              FROM sessions WHERE id = ?1",
             params![id.0],
             session_from_row,
@@ -514,7 +536,7 @@ impl Database {
         let rows: Vec<SessionRecord> = match project_id {
             Some(pid) => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, created_at, updated_at
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, created_at, updated_at
                      FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, id ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
@@ -522,7 +544,7 @@ impl Database {
             }
             None => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, created_at, updated_at
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, created_at, updated_at
                      FROM sessions ORDER BY created_at ASC, id ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?
@@ -559,6 +581,23 @@ impl Database {
         let changed = conn.execute(
             "UPDATE sessions SET title = ?1 WHERE id = ?2",
             params![title, id.0],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Persist the model explicitly selected for this session.
+    pub fn update_session_selected_model(
+        &self,
+        id: &SessionId,
+        selected_model: Option<&str>,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET selected_model = ?1, updated_at = ?2 WHERE id = ?3",
+            params![selected_model, Utc::now().timestamp(), id.0],
         )?;
         if changed == 0 {
             return Err(ServerError::NotFoundSession(id.to_string()));
@@ -603,6 +642,39 @@ impl Database {
             ],
         )?;
         Ok(message.id)
+    }
+
+    /// Insert a client message exactly once, allowing an identical retry after reconnect.
+    pub fn insert_message_once(
+        &self,
+        message: &Message,
+    ) -> Result<MessageInsertResult, ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "INSERT OR IGNORE INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![message.id.0, message.session_id.0, role_to_string(message.role), message.content,
+                message.thinking, None::<String>, message.created_at.timestamp()],
+        )?;
+        if changed == 1 {
+            return Ok(MessageInsertResult::Inserted);
+        }
+        let existing: (Vec<u8>, String, String) = conn.query_row(
+            "SELECT session_id, role, content FROM messages WHERE id = ?1",
+            params![message.id.0],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        if existing.0.as_slice() == message.session_id.0.as_bytes()
+            && existing.1 == role_to_string(message.role)
+            && existing.2 == message.content
+        {
+            Ok(MessageInsertResult::AlreadyPresent)
+        } else {
+            Err(ServerError::BadRequest(format!(
+                "message id collision: {}",
+                message.id
+            )))
+        }
     }
 
     /// List every message of a session, oldest first, with any associated

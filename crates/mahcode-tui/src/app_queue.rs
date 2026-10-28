@@ -98,6 +98,7 @@ impl App {
         ws_sender.send(WsCommand::SendMessage {
             session_id,
             content: queued.content,
+            message_id: None,
             model: self.active_model.clone(),
         });
         self.is_running = true;

@@ -3,6 +3,7 @@
 //!
 //! Shared helpers live in `app_tests.rs`.
 
+use super::app_modal::start_new_session;
 use super::app_tests::{down, enter, esc, type_text, up};
 use super::{App, TuiModal};
 use crate::TuiWsSender;
@@ -58,6 +59,7 @@ fn modal_navigates_and_selects_model() {
     let sender = TuiWsSender::test_new(tx);
     let mut app = App::new();
     app.available_models = test_models();
+    app.active_session_id = Some(SessionId::new());
     app.active_modal = Some(TuiModal::ModelPicker);
 
     // Up from the top stays at the top.
@@ -79,9 +81,50 @@ fn modal_navigates_and_selects_model() {
         Some("anthropic/claude-3-5-sonnet".to_string())
     );
     assert_eq!(app.input.model_label, "Claude 3.5 Sonnet");
+    assert_eq!(
+        app.pending_model_update,
+        Some((
+            app.active_session_id.unwrap(),
+            "anthropic/claude-3-5-sonnet".to_string()
+        ))
+    );
     assert_eq!(app.active_modal, None);
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
+}
+
+#[test]
+fn new_session_model_is_queued_for_persistence_after_first_send() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.available_models = test_models();
+    app.active_modal = Some(TuiModal::ModelPicker);
+
+    app.handle_key_event(enter(), &sender);
+    assert_eq!(
+        app.pending_new_session_model.as_deref(),
+        Some("wirellm/main")
+    );
+
+    type_text(&mut app, "hello", &sender);
+    app.handle_key_event(enter(), &sender);
+    let session_id = app.active_session_id.expect("first send allocates session");
+    assert_eq!(
+        app.pending_model_update,
+        Some((session_id, "wirellm/main".to_string()))
+    );
+    assert_eq!(app.pending_new_session_model, None);
+}
+
+#[test]
+fn starting_another_new_session_discards_the_previous_draft_model() {
+    let mut app = App::new();
+    app.pending_new_session_model = Some("provider/old-draft-choice".to_string());
+
+    start_new_session(&mut app);
+
+    assert_eq!(app.pending_new_session_model, None);
 }
 
 #[test]

@@ -49,6 +49,27 @@ fn run_message_command_forwards_the_configured_model_id() {
     ));
 }
 
+#[test]
+fn session_model_hydration_validates_saved_and_default_ids() {
+    let mut app = App::new();
+    app.available_models = vec![mahcode_tui::modals::ModelSummary {
+        id: "openai/gpt-4o".to_string(),
+        provider: "openai".to_string(),
+        name: "GPT-4o".to_string(),
+    }];
+
+    apply_session_model(&mut app, Some("openai/gpt-4o"), None);
+    assert_eq!(app.active_model.as_deref(), Some("openai/gpt-4o"));
+    assert_eq!(app.input.model_label, "GPT-4o");
+
+    apply_session_model(&mut app, Some("stale/model"), Some("openai/gpt-4o"));
+    assert_eq!(app.active_model.as_deref(), Some("openai/gpt-4o"));
+
+    apply_session_model(&mut app, None, Some("not-configured"));
+    assert_eq!(app.active_model, None);
+    assert!(app.input.model_label.is_empty());
+}
+
 fn test_tmp_dir(suffix: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "mahcode-cli-handlers-test-{}-{}",

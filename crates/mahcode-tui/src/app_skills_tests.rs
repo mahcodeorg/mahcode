@@ -24,11 +24,11 @@ fn selecting_a_skill_replaces_only_the_token_and_enter_does_not_submit() {
     assert!(!app.input.buffer.contains("/workspace/.mc/skills/review"));
     assert!(!app.input.buffer.contains("Review code"));
     assert!(app.transcript.items().is_empty());
-    assert_eq!(app.input.cursor, "please @review".len());
+    assert_eq!(app.input.cursor, "please @review ".len());
 }
 
 #[test]
-fn enter_selects_the_first_highlighted_skill_and_inserts_only_its_mention() {
+fn enter_selects_the_first_highlighted_skill_and_adds_a_trailing_space() {
     let mut app = App::new();
     app.set_available_skills(vec![
         SkillSuggestion {
@@ -53,7 +53,8 @@ fn enter_selects_the_first_highlighted_skill_and_inserts_only_its_mention() {
     );
     app.handle_key_event(enter(), &ws_sender());
 
-    assert_eq!(app.input.buffer, "@issue-implementation");
+    assert_eq!(app.input.buffer, "@issue-implementation ");
+    assert_eq!(app.input.cursor, app.input.buffer.len());
     assert!(!app.input.buffer.contains("/skills/"));
     assert!(!app.input.buffer.contains("Implement an issue"));
     assert!(app.transcript.items().is_empty());
