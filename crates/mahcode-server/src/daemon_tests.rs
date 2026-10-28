@@ -3,9 +3,10 @@
 //! Lives in a sibling file per the project's mandatory test-separation rule:
 //! never at the bottom of `daemon.rs`.
 
+use std::collections::BTreeMap;
 use std::process::Command;
 
-use super::daemon::PidFile;
+use super::daemon::{PidFile, validate_chatgpt_bind_host};
 use crate::ServerError;
 use tempfile::TempDir;
 
@@ -108,4 +109,65 @@ fn daemon_config_defaults_to_persistent_data_dir_not_temp_dir() {
             config.db_path
         );
     }
+}
+
+fn configured_chatgpt_model() -> BTreeMap<String, crate::routes::ConfiguredModel> {
+    BTreeMap::from([(
+        "chatgpt/account-model".into(),
+        crate::routes::ConfiguredModel {
+            name: Some("Configured model".into()),
+        },
+    )])
+}
+
+#[test]
+fn chatgpt_model_allows_default_and_explicit_loopback_hosts() {
+    let models = configured_chatgpt_model();
+    let config = super::daemon::DaemonConfig::default();
+    assert_eq!(config.host, "127.0.0.1");
+    assert!(validate_chatgpt_bind_host(&config.host, &models).is_ok());
+    assert!(validate_chatgpt_bind_host("127.0.0.1", &models).is_ok());
+    assert!(validate_chatgpt_bind_host("::1", &models).is_ok());
+}
+
+#[test]
+fn chatgpt_model_rejects_wildcard_and_non_loopback_hosts() {
+    let models = configured_chatgpt_model();
+    for host in ["0.0.0.0", "192.0.2.10", "localhost"] {
+        let error = validate_chatgpt_bind_host(host, &models).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("require the daemon bind host to be a loopback IP")
+        );
+    }
+}
+
+#[test]
+fn non_chatgpt_models_do_not_restrict_bind_host() {
+    let models = BTreeMap::from([(
+        "openai/custom".into(),
+        crate::routes::ConfiguredModel { name: None },
+    )]);
+    assert!(validate_chatgpt_bind_host("0.0.0.0", &models).is_ok());
+}
+
+#[tokio::test]
+async fn daemon_start_rejects_non_loopback_chatgpt_configuration_before_storage() {
+    let dir = TempDir::new().expect("temp directory is created");
+    let config = super::daemon::DaemonConfig {
+        host: "0.0.0.0".into(),
+        port: 4040,
+        pid_file: dir.path().join("daemon.pid"),
+        db_path: dir.path().join("daemon.db"),
+        transcripts_dir: dir.path().join("transcripts"),
+        models: configured_chatgpt_model(),
+        default_model: Some("chatgpt/account-model".into()),
+    };
+    let error = super::daemon::start_server(config, None, None, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("loopback IP"));
+    assert!(!dir.path().join("daemon.pid").exists());
+    assert!(!dir.path().join("daemon.db").exists());
 }

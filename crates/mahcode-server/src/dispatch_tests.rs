@@ -598,6 +598,14 @@ async fn wirellm_url_resolves_to_openai_provider() {
     .await;
 }
 
+#[test]
+fn chatgpt_model_prefix_precedes_injected_provider() {
+    let (mut state, _bus) = test_state();
+    state.provider = Some(Arc::new(ScriptedProvider::new(Vec::new())));
+    let provider = super::resolve_provider_for_model(&state, "chatgpt/account-model");
+    assert_eq!(provider.provider_name(), "chatgpt");
+}
+
 #[tokio::test]
 async fn wirellm_prefix_is_stripped_from_client_model() {
     // A client-supplied `wirellm/main` model id must be normalized to `main`

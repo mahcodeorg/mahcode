@@ -61,6 +61,37 @@ fn defaults_when_no_config_files_exist() {
 }
 
 #[test]
+fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
+    let source = MahcodeConfig {
+        default_model: Some("wirellm/main".to_string()),
+        models: [(
+            "wirellm/main".to_string(),
+            ConfiguredModel {
+                name: Some("Main".to_string()),
+            },
+        )]
+        .into(),
+        wirellm_key: Some("private-key".to_string()),
+        ..Default::default()
+    };
+
+    let serialized = serialize_spawned_model_config(&source).expect("model config serializes");
+    assert!(serialized.contains("wirellm/main"));
+    assert!(!serialized.contains("private-key"));
+
+    let mut child = MahcodeConfig {
+        default_model: Some("stale/model".to_string()),
+        models: [("stale/model".to_string(), ConfiguredModel { name: None })].into(),
+        ..Default::default()
+    };
+    apply_spawned_model_config(&mut child, &serialized).expect("model config applies");
+
+    assert_eq!(child.default_model.as_deref(), Some("wirellm/main"));
+    assert_eq!(child.models, source.models);
+    assert!(child.wirellm_key.is_none());
+}
+
+#[test]
 fn global_config_overrides_defaults() {
     let tmp = temp_dir("global");
     let _ = fs::remove_dir_all(&tmp);

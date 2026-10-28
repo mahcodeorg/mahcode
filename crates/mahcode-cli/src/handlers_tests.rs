@@ -30,6 +30,25 @@ fn test_config(port: u16) -> MahcodeConfig {
     }
 }
 
+#[test]
+fn run_message_command_forwards_the_configured_model_id() {
+    let config = MahcodeConfig {
+        default_model: Some("wirellm/selected-model".to_string()),
+        ..Default::default()
+    };
+    let session_id = SessionId::new();
+
+    let command = run_message_command(session_id, "prompt".to_string(), &config);
+
+    assert!(matches!(
+        command,
+        WsCommand::SendMessage {
+            model: Some(model),
+            ..
+        } if model == "wirellm/selected-model"
+    ));
+}
+
 fn test_tmp_dir(suffix: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "mahcode-cli-handlers-test-{}-{}",

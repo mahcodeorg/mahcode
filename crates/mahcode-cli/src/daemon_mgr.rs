@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio::runtime::{Handle, Runtime};
 
-use crate::config::MahcodeConfig;
+use crate::config::{MahcodeConfig, SPAWNED_MODEL_CONFIG_ENV, serialize_spawned_model_config};
 use crate::error::CliError;
 
 /// Path of the daemon health endpoint.
@@ -80,6 +80,23 @@ fn poll_daemon_health(
     }
 }
 
+fn configure_spawned_daemon(
+    command: &mut std::process::Command,
+    config: &MahcodeConfig,
+) -> Result<(), CliError> {
+    command.env(
+        SPAWNED_MODEL_CONFIG_ENV,
+        serialize_spawned_model_config(config)?,
+    );
+    if let Some(url) = &config.wirellm_url {
+        command.env("WIRELLM_BASE_URL", url);
+    }
+    if let Some(key) = &config.wirellm_key {
+        command.env("WIRELLM_API_KEY", key);
+    }
+    Ok(())
+}
+
 pub fn ensure_daemon_running(config: &MahcodeConfig, timeout: Duration) -> Result<(), CliError> {
     let host = config.server_host();
     let port = config.server_port();
@@ -114,12 +131,7 @@ pub fn ensure_daemon_running(config: &MahcodeConfig, timeout: Duration) -> Resul
     command.stdin(std::process::Stdio::null());
     command.stdout(std::process::Stdio::null());
     command.stderr(std::process::Stdio::null());
-    if let Some(url) = &config.wirellm_url {
-        command.env("WIRELLM_BASE_URL", url);
-    }
-    if let Some(key) = &config.wirellm_key {
-        command.env("WIRELLM_API_KEY", key);
-    }
+    configure_spawned_daemon(&mut command, config)?;
     let child = command
         .spawn()
         .map_err(|e| CliError::Daemon(format!("failed to spawn daemon process: {e}")))?;

@@ -9,11 +9,57 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::{check_daemon_health, ensure_daemon_running, open_browser};
-use crate::config::MahcodeConfig;
+use super::{
+    SPAWNED_MODEL_CONFIG_ENV, check_daemon_health, configure_spawned_daemon, ensure_daemon_running,
+    open_browser,
+};
+use crate::config::{ConfiguredModel, MahcodeConfig};
 use crate::error::CliError;
 
 const HEALTH_OK: &str = r#"{"status":"ok","version":"0.1.0"}"#;
+
+#[test]
+fn spawned_daemon_receives_resolved_model_catalog_in_environment() {
+    let config = MahcodeConfig {
+        default_model: Some("wirellm/selected".to_string()),
+        models: [(
+            "wirellm/selected".to_string(),
+            ConfiguredModel {
+                name: Some("Selected".to_string()),
+            },
+        )]
+        .into(),
+        wirellm_key: Some("private-key".to_string()),
+        ..Default::default()
+    };
+    let mut command = std::process::Command::new("mahcode");
+
+    configure_spawned_daemon(&mut command, &config).expect("daemon config is attached");
+
+    let model_config = command
+        .get_envs()
+        .find_map(|(key, value)| {
+            (key == std::ffi::OsStr::new(SPAWNED_MODEL_CONFIG_ENV))
+                .then(|| value.expect("model config value is set"))
+        })
+        .expect("spawned daemon gets model config environment");
+    let model_config: serde_json::Value = serde_json::from_str(
+        model_config
+            .to_str()
+            .expect("model config environment is valid UTF-8"),
+    )
+    .expect("model config is JSON");
+    assert_eq!(model_config["default_model"], "wirellm/selected");
+    assert_eq!(
+        model_config["models"]["wirellm/selected"]["name"],
+        "Selected"
+    );
+    assert!(
+        command
+            .get_args()
+            .all(|argument| argument != std::ffi::OsStr::new("private-key"))
+    );
+}
 
 /// Builds an HTTP response with the given status line and JSON body.
 fn http_response(status_line: &str, body: &[u8]) -> Vec<u8> {

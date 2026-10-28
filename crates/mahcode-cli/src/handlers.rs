@@ -32,7 +32,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::time;
 
-use crate::cli::Commands;
+use crate::cli::{AuthAction, Commands};
 use crate::config::MahcodeConfig;
 use crate::daemon_mgr::{ensure_daemon_running, open_browser};
 use crate::error::CliError;
@@ -611,11 +611,9 @@ pub async fn handle_run(
     })
     .await
     .map_err(|e| CliError::Tui(format!("failed to connect to daemon at {ws_url}: {e}")))?;
-    client.sender().send(WsCommand::SendMessage {
-        session_id,
-        content: prompt,
-        model: None,
-    });
+    client
+        .sender()
+        .send(run_message_command(session_id, prompt, config));
 
     if let Ok(Some(WsServerMessage::Error { message })) =
         time::timeout(WS_REPLY_TIMEOUT, client.next()).await
@@ -630,6 +628,18 @@ pub async fn handle_run(
          (attach with `mahcode tui --session {session_id}`)"
     );
     Ok(())
+}
+
+fn run_message_command(
+    session_id: SessionId,
+    content: String,
+    config: &MahcodeConfig,
+) -> WsCommand {
+    WsCommand::SendMessage {
+        session_id,
+        content,
+        model: config.default_model.clone(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -712,6 +722,79 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
         Commands::Web { port, no_open } => handle_web(port, no_open, config).await,
         Commands::Tui { session } => handle_tui(session, config).await,
         Commands::Config { key } => handle_config(key, config),
+        Commands::Auth { action } => handle_auth(action).await,
+    }
+}
+
+/// Complete the local ChatGPT OAuth lifecycle without changing model config.
+pub async fn handle_auth(action: AuthAction) -> Result<(), CliError> {
+    let config_dir = mahcode_provider::chatgpt_auth::default_config_dir();
+    match action {
+        AuthAction::Login => {
+            let login = mahcode_provider::chatgpt_auth::begin_login(config_dir)
+                .await
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            println!(
+                "Opening ChatGPT sign-in in your browser. Subscription inference requires the direct-use permission; Business workspace eligibility depends on OpenAI's authorization."
+            );
+            if open_browser(&login.authorization_url).is_err() {
+                return Err(CliError::Daemon("Could not open the sign-in browser. The authorization URL was withheld because it may contain credential hints; rerun `mahcode auth login` after fixing the system browser.".into()));
+            }
+            login
+                .finish()
+                .await
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            println!(
+                "ChatGPT sign-in completed. Add a [models.\"chatgpt/<slug>\"] entry to config to use a model."
+            );
+            Ok(())
+        }
+        AuthAction::Status => match mahcode_provider::chatgpt_auth::credential_status(&config_dir)
+            .map_err(|error| CliError::Config(error.to_string()))?
+        {
+            Some((account, true)) => {
+                println!(
+                    "Connected to ChatGPT as {account}; direct subscription inference is authorized."
+                );
+                Ok(())
+            }
+            Some((account, false)) => Err(CliError::Config(format!(
+                "{account} is connected but direct subscription inference is not authorized; run `mahcode auth login` again and grant the permission"
+            ))),
+            None => {
+                println!("No ChatGPT account connected. Run `mahcode auth login`.");
+                Ok(())
+            }
+        },
+        AuthAction::Models => {
+            let models = mahcode_provider::chatgpt_auth::list_models(&config_dir)
+                .await
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            if models.is_empty() {
+                println!("No displayable models were returned for this account.");
+            } else {
+                println!(
+                    "Account model catalog only; add a model explicitly to config before use:"
+                );
+                for model in models {
+                    println!("  {}  {}", model.slug, model.display_name);
+                }
+            }
+            Ok(())
+        }
+        AuthAction::Logout => {
+            let removed = mahcode_provider::chatgpt_auth::logout(&config_dir)
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            println!(
+                "{}",
+                if removed {
+                    "ChatGPT credentials removed."
+                } else {
+                    "No ChatGPT credentials were saved."
+                }
+            );
+            Ok(())
+        }
     }
 }
 

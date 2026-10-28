@@ -206,6 +206,38 @@ fn build_provider_and_tool(
     (tool, provider, event_bus, dir)
 }
 
+fn build_routed_tool(
+    registry: AgentRegistry,
+    parent_provider: &MockProvider,
+    child_provider: &MockProvider,
+    event_bus: &EventBus,
+    workspace_root: PathBuf,
+) -> SubagentTool {
+    let parent: Arc<dyn LlmProvider> = Arc::new(parent_provider.clone());
+    let child: Arc<dyn LlmProvider> = Arc::new(child_provider.clone());
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(EchoTool::new("read")));
+    tools.register(Arc::new(EchoTool::new("write")));
+
+    SubagentTool::new(
+        registry,
+        Arc::clone(&parent),
+        tools,
+        event_bus.clone(),
+        workspace_root,
+    )
+    .with_default_model("wirellm/main")
+    .with_available_models([
+        "wirellm/main".to_string(),
+        "chatgpt/account-model".to_string(),
+    ])
+    .with_provider_resolver(move |model_id| match model_id {
+        "wirellm/main" => Some(Arc::clone(&parent)),
+        "chatgpt/account-model" => Some(Arc::clone(&child)),
+        _ => None,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // AgentProfile::parse_markdown
 // ---------------------------------------------------------------------------
@@ -473,6 +505,81 @@ async fn test_foreground_subagent_defaults_to_foreground_mode() {
 }
 
 #[tokio::test]
+async fn foreground_subagent_routes_explicit_model_to_its_configured_provider() {
+    let registry = build_registry();
+    let parent_provider = MockProvider::new();
+    let child_provider = MockProvider::new();
+    child_provider.queue_turn(ScriptedTurn {
+        content: vec!["routed through child provider".into()],
+        ..Default::default()
+    });
+    let event_bus = EventBus::default();
+    let dir = TempDir::new().unwrap();
+    let tool = build_routed_tool(
+        registry,
+        &parent_provider,
+        &child_provider,
+        &event_bus,
+        dir.path().to_path_buf(),
+    );
+
+    let result = tool
+        .execute(
+            &test_ctx(),
+            "routed-foreground",
+            json!({
+                "agent": "rust-coder",
+                "model": "chatgpt/account-model",
+                "task": "use the selected provider",
+                "mode": "foreground"
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(result.output, "routed through child provider");
+    assert!(parent_provider.requests().is_empty());
+    let child_requests = child_provider.requests();
+    assert_eq!(child_requests.len(), 1);
+    assert_eq!(child_requests[0].model, "account-model");
+}
+
+#[tokio::test]
+async fn routed_subagent_inherits_parent_default_model_and_provider() {
+    let registry = build_registry();
+    let parent_provider = MockProvider::new();
+    let child_provider = MockProvider::new();
+    parent_provider.queue_turn(ScriptedTurn {
+        content: vec!["inherited parent provider".into()],
+        ..Default::default()
+    });
+    let event_bus = EventBus::default();
+    let dir = TempDir::new().unwrap();
+    let tool = build_routed_tool(
+        registry,
+        &parent_provider,
+        &child_provider,
+        &event_bus,
+        dir.path().to_path_buf(),
+    );
+
+    let result = tool
+        .execute(
+            &test_ctx(),
+            "inherited-default",
+            json!({"agent": "rust-coder", "task": "use the parent default"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(result.output, "inherited parent provider");
+    assert!(child_provider.requests().is_empty());
+    let parent_requests = parent_provider.requests();
+    assert_eq!(parent_requests.len(), 1);
+    assert_eq!(parent_requests[0].model, "main");
+}
+
+#[tokio::test]
 async fn test_foreground_subagent_synthesizes_on_the_fly_when_profile_not_found() {
     let registry = build_registry();
     let (tool, provider, _bus, _dir) = build_provider_and_tool(registry);
@@ -550,6 +657,7 @@ async fn test_background_subagent_returns_spawned_status() {
 async fn test_background_subagent_publishes_completion_notification() {
     let registry = build_registry();
     let (tool, provider, event_bus, _dir) = build_provider_and_tool(registry);
+    let tool = tool.with_default_model("wirellm/main");
 
     provider.queue_turn(ScriptedTurn {
         content: vec!["background done".into()],
@@ -604,7 +712,62 @@ async fn test_background_subagent_publishes_completion_notification() {
 
     // The provider eventually served the child request.
     let requests = provider.requests();
-    assert!(!requests.is_empty());
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].model, "main");
+}
+
+#[tokio::test]
+async fn background_subagent_routes_explicit_model_to_its_configured_provider() {
+    let registry = build_registry();
+    let parent_provider = MockProvider::new();
+    let child_provider = MockProvider::new();
+    child_provider.queue_turn(ScriptedTurn {
+        content: vec!["background routed result".into()],
+        ..Default::default()
+    });
+    let event_bus = EventBus::default();
+    let dir = TempDir::new().unwrap();
+    let tool = build_routed_tool(
+        registry,
+        &parent_provider,
+        &child_provider,
+        &event_bus,
+        dir.path().to_path_buf(),
+    );
+    let mut events = event_bus.subscribe();
+
+    let result = tool
+        .execute(
+            &test_ctx(),
+            "routed-background",
+            json!({
+                "agent": "rust-coder",
+                "model": "chatgpt/account-model",
+                "task": "use the selected provider",
+                "mode": "background"
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(!result.is_error);
+
+    let mut completed = false;
+    for _ in 0..50 {
+        let event = tokio::time::timeout(Duration::from_millis(100), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if let SystemEvent::SubagentCompleted { success, .. } = event {
+            assert!(success);
+            completed = true;
+            break;
+        }
+    }
+    assert!(completed, "background child should complete");
+    assert!(parent_provider.requests().is_empty());
+    let child_requests = child_provider.requests();
+    assert_eq!(child_requests.len(), 1);
+    assert_eq!(child_requests[0].model, "account-model");
 }
 
 // ---------------------------------------------------------------------------

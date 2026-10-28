@@ -134,6 +134,42 @@ fn config_command_with_and_without_key() {
 }
 
 #[test]
+fn auth_commands_parse_login_status_and_logout() {
+    assert!(matches!(
+        Cli::try_parse_from(["mahcode", "auth", "login"])
+            .unwrap()
+            .resolved_command(),
+        Commands::Auth {
+            action: AuthAction::Login
+        }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["mahcode", "auth", "status"])
+            .unwrap()
+            .resolved_command(),
+        Commands::Auth {
+            action: AuthAction::Status
+        }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["mahcode", "auth", "logout"])
+            .unwrap()
+            .resolved_command(),
+        Commands::Auth {
+            action: AuthAction::Logout
+        }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["mahcode", "auth", "models"])
+            .unwrap()
+            .resolved_command(),
+        Commands::Auth {
+            action: AuthAction::Models
+        }
+    ));
+}
+
+#[test]
 fn global_options_bind_before_subcommand() {
     let cli = Cli::try_parse_from([
         "mahcode",

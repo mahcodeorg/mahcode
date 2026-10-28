@@ -15,6 +15,8 @@
 
 pub mod accumulator;
 pub mod anthropic;
+pub mod chatgpt;
+pub mod chatgpt_auth;
 pub mod error;
 pub mod gemini;
 pub mod openai;
@@ -23,6 +25,7 @@ pub mod types;
 
 pub use accumulator::StreamAccumulator;
 pub use anthropic::{AnthropicConfig, AnthropicProvider};
+pub use chatgpt::ChatGptProvider;
 pub use error::ProviderError;
 pub use gemini::{GeminiConfig, GeminiProvider};
 pub use openai::{OpenAiConfig, OpenAiProvider};
@@ -38,6 +41,6 @@ mod gemini_tests;
 #[cfg(test)]
 mod openai_tests;
 #[cfg(test)]
-mod types_tests;
-#[cfg(test)]
 mod traits_tests;
+#[cfg(test)]
+mod types_tests;

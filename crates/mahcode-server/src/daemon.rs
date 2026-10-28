@@ -6,7 +6,7 @@
 //! (or an explicit `oneshot` channel).
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::Arc;
@@ -120,6 +120,30 @@ pub struct DaemonConfig {
     pub default_model: Option<String>,
 }
 
+/// Require a loopback-only listener when ChatGPT subscription models are
+/// configured, since the daemon WebSocket currently has no authentication.
+pub(crate) fn validate_chatgpt_bind_host(
+    host: &str,
+    models: &std::collections::BTreeMap<String, crate::routes::ConfiguredModel>,
+) -> Result<(), ServerError> {
+    let has_chatgpt_model = models.keys().any(|id| {
+        id.split_once('/')
+            .is_some_and(|(provider, slug)| provider == "chatgpt" && !slug.is_empty())
+    });
+    if !has_chatgpt_model {
+        return Ok(());
+    }
+    let is_loopback = host
+        .parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback());
+    if is_loopback {
+        return Ok(());
+    }
+    Err(ServerError::BadRequest(format!(
+        "ChatGPT subscription models require the daemon bind host to be a loopback IP (127.0.0.1 or ::1), because the unauthenticated WebSocket can trigger model requests and consume subscription usage; got '{host}'"
+    )))
+}
+
 /// Returns the persistent data directory (`~/.local/share/mahcode`), falling
 /// back to `std::env::temp_dir()` only when `HOME` is unset.
 pub fn default_data_dir() -> PathBuf {
@@ -179,14 +203,22 @@ pub async fn start_server(
     wirellm_key: Option<String>,
 ) -> Result<(), ServerError> {
     // 0. Validate listen address before touching PID file or SQLite.
-    let addr: SocketAddr = format!("{}:{}", config.host, config.port)
-        .parse()
-        .map_err(|e| {
-            ServerError::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("invalid listen address: {e}"),
-            ))
-        })?;
+    let listen_address = if config
+        .host
+        .parse::<IpAddr>()
+        .is_ok_and(|address| address.is_ipv6())
+    {
+        format!("[{}]:{}", config.host, config.port)
+    } else {
+        format!("{}:{}", config.host, config.port)
+    };
+    let addr: SocketAddr = listen_address.parse().map_err(|e| {
+        ServerError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid listen address: {e}"),
+        ))
+    })?;
+    validate_chatgpt_bind_host(&config.host, &config.models)?;
 
     // 1. PID file: held for the entire lifetime of this call.
     let _pid_file = PidFile::acquire(&config.pid_file)?;

@@ -302,6 +302,16 @@ fn normalize_model_id(raw: Option<&str>) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+/// Convert a configured `provider/model-id` into the model name expected by
+/// the provider client, matching the foreground child-runner behavior.
+fn provider_model_name(model: Option<&str>) -> Option<String> {
+    model.and_then(|model| {
+        model
+            .split_once('/')
+            .map(|(_, model_name)| model_name.to_string())
+    })
+}
+
 // ---------------------------------------------------------------------------
 // SubagentTool / SpawnAgentTool
 // ---------------------------------------------------------------------------
@@ -361,6 +371,9 @@ pub struct SubagentTool {
     registry: AgentRegistry,
     /// LLM provider used by child sessions.
     provider: Arc<dyn LlmProvider>,
+    /// Optional model-aware provider router supplied by the server. When set,
+    /// child sessions use the provider for their configured model ID.
+    provider_resolver: Option<Arc<ProviderResolver>>,
     /// Parent tool registry used to build filtered child registries.
     tools: ToolRegistry,
     /// Broadcast bus for lifecycle notifications.
@@ -373,6 +386,8 @@ pub struct SubagentTool {
     /// Configured model IDs allowed for explicit/profile child model choices.
     available_models: HashSet<String>,
 }
+
+type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
 
 impl SubagentTool {
     /// Create a new [`SubagentTool`] named `"subagent"`.
@@ -387,6 +402,7 @@ impl SubagentTool {
             tool_name: "subagent",
             registry,
             provider,
+            provider_resolver: None,
             tools,
             event_bus,
             workspace_root,
@@ -413,6 +429,30 @@ impl SubagentTool {
     pub fn with_available_models(mut self, models: impl IntoIterator<Item = String>) -> Self {
         self.available_models = models.into_iter().collect();
         self
+    }
+
+    /// Route configured child model IDs to their matching provider. When the
+    /// resolver is installed, unresolved explicit model IDs fail closed.
+    pub fn with_provider_resolver(
+        mut self,
+        resolver: impl Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync + 'static,
+    ) -> Self {
+        self.provider_resolver = Some(Arc::new(resolver));
+        self
+    }
+
+    fn provider_for_profile(
+        &self,
+        profile: &AgentProfile,
+    ) -> Result<Arc<dyn LlmProvider>, ToolError> {
+        match (&self.provider_resolver, profile.model.as_deref()) {
+            (Some(resolve), Some(model_id)) => resolve(model_id).ok_or_else(|| {
+                ToolError::InvalidArguments(format!(
+                    "no provider is available for configured subagent model '{model_id}'"
+                ))
+            }),
+            _ => Ok(Arc::clone(&self.provider)),
+        }
     }
 
     /// Resolve or synthesize an [`AgentProfile`] from the invocation arguments.
@@ -555,22 +595,20 @@ impl SubagentTool {
         profile: &AgentProfile,
         child_session: Session,
         child_tools: ToolRegistry,
+        provider: Arc<dyn LlmProvider>,
     ) -> SessionRunner {
         let context_config = ContextConfig {
             system_prompt: Some(profile.system_prompt.clone()),
             instruction_files: Vec::new(),
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
-            model: profile
-                .model
-                .as_deref()
-                .and_then(|model| model.split_once('/').map(|(_, model)| model.to_string())),
+            model: provider_model_name(profile.model.as_deref()),
         };
         let context_assembler = ContextAssembler::new(context_config);
 
         SessionRunner::new(
             child_session,
-            Arc::clone(&self.provider),
+            provider,
             child_tools,
             self.event_bus.clone(),
             context_assembler,
@@ -598,7 +636,8 @@ impl SubagentTool {
             });
         }
 
-        let mut runner = self.build_child_runner(profile, child_session, child_tools);
+        let provider = self.provider_for_profile(profile)?;
+        let mut runner = self.build_child_runner(profile, child_session, child_tools, provider);
 
         let result = runner.run_turn(Some(task), cancel_token).await;
 
@@ -638,11 +677,11 @@ impl SubagentTool {
             .parent_session_id
             .expect("child session must have a parent session id");
 
-        let provider = Arc::clone(&self.provider);
+        let provider = self.provider_for_profile(profile)?;
         let event_bus = self.event_bus.clone();
         let workspace_root = self.workspace_root.clone();
         let system_prompt = profile.system_prompt.clone();
-        let model = profile.model.clone();
+        let model = provider_model_name(profile.model.as_deref());
         let agent_name = profile.name.clone();
 
         let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
@@ -714,6 +753,7 @@ impl std::fmt::Debug for SubagentTool {
             .field("workspace_root", &self.workspace_root)
             .field("default_model", &self.default_model)
             .field("provider", &"<dyn LlmProvider>")
+            .field("provider_resolver", &self.provider_resolver.is_some())
             .finish()
     }
 }

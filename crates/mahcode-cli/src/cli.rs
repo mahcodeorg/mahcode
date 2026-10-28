@@ -73,6 +73,23 @@ pub enum Commands {
         /// Configuration key to inspect (optional).
         key: Option<String>,
     },
+    /// Manage Sign in with ChatGPT credentials for subscription inference.
+    Auth {
+        #[command(subcommand)]
+        action: AuthAction,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, clap::Subcommand)]
+pub enum AuthAction {
+    /// Sign in with ChatGPT in your browser.
+    Login,
+    /// Show whether a ChatGPT account is connected.
+    Status,
+    /// Remove mahcode's saved ChatGPT credentials.
+    Logout,
+    /// Show account-specific model slugs without adding them to config.
+    Models,
 }
 
 impl Cli {

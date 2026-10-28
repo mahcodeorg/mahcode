@@ -14,7 +14,7 @@
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
 All quality gates green across all 7 crates: `cargo check --workspace` passes cleanly; `cargo test --workspace` passes **813 tests** (0 failed); `cargo clippy --workspace --all-targets -- -D warnings` zero warnings; `cargo build --bin mahcode` builds the unified binary with embedded Web UI; all tracked Rust files strictly < 1,000 lines (hard cap enforced); zero inline test modules.
-**Last Updated:** 2026-10-28 (configuration-authoritative model registry)
+**Last Updated:** 2026-10-28 (configured model routing and subscription auth)
 **Active Lead Agent:** Orchestrator / Manager
 
 ---
@@ -521,6 +521,21 @@ All quality gates green across all 7 crates: `cargo check --workspace` passes cl
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.31) |
 | Frontend | `npm run build` | **Pass — TypeScript and Vite production build** (2026-10-28, Phase 9 Unit 9.31) |
 | Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — max tracked file `app_tests.rs` 989 lines (hard cap 1,000) |
+| Phase 9 Unit 9.32 | Configured Model Routing Follow-up | **DONE** | 100% | Normalized provider/model IDs consistently for background and foreground subagents; forwarded the CLI’s resolved model ID on prompt runs; propagated the resolved model catalog/default to auto-spawned daemon children through a JSON environment value, keeping credentials out of argv. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.32) |
+| Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.32) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.32) |
+| Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — verified after this unit (hard cap 1,000) |
+| Phase 9 Unit 9.33 | ChatGPT Subscription Model Access | **DONE** | 100% | Added browser-based ChatGPT sign-in with PKCE, secure local credential storage and refresh, `auth login/status/logout` commands, and opt-in `chatgpt/<slug>` model routing. Daemon startup rejects non-loopback binds whenever ChatGPT models are configured, protecting subscription usage while WebSocket auth is absent. Added the subscription setup guide. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.33) |
+| Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.33) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.33) |
+| Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — max tracked file `app_tests.rs` 989 lines; newly added ChatGPT modules/tests are all below cap |
+| Phase 9 Unit 9.34 | Provider-Aware Subagent Model Routing | **DONE** | 100% | Routed both foreground and background child sessions using the configured provider for their explicit model ID; model lookup remains restricted to the configured catalog, and children without an explicit model inherit the parent model/provider. Added fake-provider regression tests for cross-provider foreground/background selection and parent-default inheritance. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-28, Phase 9 Unit 9.34) |
+| Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-28, Phase 9 Unit 9.34) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-28, Phase 9 Unit 9.34) |
+| Max File Size (<1000 lines) | tracked Rust `wc -l` check | **Compliant** — maximum tracked Rust file is `app_tests.rs` at 989 lines (hard cap 1,000) |
 
 ---
 

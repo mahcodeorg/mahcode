@@ -23,11 +23,13 @@ pub mod daemon_mgr;
 pub mod error;
 pub mod handlers;
 
-pub use cli::{Cli, Commands};
+pub use cli::{AuthAction, Cli, Commands};
 pub use config::{MahcodeConfig, load_config};
 pub use daemon_mgr::{check_daemon_health, ensure_daemon_running, open_browser};
 pub use error::CliError;
-pub use handlers::{dispatch, handle_config, handle_run, handle_serve, handle_tui, handle_web};
+pub use handlers::{
+    dispatch, handle_auth, handle_config, handle_run, handle_serve, handle_tui, handle_web,
+};
 
 /// Crate version, mirrored from `Cargo.toml` at build time.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

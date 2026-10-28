@@ -18,7 +18,7 @@ use mahcode_provider::{CompletionRequest, StreamChunk};
 use crate::AppState;
 use crate::dispatch::{
     load_or_create_session, load_session_history, publish_error, resolve_configured_model,
-    resolve_provider,
+    resolve_provider_for_model,
 };
 
 /// System prompt used when streaming an OpenCode-style context compaction turn.
@@ -116,7 +116,7 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
     let original_message_count = history.len();
     let tokens_before = ContextCompactor::estimate_tokens(&history);
 
-    let provider = resolve_provider(&state);
+    let provider = resolve_provider_for_model(&state, &selected_model_id);
     let normalized_model = selected_model_id
         .split_once('/')
         .expect("configured model IDs were validated")

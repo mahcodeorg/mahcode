@@ -27,7 +27,7 @@ use mahcode_core::{
     tool::ToolRegistry,
 };
 use mahcode_provider::{
-    BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
+    BoxStreamChunk, ChatGptProvider, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
     openai::{OpenAiConfig, OpenAiProvider},
 };
 use mahcode_tools::{
@@ -190,6 +190,23 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 
     debug!("no external LLM credentials configured; using built-in echo provider");
     Arc::new(EchoProvider)
+}
+
+/// Resolve the provider selected by an explicitly configured `provider/model`
+/// identifier. ChatGPT subscription inference is opt-in through the
+/// `chatgpt/` provider prefix and never changes the configured model list.
+pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Arc<dyn LlmProvider> {
+    if model_id
+        .split_once('/')
+        .is_some_and(|(provider, slug)| provider == "chatgpt" && !slug.is_empty())
+    {
+        let config_dir = mahcode_provider::chatgpt_auth::default_config_dir();
+        return Arc::new(ChatGptProvider::new(config_dir));
+    }
+    if let Some(provider) = state.provider.as_ref() {
+        return Arc::clone(provider);
+    }
+    resolve_provider(state)
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +491,7 @@ pub async fn dispatch_turn(
     let registry = AgentRegistry::discover(&workspace_root, Some(&global_agents));
 
     // --- 8. Provider + context assembler ------------------------------------
-    let provider = resolve_provider(&state);
+    let provider = resolve_provider_for_model(&state, &selected_model_id);
     let normalized_model = selected_model_id
         .split_once('/')
         .expect("configured model IDs were validated")
@@ -500,6 +517,11 @@ pub async fn dispatch_turn(
         reg
     };
 
+    // Child profiles and tool calls may select any configured model. Resolve
+    // each child's provider from the same explicit model catalog as the
+    // foreground turn, rather than reusing the parent's provider protocol.
+    let subagent_provider_state = state.clone();
+
     let spawn_agent_tool = SubagentTool::new(
         registry.clone(),
         Arc::clone(&provider),
@@ -509,7 +531,16 @@ pub async fn dispatch_turn(
     )
     .with_tool_name("spawn_agent")
     .with_default_model(selected_model_id.clone())
-    .with_available_models(state.models.keys().cloned());
+    .with_available_models(state.models.keys().cloned())
+    .with_provider_resolver({
+        let state = subagent_provider_state.clone();
+        move |model_id| {
+            state
+                .models
+                .contains_key(model_id)
+                .then(|| resolve_provider_for_model(&state, model_id))
+        }
+    });
     tools.register(Arc::new(spawn_agent_tool));
 
     let subagent_tool = SubagentTool::new(
@@ -520,7 +551,16 @@ pub async fn dispatch_turn(
         workspace_root.clone(),
     )
     .with_default_model(selected_model_id)
-    .with_available_models(state.models.keys().cloned());
+    .with_available_models(state.models.keys().cloned())
+    .with_provider_resolver({
+        let state = subagent_provider_state;
+        move |model_id| {
+            state
+                .models
+                .contains_key(model_id)
+                .then(|| resolve_provider_for_model(&state, model_id))
+        }
+    });
     tools.register(Arc::new(subagent_tool));
 
     let system_instructions = format!(
@@ -562,6 +602,7 @@ pub async fn dispatch_turn(
         updated_at: session_record.updated_at,
     };
 
+    let title_provider = Arc::clone(&provider);
     let mut runner = SessionRunner::new(
         session,
         provider,
@@ -605,7 +646,7 @@ pub async fn dispatch_turn(
         let user_prompt = user_content.clone();
         let title_model = normalized_model;
         tokio::spawn(async move {
-            let provider = resolve_provider(&state);
+            let provider = title_provider;
             let prompt = format!(
                 "Generate a concise 3 to 5 word title for a conversation starting with: {user_prompt}. Output ONLY the title."
             );

@@ -9,11 +9,15 @@
 //! Each layer overrides any field it sets (`Some` wins); fields left `None`
 //! fall through to the next higher-priority layer.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::CliError;
+
+/// Environment variable carrying the resolved model catalog to an
+/// auto-spawned daemon process.
+pub(crate) const SPAWNED_MODEL_CONFIG_ENV: &str = "MAHCODE_SPAWNED_MODEL_CONFIG";
 
 /// Top-level mahcode configuration deserialized from TOML files.
 #[derive(Debug, Clone, Deserialize)]
@@ -38,10 +42,38 @@ pub struct MahcodeConfig {
 }
 
 /// User-facing metadata for one explicitly configured model.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ConfiguredModel {
     /// Display name. When omitted, the stable model ID is displayed.
     pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct SpawnedModelConfig {
+    default_model: Option<String>,
+    #[serde(default)]
+    models: BTreeMap<String, ConfiguredModel>,
+}
+
+/// Serialize the resolved model catalog for a detached daemon child.
+pub(crate) fn serialize_spawned_model_config(config: &MahcodeConfig) -> Result<String, CliError> {
+    serde_json::to_string(&SpawnedModelConfig {
+        default_model: config.default_model.clone(),
+        models: config.models.clone(),
+    })
+    .map_err(|error| CliError::Config(format!("failed to encode daemon model config: {error}")))
+}
+
+fn apply_spawned_model_config(
+    config: &mut MahcodeConfig,
+    serialized: &str,
+) -> Result<(), CliError> {
+    let model_config: SpawnedModelConfig = serde_json::from_str(serialized).map_err(|error| {
+        CliError::Config(format!("invalid {SPAWNED_MODEL_CONFIG_ENV}: {error}"))
+    })?;
+    config.default_model = model_config.default_model;
+    config.models = model_config.models;
+    Ok(())
 }
 
 impl Default for MahcodeConfig {
@@ -167,6 +199,13 @@ pub fn load_config(
 
     if let Some(path) = custom_path {
         apply_layer(&mut config, path, true)?;
+    }
+
+    if let Some(serialized) = std::env::var_os(SPAWNED_MODEL_CONFIG_ENV) {
+        let serialized = serialized.to_str().ok_or_else(|| {
+            CliError::Config(format!("{SPAWNED_MODEL_CONFIG_ENV} must be valid UTF-8"))
+        })?;
+        apply_spawned_model_config(&mut config, serialized)?;
     }
 
     if let Some(default_model) = config.default_model.as_deref() {
