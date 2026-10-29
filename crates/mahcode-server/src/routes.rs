@@ -37,6 +37,7 @@ use crate::{
 use mahcode_agent::{CancellationToken, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
 use mahcode_provider::LlmProvider;
+use mahcode_tools::todo::TodoTool;
 
 // ---------------------------------------------------------------------------
 // Application state
@@ -52,6 +53,8 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub transcript_mgr: Arc<TranscriptManager>,
     pub active_cancellations: Arc<RwLock<HashMap<SessionId, CancellationToken>>>,
+    /// In-memory todo tools shared by every turn in a session.
+    pub todo_tools: Arc<RwLock<HashMap<SessionId, TodoTool>>>,
     /// Live user-input channels for running turns, used by the steer command.
     pub active_steers: Arc<RwLock<HashMap<SessionId, ActiveSteerSession>>>,
     /// Optional LLM provider handle. Stored behind `Arc<dyn LlmProvider>`;
@@ -69,6 +72,19 @@ pub struct AppState {
     /// Maximum retries after the initial transient provider failure.
     pub max_provider_retries: usize,
     pub event_bus: EventBus,
+}
+
+impl AppState {
+    /// Returns the session's shared todo tool, creating its checklist on the
+    /// first turn. Cloned tools share the same underlying todo store.
+    pub fn todo_tool_for_session(&self, session_id: &SessionId) -> TodoTool {
+        self.todo_tools
+            .write()
+            .expect("todo tool map lock poisoned")
+            .entry(*session_id)
+            .or_default()
+            .clone()
+    }
 }
 
 /// Live input channel and skill catalog for one running session.
@@ -308,6 +324,11 @@ async fn delete_session(
 ) -> Result<StatusCode, ServerError> {
     let session_id = parse_session_id(&id)?;
     state.db.delete_session(&session_id)?;
+    state
+        .todo_tools
+        .write()
+        .expect("todo tool map lock poisoned")
+        .remove(&session_id);
     Ok(StatusCode::NO_CONTENT)
 }
 

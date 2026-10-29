@@ -48,7 +48,7 @@ fn todo_tool_name_description_and_schema() {
                 },
                 "status": {
                     "type": "string",
-                    "description": "New status for update.",
+                    "description": "Initial status for add (defaults to pending), or replacement status for update.",
                     "enum": ["pending", "in_progress", "completed", "cancelled"],
                 },
             },
@@ -122,9 +122,7 @@ async fn todo_store_update_partial_fields_leave_others_untouched() {
 #[tokio::test]
 async fn todo_store_update_unknown_id_returns_error() {
     let store = TodoStore::new();
-    let result = store
-        .update(42, Some("x".to_string()), None)
-        .await;
+    let result = store.update(42, Some("x".to_string()), None).await;
     assert!(result.is_err());
     assert!(result.unwrap_err().contains("id 42"));
 }
@@ -150,17 +148,41 @@ async fn todo_add_returns_updated_checklist_with_ids() {
     let ctx = test_ctx();
 
     let result = tool
-        .execute(&ctx, "call-1", json!({ "action": "add", "title": "Write docs" }))
+        .execute(
+            &ctx,
+            "call-1",
+            json!({ "action": "add", "title": "Write docs" }),
+        )
         .await
         .expect("add should succeed");
     assert!(!result.is_error);
     assert_eq!(result.output, "[ ] 1 Write docs");
 
     let result = tool
-        .execute(&ctx, "call-2", json!({ "action": "add", "title": "Implement feature" }))
+        .execute(
+            &ctx,
+            "call-2",
+            json!({ "action": "add", "title": "Implement feature" }),
+        )
         .await
         .expect("add should succeed");
     assert_eq!(result.output, "[ ] 1 Write docs\n[ ] 2 Implement feature");
+}
+
+#[tokio::test]
+async fn todo_add_honors_initial_status() {
+    let tool = TodoTool::default();
+    let ctx = test_ctx();
+    let result = tool
+        .execute(
+            &ctx,
+            "call-1",
+            json!({ "action": "add", "title": "Already complete", "status": "completed" }),
+        )
+        .await
+        .expect("add with initial status should succeed");
+
+    assert_eq!(result.output, "[x] 1 Already complete");
 }
 
 #[tokio::test]
@@ -218,9 +240,13 @@ async fn todo_update_cycles_through_statuses() {
 async fn todo_update_title() {
     let tool = TodoTool::default();
     let ctx = test_ctx();
-    tool.execute(&ctx, "call-1", json!({ "action": "add", "title": "Old title" }))
-        .await
-        .expect("add");
+    tool.execute(
+        &ctx,
+        "call-1",
+        json!({ "action": "add", "title": "Old title" }),
+    )
+    .await
+    .expect("add");
     tool.execute(
         &ctx,
         "call-2",
@@ -298,7 +324,11 @@ async fn todo_update_requires_id() {
     let tool = TodoTool::default();
     let ctx = test_ctx();
     let result = tool
-        .execute(&ctx, "call-1", json!({ "action": "update", "status": "completed" }))
+        .execute(
+            &ctx,
+            "call-1",
+            json!({ "action": "update", "status": "completed" }),
+        )
         .await;
     assert!(
         matches!(result, Err(mahcode_core::ToolError::InvalidArguments(_))),
@@ -337,6 +367,29 @@ async fn todo_invalid_status_is_rejected() {
         matches!(result, Err(mahcode_core::ToolError::InvalidArguments(_))),
         "invalid status must be rejected: {result:?}"
     );
+}
+
+#[tokio::test]
+async fn todo_add_rejects_invalid_initial_status_without_adding_item() {
+    let tool = TodoTool::default();
+    let ctx = test_ctx();
+    let result = tool
+        .execute(
+            &ctx,
+            "call-1",
+            json!({ "action": "add", "title": "Task", "status": "done" }),
+        )
+        .await;
+    assert!(
+        matches!(result, Err(mahcode_core::ToolError::InvalidArguments(ref message)) if message.contains("expected one of pending, in_progress, completed, cancelled")),
+        "invalid initial status must be rejected with accepted values: {result:?}"
+    );
+
+    let listed = tool
+        .execute(&ctx, "call-2", json!({ "action": "list" }))
+        .await
+        .expect("list should succeed");
+    assert_eq!(listed.output, "No tasks.");
 }
 
 #[tokio::test]

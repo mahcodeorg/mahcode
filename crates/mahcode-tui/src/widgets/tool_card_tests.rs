@@ -98,6 +98,7 @@ fn tool_card_title_shows_status_icon_and_argument() {
     let text = all_text(&buf);
     assert!(text.contains("✓ read Cargo.toml"));
     assert!(!text.contains("Read "));
+    assert!(!text.contains("content"));
 
     // Completed write card.
     let write = ToolCardState::write("out.txt").with_output("bytes".to_string());
@@ -110,6 +111,7 @@ fn tool_card_title_shows_status_icon_and_argument() {
     let text = all_text(&buf);
     assert!(text.contains("✓ write out.txt"));
     assert!(!text.contains("Write "));
+    assert!(!text.contains("bytes"));
 
     // Running read card shows the path in the title row too.
     let running = ToolCardState::read("src/main.rs");
@@ -255,6 +257,103 @@ fn tool_card_widget_shows_short_output_when_collapsed() {
     let text = all_text(&buf);
     assert!(text.contains("secret"));
     assert!(!text.contains("hidden"));
+}
+
+#[test]
+fn read_card_hides_contents_until_expanded() {
+    let state = ToolCardState::read("src/main.rs").with_output("fn main() {}".to_string());
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
+    let text = all_text(&buf);
+    assert!(text.contains("✓ read src/main.rs"));
+    assert!(!text.contains("fn main()"));
+
+    let mut expanded = state;
+    expanded.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &expanded,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
+    assert!(all_text(&buf).contains("fn main() {}"));
+}
+
+#[test]
+fn write_card_never_shows_written_contents_even_when_expanded() {
+    let mut state = ToolCardState::write("secret.txt").with_output("private contents".to_string());
+    state.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
+    let text = all_text(&buf);
+    assert!(text.contains("✓ write secret.txt"));
+    assert!(!text.contains("private contents"));
+}
+
+#[test]
+fn expanded_failed_write_shows_its_diagnostic() {
+    let mut state = ToolCardState::write("restricted.txt")
+        .with_output("permission denied: cannot write restricted.txt")
+        .with_error();
+    state.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
+    let text = all_text(&buf);
+    assert!(text.contains("✗ write restricted.txt"));
+    assert!(text.contains("error"));
+    assert!(text.contains("permission denied"));
+}
+
+#[test]
+fn todo_card_is_one_line_until_expanded_then_shows_meaningful_details() {
+    let state = ToolCardState {
+        tool_name: "todo".to_string(),
+        arguments: json!({
+            "action": "add",
+            "title": "Create test agent profile",
+            "status": "completed"
+        }),
+        output: Some("[ ] 1 Create test agent profile".to_string()),
+        is_error: false,
+        completed: true,
+        is_expanded: false,
+    };
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 100, 6));
+    let text = all_text(&buf);
+    assert!(text.contains("✓ todo add: Create test agent profile"));
+    assert!(!text.contains("\"action\""));
+    assert!(!text.contains("[ ] 1 Create test agent profile"));
+
+    let mut expanded = state;
+    expanded.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &expanded,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 100, 10));
+    let text = all_text(&buf);
+    assert!(text.contains("action: add"));
+    assert!(text.contains("status: completed"));
+    assert!(text.contains("result"));
+    assert!(text.contains("[ ] 1 Create test agent profile"));
 }
 
 #[test]

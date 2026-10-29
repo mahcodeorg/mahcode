@@ -443,7 +443,7 @@ pub async fn dispatch_turn_with_messages(
     tools.register(Arc::new(ShellTool));
     tools.register(Arc::new(GlobTool));
     tools.register(Arc::new(GrepTool));
-    tools.register(Arc::new(TodoTool::default()));
+    tools.register(Arc::new(state.todo_tool_for_session(&session_id)));
     tools.register(Arc::new(QuestionTool));
 
     let (mcp_tools, mcp_statuses) = crate::mcp_client::discover_tools(&workspace_root).await;

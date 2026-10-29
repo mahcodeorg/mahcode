@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::RwLock;
 
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
+use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 
 // ---------------------------------------------------------------------------
 // TodoStatus
@@ -83,7 +83,7 @@ pub struct TodoArgs {
     pub id: Option<usize>,
     /// Title for `add` or `update`.
     pub title: Option<String>,
-    /// New status for `update`.
+    /// Initial status for `add` or replacement status for `update`.
     pub status: Option<String>,
 }
 
@@ -106,16 +106,16 @@ impl TodoStore {
         Self::default()
     }
 
-    /// Add a task with `title` in the `Pending` status, returning its newly
-    /// assigned `id`.
+    /// Add a pending task, returning its newly assigned `id`.
     pub async fn add(&self, title: String) -> usize {
+        self.add_with_status(title, TodoStatus::Pending).await
+    }
+
+    /// Add a task with an explicit initial status.
+    pub async fn add_with_status(&self, title: String, status: TodoStatus) -> usize {
         let mut items = self.items.write().await;
         let id = items.iter().map(|item| item.id).max().unwrap_or(0) + 1;
-        items.push(TodoItem {
-            id,
-            title,
-            status: TodoStatus::Pending,
-        });
+        items.push(TodoItem { id, title, status });
         id
     }
 
@@ -207,7 +207,7 @@ impl AsyncTool for TodoTool {
                 },
                 "status": {
                     "type": "string",
-                    "description": "New status for update.",
+                    "description": "Initial status for add (defaults to pending), or replacement status for update.",
                     "enum": ["pending", "in_progress", "completed", "cancelled"],
                 },
             },
@@ -237,14 +237,25 @@ impl AsyncTool for TodoTool {
             let output = match args.action.as_str() {
                 "add" => {
                     let title = args.title.ok_or_else(|| {
-                        ToolError::InvalidArguments("`title` is required for action `add`".to_string())
+                        ToolError::InvalidArguments(
+                            "`title` is required for action `add`".to_string(),
+                        )
                     })?;
-                    self.store.add(title).await;
+                    let status = args
+                        .status
+                        .as_deref()
+                        .map(TodoStatus::from_str)
+                        .transpose()
+                        .map_err(ToolError::InvalidArguments)?
+                        .unwrap_or(TodoStatus::Pending);
+                    self.store.add_with_status(title, status).await;
                     self.store.format_markdown().await
                 }
                 "update" => {
                     let id = args.id.ok_or_else(|| {
-                        ToolError::InvalidArguments("`id` is required for action `update`".to_string())
+                        ToolError::InvalidArguments(
+                            "`id` is required for action `update`".to_string(),
+                        )
                     })?;
                     let status = args
                         .status
@@ -266,7 +277,7 @@ impl AsyncTool for TodoTool {
                 other => {
                     return Err(ToolError::InvalidArguments(format!(
                         "unknown action `{other}`: expected one of list, add, update, clear"
-                    )))
+                    )));
                 }
             };
 

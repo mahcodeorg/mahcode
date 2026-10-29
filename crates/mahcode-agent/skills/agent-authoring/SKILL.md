@@ -1,68 +1,94 @@
 ---
 name: agent-authoring
-description: Create, inspect, or update Mahcode agent profiles in the correct project or personal location, with valid model configuration.
+description: Create or update an agent profile in the requested harness and scope, using supported fields and a validated model.
 ---
 
-# Agent profile authoring
+# Agent authoring
 
-Use this workflow when creating or changing a reusable Mahcode agent profile.
+Use this guidance when asked to create or change a reusable agent profile. The
+agent runtime and profile format must match the user's request. If the user
+means an agent for Mahcode, use Mahcode's format. Do not write a profile into a
+different harness merely because its format looks similar.
 
-## Choose the right scope
+## Choose the right scope and inspect configuration
 
-- Treat project scope as the default. Resolve the selected project root and put
-  profiles in `<project>/.mc/agents/<name>.md`.
-- Use `~/.config/mahcode/agents/<name>.md` only when the user explicitly asks
-  for a personal or global agent.
-- Never infer that an ancestor workspace directory is the project root. Check
-  the active project path before writing.
-- Before creating a Codex-related profile, inspect project `.codex/config.toml`,
-  `.codex/agents/`, and any agent files referenced by that config; then inspect
-  the user-level `~/.codex/config.toml` and referenced files. Follow declared
-  paths rather than assuming an `agents/` directory is discovered.
+- Project-local is the default. Confirm the active project root and create the
+  profile in that project's agent directory. Use a personal/global directory
+  only when the user explicitly requests it.
+- Mahcode: prefer `<project>/.mc/agents/<name>.md`; `.mahcode/agents/` is also
+  discovered. Global profiles live in `~/.config/mahcode/agents/`.
+- OpenCode: project profiles use `.opencode/agents/` (and the legacy
+  `.opencode/agent/`); user profiles use `~/.config/opencode/agents/`.
+- Claude Code: project profiles use `.claude/agents/`; user profiles use
+  `~/.claude/agents/`. Claude profile files may be nested below that directory.
+- Codex: first inspect project `.codex/config.toml`, `.codex/agents/`, and each
+  `config_file` referenced by the project config. Then inspect
+  `~/.codex/config.toml` and its referenced files. Follow the declared
+  `config_file` paths; do not assume an `agents/` directory is discovered
+  without configuration.
+- Before writing, inspect existing profiles and project instructions, check for
+  a matching agent, and update it when appropriate. Use a safe lowercase
+  kebab-case name. Never infer that a parent directory is the active project.
 
-## Check existing configuration
-
-Inspect existing agent profiles and relevant project instructions before
-writing. Prefer extending a matching project profile over creating a duplicate.
-Keep profile names safe, use lowercase kebab-case, and make the YAML `name`
-match the profile's directory/file naming convention.
-
-## Profile format
+## Mahcode format
 
 Mahcode profiles are Markdown with YAML frontmatter. Supported fields are
 `name`, `description`, optional `model`, optional `mode` (`foreground` or
-`background`), optional `tools` (allowed tool names), and optional
-`system_prompt`. Text after the frontmatter is used as the system prompt when
-`system_prompt` is omitted.
+`background`), optional `tools`, optional Claude-compatible `disallowedTools`,
+and optional `system_prompt`. If `system_prompt` is omitted, the Markdown body
+is used as the instructions.
 
 ```markdown
 ---
 name: rust-reviewer
 description: Reviews Rust changes for correctness, safety, and missing tests.
 mode: foreground
-tools:
-  - read
-  - grep
-  - glob
+tools: [read, grep, glob]
 ---
-Review the requested Rust changes. Return only evidence-backed findings with
-file and line references, ordered by severity.
+Review the requested Rust changes. Return evidence-backed findings with file
+and line references, ordered by severity.
 ```
 
-## Model selection
+For `tools` and `disallowedTools`, Mahcode accepts a YAML list or a
+comma-separated string. Tool access is limited to tools available in the
+parent session. Unknown or unavailable tool names fail closed with an error;
+they do not silently grant all tools. Claude builtins `Read`, `Write`, `Edit`,
+`Bash`, `Glob`, and `Grep` map to Mahcode's `read`, `write`, `edit`, `shell`,
+`glob`, and `grep`. Mahcode tool IDs can be used directly.
 
-- Omit `model` unless the user asks for a specific configured model. The child
-  inherits the active parent model when the profile does not specify one.
-- If a model is requested, use its exact configured ID, including the provider
-  prefix, such as `wirellm/main`. Do not guess aliases such as `main`, display
-  names, or model IDs from another runtime.
-- Check the configured model catalog before writing or dispatching the profile.
-  If the requested model is not configured, explain the exact available
-  choices and stop retrying the same invalid profile.
+## Native formats for other harnesses
 
-## Validate and report
+Use these formats only when the user asks for an agent for that harness:
 
-After writing, verify the file exists under the selected project root, parse
-its YAML frontmatter using the repository's profile rules, and verify any
-explicit model ID against the configured catalog. Then dispatch the new agent
-with a small, task-specific prompt and report its session/result to the user.
+- **OpenCode:** Markdown with YAML frontmatter in the project's
+  `.opencode/agents/` or the user's `~/.config/opencode/agents/`. Check the
+  installed OpenCode version's supported fields before relying on runtime-only
+  options.
+- **Codex:** TOML profiles referenced by `[agents.<name>] config_file` in the
+  relevant `config.toml`. Keep the profile beside the project when requested
+  and use the declared relative path. Follow that Codex version's profile
+  schema rather than copying Mahcode fields.
+- **Claude Code:** Markdown files with YAML frontmatter under `.claude/agents/`
+  or `~/.claude/agents/`. Claude's own runtime supports fields such as `name`,
+  `description`, `tools`, `disallowedTools`, and `model`; follow its current
+  schema when creating a Claude-only profile.
+
+Mahcode can discover Claude Code Markdown profiles and use their portable
+`name`, `description`, prompt body, tool allowlist/denylist, and model field.
+Mahcode maps only the listed Claude built-in tools and exact Mahcode tool IDs.
+Claude model aliases (`sonnet`, `opus`, `haiku`) are not Mahcode model IDs:
+never guess a conversion. A profile's model must be an exact ID in Mahcode's
+configured catalog, or omitted/`inherit` to use the parent model. Claude-only
+features such as permission modes, hooks, memory, skills, and MCP server
+configuration are not reproduced by Mahcode; do not imply runtime parity.
+
+## Model validation and dispatch
+
+- Omit `model` unless the user requests a particular configured model. The
+  child inherits the active parent model when no model is specified.
+- Use the exact configured ID, including its provider prefix, such as
+  `wirellm/main`. Do not substitute display names or aliases from another
+  runtime. Check the available model catalog before writing or dispatching.
+- After writing, verify the profile is under the requested project root and
+  that its format and model match the selected harness. Then dispatch it with
+  a small task-specific prompt and report the session/result.

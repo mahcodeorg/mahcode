@@ -13,7 +13,8 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header::CONTENT_TYPE};
 use chrono::Utc;
 use mahcode_agent::CancellationToken;
-use mahcode_core::{Message, Role, SessionId, SessionStatus};
+use mahcode_core::tool::AsyncTool;
+use mahcode_core::{Message, MessageId, Role, SessionId, SessionStatus, ToolContext};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -58,6 +59,7 @@ async fn harness_with_models(
         db: Arc::clone(&db),
         transcript_mgr: Arc::clone(&transcript_mgr),
         active_cancellations: Arc::clone(&cancellations),
+        todo_tools: Arc::default(),
         active_steers: Arc::default(),
         provider: None,
         wirellm_url: None,
@@ -75,6 +77,48 @@ async fn harness_with_models(
         _temp_dir: temp_dir,
         cancellations,
     }
+}
+
+#[tokio::test]
+async fn session_todo_tool_is_shared_across_turn_registries() {
+    let db = Arc::new(Database::open_in_memory().expect("in-memory database opens"));
+    let temp_dir = TempDir::new().expect("transcript base directory is created");
+    let state = AppState {
+        db,
+        transcript_mgr: Arc::new(TranscriptManager::new(temp_dir.path())),
+        active_cancellations: Arc::default(),
+        todo_tools: Arc::default(),
+        active_steers: Arc::default(),
+        provider: None,
+        wirellm_url: None,
+        wirellm_key: None,
+        models: Default::default(),
+        default_model: None,
+        max_provider_retries: 10,
+        event_bus: Default::default(),
+    };
+    let session_id = SessionId::new();
+    let workspace = temp_dir.path().to_path_buf();
+    let first_turn_tool = state.todo_tool_for_session(&session_id);
+    first_turn_tool
+        .execute(
+            &ToolContext::new(session_id, MessageId::new(), workspace.clone()),
+            "add-task",
+            json!({"action":"add", "title":"Keep this task"}),
+        )
+        .await
+        .expect("task is added");
+
+    let next_turn_tool = state.todo_tool_for_session(&session_id);
+    let result = next_turn_tool
+        .execute(
+            &ToolContext::new(session_id, MessageId::new(), workspace),
+            "list-tasks",
+            json!({"action":"list"}),
+        )
+        .await
+        .expect("task list is returned");
+    assert_eq!(result.output, "[ ] 1 Keep this task");
 }
 
 /// Issue a request and return only the status code.

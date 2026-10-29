@@ -233,6 +233,7 @@ pub async fn start_server(
         db,
         transcript_mgr,
         active_cancellations: Arc::default(),
+        todo_tools: Arc::default(),
         active_steers: Arc::default(),
         provider: None,
         models: config.models,

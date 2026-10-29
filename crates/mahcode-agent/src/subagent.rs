@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
-use tracing::{trace, warn};
+use tracing::warn;
 
 use crate::agent_registry::{AgentProfile, AgentRegistry};
 use crate::context::{ContextAssembler, ContextConfig};
@@ -306,6 +306,7 @@ impl SubagentTool {
                     model: None,
                     mode: None,
                     tools: None,
+                    disallowed_tools: None,
                     system_prompt: subagent_system_prompt(Some(name)),
                 }
             } else {
@@ -321,6 +322,7 @@ impl SubagentTool {
                 model: None,
                 mode: None,
                 tools: None,
+                disallowed_tools: None,
                 system_prompt: subagent_system_prompt(None),
             }
         };
@@ -336,10 +338,6 @@ impl SubagentTool {
         {
             base_profile.system_prompt = sys.to_string();
         }
-        if let Some(tools) = &args.tools {
-            base_profile.tools = Some(tools.clone());
-        }
-
         // Resolve model priority: explicit arg -> profile frontmatter -> parent session default_model.
         base_profile.model = normalize_model_id(args.model.as_deref())
             .or_else(|| normalize_model_id(base_profile.model.as_deref()))
@@ -356,28 +354,29 @@ impl SubagentTool {
         Ok(base_profile)
     }
 
-    /// Build a child [`ToolRegistry`] containing only the tools listed in
-    /// `allowed` (by name). When `allowed` is `None`, every parent tool is
-    /// included.
-    fn build_child_registry(&self, allowed: Option<&[String]>) -> ToolRegistry {
+    /// Build a child registry from parent tools, applying an optional allowlist
+    /// and then a denylist. Names must resolve to a known Mahcode tool; failing
+    /// closed avoids accidentally granting a broad tool set after a typo.
+    fn build_child_registry(
+        &self,
+        profile_allowed: Option<&[String]>,
+        requested_allowed: Option<&[String]>,
+        denied: Option<&[String]>,
+    ) -> Result<ToolRegistry, ToolError> {
+        let available: Vec<_> = self
+            .tools
+            .list()
+            .iter()
+            .map(|tool| tool.name().to_string())
+            .collect();
+        let names = effective_tool_names(&available, profile_allowed, requested_allowed, denied)?;
         let mut child = ToolRegistry::new();
-        match allowed {
-            Some(names) => {
-                for name in names {
-                    if let Some(tool) = self.tools.get(name) {
-                        child.register(tool);
-                    } else {
-                        trace!(tool = %name, "subagent: requested tool not found, skipping");
-                    }
-                }
-            }
-            None => {
-                for tool in self.tools.list() {
-                    child.register(tool);
-                }
+        for name in names {
+            if let Some(tool) = self.tools.get(&name) {
+                child.register(tool);
             }
         }
-        child
+        Ok(child)
     }
 
     /// Build a child [`SessionRunner`] for `profile` using `child_tools`.
@@ -585,6 +584,76 @@ impl SubagentTool {
     }
 }
 
+fn effective_tool_names(
+    available: &[String],
+    profile_allowed: Option<&[String]>,
+    requested_allowed: Option<&[String]>,
+    denied: Option<&[String]>,
+) -> Result<Vec<String>, ToolError> {
+    let available_set: HashSet<_> = available.iter().cloned().collect();
+    let profile_allowed = resolve_profile_tool_names(profile_allowed, "tools", &available_set)?;
+    let requested_allowed =
+        resolve_profile_tool_names(requested_allowed, "tools argument", &available_set)?;
+    let denied = resolve_profile_tool_names(denied, "disallowedTools", &available_set)?;
+
+    Ok(available
+        .iter()
+        .filter(|name| {
+            profile_allowed
+                .as_ref()
+                .is_none_or(|allowed| allowed.contains(name))
+                && requested_allowed
+                    .as_ref()
+                    .is_none_or(|allowed| allowed.contains(name))
+                && !denied.as_ref().is_some_and(|denied| denied.contains(name))
+        })
+        .cloned()
+        .collect())
+}
+
+fn resolve_profile_tool_names(
+    names: Option<&[String]>,
+    field: &str,
+    available: &HashSet<String>,
+) -> Result<Option<Vec<String>>, ToolError> {
+    names
+        .map(|names| {
+            names
+                .iter()
+                .map(|raw| {
+                    let name = raw.trim();
+                    if available.contains(name) {
+                        return Ok(name.to_string());
+                    }
+                    let mapped = match name.to_ascii_lowercase().as_str() {
+                        "read" => "read",
+                        "write" => "write",
+                        "edit" => "edit",
+                        "bash" | "shell" => "shell",
+                        "glob" => "glob",
+                        "grep" => "grep",
+                        _ => {
+                            return Err(ToolError::InvalidArguments(format!(
+                                "unknown subagent tool '{name}' in '{field}'; use an exact Mahcode tool ID or a supported Claude builtin (Read, Write, Edit, Bash, Glob, Grep)"
+                            )));
+                        }
+                    };
+                    if !available.contains(mapped) {
+                        return Err(ToolError::InvalidArguments(format!(
+                            "subagent tool '{name}' maps to '{mapped}', but that tool is unavailable in the parent registry"
+                        )));
+                    }
+                    Ok(mapped.to_string())
+                })
+                .collect()
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+#[path = "subagent_policy_tests.rs"]
+mod policy_tests;
+
 impl std::fmt::Debug for SubagentTool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SubagentTool")
@@ -692,9 +761,11 @@ impl AsyncTool for SubagentTool {
             let child_session =
                 Session::new(profile.name.clone(), "subagent", Some(ctx.session_id));
 
-            let allowed_tools = profile.tools.as_deref();
-            let child_tools =
-                self.build_child_registry(allowed_tools.map(|names| names.to_vec()).as_deref());
+            let child_tools = self.build_child_registry(
+                profile.tools.as_deref(),
+                args.tools.as_deref(),
+                profile.disallowed_tools.as_deref(),
+            )?;
 
             match mode {
                 "foreground" => {

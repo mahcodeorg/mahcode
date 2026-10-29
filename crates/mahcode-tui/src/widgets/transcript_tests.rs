@@ -603,7 +603,7 @@ fn transcript_widget_shows_dim_preview_when_collapsed_and_expands_on_click() {
 }
 
 #[test]
-fn clicking_tool_card_toggles_full_output() {
+fn clicking_read_tool_card_reveals_full_file_contents() {
     let mut state = TranscriptState::new();
     state.push(TranscriptItem::Assistant {
         content: String::new(),
@@ -626,9 +626,9 @@ fn clicking_tool_card_toggles_full_output() {
         };
         let buf = render_to_buffer(widget, area);
         let text = all_text(&buf);
-        assert!(text.contains("five"));
+        assert!(text.contains("✓ read cli-calc/Cargo.toml"));
+        assert!(!text.contains("one"));
         assert!(!text.contains("six"));
-        assert!(text.contains("click to expand"));
     }
 
     let mut widget = TranscriptWidget {
@@ -640,7 +640,7 @@ fn clicking_tool_card_toggles_full_output() {
         model_label: "WireLLM: Main",
     };
     assert_eq!(
-        widget.handle_click_action(3, 2),
+        widget.handle_click_action(3, 0),
         Some(TranscriptClick::ToolToggled {
             item_index: 0,
             tool_index: 0,

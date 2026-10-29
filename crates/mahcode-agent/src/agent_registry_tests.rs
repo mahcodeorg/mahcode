@@ -1,4 +1,4 @@
-use super::AgentRegistry;
+use super::{AgentProfile, AgentRegistry};
 use tempfile::TempDir;
 
 fn profile_md(name: &str, description: &str) -> String {
@@ -83,4 +83,75 @@ fn test_project_agent_roots_override_codex_global_profile() {
     let registry =
         AgentRegistry::discover_with_codex_home(workspace.path(), None, codex_home.path());
     assert_eq!(registry.get("same").unwrap().description, "Project agent");
+}
+
+#[test]
+fn test_claude_profiles_parse_tool_lists_and_comma_separated_fields() {
+    let list = AgentProfile::parse_markdown(
+        "---\nname: claude-list\ndescription: Claude list\ntools: [Read, Bash, question]\ndisallowedTools: [Write]\nmodel: inherit\n---\nUse the provided tools.",
+    )
+    .unwrap();
+    assert_eq!(list.tools.unwrap(), ["Read", "Bash", "question"]);
+    assert_eq!(list.disallowed_tools.unwrap(), ["Write"]);
+    assert_eq!(list.model.as_deref(), Some("inherit"));
+
+    let comma_separated = AgentProfile::parse_markdown(
+        "---\nname: claude-string\ntools: Read, Bash, question\ndisallowedTools: Edit, Grep\n---\nPrompt.",
+    )
+    .unwrap();
+    assert_eq!(comma_separated.tools.unwrap(), ["Read", "Bash", "question"]);
+    assert_eq!(comma_separated.disallowed_tools.unwrap(), ["Edit", "Grep"]);
+}
+
+#[test]
+fn test_claude_agents_are_discovered_recursively_and_marked_in_metadata() {
+    let workspace = TempDir::new().unwrap();
+    let codex_home = TempDir::new().unwrap();
+    let nested = workspace.path().join(".claude/agents/review/rust");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(
+        nested.join("reviewer.md"),
+        profile_md("claude-reviewer", "Reviews Rust changes"),
+    )
+    .unwrap();
+
+    let registry =
+        AgentRegistry::discover_with_codex_home(workspace.path(), None, codex_home.path());
+    let info = registry
+        .list()
+        .into_iter()
+        .find(|agent| agent.name == "claude-reviewer")
+        .unwrap();
+    assert_eq!(info.format, "claude-md");
+    assert_eq!(info.source_path, nested.join("reviewer.md"));
+}
+
+#[test]
+fn test_project_opencode_profile_precedes_explicit_global_mahcode_root() {
+    let workspace = TempDir::new().unwrap();
+    let codex_home = TempDir::new().unwrap();
+    let global = TempDir::new().unwrap();
+    let project = workspace.path().join(".opencode/agents");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(global.path()).unwrap();
+    std::fs::write(
+        project.join("same.md"),
+        profile_md("same", "Project OpenCode"),
+    )
+    .unwrap();
+    std::fs::write(
+        global.path().join("same.md"),
+        profile_md("same", "Global Mahcode"),
+    )
+    .unwrap();
+
+    let registry = AgentRegistry::discover_with_codex_home(
+        workspace.path(),
+        Some(global.path()),
+        codex_home.path(),
+    );
+    assert_eq!(
+        registry.get("same").unwrap().description,
+        "Project OpenCode"
+    );
 }

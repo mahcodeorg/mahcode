@@ -23,6 +23,9 @@ pub struct AgentProfile {
     pub mode: Option<String>,
     /// Tool names the agent is allowed to use, when restricted.
     pub tools: Option<Vec<String>>,
+    /// Tool names explicitly denied by a Claude Code profile.
+    #[serde(default)]
+    pub disallowed_tools: Option<Vec<String>>,
     /// System prompt (the body of the markdown file).
     pub system_prompt: String,
 }
@@ -70,6 +73,7 @@ impl AgentProfile {
                         model: None,
                         mode: None,
                         tools: None,
+                        disallowed_tools: None,
                         system_prompt: content.trim().to_string(),
                     });
                 }
@@ -98,6 +102,7 @@ impl AgentProfile {
             model: fm.model,
             mode: fm.mode,
             tools: fm.tools,
+            disallowed_tools: fm.disallowed_tools,
             system_prompt,
         })
     }
@@ -115,10 +120,41 @@ struct AgentProfileFrontmatter {
     model: Option<String>,
     #[serde(default)]
     mode: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_tool_names")]
     tools: Option<Vec<String>>,
+    #[serde(
+        default,
+        rename = "disallowedTools",
+        deserialize_with = "deserialize_tool_names"
+    )]
+    disallowed_tools: Option<Vec<String>>,
     #[serde(default)]
     system_prompt: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ToolNames {
+    List(Vec<String>),
+    CommaSeparated(String),
+}
+
+fn deserialize_tool_names<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<ToolNames>::deserialize(deserializer).map(|names| {
+        names.map(|names| {
+            match names {
+                ToolNames::List(names) => names,
+                ToolNames::CommaSeparated(names) => names.split(',').map(str::to_string).collect(),
+            }
+            .into_iter()
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .collect()
+        })
+    })
 }
 
 /// Split markdown content into `(frontmatter_yaml, body)`.
@@ -209,23 +245,31 @@ impl AgentRegistry {
     ) -> Self {
         let mut registry = Self::default();
         let directories = agent_directories(workspace_root, config_dir, codex_home);
+        // Keep all project roots ahead of every user-level root. In particular,
+        // project Claude/OpenCode profiles must not lose to global Mahcode ones.
         for dir in directories.iter().take(2) {
             discover_dir(dir, &mut registry);
+        }
+        if let Some(project_claude) = directories.get(2) {
+            discover_claude_dir(project_claude, &mut registry);
         }
         let configs = codex_agent_configs(workspace_root, codex_home);
         if let Some(project_config) = configs.first() {
             discover_codex_config(project_config, &mut registry);
         }
-        if let Some(project_codex_agents) = directories.get(2) {
-            discover_dir(project_codex_agents, &mut registry);
+        for dir in directories.iter().skip(3).take(3) {
+            discover_dir(dir, &mut registry);
         }
-        if let Some(global_mahcode) = directories.get(3) {
+        if let Some(global_mahcode) = directories.get(6) {
             discover_dir(global_mahcode, &mut registry);
+        }
+        if let Some(global_claude) = directories.get(7) {
+            discover_claude_dir(global_claude, &mut registry);
         }
         if let Some(global_config) = configs.get(1) {
             discover_codex_config(global_config, &mut registry);
         }
-        for dir in directories.iter().skip(4) {
+        for dir in directories.iter().skip(8) {
             discover_dir(dir, &mut registry);
         }
 
@@ -306,6 +350,57 @@ fn discover_dir(dir: &Path, registry: &mut AgentRegistry) {
     for entry in entries {
         let path = entry.path();
         discover_profile_file(&path, registry);
+    }
+}
+
+/// Claude Code discovers nested agent markdown files. Walk those directories
+/// without following symlinks so a profile tree cannot escape its configured
+/// root or recurse through a symlink cycle.
+fn discover_claude_dir(dir: &Path, registry: &mut AgentRegistry) {
+    if !std::fs::symlink_metadata(dir).is_ok_and(|metadata| metadata.file_type().is_dir()) {
+        return;
+    }
+    let mut pending = vec![dir.to_path_buf()];
+    let mut profile_files = Vec::new();
+    while let Some(current) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file()
+                && path.extension().and_then(|value| value.to_str()) == Some("md")
+            {
+                profile_files.push(path);
+            }
+        }
+    }
+    profile_files.sort();
+    for path in profile_files {
+        discover_profile_file_as(&path, "claude-md", registry);
+    }
+}
+
+fn discover_profile_file_as(path: &Path, format: &str, registry: &mut AgentRegistry) {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let fallback = path.file_stem().and_then(|value| value.to_str());
+    match AgentProfile::parse_markdown_with_fallback_name(&content, fallback) {
+        Ok(profile) if !registry.profiles.contains_key(&profile.name) => {
+            registry.insert_discovered(profile, path.to_path_buf(), format.to_string());
+        }
+        Ok(_) => {}
+        Err(error) => {
+            warn!(path = %path.display(), error = %error, "failed to parse Claude agent profile")
+        }
     }
 }
 
@@ -406,6 +501,7 @@ fn parse_codex_agent(
         model: profile.model,
         mode: None,
         tools: None,
+        disallowed_tools: None,
         system_prompt,
     })
 }

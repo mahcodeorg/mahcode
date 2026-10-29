@@ -19,6 +19,12 @@ use crate::theme::TuiTheme;
 #[path = "tool_card_tests.rs"]
 mod tool_card_tests;
 
+#[path = "tool_card_todo.rs"]
+mod tool_card_todo;
+
+#[path = "tool_card_file.rs"]
+mod tool_card_file;
+
 /// State for a tool card.
 #[derive(Clone, Debug)]
 pub struct ToolCardState {
@@ -191,6 +197,7 @@ impl<'a> ToolCardWidget<'a> {
         match self.state.tool_name.as_str() {
             "bash" | "shell" => self.render_bash(&mut lines),
             "read" | "write" => self.render_file(&mut lines),
+            "todo" => self.render_todo(&mut lines),
             "edit" | "patch" => self.render_diff(&mut lines, width),
             _ => self.render_generic(&mut lines),
         }
@@ -230,6 +237,7 @@ impl<'a> ToolCardWidget<'a> {
                     .map(|path| path.to_string())
                     .unwrap_or_default()
             ),
+            "todo" => self.todo_summary(),
             "subagent" | "spawn_agent" => {
                 let agent = self
                     .state
@@ -256,12 +264,7 @@ impl<'a> ToolCardWidget<'a> {
                 Style::default().fg(icon_style).add_modifier(Modifier::BOLD),
             ),
             Span::styled(" ", Style::default()),
-            Span::styled(
-                label,
-                Style::default()
-                    .fg(self.theme.text_primary)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(label, self.title_style(name)),
         ])
     }
 
@@ -273,35 +276,6 @@ impl<'a> ToolCardWidget<'a> {
             lines.push(
                 Span::styled(
                     "stdout",
-                    Style::default()
-                        .fg(self.theme.text_muted)
-                        .add_modifier(Modifier::BOLD),
-                )
-                .into(),
-            );
-            append_output_lines(
-                output.split_terminator('\n').map(|line| {
-                    (
-                        line.to_string(),
-                        Style::default().fg(self.theme.text_primary),
-                    )
-                }),
-                Style::default().fg(self.theme.text_muted),
-                lines,
-                self.state.is_expanded,
-            );
-        }
-    }
-
-    /// File read/write body: optional content preview, truncated to the
-    /// first 5 content lines with a muted `... (+N more lines)` line. The
-    /// path is only shown in the single-line title (`✓ read <path>`), never
-    /// repeated as a `Read <path>` / `Write <path>` body row.
-    fn render_file(&self, lines: &mut Vec<Line<'static>>) {
-        if let Some(output) = &self.state.output {
-            lines.push(
-                Span::styled(
-                    "content",
                     Style::default()
                         .fg(self.theme.text_muted)
                         .add_modifier(Modifier::BOLD),

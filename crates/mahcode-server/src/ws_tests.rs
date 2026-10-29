@@ -38,6 +38,7 @@ fn test_state() -> (AppState, EventBus) {
         db: Arc::clone(&db),
         transcript_mgr: Arc::clone(&transcript_mgr),
         active_cancellations: Arc::default(),
+        todo_tools: Arc::default(),
         active_steers: Arc::default(),
         provider: None,
         wirellm_url: None,
