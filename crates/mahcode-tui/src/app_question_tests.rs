@@ -15,10 +15,18 @@ fn question_modal_accepts_write_in_buffer() {
         vec!["light".to_string(), "dark".to_string()],
     )));
 
+    for _ in 0..2 {
+        app.handle_key_event(
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+            &ws_sender(),
+        );
+    }
+
     app.handle_key_event(char_key('d'), &ws_sender());
     app.handle_key_event(char_key('a'), &ws_sender());
     app.handle_key_event(char_key('r'), &ws_sender());
     if let Some(TuiModal::Question(question)) = &app.active_modal {
+        assert_eq!(question.focused, question.options.len());
         assert_eq!(question.buffer, "dar");
     } else {
         panic!("expected a question modal");

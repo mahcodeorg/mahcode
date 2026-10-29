@@ -738,7 +738,10 @@ async fn test_background_subagent_publishes_completion_notification() {
                     saw_completed = true;
                     assert!(success);
                     assert_eq!(parent_session_id, ctx.session_id);
-                    assert_eq!(summary.as_deref(), Some("background done"));
+                    assert_eq!(
+                        summary, None,
+                        "completion events must not duplicate reports"
+                    );
                 }
                 _ => {}
             }

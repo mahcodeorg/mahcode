@@ -31,6 +31,22 @@ pub const SUBAGENT_SYSTEM_PROMPT_TEMPLATE: &str = "You are `{name}`, an autonomo
 /// Fallback persona used when an anonymous agent has no discovered profile.
 pub const ANONYMOUS_SUBAGENT_SYSTEM_PROMPT: &str = "You are an autonomous subagent process spawned to complete a focused task. Use the available tools, verify your work, and return a clear, concise result.";
 
+/// Return contract shared by configured and on-the-fly subagents. The child
+/// runner's final assistant message is the result returned to its parent.
+pub const SUBAGENT_RETURN_PROTOCOL: &str = concat!(
+    "## Returning your result to the parent\n",
+    "Work in your isolated session and use tools to complete the assigned task. ",
+    "When finished, end your turn with a concise final assistant response containing ",
+    "the findings or outcome the parent needs. That final response is returned directly ",
+    "to the parent as the subagent result; there is no separate finish tool to call. ",
+    "Do not send intermediate reports to the parent."
+);
+
+/// Append the shared child-to-parent completion protocol to a subagent profile.
+pub fn subagent_session_prompt(profile_prompt: &str) -> String {
+    format!("{profile_prompt}\n\n{SUBAGENT_RETURN_PROTOCOL}")
+}
+
 /// Build the fallback persona for a named or anonymous subagent.
 pub fn subagent_system_prompt(name: Option<&str>) -> String {
     match name {

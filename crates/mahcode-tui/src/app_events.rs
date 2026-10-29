@@ -242,15 +242,9 @@ impl App {
                     SystemEvent::SubagentCompleted {
                         child_session_id,
                         success,
-                        summary,
                         ..
                     } => {
                         app_modal::record_subagent_completed(self, child_session_id, success);
-                        if let Some(summary) = summary {
-                            self.transcript.push(TranscriptItem::System(format!(
-                                "Subagent summary (untrusted report):\n{summary}"
-                            )));
-                        }
                     }
                     SystemEvent::QuestionRequested {
                         session_id,

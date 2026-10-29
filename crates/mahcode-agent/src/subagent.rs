@@ -15,7 +15,7 @@ use crate::context::{ContextAssembler, ContextConfig};
 use crate::discovery::{agent_directories, instruction_files};
 use crate::error::AgentError;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
-use crate::system_prompts::subagent_system_prompt;
+use crate::system_prompts::{subagent_session_prompt, subagent_system_prompt};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{EventBus, Session, SystemEvent, ToolResult};
 use mahcode_provider::LlmProvider;
@@ -615,7 +615,7 @@ impl SubagentTool {
         provider: Arc<dyn LlmProvider>,
     ) -> SessionRunner {
         let context_config = ContextConfig {
-            system_prompt: Some(profile.system_prompt.clone()),
+            system_prompt: Some(subagent_session_prompt(&profile.system_prompt)),
             instruction_files: instruction_files(&self.workspace_root, true),
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
@@ -662,24 +662,14 @@ impl SubagentTool {
         let result = runner.run_turn(Some(task), cancel_token).await;
 
         let success = matches!(result, Ok(crate::runner::TurnResult::Completed { .. }));
-        let summary = match &result {
-            Ok(crate::runner::TurnResult::Completed { final_message, .. }) => {
-                Some(final_message.content.clone())
-            }
-            Ok(crate::runner::TurnResult::QuestionAsked { .. }) => Some(
-                "The subagent requested interactive input, which is unavailable in this run."
-                    .to_string(),
-            ),
-            Err(_) => {
-                Some("The subagent failed. Inspect its child session for details.".to_string())
-            }
-        };
         if let Some(parent_session_id) = parent_session_id {
             let _ = self.event_bus.publish(SystemEvent::SubagentCompleted {
                 parent_session_id,
                 child_session_id,
                 success,
-                summary,
+                // The actual child result returns through the foreground
+                // tool result. Do not duplicate it in a parent-scoped event.
+                summary: None,
             });
         }
 
@@ -714,7 +704,7 @@ impl SubagentTool {
         let event_bus = self.event_bus.clone();
         let result_sink = self.result_sink.clone();
         let workspace_root = self.workspace_root.clone();
-        let system_prompt = profile.system_prompt.clone();
+        let system_prompt = subagent_session_prompt(&profile.system_prompt);
         let model = provider_model_name(profile.model.as_deref());
         let agent_name = profile.name.clone();
         let max_provider_retries = self.max_provider_retries;
@@ -790,7 +780,10 @@ impl SubagentTool {
                 parent_session_id,
                 child_session_id,
                 success,
-                summary: Some(summary),
+                // Background reports are persisted for delivery into the
+                // parent's next model context, not broadcast as a transcript
+                // payload to the parent chat.
+                summary: None,
             });
 
             if let Err(error) = result {

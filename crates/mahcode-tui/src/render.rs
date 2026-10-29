@@ -9,12 +9,12 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Clear, Paragraph, Widget};
+use ratatui::widgets::{Block, Paragraph, Widget};
 use std::sync::atomic::Ordering;
 
 use crate::app::{AbortState, App, SidePanelMode};
-use crate::layout::{layout, modal_rect};
-use crate::modals::{ModalWidget, TuiModal};
+use crate::layout::layout;
+use crate::modals::ModalWidget;
 use crate::telemetry::shorten_cwd;
 use crate::widgets::commands::suggestion_popup_rect;
 use crate::widgets::{CommandSuggestionsWidget, InputWidget, TranscriptWidget};
@@ -414,21 +414,6 @@ impl App {
 
         // ---- modal overlay ----
         if let Some(modal) = &self.active_modal {
-            // List modals (model picker, sessions) are 75% x 70% of the
-            // terminal, clamped to 76–86 columns by 20–26 rows and centered
-            // on the whole window; other modals keep the previous sizing.
-            let popup = match modal {
-                TuiModal::ModelPicker | TuiModal::Sessions => {
-                    modal_rect(area, 75, 70, 76, 86, 20, 26)
-                }
-                // The question widget computes its own bottom-sheet rectangle
-                // from the full terminal area so it can cover the composer.
-                TuiModal::Question(_) => area,
-                _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
-            };
-            if !matches!(modal, TuiModal::Question(_)) {
-                Clear.render(popup, buf);
-            }
             ModalWidget {
                 modal,
                 theme: &self.theme,
@@ -436,8 +421,9 @@ impl App {
                 selected: self.modal_selected,
                 available_sessions: &self.available_sessions,
                 available_models: &self.available_models,
+                tick: self.input.tick,
             }
-            .render(popup, buf);
+            .render(area, buf);
         }
     }
 }

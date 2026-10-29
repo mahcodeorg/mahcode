@@ -3,7 +3,8 @@
 use super::system_prompts::{
     ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, COMPACT_OVERSEER_PROMPT, DEFAULT_COMPACTION_PROMPT,
     DEFAULT_OVERSEER_PROMPT, MANAGER_SYSTEM_PROMPT_TEMPLATE, MANUAL_COMPACTION_SYSTEM_PROMPT,
-    ONSTOP_OVERSEER_PROMPT, WATCHER_OVERSEER_PROMPT, manager_system_prompt, subagent_system_prompt,
+    ONSTOP_OVERSEER_PROMPT, SUBAGENT_RETURN_PROTOCOL, WATCHER_OVERSEER_PROMPT,
+    manager_system_prompt, subagent_session_prompt, subagent_system_prompt,
 };
 
 #[test]
@@ -26,6 +27,16 @@ fn subagent_fallback_prompts_cover_named_and_anonymous_agents() {
         subagent_system_prompt(None),
         ANONYMOUS_SUBAGENT_SYSTEM_PROMPT
     );
+}
+
+#[test]
+fn subagent_final_response_is_the_parent_return_value() {
+    let prompt = subagent_session_prompt("Configured reviewer instructions.");
+
+    assert!(prompt.starts_with("Configured reviewer instructions."));
+    assert!(prompt.contains(SUBAGENT_RETURN_PROTOCOL));
+    assert!(prompt.contains("there is no separate finish tool to call"));
+    assert!(prompt.contains("Do not send intermediate reports to the parent."));
 }
 
 #[test]

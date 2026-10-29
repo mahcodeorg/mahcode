@@ -116,11 +116,15 @@ fn subagent_status_updates_on_completed_and_failed_events() {
             parent_session_id: parent,
             child_session_id: child,
             success: true,
-            summary: None,
+            summary: Some("Detailed child findings belong in its inspected session.".to_string()),
         }),
         &ws_sender(),
     );
     assert_eq!(app.subagents[0].status, "completed");
+    assert!(
+        app.transcript.items().is_empty(),
+        "completion payload should not be duplicated into the parent transcript"
+    );
 
     let failing = SessionId::new();
     app.handle_server_message(

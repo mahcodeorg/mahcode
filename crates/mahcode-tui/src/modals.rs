@@ -12,9 +12,9 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, Padding, Paragraph, Widget};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Widget};
 
 use crate::layout::modal_rect;
 #[path = "question_modal.rs"]
@@ -128,6 +128,8 @@ pub struct ModalWidget<'a> {
     pub available_sessions: &'a [SessionSummary],
     /// Models explicitly configured in the daemon.
     pub available_models: &'a [ModelSummary],
+    /// Render tick used to blink the search caret.
+    pub tick: u64,
 }
 
 impl<'a> ModalWidget<'a> {
@@ -169,7 +171,9 @@ impl<'a> Widget for ModalWidget<'a> {
 
         let mut block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(96, 96, 112)))
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(self.theme.border))
+            .style(Style::default().bg(self.theme.surface))
             .padding(Padding::new(2, 2, 1, 1));
         // List-based modals draw their own header line (title left, `esc`
         // right); the remaining variants use the block title.
@@ -194,6 +198,7 @@ impl<'a> Widget for ModalWidget<'a> {
                     selected: self.selected,
                     header_title: "Select model",
                     bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+                    tick: self.tick,
                 },
             ),
             TuiModal::Sessions => {
@@ -212,6 +217,7 @@ impl<'a> Widget for ModalWidget<'a> {
                         selected: self.selected,
                         header_title: "Select session",
                         bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+                        tick: self.tick,
                     },
                 );
             }
@@ -268,6 +274,8 @@ struct ListModalContent<'a> {
     header_title: &'a str,
     /// Bottom action bar hint pinned to the last inner row.
     bottom_hint: &'a str,
+    /// Render tick for blinking the search caret.
+    tick: u64,
 }
 
 /// Render a categorized, focused-search list modal in the OpenCode style.
@@ -292,6 +300,7 @@ fn render_list_modal(
         selected,
         header_title,
         bottom_hint,
+        tick,
     } = content;
     let max_x = inner.x.saturating_add(inner.width);
     let bottom_y = inner.y.saturating_add(inner.height.saturating_sub(1));
@@ -350,8 +359,7 @@ fn render_list_modal(
         Style::default().fg(theme.text_muted),
     );
 
-    // 2. Focused search row: `Search <filter>█` with a steady cyan block
-    //    caret immediately after the filter text.
+    // 2. Focused search row: `Search <filter>` with a blinking block caret.
     let search_y = inner.y.saturating_add(1);
     write_text(
         buf,
@@ -371,10 +379,10 @@ fn render_list_modal(
         Style::default().fg(theme.text_primary),
     );
     let caret_x = search_label_x.saturating_add(Span::raw(filter).width() as u16);
-    if caret_x < max_x {
+    if caret_x < max_x && tick % 30 < 18 {
         let cell = &mut buf[(caret_x, search_y)];
         cell.set_symbol("█");
-        cell.set_style(Style::default().fg(theme.accent));
+        cell.set_style(Style::default().fg(theme.bg).bg(theme.accent));
     }
 
     // 3. Gap before the sections is implicit in content_start_y.

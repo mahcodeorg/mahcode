@@ -7,7 +7,7 @@ use super::*;
 use crate::modal_rect;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier};
+use ratatui::style::Modifier;
 use ratatui::widgets::{Block, Borders, Padding, Widget};
 
 fn theme() -> TuiTheme {
@@ -67,6 +67,7 @@ fn render_modal(modal: &TuiModal, area: Rect) -> Buffer {
         selected: 0,
         available_sessions: &[],
         available_models: &[],
+        tick: 0,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -176,7 +177,7 @@ fn structured_question_renders_descriptions_and_recommendation_badges() {
 
     assert!(text.contains("Inspect source files"));
     assert!(text.contains("Recommended"));
-    assert!(text.contains("enter select"));
+    assert!(text.contains("type custom answer"));
 }
 
 #[test]
@@ -198,9 +199,11 @@ fn structured_question_navigation_toggle_and_single_recommendation_work() {
     state.toggle_focused();
     assert_eq!(state.selected, vec![2]);
     state.move_focus(20);
-    assert_eq!(state.focused, 2);
+    assert_eq!(state.focused, 3);
     state.move_focus(-20);
     assert_eq!(state.focused, 0);
+    state.move_focus(20);
+    assert_eq!(state.focused, state.options.len());
 }
 
 #[test]
@@ -229,6 +232,7 @@ fn help_modal_clears_backdrop_around_content() {
         selected: 0,
         available_sessions: &[],
         available_models: &[],
+        tick: 0,
     };
     Widget::render(widget, area, &mut buf);
 
@@ -272,7 +276,7 @@ fn question_modal_renders_prompt_options_and_buffer() {
     assert!(text.contains("Theme:"));
     assert!(text.contains("1. light"));
     assert!(text.contains("2. dark"));
-    assert!(text.contains("tab preview"));
+    assert!(text.contains("tab review"));
 
     let mut state = state;
     state.selected.push(1);
@@ -286,6 +290,67 @@ fn question_modal_renders_prompt_options_and_buffer() {
     state.insert_char('b');
     let buf = render_modal(&TuiModal::Question(state), Rect::new(0, 0, 60, 20));
     assert!(buf_text(&buf).contains("> ab"));
+}
+
+#[test]
+fn question_custom_answer_row_is_focusable_and_shows_a_blinking_input() {
+    let mut state = QuestionState::from_prompt(
+        "Question",
+        "What should I do?",
+        vec![QuestionOption::new("first"), QuestionOption::new("second")],
+        false,
+    );
+    state.move_focus(2);
+    assert_eq!(state.focused, state.options.len());
+
+    let area = Rect::new(0, 0, 80, 24);
+    let visible = render_modal(&TuiModal::Question(state.clone()), area);
+    let visible_text = buf_text(&visible);
+    assert!(visible_text.contains("› 3. Type your own answer"));
+    assert!(visible_text.contains("Write your answer"));
+    assert!(visible_text.contains("█"));
+
+    state.tick = 20;
+    let hidden = render_modal(&TuiModal::Question(state), area);
+    assert!(!buf_text(&hidden).contains("█"));
+}
+
+#[test]
+fn question_preview_formats_choices_and_free_text_on_separate_rows() {
+    let mut state = QuestionState::from_prompt(
+        "Question",
+        "What should I do?",
+        vec![QuestionOption::new("Build a CLI calculator")],
+        false,
+    );
+    state.selected.push(0);
+    state.buffer = "good it works".to_string();
+    state.cursor = state.buffer.len();
+    state.preview = true;
+
+    let area = Rect::new(0, 0, 100, 30);
+    let popup = question_modal::question_rect(area, &state);
+    let buf = render_modal(&TuiModal::Question(state), area);
+    let lines = (popup.y..popup.y + popup.height)
+        .map(|y| {
+            (popup.x..popup.x + popup.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>();
+
+    assert!(
+        popup.height < 12,
+        "preview popup should fit its content: {popup:?}"
+    );
+    assert!(lines.iter().any(|line| line.contains("Selected choices")));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("• Build a CLI calculator"))
+    );
+    assert!(lines.iter().any(|line| line.contains("Your answer")));
+    assert!(lines.iter().any(|line| line.contains("good it works")));
 }
 
 #[test]
@@ -375,6 +440,7 @@ fn render_model_picker(area: Rect, filter: &str, selected: usize) -> Buffer {
         selected,
         available_sessions: &[],
         available_models: &demo_models(),
+        tick: 0,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -394,6 +460,7 @@ fn render_sessions(
         selected,
         available_sessions,
         available_models: &[],
+        tick: 0,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -440,14 +507,39 @@ fn model_picker_search_row_renders_filter_and_cyan_caret() {
     let caret_x = inner.x.saturating_add(7); // len("Search ")
     let caret = buf.cell((caret_x, search_y)).unwrap();
     assert_eq!(caret.symbol(), "█");
-    assert_eq!(caret.style().fg, Some(theme.accent));
+    assert_eq!(caret.style().fg, Some(theme.bg));
+    assert_eq!(caret.style().bg, Some(theme.accent));
 
     // Typed filter: `Search wire█`.
     let buf = render_model_picker(area, "wire", 0);
     assert!(buf_text(&buf).contains("Search wire█"));
     let caret = buf.cell((inner.x.saturating_add(11), search_y)).unwrap(); // 7 + len("wire")
     assert_eq!(caret.symbol(), "█");
-    assert_eq!(caret.style().fg, Some(theme.accent));
+    assert_eq!(caret.style().fg, Some(theme.bg));
+    assert_eq!(caret.style().bg, Some(theme.accent));
+}
+
+#[test]
+fn model_picker_search_caret_blinks_with_the_session_search_caret() {
+    let area = Rect::new(0, 0, 80, 24);
+    let (_popup, inner) = focused_modal_geometry(area);
+    let mut buf = Buffer::filled(area, Cell::from(' '));
+    let widget = ModalWidget {
+        modal: &TuiModal::Sessions,
+        theme: &theme(),
+        filter: "",
+        selected: 0,
+        available_sessions: &demo_sessions(),
+        available_models: &[],
+        tick: 20,
+    };
+    Widget::render(widget, area, &mut buf);
+
+    let caret = buf
+        .cell((inner.x.saturating_add(7), inner.y.saturating_add(1)))
+        .unwrap();
+    assert_eq!(caret.symbol(), " ");
+    assert_eq!(caret.style().bg, Some(theme().surface));
 }
 
 #[test]
@@ -617,7 +709,7 @@ fn sessions_modal_renders_header_search_and_rows() {
     let cell = buf.cell((badge_x, mahcode_y)).unwrap();
     assert_eq!(cell.symbol(), "[");
     assert_eq!(cell.style().fg, Some(theme.success));
-    assert_eq!(cell.style().bg, Some(Color::Reset));
+    assert_eq!(cell.style().bg, Some(theme.surface));
 
     // web app ([idle]) uses a muted badge.
     let badge_x = inner
@@ -627,7 +719,7 @@ fn sessions_modal_renders_header_search_and_rows() {
     let cell = buf.cell((badge_x, webapp_y)).unwrap();
     assert_eq!(cell.symbol(), "[");
     assert_eq!(cell.style().fg, Some(theme.text_muted));
-    assert_eq!(cell.style().bg, Some(Color::Reset));
+    assert_eq!(cell.style().bg, Some(theme.surface));
 }
 
 #[test]
@@ -700,15 +792,15 @@ fn filter_cursor_cell_is_cyan_even_without_filter() {
     let (_popup, inner) = focused_modal_geometry(area);
     let theme = theme();
 
-    // The dedicated search row always ends with a cyan block caret. The
-    // caret carries no background (terminal default shows through).
+    // The focused search row shows a cyan block caret on the visible part of
+    // its blink cycle.
     let buf = render_model_picker(area, "", 0);
     let caret = buf
         .cell((inner.x.saturating_add(7), inner.y.saturating_add(1)))
         .unwrap();
     assert_eq!(caret.symbol(), "█");
-    assert_eq!(caret.style().fg, Some(theme.accent));
-    assert_eq!(caret.style().bg, Some(Color::Reset));
+    assert_eq!(caret.style().fg, Some(theme.bg));
+    assert_eq!(caret.style().bg, Some(theme.accent));
 }
 
 #[test]
@@ -739,6 +831,7 @@ fn list_modal_scrolls_keep_selected_row_in_viewport() {
             selected: 24,
             header_title: "Select session",
             bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+            tick: 0,
         },
     );
 
@@ -793,6 +886,7 @@ fn list_modal_without_scrolling_is_unchanged() {
             selected: 0,
             header_title: "Select session",
             bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+            tick: 0,
         },
     );
 

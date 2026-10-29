@@ -206,11 +206,31 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Enter => question.toggle_focused(),
-        KeyCode::Backspace if !question.preview => {
+        KeyCode::Left
+            if !question.preview
+                && question.mode == QuestionMode::Interactive
+                && question.focused == question.options.len() =>
+        {
+            question.cursor_left();
+        }
+        KeyCode::Right
+            if !question.preview
+                && question.mode == QuestionMode::Interactive
+                && question.focused == question.options.len() =>
+        {
+            question.cursor_right();
+        }
+        KeyCode::Backspace
+            if !question.preview
+                && (question.mode == QuestionMode::Rename
+                    || question.focused == question.options.len()) =>
+        {
             let _ = question.backspace();
         }
         KeyCode::Char(c)
             if !question.preview
+                && (question.mode == QuestionMode::Rename
+                    || question.focused == question.options.len())
                 && !key.modifiers.intersects(
                     KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
                 ) =>

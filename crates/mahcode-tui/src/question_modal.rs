@@ -76,6 +76,8 @@ pub struct QuestionState {
     pub preview: bool,
     /// Whether this is the legacy rename prompt with immediate Enter submit.
     pub mode: QuestionMode,
+    /// Render tick used to blink the free-text caret.
+    pub tick: u64,
 }
 
 impl QuestionState {
@@ -159,16 +161,39 @@ impl QuestionState {
 
     /// Moves the option highlight in the requested direction.
     pub fn move_focus(&mut self, delta: isize) {
-        if self.options.is_empty() {
-            self.focused = 0;
-            return;
-        }
+        // The final focusable row is the free-text answer, including when the
+        // question has no listed choices.
+        let last = self.options.len();
         self.focused = if delta < 0 {
             self.focused.saturating_sub(delta.unsigned_abs())
         } else {
             self.focused.saturating_add(delta as usize)
         }
-        .min(self.options.len() - 1);
+        .min(last);
+    }
+
+    /// Moves the write-in cursor one character left.
+    pub fn cursor_left(&mut self) {
+        if self.cursor == 0 || self.cursor > self.buffer.len() {
+            return;
+        }
+        let previous = self.buffer[..self.cursor]
+            .char_indices()
+            .next_back()
+            .map(|(index, _)| index);
+        if let Some(previous) = previous {
+            self.cursor = previous;
+        }
+    }
+
+    /// Moves the write-in cursor one character right.
+    pub fn cursor_right(&mut self) {
+        if self.cursor >= self.buffer.len() {
+            return;
+        }
+        if let Some(next) = self.buffer[self.cursor..].chars().next() {
+            self.cursor += next.len_utf8();
+        }
     }
 
     /// Toggles the highlighted option. Single-choice questions replace the
@@ -253,32 +278,22 @@ pub(super) fn render_question(
     }
 
     if question.preview {
-        let answer = question.preview_answer();
-        let lines = vec![
-            Line::from(Span::styled(
-                question.prompt.as_str(),
-                Style::default()
-                    .fg(theme.text_primary)
-                    .add_modifier(Modifier::BOLD),
-            )),
-            Line::from(""),
-            Line::from(Span::styled(
-                if answer.is_empty() {
-                    "No answer selected".to_string()
-                } else {
-                    answer
-                },
-                Style::default().fg(theme.text_primary),
-            )),
-            Line::from(""),
-            Line::from(Span::styled(
-                "Tab: edit    Enter: submit    Esc: edit",
-                Style::default().fg(theme.text_muted),
-            )),
-        ];
+        let lines = preview_render_lines(question, theme);
+        let body = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            inner.height.saturating_sub(2),
+        );
         Paragraph::new(Text::from(lines))
             .wrap(ratatui::widgets::Wrap { trim: true })
-            .render(inner, buf);
+            .render(body, buf);
+        render_question_footer(
+            inner,
+            buf,
+            theme,
+            "↑↓ choose   Tab edit   Enter submit   Esc edit",
+        );
         return;
     }
 
@@ -344,33 +359,52 @@ pub(super) fn render_question(
             Style::default().fg(theme.text_muted),
         )));
     }
+    let write_in_focused = question.focused == question.options.len();
     lines.push(Line::from(vec![
         Span::styled(
-            format!("  {}. ", question.options.len() + 1),
-            Style::default().fg(theme.accent),
+            format!(
+                "{}{}. ",
+                if write_in_focused { "› " } else { "  " },
+                question.options.len() + 1
+            ),
+            Style::default().fg(if write_in_focused {
+                theme.accent
+            } else {
+                theme.text_muted
+            }),
         ),
-        Span::styled("Type your own answer", Style::default().fg(theme.accent)),
+        Span::styled(
+            "Type your own answer",
+            Style::default()
+                .fg(if write_in_focused {
+                    theme.border_active
+                } else {
+                    theme.text_primary
+                })
+                .add_modifier(if write_in_focused {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+        ),
     ]));
-    if !question.buffer.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!("     > {}", question.buffer),
-            Style::default().fg(theme.text_primary),
-        )));
+    if write_in_focused || !question.buffer.is_empty() {
+        lines.push(write_in_line(question, theme, write_in_focused));
     }
     lines.push(Line::from(""));
     let footer = if inner.width < 48 {
         Line::from(Span::styled(
-            "↑↓ move  tab preview  enter  esc",
+            "↑↓ choose  type answer  tab review  esc",
             Style::default().fg(theme.text_muted),
         ))
     } else {
         Line::from(vec![
             Span::styled("↑↓", Style::default().fg(theme.border_active)),
-            Span::styled(" select   ", Style::default().fg(theme.text_muted)),
-            Span::styled("enter", Style::default().fg(theme.border_active)),
-            Span::styled(" select   ", Style::default().fg(theme.text_muted)),
+            Span::styled(" choose   ", Style::default().fg(theme.text_muted)),
+            Span::styled("type", Style::default().fg(theme.border_active)),
+            Span::styled(" custom answer   ", Style::default().fg(theme.text_muted)),
             Span::styled("tab", Style::default().fg(theme.border_active)),
-            Span::styled(" preview   ", Style::default().fg(theme.text_muted)),
+            Span::styled(" review   ", Style::default().fg(theme.text_muted)),
             Span::styled("esc", Style::default().fg(theme.border_active)),
             Span::styled(" dismiss", Style::default().fg(theme.text_muted)),
         ])
@@ -391,13 +425,7 @@ pub(super) fn render_question(
         .scroll((scroll, 0))
         .render(viewport, buf);
     if inner.height >= 2 {
-        let footer_area = Rect::new(
-            inner.x,
-            inner.y.saturating_add(inner.height).saturating_sub(1),
-            inner.width,
-            1,
-        );
-        Paragraph::new(footer).render(footer_area, buf);
+        render_question_footer(inner, buf, theme, &footer.to_string());
     }
 }
 
@@ -412,7 +440,8 @@ pub(super) fn question_rect(area: Rect, question: &QuestionState) -> Rect {
         .map(|line| wrapped_rows(line, content_width))
         .sum::<u16>();
     let available = area.height.saturating_sub(2);
-    let height = rows.saturating_add(2).min(available);
+    let vertical_padding = if question.preview { 1 } else { 2 };
+    let height = rows.saturating_add(vertical_padding).min(available);
     Rect::new(
         x,
         area.y
@@ -443,6 +472,16 @@ fn question_focus_line(question: &QuestionState, width: u16) -> u16 {
 }
 
 fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
+    if question.preview {
+        let mut lines = preview_text_lines(question)
+            .into_iter()
+            .map(Line::raw)
+            .collect::<Vec<_>>();
+        lines.push(Line::raw(""));
+        lines.push(Line::raw("↑↓ choose   Tab edit   Enter submit   Esc edit"));
+        return lines;
+    }
+
     let mut lines = vec![
         Line::raw(
             if question.title.is_empty() {
@@ -463,19 +502,140 @@ fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
         }
     }
     lines.push(Line::raw(format!(
-        "  {}. Type your own answer",
+        "{}{}. Type your own answer",
+        if question.focused == question.options.len() {
+            "› "
+        } else {
+            "  "
+        },
         question.options.len() + 1
     )));
-    if !question.buffer.is_empty() {
-        lines.push(Line::raw(format!("     > {}", question.buffer)));
+    if question.focused == question.options.len() || !question.buffer.is_empty() {
+        lines.push(Line::raw(write_in_measure_text(question)));
     }
     lines.push(Line::raw(""));
     lines.push(Line::raw(if width < 48 {
-        "↑↓ move  tab preview  enter  esc"
+        "↑↓ choose  type answer  tab review  esc"
     } else {
-        "↑↓ select   enter select   tab preview   esc dismiss"
+        "↑↓ choose   type custom answer   tab review   esc dismiss"
     }));
     lines
+}
+
+fn write_in_measure_text(question: &QuestionState) -> String {
+    if question.buffer.is_empty() {
+        "    > █ Write your answer…".to_string()
+    } else {
+        format!("    > {}", question.buffer)
+    }
+}
+
+fn write_in_line(question: &QuestionState, theme: &TuiTheme, focused: bool) -> Line<'static> {
+    let prefix = Span::styled("    > ", Style::default().fg(theme.text_muted));
+    if !focused {
+        return Line::from(vec![
+            prefix,
+            Span::styled(
+                question.buffer.clone(),
+                Style::default().fg(theme.text_primary),
+            ),
+        ]);
+    }
+
+    let cursor = question.cursor.min(question.buffer.len());
+    let cursor = (0..=cursor)
+        .rev()
+        .find(|index| question.buffer.is_char_boundary(*index))
+        .unwrap_or(0);
+    let caret = if question.tick % 30 < 18 { "█" } else { " " };
+    let caret_style = Style::default().fg(theme.bg).bg(theme.accent);
+    if question.buffer.is_empty() {
+        Line::from(vec![
+            prefix,
+            Span::styled(caret, caret_style),
+            Span::styled(" Write your answer…", Style::default().fg(theme.text_muted)),
+        ])
+    } else {
+        Line::from(vec![
+            prefix,
+            Span::styled(
+                question.buffer[..cursor].to_string(),
+                Style::default().fg(theme.text_primary),
+            ),
+            Span::styled(caret, caret_style),
+            Span::styled(
+                question.buffer[cursor..].to_string(),
+                Style::default().fg(theme.text_primary),
+            ),
+        ])
+    }
+}
+
+fn preview_text_lines(question: &QuestionState) -> Vec<String> {
+    let mut lines = vec![question.prompt.clone(), String::new()];
+    let selected = question
+        .selected
+        .iter()
+        .filter_map(|index| question.options.get(*index))
+        .collect::<Vec<_>>();
+    if !selected.is_empty() {
+        lines.push("Selected choices".to_string());
+        lines.extend(
+            selected
+                .iter()
+                .map(|option| format!("  • {}", option.label)),
+        );
+    }
+    let answer = question.buffer.trim();
+    if !answer.is_empty() {
+        if !selected.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push("Your answer".to_string());
+        lines.push(answer.to_string());
+    }
+    if selected.is_empty() && answer.is_empty() {
+        lines.push("No answer selected".to_string());
+    }
+    lines
+}
+
+fn preview_render_lines(question: &QuestionState, theme: &TuiTheme) -> Vec<Line<'static>> {
+    let text_lines = preview_text_lines(question);
+    text_lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let style = match text.as_str() {
+                "Selected choices" | "Your answer" => Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+                _ if index == 0 => Style::default()
+                    .fg(theme.text_primary)
+                    .add_modifier(Modifier::BOLD),
+                "No answer selected" => Style::default().fg(theme.text_muted),
+                _ => Style::default().fg(theme.text_primary),
+            };
+            Line::from(Span::styled(text, style))
+        })
+        .collect()
+}
+
+fn render_question_footer(inner: Rect, buf: &mut Buffer, theme: &TuiTheme, text: &str) {
+    if inner.height == 0 {
+        return;
+    }
+    let footer_area = Rect::new(
+        inner.x,
+        inner.y.saturating_add(inner.height).saturating_sub(1),
+        inner.width,
+        1,
+    );
+    Paragraph::new(Line::from(Span::styled(
+        text,
+        Style::default().fg(theme.text_muted),
+    )))
+    .render(footer_area, buf);
 }
 
 fn option_label_line(index: usize, option: &QuestionOption) -> Line<'static> {

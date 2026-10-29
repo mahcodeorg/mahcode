@@ -5,7 +5,7 @@
 use super::App;
 use super::app_tests::{buf_text, enter, esc, render_app, type_text, ws_sender};
 use crate::app::{OverseerRunInfo, SidePanelMode, SubagentInfo};
-use crate::{SkillSuggestion, TranscriptItem, TuiTheme, WsServerMessage};
+use crate::{SkillSuggestion, TranscriptItem, TuiModal, TuiTheme, WsServerMessage, modal_rect};
 use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
@@ -256,6 +256,19 @@ fn render_draws_active_modal_overlay() {
     app.handle_key_event(enter(), &ws_sender());
     let buf = render_app(&app, Rect::new(0, 0, 80, 24));
     assert!(buf_text(&buf).contains("Keybindings"));
+}
+
+#[test]
+fn app_renders_one_fully_painted_modal_frame_without_nested_backdrop() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Help);
+    let area = Rect::new(0, 0, 100, 40);
+    let popup = modal_rect(area, 80, 65, 40, area.width, 10, area.height);
+    let buf = render_app(&app, area);
+
+    let inner_cell = buf.cell((popup.x + 1, popup.y + 1)).unwrap();
+    assert_eq!(inner_cell.style().bg, Some(app.theme.surface));
+    assert_eq!(inner_cell.symbol(), " ");
 }
 
 #[test]

@@ -467,6 +467,9 @@ impl App {
     /// every [`crate::TuiEvent::Tick`].
     pub fn tick(&mut self) {
         self.input.tick = self.input.tick.wrapping_add(1);
+        if let Some(crate::TuiModal::Question(question)) = self.active_modal.as_mut() {
+            question.tick = self.input.tick;
+        }
         if self.active_session_id.is_none() || self.pending_session_switch.is_some() {
             self.provider_retry = None;
         }
