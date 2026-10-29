@@ -14,9 +14,8 @@ use crate::app::SidePanelMode;
 /// The screen divides into a one-row header bar at the top, a one-row blank
 /// gap below the header (so the session title is not flush against the first
 /// chat card), a central body holding the transcript viewport plus an
-/// optional right-hand side drawer (taking every row above the input band),
-/// a one-row vertical gap, a bottom input card, a one-row vertical gap, and a one-row
-/// status line at the very bottom.
+/// optional right-hand side drawer, a one-row gap, a composer that grows with
+/// wrapped input, another one-row gap, and the status line at the bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutAreas {
     /// Top header bar, one row tall: connection dot and the session title.
@@ -28,9 +27,9 @@ pub struct LayoutAreas {
     /// Optional right-hand side drawer: 28% of the body width with a 30
     /// column minimum. Present when a side panel mode is active.
     pub side_drawer: Option<Rect>,
-    /// Bottom input card: four rows tall — a dark-surface card with a single
-    /// left accent border holding the buffer and the
-    /// `<agent> · <model> · <reasoning>` subline on the bottom row.
+    /// Bottom input card: five rows in the standard layout, growing with
+    /// wrapped input in the full render path. Contains the buffer and the
+    /// `<agent> · <model> · <reasoning>` subline.
     pub input: Rect,
     /// Bottom status line, one row tall: cwd/git branch on the left, token
     /// metric and keybinding hints on the right.
@@ -55,14 +54,35 @@ pub struct LayoutAreas {
 ///
 /// Never: [`Layout::split`] returns exactly one rectangle per constraint.
 pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
+    layout_inner(area, side_panel, 5)
+}
+
+/// Split the screen like [`layout`], growing the composer to accommodate
+/// wrapped input rows. The transcript retains at least two rows on normal
+/// terminal sizes; on very short terminals the composer is clamped to the
+/// available height.
+pub fn layout_with_input_rows(
+    area: Rect,
+    side_panel: Option<SidePanelMode>,
+    wrapped_input_rows: usize,
+) -> LayoutAreas {
+    let desired_input_height = (wrapped_input_rows.min(u16::MAX as usize) as u16)
+        .saturating_add(3)
+        .max(5);
+    let max_input_height = area.height.saturating_sub(7).max(3);
+    let input_height = desired_input_height.min(max_input_height).max(3);
+    layout_inner(area, side_panel, input_height)
+}
+
+fn layout_inner(area: Rect, side_panel: Option<SidePanelMode>, input_height: u16) -> LayoutAreas {
     let bands = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1), // header bar
-            Constraint::Length(1), // gap below the header
-            Constraint::Min(0),    // body: transcript (+ optional side drawer)
-            Constraint::Length(1), // vertical gap between transcript and input card
-            Constraint::Length(5), // input card (5 rows: top padding, buffer, subline, bottom padding)
+            Constraint::Length(1),            // header bar
+            Constraint::Length(1),            // gap below the header
+            Constraint::Min(0),               // body: transcript (+ optional side drawer)
+            Constraint::Length(1),            // vertical gap between transcript and input card
+            Constraint::Length(input_height), // growing input card
             Constraint::Length(1), // vertical gap between input card and bottom status line
             Constraint::Length(1), // status line
         ])

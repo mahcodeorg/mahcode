@@ -13,7 +13,6 @@ use ratatui::widgets::{Block, Paragraph, Widget};
 use std::sync::atomic::Ordering;
 
 use crate::app::{AbortState, App, SidePanelMode};
-use crate::layout::layout;
 use crate::modals::ModalWidget;
 use crate::telemetry::shorten_cwd;
 use crate::widgets::commands::suggestion_popup_rect;
@@ -55,9 +54,17 @@ impl App {
     pub fn render(&self, frame: &mut Frame) {
         let area = frame.area();
         let buf = frame.buffer_mut();
-        let areas = layout(
+        let composer_width = area.width.saturating_sub(4);
+        let composer_rows = InputWidget {
+            state: &self.input,
+            theme: &self.theme,
+            view_only: matches!(self.side_panel, SidePanelMode::Subagent(_)),
+        }
+        .wrapped_row_count(composer_width);
+        let areas = crate::layout::layout_with_input_rows(
             area,
             (self.side_panel != SidePanelMode::None).then_some(self.side_panel),
+            composer_rows,
         );
 
         // ---- top header bar ----

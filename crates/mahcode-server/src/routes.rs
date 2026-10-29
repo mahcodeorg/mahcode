@@ -244,6 +244,9 @@ async fn create_session(
         };
 
     let mut session = Session::new(&payload.agent, &payload.project_id, parent_session_id);
+    // Creating a session only allocates an empty conversation. No model turn
+    // has started yet, so clients must not render it as actively thinking.
+    session.status = SessionStatus::Idle;
     session.title = payload.title;
     state.db.insert_session(&session)?;
 

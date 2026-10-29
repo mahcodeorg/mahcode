@@ -28,7 +28,7 @@ struct Inline {
 /// One open list while rendering block-level events.
 #[derive(Debug, Clone, Copy)]
 struct ListFrame {
-    /// `true` for ordered lists (`1.`, `2.`, ...), `false` for bullet lists (`•`).
+    /// `true` for ordered lists (`1.`, `2.`, ...), `false` for unordered lists (`-`).
     ordered: bool,
     /// The number assigned to the next item in this list.
     next: u32,
@@ -40,7 +40,7 @@ impl ListFrame {
         if self.ordered {
             format!("{}. ", self.next).len()
         } else {
-            2 // "• "
+            2 // "- "
         }
     }
 
@@ -49,7 +49,7 @@ impl ListFrame {
         if self.ordered {
             format!("{}. ", self.next)
         } else {
-            "• ".to_string()
+            "- ".to_string()
         }
     }
 }
@@ -285,13 +285,13 @@ impl RenderState<'_> {
                     let Some(Event::Code(text)) = events.next() else {
                         break;
                     };
-                    // Inline code: distinct surface background, no inline modifiers.
+                    // Inline code uses the success green on a subtle surface.
                     self.push_inline(
                         out,
                         text.to_string(),
                         Style::default()
                             .bg(self.theme.surface)
-                            .fg(self.theme.text_primary),
+                            .fg(self.theme.success),
                     );
                 }
                 Event::Start(Tag::Strong) => {
@@ -558,7 +558,11 @@ impl RenderState<'_> {
         base.truncate(base.len().saturating_sub(1));
         base.push(Span::styled(
             last.marker(),
-            Style::default().fg(self.theme.accent),
+            Style::default().fg(if last.ordered {
+                self.theme.accent
+            } else {
+                Color::Rgb(249, 115, 22)
+            }),
         ));
         Some(base)
     }

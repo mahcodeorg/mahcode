@@ -849,7 +849,7 @@ impl App {
             self.recent_paste = None;
             return;
         }
-        self.input.insert_str(text);
+        self.input.insert_paste(text);
         app_modal::refresh_suggestions(self);
         self.recent_paste = Some((text.to_string(), Instant::now(), source));
     }

@@ -2,7 +2,7 @@
 //!
 //! [`InputWidget`] renders a dark-surface input card: a single left accent
 //! border (theme accent, bold) over a `box_bg` surface, an editable text
-//! buffer starting at the left padding, and a steady vivid-cyan block caret
+//! buffer starting at the left padding, and a blinking vivid-cyan block caret
 //! (`█`). Under the buffer it renders the `<agent> · <model> · <reasoning>`
 //! subline on the bottom row inside the card. [`InputState`] owns the
 //! buffer, cursor position, command history, and the subline labels.
@@ -14,7 +14,7 @@
 //! - Left padding: 2 columns. Top padding: 1 row when height >= 4; bottom
 //!   padding: 1 row when height >= 5.
 //! - No placeholder text ("Type a message...") is ever rendered.
-//! - The caret is a steady cyan block, not a blinking cursor.
+//! - The caret is a cyan block that blinks on the app animation tick.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -33,6 +33,8 @@ const LEFT_PAD: u16 = 2;
 
 /// Agent name in the subline: magenta bold (`rgb(217, 70, 239)`).
 const AGENT_NAME_COLOR: Color = Color::Rgb(217, 70, 239);
+const PASTED_TOKEN_FG: Color = Color::Rgb(255, 181, 82);
+const PASTED_TOKEN_BG: Color = Color::Rgb(74, 45, 14);
 
 /// Format the selected model metadata for the composer subline.
 ///
@@ -79,6 +81,17 @@ pub struct InputState {
     pub reasoning_label: String,
     /// Animation tick for blinking caret.
     pub tick: u64,
+    /// Byte ranges of large pasted payloads. The buffer remains the original
+    /// text; these ranges only affect the compact composer preview.
+    pasted_ranges: Vec<PastedRange>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PastedRange {
+    start: usize,
+    end: usize,
+    lines: usize,
+    original: String,
 }
 
 impl Default for InputState {
@@ -92,6 +105,7 @@ impl Default for InputState {
             model_label: String::new(),
             reasoning_label: "high".to_string(),
             tick: 0,
+            pasted_ranges: Vec::new(),
         }
     }
 }
@@ -104,14 +118,75 @@ impl InputState {
 
     /// Inserts `c` at the cursor and advances the cursor past it.
     pub fn insert_char(&mut self, c: char) {
+        self.adjust_ranges_for_insert(self.cursor, c.len_utf8());
         self.buffer.insert(self.cursor, c);
         self.cursor += c.len_utf8();
     }
 
     /// Inserts `s` at the cursor and advances the cursor past it.
     pub fn insert_str(&mut self, s: &str) {
+        self.adjust_ranges_for_insert(self.cursor, s.len());
         self.buffer.insert_str(self.cursor, s);
         self.cursor += s.len();
+    }
+
+    /// Inserts original pasted content and marks large payloads for a compact
+    /// visual token. Submitted text always comes from `buffer`, never the token.
+    pub fn insert_paste(&mut self, text: &str) {
+        let line_count = text.lines().count().max(1);
+        let should_compact = line_count >= 5 || text.chars().count() >= 240;
+        let start = self.cursor;
+        self.insert_str(text);
+        if should_compact {
+            self.pasted_ranges.push(PastedRange {
+                start,
+                end: start + text.len(),
+                lines: line_count,
+                original: text.to_string(),
+            });
+            self.pasted_ranges.sort_by_key(|range| range.start);
+        }
+    }
+
+    fn adjust_ranges_for_insert(&mut self, at: usize, len: usize) {
+        if len == 0 {
+            return;
+        }
+        for range in &mut self.pasted_ranges {
+            if at <= range.start {
+                range.start += len;
+                range.end += len;
+            } else if at < range.end {
+                range.end += len;
+            }
+        }
+    }
+
+    fn remove_range(&mut self, start: usize, end: usize) {
+        if start >= end {
+            return;
+        }
+        let removed = end - start;
+        self.buffer.drain(start..end);
+        let mut retained = Vec::with_capacity(self.pasted_ranges.len());
+        for mut range in self.pasted_ranges.drain(..) {
+            if end <= range.start {
+                range.start -= removed;
+                range.end -= removed;
+            } else if start < range.end && end > range.start {
+                let overlap_start = start.max(range.start);
+                let overlap_end = end.min(range.end);
+                range.end -= overlap_end - overlap_start;
+                if start <= range.start {
+                    range.start = start;
+                }
+                if range.end <= range.start {
+                    continue;
+                }
+            }
+            retained.push(range);
+        }
+        self.pasted_ranges = retained;
     }
 
     /// Moves the cursor one char left, if possible.
@@ -209,7 +284,7 @@ impl InputState {
         let old_cursor = self.cursor;
         self.cursor_word_left();
         let new_cursor = self.cursor;
-        self.buffer.drain(new_cursor..old_cursor);
+        self.remove_range(new_cursor, old_cursor);
     }
 
     /// Deletes from the cursor back to the beginning of the line (Cmd+Backspace / Ctrl+U).
@@ -217,7 +292,7 @@ impl InputState {
         if self.cursor == 0 {
             return;
         }
-        self.buffer.drain(0..self.cursor);
+        self.remove_range(0, self.cursor);
         self.cursor = 0;
     }
 
@@ -231,7 +306,7 @@ impl InputState {
             start -= 1;
         }
         let c = self.buffer[..self.cursor].chars().next_back()?;
-        self.buffer.drain(start..self.cursor);
+        self.remove_range(start, self.cursor);
         self.cursor = start;
         Some(c)
     }
@@ -246,7 +321,7 @@ impl InputState {
             end += 1;
         }
         let c = self.buffer[self.cursor..].chars().next()?;
-        self.buffer.drain(self.cursor..end);
+        self.remove_range(self.cursor, end);
         Some(c)
     }
 
@@ -259,6 +334,7 @@ impl InputState {
         let line = std::mem::take(&mut self.buffer);
         self.cursor = 0;
         self.history_index = None;
+        self.pasted_ranges.clear();
         self.history.push(line.clone());
         Some(line)
     }
@@ -276,6 +352,7 @@ impl InputState {
         };
         self.history_index = Some(idx);
         self.buffer = self.history[idx].clone();
+        self.pasted_ranges.clear();
         self.cursor = self.buffer.len();
         Some(&self.history[idx])
     }
@@ -289,12 +366,14 @@ impl InputState {
                 let idx = i + 1;
                 self.history_index = Some(idx);
                 self.buffer = self.history[idx].clone();
+                self.pasted_ranges.clear();
                 self.cursor = self.buffer.len();
                 Some(&self.history[idx])
             }
             Some(_) => {
                 self.history_index = None;
                 self.buffer.clear();
+                self.pasted_ranges.clear();
                 self.cursor = 0;
                 None
             }
@@ -321,6 +400,7 @@ impl InputState {
     /// Clears the buffer and cancels history navigation.
     pub fn clear(&mut self) {
         self.buffer.clear();
+        self.pasted_ranges.clear();
         self.cursor = 0;
         self.history_index = None;
     }
@@ -343,32 +423,88 @@ pub struct InputWidget<'a> {
 }
 
 impl<'a> InputWidget<'a> {
-    /// Builds the two lines rendered by the widget: line 0 is the buffer
-    /// starting at the left padding (nothing is rendered when the buffer is
-    /// empty — there is no prompt and no placeholder text), line 1 is the
-    /// `<agent> · <model> · <reasoning>` subline. `width` is reserved for
-    /// future wrapping and is currently unused. When `view_only` is set and
-    /// the buffer is empty, line 0 is `[Subagent session: view-only]`.
-    pub fn render_lines(&self, _width: u16) -> Vec<Line<'_>> {
-        let buffer_span = if self.view_only {
-            Span::styled(
+    /// Wraps the display projection of the input without changing the
+    /// submitted buffer. The returned cursor is (row, column) in display cells.
+    pub fn wrapped_input(&self, width: u16) -> (Vec<Line<'static>>, (usize, u16)) {
+        let width = width.max(1);
+        let mut wrapped = WrappedInput::new(width);
+        if self.view_only {
+            wrapped.append_text(
                 VIEW_ONLY_PLACEHOLDER,
                 Style::default().fg(self.theme.text_muted).bg(BOX_BG),
-            )
-        } else if self.state.buffer.is_empty() {
-            // No prompt and no placeholder text: render nothing on an empty
-            // buffer.
-            Span::styled("", Style::default().bg(BOX_BG))
+                None,
+                0,
+            );
         } else {
-            Span::styled(
-                &self.state.buffer,
-                Style::default().fg(self.theme.text_primary).bg(BOX_BG),
-            )
-        };
+            let cursor = self.state.cursor.min(self.state.buffer.len());
+            let mut byte = 0;
+            let mut range_index = 0;
+            let base_style = Style::default().fg(self.theme.text_primary).bg(BOX_BG);
+            while byte < self.state.buffer.len() {
+                let range = self.state.pasted_ranges.get(range_index).filter(|range| {
+                    range.start == byte
+                        && range.end <= self.state.buffer.len()
+                        && self.state.buffer.is_char_boundary(range.end)
+                        && self.state.buffer.get(range.start..range.end)
+                            == Some(range.original.as_str())
+                });
+                if let Some(range) = range {
+                    let cursor_inside = cursor > range.start && cursor < range.end;
+                    if !cursor_inside {
+                        let token = format!("[Pasted ~{} lines]", range.lines);
+                        let token_style = Style::default()
+                            .fg(PASTED_TOKEN_FG)
+                            .bg(PASTED_TOKEN_BG)
+                            .add_modifier(Modifier::BOLD);
+                        wrapped.mark_cursor_if(cursor, range.start);
+                        wrapped.append_text(&token, token_style, None, 0);
+                        wrapped.mark_cursor_if(cursor, range.end);
+                        byte = range.end;
+                        range_index += 1;
+                        continue;
+                    }
+                    // Reveal the source text while editing inside the pasted
+                    // range so the visible caret remains anchored to real text.
+                    let end = range.end;
+                    wrapped.append_text(
+                        &self.state.buffer[byte..end],
+                        base_style,
+                        Some(cursor),
+                        byte,
+                    );
+                    byte = end;
+                    range_index += 1;
+                    continue;
+                }
+                let ch = self.state.buffer[byte..].chars().next().unwrap_or_default();
+                wrapped.mark_cursor_if(cursor, byte);
+                wrapped.append_char(ch, base_style);
+                byte += ch.len_utf8();
+                wrapped.mark_cursor_if(cursor, byte);
+                while self
+                    .state
+                    .pasted_ranges
+                    .get(range_index)
+                    .is_some_and(|range| range.start < byte)
+                {
+                    range_index += 1;
+                }
+            }
+            wrapped.mark_cursor_if(cursor, self.state.buffer.len());
+        }
+        wrapped.finish()
+    }
 
+    /// Number of display rows required by the current input at this width.
+    pub fn wrapped_row_count(&self, width: u16) -> usize {
+        self.wrapped_input(width).0.len().max(1)
+    }
+
+    /// Builds the `<agent> · <model> · <reasoning>` subline.
+    pub fn subline(&self) -> Line<'static> {
         let separator = Style::default().fg(self.theme.text_muted).bg(BOX_BG);
         let mut subline = vec![Span::styled(
-            &self.state.agent_label,
+            self.state.agent_label.clone(),
             Style::default()
                 .fg(AGENT_NAME_COLOR)
                 .add_modifier(Modifier::BOLD)
@@ -377,7 +513,7 @@ impl<'a> InputWidget<'a> {
         if !self.state.model_label.is_empty() {
             subline.push(Span::styled(" · ", separator));
             subline.push(Span::styled(
-                &self.state.model_label,
+                self.state.model_label.clone(),
                 Style::default()
                     .fg(self.theme.text_primary)
                     .add_modifier(Modifier::BOLD)
@@ -386,12 +522,10 @@ impl<'a> InputWidget<'a> {
         }
         subline.push(Span::styled(" · ", separator));
         subline.push(Span::styled(
-            &self.state.reasoning_label,
+            self.state.reasoning_label.clone(),
             Style::default().fg(self.theme.warning).bg(BOX_BG),
         ));
-        let subline = Line::from(subline);
-
-        vec![Line::from(vec![buffer_span]), subline]
+        Line::from(subline)
     }
 }
 
@@ -440,35 +574,122 @@ impl<'a> Widget for InputWidget<'a> {
 
         // 3. Line 0: the editable buffer (or `[Subagent session: view-only]`
         //    while inspecting a child subagent).
-        let input_y = text_area.y;
-        let lines = self.render_lines(text_area.width);
-        write_line(buf, content_x, input_y, max_x, &lines[0]);
+        let (lines, (cursor_row, cursor_col)) = self.wrapped_input(text_area.width);
+        let visible_rows = text_area.height as usize;
+        let first_row = cursor_row.saturating_add(1).saturating_sub(visible_rows);
+        for (row, line) in lines.iter().enumerate().skip(first_row).take(visible_rows) {
+            write_line(
+                buf,
+                content_x,
+                text_area.y + (row - first_row) as u16,
+                max_x,
+                line,
+            );
+        }
 
         // 4. Blinking vivid-cyan block caret at the cursor position.
         //    Blinks at ~2 Hz (visible for 16 ticks, hidden for 14 ticks out of 30 FPS).
         //    No caret is drawn while view-only.
         let caret_visible = !self.view_only && (self.state.tick % 30 < 18);
         if caret_visible {
-            let end = self.state.cursor.min(self.state.buffer.len());
-            let cursor_cols = Span::raw(&self.state.buffer[..end]).width() as u16;
-            let cursor_x = content_x.saturating_add(cursor_cols);
-            if cursor_x < max_x {
-                let cell = &mut buf[(cursor_x, input_y)];
-                cell.set_symbol("█");
-                cell.set_style(
-                    Style::default()
-                        .fg(self.theme.accent) // vivid cyan block
-                        .bg(BOX_BG),
-                );
+            let cursor_visible_row = cursor_row.saturating_sub(first_row);
+            if cursor_visible_row < visible_rows {
+                let cursor_x = content_x.saturating_add(cursor_col);
+                let cursor_y = text_area.y + cursor_visible_row as u16;
+                if cursor_x < max_x {
+                    let cell = &mut buf[(cursor_x, cursor_y)];
+                    cell.set_symbol("█");
+                    cell.set_style(
+                        Style::default()
+                            .fg(self.theme.accent) // vivid cyan block
+                            .bg(BOX_BG),
+                    );
+                }
             }
         }
 
         // 5. Bottom row inside the card: the
         //    `<agent> · <model> · <reasoning>` subline.
         let subline_y = area.y + area.height.saturating_sub(model_height + bottom_pad);
-        if lines.len() > 1 && subline_y > input_y {
-            write_line(buf, content_x, subline_y, max_x, &lines[1]);
+        if subline_y > text_area.y {
+            write_line(buf, content_x, subline_y, max_x, &self.subline());
         }
+    }
+}
+
+struct WrappedInput {
+    rows: Vec<Vec<Span<'static>>>,
+    width: u16,
+    col: u16,
+    cursor: Option<(usize, u16)>,
+}
+
+impl WrappedInput {
+    fn new(width: u16) -> Self {
+        Self {
+            rows: vec![Vec::new()],
+            width: width.max(1),
+            col: 0,
+            cursor: None,
+        }
+    }
+
+    fn next_row(&mut self) {
+        self.rows.push(Vec::new());
+        self.col = 0;
+    }
+
+    fn mark_cursor_if(&mut self, cursor: usize, byte: usize) {
+        if cursor == byte {
+            if self.col >= self.width {
+                self.next_row();
+            }
+            self.cursor = Some((self.rows.len() - 1, self.col));
+        }
+    }
+
+    fn append_text(&mut self, text: &str, style: Style, cursor: Option<usize>, byte_start: usize) {
+        let mut byte = byte_start;
+        for ch in text.chars() {
+            if let Some(cursor) = cursor {
+                self.mark_cursor_if(cursor, byte);
+            }
+            if ch == '\n' {
+                self.next_row();
+                byte += ch.len_utf8();
+                if let Some(cursor) = cursor {
+                    self.mark_cursor_if(cursor, byte);
+                }
+                continue;
+            }
+            self.append_char(ch, style);
+            byte += ch.len_utf8();
+            if let Some(cursor) = cursor {
+                self.mark_cursor_if(cursor, byte);
+            }
+        }
+    }
+
+    fn append_char(&mut self, ch: char, style: Style) {
+        let glyph = ch.to_string();
+        let glyph_width = Span::raw(glyph.as_str()).width().max(1) as u16;
+        if self.col > 0 && self.col.saturating_add(glyph_width) > self.width {
+            self.next_row();
+        }
+        self.rows
+            .last_mut()
+            .expect("wrapped input always has a row")
+            .push(Span::styled(glyph, style));
+        self.col = self.col.saturating_add(glyph_width);
+    }
+
+    fn finish(mut self) -> (Vec<Line<'static>>, (usize, u16)) {
+        if self.col >= self.width {
+            self.next_row();
+        }
+        let cursor = self.cursor.unwrap_or((self.rows.len() - 1, self.col));
+        let lines = self.rows.into_iter().map(Line::from).collect();
+        (lines, cursor)
     }
 }
 

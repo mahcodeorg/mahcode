@@ -5,7 +5,7 @@
 
 use super::*;
 
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 
 /// Renders `markdown` with the dark theme at 80 columns.
 fn render(markdown: &str) -> Text<'static> {
@@ -188,7 +188,7 @@ fn inline_styles_are_applied_to_segments() {
     assert_eq!(style_of("strike"), base.add_modifier(Modifier::CROSSED_OUT));
     assert_eq!(
         style_of("code"),
-        Style::default().bg(theme.surface).fg(theme.text_primary),
+        Style::default().bg(theme.surface).fg(theme.success),
         "inline code uses a distinct surface background"
     );
 }
@@ -211,17 +211,19 @@ fn blockquote_renders_vertical_border_prefix() {
 }
 
 #[test]
-fn unordered_list_renders_bullets() {
+fn unordered_list_renders_orange_hyphen_markers() {
     let text = render("- apples\n- bananas");
     assert_eq!(text.lines.len(), 2);
-    assert_eq!(line_text(&text.lines[0]), "• apples");
-    assert_eq!(line_text(&text.lines[1]), "• bananas");
-    let theme = TuiTheme::dark();
+    assert_eq!(line_text(&text.lines[0]), "- apples");
+    assert_eq!(line_text(&text.lines[1]), "- bananas");
     assert_eq!(
-        text.lines[0].spans[0].content, "• ",
-        "bullet marker is present"
+        text.lines[0].spans[0].content, "- ",
+        "hyphen marker is present"
     );
-    assert_eq!(text.lines[0].spans[0].style.fg, Some(theme.accent));
+    assert_eq!(
+        text.lines[0].spans[0].style.fg,
+        Some(Color::Rgb(249, 115, 22))
+    );
 }
 
 #[test]

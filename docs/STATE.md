@@ -667,3 +667,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Agent discovery calls now use the same compact, dimmed activity style as skill loads; expanding a card reveals the arguments and results. Agent search supports either fuzzy `query` or canonical-name glob `pattern`, with validation, deterministic ordering, and a 50-result cap. Filesystem `glob` calls also show a compact pattern summary and retain expandable details.
 - Clarified the runtime `spawn_agent.tools` schema and agent-authoring guidance: runtime calls require an array of tool-name strings (or omit the field), while agent profile frontmatter may use its documented list or comma-separated form.
 - Verification: workspace `cargo check`, workspace Clippy with warnings denied, `cargo fmt --all`, and `git diff --check` passed. `tool_card.rs` is 979 lines. Tests were not run.
+
+## 2026-10-29 — Composer, session defaults, and Markdown styling
+
+- The message composer wraps long typed input and grows with it, bounded by the available terminal height. Large pasted payloads remain intact in the submitted message while the composer displays an orange `[Pasted ~N lines]` token; editing within a collapsed paste reveals its source text and keeps the caret aligned.
+- New empty sessions now start idle, and `/new` carries forward the selected model instead of returning to the configured default. Markdown inline code is green and unordered list markers use orange hyphens.
+- Verification: workspace `cargo check`, workspace Clippy with warnings denied, targeted `rustfmt`, `git diff --check`, and release build passed. Tests were not run. Installed the release CLI at `/Users/nc/.cargo/bin/mahcode` (the `/Users/nc/.bin/mc` symlink resolves there), restarted the daemon, and confirmed `/api/health` reports `ok`.

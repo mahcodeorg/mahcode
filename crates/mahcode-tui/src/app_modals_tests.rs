@@ -118,13 +118,20 @@ fn new_session_model_is_queued_for_persistence_after_first_send() {
 }
 
 #[test]
-fn starting_another_new_session_discards_the_previous_draft_model() {
+fn starting_another_new_session_preserves_the_previous_draft_model() {
     let mut app = App::new();
     app.pending_new_session_model = Some("provider/old-draft-choice".to_string());
 
     start_new_session(&mut app);
 
-    assert_eq!(app.pending_new_session_model, None);
+    assert_eq!(
+        app.pending_new_session_model.as_deref(),
+        Some("provider/old-draft-choice")
+    );
+    assert_eq!(
+        app.active_model.as_deref(),
+        Some("provider/old-draft-choice")
+    );
 }
 
 #[test]

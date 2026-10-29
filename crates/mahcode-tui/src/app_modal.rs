@@ -792,8 +792,13 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
 /// at which point the server lazily creates the session.
 pub(crate) fn start_new_session(app: &mut App) {
     app.active_session_id = None;
-    app.pending_new_session_model = None;
-    app.active_model = app.configured_default_model.clone();
+    let selected_model = app
+        .active_model
+        .clone()
+        .or_else(|| app.pending_new_session_model.clone())
+        .or_else(|| app.configured_default_model.clone());
+    app.active_model = selected_model.clone();
+    app.pending_new_session_model = selected_model;
     app.input.model_label = app
         .active_model
         .as_deref()
