@@ -11,6 +11,9 @@ pub(super) fn render_error_diagnostic(
     lines: &mut Vec<Line<'static>>,
     expanded: bool,
 ) {
+    if !expanded {
+        return;
+    }
     lines.push(Line::from(Span::styled("error", error_style)));
     let diagnostic = output.unwrap_or("No diagnostic was provided.");
     let mut wrapped: Vec<String> = diagnostic
@@ -21,21 +24,13 @@ pub(super) fn render_error_diagnostic(
         wrapped.push("No diagnostic was provided.".to_string());
     }
 
-    let total = wrapped.len();
-    let shown = if expanded { total } else { total.min(5) };
-    for line in wrapped.drain(..shown) {
+    for line in wrapped {
         lines.push(Line::from(Span::styled(line, error_style)));
     }
-    let affordance = if expanded {
-        "... (click to collapse)".to_string()
-    } else if total > shown {
-        let remaining = total - shown;
-        let unit = if remaining == 1 { "line" } else { "lines" };
-        format!("... (+{remaining} more {unit}; click to expand)")
-    } else {
-        "... (click to expand)".to_string()
-    };
-    lines.push(Line::from(Span::styled(affordance, muted_style)));
+    lines.push(Line::from(Span::styled(
+        "... (click to collapse)",
+        muted_style,
+    )));
 }
 
 /// Wraps diagnostic text to a terminal width, breaking long unspaced tokens too.

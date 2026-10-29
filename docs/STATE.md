@@ -685,3 +685,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 
 - Error cards now show a clear `click to expand` hint while collapsed and `click to collapse` while expanded, including short diagnostics. Tool errors remain clickable when no diagnostic output is present.
 - Verification: targeted `cargo check -p mahcode-tui`, `rustfmt`, and `git diff --check` passed. No tests were run.
+
+## 2026-10-29 — Hide collapsed tool error bodies
+
+- Collapsed error cards now show only their compact header/status, matching skill cards. Clicking the header expands the card to show the full wrapped diagnostic and a collapse hint.
+- Verification: targeted `cargo check -p mahcode-tui`, `rustfmt`, and `git diff --check` passed. No tests were run.
