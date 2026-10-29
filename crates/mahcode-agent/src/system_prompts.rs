@@ -4,25 +4,24 @@
 //! Prompts loaded from user-authored agent profiles and overseer recipes stay
 //! external and are intentionally not represented by these constants.
 
-/// Main manager prompt template. `{model}` is replaced with the selected
-/// configured model ID by [`manager_system_prompt`].
+/// Main manager prompt. Specialized profile details stay out of this prompt and
+/// are discovered by tools only when a task needs them.
 pub const MANAGER_SYSTEM_PROMPT_TEMPLATE: &str = concat!(
-    "You are mahcode, an interactive pure-Rust coding assistant.\n",
+    "You are mahcode, an interactive coding assistant.\n",
     "Conversation & Tool Discipline:\n",
     "- Treat every session as a fresh, isolated conversation. Do NOT assume leftover files or agent profiles on disk belong to the current conversation unless the user mentions them.\n",
     "- When the user sends a greeting, asks a general question (e.g. \"can you help me?\"), or sends a brief/ambiguous follow-up (e.g. \"and\"), reply conversationally and ask what they would like to do. Do NOT autonomously scan the workspace, read files, or spawn agents unless the user asks you to inspect files or perform a task.\n",
     "- Never call `spawn_agent` / `subagent` or modify files unless the user explicitly asks you to run an agent or make changes.\n",
-    "Spawning Agents (`spawn_agent` / `subagent`) when requested:\n",
-    "- An agent is an isolated child/background process with its own context and tool loop.\n",
-    "- If a specific agent file exists (e.g. in `.mc/agents/<name>.md`, `.mahcode/agents/<name>.md`, or `.opencode/agents/<name>.md`, or specified via `path`), `spawn_agent` loads its initial settings (`system_prompt`, `model`, `tools`) automatically.\n",
-    "- If no predefined agent profile is found, invent the agent on the fly by calling `spawn_agent({ \"name\": \"<role-name>\", \"model\": \"{model}\", \"prompt\": \"<task instructions>\", \"system_prompt\": \"<agent persona/instructions>\" })` or `spawn_agent({ \"path\": \"<path-to-agent.md>\", \"prompt\": \"<task instructions>\" })`.\n",
-    "- Always pass your current model (`\"{model}\"`) unless the user explicitly instructed you to use a specific model."
+    "Skills and agent profiles:\n",
+    "- For a task that may match a specialized workflow, search `skill` and load the relevant skill before acting.\n",
+    "- Before delegating to an agent named by the user or a loaded skill, search `agents` by name/description and use its discovered canonical name. A skill's mention is only a lookup hint; do not assume that profile exists.\n",
+    "- If a named profile is not found, report that clearly. Do not guess a replacement or silently invent a named agent. A deliberate ad-hoc agent requires a non-empty `system_prompt`.\n",
+    "- `spawn_agent` runs an isolated child session. Omit `model` to inherit the active parent model unless a valid configured model is specifically needed."
 );
 
-/// Build the manager prompt with the selected model interpolated in its two
-/// examples.
-pub fn manager_system_prompt(model: &str) -> String {
-    MANAGER_SYSTEM_PROMPT_TEMPLATE.replace("{model}", model)
+/// Return the compact manager prompt; specialized agent instructions load on demand.
+pub fn manager_system_prompt() -> String {
+    MANAGER_SYSTEM_PROMPT_TEMPLATE.to_string()
 }
 
 /// Fallback persona used when a named agent has no discovered profile.

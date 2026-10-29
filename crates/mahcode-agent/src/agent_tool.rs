@@ -1,0 +1,168 @@
+//! Searchable metadata discovery for configured agent profiles.
+
+use std::path::{Path, PathBuf};
+
+use mahcode_core::ToolResult;
+use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::agent_registry::AgentRegistry;
+
+const MAX_LIST_RESULTS: usize = 50;
+const MAX_QUERY_CHARS: usize = 128;
+
+/// Lets an agent resolve names mentioned by a user or loaded skill to actual
+/// configured agent profiles. It never returns profile prompt bodies.
+pub struct AgentTool {
+    workspace_root: PathBuf,
+    config_dir: Option<PathBuf>,
+}
+
+impl AgentTool {
+    pub fn new(workspace_root: impl AsRef<Path>, config_dir: Option<PathBuf>) -> Self {
+        Self {
+            workspace_root: workspace_root.as_ref().to_path_buf(),
+            config_dir,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct AgentToolArgs {
+    #[serde(default)]
+    query: Option<String>,
+}
+
+impl AsyncTool for AgentTool {
+    fn name(&self) -> &str {
+        "agents"
+    }
+
+    fn description(&self) -> &str {
+        "Search configured agent profiles by name or description. Use this before delegating to an agent named by the user or a loaded skill; pass the discovered canonical name to spawn_agent. Returns metadata only, never agent instructions."
+    }
+
+    fn parameters_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Optional case-insensitive search over agent names and descriptions; exact, substring, and close typo matches are returned in that order."
+                }
+            },
+            "additionalProperties": false
+        })
+    }
+
+    fn execute<'a>(
+        &'a self,
+        ctx: &'a ToolContext,
+        call_id: &'a str,
+        params: Value,
+    ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
+        Box::pin(async move {
+            if ctx.is_cancelled() {
+                return Err(ToolError::Cancelled);
+            }
+            let args: AgentToolArgs = serde_json::from_value(params)
+                .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
+            let registry =
+                AgentRegistry::discover(&self.workspace_root, self.config_dir.as_deref());
+            let query: String = args
+                .query
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase()
+                .chars()
+                .take(MAX_QUERY_CHARS)
+                .collect();
+            let mut matching: Vec<_> = registry
+                .list()
+                .into_iter()
+                .filter_map(|agent| {
+                    agent_match_rank(&agent.name, &agent.description, &query)
+                        .map(|(rank, distance)| (rank, distance, agent))
+                })
+                .collect();
+            matching.sort_by(|left, right| {
+                left.0
+                    .cmp(&right.0)
+                    .then_with(|| left.1.cmp(&right.1))
+                    .then_with(|| left.2.name.cmp(&right.2.name))
+            });
+            let total = matching.len();
+            let agents: Vec<_> = matching
+                .into_iter()
+                .take(MAX_LIST_RESULTS)
+                .map(|(_, _, agent)| {
+                    json!({
+                        "name": agent.name,
+                        "description": agent.description,
+                        "format": agent.format,
+                        "path": agent.source_path,
+                        "model": agent.model,
+                        "mode": agent.mode,
+                    })
+                })
+                .collect();
+            Ok(ToolResult {
+                call_id: call_id.to_string(),
+                output: serde_json::to_string_pretty(&json!({
+                    "agents": agents,
+                    "total_matches": total,
+                    "truncated": total > MAX_LIST_RESULTS,
+                }))
+                .unwrap_or_else(|_| "{\"agents\":[]}".to_string()),
+                is_error: false,
+            })
+        })
+    }
+}
+
+fn agent_match_rank(name: &str, description: &str, query: &str) -> Option<(u8, usize)> {
+    if query.is_empty() {
+        return Some((1, 0));
+    }
+    let name = name.to_lowercase();
+    let description = description.to_lowercase();
+    if name == query || description == query {
+        return Some((0, 0));
+    }
+    if name.contains(query) || description.contains(query) {
+        return Some((1, 0));
+    }
+
+    let query_chars: Vec<_> = query.chars().collect();
+    let threshold = (query_chars.len() / 3).max(1);
+    let best = name
+        .split(|character: char| !character.is_alphanumeric())
+        .chain(std::iter::once(name.as_str()))
+        .chain(description.split(|character: char| !character.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .map(|word| levenshtein(&query_chars, &word.chars().collect::<Vec<_>>()))
+        .filter(|distance| *distance <= threshold)
+        .min()?;
+    Some((2, best))
+}
+
+fn levenshtein(left: &[char], right: &[char]) -> usize {
+    let mut previous: Vec<usize> = (0..=right.len()).collect();
+    let mut current = vec![0; right.len() + 1];
+    for (left_index, left_char) in left.iter().enumerate() {
+        current[0] = left_index + 1;
+        for (right_index, right_char) in right.iter().enumerate() {
+            let substitution = previous[right_index] + usize::from(left_char != right_char);
+            current[right_index + 1] = (previous[right_index + 1] + 1)
+                .min(current[right_index] + 1)
+                .min(substitution);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[right.len()]
+}
+
+#[cfg(test)]
+#[path = "agent_tool_tests.rs"]
+mod tests;

@@ -1,19 +1,19 @@
 //! Subagent parser and lifecycle manager.
 //!
-//! Implements agent profile discovery from YAML-frontmatter markdown files,
+//! Implements agent profile discovery from Markdown and Codex TOML files,
 //! the [`AgentRegistry`], and the [`SubagentTool`] which spawns hierarchical
 //! child sessions (foreground and background) following the OpenCode model.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tracing::{trace, warn};
 
+use crate::agent_registry::{AgentProfile, AgentRegistry};
 use crate::context::{ContextAssembler, ContextConfig};
-use crate::discovery::{agent_directories, instruction_files};
-use crate::error::AgentError;
+use crate::discovery::instruction_files;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
 use crate::system_prompts::{subagent_session_prompt, subagent_system_prompt};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
@@ -54,245 +54,8 @@ pub trait BackgroundSubagentResultSink: Send + Sync {
 const UNLIMITED_CONTEXT_TOKENS: usize = usize::MAX;
 
 // ---------------------------------------------------------------------------
-// AgentProfile
+// Model selection helpers
 // ---------------------------------------------------------------------------
-
-/// A specialized agent profile loaded from a markdown file with YAML
-/// frontmatter.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct AgentProfile {
-    /// Agent name, used as the lookup key in [`AgentRegistry`].
-    pub name: String,
-    /// Human-readable description of the agent.
-    pub description: String,
-    /// Preferred model, when the profile specifies one.
-    pub model: Option<String>,
-    /// Execution mode hint (`"foreground"` or `"background"`).
-    pub mode: Option<String>,
-    /// Tool names the agent is allowed to use, when restricted.
-    pub tools: Option<Vec<String>>,
-    /// System prompt (the body of the markdown file).
-    pub system_prompt: String,
-}
-
-impl AgentProfile {
-    /// Parse an agent profile from markdown content with YAML frontmatter.
-    ///
-    /// Expected format:
-    ///
-    /// ```markdown
-    /// ---
-    /// name: rust-coder
-    /// description: Writes idiomatic Rust code.
-    /// model: claude-3-5-sonnet
-    /// tools:
-    ///   - read
-    ///   - write
-    /// ---
-    /// You are an expert Rust engineer...
-    /// ```
-    ///
-    /// The YAML block between the `---` fences supplies the profile fields;
-    /// everything after the closing fence is the `system_prompt`. Optional
-    /// fields (`model`, `mode`, `tools`) default to `None`.
-    pub fn parse_markdown(content: &str) -> Result<Self, AgentError> {
-        Self::parse_markdown_with_fallback_name(content, None)
-    }
-
-    /// Parse an agent profile from markdown content with YAML frontmatter,
-    /// falling back to `fallback_name` (typically the file stem) when `name`
-    /// is omitted from the frontmatter. If the content has no YAML frontmatter
-    /// at all and `fallback_name` is supplied, the entire file is treated as
-    /// the `system_prompt`.
-    pub fn parse_markdown_with_fallback_name(
-        content: &str,
-        fallback_name: Option<&str>,
-    ) -> Result<Self, AgentError> {
-        let (frontmatter, body) = match split_frontmatter(content) {
-            Ok(pair) => pair,
-            Err(err) => {
-                if let Some(name) = fallback_name {
-                    return Ok(Self {
-                        name: name.to_string(),
-                        description: String::new(),
-                        model: None,
-                        mode: None,
-                        tools: None,
-                        system_prompt: content.trim().to_string(),
-                    });
-                }
-                return Err(err);
-            }
-        };
-
-        let fm: AgentProfileFrontmatter = serde_yaml::from_str(frontmatter).map_err(|e| {
-            AgentError::Serialization(format!("invalid agent profile frontmatter: {e}"))
-        })?;
-
-        let name = fm
-            .name
-            .or_else(|| fallback_name.map(str::to_string))
-            .ok_or_else(|| {
-                AgentError::Serialization("agent profile frontmatter missing 'name'".to_string())
-            })?;
-        let description = fm.description.unwrap_or_default();
-        let system_prompt = fm
-            .system_prompt
-            .unwrap_or_else(|| body.trim_start().to_string());
-
-        Ok(Self {
-            name,
-            description,
-            model: fm.model,
-            mode: fm.mode,
-            tools: fm.tools,
-            system_prompt,
-        })
-    }
-}
-
-/// Auxiliary frontmatter shape parsed from YAML. Only `name` is required;
-/// everything else defaults.
-#[derive(Debug, Deserialize)]
-struct AgentProfileFrontmatter {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    tools: Option<Vec<String>>,
-    #[serde(default)]
-    system_prompt: Option<String>,
-}
-
-/// Split markdown content into `(frontmatter_yaml, body)`.
-///
-/// Returns an error when the content does not open with a `---\n` fence or
-/// the fence is never closed.
-fn split_frontmatter(content: &str) -> Result<(&str, &str), AgentError> {
-    let rest = content.strip_prefix("---\n").ok_or_else(|| {
-        AgentError::Serialization("agent profile is missing YAML frontmatter".to_string())
-    })?;
-
-    // Search for a closing fence on its own line: `\n---\n`.
-    let closing = "\n---\n";
-    if let Some(pos) = rest.find(closing) {
-        let frontmatter = &rest[..pos];
-        let body = &rest[pos + closing.len()..];
-        return Ok((frontmatter, body));
-    }
-
-    // Closing fence at the very end of the content: `\n---` (possibly with
-    // a trailing newline).
-    if let Some(pos) = rest.rfind("\n---") {
-        let after = &rest[pos + 4..];
-        if after.is_empty() || after == "\n" {
-            let frontmatter = &rest[..pos];
-            let body = after.trim_start_matches('\n');
-            return Ok((frontmatter, body));
-        }
-    }
-
-    Err(AgentError::Serialization(
-        "agent profile frontmatter is not terminated by a closing `---` fence".to_string(),
-    ))
-}
-
-// ---------------------------------------------------------------------------
-// AgentRegistry
-// ---------------------------------------------------------------------------
-
-/// Registry of discovered [`AgentProfile`]s keyed by name.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct AgentRegistry {
-    profiles: HashMap<String, AgentProfile>,
-}
-
-impl AgentRegistry {
-    /// Discover agent profiles from the standard agent directories.
-    ///
-    /// Scans project `.mc`, project `.mahcode`, global Mahcode, project
-    /// OpenCode, and global OpenCode directories in high-to-low precedence.
-    /// The first valid definition for a name wins.
-    pub fn discover(workspace_root: &Path, config_dir: Option<&Path>) -> Self {
-        let mut registry = Self::default();
-        for dir in agent_directories(workspace_root, config_dir) {
-            discover_dir(dir, &mut registry);
-        }
-
-        registry
-    }
-
-    /// Look up a profile by name.
-    pub fn get(&self, name: &str) -> Option<&AgentProfile> {
-        self.profiles.get(name)
-    }
-
-    /// Register a profile, keyed by its [`AgentProfile::name`].
-    pub fn register(&mut self, profile: AgentProfile) {
-        let name = profile.name.clone();
-        trace!(agent = %name, "registered agent profile");
-        self.profiles.insert(name, profile);
-    }
-
-    /// Returns the number of registered profiles.
-    pub fn len(&self) -> usize {
-        self.profiles.len()
-    }
-
-    /// Returns `true` when no profiles are registered.
-    pub fn is_empty(&self) -> bool {
-        self.profiles.is_empty()
-    }
-}
-
-/// Read every `*.md` file in `dir`, parse it as an agent profile, and
-/// register it into `registry` if a higher-priority profile has not won.
-fn discover_dir(dir: PathBuf, registry: &mut AgentRegistry) {
-    if !dir.is_dir() {
-        return;
-    }
-
-    let mut entries: Vec<_> = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries.filter_map(|e| e.ok()).collect(),
-        Err(e) => {
-            warn!(dir = %dir.display(), error = %e, "failed to read agent directory");
-            return;
-        }
-    };
-    entries.sort_by_key(|e| e.file_name());
-
-    for entry in entries {
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("md") {
-            continue;
-        }
-
-        let content = match std::fs::read_to_string(&path) {
-            Ok(content) => content,
-            Err(e) => {
-                warn!(path = %path.display(), error = %e, "failed to read agent profile");
-                continue;
-            }
-        };
-
-        let stem = path.file_stem().and_then(|s| s.to_str());
-        match AgentProfile::parse_markdown_with_fallback_name(&content, stem) {
-            Ok(profile) => {
-                if !registry.profiles.contains_key(&profile.name) {
-                    registry.register(profile);
-                }
-            }
-            Err(e) => {
-                warn!(path = %path.display(), error = %e, "failed to parse agent profile");
-            }
-        }
-    }
-}
 
 /// Treat empty / `"default"` / `"inherit"` values as unset (`None`).
 fn normalize_model_id(raw: Option<&str>) -> Option<String> {
@@ -324,14 +87,15 @@ fn provider_model_name(model: Option<&str>) -> Option<String> {
 ///
 /// Supports two flexible invocation patterns:
 /// 1. File-based: `{ "path": ".mahcode/agents/coder.md", "prompt": "..." }`
-/// 2. Named / on-the-fly: `{ "name": "coder", "model": "main", "prompt": "...", "system_prompt": "..." }`
+/// 2. Named profile: `{ "name": "coder", "prompt": "..." }`; named ad-hoc
+///    profiles require a nonempty `system_prompt`.
 ///    (also accepts legacy aliases `agent` for `name` and `task` for `prompt`).
 #[derive(Debug, Default, Deserialize)]
 struct SubagentArgs {
     /// Optional path to a markdown file defining the agent's prompt/settings.
     #[serde(default)]
     path: Option<String>,
-    /// Agent name (matches a discovered profile if present, or names an on-the-fly agent).
+    /// Canonical name of a discovered profile, or an explicit ad-hoc name with system_prompt.
     #[serde(default)]
     name: Option<String>,
     /// Alias for `name`.
@@ -343,7 +107,7 @@ struct SubagentArgs {
     /// Alias for `prompt`.
     #[serde(default)]
     task: Option<String>,
-    /// Optional system prompt / persona instructions when inventing an agent on the fly.
+    /// Nonempty system prompt explicitly opts a missing named profile into ad-hoc execution.
     #[serde(default)]
     system_prompt: Option<String>,
     /// Optional model identifier override for the spawned agent.
@@ -364,10 +128,9 @@ fn default_mode() -> String {
 /// Spawns a hierarchical child agent session (`spawn_agent` / `subagent`).
 ///
 /// If a matching profile is found (via `path` or in [`AgentRegistry`] by
-/// `name`/`agent`), its initial settings (`system_prompt`, `model`, `tools`)
-/// are loaded. If no predefined profile is found, an agent is synthesized on
-/// the fly using the caller's `name`, `system_prompt`, `model` (falling back
-/// to the parent session's active model), and `tools`.
+/// `name`/`agent`), its settings (`system_prompt`, `model`, `tools`) are loaded.
+/// An unknown named profile fails unless the caller supplies a nonempty
+/// `system_prompt`; anonymous calls remain supported.
 pub struct SubagentTool {
     /// Tool registration name (`"subagent"` or `"spawn_agent"`).
     tool_name: &'static str,
@@ -524,20 +287,31 @@ impl SubagentTool {
                 }
             }
         } else if let Some(name) = requested_name {
-            // 2. Look up by name in discovered profiles (`~/.config/mahcode/agents`,
-            //    `.opencode/agent`, `.mahcode/agents`). If not found, synthesize
-            //    an agent on the fly!
-            if let Some(found) = self.registry.get(name) {
+            // Refresh disk discovery for every resolution so same-session
+            // profile creation and edits are visible immediately.
+            let refreshed = AgentRegistry::discover(&self.workspace_root, None);
+            if let Some(found) = refreshed
+                .get(name)
+                .or_else(|| self.registry.get_registered(name))
+            {
                 found.clone()
-            } else {
+            } else if args
+                .system_prompt
+                .as_deref()
+                .is_some_and(|prompt| !prompt.trim().is_empty())
+            {
                 AgentProfile {
                     name: name.to_string(),
-                    description: format!("On-the-fly {name} agent"),
+                    description: format!("Ad-hoc {name} agent"),
                     model: None,
                     mode: None,
                     tools: None,
                     system_prompt: subagent_system_prompt(Some(name)),
                 }
+            } else {
+                return Err(ToolError::NotFound(format!(
+                    "agent profile '{name}' was not found; search with the agents tool and use a discovered canonical name, or provide a non-empty system_prompt to explicitly create an ad-hoc agent"
+                )));
             }
         } else {
             // 3. Anonymous on-the-fly agent when neither `path` nor `name` was supplied.
@@ -832,7 +606,7 @@ impl AsyncTool for SubagentTool {
     }
 
     fn description(&self) -> &str {
-        "Spawns an isolated child agent process. If a matching agent profile exists (by `path` or `name`/`agent`), its settings (`system_prompt`, `model`, `tools`) are used; otherwise an agent is synthesized on the fly using `name`, `model`, `system_prompt`, and `prompt`."
+        "Spawns an isolated child agent process. Search the `agents` tool first for named profiles and pass the discovered canonical name. Unknown names fail unless a non-empty `system_prompt` explicitly opts into an ad-hoc agent. Omit `model` to inherit the active parent model."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -841,7 +615,7 @@ impl AsyncTool for SubagentTool {
             "properties": {
                 "name": {
                     "type": "string",
-                    "description": "Agent name (matches a discovered profile if found, or names an on-the-fly agent).",
+                    "description": "Canonical name from the `agents` tool. A missing name is rejected unless `system_prompt` explicitly opts into an ad-hoc agent.",
                 },
                 "agent": {
                     "type": "string",
@@ -861,11 +635,11 @@ impl AsyncTool for SubagentTool {
                 },
                 "system_prompt": {
                     "type": "string",
-                    "description": "Optional initial system prompt / persona instructions when inventing an agent on the fly.",
+                    "description": "A nonempty prompt explicitly opts an unknown named agent into ad-hoc execution.",
                 },
                 "model": {
                     "type": "string",
-                    "description": "Model ID for the spawned agent (pass your current model unless the user requested a specific model).",
+                    "description": "Optional configured model ID. Omit it to inherit the active parent model.",
                 },
                 "tools": {
                     "type": "array",

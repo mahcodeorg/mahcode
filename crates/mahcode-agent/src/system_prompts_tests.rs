@@ -8,12 +8,15 @@ use super::system_prompts::{
 };
 
 #[test]
-fn manager_prompt_interpolates_model_in_both_examples() {
-    let prompt = manager_system_prompt("provider/model-x");
+fn manager_prompt_guides_on_demand_skill_and_agent_discovery() {
+    let prompt = manager_system_prompt();
 
-    assert!(prompt.contains("\"model\": \"provider/model-x\""));
-    assert!(prompt.contains("Always pass your current model (`\"provider/model-x\"`)"));
-    assert!(!prompt.contains("{model}"));
+    assert!(prompt.contains("search `skill` and load"));
+    assert!(prompt.contains("search `agents`"));
+    assert!(prompt.contains("discovered canonical name"));
+    assert!(prompt.contains("non-empty `system_prompt`"));
+    assert!(prompt.contains("Omit `model` to inherit"));
+    assert!(!prompt.contains("Always pass your current model"));
     assert!(MANAGER_SYSTEM_PROMPT_TEMPLATE.contains("spawn_agent"));
 }
 

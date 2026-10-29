@@ -260,6 +260,7 @@ pub fn instruction_files(workspace_root: &Path, child: bool) -> Vec<PathBuf> {
 pub(crate) fn agent_directories(
     workspace_root: &Path,
     explicit_global: Option<&Path>,
+    codex_home: &Path,
 ) -> Vec<PathBuf> {
     let global_mahcode = explicit_global
         .map(PathBuf::from)
@@ -268,7 +269,9 @@ pub(crate) fn agent_directories(
     vec![
         workspace_root.join(".mc").join("agents"),
         workspace_root.join(".mahcode").join("agents"),
+        workspace_root.join(".codex").join("agents"),
         global_mahcode,
+        codex_home.join("agents"),
         workspace_root.join(".opencode").join("agents"),
         workspace_root.join(".opencode").join("agent"),
         global_opencode,

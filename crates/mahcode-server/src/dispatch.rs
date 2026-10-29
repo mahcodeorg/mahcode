@@ -16,7 +16,7 @@ use std::time::Instant;
 use chrono::Utc;
 use futures_util::StreamExt;
 use mahcode_agent::{
-    AgentRegistry, SkillRegistry, SkillTool, SubagentTool,
+    AgentRegistry, AgentTool, SkillRegistry, SkillTool, SubagentTool,
     context::{ContextAssembler, ContextConfig},
     instruction_files,
     runner::{CancellationToken, RunnerConfig, SessionRunner},
@@ -453,10 +453,11 @@ pub async fn dispatch_turn_with_messages(
     let mcp_status_tool = crate::mcp_client::status_tool(mcp_statuses);
     tools.register(Arc::clone(&mcp_status_tool));
 
-    // Discover agent profiles through the shared priority registry. When no
-    // matching profile file exists, the tool synthesizes the agent on the fly.
+    // Discover profiles through the priority registry; `agents` exposes only
+    // metadata, while `spawn_agent` resolves and loads the selected profile.
     let registry = AgentRegistry::discover(&workspace_root, None);
     let skills = SkillRegistry::discover(&workspace_root);
+    tools.register(Arc::new(AgentTool::new(&workspace_root, None)));
     tools.register(Arc::new(SkillTool::new(skills.clone())));
 
     // --- 8. Provider + context assembler ------------------------------------
@@ -483,6 +484,7 @@ pub async fn dispatch_turn_with_messages(
         reg.register(Arc::new(GrepTool));
         reg.register(Arc::new(TodoTool::default()));
         reg.register(Arc::new(QuestionTool));
+        reg.register(Arc::new(AgentTool::new(&workspace_root, None)));
         reg.register(Arc::new(SkillTool::new(skills.clone())));
         for tool in &mcp_tools {
             reg.register(Arc::clone(tool));
@@ -540,7 +542,7 @@ pub async fn dispatch_turn_with_messages(
     });
     tools.register(Arc::new(subagent_tool));
 
-    let system_instructions = manager_system_prompt(&normalized_model);
+    let system_instructions = manager_system_prompt();
     let selected_skills = skills.selected_context(&skill_selection_input);
     let config = ContextConfig {
         system_prompt: Some(format!("{system_instructions}{selected_skills}")),

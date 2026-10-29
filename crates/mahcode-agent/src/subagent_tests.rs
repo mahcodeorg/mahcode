@@ -115,10 +115,6 @@ impl LlmProvider for MockProvider {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Mock tool
-// ---------------------------------------------------------------------------
-
 /// Deterministic [`AsyncTool`] that echoes its name as output.
 #[derive(Clone, Debug)]
 struct EchoTool {
@@ -162,10 +158,6 @@ impl AsyncTool for EchoTool {
         })
     }
 }
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 fn test_ctx() -> ToolContext {
     ToolContext::new(SessionId::new(), MessageId::new(), PathBuf::from("."))
@@ -254,10 +246,6 @@ fn build_routed_tool(
     })
 }
 
-// ---------------------------------------------------------------------------
-// AgentProfile::parse_markdown
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn subagent_rejects_models_missing_from_configured_registry() {
     let mut profile =
@@ -284,7 +272,7 @@ async fn subagent_rejects_models_missing_from_configured_registry() {
         .execute(
             &test_ctx(),
             "explicit-model-call",
-            json!({"name": "on-the-fly", "model": "provider/unknown", "prompt": "run"}),
+            json!({"name": "on-the-fly", "system_prompt":"Ad-hoc agent.", "model": "provider/unknown", "prompt": "run"}),
         )
         .await;
     assert!(
@@ -349,10 +337,6 @@ fn test_parse_markdown_requires_closing_fence() {
     assert!(matches!(err, AgentError::Serialization(_)));
 }
 
-// ---------------------------------------------------------------------------
-// AgentRegistry
-// ---------------------------------------------------------------------------
-
 #[test]
 fn test_registry_get_and_register() {
     let mut registry = AgentRegistry::default();
@@ -369,6 +353,11 @@ fn test_registry_get_and_register() {
     assert!(registry.get("unknown").is_none());
 }
 
+fn discover_registry(root: &std::path::Path, global: Option<&std::path::Path>) -> AgentRegistry {
+    let isolated_codex_home = TempDir::new().unwrap();
+    AgentRegistry::discover_with_codex_home(root, global, isolated_codex_home.path())
+}
+
 #[test]
 fn test_registry_discover_scans_mahcode_agents_dir() {
     let dir = TempDir::new().unwrap();
@@ -380,7 +369,7 @@ fn test_registry_discover_scans_mahcode_agents_dir() {
     )
     .unwrap();
 
-    let registry = AgentRegistry::discover(dir.path(), None);
+    let registry = discover_registry(dir.path(), None);
 
     assert_eq!(registry.len(), 1);
     assert!(registry.get("rust-coder").is_some());
@@ -398,7 +387,7 @@ fn test_registry_discover_scans_opencode_agent_dir() {
     )
     .unwrap();
 
-    let registry = AgentRegistry::discover(dir.path(), None);
+    let registry = discover_registry(dir.path(), None);
 
     assert_eq!(registry.len(), 1);
     let profile = registry.get("ts-coder").unwrap();
@@ -409,7 +398,7 @@ fn test_registry_discover_scans_opencode_agent_dir() {
 fn test_registry_discover_skips_missing_dirs() {
     let dir = TempDir::new().unwrap();
     // No agent directories at all.
-    let registry = AgentRegistry::discover(dir.path(), None);
+    let registry = discover_registry(dir.path(), None);
     assert!(registry.is_empty());
 }
 
@@ -423,7 +412,7 @@ fn test_registry_discover_uses_config_dir() {
     )
     .unwrap();
 
-    let registry = AgentRegistry::discover(dir.path(), Some(global_dir.path()));
+    let registry = discover_registry(dir.path(), Some(global_dir.path()));
 
     assert_eq!(registry.len(), 1);
     assert!(registry.get("global-agent").is_some());
@@ -447,7 +436,7 @@ fn test_registry_discover_project_overrides_global() {
     )
     .unwrap();
 
-    let registry = AgentRegistry::discover(dir.path(), Some(global_dir.path()));
+    let registry = discover_registry(dir.path(), Some(global_dir.path()));
 
     assert_eq!(registry.len(), 1);
     assert_eq!(registry.get("dup").unwrap().description, "project version");
@@ -469,7 +458,7 @@ fn test_mc_agents_have_priority_over_mahcode_and_opencode() {
         )
         .unwrap();
     }
-    let registry = AgentRegistry::discover(dir.path(), None);
+    let registry = discover_registry(dir.path(), None);
     assert_eq!(registry.get("shared").unwrap().description, "mc version");
 }
 
@@ -641,6 +630,57 @@ async fn test_foreground_subagent_synthesizes_on_the_fly_when_profile_not_found(
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].model, "main");
+}
+
+#[tokio::test]
+async fn test_unknown_named_agent_requires_explicit_ad_hoc_system_prompt() {
+    let registry = build_registry();
+    let (tool, _provider, _bus, _dir) = build_provider_and_tool(registry);
+    let error = tool
+        .execute(
+            &test_ctx(),
+            "unknown-agent",
+            json!({"name":"missing-reviewer","prompt":"review this"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, ToolError::NotFound(message) if message.contains("missing-reviewer") && message.contains("canonical name"))
+    );
+}
+
+#[tokio::test]
+async fn test_removed_profile_is_not_resolved_from_stale_discovery() {
+    let workspace = TempDir::new().unwrap();
+    let codex_home = TempDir::new().unwrap();
+    let agents = workspace.path().join(".mc/agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let profile_path = agents.join("removed-agent.md");
+    std::fs::write(
+        &profile_path,
+        profile_md("removed-agent", "Temporary profile", None),
+    )
+    .unwrap();
+    let registry =
+        AgentRegistry::discover_with_codex_home(workspace.path(), None, codex_home.path());
+    let provider = MockProvider::new();
+    let tool = SubagentTool::new(
+        registry,
+        Arc::new(provider),
+        ToolRegistry::new(),
+        EventBus::default(),
+        workspace.path().to_path_buf(),
+    );
+    std::fs::remove_file(profile_path).unwrap();
+    let error = tool
+        .execute(
+            &test_ctx(),
+            "removed-profile",
+            json!({"name":"removed-agent","prompt":"run"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ToolError::NotFound(_)));
 }
 
 #[tokio::test]
@@ -898,10 +938,6 @@ async fn test_subagent_no_tool_filter_passes_all_tools() {
     tool_names.sort();
     assert_eq!(tool_names, vec!["read", "write"]);
 }
-
-// ---------------------------------------------------------------------------
-// Cancellation
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn test_cancelling_parent_token_cancels_child() {

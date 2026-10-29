@@ -9,6 +9,8 @@
 //! overseer. It depends only on [`mahcode-core`], [`mahcode-tools`], and
 //! [`mahcode-provider`] — never on a vendor SDK.
 
+pub mod agent_registry;
+pub mod agent_tool;
 pub mod compactor;
 pub mod context;
 pub mod discovery;
@@ -19,13 +21,15 @@ pub mod skill_tool;
 pub mod subagent;
 pub mod system_prompts;
 
+pub use agent_registry::{AgentInfo, AgentProfile, AgentRegistry};
+pub use agent_tool::AgentTool;
 pub use compactor::{CompactionResult, CompactorConfig, ContextCompactor};
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
 pub use runner::{CancellationToken, RunnerConfig, SessionRunner, SteerInput, TurnResult};
 pub use skill_tool::SkillTool;
-pub use subagent::{AgentProfile, AgentRegistry, SubagentTool};
+pub use subagent::SubagentTool;
 
 pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage, ToolDefinition};
 
