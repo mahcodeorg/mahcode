@@ -432,8 +432,13 @@ pub(super) fn render_question(
 /// Returns a bottom-anchored sheet sized to its content, clipped to the
 /// area above the one-row status bar and its preceding gap.
 pub(super) fn question_rect(area: Rect, question: &QuestionState) -> Rect {
-    let width = area.width.saturating_sub(8);
-    let x = area.x.saturating_add(area.width.saturating_sub(width) / 2);
+    // Align the sheet rail with the transcript's one-column inset. Centering
+    // this sheet made its left edge drift several columns right of chat cards.
+    let x = area
+        .x
+        .saturating_add(1)
+        .min(area.x.saturating_add(area.width));
+    let width = area.width.saturating_sub(2);
     let content_width = width.saturating_sub(5).max(1);
     let rows = question_lines(question, content_width)
         .iter()

@@ -366,8 +366,8 @@ fn question_modal_is_full_width_bottom_sheet_above_status_row() {
         false,
     );
     let popup = question_modal::question_rect(area, &state);
-    assert_eq!(popup.x, area.x + 4);
-    assert_eq!(popup.width, area.width - 8);
+    assert_eq!(popup.x, area.x + 1);
+    assert_eq!(popup.width, area.width - 2);
     assert_eq!(popup.y + popup.height, area.y + area.height - 2);
 
     let buf = render_modal(&TuiModal::Question(state), area);

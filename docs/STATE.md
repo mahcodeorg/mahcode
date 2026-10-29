@@ -627,3 +627,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - **ADR-010: Specialized Subagent Delegation with WireLLM & Atomic Commit-Push.**  
   *Context:* Token conservation on Gemini 3.8 Flash is essential. Writing thousands of lines directly in the manager chat burns context and limits longevity.  
   *Decision:* Establish a dedicated subagent team in `.opencode/agent/` (`rust-coder`, `rust-build-resolver`, `rust-reviewer`, `rust-idiomatic-reviewer`, `rust-tdd-guide`, `frontend-coder`, `frontend-reviewer`, `planner`, `plan-critic`, `security-reviewer`, `verifier`) backed by `wirellm/main`. The Manager solely plans and coordinates using Gemini, while code generation is delegated to `rust-coder`. After each completed unit, gates are checked, `STATE.md` is updated, and changes are committed and pushed immediately to GitHub.
+
+
+## 2026-10-29 — Question sheet alignment
+
+- Fixed the structured question sheet to align its left rail with the transcript's one-column inset instead of centering it several columns to the right. The sheet now spans the available terminal width with matching side margins.
+- Updated the modal geometry regression assertion for a non-zero terminal origin.
+- Skill architecture confirmation: the `skill` tool already supports listing and case-insensitive name/description search, plus on-demand exact-name loading. The bundled `agent-authoring` instructions remain in Markdown and are not injected wholesale into the base prompt; the current build embeds that resource with `include_str!`. Agent discovery itself remains a separate registry/tool concern.
