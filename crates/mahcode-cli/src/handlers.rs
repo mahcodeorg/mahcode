@@ -406,6 +406,25 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                     app.handle_key_event(key, &sender);
 
+                    if app.pending_session_create {
+                        app.pending_session_create = false;
+                        match create_session_for_current_project(&base_url, "Interactive Session").await {
+                            Ok(session_id) => {
+                                app.active_session_id = Some(session_id);
+                                app.session_title = "Interactive Session".to_string();
+                                app.pending_session_switch = Some(session_id);
+                                if let Some(model_id) = app.pending_new_session_model.take() {
+                                    app.pending_model_update = Some((session_id, model_id));
+                                }
+                            }
+                            Err(error) => {
+                                app.pending_session_create = true;
+                                app.status_hint = Some(format!("Could not create project session: {error}"));
+                                app.status_hint_ttl = 90;
+                            }
+                        }
+                    }
+
                     if let Some((session_id, message_id, call_id, answer)) =
                         app.take_pending_question_answer()
                     {
