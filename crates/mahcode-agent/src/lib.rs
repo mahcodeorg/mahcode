@@ -15,6 +15,7 @@ pub mod discovery;
 pub mod error;
 pub mod overseer;
 pub mod runner;
+pub mod skill_tool;
 pub mod subagent;
 pub mod system_prompts;
 
@@ -23,6 +24,7 @@ pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
 pub use runner::{CancellationToken, RunnerConfig, SessionRunner, SteerInput, TurnResult};
+pub use skill_tool::SkillTool;
 pub use subagent::{AgentProfile, AgentRegistry, SubagentTool};
 
 pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage, ToolDefinition};

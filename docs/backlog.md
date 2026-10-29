@@ -4,6 +4,12 @@
 
 **Status:** Open
 
+**Delivered:** Mahcode now bundles `agent-authoring` as a normal `SKILL.md`
+resource and exposes the generic `skill` tool to manager and child agents.
+Agents can list skill metadata and load an exact skill by name on demand; skill
+bodies do not enter the base system prompt. See
+`crates/mahcode-agent/skills/agent-authoring/SKILL.md`.
+
 When a user asks Mahcode to create an agent for a project, it must create the
 profile in that project’s `.mc/agents/` directory. It must not write to an
 ancestor workspace directory or a global agent directory unless the user
@@ -25,6 +31,8 @@ Acceptance criteria:
   location.
 - The authoring skill explains the supported YAML frontmatter and
   `SKILL.md`-style skill discovery conventions with examples.
+- Agents can discover and load relevant skills on demand through the generic
+  `skill` tool without preloading every skill body into the system prompt.
 - Model values are checked against configured model IDs before dispatch; the
   active parent model is inherited when no profile or request model is given.
 - A regression test covers project-root selection and rejects an invalid

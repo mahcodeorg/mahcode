@@ -803,6 +803,7 @@ async fn recognized_skill_body_is_injected_into_provider_system_context() {
     .await;
 
     let requests = provider.requests();
+    assert!(requests[0].tools.iter().any(|tool| tool.name == "skill"));
     let system = requests[0]
         .messages
         .iter()

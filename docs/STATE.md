@@ -573,6 +573,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 | Test Suite | `cargo test --workspace --quiet` | **Pass — 940 tests, 0 failed** (2026-10-29, Phase 9 Unit 9.44) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-29, Phase 9 Unit 9.44; one stale test import removed) |
 | Max File Size (≤1000 lines) | all Rust files excluding `target/`, `wc -l` check | **Compliant** — largest tracked Rust file `crates/mahcode-cli/src/handlers.rs` is 991 lines. |
+| Phase 9 Unit 9.45 | On-Demand Bundled Skills | **DONE** | 100% | Added a generic `skill` tool for listing skill metadata and loading instructions by exact name. Registered it for manager and child agents. Bundled `agent-authoring` as a normal `SKILL.md` resource; skill bodies stay out of the base system prompt and load only when selected. Added bounded UTF-8-safe loading, exact registry-name lookup, project/global discovery precedence, and tool tests. Documented the tool and backlog delivery. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-29, Phase 9 Unit 9.45) |
+| Test Suite | `cargo test --workspace --quiet` | **Pass — 943 tests, 0 failed** (2026-10-29, Phase 9 Unit 9.45) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-29, Phase 9 Unit 9.45) |
+| Max File Size (≤1000 lines) | all Rust files excluding `target/`, `wc -l` check | **Compliant** — largest tracked Rust file `crates/mahcode-cli/src/handlers.rs` is 991 lines. |
 | Phase 9 Unit 9.43 | TUI Question, Transcript, Provider Retry, and Markdown Polish | **DONE** | 100% | Anchor structured questions over the composer and append submitted answers to the transcript; show provider/model in the composer; show tool output previews with click-to-expand; restyle fenced code blocks with a slim accent and no framed background; retry transient provider errors with configurable retries and an orange countdown while preserving persisted messages. |
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-29, Phase 9 Unit 9.43) |
 | Test Suite | `cargo test --workspace` | **Pass — 935 tests, 0 failed** (2026-10-29, Phase 9 Unit 9.43) |

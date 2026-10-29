@@ -116,6 +116,15 @@ Skills use the OpenCode layout `<skills-root>/<skill-name>/SKILL.md`. Discovery 
 
 Each skill must have YAML frontmatter with both `name` and a non-empty `description`; `name` must be safe and match the containing skill directory. Definitions missing either field or using a mismatched name are ignored. The session-scoped skills API exposes name, description, and source directory only. When a user message contains a recognized exact `@skill-name`, the server adds the bounded skill body to that turn's system context without rewriting the stored user message. Unknown `@` text is retained unchanged. The TUI shows matching names and source directories and replaces only the token under the cursor.
 
+The `skill` tool is available to the manager and child agents for on-demand
+discovery (`action: "list"`, optionally filtered by name/description) and exact
+loading (`action: "load", name: "..."`). Listing returns metadata only; loading
+returns a bounded `SKILL.md` body in the tool result. The registry can also
+include bundled system skills such as `agent-authoring`; their bodies are not
+added to the base system prompt. Tool access is name-based and cannot read an
+arbitrary path. Skill text is task guidance and cannot override higher-priority
+instructions or the user's request.
+
 ### Example Agent Spec (`refactor-cleaner.md`):
 ```markdown
 ---

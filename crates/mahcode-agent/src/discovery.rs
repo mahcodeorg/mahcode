@@ -10,6 +10,7 @@ use tracing::warn;
 use mahcode_core::{active_skill_mention, skill_name_is_safe};
 
 const MAX_FRONTMATTER_BYTES: u64 = 16 * 1024;
+const MAX_SKILL_BODY_BYTES: usize = 32 * 1024;
 
 /// Metadata returned to clients for a discovered skill. The file body remains
 /// server-side and is read only when a recognized mention is submitted.
@@ -23,7 +24,15 @@ pub struct SkillInfo {
 #[derive(Clone, Debug)]
 struct SkillDefinition {
     info: SkillInfo,
-    file: PathBuf,
+    file: Option<PathBuf>,
+    embedded_body: Option<String>,
+}
+
+/// Full instructions for a skill loaded on demand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoadedSkill {
+    pub info: SkillInfo,
+    pub instructions: String,
 }
 
 /// Effective skills indexed by exact name. Earlier search roots have priority.
@@ -51,6 +60,7 @@ impl SkillRegistry {
         for root in roots {
             registry.discover_root(&root);
         }
+        registry.discover_builtins();
         registry
     }
 
@@ -92,10 +102,48 @@ impl SkillRegistry {
                         description: metadata.description,
                         source_dir: dir,
                     },
-                    file,
+                    file: Some(file),
+                    embedded_body: None,
                 },
             );
         }
+    }
+
+    fn discover_builtins(&mut self) {
+        self.register_embedded(
+            "agent-authoring",
+            "bundled://mahcode/skills/agent-authoring",
+            include_str!("../skills/agent-authoring/SKILL.md"),
+        );
+    }
+
+    fn register_embedded(&mut self, directory: &str, source: &str, markdown: &str) {
+        let Ok((frontmatter, body)) = split_frontmatter(markdown) else {
+            return;
+        };
+        let Ok(metadata) = serde_yaml::from_str::<SkillFrontmatter>(frontmatter) else {
+            return;
+        };
+        if metadata.name != directory
+            || !skill_name_is_safe(&metadata.name)
+            || metadata.description.trim().is_empty()
+            || self.skills.contains_key(&metadata.name)
+        {
+            return;
+        }
+
+        self.skills.insert(
+            metadata.name.clone(),
+            SkillDefinition {
+                info: SkillInfo {
+                    name: metadata.name,
+                    description: metadata.description,
+                    source_dir: PathBuf::from(source),
+                },
+                file: None,
+                embedded_body: Some(body.trim_start().to_string()),
+            },
+        );
     }
 
     /// Return visible metadata sorted by name for stable API/autocomplete output.
@@ -109,11 +157,29 @@ impl SkillRegistry {
         skills
     }
 
+    /// Load one skill's instructions by exact name, with a fixed body limit.
+    /// The caller cannot provide a path, so this cannot escape discovered
+    /// skill roots.
+    pub fn load(&self, name: &str) -> std::io::Result<Option<LoadedSkill>> {
+        let Some(skill) = self.skills.get(name) else {
+            return Ok(None);
+        };
+        let body = match (&skill.file, &skill.embedded_body) {
+            (Some(path), _) => read_skill_body(path, MAX_SKILL_BODY_BYTES)?,
+            (None, Some(body)) => body.clone(),
+            (None, None) => return Ok(None),
+        };
+        let end = utf8_boundary_at_or_before(&body, MAX_SKILL_BODY_BYTES);
+        Ok(Some(LoadedSkill {
+            info: skill.info.clone(),
+            instructions: body[..end].to_string(),
+        }))
+    }
+
     /// Build bounded system-context text for exact skill mentions in a new user
     /// message. Repeated names are included once; unknown mentions are ignored.
     pub fn selected_context(&self, message: &str) -> String {
         const MAX_SKILLS: usize = 4;
-        const MAX_SKILL_BYTES: usize = 32 * 1024;
         const MAX_TOTAL_BYTES: usize = 64 * 1024;
 
         let mut selected = Vec::new();
@@ -151,18 +217,14 @@ impl SkillRegistry {
             if remaining == 0 {
                 break;
             }
-            let limit = MAX_SKILL_BYTES.min(remaining);
-            let Ok(body) = read_skill_body(&skill.file, limit) else {
+            let Ok(Some(loaded)) = self.load(&skill.info.name) else {
                 continue;
             };
-            let mut end = body.len().min(limit);
-            while !body.is_char_boundary(end) {
-                end -= 1;
-            }
+            let end = utf8_boundary_at_or_before(&loaded.instructions, remaining);
             if end == 0 {
                 continue;
             }
-            let content = &body[..end];
+            let content = &loaded.instructions[..end];
             remaining -= content.len();
             sections.push(format!(
                 "\n\n--- selected skill: {} ---\n{}",
@@ -171,6 +233,14 @@ impl SkillRegistry {
         }
         sections.join("")
     }
+}
+
+fn utf8_boundary_at_or_before(text: &str, limit: usize) -> usize {
+    let mut end = text.len().min(limit);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
 }
 
 /// Select the manager instruction file, or the child-specific file with a

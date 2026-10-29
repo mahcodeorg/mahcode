@@ -16,7 +16,7 @@ use std::time::Instant;
 use chrono::Utc;
 use futures_util::StreamExt;
 use mahcode_agent::{
-    AgentRegistry, SkillRegistry, SubagentTool,
+    AgentRegistry, SkillRegistry, SkillTool, SubagentTool,
     context::{ContextAssembler, ContextConfig},
     instruction_files,
     runner::{CancellationToken, RunnerConfig, SessionRunner},
@@ -457,6 +457,7 @@ pub async fn dispatch_turn_with_messages(
     // matching profile file exists, the tool synthesizes the agent on the fly.
     let registry = AgentRegistry::discover(&workspace_root, None);
     let skills = SkillRegistry::discover(&workspace_root);
+    tools.register(Arc::new(SkillTool::new(skills.clone())));
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider_for_model(&state, &selected_model_id);
@@ -482,6 +483,7 @@ pub async fn dispatch_turn_with_messages(
         reg.register(Arc::new(GrepTool));
         reg.register(Arc::new(TodoTool::default()));
         reg.register(Arc::new(QuestionTool));
+        reg.register(Arc::new(SkillTool::new(skills.clone())));
         for tool in &mcp_tools {
             reg.register(Arc::clone(tool));
         }
