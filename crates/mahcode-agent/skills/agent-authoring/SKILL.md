@@ -15,8 +15,12 @@ different harness merely because its format looks similar.
 - Project-local is the default. Confirm the active project root and create the
   profile in that project's agent directory. Use a personal/global directory
   only when the user explicitly requests it.
-- Mahcode: prefer `<project>/.mc/agents/<name>.md`; `.mahcode/agents/` is also
-  discovered. Global profiles live in `~/.config/mahcode/agents/`.
+- Mahcode: for a local agent, write only to
+  `<active-project>/.mc/agents/<name>.md`. Here “local” means inside the active
+  project; “global” means under the user's home directory. The legacy
+  `.mahcode/agents/` directory may still be discovered for compatibility, but
+  never choose it as the destination for a newly authored profile. Global
+  profiles live in `~/.config/mahcode/agents/`.
 - OpenCode: project profiles use `.opencode/agents/` (and the legacy
   `.opencode/agent/`); user profiles use `~/.config/opencode/agents/`.
 - Claude Code: project profiles use `.claude/agents/`; user profiles use
@@ -28,7 +32,9 @@ different harness merely because its format looks similar.
   without configuration.
 - Before writing, inspect existing profiles and project instructions, check for
   a matching agent, and update it when appropriate. Use a safe lowercase
-  kebab-case name. Never infer that a parent directory is the active project.
+  kebab-case name. Resolve the active project root from the current workspace;
+  never infer it from a parent directory or use the user's home directory for a
+  project-local agent.
 
 ## Mahcode format
 
@@ -90,9 +96,14 @@ configuration are not reproduced by Mahcode; do not imply runtime parity.
 - Use the exact configured ID, including its provider prefix, such as
   `wirellm/main`. Do not substitute display names or aliases from another
   runtime. Check the available model catalog before writing or dispatching.
-- After writing, verify that the profile is under the requested project root
-  and that its format and model match the selected harness. For Mahcode, create
-  project-local profiles at `<project>/.mc/agents/<name>.md` by default.
+- For a Mahcode local agent, create the parent directory if needed and write to
+  `<active-project>/.mc/agents/<name>.md` exactly. Do not use `.mahcode/agents/`
+  for new files, even though older profiles there remain discoverable.
+- After writing, verify the write tool succeeded, then read the file back and
+  confirm its resolved path is beneath the active project root and its format
+  and model match the selected harness. Never claim a profile was created based
+  only on drafting its contents or attempting a write; report the exact verified
+  path. If writing or verification fails, report the failure instead.
 - Agent authoring and agent execution are separate tasks. Do not create or
   perform the task described by the new agent, and do not dispatch/run the new
   agent, unless the user explicitly asks to run or test the agent or asks you

@@ -29,6 +29,17 @@ impl<'a> ToolCardWidget<'a> {
         if !self.state.is_expanded {
             return;
         }
+        if let Some(path) = self.state.path() {
+            lines.push(
+                Span::styled(
+                    format!("path: {path}"),
+                    Style::default()
+                        .fg(self.theme.text_muted)
+                        .add_modifier(Modifier::DIM),
+                )
+                .into(),
+            );
+        }
         if let Some(output) = &self.state.output {
             lines.push(
                 Span::styled(

@@ -649,3 +649,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Fixed the structured question sheet to align its left rail with the transcript's one-column inset instead of centering it several columns to the right. The sheet now spans the available terminal width with matching side margins.
 - Updated the modal geometry regression assertion for a non-zero terminal origin.
 - Skill architecture confirmation: the `skill` tool already supports listing and case-insensitive name/description search, plus on-demand exact-name loading. The bundled `agent-authoring` instructions remain in Markdown and are not injected wholesale into the base prompt; the current build embeds that resource with `include_str!`. Agent discovery itself remains a separate registry/tool concern.
+
+## 2026-10-29 — Compact tool activity and local agent authoring
+
+- Completed file reads now collapse to a muted `→ Explored: 1 read` transcript row; expanding the card reveals its path and content. Skill calls use a compact muted `skill · <action> · <name>` row, with arguments and output available on expansion.
+- Clarified agent authoring: Mahcode local profiles must be created under the active project’s `.mc/agents/`; `.mahcode/agents/` remains discovery-only for compatibility. The authoring instructions require successful write and read-back verification before reporting the exact path as created.
+- Verification: `cargo check -p mahcode-tui`, workspace formatting check, and `git diff --check` passed. Release and debug builds succeeded; the CLI was installed and the daemon restarted healthy. Full workspace tests were not run.

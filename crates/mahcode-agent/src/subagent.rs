@@ -86,7 +86,7 @@ fn provider_model_name(model: Option<&str>) -> Option<String> {
 /// Tool invocation arguments for [`SubagentTool`] (`spawn_agent` / `subagent`).
 ///
 /// Supports two flexible invocation patterns:
-/// 1. File-based: `{ "path": ".mahcode/agents/coder.md", "prompt": "..." }`
+/// 1. File-based: `{ "path": ".mc/agents/coder.md", "prompt": "..." }`
 /// 2. Named profile: `{ "name": "coder", "prompt": "..." }`; named ad-hoc
 ///    profiles require a nonempty `system_prompt`.
 ///    (also accepts legacy aliases `agent` for `name` and `task` for `prompt`).

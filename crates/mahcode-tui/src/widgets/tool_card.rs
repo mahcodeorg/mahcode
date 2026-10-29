@@ -25,6 +25,9 @@ mod tool_card_todo;
 #[path = "tool_card_file.rs"]
 mod tool_card_file;
 
+#[path = "tool_card_skill.rs"]
+mod tool_card_skill;
+
 /// State for a tool card.
 #[derive(Clone, Debug)]
 pub struct ToolCardState {
@@ -198,6 +201,7 @@ impl<'a> ToolCardWidget<'a> {
             "bash" | "shell" => self.render_bash(&mut lines),
             "read" | "write" => self.render_file(&mut lines),
             "todo" => self.render_todo(&mut lines),
+            "skill" => self.render_skill(&mut lines),
             "edit" | "patch" => self.render_diff(&mut lines, width),
             _ => self.render_generic(&mut lines),
         }
@@ -207,14 +211,19 @@ impl<'a> ToolCardWidget<'a> {
     /// The title bar: one clean row — status icon, tool name, and the path or
     /// command. Never renders a duplicate body row under the title.
     ///
-    /// Completed: `✓ read /path/to/file`. Running: `● read /path/to/file`.
+    /// Completed reads: `→ Explored: 1 read`. Running: `● read /path/to/file`.
     /// Error: `✗ read /path/to/file`. Bash: `✓ bash <command>` / `● bash <command>`.
     /// Subagent: `⚡ <agent> — <task>` running / `✓ <agent> — <task>` done /
     /// `✗ <agent> — <task>` failed.
     fn title_line(&self) -> Line<'static> {
         let name = self.state.tool_name.as_str();
+        let completed_read = name == "read"
+            && !self.state.is_error
+            && (self.state.completed || self.state.output.is_some());
         let (icon, icon_style) = if self.state.is_error {
             ("✗", self.theme.danger)
+        } else if completed_read {
+            ("→", self.theme.text_muted)
         } else if self.state.completed || self.state.output.is_some() {
             ("✓", self.theme.success)
         } else if matches!(name, "subagent" | "spawn_agent") {
@@ -230,6 +239,7 @@ impl<'a> ToolCardWidget<'a> {
                     .map(|command| command.to_string())
                     .unwrap_or_default()
             ),
+            "read" if completed_read => "Explored: 1 read".to_string(),
             "read" | "write" | "edit" | "patch" => format!(
                 "{name} {}",
                 self.state
@@ -238,6 +248,22 @@ impl<'a> ToolCardWidget<'a> {
                     .unwrap_or_default()
             ),
             "todo" => self.todo_summary(),
+            "skill" => {
+                let action = self
+                    .state
+                    .arguments
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or("use");
+                let name = self
+                    .state
+                    .arguments
+                    .get("name")
+                    .or_else(|| self.state.arguments.get("skill"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("skill");
+                format!("skill · {action} · {name}")
+            }
             "subagent" | "spawn_agent" => {
                 let agent = self
                     .state
