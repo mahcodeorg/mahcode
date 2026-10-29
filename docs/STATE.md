@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 9 complete — Unit 9.42 delivered.
+**Current Status:** Phase 9 complete — Unit 9.43 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -13,7 +13,7 @@
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
 
-Latest Unit 9.42 verification: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace --all-targets -- -D warnings` pass. MCP discovery reads supported Codex, OpenCode, and Claude Code configuration files and supports stdio plus Streamable HTTP transports. Project-local MCP declarations require a per-user trust entry (`mahcode mcp trust` / `untrust`) before launch or connection; they cannot shadow global servers while untrusted. Fixture tests cover initialization, listing, calls, error handling, and session reuse. Live discovery in `/Users/nc/work/testproject` found the user's Codex `node_repl` registration (four tools); a harmless `console.log(1 + 1)` call returned `2`. No OpenCode or Claude Code registrations were found in checked config locations. Background subagent summaries are persisted and delivered once into the parent transcript/context after completion or reconnect. Built-in prompts are collected in `mahcode-agent/src/system_prompts.rs`. Structured question tool calls pause the assistant turn, show a selectable TUI modal with recommended choices and write-in text, preview on Tab, and resume the same tool call after Enter. `cargo fmt --all -- --check` remains blocked by formatting differences in untouched repository files; `git diff --check` passes. Rust files remain under 1,000 lines.
+Latest Unit 9.43 verification: `cargo check --workspace`, `cargo test --workspace` (935 tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass. TUI updates add a bottom-anchored structured question panel, show submitted answers in the transcript, display provider/model in the composer, and allow tool output previews to expand on click. Markdown fenced code blocks now use a slim accent marker and subdued language label without the old rectangular frame or Syntect background fills. Provider failures retry transient transport, rate-limit, and server errors up to configurable `max_provider_retries` (default 10) with an orange countdown; persisted user messages remain available after reconnect. Changed Rust files pass targeted rustfmt checks, `git diff --check` passes, and all Rust files remain below 1,000 lines. The repository-wide `cargo fmt --all -- --check` remains blocked by formatting differences in untouched files.
 
 Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspace` (891 tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass. Transcript text can be selected by dragging; the rendered viewport is frozen and highlighted during the drag, then copied to the system clipboard on mouse-up with the existing copy hint. The selection highlight and snapshot clear on release. Ctrl/Cmd+V reads the system clipboard where the terminal does not provide a bracketed-paste event. Ctrl+Shift+C reaches the TUI copy shortcut while plain Ctrl+C still quits. Rust source files remain at or below the 1,000-line cap.
 **Last Updated:** 2026-10-29 (MCP interoperability, durable reports, system prompt catalog, and interactive TUI questions)
@@ -568,6 +568,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 | Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-29, Phase 9 Unit 9.42; one assertion capitalization mismatch corrected and rerun) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-29, Phase 9 Unit 9.42) |
 | Max File Size (≤1000 lines) | all Rust files excluding `target/`, `wc -l` check | **Compliant** — maximum Rust file `app_modal.rs` is 997 lines; all Rust files remain below 1,000 lines. |
+| Phase 9 Unit 9.43 | TUI Question, Transcript, Provider Retry, and Markdown Polish | **DONE** | 100% | Anchor structured questions over the composer and append submitted answers to the transcript; show provider/model in the composer; show tool output previews with click-to-expand; restyle fenced code blocks with a slim accent and no framed background; retry transient provider errors with configurable retries and an orange countdown while preserving persisted messages. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-29, Phase 9 Unit 9.43) |
+| Test Suite | `cargo test --workspace` | **Pass — 935 tests, 0 failed** (2026-10-29, Phase 9 Unit 9.43) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-29, Phase 9 Unit 9.43) |
+| Formatting & File Size | targeted rustfmt check, `git diff --check`, all Rust files | **Pass** — changed files formatted; largest Rust file is 991 lines. |
 
 ---
 

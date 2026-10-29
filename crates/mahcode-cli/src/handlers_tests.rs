@@ -60,7 +60,7 @@ fn session_model_hydration_validates_saved_and_default_ids() {
 
     apply_session_model(&mut app, Some("openai/gpt-4o"), None);
     assert_eq!(app.active_model.as_deref(), Some("openai/gpt-4o"));
-    assert_eq!(app.input.model_label, "GPT-4o");
+    assert_eq!(app.input.model_label, "OpenAI / GPT-4o");
 
     apply_session_model(&mut app, Some("stale/model"), Some("openai/gpt-4o"));
     assert_eq!(app.active_model.as_deref(), Some("openai/gpt-4o"));
@@ -103,6 +103,7 @@ async fn spawn_daemon(port: u16, dir: &std::path::Path) -> tokio::sync::oneshot:
         transcripts_dir: dir.join("transcripts"),
         models: Default::default(),
         default_model: None,
+        max_provider_retries: 10,
     };
     tokio::spawn(async move {
         let _ = start_server(config, Some(rx), None, None).await;
@@ -144,7 +145,20 @@ fn handle_config_rejects_unknown_key() {
 fn handle_config_known_key_and_full_dump_succeed() {
     let config = MahcodeConfig::default();
     assert!(handle_config(Some("server_port".to_string()), &config).is_ok());
+    assert!(handle_config(Some("max_provider_retries".to_string()), &config).is_ok());
     assert!(handle_config(None, &config).is_ok());
+}
+
+#[test]
+fn daemon_config_receives_provider_retry_limit() {
+    let config = MahcodeConfig {
+        max_provider_retries: Some(6),
+        ..Default::default()
+    };
+    assert_eq!(
+        super::daemon_config("127.0.0.1", 4040, &config).max_provider_retries,
+        6
+    );
 }
 
 // ---------------------------------------------------------------------------

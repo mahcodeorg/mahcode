@@ -340,7 +340,32 @@ impl App {
             areas.status.width.saturating_sub(1),
             areas.status.height,
         );
-        if effective_running {
+        if let Some(retry) = self.provider_retry.as_ref().filter(|_| effective_running) {
+            let reason = retry.error.lines().next().unwrap_or_default().trim();
+            let reason: String = reason.chars().take(36).collect();
+            let retry_text = if reason.is_empty() {
+                format!(
+                    "⚠ Connection failed · retry {}/{} in {}s",
+                    retry.attempt,
+                    retry.max_retries,
+                    retry.seconds_remaining()
+                )
+            } else {
+                format!(
+                    "⚠ Connection failed ({reason}) · retry {}/{} in {}s",
+                    retry.attempt,
+                    retry.max_retries,
+                    retry.seconds_remaining()
+                )
+            };
+            Paragraph::new(Line::from(Span::styled(
+                retry_text,
+                Style::default()
+                    .fg(self.theme.warning)
+                    .add_modifier(Modifier::BOLD),
+            )))
+            .render(status_left_area, buf);
+        } else if effective_running {
             render_running_animation(buf, status_left_area, self.animation_tick, &self.theme);
         } else {
             let left = match self.abort_state {
@@ -396,9 +421,14 @@ impl App {
                 TuiModal::ModelPicker | TuiModal::Sessions => {
                     modal_rect(area, 75, 70, 76, 86, 20, 26)
                 }
+                // The question widget computes its own bottom-sheet rectangle
+                // from the full terminal area so it can cover the composer.
+                TuiModal::Question(_) => area,
                 _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
             };
-            Clear.render(popup, buf);
+            if !matches!(modal, TuiModal::Question(_)) {
+                Clear.render(popup, buf);
+            }
             ModalWidget {
                 modal,
                 theme: &self.theme,

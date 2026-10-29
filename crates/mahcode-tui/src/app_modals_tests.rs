@@ -80,7 +80,7 @@ fn modal_navigates_and_selects_model() {
         app.active_model,
         Some("anthropic/claude-3-5-sonnet".to_string())
     );
-    assert_eq!(app.input.model_label, "Claude 3.5 Sonnet");
+    assert_eq!(app.input.model_label, "Anthropic / Claude 3.5 Sonnet");
     assert_eq!(
         app.pending_model_update,
         Some((
@@ -192,7 +192,7 @@ fn modal_filter_applies_before_selecting_model() {
         app.active_model,
         Some("anthropic/claude-3-5-sonnet".to_string())
     );
-    assert_eq!(app.input.model_label, "Claude 3.5 Sonnet");
+    assert_eq!(app.input.model_label, "Anthropic / Claude 3.5 Sonnet");
     assert_eq!(app.active_modal, None);
     assert!(app.modal_filter.is_empty());
 }

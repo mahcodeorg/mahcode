@@ -78,6 +78,11 @@ pub enum TranscriptItem {
 pub enum TranscriptClick {
     /// Toggled the thinking block on the assistant item at `item_index`.
     ThinkingToggled(usize),
+    /// Toggled the body of a tool card on an assistant item.
+    ToolToggled {
+        item_index: usize,
+        tool_index: usize,
+    },
     /// Clicked a spawned subagent card (`spawn_agent` / `subagent`).
     SubagentClicked {
         agent_name: String,

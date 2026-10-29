@@ -92,6 +92,25 @@ pub(crate) struct PendingAssistant {
     pub(crate) started_at: Instant,
 }
 
+/// Retry notice for a provider request that will be attempted again shortly.
+#[derive(Clone, Debug)]
+pub(crate) struct ProviderRetryStatus {
+    pub(crate) attempt: usize,
+    pub(crate) max_retries: usize,
+    pub(crate) error: String,
+    pub(crate) started_at: Instant,
+    pub(crate) retry_in_seconds: u64,
+}
+
+impl ProviderRetryStatus {
+    /// Remaining whole seconds, rounded up so a positive wait never appears
+    /// to have expired early.
+    pub(crate) fn seconds_remaining(&self) -> u64 {
+        let elapsed = self.started_at.elapsed();
+        self.retry_in_seconds.saturating_sub(elapsed.as_secs())
+    }
+}
+
 /// A tool invocation tracked while its turn streams.
 #[derive(Clone, Debug)]
 pub(crate) struct PendingTool {
@@ -169,6 +188,8 @@ pub struct App {
     pub session_token_usage: TokenUsage,
     /// Whether a turn is currently streaming for the active session.
     pub is_running: bool,
+    /// Visible notice and countdown while a provider retry is scheduled.
+    pub(crate) provider_retry: Option<ProviderRetryStatus>,
     /// Render tick counter used to cycle the running animation gradient.
     pub animation_tick: u64,
     /// Active session title, shown in the telemetry panel header.
@@ -245,6 +266,7 @@ impl Default for App {
             modal_filter: String::new(),
             session_token_usage: TokenUsage::default(),
             is_running: false,
+            provider_retry: None,
             animation_tick: 0,
             session_title: "Interactive Session".to_string(),
             available_sessions: Vec::new(),
@@ -296,6 +318,7 @@ impl Clone for App {
             modal_filter: self.modal_filter.clone(),
             session_token_usage: self.session_token_usage,
             is_running: self.is_running,
+            provider_retry: self.provider_retry.clone(),
             animation_tick: self.animation_tick,
             session_title: self.session_title.clone(),
             available_sessions: self.available_sessions.clone(),
@@ -356,6 +379,7 @@ impl std::fmt::Debug for App {
             .field("modal_filter", &self.modal_filter)
             .field("session_token_usage", &self.session_token_usage)
             .field("is_running", &self.is_running)
+            .field("provider_retry", &self.provider_retry)
             .field("animation_tick", &self.animation_tick)
             .field("session_title", &self.session_title)
             .field("available_sessions", &self.available_sessions)
@@ -443,6 +467,9 @@ impl App {
     /// every [`crate::TuiEvent::Tick`].
     pub fn tick(&mut self) {
         self.input.tick = self.input.tick.wrapping_add(1);
+        if self.active_session_id.is_none() || self.pending_session_switch.is_some() {
+            self.provider_retry = None;
+        }
         self.status_hint_ttl = self.status_hint_ttl.saturating_sub(1);
         if self.status_hint_ttl == 0 {
             self.status_hint = None;

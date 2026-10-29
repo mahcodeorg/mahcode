@@ -76,6 +76,7 @@ impl<'a> TranscriptWidget<'a> {
                 let mut cursor = 0usize;
                 let mut toggle_thinking = false;
                 let mut clicked_subagent = None;
+                let mut clicked_tool = None;
 
                 if let TranscriptItem::Assistant {
                     content,
@@ -135,15 +136,19 @@ impl<'a> TranscriptWidget<'a> {
                             .len();
                             let is_subagent =
                                 matches!(tool.tool_name.as_str(), "subagent" | "spawn_agent");
-                            if is_subagent && rel_line >= cursor && rel_line < cursor + t_rows {
-                                clicked_subagent = Some(TranscriptClick::SubagentClicked {
-                                    agent_name: tool.subagent_name().to_string(),
-                                    prompt: tool.subagent_prompt().map(str::to_string),
-                                    output: tool.output.clone(),
-                                    is_error: tool.is_error,
-                                    completed: tool.completed || tool.output.is_some(),
-                                    ordinal: subagent_ordinal,
-                                });
+                            if rel_line >= cursor && rel_line < cursor + t_rows {
+                                if is_subagent {
+                                    clicked_subagent = Some(TranscriptClick::SubagentClicked {
+                                        agent_name: tool.subagent_name().to_string(),
+                                        prompt: tool.subagent_prompt().map(str::to_string),
+                                        output: tool.output.clone(),
+                                        is_error: tool.is_error,
+                                        completed: tool.completed || tool.output.is_some(),
+                                        ordinal: subagent_ordinal,
+                                    });
+                                } else if tool.output.is_some() {
+                                    clicked_tool = Some(t_idx);
+                                }
                                 break;
                             }
                             if is_subagent {
@@ -162,6 +167,17 @@ impl<'a> TranscriptWidget<'a> {
                     {
                         thinking.toggle_expand();
                         return Some(TranscriptClick::ThinkingToggled(index));
+                    }
+                }
+                if let Some(tool_index) = clicked_tool {
+                    if let TranscriptItem::Assistant { tools, .. } = &mut self.state.items[index]
+                        && let Some(tool) = tools.get_mut(tool_index)
+                    {
+                        tool.toggle_expand();
+                        return Some(TranscriptClick::ToolToggled {
+                            item_index: index,
+                            tool_index,
+                        });
                     }
                 }
                 return clicked_subagent;

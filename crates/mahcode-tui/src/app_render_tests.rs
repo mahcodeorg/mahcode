@@ -468,6 +468,45 @@ fn render_header_shows_connection_dot_and_session_title() {
 }
 
 #[test]
+fn render_shows_provider_retry_warning_and_countdown_in_orange() {
+    let mut app = App::new();
+    let session_id = SessionId::new();
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(session_id),
+        },
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ProviderRetry {
+            session_id,
+            message_id: MessageId::new(),
+            attempt: 2,
+            max_retries: 5,
+            error: "connection reset".into(),
+            retry_in_seconds: 7,
+        }),
+        &ws_sender(),
+    );
+    app.provider_retry
+        .as_mut()
+        .expect("retry state is active")
+        .started_at = Instant::now() - Duration::from_secs(2);
+
+    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let text = buf_text(&buf);
+    assert!(text.contains("Connection failed (connection reset)"));
+    assert!(text.contains("retry 2/5 in 5s"));
+    let warning = buf
+        .content()
+        .iter()
+        .find(|cell| cell.symbol() == "⚠")
+        .expect("warning triangle is rendered");
+    assert_eq!(warning.style().fg, Some(app.theme.warning));
+    assert!(warning.style().add_modifier.contains(Modifier::BOLD));
+}
+
+#[test]
 fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     let mut app = App::new();
     app.side_panel = SidePanelMode::Telemetry;

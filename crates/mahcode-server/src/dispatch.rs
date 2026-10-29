@@ -25,24 +25,23 @@ use mahcode_agent::{
 };
 use mahcode_core::{
     EventBus, Message, MessageId, QuestionOption as EventQuestionOption, Role, Session, SessionId,
-    SessionStatus, SystemEvent, ToolCall,
-    tool::ToolRegistry,
+    SessionStatus, SystemEvent, ToolCall, tool::ToolRegistry,
 };
 use mahcode_provider::{CompletionRequest, StreamChunk};
+use mahcode_tools::question::{QuestionArgs, QuestionOption};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
 };
-use mahcode_tools::question::{QuestionArgs, QuestionOption};
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::db::{Database, PendingSubagentResult, ProjectRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
 
-pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 #[cfg(test)]
 use crate::dispatch_provider::resolve_provider;
+pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 
 impl BackgroundSubagentResultSink for Database {
     fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
@@ -503,6 +502,7 @@ pub async fn dispatch_turn_with_messages(
         workspace_root.clone(),
     )
     .with_tool_name("spawn_agent")
+    .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id.clone())
     .with_available_models(state.models.keys().cloned())
     .with_provider_resolver({
@@ -524,6 +524,7 @@ pub async fn dispatch_turn_with_messages(
         workspace_root.clone(),
     )
     .with_result_sink(state.db.clone())
+    .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id)
     .with_available_models(state.models.keys().cloned())
     .with_provider_resolver({
@@ -567,7 +568,10 @@ pub async fn dispatch_turn_with_messages(
         tools,
         state.event_bus.clone(),
         assembler,
-        RunnerConfig::default(),
+        RunnerConfig {
+            max_provider_retries: state.max_provider_retries,
+            ..RunnerConfig::default()
+        },
     );
 
     // --- 9. Run the turn -----------------------------------------------------

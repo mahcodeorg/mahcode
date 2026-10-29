@@ -79,6 +79,7 @@ fn harness() -> Harness {
             wirellm_key: None,
             models: Default::default(),
             default_model: None,
+            max_provider_retries: 10,
             event_bus: Default::default(),
         },
         _temp_dir: temp_dir,

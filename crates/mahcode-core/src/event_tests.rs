@@ -25,6 +25,14 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             message_id,
             delta: "tok".to_string(),
         },
+        SystemEvent::ProviderRetry {
+            session_id,
+            message_id,
+            attempt: 2,
+            max_retries: 10,
+            error: "stream interrupted".to_string(),
+            retry_in_seconds: 4,
+        },
         SystemEvent::ToolStarted {
             session_id,
             message_id,

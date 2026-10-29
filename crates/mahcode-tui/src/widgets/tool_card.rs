@@ -269,38 +269,27 @@ impl<'a> ToolCardWidget<'a> {
     /// a muted `... (+N more lines)` line. The command itself is only shown
     /// in the single-line title (`✓ bash <command>`), never repeated here.
     fn render_bash(&self, lines: &mut Vec<Line<'static>>) {
-        match &self.state.output {
-            Some(output) if self.state.is_expanded => {
-                lines.push(
-                    Span::styled(
-                        "stdout",
-                        Style::default()
-                            .fg(self.theme.text_muted)
-                            .add_modifier(Modifier::BOLD),
+        if let Some(output) = &self.state.output {
+            lines.push(
+                Span::styled(
+                    "stdout",
+                    Style::default()
+                        .fg(self.theme.text_muted)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .into(),
+            );
+            append_output_lines(
+                output.split_terminator('\n').map(|line| {
+                    (
+                        line.to_string(),
+                        Style::default().fg(self.theme.text_primary),
                     )
-                    .into(),
-                );
-                append_output_lines(
-                    output.split('\n').map(|line| {
-                        (
-                            line.to_string(),
-                            Style::default().fg(self.theme.text_primary),
-                        )
-                    }),
-                    Style::default().fg(self.theme.text_muted),
-                    lines,
-                );
-            }
-            Some(_) => {
-                lines.push(
-                    Span::styled(
-                        "... output hidden (expand to view)",
-                        Style::default().fg(self.theme.text_muted),
-                    )
-                    .into(),
-                );
-            }
-            None => {}
+                }),
+                Style::default().fg(self.theme.text_muted),
+                lines,
+                self.state.is_expanded,
+            );
         }
     }
 
@@ -309,38 +298,27 @@ impl<'a> ToolCardWidget<'a> {
     /// path is only shown in the single-line title (`✓ read <path>`), never
     /// repeated as a `Read <path>` / `Write <path>` body row.
     fn render_file(&self, lines: &mut Vec<Line<'static>>) {
-        match &self.state.output {
-            Some(output) if self.state.is_expanded => {
-                lines.push(
-                    Span::styled(
-                        "content",
-                        Style::default()
-                            .fg(self.theme.text_muted)
-                            .add_modifier(Modifier::BOLD),
+        if let Some(output) = &self.state.output {
+            lines.push(
+                Span::styled(
+                    "content",
+                    Style::default()
+                        .fg(self.theme.text_muted)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .into(),
+            );
+            append_output_lines(
+                output.split_terminator('\n').map(|line| {
+                    (
+                        line.to_string(),
+                        Style::default().fg(self.theme.text_primary),
                     )
-                    .into(),
-                );
-                append_output_lines(
-                    output.split('\n').map(|line| {
-                        (
-                            line.to_string(),
-                            Style::default().fg(self.theme.text_primary),
-                        )
-                    }),
-                    Style::default().fg(self.theme.text_muted),
-                    lines,
-                );
-            }
-            Some(_) => {
-                lines.push(
-                    Span::styled(
-                        "... content hidden (expand to view)",
-                        Style::default().fg(self.theme.text_muted),
-                    )
-                    .into(),
-                );
-            }
-            None => {}
+                }),
+                Style::default().fg(self.theme.text_muted),
+                lines,
+                self.state.is_expanded,
+            );
         }
     }
 
@@ -440,7 +418,11 @@ impl<'a> ToolCardWidget<'a> {
 
         let (mut old_line, mut new_line, entries) = self.collect_diff_entries();
         let split_rows = build_split_diff_rows(&entries, &mut old_line, &mut new_line);
-        let max_rows = if self.state.is_expanded { 100 } else { 8 };
+        let max_rows = if self.state.is_expanded {
+            usize::MAX
+        } else {
+            5
+        };
         let total = split_rows.len();
 
         let left_w = w / 2;
@@ -531,13 +513,20 @@ impl<'a> ToolCardWidget<'a> {
         }
 
         if total > max_rows {
-            let more = format!("  ... (+{} more lines)", total - max_rows);
+            let remaining = total - max_rows;
+            let unit = if remaining == 1 { "line" } else { "lines" };
+            let more = format!("  ... (+{remaining} more {unit}; click to expand)");
             let piece = truncate_to(&more, w);
             let pad = w.saturating_sub(piece.chars().count());
             lines.push(Line::from(vec![
                 Span::styled(piece, ctx_num_style),
                 Span::styled(" ".repeat(pad), panel_style),
             ]));
+        } else if self.state.is_expanded && total > 5 {
+            lines.push(Line::from(vec![Span::styled(
+                "  ... (click to collapse)",
+                ctx_num_style,
+            )]));
         }
 
         // 1-row bottom padding
@@ -551,7 +540,11 @@ impl<'a> ToolCardWidget<'a> {
     fn render_diff(&self, lines: &mut Vec<Line<'static>>, width: u16) {
         let (mut old_line, mut new_line, patch_lines) = self.collect_diff_entries();
         let total = patch_lines.len();
-        let max_rows = if self.state.is_expanded { 100 } else { 8 };
+        let max_rows = if self.state.is_expanded {
+            usize::MAX
+        } else {
+            5
+        };
         let added_bg = Style::default()
             .bg(Color::Rgb(20, 50, 20))
             .fg(Color::Rgb(0, 255, 0));
@@ -602,10 +595,14 @@ impl<'a> ToolCardWidget<'a> {
         }
 
         if total > max_rows {
+            let remaining = total - max_rows;
+            let unit = if remaining == 1 { "line" } else { "lines" };
             lines.push(Line::from(Span::styled(
-                format!("... (+{} more lines)", total - max_rows),
+                format!("... (+{remaining} more {unit}; click to expand)"),
                 dim,
             )));
+        } else if self.state.is_expanded && total > 5 {
+            lines.push(Line::from(Span::styled("... (click to collapse)", dim)));
         }
     }
 
@@ -752,18 +749,30 @@ impl<'a> ToolCardWidget<'a> {
 
 /// Appends output lines to `lines`, truncating to the first 5 lines and
 /// appending a muted `... (+N more lines)` line when output is longer.
-fn append_output_lines<I>(lines_iter: I, muted_style: Style, lines: &mut Vec<Line<'static>>)
-where
+fn append_output_lines<I>(
+    lines_iter: I,
+    muted_style: Style,
+    lines: &mut Vec<Line<'static>>,
+    expanded: bool,
+) where
     I: Iterator<Item = (String, Style)>,
 {
     let items: Vec<(String, Style)> = lines_iter.collect();
     let total = items.len();
-    for (line, style) in items.into_iter().take(5) {
+    let shown = if expanded { total } else { total.min(5) };
+    for (line, style) in items.into_iter().take(shown) {
         lines.push(Line::from(Span::styled(line, style)));
     }
-    if total > 5 {
+    if !expanded && total > shown {
+        let remaining = total - shown;
+        let unit = if remaining == 1 { "line" } else { "lines" };
         lines.push(Line::from(Span::styled(
-            format!("... (+{} more lines)", total - 5),
+            format!("... (+{remaining} more {unit}; click to expand)"),
+            muted_style,
+        )));
+    } else if expanded && total > 5 {
+        lines.push(Line::from(Span::styled(
+            "... (click to collapse)",
             muted_style,
         )));
     }

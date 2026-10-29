@@ -39,6 +39,8 @@ pub struct MahcodeConfig {
     pub wirellm_key: Option<String>,
     /// Explicitly configured provider name (e.g. "anthropic", "gemini").
     pub provider: Option<String>,
+    /// Maximum retries after the initial transient provider failure.
+    pub max_provider_retries: Option<usize>,
 }
 
 /// User-facing metadata for one explicitly configured model.
@@ -53,6 +55,7 @@ struct SpawnedModelConfig {
     default_model: Option<String>,
     #[serde(default)]
     models: BTreeMap<String, ConfiguredModel>,
+    max_provider_retries: Option<usize>,
 }
 
 /// Serialize the resolved model catalog for a detached daemon child.
@@ -60,6 +63,7 @@ pub(crate) fn serialize_spawned_model_config(config: &MahcodeConfig) -> Result<S
     serde_json::to_string(&SpawnedModelConfig {
         default_model: config.default_model.clone(),
         models: config.models.clone(),
+        max_provider_retries: config.max_provider_retries,
     })
     .map_err(|error| CliError::Config(format!("failed to encode daemon model config: {error}")))
 }
@@ -73,6 +77,7 @@ fn apply_spawned_model_config(
     })?;
     config.default_model = model_config.default_model;
     config.models = model_config.models;
+    config.max_provider_retries = model_config.max_provider_retries;
     Ok(())
 }
 
@@ -87,6 +92,7 @@ impl Default for MahcodeConfig {
             wirellm_url: None,
             wirellm_key: None,
             provider: None,
+            max_provider_retries: Some(10),
         }
     }
 }
@@ -117,6 +123,11 @@ impl MahcodeConfig {
             .unwrap_or_else(|| "127.0.0.1".to_string())
     }
 
+    /// Effective transient-provider retry limit, defaulting to ten retries.
+    pub fn max_provider_retries(&self) -> usize {
+        self.max_provider_retries.unwrap_or(10)
+    }
+
     /// Override any `Some` fields from `other` into `self`.
     fn merge_from(&mut self, other: &MahcodeConfig) {
         if other.default_model.is_some() {
@@ -140,6 +151,9 @@ impl MahcodeConfig {
         }
         if other.provider.is_some() {
             self.provider = other.provider.clone();
+        }
+        if other.max_provider_retries.is_some() {
+            self.max_provider_retries = other.max_provider_retries;
         }
     }
 }

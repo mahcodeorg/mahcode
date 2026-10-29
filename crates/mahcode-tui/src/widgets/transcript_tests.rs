@@ -603,6 +603,68 @@ fn transcript_widget_shows_dim_preview_when_collapsed_and_expands_on_click() {
 }
 
 #[test]
+fn clicking_tool_card_toggles_full_output() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::Assistant {
+        content: String::new(),
+        thinking: None,
+        tools: vec![
+            ToolCardState::read("cli-calc/Cargo.toml")
+                .with_output("one\ntwo\nthree\nfour\nfive\nsix\nseven".to_string()),
+        ],
+        duration: None,
+    });
+    let area = Rect::new(0, 0, 80, 20);
+    {
+        let widget = TranscriptWidget {
+            state: &mut state,
+            theme: &theme(),
+            renderer: &renderer(),
+            width: 80,
+            agent_label: "Code",
+            model_label: "WireLLM: Main",
+        };
+        let buf = render_to_buffer(widget, area);
+        let text = all_text(&buf);
+        assert!(text.contains("five"));
+        assert!(!text.contains("six"));
+        assert!(text.contains("click to expand"));
+    }
+
+    let mut widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    assert_eq!(
+        widget.handle_click_action(3, 2),
+        Some(TranscriptClick::ToolToggled {
+            item_index: 0,
+            tool_index: 0,
+        })
+    );
+    assert!(matches!(
+        &state.items[0],
+        TranscriptItem::Assistant { tools, .. } if tools[0].is_expanded
+    ));
+
+    let widget = TranscriptWidget {
+        state: &mut state,
+        theme: &theme(),
+        renderer: &renderer(),
+        width: 80,
+        agent_label: "Code",
+        model_label: "WireLLM: Main",
+    };
+    let text = all_text(&render_to_buffer(widget, area));
+    assert!(text.contains("six"));
+    assert!(text.contains("seven"));
+}
+
+#[test]
 fn transcript_widget_renders_turn_footer() {
     let mut state = TranscriptState::new();
     state.push(TranscriptItem::Assistant {

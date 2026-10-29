@@ -118,6 +118,8 @@ pub struct DaemonConfig {
     pub models: std::collections::BTreeMap<String, crate::routes::ConfiguredModel>,
     /// Optional default model ID from that catalog.
     pub default_model: Option<String>,
+    /// Maximum retries after the initial transient provider failure.
+    pub max_provider_retries: usize,
 }
 
 /// Require a loopback-only listener when ChatGPT subscription models are
@@ -170,6 +172,7 @@ impl Default for DaemonConfig {
             transcripts_dir: dir.join("transcripts"),
             models: std::collections::BTreeMap::new(),
             default_model: None,
+            max_provider_retries: 10,
         }
     }
 }
@@ -234,6 +237,7 @@ pub async fn start_server(
         provider: None,
         models: config.models,
         default_model: config.default_model,
+        max_provider_retries: config.max_provider_retries,
         wirellm_url,
         wirellm_key,
         event_bus: Default::default(),

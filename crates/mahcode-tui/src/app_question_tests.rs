@@ -70,6 +70,10 @@ fn structured_question_requires_preview_then_exposes_answer_to_event_loop() {
             "Selected options:\n- safe".into()
         ))
     );
+    assert!(matches!(
+        app.transcript.items().last(),
+        Some(TranscriptItem::User(answer)) if answer == "Selected options:\n- safe"
+    ));
     assert_eq!(app.take_pending_question_answer(), None);
 }
 

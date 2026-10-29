@@ -147,9 +147,8 @@ fn tool_card_title_shows_status_icon_and_argument() {
 
 #[test]
 fn tool_card_output_truncates_after_five_lines() {
-    let mut state = ToolCardState::bash("ls")
+    let state = ToolCardState::bash("ls")
         .with_output("a.txt\nb.txt\nc.txt\nd.txt\ne.txt\nf.txt\n".to_string());
-    state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
         theme: &theme(),
@@ -160,7 +159,24 @@ fn tool_card_output_truncates_after_five_lines() {
     assert!(text.contains("a.txt"));
     assert!(text.contains("e.txt"));
     assert!(!text.contains("f.txt"));
-    assert!(text.contains("... (+2 more lines)"));
+    assert!(text.contains("... (+1 more line; click to expand)"));
+}
+
+#[test]
+fn expanded_tool_card_shows_complete_output_after_preview() {
+    let mut state = ToolCardState::bash("ls")
+        .with_output("a.txt\nb.txt\nc.txt\nd.txt\ne.txt\nf.txt\n".to_string());
+    state.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 20));
+    let text = all_text(&buf);
+
+    assert!(text.contains("f.txt"));
+    assert!(text.contains("click to collapse"));
 }
 
 #[test]
@@ -226,7 +242,7 @@ fn tool_card_widget_renders_output_when_expanded() {
 }
 
 #[test]
-fn tool_card_widget_hides_output_when_collapsed() {
+fn tool_card_widget_shows_short_output_when_collapsed() {
     let state = ToolCardState::bash("ls").with_output("secret".to_string());
     let widget = ToolCardWidget {
         state: &state,
@@ -237,8 +253,8 @@ fn tool_card_widget_hides_output_when_collapsed() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(!text.contains("secret"));
-    assert!(text.contains("hidden"));
+    assert!(text.contains("secret"));
+    assert!(!text.contains("hidden"));
 }
 
 #[test]
@@ -306,7 +322,7 @@ fn tool_card_widget_diff_colors() {
 }
 
 #[test]
-fn tool_card_diff_truncates_after_eight_lines() {
+fn tool_card_diff_truncates_after_five_lines() {
     let patch = (0..12)
         .map(|i| format!(" line {i}"))
         .collect::<Vec<_>>()
@@ -322,9 +338,9 @@ fn tool_card_diff_truncates_after_eight_lines() {
 
     assert!(text.contains("✓ edit a.txt"));
     assert!(text.contains("line 0"));
-    assert!(text.contains("line 7"));
-    assert!(!text.contains("line 8"));
-    assert!(text.contains("... (+4 more lines)"));
+    assert!(text.contains("line 4"));
+    assert!(!text.contains("line 5"));
+    assert!(text.contains("... (+7 more lines; click to expand)"));
 }
 
 #[test]

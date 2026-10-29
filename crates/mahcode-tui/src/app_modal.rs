@@ -4,7 +4,7 @@
 //! so that `app.rs` stays under the file-size cap. All fields they touch are
 //! `pub`, so no accessor changes are required.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::SystemEvent;
 
 use super::app_skills::refresh_skill_suggestions;
@@ -14,8 +14,7 @@ use crate::modals::{
     sessions_rows,
 };
 use crate::{
-    COMMAND_CATALOG, CommandSuggestionState, SidePanelMode, TranscriptItem, TranscriptWidget,
-    filter_commands,
+    COMMAND_CATALOG, CommandSuggestionState, SidePanelMode, TranscriptItem, filter_commands,
 };
 
 /// Routes keys to the active modal: `ESC` closes it, arrow keys navigate
@@ -69,7 +68,17 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                     );
                     if let Some(row) = rows.get(app.modal_selected) {
                         app.active_model = row.id.clone();
-                        app.input.model_label = row.label.clone();
+                        app.input.model_label = row
+                            .id
+                            .as_deref()
+                            .and_then(|id| app.available_models.iter().find(|model| model.id == id))
+                            .map(|model| {
+                                crate::widgets::input::format_model_label(
+                                    &model.provider,
+                                    &model.name,
+                                )
+                            })
+                            .unwrap_or_else(|| row.label.clone());
                         if let Some(model_id) = row.id.as_ref() {
                             if let Some(session_id) = app.active_session_id {
                                 app.pending_model_update = Some((session_id, model_id.clone()));
@@ -188,6 +197,9 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter if question.preview => {
             if let Some(answer) = question.take_answer() {
                 app.pending_question_answer = Some(answer);
+                if let Some(answer) = &app.pending_question_answer {
+                    app.transcript.push(TranscriptItem::User(answer.clone()));
+                }
                 app.active_modal = None;
                 app.modal_filter.clear();
                 app.modal_selected = 0;
@@ -531,142 +543,6 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
     }
 }
 
-/// Handles terminal mouse events: scroll wheel scrolls the transcript,
-/// left-clicking on `+ Thought` / `- Thought` toggles its expanded state, and
-/// left-clicking on a subagent delegation block opens that subagent session.
-pub(crate) fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
-    if app.active_modal.is_some() {
-        return;
-    }
-    match mouse.kind {
-        MouseEventKind::ScrollUp => {
-            if let SidePanelMode::Subagent(idx) = app.side_panel {
-                if let Some(sub) = app.subagents.get(idx).cloned() {
-                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
-                        view.transcript.scroll_up(3);
-                        return;
-                    }
-                }
-            }
-            app.transcript.scroll_up(3);
-        }
-        MouseEventKind::ScrollDown => {
-            if let SidePanelMode::Subagent(idx) = app.side_panel {
-                if let Some(sub) = app.subagents.get(idx).cloned() {
-                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
-                        view.transcript.scroll_down(3);
-                        return;
-                    }
-                }
-            }
-            app.transcript.scroll_down(3);
-        }
-        MouseEventKind::Down(MouseButton::Left) => {
-            // If currently inspecting a subagent, allow clicking `+ Thought`
-            // inside the subagent's own transcript.
-            if let SidePanelMode::Subagent(idx) = app.side_panel {
-                if let Some(sub) = app.subagents.get(idx).cloned() {
-                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
-                        let mut widget = TranscriptWidget {
-                            state: &mut view.transcript,
-                            theme: &app.theme,
-                            renderer: &app.renderer,
-                            width: 80,
-                            agent_label: &sub.agent,
-                            model_label: &app.input.model_label,
-                        };
-                        if let Some(crate::widgets::transcript::TranscriptClick::ThinkingToggled(
-                            t_idx,
-                        )) = widget.handle_click_action(mouse.column, mouse.row)
-                        {
-                            if let Some(pending) = &mut view.pending_assistant {
-                                if pending.transcript_index == t_idx {
-                                    if let Some(thinking) = &mut pending.thinking {
-                                        thinking.toggle_expand();
-                                    }
-                                }
-                            }
-                        }
-                        return;
-                    }
-                }
-            }
-
-            let action = {
-                let mut widget = TranscriptWidget {
-                    state: &mut app.transcript,
-                    theme: &app.theme,
-                    renderer: &app.renderer,
-                    width: 80,
-                    agent_label: &app.input.agent_label,
-                    model_label: &app.input.model_label,
-                };
-                widget.handle_click_action(mouse.column, mouse.row)
-            };
-            match action {
-                Some(crate::widgets::transcript::TranscriptClick::ThinkingToggled(idx)) => {
-                    if let Some(pending) = &mut app.pending_assistant {
-                        if pending.transcript_index == idx {
-                            if let Some(thinking) = &mut pending.thinking {
-                                thinking.toggle_expand();
-                            }
-                        }
-                    }
-                }
-                Some(crate::widgets::transcript::TranscriptClick::SubagentClicked {
-                    agent_name,
-                    prompt,
-                    output,
-                    is_error,
-                    completed,
-                    ordinal,
-                }) => {
-                    let target_idx = if ordinal < app.subagents.len() {
-                        ordinal
-                    } else if let Some(pos) =
-                        app.subagents.iter().rposition(|s| s.agent == agent_name)
-                    {
-                        pos
-                    } else {
-                        let sid = mahcode_core::SessionId::new();
-                        let status = if is_error {
-                            "failed"
-                        } else if completed {
-                            "completed"
-                        } else {
-                            "running"
-                        };
-                        app.subagents.push(super::SubagentInfo {
-                            session_id: sid,
-                            agent: agent_name.clone(),
-                            status: status.to_string(),
-                        });
-                        app.subagents.len() - 1
-                    };
-                    let sid = app.subagents[target_idx].session_id;
-                    let view = app.subagent_views.entry(sid).or_default();
-                    if view.transcript.items().is_empty() {
-                        if let Some(p) = prompt.filter(|s| !s.trim().is_empty()) {
-                            view.transcript.push(TranscriptItem::User(p));
-                        }
-                        if let Some(out) = output.filter(|s| !s.trim().is_empty()) {
-                            view.transcript.push(TranscriptItem::Assistant {
-                                content: out,
-                                thinking: None,
-                                tools: Vec::new(),
-                                duration: None,
-                            });
-                        }
-                    }
-                    app.side_panel = SidePanelMode::Subagent(target_idx);
-                }
-                None => {}
-            }
-        }
-        _ => {}
-    }
-}
-
 /// Records a newly spawned child subagent and initializes its view-only
 /// transcript with the delegated task prompt when available.
 pub(crate) fn record_subagent_spawned(
@@ -902,7 +778,7 @@ pub(crate) fn start_new_session(app: &mut App) {
         .active_model
         .as_deref()
         .and_then(|id| app.available_models.iter().find(|model| model.id == id))
-        .map(|model| model.name.clone())
+        .map(|model| crate::widgets::input::format_model_label(&model.provider, &model.name))
         .unwrap_or_default();
     app.pending_session_switch = None;
     app.session_title = "New session".to_string();

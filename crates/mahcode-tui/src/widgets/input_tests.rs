@@ -4,6 +4,18 @@
 
 use super::*;
 
+#[test]
+fn model_label_includes_provider_and_model_name() {
+    assert_eq!(format_model_label("wirellm", "Main"), "WireLLM / Main");
+    assert_eq!(format_model_label("openai", "GPT-4o"), "OpenAI / GPT-4o");
+    assert_eq!(format_model_label("custom", "Model X"), "custom / Model X");
+}
+
+#[test]
+fn model_label_handles_missing_provider() {
+    assert_eq!(format_model_label("", "Model X"), "Model X");
+}
+
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;

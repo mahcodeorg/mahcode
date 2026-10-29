@@ -87,6 +87,7 @@ fn daemon_config(host: &str, port: u16, config: &MahcodeConfig) -> DaemonConfig 
             })
             .collect(),
         default_model: config.default_model.clone(),
+        max_provider_retries: config.max_provider_retries(),
     }
 }
 
@@ -176,7 +177,7 @@ fn apply_session_model(app: &mut App, saved: Option<&str>, default: Option<&str>
     app.active_model = selected.map(str::to_string);
     app.input.model_label = selected
         .and_then(|id| app.available_models.iter().find(|model| model.id == id))
-        .map(|model| model.name.clone())
+        .map(|model| mahcode_tui::widgets::input::format_model_label(&model.provider, &model.name))
         .unwrap_or_default();
 }
 
@@ -839,6 +840,7 @@ const CONFIG_KEYS: &[&str] = &[
     "server_port",
     "server_host",
     "wirellm_url",
+    "max_provider_retries",
 ];
 
 /// TOML literal for a configuration field: quoted strings, bare integers,
@@ -851,6 +853,7 @@ fn config_value(key: &str, config: &MahcodeConfig) -> String {
         "server_port" => config.server_port().to_string(),
         "server_host" => format!("{:?}", config.server_host()),
         "wirellm_url" => opt_string(config.wirellm_url.as_deref()),
+        "max_provider_retries" => config.max_provider_retries().to_string(),
         _ => String::new(),
     }
 }

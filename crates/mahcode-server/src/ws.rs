@@ -235,6 +235,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ToolCompleted { session_id, .. }
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }
+        | SystemEvent::ProviderRetry { session_id, .. }
         | SystemEvent::CompactionCompleted { session_id, .. }
         | SystemEvent::OverseerRunCompleted { session_id, .. }
         | SystemEvent::OverseerActionTaken { session_id, .. }
@@ -295,9 +296,7 @@ fn process_command(
                     send_json(
                         out_tx,
                         ServerMessage::Error {
-                            message: format!(
-                                "failed to load completed subagent reports: {error}"
-                            ),
+                            message: format!("failed to load completed subagent reports: {error}"),
                         },
                     );
                 }
@@ -386,11 +385,7 @@ fn process_command(
             let state = state.clone();
             tokio::spawn(async move {
                 crate::dispatch::dispatch_answer_question(
-                    state,
-                    session_id,
-                    message_id,
-                    call_id,
-                    answer,
+                    state, session_id, message_id, call_id, answer,
                 )
                 .await;
             });

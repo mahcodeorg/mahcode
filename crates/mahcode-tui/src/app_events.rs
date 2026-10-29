@@ -11,6 +11,7 @@ use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
 pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
+        | SystemEvent::ProviderRetry { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
         | SystemEvent::ToolCompleted { session_id, .. }
         | SystemEvent::ThinkingDelta { session_id, .. }
@@ -41,6 +42,7 @@ impl App {
         match msg {
             WsServerMessage::Subscribed { session_id } => {
                 self.connected = true;
+                self.provider_retry = None;
                 if session_id.is_some() {
                     self.active_session_id = session_id;
                 }
@@ -77,9 +79,35 @@ impl App {
                 }
 
                 match event {
+                    SystemEvent::ProviderRetry {
+                        message_id,
+                        attempt,
+                        max_retries,
+                        error,
+                        retry_in_seconds,
+                        ..
+                    } => {
+                        if let Some(pending) = &mut self.pending_assistant {
+                            if pending.message_id == message_id {
+                                pending.content.clear();
+                                pending.thinking = None;
+                                pending.tools.clear();
+                                self.refresh_pending();
+                            }
+                        }
+                        self.provider_retry = Some(super::ProviderRetryStatus {
+                            attempt,
+                            max_retries,
+                            error,
+                            started_at: std::time::Instant::now(),
+                            retry_in_seconds,
+                        });
+                        self.is_running = true;
+                    }
                     SystemEvent::ThinkingDelta {
                         message_id, delta, ..
                     } => {
+                        self.provider_retry = None;
                         let pending = self.ensure_pending(message_id);
                         match &mut pending.thinking {
                             Some(thinking) => thinking.thinking.push_str(&delta),
@@ -93,6 +121,7 @@ impl App {
                         if delta.is_empty() {
                             return;
                         }
+                        self.provider_retry = None;
                         let pending = self.ensure_pending(message_id);
                         // As soon as content tokens stream, the thinking trace
                         // is done: freeze the `+ Thought` timer.
@@ -110,6 +139,7 @@ impl App {
                         arguments,
                         ..
                     } => {
+                        self.provider_retry = None;
                         let pending = self.ensure_pending(message_id);
                         // Freeze the thinking timer as soon as tool execution
                         // starts so tool-only steps never keep counting.
@@ -149,6 +179,9 @@ impl App {
                         }
                     }
                     SystemEvent::SessionStatusChanged { status, .. } => {
+                        if status == SessionStatus::Idle {
+                            self.provider_retry = None;
+                        }
                         if status == SessionStatus::Idle && self.awaiting_terminal_idle {
                             self.awaiting_terminal_idle = false;
                             // Drain queued input before stopping.
@@ -158,6 +191,7 @@ impl App {
                         }
                     }
                     SystemEvent::TurnCompleted { .. } => {
+                        self.provider_retry = None;
                         self.awaiting_terminal_idle = true;
                         let Some(pending) = self.pending_assistant.take() else {
                             return;
@@ -175,6 +209,7 @@ impl App {
                         // That terminal event owns the once-only queue drain.
                     }
                     SystemEvent::ErrorOccurred { message, .. } => {
+                        self.provider_retry = None;
                         self.awaiting_terminal_idle = false;
                         if let Some(pending) = self.pending_assistant.take() {
                             self.transcript.replace_at(
@@ -231,7 +266,11 @@ impl App {
                                 TranscriptItem::Assistant {
                                     content: pending.content,
                                     thinking: pending.thinking.map(|thinking| thinking.finish()),
-                                    tools: pending.tools.into_iter().map(|tool| tool.card).collect(),
+                                    tools: pending
+                                        .tools
+                                        .into_iter()
+                                        .map(|tool| tool.card)
+                                        .collect(),
                                     duration: Some(pending.started_at.elapsed()),
                                 },
                             );
@@ -253,6 +292,9 @@ impl App {
                             multi,
                         )));
                         self.modal_selected = 0;
+                    }
+                    SystemEvent::SessionIdle { .. } => {
+                        self.provider_retry = None;
                     }
                     SystemEvent::OverseerRunCompleted {
                         session_id,

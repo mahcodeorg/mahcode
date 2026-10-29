@@ -387,6 +387,8 @@ pub struct SubagentTool {
     /// Active model inherited from the parent session when neither the call
     /// arguments nor the profile specify a concrete model.
     default_model: Option<String>,
+    /// Maximum transient provider retries inherited by child sessions.
+    max_provider_retries: usize,
     /// Configured model IDs allowed for explicit/profile child model choices.
     available_models: HashSet<String>,
     /// Optional durable inbox used for background completions.
@@ -413,6 +415,7 @@ impl SubagentTool {
             event_bus,
             workspace_root,
             default_model: None,
+            max_provider_retries: 10,
             available_models: HashSet::new(),
             result_sink: None,
         }
@@ -429,6 +432,12 @@ impl SubagentTool {
     pub fn with_default_model(mut self, model: impl Into<String>) -> Self {
         let raw = model.into();
         self.default_model = normalize_model_id(Some(&raw));
+        self
+    }
+
+    /// Set the transient provider retry limit inherited by child sessions.
+    pub fn with_max_provider_retries(mut self, max_provider_retries: usize) -> Self {
+        self.max_provider_retries = max_provider_retries;
         self
     }
 
@@ -620,7 +629,10 @@ impl SubagentTool {
             child_tools,
             self.event_bus.clone(),
             context_assembler,
-            RunnerConfig::default(),
+            RunnerConfig {
+                max_provider_retries: self.max_provider_retries,
+                ..RunnerConfig::default()
+            },
         )
     }
 
@@ -705,6 +717,7 @@ impl SubagentTool {
         let system_prompt = profile.system_prompt.clone();
         let model = provider_model_name(profile.model.as_deref());
         let agent_name = profile.name.clone();
+        let max_provider_retries = self.max_provider_retries;
         let child_instruction_files = instruction_files(&workspace_root, true);
 
         let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
@@ -728,7 +741,10 @@ impl SubagentTool {
                 child_tools,
                 event_bus.clone(),
                 context_assembler,
-                RunnerConfig::default(),
+                RunnerConfig {
+                    max_provider_retries,
+                    ..RunnerConfig::default()
+                },
             );
 
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;

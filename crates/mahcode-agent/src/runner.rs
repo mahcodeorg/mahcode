@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use futures_util::{StreamExt, future::join_all};
 use tokio::sync::mpsc;
@@ -26,7 +27,9 @@ use mahcode_core::{
     ToolResult,
     tool::{ToolContext, ToolError, ToolRegistry},
 };
-use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator, StreamChunk};
+use mahcode_provider::{
+    CompletionRequest, LlmProvider, ProviderError, StreamAccumulator, StreamChunk,
+};
 
 // ---------------------------------------------------------------------------
 // CancellationToken
@@ -91,6 +94,9 @@ pub struct RunnerConfig {
     /// When `true` and more than one tool call is requested in a step,
     /// execute them concurrently via [`futures_util::future::join_all`].
     pub parallel_tool_execution: bool,
+    /// Number of transient provider stream failures to retry after the first
+    /// attempt. Retries wait 3, 4, ... seconds, up to 12 seconds each.
+    pub max_provider_retries: usize,
 }
 
 impl Default for RunnerConfig {
@@ -98,6 +104,7 @@ impl Default for RunnerConfig {
         Self {
             max_steps: 50,
             parallel_tool_execution: true,
+            max_provider_retries: 10,
         }
     }
 }
@@ -445,46 +452,117 @@ impl SessionRunner {
         cancel_token: &CancellationToken,
     ) -> Result<Message, AgentError> {
         let message_id = MessageId::new();
-        let mut stream = self
-            .provider
-            .stream(request)
-            .await
-            .map_err(AgentError::from)?;
-        let mut accumulator = StreamAccumulator::new(self.session.id);
-
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(AgentError::from)?;
+        let mut retry_count = 0;
+        loop {
             if cancel_token.is_cancelled() {
                 return Err(AgentError::Cancelled);
             }
-            match &chunk {
-                StreamChunk::Thinking(delta) => {
-                    let _ = self.event_bus.publish(SystemEvent::ThinkingDelta {
-                        session_id: self.session.id,
-                        message_id,
-                        delta: delta.clone(),
-                    });
+            let stream_result = tokio::select! {
+                result = self.provider.stream(request) => result,
+                () = wait_until_cancelled(cancel_token) => return Err(AgentError::Cancelled),
+            };
+            let mut stream = match stream_result {
+                Ok(stream) => stream,
+                Err(error) => {
+                    self.retry_provider_error(message_id, cancel_token, &mut retry_count, error)
+                        .await?;
+                    continue;
                 }
-                StreamChunk::Content(delta) => {
-                    let _ = self.event_bus.publish(SystemEvent::TokenDelta {
-                        session_id: self.session.id,
-                        message_id,
-                        delta: delta.clone(),
-                    });
+            };
+            // Keep attempt-local state. Nothing is committed to the transcript
+            // or executed until the stream finishes successfully.
+            let mut accumulator = StreamAccumulator::new(self.session.id);
+            let mut stream_error = None;
+
+            loop {
+                let next = tokio::select! {
+                    item = stream.next() => item,
+                    () = wait_until_cancelled(cancel_token) => return Err(AgentError::Cancelled),
+                };
+                let Some(chunk_result) = next else {
+                    break;
+                };
+                if cancel_token.is_cancelled() {
+                    return Err(AgentError::Cancelled);
                 }
-                StreamChunk::ToolCall(_) | StreamChunk::Usage(_) | StreamChunk::Done(_) => {}
+                let chunk = match chunk_result {
+                    Ok(chunk) => chunk,
+                    Err(error) => {
+                        stream_error = Some(error);
+                        break;
+                    }
+                };
+                match &chunk {
+                    StreamChunk::Thinking(delta) => {
+                        let _ = self.event_bus.publish(SystemEvent::ThinkingDelta {
+                            session_id: self.session.id,
+                            message_id,
+                            delta: delta.clone(),
+                        });
+                    }
+                    StreamChunk::Content(delta) => {
+                        let _ = self.event_bus.publish(SystemEvent::TokenDelta {
+                            session_id: self.session.id,
+                            message_id,
+                            delta: delta.clone(),
+                        });
+                    }
+                    StreamChunk::ToolCall(_) | StreamChunk::Usage(_) | StreamChunk::Done(_) => {}
+                }
+                accumulator.process_chunk(chunk)?;
             }
-            accumulator.process_chunk(chunk)?;
+
+            if let Some(error) = stream_error {
+                self.retry_provider_error(message_id, cancel_token, &mut retry_count, error)
+                    .await?;
+                continue;
+            }
+
+            let mut message = accumulator.into_message();
+            message.id = message_id;
+            trace!(
+                session_id = %self.session.id,
+                message_id = %message.id,
+                "assistant turn materialized"
+            );
+            return Ok(message);
+        }
+    }
+
+    async fn retry_provider_error(
+        &self,
+        message_id: MessageId,
+        cancel_token: &CancellationToken,
+        retry_count: &mut usize,
+        error: ProviderError,
+    ) -> Result<(), AgentError> {
+        if cancel_token.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+        if !is_retryable_provider_error(&error) || *retry_count >= self.config.max_provider_retries
+        {
+            return Err(AgentError::Provider(error));
         }
 
-        let mut message = accumulator.into_message();
-        message.id = message_id;
-        trace!(
-            session_id = %self.session.id,
-            message_id = %message.id,
-            "assistant turn materialized"
-        );
-        Ok(message)
+        *retry_count += 1;
+        let delay_seconds = (*retry_count + 2) as u64;
+        let _ = self.event_bus.publish(SystemEvent::ProviderRetry {
+            session_id: self.session.id,
+            message_id,
+            attempt: *retry_count,
+            max_retries: self.config.max_provider_retries,
+            error: error.to_string(),
+            retry_in_seconds: delay_seconds,
+        });
+
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_secs(delay_seconds)) => {}
+            () = wait_until_cancelled(cancel_token) => return Err(AgentError::Cancelled),
+        }
+        if cancel_token.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+        Ok(())
     }
 
     /// Execute every tool call in `assistant_message` and return the
@@ -566,5 +644,30 @@ impl SessionRunner {
             }
         }
         Ok(results)
+    }
+}
+
+fn is_retryable_provider_error(error: &ProviderError) -> bool {
+    match error {
+        ProviderError::Http(error) => {
+            error.is_connect()
+                || error.is_timeout()
+                || error.is_body()
+                || error
+                    .status()
+                    .is_some_and(|status| status.as_u16() == 429 || status.is_server_error())
+        }
+        ProviderError::Stream(_) | ProviderError::RateLimit(_) => true,
+        ProviderError::ApiError { status, .. } => *status == 429 || (500..600).contains(status),
+        ProviderError::Json(_)
+        | ProviderError::Authentication(_)
+        | ProviderError::InvalidRequest(_)
+        | ProviderError::Other(_) => false,
+    }
+}
+
+async fn wait_until_cancelled(cancel_token: &CancellationToken) {
+    while !cancel_token.is_cancelled() {
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }

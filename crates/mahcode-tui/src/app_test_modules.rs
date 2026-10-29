@@ -30,3 +30,6 @@ mod app_subagent_tests;
 
 #[path = "app_queued_tests.rs"]
 mod app_queued_tests;
+
+#[path = "app_retry_tests.rs"]
+mod app_retry_tests;

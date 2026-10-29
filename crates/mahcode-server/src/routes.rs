@@ -66,6 +66,8 @@ pub struct AppState {
     pub models: BTreeMap<String, ConfiguredModel>,
     /// Optional default model; guaranteed to name an entry in `models`.
     pub default_model: Option<String>,
+    /// Maximum retries after the initial transient provider failure.
+    pub max_provider_retries: usize,
     pub event_bus: EventBus,
 }
 

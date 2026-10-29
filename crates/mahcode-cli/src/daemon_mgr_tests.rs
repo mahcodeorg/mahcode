@@ -30,6 +30,7 @@ fn spawned_daemon_receives_resolved_model_catalog_in_environment() {
         )]
         .into(),
         wirellm_key: Some("private-key".to_string()),
+        max_provider_retries: Some(4),
         ..Default::default()
     };
     let mut command = std::process::Command::new("mahcode");
@@ -50,6 +51,7 @@ fn spawned_daemon_receives_resolved_model_catalog_in_environment() {
     )
     .expect("model config is JSON");
     assert_eq!(model_config["default_model"], "wirellm/selected");
+    assert_eq!(model_config["max_provider_retries"], 4);
     assert_eq!(
         model_config["models"]["wirellm/selected"]["name"],
         "Selected"

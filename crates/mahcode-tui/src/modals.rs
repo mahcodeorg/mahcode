@@ -138,6 +138,7 @@ impl<'a> ModalWidget<'a> {
     fn popup_rect(&self, area: Rect) -> Rect {
         match self.modal {
             TuiModal::ModelPicker | TuiModal::Sessions => modal_rect(area, 75, 70, 76, 86, 20, 26),
+            TuiModal::Question(question) => question_modal::question_rect(area, question),
             _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
         }
     }
@@ -160,6 +161,11 @@ impl<'a> Widget for ModalWidget<'a> {
 
         // Clear backdrop: blank out the area underneath the floating block.
         Clear.render(popup, buf);
+
+        if let TuiModal::Question(question) = self.modal {
+            question_modal::render_question(popup, buf, self.theme, question);
+            return;
+        }
 
         let mut block = Block::default()
             .borders(Borders::ALL)

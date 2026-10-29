@@ -176,7 +176,7 @@ fn structured_question_renders_descriptions_and_recommendation_badges() {
 
     assert!(text.contains("Inspect source files"));
     assert!(text.contains("Recommended"));
-    assert!(text.contains("Enter select"));
+    assert!(text.contains("enter select"));
 }
 
 #[test]
@@ -270,15 +270,15 @@ fn question_modal_renders_prompt_options_and_buffer() {
     let text = buf_text(&buf);
     assert!(text.contains("Pick a theme"));
     assert!(text.contains("Theme:"));
-    assert!(text.contains("[ ]  light"));
-    assert!(text.contains("[ ]  dark"));
-    assert!(text.contains("Tab preview"));
+    assert!(text.contains("1. light"));
+    assert!(text.contains("2. dark"));
+    assert!(text.contains("tab preview"));
 
     let mut state = state;
     state.selected.push(1);
     state.focused = 1;
     let buf = render_modal(&TuiModal::Question(state), Rect::new(0, 0, 60, 20));
-    assert!(buf_text(&buf).contains("[x]  dark"));
+    assert!(buf_text(&buf).contains("2. dark"));
 
     // Write-in buffer renders on the bottom input line.
     let mut state = QuestionState::single("Q", "P?", vec![]);
@@ -286,6 +286,60 @@ fn question_modal_renders_prompt_options_and_buffer() {
     state.insert_char('b');
     let buf = render_modal(&TuiModal::Question(state), Rect::new(0, 0, 60, 20));
     assert!(buf_text(&buf).contains("> ab"));
+}
+
+#[test]
+fn question_modal_is_full_width_bottom_sheet_above_status_row() {
+    let area = Rect::new(4, 2, 100, 30);
+    let state = QuestionState::from_prompt(
+        "Questions",
+        "Choose a direction",
+        vec![
+            QuestionOption::new("one").with_description("first detail"),
+            QuestionOption::new("two").with_description("second detail"),
+        ],
+        false,
+    );
+    let popup = question_modal::question_rect(area, &state);
+    assert_eq!(popup.x, area.x + 4);
+    assert_eq!(popup.width, area.width - 8);
+    assert_eq!(popup.y + popup.height, area.y + area.height - 2);
+
+    let buf = render_modal(&TuiModal::Question(state), area);
+    let rail = &buf[(popup.x, popup.y)];
+    assert_eq!(rail.symbol(), "│");
+    assert_eq!(rail.fg, theme().border_active);
+    assert!(buf_text(&buf).contains("Questions"));
+    assert!(buf_text(&buf).contains("first detail"));
+    // The two bottom rows remain available for the composer gap and status.
+    let bottom = &buf[(area.x, area.y + area.height - 1)];
+    assert_eq!(bottom.symbol(), " ");
+}
+
+#[test]
+fn question_modal_clips_long_option_lists_to_available_bottom_viewport() {
+    let area = Rect::new(0, 0, 48, 10);
+    let mut state = QuestionState::from_prompt(
+        "Question",
+        "Pick one",
+        (0..8)
+            .map(|index| {
+                QuestionOption::new(format!("option {index}"))
+                    .with_description("a longer description that wraps in a narrow terminal")
+            })
+            .collect(),
+        false,
+    );
+    state.focused = 7;
+    let popup = question_modal::question_rect(area, &state);
+    assert!(popup.height <= area.height - 2);
+    assert_eq!(popup.y + popup.height, area.height - 2);
+
+    // Rendering remains clipped to the screen-sized panel and does not panic
+    // even when the focused item is below the first visible options.
+    let buf = render_modal(&TuiModal::Question(state), area);
+    assert_eq!(buf.area, area);
+    assert!(buf_text(&buf).contains("esc"));
 }
 
 #[test]

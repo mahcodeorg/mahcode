@@ -63,6 +63,23 @@ pub enum SystemEvent {
         /// Incremental text chunk produced by the model.
         delta: String,
     },
+    /// A provider stream attempt failed transiently and the runner will retry
+    /// after a short delay. Consumers should discard partial output for this
+    /// message and can show the retry attempt and countdown.
+    ProviderRetry {
+        /// Session the stream belongs to.
+        session_id: SessionId,
+        /// Message whose partial stream output is being discarded.
+        message_id: MessageId,
+        /// One-based retry number after the initial provider attempt.
+        attempt: usize,
+        /// Maximum number of retries configured for this runner.
+        max_retries: usize,
+        /// Human-readable transient provider error.
+        error: String,
+        /// Countdown duration before the next attempt, in seconds.
+        retry_in_seconds: u64,
+    },
     /// A tool invocation started executing.
     ToolStarted {
         /// Session owning the invocation.

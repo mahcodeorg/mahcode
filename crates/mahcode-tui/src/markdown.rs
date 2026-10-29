@@ -2,7 +2,7 @@
 //!
 //! [`MarkdownRenderer`] converts CommonMark Markdown into Ratatui [`Text`]
 //! for rendering inside the TUI. Fenced code blocks are syntax-highlighted
-//! with Syntect and drawn inside a bordered box with a language label.
+//! with Syntect and marked with a subtle language label and left accent.
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Color, Modifier, Style};
@@ -14,12 +14,9 @@ use syntect::parsing::SyntaxSet;
 
 use crate::theme::TuiTheme;
 
-/// Box-drawing characters for fenced code blocks.
-const TOP_RIGHT: char = '┐';
-const BOTTOM_LEFT: char = '└';
-const BOTTOM_RIGHT: char = '┘';
 const BORDER_VERTICAL: &str = "│ ";
-const BORDER_HORIZONTAL: &str = "─";
+const CODE_MARKER: &str = "▎ ";
+const CODE_MARKER_WIDTH: usize = 2;
 
 /// One segment of inline text with a single [`Style`].
 #[derive(Debug, Clone)]
@@ -605,13 +602,13 @@ impl RenderState<'_> {
         // `render_blocks` already inserted the single blank separator line
         // preceding this block.
         let line_prefix = self.block_indent_spans();
-        let prefix_width: usize = line_prefix.iter().map(|span| span.content.len()).sum();
+        let prefix_width: usize = line_prefix.iter().map(Span::width).sum();
         let avail = self.width.saturating_sub(prefix_width);
-        let inner = avail.saturating_sub(4).max(1); // "│ " + " │"
-        let border_style = Style::default().fg(self.theme.border);
-        let code_bg = Style::default()
-            .bg(self.theme.surface)
-            .fg(self.theme.text_primary);
+        let inner = avail.saturating_sub(CODE_MARKER_WIDTH).max(1);
+        let marker_style = Style::default().fg(self.theme.accent).bg(self.theme.bg);
+        let code_style = Style::default()
+            .fg(self.theme.text_primary)
+            .bg(self.theme.bg);
 
         let syntax = self
             .syntax_set
@@ -627,24 +624,20 @@ impl RenderState<'_> {
         let syntax = syntax.or(plain_text);
         let syn_theme = self.syn_theme;
 
-        let label = if lang.is_empty() { "text" } else { lang };
-        let label = label
-            .chars()
-            .take(avail.saturating_sub(6))
-            .collect::<String>();
-        let mut top = String::from("┌─ ");
-        top.push_str(&label);
-        top.push(' ');
-        let fill = avail.saturating_sub(top.len() + 1);
-        top.push_str(&"─".repeat(fill));
-        top.push(TOP_RIGHT);
-
         let mut lines: Vec<Line<'static>> = Vec::new();
+        let label = if lang.is_empty() { "text" } else { lang };
+        let label = label.chars().take(inner).collect::<String>();
         lines.push(Line::from(
             line_prefix
                 .iter()
                 .cloned()
-                .chain(std::iter::once(Span::styled(top, border_style)))
+                .chain([
+                    Span::styled(CODE_MARKER, marker_style),
+                    Span::styled(
+                        label,
+                        Style::default().fg(self.theme.text_muted).bg(self.theme.bg),
+                    ),
+                ])
                 .collect::<Vec<_>>(),
         ));
 
@@ -653,30 +646,23 @@ impl RenderState<'_> {
             code_lines.pop();
         }
 
-        // Every content line opens with the border and closes with it; `pending`
-        // is rebuilt from this prefix after each emitted line.
-        let base_line: Vec<Span<'static>> = line_prefix
-            .iter()
-            .cloned()
-            .chain(std::iter::once(Span::styled(BORDER_VERTICAL, border_style)))
-            .collect();
-        let mut pending = base_line.clone();
+        // Each wrapped code line gets the same slim accent marker; the code
+        // itself keeps the terminal's dark background without a boxed fill.
+        let mut pending: Vec<Span<'static>> = Vec::new();
         let mut col = 0usize;
-        let emit = |pending: &mut Vec<Span<'static>>,
-                    col: &mut usize,
-                    lines: &mut Vec<Line<'static>>,
-                    base_line: &[Span<'static>]| {
-            let pad = inner.saturating_sub(*col);
-            pending.push(Span::styled(" ".repeat(pad), code_bg));
-            pending.push(Span::styled(" │", border_style));
-            lines.push(Line::from(std::mem::take(pending)));
-            *pending = base_line.to_vec();
-            *col = 0;
-        };
+        let emit =
+            |pending: &mut Vec<Span<'static>>, col: &mut usize, lines: &mut Vec<Line<'static>>| {
+                let spans = line_prefix
+                    .iter()
+                    .cloned()
+                    .chain(std::iter::once(Span::styled(CODE_MARKER, marker_style)))
+                    .chain(std::mem::take(pending));
+                lines.push(Line::from(spans.collect::<Vec<_>>()));
+                *col = 0;
+            };
 
         if code_lines.is_empty() {
-            // Empty code block: still draw one empty content line.
-            emit(&mut pending, &mut col, &mut lines, &base_line);
+            emit(&mut pending, &mut col, &mut lines);
         } else {
             for text_line in &code_lines {
                 let ranges = match (syntax, syn_theme) {
@@ -690,19 +676,18 @@ impl RenderState<'_> {
                 };
                 let mut remaining: &str = text_line;
                 if remaining.is_empty() {
-                    // Blank line within the code block.
-                    emit(&mut pending, &mut col, &mut lines, &base_line);
+                    emit(&mut pending, &mut col, &mut lines);
                 } else {
                     while !remaining.is_empty() {
                         if col + remaining.len() > inner {
                             if col == 0 {
                                 // Single fragment longer than the line: truncate.
                                 let piece = remaining.chars().take(inner).collect::<String>();
-                                pending.push(Span::styled(piece, code_bg));
-                                emit(&mut pending, &mut col, &mut lines, &base_line);
+                                pending.push(Span::styled(piece, code_style));
+                                emit(&mut pending, &mut col, &mut lines);
                                 break;
                             }
-                            emit(&mut pending, &mut col, &mut lines, &base_line);
+                            emit(&mut pending, &mut col, &mut lines);
                             continue;
                         }
                         let (style, consumed) = ranges
@@ -714,7 +699,7 @@ impl RenderState<'_> {
                                     None
                                 }
                             })
-                            .unwrap_or((code_bg, &remaining));
+                            .unwrap_or((code_style, &remaining));
                         if consumed.is_empty() {
                             // Avoid a spin on zero-width fragments.
                             remaining = "";
@@ -725,25 +710,11 @@ impl RenderState<'_> {
                         }
                     }
                     if col > 0 {
-                        emit(&mut pending, &mut col, &mut lines, &base_line);
+                        emit(&mut pending, &mut col, &mut lines);
                     }
                 }
             }
         }
-
-        let bottom = format!(
-            "{}{}{}",
-            BOTTOM_LEFT,
-            BORDER_HORIZONTAL.repeat(avail.saturating_sub(2)),
-            BOTTOM_RIGHT
-        );
-        lines.push(Line::from(
-            line_prefix
-                .iter()
-                .cloned()
-                .chain(std::iter::once(Span::styled(bottom, border_style)))
-                .collect::<Vec<_>>(),
-        ));
         self.text.lines.append(&mut lines);
     }
 
@@ -946,11 +917,6 @@ fn to_ratatui_style(style: &SyntectStyle) -> Style {
             style.foreground.r,
             style.foreground.g,
             style.foreground.b,
-        ))
-        .bg(Color::Rgb(
-            style.background.r,
-            style.background.g,
-            style.background.b,
         ))
         .add_modifier(if style.font_style.contains(FontStyle::BOLD) {
             Modifier::BOLD

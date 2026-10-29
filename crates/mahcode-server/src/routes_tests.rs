@@ -64,6 +64,7 @@ async fn harness_with_models(
         wirellm_key: None,
         models,
         default_model: None,
+        max_provider_retries: 10,
         event_bus: Default::default(),
     };
 

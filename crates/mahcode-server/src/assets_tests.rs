@@ -37,6 +37,7 @@ fn app_state() -> (AppState, TempDir) {
         wirellm_key: None,
         models: Default::default(),
         default_model: None,
+        max_provider_retries: 10,
         event_bus: Default::default(),
     };
     (state, temp_dir)

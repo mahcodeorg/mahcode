@@ -112,7 +112,7 @@ fn single_blank_line_between_paragraph_and_code_block() {
     assert_eq!(blank_lines(&text), vec![1], "one blank between blocks");
     assert_eq!(line_text(&text.lines[0]), "a short paragraph");
     assert!(
-        line_text(&text.lines[2]).starts_with("┌─ text"),
+        line_text(&text.lines[2]).starts_with("▎ text"),
         "code block follows the single blank line"
     );
 }
@@ -252,37 +252,35 @@ fn list_item_marker_replaces_continuation_indent() {
 }
 
 #[test]
-fn fenced_code_block_has_language_label_box() {
+fn fenced_code_block_has_subtle_label_and_accent_without_box() {
     let text = render("```rust\nfn main() {\n    println!(\"hi\");\n}\n```");
     assert!(
-        text.lines.len() >= 5,
-        "code block draws a box: {:?}",
+        text.lines.len() >= 4,
+        "code block includes a label and content lines: {:?}",
         text.lines
     );
 
-    let top = line_text(&text.lines[0]);
+    let label = line_text(&text.lines[0]);
     assert!(
-        top.starts_with("┌─ rust"),
-        "top border labels the language: {top}"
+        label.starts_with("▎ rust"),
+        "accent line labels the language: {label}"
     );
-    assert!(top.ends_with('┐'), "top border closes: {top}");
 
-    // Every content line is wrapped in the box borders.
-    for line in &text.lines[1..text.lines.len() - 1] {
+    // The slim accent stays on each line, with no right or bottom frame.
+    for line in &text.lines[1..] {
         let content = line_text(line);
         assert!(
-            content.starts_with("│ "),
-            "content line opens with border: {content}"
+            content.starts_with("▎ "),
+            "content line starts with accent: {content}"
         );
         assert!(
-            content.ends_with('│'),
-            "content line closes with border: {content}"
+            !content.contains('┌')
+                && !content.contains('┐')
+                && !content.contains('└')
+                && !content.contains('┘'),
+            "code block has no rectangular frame: {content}"
         );
     }
-
-    let bottom = line_text(text.lines.last().unwrap());
-    assert!(bottom.starts_with("└"), "bottom border: {bottom}");
-    assert!(bottom.ends_with('┘'), "bottom border closes: {bottom}");
 
     // The code body is syntax highlighted: at least one code token differs from
     // the theme's primary text color (keywords are colored by Syntect).
@@ -292,7 +290,7 @@ fn fenced_code_block_has_language_label_box() {
         .flat_map(|line| line.spans.iter())
         .filter(|span| {
             let content = span.content.as_ref();
-            !content.trim().is_empty() && content != "│ " && content != " │"
+            !content.trim().is_empty() && content != CODE_MARKER
         })
         .collect();
     assert!(!tokens.is_empty(), "code tokens were rendered");
@@ -302,6 +300,12 @@ fn fenced_code_block_has_language_label_box() {
             .any(|span| span.style.fg != Some(theme.text_primary)),
         "fenced code blocks are syntax highlighted"
     );
+    assert!(
+        tokens
+            .iter()
+            .all(|span| span.style.bg != Some(theme.surface)),
+        "code spans avoid the bright surface fill"
+    );
 }
 
 #[test]
@@ -310,21 +314,17 @@ fn unknown_language_falls_back_gracefully() {
     assert!(!text.lines.is_empty());
     let top = line_text(&text.lines[0]);
     assert!(
-        top.starts_with("┌─ totally-unknown-language"),
+        top.starts_with("▎ totally-unknown-language"),
         "label survives: {top}"
     );
-    assert!(top.ends_with('┐'));
-    let bottom = line_text(text.lines.last().unwrap());
-    assert!(bottom.starts_with("└") && bottom.ends_with('┘'));
 
     // No language at all falls back to "text".
     let text = render("```\nplain code\n```");
     let top = line_text(&text.lines[0]);
     assert!(
-        top.starts_with("┌─ text"),
+        top.starts_with("▎ text"),
         "unnamed block is labelled text: {top}"
     );
-    assert!(top.ends_with('┐'));
 }
 
 #[test]
@@ -480,21 +480,18 @@ fn long_lines_wrap_at_width() {
         );
     }
 
-    // A code block truncates over-long lines at the inner width.
+    // Long code lines retain the existing fixed-width truncation behavior.
     let renderer = MarkdownRenderer::new();
     let theme = TuiTheme::dark();
     let text = renderer.render("```text\nfoooobaaaar boooobaaaarr\n```", &theme, 20);
-    let content_lines: Vec<String> = text.lines[1..text.lines.len() - 1]
-        .iter()
-        .map(line_text)
-        .collect();
+    let content_lines: Vec<String> = text.lines[1..].iter().map(line_text).collect();
     assert_eq!(
         content_lines.len(),
         1,
         "over-long code line truncates: {content_lines:?}"
     );
-    assert!(content_lines[0].starts_with("│ foooobaaaar booo"));
-    assert!(content_lines[0].ends_with(" │"));
+    assert!(content_lines[0].starts_with("▎ foooobaaaar booo"));
+    assert!(text.lines[1].width() <= 20);
 }
 
 #[test]

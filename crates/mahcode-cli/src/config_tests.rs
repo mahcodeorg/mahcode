@@ -57,6 +57,7 @@ fn defaults_when_no_config_files_exist() {
         let config = load_config(None, Some(&project)).expect("load succeeds with no files");
         assert_eq!(config.server_port(), 4040);
         assert_eq!(config.server_host(), "127.0.0.1");
+        assert_eq!(config.max_provider_retries(), 10);
         assert_eq!(config.default_model, None);
         assert!(config.models.is_empty());
         assert_eq!(config.default_agent.as_deref(), None);
@@ -79,6 +80,7 @@ fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
         )]
         .into(),
         wirellm_key: Some("private-key".to_string()),
+        max_provider_retries: Some(3),
         ..Default::default()
     };
 
@@ -95,6 +97,7 @@ fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
 
     assert_eq!(child.default_model.as_deref(), Some("wirellm/main"));
     assert_eq!(child.models, source.models);
+    assert_eq!(child.max_provider_retries(), 3);
     assert!(child.wirellm_key.is_none());
 }
 
@@ -105,7 +108,7 @@ fn global_config_overrides_defaults() {
     write_toml(
         &tmp.join(".config/mahcode"),
         "config.toml",
-        "default_model = \"anthropic/claude-3-sonnet\"\nserver_port = 9090\n[models.\"anthropic/claude-3-sonnet\"]\nname = \"Claude 3 Sonnet\"\n",
+        "default_model = \"anthropic/claude-3-sonnet\"\nserver_port = 9090\nmax_provider_retries = 0\n[models.\"anthropic/claude-3-sonnet\"]\nname = \"Claude 3 Sonnet\"\n",
     );
     with_home(&tmp, || {
         let config = load_config(None, None).expect("global config loads");
@@ -114,6 +117,7 @@ fn global_config_overrides_defaults() {
             Some("anthropic/claude-3-sonnet")
         );
         assert_eq!(config.server_port(), 9090);
+        assert_eq!(config.max_provider_retries(), 0, "zero disables retries");
         // Fields absent from the global file fall through to defaults.
         assert_eq!(config.server_host(), "127.0.0.1");
         assert_eq!(config.wirellm_url.as_deref(), None);
@@ -128,13 +132,13 @@ fn project_config_overrides_global() {
     write_toml(
         &tmp.join(".config/mahcode"),
         "config.toml",
-        "server_port = 7000\nserver_host = \"0.0.0.0\"\n",
+        "server_port = 7000\nserver_host = \"0.0.0.0\"\nmax_provider_retries = 2\n",
     );
     let project = tmp.join("myproj");
     write_toml(
         &project.join(".mahcode"),
         "config.toml",
-        "server_port = 8080\nwirellm_url = \"http://wirellm.local\"\n",
+        "server_port = 8080\nwirellm_url = \"http://wirellm.local\"\nmax_provider_retries = 5\n",
     );
     with_home(&tmp, || {
         let config = load_config(None, Some(&project)).expect("merged config loads");
@@ -143,6 +147,7 @@ fn project_config_overrides_global() {
         assert_eq!(config.wirellm_url.as_deref(), Some("http://wirellm.local"));
         // Non-overlapping global key falls through.
         assert_eq!(config.server_host(), "0.0.0.0");
+        assert_eq!(config.max_provider_retries(), 5);
     });
     let _ = fs::remove_dir_all(&tmp);
 }

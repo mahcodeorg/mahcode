@@ -3,6 +3,7 @@
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 use crate::app::{App, SidePanelMode};
+use crate::{TranscriptItem, TranscriptWidget};
 
 pub(crate) fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
     if app.active_modal.is_some() {
@@ -35,11 +36,169 @@ pub(crate) fn handle_mouse_event(app: &mut App, mouse: MouseEvent) {
             } else if !was_dragging || !moved {
                 if let Some(mut click) = down {
                     click.kind = MouseEventKind::Down(MouseButton::Left);
-                    super::app_modal::handle_mouse_event(app, click);
+                    handle_transcript_mouse_event(app, click);
                 }
             }
         }
-        _ => super::app_modal::handle_mouse_event(app, mouse),
+        _ => handle_transcript_mouse_event(app, mouse),
+    }
+}
+
+/// Handles transcript scrolling and clicks on transcript controls/delegations.
+fn handle_transcript_mouse_event(app: &mut App, mouse: MouseEvent) {
+    if app.active_modal.is_some() {
+        return;
+    }
+    match mouse.kind {
+        MouseEventKind::ScrollUp => {
+            if let SidePanelMode::Subagent(idx) = app.side_panel {
+                if let Some(sub) = app.subagents.get(idx).cloned() {
+                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
+                        view.transcript.scroll_up(3);
+                        return;
+                    }
+                }
+            }
+            app.transcript.scroll_up(3);
+        }
+        MouseEventKind::ScrollDown => {
+            if let SidePanelMode::Subagent(idx) = app.side_panel {
+                if let Some(sub) = app.subagents.get(idx).cloned() {
+                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
+                        view.transcript.scroll_down(3);
+                        return;
+                    }
+                }
+            }
+            app.transcript.scroll_down(3);
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            if let SidePanelMode::Subagent(idx) = app.side_panel {
+                if let Some(sub) = app.subagents.get(idx).cloned() {
+                    if let Some(view) = app.subagent_views.get_mut(&sub.session_id) {
+                        let mut widget = TranscriptWidget {
+                            state: &mut view.transcript,
+                            theme: &app.theme,
+                            renderer: &app.renderer,
+                            width: 80,
+                            agent_label: &sub.agent,
+                            model_label: &app.input.model_label,
+                        };
+                        match widget.handle_click_action(mouse.column, mouse.row) {
+                            Some(crate::widgets::transcript::TranscriptClick::ThinkingToggled(
+                                t_idx,
+                            )) => {
+                                if let Some(pending) = &mut view.pending_assistant {
+                                    if pending.transcript_index == t_idx {
+                                        if let Some(thinking) = &mut pending.thinking {
+                                            thinking.toggle_expand();
+                                        }
+                                    }
+                                }
+                            }
+                            Some(crate::widgets::transcript::TranscriptClick::ToolToggled {
+                                item_index,
+                                tool_index,
+                            }) => {
+                                if let Some(pending) = &mut view.pending_assistant {
+                                    if pending.transcript_index == item_index {
+                                        if let Some(tool) = pending.tools.get_mut(tool_index) {
+                                            tool.card.toggle_expand();
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        return;
+                    }
+                }
+            }
+
+            let action = {
+                let mut widget = TranscriptWidget {
+                    state: &mut app.transcript,
+                    theme: &app.theme,
+                    renderer: &app.renderer,
+                    width: 80,
+                    agent_label: &app.input.agent_label,
+                    model_label: &app.input.model_label,
+                };
+                widget.handle_click_action(mouse.column, mouse.row)
+            };
+            match action {
+                Some(crate::widgets::transcript::TranscriptClick::ThinkingToggled(idx)) => {
+                    if let Some(pending) = &mut app.pending_assistant {
+                        if pending.transcript_index == idx {
+                            if let Some(thinking) = &mut pending.thinking {
+                                thinking.toggle_expand();
+                            }
+                        }
+                    }
+                }
+                Some(crate::widgets::transcript::TranscriptClick::ToolToggled {
+                    item_index,
+                    tool_index,
+                }) => {
+                    if let Some(pending) = &mut app.pending_assistant {
+                        if pending.transcript_index == item_index {
+                            if let Some(tool) = pending.tools.get_mut(tool_index) {
+                                tool.card.toggle_expand();
+                            }
+                        }
+                    }
+                }
+                Some(crate::widgets::transcript::TranscriptClick::SubagentClicked {
+                    agent_name,
+                    prompt,
+                    output,
+                    is_error,
+                    completed,
+                    ordinal,
+                }) => {
+                    let target_idx = if ordinal < app.subagents.len() {
+                        ordinal
+                    } else if let Some(pos) =
+                        app.subagents.iter().rposition(|s| s.agent == agent_name)
+                    {
+                        pos
+                    } else {
+                        let sid = mahcode_core::SessionId::new();
+                        let status = if is_error {
+                            "failed"
+                        } else if completed {
+                            "completed"
+                        } else {
+                            "running"
+                        };
+                        app.subagents.push(super::SubagentInfo {
+                            session_id: sid,
+                            agent: agent_name.clone(),
+                            status: status.to_string(),
+                        });
+                        app.subagents.len() - 1
+                    };
+                    let sid = app.subagents[target_idx].session_id;
+                    let view = app.subagent_views.entry(sid).or_default();
+                    if view.transcript.items().is_empty() {
+                        if let Some(prompt) = prompt.filter(|text| !text.trim().is_empty()) {
+                            view.transcript.push(TranscriptItem::User(prompt));
+                        }
+                        if let Some(output) = output.filter(|text| !text.trim().is_empty()) {
+                            view.transcript.push(TranscriptItem::Assistant {
+                                content: output,
+                                thinking: None,
+                                tools: Vec::new(),
+                                duration: None,
+                            });
+                        }
+                    }
+                    app.side_panel = SidePanelMode::Subagent(target_idx);
+                }
+                None => {}
+            }
+        }
+        _ => {}
     }
 }
 

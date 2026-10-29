@@ -34,6 +34,27 @@ const LEFT_PAD: u16 = 2;
 /// Agent name in the subline: magenta bold (`rgb(217, 70, 239)`).
 const AGENT_NAME_COLOR: Color = Color::Rgb(217, 70, 239);
 
+/// Format the selected model metadata for the composer subline.
+///
+/// Model IDs and provider metadata use canonical lowercase identifiers, while
+/// the composer shows the provider's familiar display name next to the model.
+pub fn format_model_label(provider: &str, model: &str) -> String {
+    let provider = match provider.to_ascii_lowercase().as_str() {
+        "wirellm" => "WireLLM",
+        "openai" => "OpenAI",
+        "anthropic" => "Anthropic",
+        "google" => "Google",
+        "gemini" => "Gemini",
+        _ => provider,
+    };
+
+    if provider.is_empty() {
+        model.to_string()
+    } else {
+        format!("{provider} / {model}")
+    }
+}
+
 #[cfg(test)]
 #[path = "input_tests.rs"]
 mod input_tests;

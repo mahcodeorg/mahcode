@@ -163,6 +163,7 @@ async fn daemon_start_rejects_non_loopback_chatgpt_configuration_before_storage(
         transcripts_dir: dir.path().join("transcripts"),
         models: configured_chatgpt_model(),
         default_model: Some("chatgpt/account-model".into()),
+        max_provider_retries: 10,
     };
     let error = super::daemon::start_server(config, None, None, None)
         .await

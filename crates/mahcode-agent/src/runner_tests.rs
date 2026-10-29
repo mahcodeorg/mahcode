@@ -23,6 +23,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
+#[path = "runner_retry_tests.rs"]
+mod runner_retry_tests;
+
 // ---------------------------------------------------------------------------
 // Mock provider
 // ---------------------------------------------------------------------------
@@ -44,6 +47,12 @@ struct ScriptedTurn {
     delay_ms: u64,
     /// Provider error returned instead of streaming.
     error: Option<String>,
+    /// Transient error returned by the provider before the stream is created.
+    stream_start_error: Option<String>,
+    /// Non-transient authentication error returned before streaming.
+    authentication_error: Option<String>,
+    /// Transient error inserted after this many chunks have been yielded.
+    stream_error_after: Option<(usize, String)>,
 }
 
 /// Deterministic [`LlmProvider`] that replays queued [`ScriptedTurn`]s in
@@ -87,24 +96,33 @@ impl LlmProvider for MockProvider {
         if let Some(message) = turn.error {
             return Err(ProviderError::Other(message));
         }
+        if let Some(message) = turn.stream_start_error {
+            return Err(ProviderError::Stream(message));
+        }
+        if let Some(message) = turn.authentication_error {
+            return Err(ProviderError::Authentication(message));
+        }
 
-        let mut chunks: Vec<StreamChunk> = Vec::new();
+        let mut chunks: Vec<Result<StreamChunk, ProviderError>> = Vec::new();
         for delta in &turn.thinking {
-            chunks.push(StreamChunk::Thinking(delta.clone()));
+            chunks.push(Ok(StreamChunk::Thinking(delta.clone())));
         }
         for delta in &turn.content {
-            chunks.push(StreamChunk::Content(delta.clone()));
+            chunks.push(Ok(StreamChunk::Content(delta.clone())));
         }
         for (index, call) in turn.tool_calls.into_iter().enumerate() {
-            chunks.push(StreamChunk::ToolCall(ToolCallDelta {
+            chunks.push(Ok(StreamChunk::ToolCall(ToolCallDelta {
                 index,
                 id: Some(call.id.clone()),
                 name: Some(call.name.clone()),
                 arguments_delta: call.arguments.to_string(),
-            }));
+            })));
         }
-        chunks.push(StreamChunk::Usage(turn.usage));
-        chunks.push(StreamChunk::Done(turn.finish_reason));
+        chunks.push(Ok(StreamChunk::Usage(turn.usage)));
+        chunks.push(Ok(StreamChunk::Done(turn.finish_reason)));
+        if let Some((after, message)) = turn.stream_error_after {
+            chunks.insert(after.min(chunks.len()), Err(ProviderError::Stream(message)));
+        }
 
         let delay = turn.delay_ms;
         let stream =
@@ -116,7 +134,7 @@ impl LlmProvider for MockProvider {
                 if !chunks.is_empty() && delay > 0 {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                 }
-                Some((Ok(chunk), (chunks, delay)))
+                Some((chunk, (chunks, delay)))
             });
         Ok(Box::pin(stream))
     }
