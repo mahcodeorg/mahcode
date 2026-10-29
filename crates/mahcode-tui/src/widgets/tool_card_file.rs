@@ -3,7 +3,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::tool_card_diagnostic::wrap_diagnostic_line;
+use super::tool_card_diagnostic::render_error_diagnostic;
 use super::{ToolCardWidget, append_output_lines};
 
 impl<'a> ToolCardWidget<'a> {
@@ -60,17 +60,15 @@ impl<'a> ToolCardWidget<'a> {
 
     fn render_file_error(&self, lines: &mut Vec<Line<'static>>, width: u16) {
         let error_style = Style::default().fg(self.theme.danger);
-        lines.push(Line::from(Span::styled("error", error_style)));
         let available_width = usize::from(width).max(1);
-        let wrapped = self
-            .state
-            .output
-            .as_deref()
-            .unwrap_or("No diagnostic was provided.")
-            .split_terminator('\n')
-            .flat_map(|line| wrap_diagnostic_line(line, available_width))
-            .map(|line| (line, error_style));
         let muted_style = Style::default().fg(self.theme.text_muted);
-        append_output_lines(wrapped, muted_style, lines, self.state.is_expanded);
+        render_error_diagnostic(
+            self.state.output.as_deref(),
+            available_width,
+            error_style,
+            muted_style,
+            lines,
+            self.state.is_expanded,
+        );
     }
 }

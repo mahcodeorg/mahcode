@@ -1,7 +1,7 @@
 //! Shared compact-call title and expanded detail rendering.
 
-use super::tool_card_diagnostic::wrap_diagnostic_line;
-use super::{ToolCardState, ToolCardWidget, append_output_lines};
+use super::tool_card_diagnostic::render_error_diagnostic;
+use super::{ToolCardState, ToolCardWidget};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
@@ -62,17 +62,10 @@ pub(super) fn render_details(
 ) {
     if widget.state.is_error {
         let error_style = Style::default().fg(widget.theme.danger);
-        lines.push(Line::from(Span::styled("error", error_style)));
-        let wrapped = widget
-            .state
-            .output
-            .as_deref()
-            .unwrap_or("No diagnostic was provided.")
-            .split_terminator('\n')
-            .flat_map(|line| wrap_diagnostic_line(line, usize::from(width).max(1)))
-            .map(|line| (line, error_style));
-        append_output_lines(
-            wrapped,
+        render_error_diagnostic(
+            widget.state.output.as_deref(),
+            usize::from(width).max(1),
+            error_style,
             Style::default().fg(widget.theme.text_muted),
             lines,
             widget.state.is_expanded,

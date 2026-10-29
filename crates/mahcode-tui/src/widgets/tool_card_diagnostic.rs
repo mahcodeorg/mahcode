@@ -1,5 +1,43 @@
 //! Wrapping helpers for long tool error diagnostics.
 
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+
+pub(super) fn render_error_diagnostic(
+    output: Option<&str>,
+    width: usize,
+    error_style: Style,
+    muted_style: Style,
+    lines: &mut Vec<Line<'static>>,
+    expanded: bool,
+) {
+    lines.push(Line::from(Span::styled("error", error_style)));
+    let diagnostic = output.unwrap_or("No diagnostic was provided.");
+    let mut wrapped: Vec<String> = diagnostic
+        .split_terminator('\n')
+        .flat_map(|line| wrap_diagnostic_line(line, width))
+        .collect();
+    if wrapped.is_empty() {
+        wrapped.push("No diagnostic was provided.".to_string());
+    }
+
+    let total = wrapped.len();
+    let shown = if expanded { total } else { total.min(5) };
+    for line in wrapped.drain(..shown) {
+        lines.push(Line::from(Span::styled(line, error_style)));
+    }
+    let affordance = if expanded {
+        "... (click to collapse)".to_string()
+    } else if total > shown {
+        let remaining = total - shown;
+        let unit = if remaining == 1 { "line" } else { "lines" };
+        format!("... (+{remaining} more {unit}; click to expand)")
+    } else {
+        "... (click to expand)".to_string()
+    };
+    lines.push(Line::from(Span::styled(affordance, muted_style)));
+}
+
 /// Wraps diagnostic text to a terminal width, breaking long unspaced tokens too.
 pub(super) fn wrap_diagnostic_line(line: &str, width: usize) -> Vec<String> {
     let width = width.max(1);

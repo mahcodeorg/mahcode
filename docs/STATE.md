@@ -680,3 +680,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - `read` and `glob` schemas now explicitly require workspace-relative paths and direct installed-skill discovery/loading to the `skill` tool. Boundary rejections remain enforced. File read/write errors render in danger styling, wrap to the card width, and remain visible while collapsed, with full diagnostics available on expansion.
 - Investigated the reported failure in `~/.local/share/mahcode/mahcode.db`: `glob` and `read` both rejected `/Users/nc/.codex/skills/typescript-review` because it is outside `/Users/nc/work/testproject`. The daemon log was empty; persisted tool-call records provided the error details.
 - Verification: workspace `cargo check`, workspace Clippy with warnings denied, targeted `rustfmt`, `git diff --check`, and release build passed. Existing tool metadata assertions were updated but tests were not run. Installed the release CLI at `/Users/nc/.cargo/bin/mahcode` (the `/Users/nc/.bin/mc` symlink resolves there), restarted the daemon, and confirmed `/api/health` reports `ok`.
+
+## 2026-10-29 — Tool error fold-back affordance
+
+- Error cards now show a clear `click to expand` hint while collapsed and `click to collapse` while expanded, including short diagnostics. Tool errors remain clickable when no diagnostic output is present.
+- Verification: targeted `cargo check -p mahcode-tui`, `rustfmt`, and `git diff --check` passed. No tests were run.
