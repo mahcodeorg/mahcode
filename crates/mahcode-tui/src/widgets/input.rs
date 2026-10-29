@@ -90,9 +90,19 @@ pub struct InputState {
 struct PastedRange {
     start: usize,
     end: usize,
-    lines: usize,
+    kind: PastedKind,
     original: String,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PastedKind {
+    Text { lines: usize },
+    Image,
+}
+
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "heic", "tif", "tiff",
+];
 
 impl Default for InputState {
     fn default() -> Self {
@@ -135,13 +145,20 @@ impl InputState {
     pub fn insert_paste(&mut self, text: &str) {
         let line_count = text.lines().count().max(1);
         let should_compact = line_count >= 5 || text.chars().count() >= 240;
+        let kind = if is_image_reference(text) {
+            Some(PastedKind::Image)
+        } else if should_compact {
+            Some(PastedKind::Text { lines: line_count })
+        } else {
+            None
+        };
         let start = self.cursor;
         self.insert_str(text);
-        if should_compact {
+        if let Some(kind) = kind {
             self.pasted_ranges.push(PastedRange {
                 start,
                 end: start + text.len(),
-                lines: line_count,
+                kind,
                 original: text.to_string(),
             });
             self.pasted_ranges.sort_by_key(|range| range.start);
@@ -406,6 +423,54 @@ impl InputState {
     }
 }
 
+fn is_image_reference(payload: &str) -> bool {
+    let trimmed = payload.trim();
+    if trimmed.contains('\n') || trimmed.contains('\r') || trimmed.is_empty() {
+        return false;
+    }
+
+    let reference = strip_surrounding_quotes(trimmed);
+    let reference = if let Some((scheme, path)) = reference.split_once("://") {
+        if !scheme.eq_ignore_ascii_case("file")
+            && !scheme.eq_ignore_ascii_case("http")
+            && !scheme.eq_ignore_ascii_case("https")
+        {
+            return false;
+        }
+        if scheme.eq_ignore_ascii_case("file") {
+            path
+        } else {
+            reference
+        }
+    } else {
+        reference
+    };
+    let path = reference.split(['?', '#']).next().unwrap_or(reference);
+    let extension = path.rsplit('/').next().unwrap_or(path);
+    let Some((_, extension)) = extension.rsplit_once('.') else {
+        return false;
+    };
+    IMAGE_EXTENSIONS
+        .iter()
+        .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+}
+
+fn strip_surrounding_quotes(mut value: &str) -> &str {
+    loop {
+        let first = value.chars().next();
+        let last = value.chars().next_back();
+        let matching_quote = matches!(
+            (first, last),
+            (Some('"'), Some('"')) | (Some('\''), Some('\'')) | (Some('`'), Some('`'))
+        );
+        if !matching_quote || value.len() < 2 {
+            return value;
+        }
+        value = &value[1..value.len() - 1];
+        value = value.trim();
+    }
+}
+
 /// Text shown in the input card while inspecting a child subagent session:
 /// the input bar is view-only there — nothing can be typed or sent.
 const VIEW_ONLY_PLACEHOLDER: &str = "[Subagent session: view-only]";
@@ -439,6 +504,7 @@ impl<'a> InputWidget<'a> {
             let cursor = self.state.cursor.min(self.state.buffer.len());
             let mut byte = 0;
             let mut range_index = 0;
+            let mut image_index = 0;
             let base_style = Style::default().fg(self.theme.text_primary).bg(BOX_BG);
             while byte < self.state.buffer.len() {
                 let range = self.state.pasted_ranges.get(range_index).filter(|range| {
@@ -449,9 +515,19 @@ impl<'a> InputWidget<'a> {
                             == Some(range.original.as_str())
                 });
                 if let Some(range) = range {
+                    let image_number = if range.kind == PastedKind::Image {
+                        image_index += 1;
+                        Some(image_index)
+                    } else {
+                        None
+                    };
                     let cursor_inside = cursor > range.start && cursor < range.end;
                     if !cursor_inside {
-                        let token = format!("[Pasted ~{} lines]", range.lines);
+                        let token = match (&range.kind, image_number) {
+                            (PastedKind::Image, Some(number)) => format!("[Image {number}]"),
+                            (PastedKind::Text { lines }, _) => format!("[Pasted ~{lines} lines]"),
+                            (PastedKind::Image, None) => "[Image]".to_string(),
+                        };
                         let token_style = Style::default()
                             .fg(PASTED_TOKEN_FG)
                             .bg(PASTED_TOKEN_BG)

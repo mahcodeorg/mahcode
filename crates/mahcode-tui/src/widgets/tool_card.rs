@@ -25,6 +25,9 @@ mod tool_card_todo;
 #[path = "tool_card_file.rs"]
 mod tool_card_file;
 
+#[path = "tool_card_diagnostic.rs"]
+mod tool_card_diagnostic;
+
 #[path = "tool_card_skill.rs"]
 mod tool_card_skill;
 
@@ -202,10 +205,10 @@ impl<'a> ToolCardWidget<'a> {
         lines.push(self.title_line());
         match self.state.tool_name.as_str() {
             "bash" | "shell" => self.render_bash(&mut lines),
-            "read" | "write" => self.render_file(&mut lines),
+            "read" | "write" => self.render_file(&mut lines, width),
             "todo" => self.render_todo(&mut lines),
-            "skill" => self.render_skill(&mut lines),
-            "agents" | "glob" => self.render_compact_details(&mut lines),
+            "skill" => self.render_skill(&mut lines, width),
+            "agents" | "glob" => self.render_compact_details(&mut lines, width),
             "edit" | "patch" => self.render_diff(&mut lines, width),
             _ => self.render_generic(&mut lines),
         }

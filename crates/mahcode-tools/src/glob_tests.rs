@@ -43,7 +43,7 @@ fn glob_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "glob");
     assert_eq!(
         tool.description(),
-        "Finds files matching a glob pattern (e.g. '**/*.rs', 'src/**/*.ts'). Returns a list of relative matching paths sorted alphabetically. Respects .gitignore."
+        "Find files matching a glob pattern inside the active workspace. `path` is workspace-relative; omit it to search from the workspace root. Absolute paths, `~` home paths, and paths escaping the workspace are not allowed. For example, use path `src` or `.mc/skills`, not `/Users/...` or `~/.codex/...`. To find installed skills, use the `skill` tool's list/load actions instead of filesystem paths. Returns relative matches alphabetically and respects .gitignore."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -56,7 +56,7 @@ fn glob_tool_name_description_and_schema() {
                 },
                 "path": {
                     "type": "string",
-                    "description": "Directory to search in relative to workspace. Defaults to workspace root."
+                    "description": "Optional directory relative to the active workspace root; omit to search the entire workspace. Examples: `src`, `.mc/skills`. Do not use absolute paths or `~` home paths, and do not use `..` to escape the workspace. Use the `skill` tool to find or load installed skills."
                 }
             },
             "required": ["pattern"]

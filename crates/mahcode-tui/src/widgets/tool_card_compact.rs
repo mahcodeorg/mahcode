@@ -1,6 +1,7 @@
 //! Shared compact-call title and expanded detail rendering.
 
-use super::{ToolCardState, ToolCardWidget};
+use super::tool_card_diagnostic::wrap_diagnostic_line;
+use super::{ToolCardState, ToolCardWidget, append_output_lines};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
@@ -54,7 +55,30 @@ pub(super) fn title(state: &ToolCardState) -> String {
     summary(tool, action, subject)
 }
 
-pub(super) fn render_details(widget: &ToolCardWidget<'_>, lines: &mut Vec<Line<'static>>) {
+pub(super) fn render_details(
+    widget: &ToolCardWidget<'_>,
+    lines: &mut Vec<Line<'static>>,
+    width: u16,
+) {
+    if widget.state.is_error {
+        let error_style = Style::default().fg(widget.theme.danger);
+        lines.push(Line::from(Span::styled("error", error_style)));
+        let wrapped = widget
+            .state
+            .output
+            .as_deref()
+            .unwrap_or("No diagnostic was provided.")
+            .split_terminator('\n')
+            .flat_map(|line| wrap_diagnostic_line(line, usize::from(width).max(1)))
+            .map(|line| (line, error_style));
+        append_output_lines(
+            wrapped,
+            Style::default().fg(widget.theme.text_muted),
+            lines,
+            widget.state.is_expanded,
+        );
+        return;
+    }
     if !widget.state.is_expanded {
         return;
     }
@@ -79,7 +103,7 @@ pub(super) fn render_details(widget: &ToolCardWidget<'_>, lines: &mut Vec<Line<'
 }
 
 impl<'a> ToolCardWidget<'a> {
-    pub(super) fn render_compact_details(&self, lines: &mut Vec<Line<'static>>) {
-        render_details(self, lines);
+    pub(super) fn render_compact_details(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+        render_details(self, lines, width);
     }
 }

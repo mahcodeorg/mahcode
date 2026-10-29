@@ -47,7 +47,7 @@ fn read_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "read");
     assert_eq!(
         tool.description(),
-        "Reads a file or lists a directory. If given a file path, returns numbered lines prefixed with '<line>: '. Supports offset and line limits. If given a directory path, lists directory contents."
+        "Read a file or list a directory inside the active workspace. `path` must be workspace-relative (for example `src/main.rs` or `.mc/skills`); absolute paths, `~` home paths, and paths escaping the workspace are not allowed. Do not try to read `~/.codex/...` directly: only files inside the active workspace are available. Use the `skill` tool's list/load actions to discover and read installed skills. File reads return numbered lines and support offset/limit; directory reads list entries."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -56,7 +56,7 @@ fn read_tool_name_description_and_schema() {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "The path to the file or directory to read."
+                    "description": "File or directory path relative to the active workspace root. Examples: `src/main.rs`, `.mc/skills`. Absolute paths (such as `/Users/...`), `~` home paths (such as `~/.codex/...`), and paths using `..` to escape the workspace are not allowed. Use the `skill` tool to discover or load installed skills."
                 },
                 "offset": {
                     "type": "integer",
