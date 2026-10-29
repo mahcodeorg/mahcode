@@ -801,6 +801,7 @@ pub(crate) fn start_new_session(app: &mut App) {
         .map(|model| crate::widgets::input::format_model_label(&model.provider, &model.name))
         .unwrap_or_default();
     app.pending_session_switch = None;
+    app.session_history_loading = false;
     app.session_title = "New session".to_string();
     app.session_token_usage = mahcode_core::TokenUsage::default();
     app.subagents.clear();

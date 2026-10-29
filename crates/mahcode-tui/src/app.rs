@@ -226,6 +226,9 @@ pub struct App {
     /// Session id queued for history reload by the CLI event loop after a
     /// selection in the `/sessions` modal.
     pub pending_session_switch: Option<SessionId>,
+    /// A session's persisted history is being loaded; Enter is held until the
+    /// snapshot is applied so it cannot overwrite a newly submitted message.
+    pub session_history_loading: bool,
     /// Session rename queued for persistence to the daemon store.
     pub pending_session_rename: Option<(SessionId, String)>,
     /// Structured question answer queued for submission by the CLI event loop.
@@ -284,6 +287,7 @@ impl Default for App {
             pending_mouse_down: None,
             recent_paste: None,
             pending_session_switch: None,
+            session_history_loading: false,
             pending_session_rename: None,
             pending_question_answer: None,
             active_question_request: None,
@@ -336,6 +340,7 @@ impl Clone for App {
             pending_mouse_down: None,
             recent_paste: None,
             pending_session_switch: self.pending_session_switch,
+            session_history_loading: self.session_history_loading,
             pending_session_rename: self.pending_session_rename.clone(),
             pending_question_answer: self.pending_question_answer.clone(),
             active_question_request: self.active_question_request.clone(),
@@ -687,6 +692,12 @@ impl App {
             KeyCode::Enter => {
                 if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                     return; // view-only: sending messages to the child session is disabled
+                }
+                if self.session_history_loading {
+                    self.status_hint =
+                        Some("Loading session history; try sending again shortly".to_string());
+                    self.status_hint_ttl = STATUS_HINT_TTL;
+                    return;
                 }
                 if key.modifiers.contains(KeyModifiers::CONTROL) && self.is_running {
                     if let Some(content) = self.input.submit() {

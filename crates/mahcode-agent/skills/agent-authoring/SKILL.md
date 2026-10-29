@@ -103,7 +103,9 @@ configuration are not reproduced by Mahcode; do not imply runtime parity.
   confirm its resolved path is beneath the active project root and its format
   and model match the selected harness. Never claim a profile was created based
   only on drafting its contents or attempting a write; report the exact verified
-  path. If writing or verification fails, report the failure instead.
+  canonical absolute filesystem path (for example,
+  `/Users/.../project/.mc/agents/name.md`), never only a project-relative path.
+  If writing or verification fails, report the failure instead.
 - Agent authoring and agent execution are separate tasks. Do not create or
   perform the task described by the new agent, and do not dispatch/run the new
   agent, unless the user explicitly asks to run or test the agent or asks you

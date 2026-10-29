@@ -20,9 +20,7 @@ use std::time::Duration;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::size as terminal_size;
 use mahcode_core::{Role, SessionId, TokenUsage};
-use mahcode_server::{
-    DaemonConfig, MessageRecord, ProjectRecord, SessionRecord, default_data_dir, start_server,
-};
+use mahcode_server::{DaemonConfig, MessageRecord, SessionRecord, default_data_dir, start_server};
 use mahcode_tui::{
     App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, ThinkingState, ToolCardState,
     TranscriptItem, TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage,
@@ -44,6 +42,10 @@ const WS_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Tick rate of the TUI event loop: 33 ms ≈ 30 FPS, which keeps the
 /// gradient running animation fluid instead of stuttering at 4 FPS.
 const TUI_TICK_RATE: Duration = Duration::from_millis(33);
+
+#[path = "project_session.rs"]
+mod project_session;
+use project_session::{create_session_for_current_project, resolve_or_create_session};
 
 #[derive(Deserialize)]
 struct ModelApiInfo {
@@ -205,9 +207,9 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let ws_url = format!("ws://{host}:{port}/api/ws");
 
     // When no session was requested on the command line, resume the most
-    // recent session or create a fresh interactive one: the TUI always
-    // binds to a concrete session, so the server acknowledges the
-    // subscription and the connection chip flips to "● Connected".
+    // recent session for this working directory (or create one). A daemon
+    // can serve several projects, so selecting its globally newest session
+    // would silently run relative file operations in another project.
     let session_id = match session_id {
         Some(id) => id,
         None => resolve_or_create_session(&base_url).await?,
@@ -439,12 +441,18 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     // A session switch made in the Sessions modal (or a newly
                     // allocated session id): re-subscribe the WebSocket and
                     // load its persisted message history into the transcript.
-                    let switch_target = app.pending_session_switch.take().or_else(|| {
+                    let explicit_session_switch = app.pending_session_switch.take();
+                    let switch_target = explicit_session_switch.or_else(|| {
                         (app.active_session_id != subscribed_session)
                             .then_some(app.active_session_id)
                             .flatten()
                     });
                     if let Some(new_id) = switch_target {
+                        // A modal-selected session has persisted history. A
+                        // freshly allocated TUI session has none yet, and its
+                        // first user message is already in the transcript.
+                        let load_history = explicit_session_switch.is_some();
+                        app.session_history_loading = load_history;
                         app.set_available_skills(Vec::new());
                         let default_model = config
                             .default_model
@@ -454,10 +462,14 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             .get(&new_id)
                             .map(String::as_str);
                         apply_session_model(&mut app, pending_model, default_model);
-                        sender.send(WsCommand::Subscribe {
-                            session_id: Some(new_id),
-                        });
+                        // Mark the target immediately so the key handler does
+                        // not schedule this same switch repeatedly.
                         subscribed_session = Some(new_id);
+                        if !load_history {
+                            sender.send(WsCommand::Subscribe {
+                                session_id: Some(new_id),
+                            });
+                        }
                         let tx = model_tx.clone();
                         let client = http_client.clone();
                         let model_base_url = base_url.clone();
@@ -468,17 +480,19 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             ).await;
                             let _ = tx.send((new_id, result));
                         });
-                        let tx = switch_tx.clone();
-                        let client = http_client.clone();
-                        let history_base_url = base_url.clone();
-                        tokio::spawn(async move {
-                            let result = get_json::<Vec<MessageRecord>>(
-                                &client,
-                                &format!("{history_base_url}/api/sessions/{new_id}/messages"),
-                            )
-                            .await;
-                            let _ = tx.send((new_id, result));
-                        });
+                        if load_history {
+                            let tx = switch_tx.clone();
+                            let client = http_client.clone();
+                            let history_base_url = base_url.clone();
+                            tokio::spawn(async move {
+                                let result = get_json::<Vec<MessageRecord>>(
+                                    &client,
+                                    &format!("{history_base_url}/api/sessions/{new_id}/messages"),
+                                )
+                                .await;
+                                let _ = tx.send((new_id, result));
+                            });
+                        }
                         let tx = skill_tx.clone();
                         let client = http_client.clone();
                         let skills_base_url = base_url.clone();
@@ -509,6 +523,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 // Only apply the history load if this session is still active
                 // (the user may have switched again while the fetch flew).
                 if app.active_session_id == Some(new_id) {
+                    app.session_history_loading = false;
                     match result {
                         Ok(messages) => {
                             populate_transcript_from_messages(&mut app, messages);
@@ -520,6 +535,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             )));
                         }
                     }
+                    sender.send(WsCommand::Subscribe { session_id: Some(new_id) });
                 }
             },
             Some((new_id, result)) = skill_rx.recv() => {
@@ -637,58 +653,6 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
     app.transcript.scroll_to_bottom();
 }
 
-/// Resume the most recent session on the daemon, or create a new one.
-///
-/// With no existing sessions, a project is registered for the current
-/// working directory (if none exists yet) and a new "Interactive Session"
-/// is attached to it via `POST /api/sessions`.
-async fn resolve_or_create_session(base_url: &str) -> Result<SessionId, CliError> {
-    let client = reqwest::Client::new();
-
-    // 1. Resume the most recent session, if any exist.
-    let sessions: Vec<SessionRecord> =
-        get_json(&client, &format!("{base_url}/api/sessions")).await?;
-    if let Some(session) = sessions.into_iter().last() {
-        return Ok(session.id);
-    }
-
-    // 2. No sessions yet: register a project for this project if needed.
-    let projects: Vec<ProjectRecord> =
-        get_json(&client, &format!("{base_url}/api/projects")).await?;
-    let project_id = match projects.into_iter().last() {
-        Some(project) => project.id,
-        None => {
-            let cwd = env::current_dir()
-                .map_err(|e| CliError::Daemon(format!("failed to read current directory: {e}")))?;
-            let name = cwd
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("mahcode-project")
-                .to_string();
-            let project: ProjectRecord = post_json(
-                &client,
-                &format!("{base_url}/api/projects"),
-                &json!({ "path": cwd, "name": name }),
-            )
-            .await?;
-            project.id
-        }
-    };
-
-    // 3. Create a fresh interactive session attached to the project.
-    let session: SessionRecord = post_json(
-        &client,
-        &format!("{base_url}/api/sessions"),
-        &json!({
-            "project_id": project_id,
-            "agent": "Code",
-            "title": "Interactive Session",
-        }),
-    )
-    .await?;
-    Ok(session.id)
-}
-
 /// `GET` a JSON resource from the daemon, surfacing transport and HTTP
 /// errors as [`CliError::Daemon`].
 async fn get_json<T>(client: &reqwest::Client, url: &str) -> Result<T, CliError>
@@ -756,17 +720,24 @@ pub async fn handle_run(
     };
 
     // Fail fast on a malformed session id before involving the daemon.
-    let session_id = match continue_session.as_deref() {
-        Some(s) => SessionId::from_str(s)
-            .map_err(|e| CliError::Config(format!("invalid session id '{s}': {e}")))?,
-        None => SessionId::new(),
-    };
+    let continued_session = continue_session
+        .as_deref()
+        .map(|s| {
+            SessionId::from_str(s)
+                .map_err(|e| CliError::Config(format!("invalid session id '{s}': {e}")))
+        })
+        .transpose()?;
 
     ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
 
     let host = config.server_host();
     let port = config.server_port();
+    let base_url = format!("http://{host}:{port}");
     let ws_url = format!("ws://{host}:{port}/api/ws");
+    let session_id = match continued_session {
+        Some(session_id) => session_id,
+        None => create_session_for_current_project(&base_url, &prompt).await?,
+    };
 
     let mut client = TuiWsClient::connect(WsClientConfig {
         url: ws_url.clone(),

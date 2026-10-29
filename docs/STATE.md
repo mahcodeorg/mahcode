@@ -19,6 +19,12 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 **Last Updated:** 2026-10-29 (MCP interoperability, durable reports, system prompt catalog, and interactive TUI questions)
 **Active Lead Agent:** Orchestrator / Manager
 
+### 2026-10-29 follow-up — project-scoped TUI sessions and transcript visibility
+- `mahcode tui` now resolves/resumes a session under the canonical current working directory instead of the daemon's globally newest project; `mahcode run <prompt>` explicitly creates its session under that same project.
+- Verified the misplaced Node.js review profile was at `/Users/nc/work/.mc/agents/nodejs-code-review.md`; moved it to `/Users/nc/work/testproject/.mc/agents/nodejs-code-review.md` and removed the stray copy. Agent-authoring guidance now requires reporting the verified absolute destination.
+- Existing-session switches load history before subscribing to live events, and Enter is held while history loads so a stale snapshot cannot clear an optimistic message. Fresh sessions skip history reload, preserving the first sent message.
+- Verification: workspace check and Clippy pass; tests were not run. Full-workspace rustfmt check remains blocked by pre-existing formatting differences in untouched files; changed files were formatted directly.
+
 ---
 
 ## 1. Quick Resume Summary
