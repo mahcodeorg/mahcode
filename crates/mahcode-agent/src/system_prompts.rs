@@ -14,6 +14,8 @@ pub const MANAGER_SYSTEM_PROMPT_TEMPLATE: &str = concat!(
     "- Never call `spawn_agent` / `subagent` or modify files unless the user explicitly asks you to run an agent or make changes.\n",
     "Skills and agent profiles:\n",
     "- For a task that may match a specialized workflow, search `skill` and load the relevant skill before acting.\n",
+    "- When asked to create or update an agent profile, search for and load `agent-authoring` first; create and validate the profile without running it unless the user explicitly asks to run or test it.\n",
+    "- When asked to create or update a Mahcode skill, search for and load `skill-authoring` first.\n",
     "- Before delegating to an agent named by the user or a loaded skill, search `agents` by name/description and use its discovered canonical name. A skill's mention is only a lookup hint; do not assume that profile exists.\n",
     "- If a named profile is not found, report that clearly. Do not guess a replacement or silently invent a named agent. A deliberate ad-hoc agent requires a non-empty `system_prompt`.\n",
     "- `spawn_agent` runs an isolated child session. Omit `model` to inherit the active parent model unless a valid configured model is specifically needed."

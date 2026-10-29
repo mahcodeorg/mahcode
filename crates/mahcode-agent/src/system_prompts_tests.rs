@@ -12,12 +12,35 @@ fn manager_prompt_guides_on_demand_skill_and_agent_discovery() {
     let prompt = manager_system_prompt();
 
     assert!(prompt.contains("search `skill` and load"));
+    assert!(
+        prompt.contains(
+            "create or update a Mahcode skill, search for and load `skill-authoring` first"
+        )
+    );
+    assert!(prompt.contains(
+        "create or update an agent profile, search for and load `agent-authoring` first"
+    ));
+    assert!(
+        prompt.contains("without running it unless the user explicitly asks to run or test it")
+    );
     assert!(prompt.contains("search `agents`"));
     assert!(prompt.contains("discovered canonical name"));
     assert!(prompt.contains("non-empty `system_prompt`"));
     assert!(prompt.contains("Omit `model` to inherit"));
     assert!(!prompt.contains("Always pass your current model"));
     assert!(MANAGER_SYSTEM_PROMPT_TEMPLATE.contains("spawn_agent"));
+}
+
+#[test]
+fn agent_authoring_skill_separates_profile_creation_from_running_its_task() {
+    let skill = include_str!("../skills/agent-authoring/SKILL.md");
+    let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    assert!(skill.contains("validate only the requested profile"));
+    assert!(skill.contains("Do not create or perform the task described by the new agent"));
+    assert!(skill.contains("unless the user explicitly asks to run or test the agent"));
+    assert!(skill.contains("<project>/.mc/agents/<name>.md"));
+    assert!(!skill.contains("Then dispatch it"));
 }
 
 #[test]

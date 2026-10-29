@@ -588,6 +588,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 | Test Suite | `cargo test --workspace` | **Pass — all workspace tests passing** (2026-10-29, Phase 9 Unit 9.47) |
 | Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-29, Phase 9 Unit 9.47) |
 | Formatting & File Size | targeted formatting, `git diff --check`, all Rust files excluding `target/` | **Pass** — changed Rust files formatted; largest Rust file is 996 lines. |
+| Phase 9 Unit 9.48 | Distinct On-Demand Agent and Skill Authoring | **DONE** | 100% | Route agent-profile requests to the separate `agent-authoring` skill and Mahcode skill requests to `skill-authoring`. Agent creation now writes and validates a project-local profile without performing its described task unless the user explicitly requests a run/test. Bundle `skill-authoring` independently with `.mc/skills/<name>/SKILL.md` and matching-frontmatter guidance. Refresh manager/child skill discovery per request so a new skill can be listed and loaded in the same turn. |
+| Compilation | `cargo check --workspace` | **Pass** (2026-10-29, Phase 9 Unit 9.48) |
+| Test Suite | `cargo test --workspace --quiet` | **Pass — all workspace tests passing** (2026-10-29, Phase 9 Unit 9.48) |
+| Linter | `cargo clippy --workspace --all-targets -- -D warnings` | **Pass — zero warnings** (2026-10-29, Phase 9 Unit 9.48) |
+| Formatting & File Size | targeted `rustfmt --check`, `git diff --check`, all Rust files excluding `target/` | **Pass** — changed Rust files formatted; largest Rust file remains below 1,000 lines. |
 | Phase 9 Unit 9.43 | TUI Question, Transcript, Provider Retry, and Markdown Polish | **DONE** | 100% | Anchor structured questions over the composer and append submitted answers to the transcript; show provider/model in the composer; show tool output previews with click-to-expand; restyle fenced code blocks with a slim accent and no framed background; retry transient provider errors with configurable retries and an orange countdown while preserving persisted messages. |
 | Compilation | `cargo check --workspace` | **Pass** (2026-10-29, Phase 9 Unit 9.43) |
 | Test Suite | `cargo test --workspace` | **Pass — 935 tests, 0 failed** (2026-10-29, Phase 9 Unit 9.43) |

@@ -458,7 +458,7 @@ pub async fn dispatch_turn_with_messages(
     let registry = AgentRegistry::discover(&workspace_root, None);
     let skills = SkillRegistry::discover(&workspace_root);
     tools.register(Arc::new(AgentTool::new(&workspace_root, None)));
-    tools.register(Arc::new(SkillTool::new(skills.clone())));
+    tools.register(Arc::new(SkillTool::for_workspace(&workspace_root)));
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider_for_model(&state, &selected_model_id);
@@ -485,7 +485,7 @@ pub async fn dispatch_turn_with_messages(
         reg.register(Arc::new(TodoTool::default()));
         reg.register(Arc::new(QuestionTool));
         reg.register(Arc::new(AgentTool::new(&workspace_root, None)));
-        reg.register(Arc::new(SkillTool::new(skills.clone())));
+        reg.register(Arc::new(SkillTool::for_workspace(&workspace_root)));
         for tool in &mcp_tools {
             reg.register(Arc::clone(tool));
         }

@@ -84,11 +84,16 @@ configuration are not reproduced by Mahcode; do not imply runtime parity.
 
 ## Model validation and dispatch
 
+- Create and validate only the requested profile.
 - Omit `model` unless the user requests a particular configured model. The
   child inherits the active parent model when no model is specified.
 - Use the exact configured ID, including its provider prefix, such as
   `wirellm/main`. Do not substitute display names or aliases from another
   runtime. Check the available model catalog before writing or dispatching.
-- After writing, verify the profile is under the requested project root and
-  that its format and model match the selected harness. Then dispatch it with
-  a small task-specific prompt and report the session/result.
+- After writing, verify that the profile is under the requested project root
+  and that its format and model match the selected harness. For Mahcode, create
+  project-local profiles at `<project>/.mc/agents/<name>.md` by default.
+- Agent authoring and agent execution are separate tasks. Do not create or
+  perform the task described by the new agent, and do not dispatch/run the new
+  agent, unless the user explicitly asks to run or test the agent or asks you
+  to perform that task with it. Report the profile path and validation result.

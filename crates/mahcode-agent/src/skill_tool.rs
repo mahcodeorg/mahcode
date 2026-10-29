@@ -1,5 +1,6 @@
 //! On-demand discovery and loading of reusable workflow skills.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mahcode_core::ToolResult;
@@ -15,13 +16,31 @@ const MAX_LIST_RESULTS: usize = 50;
 /// instructions only when a task calls for them.
 pub struct SkillTool {
     registry: Arc<SkillRegistry>,
+    workspace_root: Option<PathBuf>,
 }
 
 impl SkillTool {
     pub fn new(registry: SkillRegistry) -> Self {
         Self {
             registry: Arc::new(registry),
+            workspace_root: None,
         }
+    }
+
+    /// Create a skill tool that refreshes workspace skills for every request.
+    pub fn for_workspace(workspace_root: &Path) -> Self {
+        Self {
+            registry: Arc::new(SkillRegistry::default()),
+            workspace_root: Some(workspace_root.to_path_buf()),
+        }
+    }
+
+    fn current_registry(&self) -> Arc<SkillRegistry> {
+        self.workspace_root
+            .as_deref()
+            .map(SkillRegistry::discover)
+            .map(Arc::new)
+            .unwrap_or_else(|| Arc::clone(&self.registry))
     }
 }
 
@@ -79,8 +98,8 @@ impl AsyncTool for SkillTool {
             let args: SkillToolArgs = serde_json::from_value(params)
                 .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
             let output = match args.action.as_str() {
-                "list" => self.list(args.query.as_deref()),
-                "load" => self.load(args.name.as_deref())?,
+                "list" => self.list(&self.current_registry(), args.query.as_deref()),
+                "load" => self.load(&self.current_registry(), args.name.as_deref())?,
                 action => {
                     return Err(ToolError::InvalidArguments(format!(
                         "unsupported skill action '{action}'; use 'list' or 'load'"
@@ -97,10 +116,9 @@ impl AsyncTool for SkillTool {
 }
 
 impl SkillTool {
-    fn list(&self, query: Option<&str>) -> String {
+    fn list(&self, registry: &SkillRegistry, query: Option<&str>) -> String {
         let query = query.unwrap_or_default().trim().to_lowercase();
-        let matching: Vec<_> = self
-            .registry
+        let matching: Vec<_> = registry
             .list()
             .into_iter()
             .filter(|skill| {
@@ -129,15 +147,14 @@ impl SkillTool {
         .unwrap_or_else(|_| "{\"skills\":[]}".to_string())
     }
 
-    fn load(&self, name: Option<&str>) -> Result<String, ToolError> {
+    fn load(&self, registry: &SkillRegistry, name: Option<&str>) -> Result<String, ToolError> {
         let name = name
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .ok_or_else(|| {
                 ToolError::InvalidArguments("action=load requires an exact skill name".to_string())
             })?;
-        let loaded = self
-            .registry
+        let loaded = registry
             .load(name)
             .map_err(|error| ToolError::ExecutionFailed(format!("failed to load skill: {error}")))?
             .ok_or_else(|| ToolError::NotFound(format!("skill '{name}' was not found")))?;

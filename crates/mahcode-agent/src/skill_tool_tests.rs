@@ -28,7 +28,7 @@ async fn list_returns_skill_metadata_without_loading_instructions() {
         .execute(
             &context(),
             "list-1",
-            json!({"action":"list","query":"authoring"}),
+            json!({"action":"list","query":"agent-authoring"}),
         )
         .await
         .unwrap();
@@ -75,6 +75,81 @@ async fn load_returns_bundled_or_discovered_skill_body_on_demand() {
         .unwrap();
     assert!(local.output.contains("Local instructions."));
     assert!(local.output.contains(".mc/skills/local-workflow"));
+}
+
+#[tokio::test]
+async fn skill_authoring_is_listed_and_loaded_as_an_independent_builtin() {
+    let workspace = tempdir().unwrap();
+    let tool = tool(workspace.path());
+    let listed = tool
+        .execute(
+            &context(),
+            "list-skill-authoring",
+            json!({"action":"list","query":"skill-authoring"}),
+        )
+        .await
+        .unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(&listed.output).unwrap();
+    assert_eq!(catalog["total_matches"], 1);
+    assert_eq!(catalog["skills"][0]["name"], "skill-authoring");
+    assert_eq!(
+        catalog["skills"][0]["path"],
+        "bundled://mahcode/skills/skill-authoring"
+    );
+
+    let loaded = tool
+        .execute(
+            &context(),
+            "load-skill-authoring",
+            json!({"action":"load","name":"skill-authoring"}),
+        )
+        .await
+        .unwrap();
+    let instructions = loaded
+        .output
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(instructions.contains("<project>/.mc/skills/<name>/SKILL.md"));
+    assert!(
+        instructions.contains("must exactly match the containing directory"),
+        "loaded instructions: {instructions}"
+    );
+}
+
+#[tokio::test]
+async fn workspace_skill_tool_discovers_skills_created_after_tool_construction() {
+    let workspace = tempdir().unwrap();
+    let tool = SkillTool::for_workspace(workspace.path());
+    let skill_dir = workspace.path().join(".mc/skills/late-skill");
+    fs::create_dir_all(&skill_dir).unwrap();
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: late-skill\ndescription: Created during the session.\n---\nFresh instructions.",
+    )
+    .unwrap();
+
+    let listed = tool
+        .execute(
+            &context(),
+            "list-late-skill",
+            json!({"action":"list","query":"late-skill"}),
+        )
+        .await
+        .unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(&listed.output).unwrap();
+    assert_eq!(catalog["total_matches"], 1);
+    assert_eq!(catalog["skills"][0]["name"], "late-skill");
+
+    let loaded = tool
+        .execute(
+            &context(),
+            "load-late-skill",
+            json!({"action":"load","name":"late-skill"}),
+        )
+        .await
+        .unwrap();
+    assert!(loaded.output.contains("Fresh instructions."));
 }
 
 #[tokio::test]
