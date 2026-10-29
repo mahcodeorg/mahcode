@@ -28,6 +28,9 @@ mod tool_card_file;
 #[path = "tool_card_skill.rs"]
 mod tool_card_skill;
 
+#[path = "tool_card_compact.rs"]
+mod tool_card_compact;
+
 /// State for a tool card.
 #[derive(Clone, Debug)]
 pub struct ToolCardState {
@@ -202,6 +205,7 @@ impl<'a> ToolCardWidget<'a> {
             "read" | "write" => self.render_file(&mut lines),
             "todo" => self.render_todo(&mut lines),
             "skill" => self.render_skill(&mut lines),
+            "agents" | "glob" => self.render_compact_details(&mut lines),
             "edit" | "patch" => self.render_diff(&mut lines, width),
             _ => self.render_generic(&mut lines),
         }
@@ -248,22 +252,7 @@ impl<'a> ToolCardWidget<'a> {
                     .unwrap_or_default()
             ),
             "todo" => self.todo_summary(),
-            "skill" => {
-                let action = self
-                    .state
-                    .arguments
-                    .get("action")
-                    .and_then(Value::as_str)
-                    .unwrap_or("use");
-                let name = self
-                    .state
-                    .arguments
-                    .get("name")
-                    .or_else(|| self.state.arguments.get("skill"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("skill");
-                format!("skill · {action} · {name}")
-            }
+            "skill" | "agents" | "glob" => tool_card_compact::title(self.state),
             "subagent" | "spawn_agent" => {
                 let agent = self
                     .state

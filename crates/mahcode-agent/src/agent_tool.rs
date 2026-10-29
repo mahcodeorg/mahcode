@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use glob::Pattern;
 use mahcode_core::ToolResult;
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use serde::Deserialize;
@@ -11,6 +12,7 @@ use crate::agent_registry::AgentRegistry;
 
 const MAX_LIST_RESULTS: usize = 50;
 const MAX_QUERY_CHARS: usize = 128;
+const MAX_PATTERN_CHARS: usize = 128;
 
 /// Lets an agent resolve names mentioned by a user or loaded skill to actual
 /// configured agent profiles. It never returns profile prompt bodies.
@@ -32,6 +34,8 @@ impl AgentTool {
 struct AgentToolArgs {
     #[serde(default)]
     query: Option<String>,
+    #[serde(default)]
+    pattern: Option<String>,
 }
 
 impl AsyncTool for AgentTool {
@@ -40,7 +44,7 @@ impl AsyncTool for AgentTool {
     }
 
     fn description(&self) -> &str {
-        "Search configured agent profiles by name or description. Use this before delegating to an agent named by the user or a loaded skill; pass the discovered canonical name to spawn_agent. Returns metadata only, never agent instructions."
+        "List or search configured agent profiles. Provide either query or pattern, never both. Query searches names and descriptions; pattern is a glob matched only against canonical agent names. Use this before delegating to an agent named by the user or a loaded skill; pass the discovered canonical name to spawn_agent. Returns metadata only, never agent instructions."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -49,7 +53,11 @@ impl AsyncTool for AgentTool {
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Optional case-insensitive search over agent names and descriptions; exact, substring, and close typo matches are returned in that order."
+                    "description": "Optional case-insensitive search over agent names and descriptions; exact, substring, and close typo matches are returned in that order. Do not combine with pattern."
+                },
+                "pattern": {
+                    "type": "string",
+                    "description": "Optional glob pattern matched against canonical agent names only (for example, '*review*'). Do not combine with query."
                 }
             },
             "additionalProperties": false
@@ -68,24 +76,55 @@ impl AsyncTool for AgentTool {
             }
             let args: AgentToolArgs = serde_json::from_value(params)
                 .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
+            if args.query.is_some() && args.pattern.is_some() {
+                return Err(ToolError::InvalidArguments(
+                    "provide either `query` or `pattern`, not both".to_string(),
+                ));
+            }
             let registry =
                 AgentRegistry::discover(&self.workspace_root, self.config_dir.as_deref());
-            let query: String = args
-                .query
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase()
-                .chars()
-                .take(MAX_QUERY_CHARS)
-                .collect();
-            let mut matching: Vec<_> = registry
-                .list()
-                .into_iter()
-                .filter_map(|agent| {
-                    agent_match_rank(&agent.name, &agent.description, &query)
-                        .map(|(rank, distance)| (rank, distance, agent))
-                })
-                .collect();
+            let mut matching: Vec<_> = if let Some(pattern) = args.pattern {
+                let pattern = pattern.trim();
+                if pattern.is_empty() {
+                    return Err(ToolError::InvalidArguments(
+                        "agent glob `pattern` must not be empty".to_string(),
+                    ));
+                }
+                if pattern.chars().count() > MAX_PATTERN_CHARS {
+                    return Err(ToolError::InvalidArguments(format!(
+                        "agent glob `pattern` exceeds the {MAX_PATTERN_CHARS}-character limit"
+                    )));
+                }
+                let pattern = pattern.to_string();
+                let glob = Pattern::new(&pattern).map_err(|error| {
+                    ToolError::InvalidArguments(format!(
+                        "invalid agent glob pattern `{pattern}`: {error}"
+                    ))
+                })?;
+                registry
+                    .list()
+                    .into_iter()
+                    .filter(|agent| glob.matches(&agent.name))
+                    .map(|agent| (0, 0, agent))
+                    .collect()
+            } else {
+                let query: String = args
+                    .query
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase()
+                    .chars()
+                    .take(MAX_QUERY_CHARS)
+                    .collect();
+                registry
+                    .list()
+                    .into_iter()
+                    .filter_map(|agent| {
+                        agent_match_rank(&agent.name, &agent.description, &query)
+                            .map(|(rank, distance)| (rank, distance, agent))
+                    })
+                    .collect()
+            };
             matching.sort_by(|left, right| {
                 left.0
                     .cmp(&right.0)

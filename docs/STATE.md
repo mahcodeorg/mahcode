@@ -661,3 +661,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Completed file reads now collapse to a muted `→ Explored: 1 read` transcript row; expanding the card reveals its path and content. Skill calls use a compact muted `skill · <action> · <name>` row, with arguments and output available on expansion.
 - Clarified agent authoring: Mahcode local profiles must be created under the active project’s `.mc/agents/`; `.mahcode/agents/` remains discovery-only for compatibility. The authoring instructions require successful write and read-back verification before reporting the exact path as created.
 - Verification: `cargo check -p mahcode-tui`, workspace formatting check, and `git diff --check` passed. Release and debug builds succeeded; the CLI was installed and the daemon restarted healthy. Full workspace tests were not run.
+
+## 2026-10-29 — Compact agent discovery and glob cards
+
+- Agent discovery calls now use the same compact, dimmed activity style as skill loads; expanding a card reveals the arguments and results. Agent search supports either fuzzy `query` or canonical-name glob `pattern`, with validation, deterministic ordering, and a 50-result cap. Filesystem `glob` calls also show a compact pattern summary and retain expandable details.
+- Clarified the runtime `spawn_agent.tools` schema and agent-authoring guidance: runtime calls require an array of tool-name strings (or omit the field), while agent profile frontmatter may use its documented list or comma-separated form.
+- Verification: workspace `cargo check`, workspace Clippy with warnings denied, `cargo fmt --all`, and `git diff --check` passed. `tool_card.rs` is 979 lines. Tests were not run.

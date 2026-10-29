@@ -10,7 +10,7 @@ impl<'a> ToolCardWidget<'a> {
     pub(super) fn title_style(&self, name: &str) -> Style {
         let mut style = Style::default().fg(self.theme.text_primary);
         if matches!(name, "todo" | "write")
-            || (matches!(name, "read" | "skill")
+            || (matches!(name, "read" | "skill" | "agents" | "glob")
                 && !self.state.is_error
                 && (self.state.completed || self.state.output.is_some()))
         {

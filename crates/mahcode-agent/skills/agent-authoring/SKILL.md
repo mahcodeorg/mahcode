@@ -62,6 +62,11 @@ they do not silently grant all tools. Claude builtins `Read`, `Write`, `Edit`,
 `Bash`, `Glob`, and `Grep` map to Mahcode's `read`, `write`, `edit`, `shell`,
 `glob`, and `grep`. Mahcode tool IDs can be used directly.
 
+This profile-file format flexibility does not apply to tool calls: the runtime
+`spawn_agent.tools` parameter, when provided, must be a JSON array of strings
+(for example, `["read", "write"]`). Omit `tools` to inherit the profile or
+default tool set. Never pass a single string for this runtime parameter.
+
 ## Native formats for other harnesses
 
 Use these formats only when the user asks for an agent for that harness:

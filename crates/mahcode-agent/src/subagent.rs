@@ -713,7 +713,7 @@ impl AsyncTool for SubagentTool {
                 "tools": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Optional list of allowed tool names for the child agent.",
+                    "description": "Optional array of allowed tool-name strings for the child agent (for example, [\"read\", \"write\"]). Omit it to use the profile/default tools; do not pass a single string.",
                 },
                 "mode": {
                     "type": "string",
