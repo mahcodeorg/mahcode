@@ -87,7 +87,7 @@ fn telemetry_lines_renders_context_section() {
         output_tokens: 0,
         ..Default::default()
     };
-    // With gpt-4 (128,000 context limit): 64,000 / 128,000 = 50%, spend = 64,000 * 3 / 1e6 = $0.192 → $0.19.
+    // Session usage remains cumulative even when a model context size is known.
     let lines = telemetry_lines(
         "Interactive Session",
         &usage,
@@ -98,19 +98,19 @@ fn telemetry_lines_renders_context_section() {
     );
     let text = all_span_text(&lines);
 
-    assert!(text.contains("Context"));
-    // Context header: cyan bold.
+    assert!(text.contains("Session usage"));
+    // Session usage header: cyan bold.
     assert!(lines.iter().any(|line| {
         line.spans.iter().any(|span| {
-            span.content == "Context"
+            span.content == "Session usage"
                 && span.style
                     == Style::default()
                         .fg(theme.accent)
                         .add_modifier(Modifier::BOLD)
         })
     }));
-    assert!(text.contains("64,000 tokens"));
-    assert!(text.contains("50% used"));
+    assert!(text.contains("64,000 cumulative tokens"));
+    assert!(!text.contains("% used"));
     assert!(text.contains("$0.19 spent"));
 
     // When model context limit cannot be detected, token count is displayed without percentage.
@@ -123,7 +123,7 @@ fn telemetry_lines_renders_context_section() {
         Some("custom-unknown-model"),
     );
     let text_unknown = all_span_text(&lines_unknown);
-    assert!(text_unknown.contains("64,000 tokens"));
+    assert!(text_unknown.contains("64,000 cumulative tokens"));
     assert!(!text_unknown.contains("% used"));
     assert!(text_unknown.contains("$0.19 spent"));
 }
@@ -141,8 +141,8 @@ fn telemetry_lines_renders_zero_usage() {
     );
     let text = all_span_text(&lines);
 
-    assert!(text.contains("0 tokens"));
-    assert!(text.contains("0% used"));
+    assert!(text.contains("0 cumulative tokens"));
+    assert!(!text.contains("% used"));
     assert!(text.contains("$0.00 spent"));
 }
 

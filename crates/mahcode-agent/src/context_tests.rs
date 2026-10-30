@@ -5,9 +5,13 @@
 
 use super::*;
 
-use crate::context::{ContextAssembler, ContextConfig};
+use crate::context::{
+    ContextAssembler, ContextConfig, MAX_TOOL_HISTORY_BYTES, MAX_TOOL_RESULT_BYTES,
+    TOOL_OUTPUT_OMISSION_MARKER, TOOL_OUTPUT_TRUNCATION_MARKER,
+};
 use std::path::PathBuf;
 
+use mahcode_provider::CompletionRequest;
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -270,4 +274,136 @@ fn test_context_under_budget_succeeds() {
     };
     let assembler = ContextAssembler::new(config);
     assert!(assembler.assemble(&session, &[]).is_ok());
+}
+
+#[test]
+fn estimate_includes_thinking_schemas_and_conservatively_counts_tool_payload_fields() {
+    let session = test_session();
+    let tool_message = Message::tool(session.id, "call-1", "same output", false);
+    let mut assistant = Message::assistant(session.id, "answer").with_thinking("reasoning text");
+    assistant.tool_calls.push(mahcode_core::ToolCall {
+        id: "call-1".into(),
+        name: "search".into(),
+        arguments: json!({ "pattern": "needle" }),
+    });
+    let assembler = ContextAssembler::new(base_config(PathBuf::from(".")))
+        .with_messages(vec![assistant, tool_message]);
+    let tools = vec![ToolDefinition {
+        name: "read".into(),
+        description: "read a file".into(),
+        parameters: json!({ "type": "object", "properties": { "path": { "type": "string" } } }),
+    }];
+    let request = assembler.assemble(&session, &tools).unwrap();
+
+    let estimated = ContextAssembler::estimate_request_tokens(&request);
+    let without_schema = ContextAssembler::estimate_request_tokens(&CompletionRequest::new(
+        request.model.clone(),
+        request.messages.clone(),
+    ));
+    assert!(
+        estimated > without_schema,
+        "tool schemas are part of the estimate"
+    );
+
+    let mut no_duplicate = request.messages[1].clone();
+    no_duplicate.content.clear();
+    let with_duplicate = ContextAssembler::estimate_request_tokens(&CompletionRequest::new(
+        request.model.clone(),
+        vec![request.messages[1].clone()],
+    ));
+    let without_duplicate = ContextAssembler::estimate_request_tokens(&CompletionRequest::new(
+        request.model.clone(),
+        vec![no_duplicate],
+    ));
+    assert_eq!(
+        with_duplicate,
+        without_duplicate + ContextAssembler::estimate_tokens("same output")
+    );
+    assert!(estimated >= ContextAssembler::estimate_tokens("reasoning text"));
+}
+
+#[test]
+fn tool_history_is_bounded_on_a_copy_and_marks_truncated_output() {
+    let session = test_session();
+    let large = "x".repeat(MAX_TOOL_RESULT_BYTES + 10_000);
+    let message = Message::tool(session.id, "call-1", large.clone(), false);
+    let original = message.clone();
+    let assembler =
+        ContextAssembler::new(base_config(PathBuf::from("."))).with_messages(vec![message]);
+
+    let request = assembler.assemble(&session, &[]).unwrap();
+    let copied = &request.messages[0];
+    assert!(copied.content.len() <= MAX_TOOL_RESULT_BYTES);
+    assert!(copied.content.ends_with(TOOL_OUTPUT_TRUNCATION_MARKER));
+    assert_eq!(copied.content, copied.tool_results[0].output);
+    assert_eq!(original.content, large);
+    assert_eq!(original.tool_results[0].output, large);
+}
+
+#[test]
+fn tool_history_budget_prefers_latest_results_and_uses_utf8_safe_boundaries() {
+    let session = test_session();
+    let messages: Vec<Message> = (0..10)
+        .map(|index| {
+            Message::tool(
+                session.id,
+                format!("call-{index}"),
+                "🦀".repeat(10_000),
+                false,
+            )
+        })
+        .collect();
+    let original = messages.clone();
+    let assembler = ContextAssembler::new(base_config(PathBuf::from("."))).with_messages(messages);
+
+    let request = assembler.assemble(&session, &[]).unwrap();
+    let copied = &request.messages;
+    assert!(
+        copied
+            .iter()
+            .any(|message| message.content.contains(TOOL_OUTPUT_OMISSION_MARKER))
+    );
+    assert!(copied[9].content.contains(TOOL_OUTPUT_TRUNCATION_MARKER));
+    let output_bytes: usize = copied
+        .iter()
+        .map(|message| message.tool_results[0].output.len())
+        .sum();
+    assert!(output_bytes <= MAX_TOOL_HISTORY_BYTES);
+    for message in copied {
+        assert!(std::str::from_utf8(message.content.as_bytes()).is_ok());
+    }
+    assert!(original[0].content.starts_with('🦀'));
+    assert!(original[9].content.starts_with('🦀'));
+}
+
+#[test]
+fn tool_history_bounds_content_only_and_result_only_records() {
+    let session = test_session();
+    let large = "z".repeat(MAX_TOOL_RESULT_BYTES + 1);
+    let content_only = Message::tool(session.id, "content-only", large.clone(), false);
+    let mut content_only = content_only;
+    content_only.tool_results.clear();
+    let result_only = Message::tool(session.id, "result-only", large, false);
+    let mut result_only = result_only;
+    result_only.content.clear();
+    let original_content_only = content_only.clone();
+    let original_result_only = result_only.clone();
+    let assembler = ContextAssembler::new(base_config(PathBuf::from(".")))
+        .with_messages(vec![content_only, result_only]);
+
+    let request = assembler.assemble(&session, &[]).unwrap();
+    assert!(request.messages[0].content.len() <= MAX_TOOL_RESULT_BYTES);
+    assert!(
+        request.messages[0]
+            .content
+            .ends_with(TOOL_OUTPUT_TRUNCATION_MARKER)
+    );
+    assert!(request.messages[1].tool_results[0].output.len() <= MAX_TOOL_RESULT_BYTES);
+    assert!(
+        request.messages[1].tool_results[0]
+            .output
+            .ends_with(TOOL_OUTPUT_TRUNCATION_MARKER)
+    );
+    assert!(original_content_only.tool_results.is_empty());
+    assert!(original_result_only.content.is_empty());
 }

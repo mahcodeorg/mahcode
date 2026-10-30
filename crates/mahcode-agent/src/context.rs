@@ -14,6 +14,16 @@ use crate::error::AgentError;
 use mahcode_core::{Message, Session, ToolDefinition};
 use mahcode_provider::CompletionRequest;
 
+/// Provider history keeps only a bounded amount of prior tool output. The
+/// source messages remain untouched so the transcript can still show the
+/// complete result when the user inspects it.
+pub(super) const MAX_TOOL_HISTORY_BYTES: usize = 256 * 1024;
+pub(super) const MAX_TOOL_RESULT_BYTES: usize = 32 * 1024;
+pub(super) const TOOL_OUTPUT_TRUNCATION_MARKER: &str =
+    "\n[Tool output truncated; rerun with a narrower query.]";
+pub(super) const TOOL_OUTPUT_OMISSION_MARKER: &str =
+    "[Earlier tool output omitted to fit context; rerun the relevant tool.]";
+
 // ---------------------------------------------------------------------------
 // ContextConfig
 // ---------------------------------------------------------------------------
@@ -142,25 +152,103 @@ impl ContextAssembler {
 
     /// Estimate the token count of a piece of text.
     ///
-    /// Conservative heuristic: one token per 4 characters, rounded up.
-    fn estimate_tokens(text: &str) -> usize {
+    /// Rough heuristic only: one token per 4 characters, rounded up. This is
+    /// not a provider tokenizer and does not account for provider framing.
+    pub(super) fn estimate_tokens(text: &str) -> usize {
         text.chars().count().div_ceil(4)
     }
 
     /// Estimate the token count of an entire [`CompletionRequest`].
-    fn estimate_request_tokens(&self, request: &CompletionRequest) -> usize {
+    pub(super) fn estimate_request_tokens(request: &CompletionRequest) -> usize {
         let mut total = 0;
+        total += Self::estimate_tokens(&request.model);
         for message in &request.messages {
-            total += Self::estimate_tokens(&message.content);
+            if let Some(thinking) = &message.thinking {
+                total += Self::estimate_tokens(thinking);
+            }
             for call in &message.tool_calls {
                 total += Self::estimate_tokens(&call.name);
                 total += Self::estimate_tokens(&call.arguments.to_string());
             }
-            for result in &message.tool_results {
-                total += Self::estimate_tokens(&result.output);
+            if message.role == mahcode_core::Role::Tool {
+                // Some provider serializers emit both fields in the tool
+                // payload (Anthropic), so count both conservatively even
+                // though other providers choose one representation.
+                total += Self::estimate_tokens(&message.content);
+                for result in &message.tool_results {
+                    total += Self::estimate_tokens(&result.output);
+                }
+            } else {
+                total += Self::estimate_tokens(&message.content);
+                for result in &message.tool_results {
+                    total += Self::estimate_tokens(&result.output);
+                }
             }
         }
+        for tool in &request.tools {
+            total += Self::estimate_tokens(&tool.name);
+            total += Self::estimate_tokens(&tool.description);
+            total += Self::estimate_tokens(&tool.parameters.to_string());
+        }
         total
+    }
+
+    /// Bound old tool output in a copied request history, retaining the
+    /// newest output first. A single result is capped as well as the total
+    /// history so minified files and broad searches cannot dominate every
+    /// later request. This intentionally does not edit `self.messages`.
+    fn bound_tool_history(messages: &mut [Message]) {
+        // Reserve enough room for one explicit marker when the total budget
+        // is exhausted by older results.
+        let mut remaining = MAX_TOOL_HISTORY_BYTES - TOOL_OUTPUT_OMISSION_MARKER.len();
+        let mut omission_marker_added = false;
+        for message in messages.iter_mut().rev() {
+            if message.role != mahcode_core::Role::Tool {
+                continue;
+            }
+
+            let original_content = message.content.clone();
+            let mut sanitized_results: Vec<(String, String)> = Vec::new();
+            for result in message.tool_results.iter_mut().rev() {
+                let original = result.output.clone();
+                let max_bytes = remaining.min(MAX_TOOL_RESULT_BYTES);
+                if max_bytes == 0 {
+                    if !original.is_empty() && !omission_marker_added {
+                        result.output = TOOL_OUTPUT_OMISSION_MARKER.to_string();
+                        omission_marker_added = true;
+                    } else {
+                        result.output.clear();
+                    }
+                } else {
+                    result.output = truncate_tool_output(&original, max_bytes);
+                    remaining -= result.output.len();
+                }
+                sanitized_results.push((original, result.output.clone()));
+            }
+            sanitized_results.reverse();
+
+            if let Some((_, sanitized)) = sanitized_results
+                .iter()
+                .find(|(original, _)| *original == original_content)
+            {
+                // Keep the duplicate representation in sync for providers
+                // that read `content` rather than `tool_results`.
+                message.content.clone_from(sanitized);
+            } else if !original_content.is_empty() {
+                let max_bytes = remaining.min(MAX_TOOL_RESULT_BYTES);
+                if max_bytes == 0 {
+                    if !omission_marker_added {
+                        message.content = TOOL_OUTPUT_OMISSION_MARKER.to_string();
+                        omission_marker_added = true;
+                    } else {
+                        message.content.clear();
+                    }
+                } else {
+                    message.content = truncate_tool_output(&original_content, max_bytes);
+                    remaining -= message.content.len();
+                }
+            }
+        }
     }
 
     /// Translate one session [`Message`] into a provider message.
@@ -203,11 +291,12 @@ impl ContextAssembler {
         for message in &self.messages {
             messages.push(Self::to_provider_message(message));
         }
+        Self::bound_tool_history(&mut messages);
 
         let model = self.config.model.clone().ok_or(AgentError::MissingModel)?;
         let request = CompletionRequest::new(model, messages).with_tools(tools.to_vec());
 
-        let estimated = self.estimate_request_tokens(&request);
+        let estimated = Self::estimate_request_tokens(&request);
         if estimated > self.config.max_context_tokens {
             return Err(AgentError::ContextTooLarge {
                 current_tokens: estimated,
@@ -217,4 +306,29 @@ impl ContextAssembler {
 
         Ok(request)
     }
+}
+
+/// Truncate at a UTF-8 boundary to no more than `max_bytes` bytes.
+fn truncate_utf8(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_string();
+    }
+    let end = value
+        .char_indices()
+        .map(|(index, _)| index)
+        .take_while(|index| *index <= max_bytes)
+        .last()
+        .unwrap_or(0);
+    value[..end].to_string()
+}
+
+/// Truncate an output while keeping the explanatory marker within the byte
+/// budget. Tiny budgets receive a UTF-8-safe prefix of the marker itself.
+fn truncate_tool_output(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_string();
+    }
+    let marker = truncate_utf8(TOOL_OUTPUT_TRUNCATION_MARKER, max_bytes);
+    let prefix = truncate_utf8(value, max_bytes.saturating_sub(marker.len()));
+    format!("{prefix}{marker}")
 }

@@ -19,8 +19,6 @@ use crate::{MarkdownRenderer, TranscriptItem, TuiTheme, TuiWsSender, WsCommand};
 #[cfg(test)]
 use mahcode_core::SessionStatus;
 
-pub(crate) use self::app_modal::detect_context_limit;
-
 /// Transient status-hint lifetime: about three seconds at 30 FPS.
 pub(crate) const STATUS_HINT_TTL: u64 = 90;
 const PASTE_PAIR_WINDOW: std::time::Duration = std::time::Duration::from_millis(200);
@@ -486,22 +484,11 @@ impl App {
         Self::default()
     }
 
-    /// Footer right-hand token metric, e.g. `"33.5K (26%)"`.
+    /// Cumulative provider-reported usage for this session, e.g. `"33.5K session"`.
     pub(crate) fn token_metric(&self) -> String {
         let total = self.session_token_usage.total();
         let used_k = total as f64 / 1_000.0;
-        let limit = self
-            .active_model
-            .as_deref()
-            .or(Some(&self.input.model_label))
-            .and_then(detect_context_limit);
-
-        if let Some(limit) = limit {
-            let percent = total.saturating_mul(100).checked_div(limit).unwrap_or(0);
-            format!("{used_k:.1}K ({percent}%)")
-        } else {
-            format!("{used_k:.1}K")
-        }
+        format!("{used_k:.1}K session")
     }
 
     /// Advances one render tick, expiring transient status hints once their

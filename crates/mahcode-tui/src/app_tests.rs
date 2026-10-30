@@ -310,15 +310,15 @@ fn step_progress_accumulates_token_usage() {
     assert_eq!(app.session_token_usage.cache_read_tokens, 1_000);
     assert_eq!(app.session_token_usage.cache_write_tokens, 500);
     // Without an explicitly selected model, do not infer a context limit.
-    assert_eq!(app.token_metric(), "28.0K");
+    assert_eq!(app.token_metric(), "28.0K session");
 
-    // With a 128k model (e.g. gpt-4o), 28,000 / 128,000 = 21%.
+    // Session usage is cumulative and is never presented as context-window occupancy.
     app.active_model = Some("gpt-4o".to_string());
-    assert_eq!(app.token_metric(), "28.0K (21%)");
+    assert_eq!(app.token_metric(), "28.0K session");
 
     // With an unrecognized model, context limit cannot be detected: displays without percentage.
     app.active_model = Some("unknown-custom-model".to_string());
-    assert_eq!(app.token_metric(), "28.0K");
+    assert_eq!(app.token_metric(), "28.0K session");
 
     // Step progress for another session never bleeds into this app's
     // accounting.
@@ -336,7 +336,7 @@ fn step_progress_accumulates_token_usage() {
         &ws_sender(),
     );
     assert_eq!(app.session_token_usage.input_tokens, 20_000);
-    assert_eq!(app.token_metric(), "28.0K");
+    assert_eq!(app.token_metric(), "28.0K session");
 }
 
 #[test]

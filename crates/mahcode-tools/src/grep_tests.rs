@@ -43,7 +43,7 @@ fn grep_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "grep");
     assert_eq!(
         tool.description(),
-        "Search for a regular expression across files. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Returns matching lines with paths and line numbers, respecting .gitignore."
+        "Search for a regular expression across files. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Returns at most 100 matches by default (maximum 500), clipping lines to 2000 characters and results to 50 KiB. Large lines that exceed the scan window are reported as truncated. Respects .gitignore."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -61,6 +61,10 @@ fn grep_tool_name_description_and_schema() {
                 "include": {
                     "type": "string",
                     "description": "File pattern filter to include (e.g. '*.rs', '*.{ts,tsx}')."
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum matching lines to return (default 100; maximum 500)."
                 }
             },
             "required": ["pattern"]
@@ -148,6 +152,149 @@ async fn grep_can_search_a_single_file() {
         .expect("grep should succeed");
 
     assert_eq!(result.output, "notes.md:2: second line");
+}
+
+#[tokio::test]
+async fn grep_caps_results_and_reports_exact_limit_truncation() {
+    let workspace = fresh_workspace("limit");
+    write_file(&workspace, "many.txt", "match 1\nmatch 2\nmatch 3\n");
+    let tool = GrepTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(
+            &ctx,
+            "call-limit",
+            json!({ "pattern": "match", "limit": 2 }),
+        )
+        .await
+        .expect("grep should succeed");
+
+    assert!(
+        result
+            .output
+            .starts_with("many.txt:1: match 1\nmany.txt:2: match 2")
+    );
+    assert!(result.output.contains("results truncated"));
+    assert!(!result.output.contains("match 3"));
+    assert!(result.output.len() <= MAX_OUTPUT_BYTES);
+}
+
+#[tokio::test]
+async fn grep_clips_huge_matching_line_and_keeps_utf8_valid() {
+    let workspace = fresh_workspace("huge-line");
+    let line = format!("needle {}", "é".repeat(MAX_SCANNED_LINE_BYTES));
+    write_file(&workspace, "huge.txt", &line);
+    let tool = GrepTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(&ctx, "call-huge", json!({ "pattern": "needle" }))
+        .await
+        .expect("grep should succeed");
+
+    assert!(result.output.contains("huge.txt:1: needle"));
+    assert!(result.output.contains("results truncated"));
+    assert!(result.output.len() <= MAX_OUTPUT_BYTES);
+    assert!(std::str::from_utf8(result.output.as_bytes()).is_ok());
+}
+
+#[tokio::test]
+async fn grep_reports_when_oversized_line_prefix_has_no_match() {
+    let workspace = fresh_workspace("oversized-no-match");
+    write_file(
+        &workspace,
+        "huge.txt",
+        &format!("{}needle\n", "x".repeat(MAX_SCANNED_LINE_BYTES)),
+    );
+    let tool = GrepTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(&ctx, "call-huge", json!({ "pattern": "needle" }))
+        .await
+        .expect("grep should succeed");
+
+    assert!(result.output.contains("results are incomplete"));
+    assert!(result.output.contains("results truncated"));
+}
+
+#[tokio::test]
+async fn grep_continues_after_display_clipping_to_later_useful_matches() {
+    let workspace = fresh_workspace("display-clipped-then-useful");
+    write_file(
+        &workspace,
+        "matches.txt",
+        &format!("match {}\nuseful match\n", "x".repeat(2_001)),
+    );
+    let tool = GrepTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(&ctx, "call-clipped", json!({ "pattern": "match" }))
+        .await
+        .expect("grep should succeed");
+
+    assert!(result.output.contains("matches.txt:1: match"));
+    assert!(result.output.contains("matches.txt:2: useful match"));
+    assert!(result.output.contains("results truncated"));
+    assert!(result.output.len() <= MAX_OUTPUT_BYTES);
+}
+
+#[tokio::test]
+async fn grep_continues_to_later_files_after_oversized_nonmatching_line() {
+    let workspace = fresh_workspace("oversized-before-useful-file");
+    write_file(
+        &workspace,
+        "a-large.txt",
+        &format!("{}\n", "x".repeat(MAX_SCANNED_LINE_BYTES + 10)),
+    );
+    write_file(&workspace, "b-useful.txt", "needle in later file\n");
+    let tool = GrepTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(&ctx, "call-later-file", json!({ "pattern": "needle" }))
+        .await
+        .expect("grep should succeed");
+
+    assert!(
+        result
+            .output
+            .contains("b-useful.txt:1: needle in later file")
+    );
+    assert!(result.output.contains("results truncated"));
+}
+
+#[tokio::test]
+async fn grep_stops_walking_later_files_when_output_budget_is_exhausted() {
+    let workspace = fresh_workspace("output-cap");
+    for index in 0..40 {
+        write_file(
+            &workspace,
+            &format!("file-{index:02}.txt"),
+            &format!("match {}\n", "x".repeat(2_100)),
+        );
+    }
+    // `.env` requests explicit permission if traversal reaches it. It sorts after
+    // the matching files, so output-budget exhaustion must stop before opening it.
+    write_file(
+        &workspace,
+        "zz-last/.env",
+        "match in protected later file\n",
+    );
+    let tool = GrepTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(&ctx, "call-output-cap", json!({ "pattern": "match" }))
+        .await
+        .expect("grep should stop before visiting the protected later file");
+
+    assert!(result.output.len() <= MAX_OUTPUT_BYTES);
+    assert!(result.output.contains("results truncated"));
+    assert!(!result.output.contains("zz-last/.env"));
+    assert!(!result.output.contains("protected later file"));
 }
 
 // ---------------------------------------------------------------------------

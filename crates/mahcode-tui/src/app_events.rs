@@ -1,4 +1,4 @@
-use mahcode_core::{SessionId, SessionStatus, SystemEvent, TokenUsage};
+use mahcode_core::{SessionId, SessionStatus, SystemEvent};
 
 use super::{App, OverseerRunInfo, PendingTool, STATUS_HINT_TTL, app_modal};
 use crate::modals::{PermissionPromptState, QuestionOption, QuestionState, TuiModal};
@@ -363,13 +363,6 @@ impl App {
                         tokens_after,
                         ..
                     } => {
-                        self.session_token_usage = TokenUsage {
-                            input_tokens: tokens_after as u64,
-                            output_tokens: 0,
-                            reasoning_tokens: 0,
-                            cache_read_tokens: 0,
-                            cache_write_tokens: 0,
-                        };
                         self.status_hint = Some(format!(
                             "✓ Context compacted ({tokens_before} → {tokens_after} tokens)"
                         ));

@@ -70,6 +70,67 @@ fn session_model_hydration_validates_saved_and_default_ids() {
     assert!(app.input.model_label.is_empty());
 }
 
+#[test]
+fn transcript_hydration_sums_provider_usage_across_hidden_compaction_checkpoints() {
+    let session_id = SessionId::new();
+    let record = |role, content: &str, token_usage| {
+        serde_json::from_value::<MessageRecord>(json!({
+            "id": mahcode_core::MessageId::new(),
+            "session_id": session_id,
+            "role": role,
+            "content": content,
+            "thinking": null,
+            "token_usage": token_usage,
+            "created_at": "2025-01-01T00:00:00Z",
+            "tool_calls": []
+        }))
+        .expect("message record deserializes")
+    };
+    let messages = vec![
+        record(
+            Role::Assistant,
+            "before compaction",
+            Some(TokenUsage {
+                input_tokens: 100,
+                output_tokens: 40,
+                ..Default::default()
+            }),
+        ),
+        record(
+            Role::System,
+            "<conversation-checkpoint>estimated 500 tokens</conversation-checkpoint>",
+            Some(TokenUsage {
+                input_tokens: 500,
+                ..Default::default()
+            }),
+        ),
+        record(
+            Role::Assistant,
+            "after compaction",
+            Some(TokenUsage {
+                input_tokens: 70,
+                output_tokens: 25,
+                ..Default::default()
+            }),
+        ),
+    ];
+    let mut app = App::new();
+
+    populate_transcript_from_messages(&mut app, messages);
+
+    assert_eq!(app.session_token_usage.input_tokens, 170);
+    assert_eq!(app.session_token_usage.output_tokens, 65);
+    assert_eq!(app.transcript.items().len(), 2);
+    assert!(matches!(
+        &app.transcript.items()[0],
+        TranscriptItem::Assistant { content, .. } if content == "before compaction"
+    ));
+    assert!(matches!(
+        &app.transcript.items()[1],
+        TranscriptItem::Assistant { content, .. } if content == "after compaction"
+    ));
+}
+
 fn test_tmp_dir(suffix: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "mahcode-cli-handlers-test-{}-{}",

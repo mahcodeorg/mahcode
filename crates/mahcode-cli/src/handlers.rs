@@ -620,9 +620,8 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
     for message in messages {
         if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
         {
-            // A compaction checkpoint replaces earlier context token usage with
-            // the compacted checkpoint size; subsequent turns add on top of it.
-            app.session_token_usage = message.token_usage.unwrap_or_default();
+            // Checkpoints summarize context for future requests; their
+            // estimated size is not provider-reported session usage.
             continue;
         }
         if let Some(usage) = message.token_usage {

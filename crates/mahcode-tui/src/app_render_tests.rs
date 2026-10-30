@@ -28,7 +28,7 @@ fn render_draws_body_input_and_status_without_panicking() {
     // No placeholder text is rendered on the input card.
     assert!(!text.contains("Type a message..."));
     assert!(text.contains("/work/mahcode:main"));
-    assert!(text.contains("0.0K"));
+    assert!(text.contains("0.0K session"));
     assert!(text.contains("Code · high"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
@@ -63,7 +63,7 @@ fn status_line_shows_session_token_metric() {
     let text = buf_text(&buf);
 
     assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
-    assert!(text.contains("33.5K"));
+    assert!(text.contains("33.5K session"));
     assert!(text.contains("ctrl+p commands"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
@@ -77,7 +77,7 @@ fn status_line_shows_zero_token_metric_before_any_usage() {
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     let text = buf_text(&buf);
 
-    assert!(text.contains("0.0K"));
+    assert!(text.contains("0.0K session"));
     assert_eq!(app.session_token_usage.total(), 0);
 }
 
@@ -112,10 +112,10 @@ fn telemetry_drawer_renders_open_code_readout() {
 
     // Session-title header (bold white).
     assert!(text.contains("Interactive Session"));
-    // Context section.
-    assert!(text.contains("Context"));
-    // 8,000 total tokens / 1,000,000 window = 0%; spend = (5,000*3 + 3,000*15)/1e6 = $0.06.
-    assert!(text.contains("8,000 tokens"));
+    // Cumulative session usage is distinct from current context occupancy.
+    assert!(text.contains("Session usage"));
+    // Spend = (5,000*3 + 3,000*15)/1e6 = $0.06.
+    assert!(text.contains("8,000 cumulative tokens"));
     assert!(!text.contains("% used"));
     assert!(text.contains("$0.06 spent"));
     // Overseer & MCP sections.
@@ -535,7 +535,7 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("Interactive Session"));
-    assert!(text.contains("Context"));
+    assert!(text.contains("Session usage"));
 
     // Drawer: 30% of 100 columns below the header → x = 70, y = 2, 30
     // columns wide. With the header gap the body is 30 rows tall (rows 2..31).

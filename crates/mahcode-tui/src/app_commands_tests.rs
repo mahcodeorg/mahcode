@@ -261,7 +261,7 @@ fn command_suggestion_state_clone_and_default() {
 }
 
 #[test]
-fn slash_compact_sends_compact_ws_command_streams_summary_and_recalculates_tokens() {
+fn slash_compact_sends_compact_ws_command_streams_summary_and_preserves_session_usage() {
     let mut app = App::new();
     let sid = mahcode_core::SessionId::new();
     app.active_session_id = Some(sid);
@@ -343,7 +343,7 @@ fn slash_compact_sends_compact_ws_command_streams_summary_and_recalculates_token
             if content.contains("Compacted summary.")
     ));
 
-    // 4. Token usage is recalculated to the post-compaction token count.
-    assert_eq!(app.session_token_usage.input_tokens, 420);
-    assert_eq!(app.session_token_usage.output_tokens, 0);
+    // 4. Compaction estimates do not replace cumulative provider-reported usage.
+    assert_eq!(app.session_token_usage.input_tokens, 12_500);
+    assert_eq!(app.session_token_usage.output_tokens, 3_200);
 }

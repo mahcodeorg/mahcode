@@ -5,8 +5,8 @@
 //! active, matching OpenCode's telemetry panel:
 //!
 //! - a bold session-title header,
-//! - a `Context` section with total tokens, percent of the context window
-//!   used, and an estimated spend,
+//! - a `Session usage` section with cumulative provider-reported tokens and
+//!   an estimated spend,
 //! - an `▼ Overseer` section (watcher, onstop, compact — all idle by
 //!   default),
 //! - an `▼ MCP & Tools` section (wirellm-gateway — connected),
@@ -16,7 +16,6 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use crate::app::detect_context_limit;
 use crate::theme::TuiTheme;
 use mahcode_core::TokenUsage;
 
@@ -99,9 +98,8 @@ const STATUS_NAME_WIDTH: usize = 16;
 /// ```text
 /// Interactive Session          <- bold session title
 ///                              <- empty row
-/// Context                      <- cyan bold section header
-/// 187,932 tokens               <- total tokens with thousands separators
-/// 64% used                     <- percent of the context window
+/// Session usage                <- cyan bold section header
+/// 187,932 cumulative tokens    <- provider-reported session usage
 /// $0.19 spent                  <- estimated spend
 ///                              <- empty row
 /// ▼ Overseer                   <- section header
@@ -120,11 +118,10 @@ pub(crate) fn telemetry_lines(
     cwd: &str,
     theme: &TuiTheme,
     width: u16,
-    model: Option<&str>,
+    _model: Option<&str>,
 ) -> Vec<Line<'static>> {
     let _ = width; // reserved for future wrapping/gauges
     let total = usage.total();
-    let limit = model.and_then(detect_context_limit);
     let spend = estimated_spend(usage);
 
     let title_style = Style::default()
@@ -143,17 +140,13 @@ pub(crate) fn telemetry_lines(
     lines.push(Line::from(""));
 
     lines.push(Line::from(Span::styled(
-        "Context".to_string(),
+        "Session usage".to_string(),
         section_style,
     )));
     lines.push(Line::from(Span::styled(
-        format!("{} tokens", format_tokens(total)),
+        format!("{} cumulative tokens", format_tokens(total)),
         muted,
     )));
-    if let Some(limit) = limit {
-        let percent = total.saturating_mul(100).checked_div(limit).unwrap_or(0);
-        lines.push(Line::from(Span::styled(format!("{percent}% used"), muted)));
-    }
     lines.push(Line::from(Span::styled(
         format!("${spend:.2} spent"),
         muted,

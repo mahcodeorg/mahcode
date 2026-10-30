@@ -47,7 +47,7 @@ fn read_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "read");
     assert_eq!(
         tool.description(),
-        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads return numbered lines and support offset/limit; directory reads list entries."
+        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads stream numbered lines with offset/limit pagination and are capped at 2000 lines, 2000 characters per line, and 50 KiB per result; directory reads list entries."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -64,7 +64,7 @@ fn read_tool_name_description_and_schema() {
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "Maximum number of lines to read. Defaults to 2000."
+                    "description": "Maximum number of lines to read (default and maximum 2000). Output is also capped at 50 KiB; a continuation offset is returned when truncated."
                 }
             },
             "required": ["path"]
@@ -116,7 +116,7 @@ async fn read_offset_and_limit_paginate_lines() {
 
     assert_eq!(
         result.output,
-        "3: line 3\n4: line 4\n5: line 5\n6: line 6\n"
+        "3: line 3\n4: line 4\n5: line 5\n6: line 6\n\n[Output truncated. Continue reading with offset: 7]"
     );
 }
 
@@ -132,7 +132,10 @@ async fn read_defaults_start_at_line_one() {
         .await
         .expect("read should succeed");
 
-    assert_eq!(result.output, "1: first\n2: second\n");
+    assert_eq!(
+        result.output,
+        "1: first\n2: second\n\n[Output truncated. Continue reading with offset: 3]"
+    );
 }
 
 #[tokio::test]
@@ -153,6 +156,83 @@ async fn read_offset_beyond_end_returns_empty_output() {
 
     assert_eq!(result.output, "");
     assert!(!result.is_error);
+}
+
+#[tokio::test]
+async fn read_large_file_streams_and_reports_next_page_offset() {
+    let workspace = fresh_workspace("large-page");
+    let content = (1..=MAX_READ_LINES + 2)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    write_file(&workspace, "large.txt", &content);
+    let tool = ReadTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(
+            &ctx,
+            "call-large",
+            json!({ "path": "large.txt", "limit": MAX_READ_LINES + 50 }),
+        )
+        .await
+        .expect("read should succeed");
+
+    assert!(result.output.starts_with("1: line 1\n"));
+    assert!(
+        result
+            .output
+            .contains(&format!("{}: line {}", MAX_READ_LINES, MAX_READ_LINES))
+    );
+    assert!(result.output.ends_with(&format!(
+        "[Output truncated. Continue reading with offset: {}]",
+        MAX_READ_LINES + 1
+    )));
+    assert!(result.output.len() <= MAX_READ_OUTPUT_BYTES);
+}
+
+#[tokio::test]
+async fn read_huge_unicode_line_is_clipped_without_corrupting_utf8() {
+    let workspace = fresh_workspace("huge-unicode-line");
+    write_file(
+        &workspace,
+        "huge.txt",
+        &format!("{}\nnext", "é".repeat(MAX_READ_LINE_CHARS + 100)),
+    );
+    let tool = ReadTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(&ctx, "call-unicode", json!({ "path": "huge.txt" }))
+        .await
+        .expect("read should succeed");
+
+    assert!(std::str::from_utf8(result.output.as_bytes()).is_ok());
+    assert!(result.output.starts_with("1: "));
+    assert!(result.output.contains("Line 1 clipped to 2000 characters"));
+    assert!(result.output.contains("2: next\n"));
+    assert!(result.output.len() <= MAX_READ_OUTPUT_BYTES);
+}
+
+#[tokio::test]
+async fn read_output_byte_cap_returns_offset_for_first_unreturned_line() {
+    let workspace = fresh_workspace("byte-cap");
+    let content = (1..=60)
+        .map(|n| format!("line {n} {}", "x".repeat(9_000)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    write_file(&workspace, "large.txt", &content);
+    let tool = ReadTool;
+    let ctx = test_ctx(&workspace);
+
+    let result = tool
+        .execute(&ctx, "call-bytes", json!({ "path": "large.txt" }))
+        .await
+        .expect("read should succeed");
+
+    assert!(result.output.len() <= MAX_READ_OUTPUT_BYTES);
+    assert!(result.output.contains("Continue reading with offset:"));
+    assert!(!result.output.contains("line 60"));
 }
 
 #[tokio::test]
