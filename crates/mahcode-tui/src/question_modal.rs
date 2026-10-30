@@ -74,6 +74,10 @@ pub struct QuestionState {
     pub focused: usize,
     /// Whether the composed answer preview is visible.
     pub preview: bool,
+    /// Whether the custom-answer caret is visible in the current blink phase.
+    pub cursor_visible: bool,
+    /// Number of render ticks elapsed in the current caret blink phase.
+    pub cursor_blink_ticks: u8,
     /// Whether this is the legacy rename prompt with immediate Enter submit.
     pub mode: QuestionMode,
 }
@@ -159,16 +163,21 @@ impl QuestionState {
 
     /// Moves the option highlight in the requested direction.
     pub fn move_focus(&mut self, delta: isize) {
-        if self.options.is_empty() {
-            self.focused = 0;
-            return;
-        }
         self.focused = if delta < 0 {
             self.focused.saturating_sub(delta.unsigned_abs())
         } else {
             self.focused.saturating_add(delta as usize)
         }
-        .min(self.options.len() - 1);
+        .min(self.options.len());
+    }
+
+    /// Advances the custom-answer caret's blink phase.
+    pub fn tick(&mut self) {
+        self.cursor_blink_ticks = self.cursor_blink_ticks.saturating_add(1);
+        if self.cursor_blink_ticks >= 15 {
+            self.cursor_blink_ticks = 0;
+            self.cursor_visible = !self.cursor_visible;
+        }
     }
 
     /// Toggles the highlighted option. Single-choice questions replace the
@@ -344,18 +353,65 @@ pub(super) fn render_question(
             Style::default().fg(theme.text_muted),
         )));
     }
+    let custom_focused = question.focused == question.options.len();
     lines.push(Line::from(vec![
         Span::styled(
-            format!("  {}. ", question.options.len() + 1),
-            Style::default().fg(theme.accent),
+            format!(
+                "{}{}. ",
+                if custom_focused { "› " } else { "  " },
+                question.options.len() + 1
+            ),
+            Style::default().fg(if custom_focused {
+                theme.accent
+            } else {
+                theme.text_muted
+            }),
         ),
-        Span::styled("Type your own answer", Style::default().fg(theme.accent)),
+        Span::styled(
+            "Type your own answer",
+            Style::default()
+                .fg(if custom_focused {
+                    theme.border_active
+                } else {
+                    theme.text_primary
+                })
+                .add_modifier(if custom_focused {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+        ),
     ]));
     if !question.buffer.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!("     > {}", question.buffer),
+        let cursor = question.cursor.min(question.buffer.len());
+        let cursor = (0..=cursor)
+            .rev()
+            .find(|index| question.buffer.is_char_boundary(*index))
+            .unwrap_or(0);
+        let mut spans = vec![Span::styled(
+            "     > ",
+            Style::default().fg(theme.text_muted),
+        )];
+        spans.push(Span::styled(
+            &question.buffer[..cursor],
             Style::default().fg(theme.text_primary),
-        )));
+        ));
+        if custom_focused && question.cursor_visible {
+            spans.push(Span::styled("█", Style::default().fg(theme.border_active)));
+        }
+        spans.push(Span::styled(
+            &question.buffer[cursor..],
+            Style::default().fg(theme.text_primary),
+        ));
+        lines.push(Line::from(spans));
+    } else if custom_focused {
+        lines.push(Line::from(vec![
+            Span::styled("     > ", Style::default().fg(theme.text_muted)),
+            Span::styled(
+                if question.cursor_visible { "█" } else { " " },
+                Style::default().fg(theme.border_active),
+            ),
+        ]));
     }
     lines.push(Line::from(""));
     let footer = if inner.width < 48 {
@@ -404,8 +460,13 @@ pub(super) fn render_question(
 /// Returns a bottom-anchored sheet sized to its content, clipped to the
 /// area above the one-row status bar and its preceding gap.
 pub(super) fn question_rect(area: Rect, question: &QuestionState) -> Rect {
-    let width = area.width.saturating_sub(8);
-    let x = area.x.saturating_add(area.width.saturating_sub(width) / 2);
+    // Align the sheet's edges with the transcript viewport's one-column
+    // margins instead of centering a narrower card independently.
+    let x = area
+        .x
+        .saturating_add(1)
+        .min(area.x.saturating_add(area.width));
+    let width = area.width.saturating_sub(2);
     let content_width = width.saturating_sub(5).max(1);
     let rows = question_lines(question, content_width)
         .iter()
@@ -439,10 +500,15 @@ fn question_focus_line(question: &QuestionState, width: u16) -> u16 {
             ));
         }
     }
-    row
+    if question.focused == question.options.len() {
+        row.saturating_add(1)
+    } else {
+        row
+    }
 }
 
 fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
+    let custom_focused = question.focused == question.options.len();
     let mut lines = vec![
         Line::raw(
             if question.title.is_empty() {
@@ -466,7 +532,7 @@ fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
         "  {}. Type your own answer",
         question.options.len() + 1
     )));
-    if !question.buffer.is_empty() {
+    if !question.buffer.is_empty() || custom_focused {
         lines.push(Line::raw(format!("     > {}", question.buffer)));
     }
     lines.push(Line::raw(""));

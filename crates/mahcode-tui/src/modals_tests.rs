@@ -198,7 +198,7 @@ fn structured_question_navigation_toggle_and_single_recommendation_work() {
     state.toggle_focused();
     assert_eq!(state.selected, vec![2]);
     state.move_focus(20);
-    assert_eq!(state.focused, 2);
+    assert_eq!(state.focused, 3, "custom-answer row follows the options");
     state.move_focus(-20);
     assert_eq!(state.focused, 0);
 }
@@ -289,6 +289,49 @@ fn question_modal_renders_prompt_options_and_buffer() {
 }
 
 #[test]
+fn question_modal_marks_custom_answer_as_focused_and_draws_caret_at_cursor() {
+    let mut state = QuestionState::single(
+        "Question",
+        "Pick one",
+        vec![
+            "first".into(),
+            "second".into(),
+            "third".into(),
+            "fourth".into(),
+            "fifth".into(),
+        ],
+    );
+    state.focused = state.options.len();
+    state.buffer = "safely".into();
+    state.cursor = 3;
+    state.cursor_visible = true;
+
+    let area = Rect::new(0, 0, 80, 20);
+    let popup = question_modal::question_rect(area, &state);
+    let buf = render_modal(&TuiModal::Question(state), area);
+    assert!(buf_text(&buf).contains("› 6. Type your own answer"));
+    let caret = (popup.y..popup.y + popup.height)
+        .flat_map(|y| (popup.x..popup.x + popup.width).map(move |x| (x, y)))
+        .find(|(x, y)| buf[(*x, *y)].symbol() == "█")
+        .expect("focused custom answer should show its caret");
+    assert_eq!(buf[caret].fg, theme().border_active);
+    assert!(buf_text(&buf).contains("saf█ely"));
+
+    let mut state = QuestionState::single(
+        "Question",
+        "Pick one",
+        (1..=5).map(|n| n.to_string()).collect(),
+    );
+    state.focused = 4;
+    state.buffer = "safely".into();
+    state.cursor = 3;
+    state.cursor_visible = true;
+    let buf = render_modal(&TuiModal::Question(state), area);
+    assert!(buf_text(&buf).contains("safely"));
+    assert!(!buf_text(&buf).contains("█"));
+}
+
+#[test]
 fn question_modal_is_full_width_bottom_sheet_above_status_row() {
     let area = Rect::new(4, 2, 100, 30);
     let state = QuestionState::from_prompt(
@@ -301,8 +344,8 @@ fn question_modal_is_full_width_bottom_sheet_above_status_row() {
         false,
     );
     let popup = question_modal::question_rect(area, &state);
-    assert_eq!(popup.x, area.x + 4);
-    assert_eq!(popup.width, area.width - 8);
+    assert_eq!(popup.x, area.x + 1);
+    assert_eq!(popup.width, area.width - 2);
     assert_eq!(popup.y + popup.height, area.y + area.height - 2);
 
     let buf = render_modal(&TuiModal::Question(state), area);

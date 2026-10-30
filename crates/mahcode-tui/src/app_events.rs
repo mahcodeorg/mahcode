@@ -42,7 +42,7 @@ impl App {
         match msg {
             WsServerMessage::Subscribed { session_id } => {
                 self.connected = true;
-                self.provider_retry = None;
+                self.clear_provider_retry();
                 if session_id.is_some() {
                     self.active_session_id = session_id;
                 }
@@ -95,19 +95,22 @@ impl App {
                                 self.refresh_pending();
                             }
                         }
-                        self.provider_retry = Some(super::ProviderRetryStatus {
+                        let retry = super::ProviderRetryStatus {
                             attempt,
                             max_retries,
                             error,
                             started_at: std::time::Instant::now(),
                             retry_in_seconds,
-                        });
+                        };
+                        self.transcript
+                            .set_provider_retry_notice(retry.transcript_message());
+                        self.provider_retry = Some(retry);
                         self.is_running = true;
                     }
                     SystemEvent::ThinkingDelta {
                         message_id, delta, ..
                     } => {
-                        self.provider_retry = None;
+                        self.clear_provider_retry();
                         let pending = self.ensure_pending(message_id);
                         match &mut pending.thinking {
                             Some(thinking) => thinking.thinking.push_str(&delta),
@@ -118,10 +121,10 @@ impl App {
                     SystemEvent::TokenDelta {
                         message_id, delta, ..
                     } => {
+                        self.clear_provider_retry();
                         if delta.is_empty() {
                             return;
                         }
-                        self.provider_retry = None;
                         let pending = self.ensure_pending(message_id);
                         // As soon as content tokens stream, the thinking trace
                         // is done: freeze the `+ Thought` timer.
@@ -139,7 +142,7 @@ impl App {
                         arguments,
                         ..
                     } => {
-                        self.provider_retry = None;
+                        self.clear_provider_retry();
                         let pending = self.ensure_pending(message_id);
                         // Freeze the thinking timer as soon as tool execution
                         // starts so tool-only steps never keep counting.
@@ -180,7 +183,7 @@ impl App {
                     }
                     SystemEvent::SessionStatusChanged { status, .. } => {
                         if status == SessionStatus::Idle {
-                            self.provider_retry = None;
+                            self.clear_provider_retry();
                         }
                         if status == SessionStatus::Idle && self.awaiting_terminal_idle {
                             self.awaiting_terminal_idle = false;
@@ -191,7 +194,7 @@ impl App {
                         }
                     }
                     SystemEvent::TurnCompleted { .. } => {
-                        self.provider_retry = None;
+                        self.clear_provider_retry();
                         self.awaiting_terminal_idle = true;
                         let Some(pending) = self.pending_assistant.take() else {
                             return;
@@ -209,7 +212,7 @@ impl App {
                         // That terminal event owns the once-only queue drain.
                     }
                     SystemEvent::ErrorOccurred { message, .. } => {
-                        self.provider_retry = None;
+                        self.clear_provider_retry();
                         self.awaiting_terminal_idle = false;
                         if let Some(pending) = self.pending_assistant.take() {
                             self.transcript.replace_at(
@@ -294,7 +297,7 @@ impl App {
                         self.modal_selected = 0;
                     }
                     SystemEvent::SessionIdle { .. } => {
-                        self.provider_retry = None;
+                        self.clear_provider_retry();
                     }
                     SystemEvent::OverseerRunCompleted {
                         session_id,

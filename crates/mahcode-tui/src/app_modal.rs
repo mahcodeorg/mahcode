@@ -207,6 +207,7 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Enter => question.toggle_focused(),
         KeyCode::Backspace if !question.preview => {
+            question.focused = question.options.len();
             let _ = question.backspace();
         }
         KeyCode::Char(c)
@@ -215,6 +216,7 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
                     KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
                 ) =>
         {
+            question.focused = question.options.len();
             question.insert_char(c);
         }
         _ => {}
