@@ -221,7 +221,7 @@ fn server_port_and_host_helpers_respect_overrides() {
 }
 
 #[test]
-fn model_override_must_name_an_explicitly_configured_model() {
+fn model_override_is_one_invocation_and_supports_discovered_opencode_ids() {
     let mut config = MahcodeConfig::default();
     assert!(config.apply_model_override(Some("openai/gpt-5")).is_err());
     assert_eq!(config.default_model, None);
@@ -233,5 +233,15 @@ fn model_override_must_name_an_explicitly_configured_model() {
         },
     );
     config.apply_model_override(Some("openai/gpt-5")).unwrap();
-    assert_eq!(config.default_model.as_deref(), Some("openai/gpt-5"));
+    assert_eq!(config.default_model, None);
+    assert_eq!(config.selected_model(), Some("openai/gpt-5"));
+
+    config
+        .apply_model_override(Some("opencode/deepseek-v4.1-flash-free"))
+        .unwrap();
+    assert_eq!(config.default_model, None);
+    assert_eq!(
+        config.selected_model(),
+        Some("opencode/deepseek-v4.1-flash-free")
+    );
 }

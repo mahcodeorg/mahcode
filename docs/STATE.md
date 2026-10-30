@@ -617,3 +617,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - **ADR-010: Specialized Subagent Delegation with WireLLM & Atomic Commit-Push.**  
   *Context:* Token conservation on Gemini 3.8 Flash is essential. Writing thousands of lines directly in the manager chat burns context and limits longevity.  
   *Decision:* Establish a dedicated subagent team in `.opencode/agent/` (`rust-coder`, `rust-build-resolver`, `rust-reviewer`, `rust-idiomatic-reviewer`, `rust-tdd-guide`, `frontend-coder`, `frontend-reviewer`, `planner`, `plan-critic`, `security-reviewer`, `verifier`) backed by `wirellm/main`. The Manager solely plans and coordinates using Gemini, while code generation is delegated to `rust-coder`. After each completed unit, gates are checked, `STATE.md` is updated, and changes are committed and pushed immediately to GitHub.
+
+## 2026-10-30 — Discover OpenCode free models
+
+- Added a bounded refresh of OpenCode's public zero-cost chat model catalog and expose eligible models as `opencode/<id>` in Mahcode's shared model list. The existing OpenAI-compatible provider sends the discovered model ID, OpenCode client identity, and session affinity headers; no separate OpenCode adapter was added.
+- Catalog entries are restricted to the expected HTTPS inference origin and chat endpoint. Refresh failures keep the last known catalog, and CLI startup reports when an older daemon needs a restart. Explicit `--model opencode/<id>` remains invocation-only and does not change the saved default.
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, targeted `rustfmt`, and `git diff --check` passed. Tests were not run. Installed the release CLI at `/Users/nc/.cargo/bin/mahcode`; restarted the local daemon and confirmed health plus eight discovered OpenCode models.

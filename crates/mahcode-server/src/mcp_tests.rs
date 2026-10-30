@@ -78,6 +78,7 @@ fn harness() -> Harness {
             wirellm_url: None,
             wirellm_key: None,
             models: Default::default(),
+            discovered_models: Arc::default(),
             default_model: None,
             max_provider_retries: 10,
             event_bus: Default::default(),

@@ -168,6 +168,22 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 /// identifier. ChatGPT subscription inference is opt-in through the
 /// `chatgpt/` provider prefix and never changes the configured model list.
 pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Arc<dyn LlmProvider> {
+    if let Some(model) = state.discovered_model(model_id) {
+        // The endpoint and model IDs come from the validated public catalog;
+        // identity headers are Mahcode-owned and never read from that feed.
+        let config = OpenAiConfig::new("public")
+            .with_base_url(model.base_url)
+            .with_request_header(
+                "User-Agent",
+                format!("mahcode/{}", env!("CARGO_PKG_VERSION")),
+            )
+            .with_request_header("x-opencode-client", "mahcode")
+            .with_session_id_header("x-opencode-session-id")
+            .with_session_id_header("x-session-affinity")
+            .with_session_id_header("x-opencode-session")
+            .with_session_id_header("X-Session-Id");
+        return Arc::new(OpenAiProvider::new(config));
+    }
     if model_id
         .split_once('/')
         .is_some_and(|(provider, slug)| provider == "chatgpt" && !slug.is_empty())
@@ -180,4 +196,3 @@ pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Ar
     }
     resolve_provider(state)
 }
-

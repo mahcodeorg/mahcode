@@ -63,6 +63,7 @@ async fn harness_with_models(
         wirellm_url: None,
         wirellm_key: None,
         models,
+        discovered_models: Arc::default(),
         default_model: None,
         max_provider_retries: 10,
         event_bus: Default::default(),

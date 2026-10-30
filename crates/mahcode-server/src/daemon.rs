@@ -236,6 +236,7 @@ pub async fn start_server(
         active_steers: Arc::default(),
         provider: None,
         models: config.models,
+        discovered_models: Arc::default(),
         default_model: config.default_model,
         max_provider_retries: config.max_provider_retries,
         wirellm_url,

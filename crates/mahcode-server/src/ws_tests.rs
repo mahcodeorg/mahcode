@@ -50,6 +50,7 @@ fn test_state() -> (AppState, EventBus) {
         )]
         .into_iter()
         .collect(),
+        discovered_models: Arc::default(),
         default_model: Some("test/test-model".to_string()),
         max_provider_retries: 10,
         event_bus: event_bus.clone(),
