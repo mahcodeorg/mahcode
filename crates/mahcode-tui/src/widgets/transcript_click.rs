@@ -146,7 +146,10 @@ impl<'a> TranscriptWidget<'a> {
                                         completed: tool.completed || tool.output.is_some(),
                                         ordinal: subagent_ordinal,
                                     });
-                                } else if tool.output.is_some() || tool.is_error {
+                                } else if tool.output.is_some()
+                                    || tool.is_error
+                                    || tool.tool_name == "question"
+                                {
                                     clicked_tool = Some(t_idx);
                                 }
                                 break;

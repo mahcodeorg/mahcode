@@ -208,7 +208,7 @@ impl<'a> ToolCardWidget<'a> {
             "read" | "write" => self.render_file(&mut lines, width),
             "todo" => self.render_todo(&mut lines),
             "skill" => self.render_skill(&mut lines, width),
-            "agents" | "glob" => self.render_compact_details(&mut lines, width),
+            "agents" | "glob" | "question" => self.render_compact_details(&mut lines, width),
             "edit" | "patch" => self.render_diff(&mut lines, width),
             _ => self.render_generic(&mut lines),
         }
@@ -255,7 +255,7 @@ impl<'a> ToolCardWidget<'a> {
                     .unwrap_or_default()
             ),
             "todo" => self.todo_summary(),
-            "skill" | "agents" | "glob" => tool_card_compact::title(self.state),
+            "skill" | "agents" | "glob" | "question" => tool_card_compact::title(self.state),
             "subagent" | "spawn_agent" => {
                 let agent = self
                     .state

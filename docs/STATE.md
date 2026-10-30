@@ -690,3 +690,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 
 - Collapsed error cards now show only their compact header/status, matching skill cards. Clicking the header expands the card to show the full wrapped diagnostic and a collapse hint.
 - Verification: targeted `cargo check -p mahcode-tui`, `rustfmt`, and `git diff --check` passed. No tests were run.
+
+## 2026-10-30 — Collapse question tool cards
+
+- Question calls now render as compact transcript cards: the question payload and options are hidden while collapsed and appear with output when expanded. Clicking the header toggles the card even before a response arrives.
+- Verification: targeted `cargo check -p mahcode-tui`, `rustfmt`, and `git diff --check` passed. No tests were run.
