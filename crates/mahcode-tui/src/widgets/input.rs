@@ -30,6 +30,8 @@ const BOX_BG: Color = Color::Rgb(18, 18, 20);
 
 /// Left inner padding in columns, inside the left border.
 const LEFT_PAD: u16 = 2;
+/// Keep a visible breathing gap between composer text and the right edge.
+const RIGHT_PAD: u16 = 1;
 
 /// Agent name in the subline: magenta bold (`rgb(217, 70, 239)`).
 const AGENT_NAME_COLOR: Color = Color::Rgb(217, 70, 239);
@@ -128,6 +130,7 @@ impl InputState {
 
     /// Inserts `c` at the cursor and advances the cursor past it.
     pub fn insert_char(&mut self, c: char) {
+        self.reveal_paste_at_cursor(false);
         self.adjust_ranges_for_insert(self.cursor, c.len_utf8());
         self.buffer.insert(self.cursor, c);
         self.cursor += c.len_utf8();
@@ -135,6 +138,7 @@ impl InputState {
 
     /// Inserts `s` at the cursor and advances the cursor past it.
     pub fn insert_str(&mut self, s: &str) {
+        self.reveal_paste_at_cursor(false);
         self.adjust_ranges_for_insert(self.cursor, s.len());
         self.buffer.insert_str(self.cursor, s);
         self.cursor += s.len();
@@ -204,6 +208,16 @@ impl InputState {
             retained.push(range);
         }
         self.pasted_ranges = retained;
+    }
+
+    /// Editing inside a compact pasted token reveals its source text. Cursor
+    /// navigation alone never changes the compact preview.
+    fn reveal_paste_at_cursor(&mut self, include_end: bool) {
+        self.pasted_ranges.retain(|range| {
+            let inside = self.cursor > range.start
+                && (self.cursor < range.end || (include_end && self.cursor == range.end));
+            !inside
+        });
     }
 
     /// Moves the cursor one char left, if possible.
@@ -313,6 +327,11 @@ impl InputState {
         self.cursor = 0;
     }
 
+    /// Clears the entire draft, including compact paste markers.
+    pub fn delete_line(&mut self) {
+        self.clear();
+    }
+
     /// Removes the char before the cursor and returns it.
     pub fn backspace(&mut self) -> Option<char> {
         if self.cursor == 0 {
@@ -323,6 +342,7 @@ impl InputState {
             start -= 1;
         }
         let c = self.buffer[..self.cursor].chars().next_back()?;
+        self.reveal_paste_at_cursor(true);
         self.remove_range(start, self.cursor);
         self.cursor = start;
         Some(c)
@@ -338,6 +358,7 @@ impl InputState {
             end += 1;
         }
         let c = self.buffer[self.cursor..].chars().next()?;
+        self.reveal_paste_at_cursor(false);
         self.remove_range(self.cursor, end);
         Some(c)
     }
@@ -521,34 +542,20 @@ impl<'a> InputWidget<'a> {
                     } else {
                         None
                     };
-                    let cursor_inside = cursor > range.start && cursor < range.end;
-                    if !cursor_inside {
-                        let token = match (&range.kind, image_number) {
-                            (PastedKind::Image, Some(number)) => format!("[Image {number}]"),
-                            (PastedKind::Text { lines }, _) => format!("[Pasted ~{lines} lines]"),
-                            (PastedKind::Image, None) => "[Image]".to_string(),
-                        };
-                        let token_style = Style::default()
-                            .fg(PASTED_TOKEN_FG)
-                            .bg(PASTED_TOKEN_BG)
-                            .add_modifier(Modifier::BOLD);
-                        wrapped.mark_cursor_if(cursor, range.start);
-                        wrapped.append_text(&token, token_style, None, 0);
-                        wrapped.mark_cursor_if(cursor, range.end);
-                        byte = range.end;
-                        range_index += 1;
-                        continue;
+                    let token = match (&range.kind, image_number) {
+                        (PastedKind::Image, Some(number)) => format!("[Image {number}]"),
+                        (PastedKind::Text { lines }, _) => format!("[Pasted ~{lines} lines]"),
+                        (PastedKind::Image, None) => "[Image]".to_string(),
+                    };
+                    let token_style = Style::default()
+                        .fg(PASTED_TOKEN_FG)
+                        .bg(PASTED_TOKEN_BG)
+                        .add_modifier(Modifier::BOLD);
+                    if cursor >= range.start && cursor <= range.end {
+                        wrapped.mark_cursor_here();
                     }
-                    // Reveal the source text while editing inside the pasted
-                    // range so the visible caret remains anchored to real text.
-                    let end = range.end;
-                    wrapped.append_text(
-                        &self.state.buffer[byte..end],
-                        base_style,
-                        Some(cursor),
-                        byte,
-                    );
-                    byte = end;
+                    wrapped.append_text(&token, token_style, None, 0);
+                    byte = range.end;
                     range_index += 1;
                     continue;
                 }
@@ -629,11 +636,11 @@ impl<'a> Widget for InputWidget<'a> {
         block.render(area, buf);
 
         let content_x = area.x + 1 + LEFT_PAD;
-        let content_width = area.width.saturating_sub(1 + LEFT_PAD);
+        let content_width = area.width.saturating_sub(1 + LEFT_PAD + RIGHT_PAD);
         if content_width == 0 {
             return;
         }
-        let max_x = area.x.saturating_add(area.width);
+        let max_x = area.x.saturating_add(area.width.saturating_sub(RIGHT_PAD));
 
         // 2. Inner geometry: top padding, buffer line, subline, bottom padding.
         let top_pad: u16 = if area.height >= 4 { 1 } else { 0 };
@@ -722,6 +729,13 @@ impl WrappedInput {
             }
             self.cursor = Some((self.rows.len() - 1, self.col));
         }
+    }
+
+    fn mark_cursor_here(&mut self) {
+        if self.col >= self.width {
+            self.next_row();
+        }
+        self.cursor = Some((self.rows.len() - 1, self.col));
     }
 
     fn append_text(&mut self, text: &str, style: Style, cursor: Option<usize>, byte_start: usize) {

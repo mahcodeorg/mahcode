@@ -528,7 +528,7 @@ fn model_picker_search_row_renders_filter_and_cyan_caret() {
     let caret_x = inner.x.saturating_add(7); // len("Search ")
     let caret = buf.cell((caret_x, search_y)).unwrap();
     assert_eq!(caret.symbol(), "█");
-    assert_eq!(caret.style().fg, Some(theme.bg));
+    assert_eq!(caret.style().fg, Some(theme.text_primary));
     assert_eq!(caret.style().bg, Some(theme.accent));
 
     // Typed filter: `Search wire█`.
@@ -536,7 +536,7 @@ fn model_picker_search_row_renders_filter_and_cyan_caret() {
     assert!(buf_text(&buf).contains("Search wire█"));
     let caret = buf.cell((inner.x.saturating_add(11), search_y)).unwrap(); // 7 + len("wire")
     assert_eq!(caret.symbol(), "█");
-    assert_eq!(caret.style().fg, Some(theme.bg));
+    assert_eq!(caret.style().fg, Some(theme.text_primary));
     assert_eq!(caret.style().bg, Some(theme.accent));
 }
 
@@ -820,7 +820,7 @@ fn filter_cursor_cell_is_cyan_even_without_filter() {
         .cell((inner.x.saturating_add(7), inner.y.saturating_add(1)))
         .unwrap();
     assert_eq!(caret.symbol(), "█");
-    assert_eq!(caret.style().fg, Some(theme.bg));
+    assert_eq!(caret.style().fg, Some(theme.text_primary));
     assert_eq!(caret.style().bg, Some(theme.accent));
 }
 

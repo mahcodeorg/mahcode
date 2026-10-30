@@ -116,6 +116,39 @@ fn multiple_messages_can_be_queued_while_running() {
 }
 
 #[test]
+fn streamed_assistant_updates_stay_before_queued_messages() {
+    let (mut app, session_id) = running(SessionId::new());
+    queue(&mut app, "queued after this turn", &ws_sender());
+    let message_id = mahcode_core::MessageId::new();
+    let sender = ws_sender();
+
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::ThinkingDelta {
+            session_id,
+            message_id,
+            delta: "working".to_string(),
+        }),
+        &sender,
+    );
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id,
+            message_id,
+            delta: "current answer".to_string(),
+        }),
+        &sender,
+    );
+
+    let items = app.transcript.items();
+    assert!(
+        matches!(items[0], TranscriptItem::Assistant { ref content, .. } if content == "current answer")
+    );
+    assert!(
+        matches!(items[1], TranscriptItem::QueuedUser { ref text, .. } if text == "queued after this turn")
+    );
+}
+
+#[test]
 fn message_is_sent_immediately_when_not_running() {
     let (mut app, _session) = running(SessionId::new());
     app.is_running = false;

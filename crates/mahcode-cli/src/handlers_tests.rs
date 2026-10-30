@@ -333,8 +333,8 @@ async fn resolve_or_create_session_creates_interactive_session_when_empty() {
     );
 }
 
-/// With existing sessions, resolving a session picks the last (most recent)
-/// one instead of creating a duplicate.
+/// Startup resumes the newest session in the current working directory even
+/// when another project's session is newer globally.
 #[tokio::test(flavor = "multi_thread")]
 async fn resolve_or_create_session_resumes_most_recent_session() {
     let port = free_port().await;
@@ -366,13 +366,23 @@ async fn resolve_or_create_session_resumes_most_recent_session() {
         .await
         .expect("first session body");
 
-    // `list_sessions` orders by whole-second `created_at`: ensure the two
-    // sessions land in different seconds so "last" really means "newest".
+    // `list_sessions` orders by whole-second `created_at`; create a newer
+    // session for another project to guard against daemon-global selection.
     tokio::time::sleep(Duration::from_secs(2)).await;
+
+    let other_project: ProjectRecord = client
+        .post(format!("{base_url}/api/projects"))
+        .json(&json!({ "path": test_tmp_dir("other-project"), "name": "other" }))
+        .send()
+        .await
+        .expect("other project created")
+        .json()
+        .await
+        .expect("other project body");
 
     let second: SessionRecord = client
         .post(format!("{base_url}/api/sessions"))
-        .json(&json!({ "project_id": project_id, "agent": "coder", "title": "Second" }))
+        .json(&json!({ "project_id": other_project.id, "agent": "coder", "title": "Newer other-project session" }))
         .send()
         .await
         .expect("second session created")
@@ -383,8 +393,11 @@ async fn resolve_or_create_session_resumes_most_recent_session() {
     let resolved = resolve_or_create_session(&base_url)
         .await
         .expect("session resolves");
-    assert_eq!(resolved, second.id, "most recent session is resumed");
-    assert_ne!(resolved, first.id);
+    assert_eq!(resolved, first.id, "current-project session is resumed");
+    assert_ne!(
+        resolved, second.id,
+        "newer foreign-project session is ignored"
+    );
 
     // No duplicate project or session was created.
     let sessions: Vec<SessionRecord> = client

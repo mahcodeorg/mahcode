@@ -714,3 +714,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Added regression coverage for multiline composer wrapping and dynamic composer height. Updated stale assertions for current project-scoped sessions, idle session creation, compact read cards, markdown list markers, and path-boundary errors.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (378 passed), `cargo clippy --workspace --all-targets -- -D warnings`, `git diff --check`, and the Rust line-count check (all files below 1,000 lines) passed.
 - Installed the release CLI at `/Users/nc/.cargo/bin/mahcode`, restarted the daemon on `127.0.0.1:4040`, and confirmed `/api/health` returns `ok`. The `mahcode` SSH identity is configured only in this repository's `.git/config`.
+
+## 2026-10-30 — Composer, queued transcript, picker, and startup regressions
+
+- Added a right inset to the composer. Large pasted text and image badges now stay compact while navigating; editing within a badge reveals its source text. Cmd+Backspace clears the full draft.
+- Transcript appends now insert new live output before queued cards, so queued messages stay at the bottom of the transcript. Model/session search carets use a high-contrast foreground on their cyan background.
+- Strengthened startup coverage: a newer session in another project must not displace the most recent session for the current working directory. The project-scoped resolver already implements this behavior.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (including 382 `mahcode-tui` tests), `cargo clippy --workspace --all-targets -- -D warnings`, changed-file `rustfmt --check`, `git diff --check`, and Rust file line-cap check passed. Workspace-wide `cargo fmt --check` reports pre-existing formatting differences outside this change; only touched Rust files were formatted.

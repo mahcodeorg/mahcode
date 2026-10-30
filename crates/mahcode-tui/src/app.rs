@@ -715,7 +715,7 @@ impl App {
                     return;
                 }
                 if key.modifiers.contains(KeyModifiers::SUPER) {
-                    self.input.delete_to_beginning();
+                    self.input.delete_line();
                 } else if key.modifiers.contains(KeyModifiers::ALT) {
                     self.input.delete_word_left();
                 } else {
@@ -917,8 +917,7 @@ impl App {
             tools: Vec::new(),
             duration: None,
         };
-        self.transcript.push(item);
-        let index = self.transcript.items().len().saturating_sub(1);
+        let index = self.transcript.push(item);
         self.pending_assistant = Some(PendingAssistant {
             message_id,
             content: String::new(),

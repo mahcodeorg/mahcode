@@ -651,13 +651,12 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
                     };
                     view.transcript.replace_at(prev.transcript_index, item);
                 }
-                view.transcript.push(TranscriptItem::Assistant {
+                let idx = view.transcript.push(TranscriptItem::Assistant {
                     content: String::new(),
                     thinking: None,
                     tools: Vec::new(),
                     duration: None,
                 });
-                let idx = view.transcript.items().len().saturating_sub(1);
                 view.pending_assistant = Some(super::PendingAssistant {
                     message_id,
                     content: String::new(),

@@ -966,6 +966,10 @@ fn input_navigation_keys_move_cursor_and_delete_words() {
     );
     assert_eq!(app.input.buffer, "hello ");
     app.handle_key_event(
+        KeyEvent::new(KeyCode::Left, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    app.handle_key_event(
         KeyEvent::new(KeyCode::Backspace, KeyModifiers::SUPER),
         &ws_sender(),
     );

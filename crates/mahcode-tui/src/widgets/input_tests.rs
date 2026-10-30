@@ -482,6 +482,67 @@ fn input_navigation_and_deletion_shortcuts() {
 }
 
 #[test]
+fn compact_paste_token_stays_visible_while_cursor_moves_and_reveals_on_edit() {
+    let payload = "x".repeat(260);
+    let mut state = InputState::new();
+    state.insert_paste(&payload);
+    state.cursor_left();
+    state.cursor_left();
+
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        view_only: false,
+    };
+    let rendered = widget.wrapped_input(80).0;
+    let display = rendered
+        .iter()
+        .flat_map(|line| line.spans.iter())
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    assert!(display.contains("[Pasted ~1 lines]"));
+    assert!(!display.contains(&payload));
+
+    state.insert_char('!');
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        view_only: false,
+    };
+    let display = widget
+        .wrapped_input(80)
+        .0
+        .iter()
+        .flat_map(|line| line.spans.iter())
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    assert!(!display.contains("[Pasted ~1 lines]"));
+    assert!(display.contains(&"x".repeat(258)));
+}
+
+#[test]
+fn composer_leaves_right_padding_after_wrapped_input() {
+    let state = InputState {
+        buffer: "a long prompt that wraps across the composer".to_string(),
+        cursor: 44,
+        ..Default::default()
+    };
+    let area = Rect::new(0, 0, 24, 7);
+    let buf = render_to_buffer(
+        InputWidget {
+            state: &state,
+            theme: &theme(),
+            view_only: false,
+        },
+        area,
+    );
+
+    for y in 1..=3 {
+        assert_eq!(buf[(area.width - 1, y)].symbol(), " ");
+    }
+}
+
+#[test]
 fn input_widget_cursor_aligns_with_multibyte_utf8_russian_text() {
     let mut state = InputState::new();
     // "а пофыва": 7 Cyrillic letters (2 bytes each) + 1 space (1 byte) = 15 bytes, 8 terminal columns.

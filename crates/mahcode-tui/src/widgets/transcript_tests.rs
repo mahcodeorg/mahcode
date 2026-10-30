@@ -48,6 +48,30 @@ fn transcript_state_push_sets_auto_scroll_offset() {
 }
 
 #[test]
+fn new_transcript_items_stay_before_queued_messages() {
+    let mut state = TranscriptState::new();
+    state.push(TranscriptItem::User("current request".to_string()));
+    state.push(TranscriptItem::QueuedUser {
+        text: "later request".to_string(),
+        id: 1,
+    });
+    state.push(TranscriptItem::Assistant {
+        content: "current response".to_string(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    state.push(TranscriptItem::System("tool progress".to_string()));
+
+    assert!(matches!(state.items()[1], TranscriptItem::Assistant { .. }));
+    assert!(matches!(state.items()[2], TranscriptItem::System(_)));
+    assert!(matches!(
+        state.items()[3],
+        TranscriptItem::QueuedUser { .. }
+    ));
+}
+
+#[test]
 fn transcript_selected_message_defaults_to_last_item() {
     let mut state = TranscriptState::new();
     assert!(state.selected_message().is_none());

@@ -219,7 +219,7 @@ impl TranscriptState {
     /// rendered viewport is already at the bottom of the transcript) the
     /// offset is pinned to the end on the next render and older items beyond
     /// [`MAX_ACTIVE_ITEMS`] are lazily offloaded.
-    pub fn push(&mut self, item: TranscriptItem) {
+    pub fn push(&mut self, item: TranscriptItem) -> usize {
         let vh = self.viewport_height.load(Ordering::Relaxed);
         let max_scroll = self
             .content_height
@@ -229,8 +229,22 @@ impl TranscriptState {
             self.auto_scroll = true;
             self.scroll_offset = u16::MAX;
         }
-        self.items.push(item);
+        let insert_at = if matches!(&item, TranscriptItem::QueuedUser { .. }) {
+            self.items.len()
+        } else {
+            self.items
+                .iter()
+                .position(|existing| matches!(existing, TranscriptItem::QueuedUser { .. }))
+                .unwrap_or(self.items.len())
+        };
+        if let Some(selected) = self.selected
+            && selected >= insert_at
+        {
+            self.selected = Some(selected + 1);
+        }
+        self.items.insert(insert_at, item);
         self.rebalance_window();
+        insert_at
     }
 
     /// Appends or refreshes the transient provider retry notice at the end of

@@ -382,7 +382,7 @@ fn render_list_modal(
     if caret_x < max_x && tick % 30 < 18 {
         let cell = &mut buf[(caret_x, search_y)];
         cell.set_symbol("█");
-        cell.set_style(Style::default().fg(theme.bg).bg(theme.accent));
+        cell.set_style(Style::default().fg(theme.text_primary).bg(theme.accent));
     }
 
     // 3. Gap before the sections is implicit in content_start_y.
