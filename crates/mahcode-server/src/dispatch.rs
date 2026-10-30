@@ -175,20 +175,11 @@ pub(crate) fn load_or_create_session(
             let _ = state
                 .event_bus
                 .publish(SystemEvent::SessionCreated { session_id });
-            Ok((
-                SessionRecord {
-                    id: session.id,
-                    project_id: session.project_id,
-                    parent_session_id: None,
-                    selected_model: None,
-                    agent: session.agent,
-                    title: session.title,
-                    status: session.status,
-                    created_at: session.created_at,
-                    updated_at: session.updated_at,
-                },
-                true,
-            ))
+            let record = state
+                .db
+                .get_session(&session_id)?
+                .expect("newly inserted session must be readable");
+            Ok((record, true))
         }
         Err(error) => Err(error),
     }
@@ -462,6 +453,7 @@ pub async fn dispatch_turn_with_messages(
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider_for_model(&state, &selected_model_id);
+    let opencode_session_id = session_record.opencode_session_id.clone();
     let normalized_model = selected_model_id
         .split_once('/')
         .expect("configured model IDs were validated")
@@ -548,8 +540,9 @@ pub async fn dispatch_turn_with_messages(
         system_prompt: Some(format!("{system_instructions}{selected_skills}")),
         instruction_files: instruction_files(&workspace_root, false),
         workspace_root,
-        max_context_tokens: 1_000_000,
+        max_context_tokens: usize::MAX,
         model: Some(normalized_model.clone()),
+        opencode_session_id,
     };
     let assembler = ContextAssembler::new(config).with_messages(history);
 

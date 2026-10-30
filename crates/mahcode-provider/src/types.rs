@@ -45,6 +45,12 @@ pub struct CompletionRequest {
     pub max_tokens: Option<u32>,
     /// Thinking/reasoning budget, when the provider supports it.
     pub thinking: Option<ThinkingConfig>,
+    /// Optional OpenCode-native session identity (`ses_` plus 26 characters).
+    ///
+    /// When set on an OpenCode-compatible provider config, it is sent in the
+    /// `x-opencode-session` header to preserve inference session affinity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opencode_session_id: Option<String>,
 }
 
 impl CompletionRequest {
@@ -57,6 +63,7 @@ impl CompletionRequest {
             temperature: None,
             max_tokens: None,
             thinking: None,
+            opencode_session_id: None,
         }
     }
 
@@ -81,6 +88,12 @@ impl CompletionRequest {
     /// Enable thinking with `config`.
     pub fn with_thinking(mut self, config: ThinkingConfig) -> Self {
         self.thinking = Some(config);
+        self
+    }
+
+    /// Attach an OpenCode-compatible session ID to the request.
+    pub fn with_opencode_session_id(mut self, id: impl Into<String>) -> Self {
+        self.opencode_session_id = Some(id.into());
         self
     }
 }

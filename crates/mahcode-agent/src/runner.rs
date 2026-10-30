@@ -9,7 +9,7 @@
 //! through the [`ToolRegistry`](mahcode_core::tool::ToolRegistry) either
 //! sequentially or concurrently, appends every message back to the session,
 //! and stops when the turn completes, the model asks an interactive
-//! question, the caller cancels, or the step budget is exhausted.
+//! question, or the caller cancels.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -95,8 +95,6 @@ impl CancellationToken {
 /// Configuration for a [`SessionRunner`].
 #[derive(Clone, Debug)]
 pub struct RunnerConfig {
-    /// Maximum number of steps per turn before [`AgentError::MaxStepsExceeded`].
-    pub max_steps: usize,
     /// When `true` and more than one tool call is requested in a step,
     /// execute them concurrently via [`futures_util::future::join_all`].
     pub parallel_tool_execution: bool,
@@ -108,7 +106,6 @@ pub struct RunnerConfig {
 impl Default for RunnerConfig {
     fn default() -> Self {
         Self {
-            max_steps: 50,
             parallel_tool_execution: true,
             max_provider_retries: 10,
         }
@@ -268,8 +265,7 @@ impl SessionRunner {
     /// 4. Return [`TurnResult::Completed`] when the assistant emits no tool
     ///    calls, [`TurnResult::QuestionAsked`] when it invokes the
     ///    interactive `question` tool, [`AgentError::Cancelled`] on
-    ///    cancellation, or [`AgentError::MaxStepsExceeded`] when the step
-    ///    budget is exhausted.
+    ///    cancellation.
     pub async fn run_turn(
         &mut self,
         user_input: Option<&str>,
@@ -320,10 +316,6 @@ impl SessionRunner {
             if cancel_token.is_cancelled() {
                 return Err(AgentError::Cancelled);
             }
-            if step_count >= self.config.max_steps {
-                return Err(AgentError::MaxStepsExceeded(step_count));
-            }
-
             trace!(
                 session_id = %self.session.id,
                 step = step_count,
@@ -366,13 +358,6 @@ impl SessionRunner {
             // A steer received during generation takes effect at this safe
             // boundary. Retain any final answer and ask the model to continue.
             if message.tool_calls.is_empty() {
-                if step_count >= self.config.max_steps {
-                    return Ok(TurnResult::Completed {
-                        final_message: message,
-                        steps: step_count,
-                        total_usage,
-                    });
-                }
                 let steered = self.drain_steers(steer_rx, &mut seen_steers).await;
                 if steered {
                     continue;
@@ -415,10 +400,6 @@ impl SessionRunner {
                     &result.output,
                     result.is_error,
                 ));
-            }
-
-            if step_count >= self.config.max_steps {
-                return Err(AgentError::MaxStepsExceeded(step_count));
             }
 
             self.drain_steers(steer_rx, &mut seen_steers).await;

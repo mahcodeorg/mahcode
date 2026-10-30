@@ -43,6 +43,9 @@ pub struct ContextConfig {
     /// Model identifier used for the completion request, decoupled from the
     /// session's agent name. A missing model is an error.
     pub model: Option<String>,
+    /// Optional OpenCode-native session ID (`ses_` plus 26 characters)
+    /// forwarded to the provider as `x-opencode-session`.
+    pub opencode_session_id: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +297,8 @@ impl ContextAssembler {
         Self::bound_tool_history(&mut messages);
 
         let model = self.config.model.clone().ok_or(AgentError::MissingModel)?;
-        let request = CompletionRequest::new(model, messages).with_tools(tools.to_vec());
+        let mut request = CompletionRequest::new(model, messages).with_tools(tools.to_vec());
+        request.opencode_session_id = self.config.opencode_session_id.clone();
 
         let estimated = Self::estimate_request_tokens(&request);
         if estimated > self.config.max_context_tokens {

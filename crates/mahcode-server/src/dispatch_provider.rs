@@ -177,11 +177,7 @@ pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Ar
                 "User-Agent",
                 format!("mahcode/{}", env!("CARGO_PKG_VERSION")),
             )
-            .with_request_header("x-opencode-client", "mahcode")
-            .with_session_id_header("x-opencode-session-id")
-            .with_session_id_header("x-session-affinity")
-            .with_session_id_header("x-opencode-session")
-            .with_session_id_header("X-Session-Id");
+            .with_opencode_compatibility();
         return Arc::new(OpenAiProvider::new(config));
     }
     if model_id

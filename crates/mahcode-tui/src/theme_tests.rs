@@ -19,6 +19,7 @@ fn dark_theme_palette_matches_spec() {
     assert_eq!(theme.text_muted, Color::Rgb(161, 161, 170));
     assert_eq!(theme.accent, Color::Rgb(34, 211, 238));
     assert_eq!(theme.success, Color::Rgb(52, 211, 153));
+    assert_eq!(theme.success_muted, Color::Rgb(54, 123, 94));
     assert_eq!(theme.warning, Color::Rgb(251, 191, 36));
     assert_eq!(theme.danger, Color::Rgb(248, 113, 113));
 }

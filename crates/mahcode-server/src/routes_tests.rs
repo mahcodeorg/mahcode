@@ -837,6 +837,7 @@ fn _record_type_guard() {
         title: None,
         status: SessionStatus::Idle,
         selected_model: None,
+        opencode_session_id: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
     };

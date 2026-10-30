@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     title TEXT,
     status TEXT NOT NULL,
     selected_model TEXT,
+    opencode_session_id TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -130,6 +131,10 @@ pub struct SessionRecord {
     pub status: SessionStatus,
     #[serde(default)]
     pub selected_model: Option<String>,
+    /// OpenCode-native inference identity persisted for this conversation.
+    /// It is internal routing metadata and is not serialized to API clients.
+    #[serde(default, skip_serializing)]
+    pub opencode_session_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -267,7 +272,8 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> 
 
 fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     // Columns: id(0), project_id(1), parent_session_id(2), agent(3),
-    // title(4), status(5), selected_model(6), created_at(7), updated_at(8).
+    // title(4), status(5), selected_model(6), opencode_session_id(7),
+    // created_at(8), updated_at(9).
     let parent: Option<Uuid> = row.get(2)?;
     Ok(SessionRecord {
         id: SessionId(row.get(0)?),
@@ -277,8 +283,9 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         title: row.get(4)?,
         status: status_from_string(&row.get::<_, String>(5)?)?,
         selected_model: row.get(6)?,
-        created_at: timestamp_to_datetime(row.get::<_, i64>(7)?)?,
-        updated_at: timestamp_to_datetime(row.get::<_, i64>(8)?)?,
+        opencode_session_id: row.get(7)?,
+        created_at: timestamp_to_datetime(row.get::<_, i64>(8)?)?,
+        updated_at: timestamp_to_datetime(row.get::<_, i64>(9)?)?,
     })
 }
 
@@ -415,6 +422,33 @@ impl Database {
         if !has_selected_model {
             conn.execute("ALTER TABLE sessions ADD COLUMN selected_model TEXT", [])?;
         }
+        let has_opencode_session_id = {
+            let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
+            let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+            columns
+                .collect::<rusqlite::Result<Vec<_>>>()?
+                .iter()
+                .any(|name| name == "opencode_session_id")
+        };
+        if !has_opencode_session_id {
+            conn.execute(
+                "ALTER TABLE sessions ADD COLUMN opencode_session_id TEXT",
+                [],
+            )?;
+        }
+        let missing_session_ids = {
+            let mut statement =
+                conn.prepare("SELECT id FROM sessions WHERE opencode_session_id IS NULL")?;
+            statement
+                .query_map([], |row| row.get::<_, Uuid>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for session_id in missing_session_ids {
+            conn.execute(
+                "UPDATE sessions SET opencode_session_id = ?1 WHERE id = ?2 AND opencode_session_id IS NULL",
+                params![mahcode_core::opencode_session_id(), session_id],
+            )?;
+        }
         Ok(Database {
             conn: Mutex::new(conn),
         })
@@ -515,9 +549,10 @@ impl Database {
     /// separately via [`Database::insert_message`]).
     pub fn insert_session(&self, session: &Session) -> Result<SessionId, ServerError> {
         let conn = self.lock();
+        let opencode_session_id = mahcode_core::opencode_session_id();
         conn.execute(
-            "INSERT INTO sessions (id, project_id, parent_session_id, agent, title, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO sessions (id, project_id, parent_session_id, agent, title, status, opencode_session_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 session.id.0,
                 session.project_id,
@@ -525,6 +560,7 @@ impl Database {
                 session.agent,
                 session.title,
                 status_to_string(session.status),
+                opencode_session_id,
                 session.created_at.timestamp(),
                 session.updated_at.timestamp(),
             ],
@@ -536,7 +572,7 @@ impl Database {
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();
         match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, created_at, updated_at
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
              FROM sessions WHERE id = ?1",
             params![id.0],
             session_from_row,
@@ -557,7 +593,7 @@ impl Database {
         let rows: Vec<SessionRecord> = match project_id {
             Some(pid) => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, created_at, updated_at
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
                      FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, id ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
@@ -565,7 +601,7 @@ impl Database {
             }
             None => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, created_at, updated_at
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
                      FROM sessions ORDER BY created_at ASC, id ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?

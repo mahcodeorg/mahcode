@@ -423,10 +423,15 @@ fn all_tool_kinds_collapse_to_a_single_dimmed_summary_line() {
 }
 
 #[test]
-fn tool_status_dot_is_green_or_red_and_summary_is_dimmed() {
+fn tool_status_dot_mutes_success_preserves_red_failure_and_dims_summary() {
+    let completed = ToolCardState::bash("ls").with_output("ok");
+    let failed = ToolCardState::bash("ls").with_error();
+    let running = ToolCardState::bash("ls");
+
     for (state, color) in [
-        (ToolCardState::bash("ls").with_output("ok"), theme().success),
-        (ToolCardState::bash("ls").with_error(), theme().danger),
+        (completed, theme().success_muted),
+        (failed, theme().danger),
+        (running, theme().accent),
     ] {
         let widget = ToolCardWidget {
             state: &state,
@@ -438,6 +443,8 @@ fn tool_status_dot_is_green_or_red_and_summary_is_dimmed() {
         assert_eq!(line.spans[0].style.fg, Some(color));
         assert!(line.spans[2].style.add_modifier.contains(Modifier::DIM));
     }
+
+    assert_ne!(theme().success_muted, theme().success);
 }
 
 #[test]

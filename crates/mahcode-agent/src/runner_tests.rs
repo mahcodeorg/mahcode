@@ -248,6 +248,7 @@ fn test_runner_with_config(
         workspace_root: workspace_root.to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
+        opencode_session_id: None,
     };
     let context_assembler = ContextAssembler::new(context_config);
     let runner = SessionRunner::new(
@@ -766,74 +767,52 @@ async fn test_cancellation_aborts_mid_stream() {
 }
 
 // ---------------------------------------------------------------------------
-// Max steps
+// Unbounded tool cycles
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn test_max_steps_exceeded_after_tool_calls() {
+async fn test_turn_completes_after_more_than_fifty_tool_cycles() {
     let dir = TempDir::new().unwrap();
-    let (mut runner, provider, _bus) = test_runner_with_config(
-        dir.path(),
-        RunnerConfig {
-            max_steps: 1,
-            ..Default::default()
-        },
-    );
+    let (mut runner, provider, _bus) = test_runner(dir.path());
+    const TOOL_CYCLES: usize = 51;
 
+    for index in 0..TOOL_CYCLES {
+        provider.queue_turn(ScriptedTurn {
+            tool_calls: vec![ToolCall {
+                id: format!("call-{index}"),
+                name: "read".to_string(),
+                arguments: json!({ "path": "README.md" }),
+            }],
+            ..Default::default()
+        });
+    }
     provider.queue_turn(ScriptedTurn {
-        tool_calls: vec![ToolCall {
-            id: "call-1".to_string(),
-            name: "read".to_string(),
-            arguments: json!({ "path": "README.md" }),
-        }],
+        content: vec!["finished after many tool calls".into()],
         ..Default::default()
     });
-    let read_tool = Arc::new(MockTool::new(
+    runner.tools_mut().register(Arc::new(MockTool::new(
         "read",
         "ok",
         Duration::ZERO,
         Arc::new(Mutex::new(Vec::new())),
-    ));
-    runner.tools_mut().register(read_tool);
+    )));
 
-    let err = runner
-        .run_turn(Some("read the readme"), CancellationToken::new())
+    let result = runner
+        .run_turn(Some("keep reading"), CancellationToken::new())
         .await
-        .unwrap_err();
-    match err {
-        AgentError::MaxStepsExceeded(steps) => assert_eq!(steps, 1),
-        other => panic!("expected MaxStepsExceeded(1), got {other:?}"),
+        .expect("turn should continue beyond fifty steps");
+    match result {
+        TurnResult::Completed {
+            final_message,
+            steps,
+            ..
+        } => {
+            assert_eq!(steps, TOOL_CYCLES + 1);
+            assert_eq!(final_message.content, "finished after many tool calls");
+        }
+        other => panic!("expected completed turn, got {other:?}"),
     }
-
-    // The assistant message and its tool result were still recorded so the
-    // session can be inspected or resumed after the error.
-    let messages = runner.messages();
-    assert_eq!(messages.len(), 3);
-    assert_eq!(messages[2].role, Role::Tool);
-}
-
-#[tokio::test]
-async fn test_max_steps_zero_rejects_immediately() {
-    let dir = TempDir::new().unwrap();
-    let (mut runner, provider, _bus) = test_runner_with_config(
-        dir.path(),
-        RunnerConfig {
-            max_steps: 0,
-            ..Default::default()
-        },
-    );
-
-    let err = runner
-        .run_turn(Some("no steps allowed"), CancellationToken::new())
-        .await
-        .unwrap_err();
-    match err {
-        AgentError::MaxStepsExceeded(steps) => assert_eq!(steps, 0),
-        other => panic!("expected MaxStepsExceeded(0), got {other:?}"),
-    }
-
-    // No provider request was made.
-    assert!(provider.requests().is_empty());
+    assert_eq!(provider.requests().len(), TOOL_CYCLES + 1);
 }
 
 // ---------------------------------------------------------------------------

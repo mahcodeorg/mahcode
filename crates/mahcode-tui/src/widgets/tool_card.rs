@@ -222,14 +222,14 @@ impl<'a> ToolCardWidget<'a> {
         lines
     }
 
-    /// The shared compact row: a green success dot, red failure dot, or
+    /// The shared compact row: a muted green success dot, red failure dot, or
     /// accent running dot, followed by a dimmed tool/action summary.
     fn title_line(&self, width: u16) -> Line<'static> {
         let name = self.state.tool_name.as_str();
         let (icon, icon_style) = if self.state.is_error {
             ("●", self.theme.danger)
         } else if self.state.completed || self.state.output.is_some() {
-            ("●", self.theme.success)
+            ("●", self.theme.success_muted)
         } else {
             ("●", self.theme.accent)
         };

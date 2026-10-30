@@ -407,6 +407,7 @@ impl SubagentTool {
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
             model: provider_model_name(profile.model.as_deref()),
+            opencode_session_id: Some(mahcode_core::opencode_session_id()),
         };
         let context_assembler = ContextAssembler::new(context_config);
 
@@ -497,6 +498,7 @@ impl SubagentTool {
         let workspace_root = self.workspace_root.clone();
         let system_prompt = subagent_session_prompt(&profile.system_prompt);
         let model = provider_model_name(profile.model.as_deref());
+        let opencode_session_id = Some(mahcode_core::opencode_session_id());
         let agent_name = profile.name.clone();
         let max_provider_retries = self.max_provider_retries;
         let child_instruction_files = instruction_files(&workspace_root, true);
@@ -515,6 +517,7 @@ impl SubagentTool {
                 workspace_root,
                 max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
                 model,
+                opencode_session_id,
             };
             let context_assembler = ContextAssembler::new(context_config);
             let runner = SessionRunner::new(

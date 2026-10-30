@@ -32,10 +32,6 @@ pub enum AgentError {
     #[error("no model configured for provider request")]
     MissingModel,
 
-    /// The agent exceeded its step budget (`0` steps taken).
-    #[error("max steps exceeded ({0})")]
-    MaxStepsExceeded(usize),
-
     /// The assembled context exceeds the configured token budget.
     #[error("context too large: {current_tokens} tokens > {max_tokens} max")]
     ContextTooLarge {

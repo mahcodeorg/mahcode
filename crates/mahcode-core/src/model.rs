@@ -9,8 +9,11 @@
 //! ad-hoc string munging.
 
 use std::str::FromStr;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
+use getrandom::getrandom;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -40,6 +43,47 @@ impl std::fmt::Display for SessionId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0)
     }
+}
+
+/// Mint an OpenCode-native session ID (`ses_` + 26 base62 characters).
+///
+/// The 12-character prefix is OpenCode's descending timestamp/counter layout;
+/// the 14-character suffix is random base62. Callers persist the result with
+/// the Mahcode conversation so resumed turns reuse the same ID. Legacy
+/// conversations receive a fresh ID when their database row is migrated.
+pub fn opencode_session_id() -> String {
+    const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    static CLOCK: Mutex<(u64, u64)> = Mutex::new((0, 0));
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock must be after Unix epoch")
+        .as_millis() as u64;
+    let counter = {
+        let mut clock = CLOCK.lock().expect("OpenCode ID clock mutex poisoned");
+        if clock.0 == timestamp {
+            clock.1 += 1;
+        } else {
+            *clock = (timestamp, 1);
+        }
+        clock.1
+    };
+    let descending = !(timestamp * 0x1000 + counter);
+    let bytes = descending.to_be_bytes();
+    let mut id = String::with_capacity(30);
+    id.push_str("ses_");
+    for byte in &bytes[2..] {
+        use std::fmt::Write as _;
+        write!(&mut id, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    let mut suffix = [0u8; 14];
+    getrandom(&mut suffix).expect("system randomness must be available");
+    id.extend(
+        suffix
+            .into_iter()
+            .map(|byte| BASE62[(byte % 62) as usize] as char),
+    );
+    id
 }
 
 impl FromStr for SessionId {

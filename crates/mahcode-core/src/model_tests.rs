@@ -34,6 +34,23 @@ fn session_id_display_and_from_str() {
 }
 
 #[test]
+fn opencode_session_id_has_native_prefix_and_base62_suffix() {
+    let id = opencode_session_id();
+    assert!(id.starts_with("ses_"));
+    let suffix = &id["ses_".len()..];
+    assert_eq!(suffix.len(), 26);
+    assert!(suffix[..12].bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert!(suffix[12..].bytes().all(|byte| {
+        byte.is_ascii_digit() || byte.is_ascii_uppercase() || byte.is_ascii_lowercase()
+    }));
+}
+
+#[test]
+fn opencode_session_ids_are_unique_when_minted() {
+    assert_ne!(opencode_session_id(), opencode_session_id());
+}
+
+#[test]
 fn message_id_display_and_from_str() {
     let id = MessageId::new();
     let rendered = id.to_string();

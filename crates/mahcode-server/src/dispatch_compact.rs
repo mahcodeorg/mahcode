@@ -40,14 +40,17 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
             return;
         }
     };
-    if let Err(error) = load_or_create_session(&state, session_id, "Compacted Session") {
-        publish_error(
-            &state.event_bus,
-            session_id,
-            format!("failed to load session for compaction: {error}"),
-        );
-        return;
-    }
+    let session_record = match load_or_create_session(&state, session_id, "Compacted Session") {
+        Ok((record, _)) => record,
+        Err(error) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to load session for compaction: {error}"),
+            );
+            return;
+        }
+    };
 
     let history = match load_session_history(&state.db, &session_id) {
         Ok(messages) => messages,
@@ -119,7 +122,8 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         "Summarize our conversation so far into the structured Markdown compaction checkpoint.",
     ));
 
-    let request = CompletionRequest::new(normalized_model, request_messages);
+    let mut request = CompletionRequest::new(normalized_model, request_messages);
+    request.opencode_session_id = session_record.opencode_session_id;
 
     let mut summary_buf = String::new();
     let mut thinking_buf = String::new();

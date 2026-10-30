@@ -30,6 +30,7 @@ fn base_config(workspace_root: PathBuf) -> ContextConfig {
         workspace_root,
         max_context_tokens: usize::MAX,
         model: Some("test-agent".to_string()),
+        opencode_session_id: None,
     }
 }
 
@@ -98,6 +99,7 @@ fn test_loads_instruction_files_from_disk() {
         workspace_root: dir.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
+        opencode_session_id: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -119,6 +121,7 @@ fn test_missing_instruction_file_is_skipped() {
         workspace_root: dir.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
+        opencode_session_id: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -142,6 +145,7 @@ fn test_multiple_instruction_files_are_concatenated_in_order() {
         workspace_root: dir.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
+        opencode_session_id: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -236,6 +240,19 @@ fn test_tool_definitions_propagate_to_request() {
     let request = assembler.assemble(&session, &tools).unwrap();
 
     assert_eq!(request.tools, tools);
+}
+
+#[test]
+fn assemble_propagates_opencode_session_identity_when_configured() {
+    let session = test_session();
+    let config = ContextConfig {
+        opencode_session_id: Some("ses_test".to_string()),
+        ..base_config(PathBuf::from("."))
+    };
+    let request = ContextAssembler::new(config)
+        .assemble(&session, &[])
+        .unwrap();
+    assert_eq!(request.opencode_session_id.as_deref(), Some("ses_test"));
 }
 
 // ---------------------------------------------------------------------------

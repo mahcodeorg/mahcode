@@ -30,6 +30,8 @@ pub struct TuiTheme {
     pub accent: Color,
     /// Success / positive outcomes (`#34d399`).
     pub success: Color,
+    /// Low emphasis success status, used for completed tool-card indicators.
+    pub success_muted: Color,
     /// Warnings (`#fbbf24`).
     pub warning: Color,
     /// Errors / dangerous actions (`#f87171`).
@@ -54,6 +56,7 @@ impl TuiTheme {
             text_muted: Color::Rgb(161, 161, 170),
             accent: Color::Rgb(34, 211, 238),
             success: Color::Rgb(52, 211, 153),
+            success_muted: Color::Rgb(54, 123, 94),
             warning: Color::Rgb(251, 191, 36),
             danger: Color::Rgb(248, 113, 113),
         }

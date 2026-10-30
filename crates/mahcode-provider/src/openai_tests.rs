@@ -26,7 +26,8 @@ fn config_defaults() {
 
 #[test]
 fn config_with_base_url() {
-    let config = OpenAiConfig::new("sk-test-123".to_string()).with_base_url("http://localhost:9000/v1");
+    let config =
+        OpenAiConfig::new("sk-test-123".to_string()).with_base_url("http://localhost:9000/v1");
     assert_eq!(config.base_url, "http://localhost:9000/v1");
 }
 
@@ -58,13 +59,88 @@ fn provider_with_client_stores_client() {
 }
 
 // ---------------------------------------------------------------------------
+// OpenCode session identity headers
+// ---------------------------------------------------------------------------
+
+#[test]
+fn opencode_compatibility_configures_identity_and_session_headers() {
+    let config = OpenAiConfig::new("sk-test".to_string()).with_opencode_compatibility();
+    assert_eq!(
+        config.request_headers.get("x-opencode-client"),
+        Some(&"mahcode".to_string())
+    );
+    assert_eq!(
+        config.opencode_session_id_headers,
+        vec!["x-opencode-session".to_string()]
+    );
+}
+
+#[test]
+fn default_openai_config_does_not_enable_opencode_headers() {
+    let config = OpenAiConfig::new("sk-test");
+    assert!(!config.request_headers.contains_key("x-opencode-client"));
+    assert!(config.opencode_session_id_headers.is_empty());
+}
+
+#[tokio::test]
+async fn request_emits_opencode_headers_only_when_compatibility_is_enabled() {
+    async fn capture_request_headers(config: OpenAiConfig, session_id: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 4096];
+            loop {
+                let read = socket.read(&mut chunk).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&request).to_ascii_lowercase()
+        });
+
+        let provider = OpenAiProvider::new(config.with_base_url(format!("http://{address}/v1")));
+        let request = CompletionRequest::new("model", vec![user_message("hello")])
+            .with_opencode_session_id(session_id);
+        let _stream = provider.stream(&request).await.unwrap();
+        server.await.unwrap()
+    }
+
+    let session_id = "ses_0123456789abcdefghijklmn";
+    let opencode_request = capture_request_headers(
+        OpenAiConfig::new("public").with_opencode_compatibility(),
+        session_id,
+    )
+    .await;
+    assert!(opencode_request.contains("x-opencode-client: mahcode\r\n"));
+    assert!(opencode_request.contains(&format!("x-opencode-session: {session_id}\r\n")));
+
+    let ordinary_request = capture_request_headers(OpenAiConfig::new("sk-test"), session_id).await;
+    assert!(!ordinary_request.contains("x-opencode-client:"));
+    assert!(!ordinary_request.contains("x-opencode-session:"));
+}
+
+// ---------------------------------------------------------------------------
 // Request serialization
 // ---------------------------------------------------------------------------
 
 fn test_provider() -> OpenAiProvider {
     OpenAiProvider::new(OpenAiConfig::new("sk-test".to_string()))
 }
-
 fn user_message(content: &'static str) -> Message {
     Message::user(SessionId::new(), content)
 }
@@ -72,10 +148,13 @@ fn user_message(content: &'static str) -> Message {
 #[test]
 fn request_serializes_messages() {
     let provider = test_provider();
-    let req = CompletionRequest::new("gpt-4o", vec![
-        user_message("hello"),
-        Message::system(SessionId::new(), "you are helpful"),
-    ]);
+    let req = CompletionRequest::new(
+        "gpt-4o",
+        vec![
+            user_message("hello"),
+            Message::system(SessionId::new(), "you are helpful"),
+        ],
+    );
     let body = provider.build_request_body(&req);
 
     assert_eq!(body["model"], "gpt-4o");
@@ -101,7 +180,10 @@ fn request_serializes_tools() {
     assert_eq!(body["tools"][0]["type"], "function");
     assert_eq!(body["tools"][0]["function"]["name"], "read");
     assert_eq!(body["tools"][0]["function"]["description"], "read a file");
-    assert_eq!(body["tools"][0]["function"]["parameters"], json!({"type": "object", "properties": {}}));
+    assert_eq!(
+        body["tools"][0]["function"]["parameters"],
+        json!({"type": "object", "properties": {}})
+    );
 }
 
 #[test]
@@ -112,8 +194,13 @@ fn request_serializes_temperature_and_max_tokens() {
         .with_max_tokens(1024);
     let body = provider.build_request_body(&req);
 
-    let temp = body["temperature"].as_f64().expect("temperature must be a number");
-    assert!((temp - 0.7).abs() < 0.001, "temperature should be ~0.7, got {temp}");
+    let temp = body["temperature"]
+        .as_f64()
+        .expect("temperature must be a number");
+    assert!(
+        (temp - 0.7).abs() < 0.001,
+        "temperature should be ~0.7, got {temp}"
+    );
     assert_eq!(body["max_tokens"], 1024);
 }
 
@@ -129,23 +216,32 @@ fn request_serializes_thinking_as_reasoning_effort() {
     let medium = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
         budget_tokens: Some(4096),
     });
-    assert_eq!(provider.build_request_body(&medium)["reasoning_effort"], "medium");
+    assert_eq!(
+        provider.build_request_body(&medium)["reasoning_effort"],
+        "medium"
+    );
 
     let high = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
         budget_tokens: Some(20_000),
     });
-    assert_eq!(provider.build_request_body(&high)["reasoning_effort"], "high");
+    assert_eq!(
+        provider.build_request_body(&high)["reasoning_effort"],
+        "high"
+    );
 }
 
 #[test]
 fn request_serializes_tool_message_with_call_id() {
     let provider = test_provider();
-    let req = CompletionRequest::new("gpt-4o", vec![Message::tool(
-        SessionId::new(),
-        "call_123",
-        "tool result",
-        false,
-    )]);
+    let req = CompletionRequest::new(
+        "gpt-4o",
+        vec![Message::tool(
+            SessionId::new(),
+            "call_123",
+            "tool result",
+            false,
+        )],
+    );
     let body = provider.build_request_body(&req);
 
     assert_eq!(body["messages"][0]["role"], "tool");
@@ -244,7 +340,8 @@ fn parse_tool_call_deltas_across_chunks() {
     assert_eq!(d.arguments_delta, "{");
 
     // A later chunk carries only the arguments fragment for the same call index.
-    let data2 = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"path"}}]}}]}"#;
+    let data2 =
+        r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"path"}}]}}]}"#;
     let events2 = parse_chat_completion_chunk(data2);
     assert_eq!(events2.len(), 1);
     let Ok(StreamChunk::ToolCall(d)) = &events2[0] else {
@@ -258,7 +355,8 @@ fn parse_tool_call_deltas_across_chunks() {
 
 #[test]
 fn parse_usage_chunk() {
-    let data = r#"{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50,"total_tokens":150}}"#;
+    let data =
+        r#"{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50,"total_tokens":150}}"#;
     let events = parse_chat_completion_chunk(data);
     assert_eq!(events.len(), 1);
     let Ok(StreamChunk::Usage(u)) = &events[0] else {
@@ -285,7 +383,8 @@ fn parse_malformed_json_returns_error() {
 #[test]
 fn error_response_maps_401_to_authentication() {
     let provider = test_provider();
-    let body = r#"{"error":{"message":"Invalid API key","type":"invalid_request_error","code":401}}"#;
+    let body =
+        r#"{"error":{"message":"Invalid API key","type":"invalid_request_error","code":401}}"#;
     let err = provider.handle_error_response(StatusCode::UNAUTHORIZED, body);
     assert!(matches!(err, ProviderError::Authentication(msg) if msg == "Invalid API key"));
 }
@@ -303,16 +402,19 @@ fn error_response_maps_other_status_to_api_error() {
     let provider = test_provider();
     let body = "something went wrong";
     let err = provider.handle_error_response(StatusCode::INTERNAL_SERVER_ERROR, body);
-    assert!(matches!(err, ProviderError::ApiError { status, message } if status == 500
-        && message == "something went wrong"));
+    assert!(
+        matches!(err, ProviderError::ApiError { status, message } if status == 500
+        && message == "something went wrong")
+    );
 }
 
 #[test]
 fn error_response_falls_back_to_raw_body() {
-    let err =
-        parse_error_response(StatusCode::INTERNAL_SERVER_ERROR, b"not json at all");
-    assert!(matches!(err, ProviderError::ApiError { status, message } if status == 500
-        && message == "not json at all"));
+    let err = parse_error_response(StatusCode::INTERNAL_SERVER_ERROR, b"not json at all");
+    assert!(
+        matches!(err, ProviderError::ApiError { status, message } if status == 500
+        && message == "not json at all")
+    );
 }
 
 // ---------------------------------------------------------------------------

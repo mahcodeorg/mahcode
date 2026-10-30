@@ -158,17 +158,10 @@ fn create_project(db: &Database, path: &str) -> ProjectRecord {
 fn create_session(db: &Database, project_id: &str) -> (SessionId, SessionRecord) {
     let session = Session::new("test-agent", project_id, None);
     db.insert_session(&session).expect("session inserts");
-    let record = SessionRecord {
-        id: session.id,
-        project_id: project_id.to_string(),
-        parent_session_id: None,
-        selected_model: None,
-        agent: session.agent,
-        title: session.title,
-        status: session.status,
-        created_at: session.created_at,
-        updated_at: session.updated_at,
-    };
+    let record = db
+        .get_session(&session.id)
+        .expect("session lookup succeeds")
+        .expect("session was inserted");
     (session.id, record)
 }
 
@@ -736,6 +729,7 @@ async fn wirellm_prefix_is_stripped_from_client_model() {
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].model, "main");
+    assert!(requests[0].opencode_session_id.is_some());
 }
 
 #[tokio::test]

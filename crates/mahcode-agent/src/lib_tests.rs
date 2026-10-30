@@ -37,10 +37,6 @@ fn test_agent_error_display_strings() {
         "tool execution failed: exit code 1"
     );
     assert_eq!(
-        AgentError::MaxStepsExceeded(10).to_string(),
-        "max steps exceeded (10)"
-    );
-    assert_eq!(
         AgentError::CompactionFailed("summary too long".to_string()).to_string(),
         "compaction failed: summary too long"
     );

@@ -287,18 +287,11 @@ async fn create_session(
     session.status = SessionStatus::Idle;
     session.title = payload.title;
     state.db.insert_session(&session)?;
-
-    Ok(Json(SessionRecord {
-        id: session.id,
-        project_id: session.project_id,
-        parent_session_id,
-        agent: session.agent,
-        title: session.title,
-        status: session.status,
-        selected_model: None,
-        created_at: session.created_at,
-        updated_at: session.updated_at,
-    }))
+    let record = state
+        .db
+        .get_session(&session.id)?
+        .expect("newly inserted session must be readable");
+    Ok(Json(record))
 }
 
 #[derive(Deserialize, Serialize, Default)]

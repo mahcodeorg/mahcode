@@ -44,6 +44,9 @@ pub struct OpenAiConfig {
     pub request_headers: BTreeMap<String, String>,
     /// Optional header populated with the current conversation's session ID.
     pub session_id_headers: Vec<String>,
+    /// Headers populated with the OpenCode-compatible inference session ID.
+    /// These are enabled only by [`OpenAiConfig::with_opencode_compatibility`].
+    pub opencode_session_id_headers: Vec<String>,
 }
 
 impl OpenAiConfig {
@@ -55,6 +58,7 @@ impl OpenAiConfig {
             organization: None,
             request_headers: BTreeMap::new(),
             session_id_headers: Vec::new(),
+            opencode_session_id_headers: Vec::new(),
         }
     }
 
@@ -83,6 +87,19 @@ impl OpenAiConfig {
     /// Populate `header` with the session ID of each completion request.
     pub fn with_session_id_header(mut self, header: impl Into<String>) -> Self {
         self.session_id_headers.push(header.into());
+        self
+    }
+
+    /// Configure the identity headers required by OpenCode's public inference
+    /// endpoint. Keeping this in the provider config prevents endpoint routing
+    /// code from needing to know the upstream's header names or identity value.
+    pub fn with_opencode_compatibility(mut self) -> Self {
+        self.request_headers
+            .insert("x-opencode-client".to_string(), "mahcode".to_string());
+        self.opencode_session_id_headers = ["x-opencode-session"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
         self
     }
 }
@@ -178,6 +195,8 @@ impl LlmProvider for OpenAiProvider {
         let organization = self.config.organization.clone();
         let request_headers = self.config.request_headers.clone();
         let session_id_headers = self.config.session_id_headers.clone();
+        let opencode_session_id_headers = self.config.opencode_session_id_headers.clone();
+        let opencode_session_id = req.opencode_session_id.clone();
 
         let mut request = self
             .client
@@ -196,6 +215,11 @@ impl LlmProvider for OpenAiProvider {
         if let Some(session_id) = req.messages.first().map(|message| message.session_id) {
             for name in session_id_headers {
                 request = request.header(name, session_id.to_string());
+            }
+        }
+        if let Some(opencode_session_id) = opencode_session_id {
+            for name in opencode_session_id_headers {
+                request = request.header(name, &opencode_session_id);
             }
         }
 

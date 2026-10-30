@@ -735,3 +735,17 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Tool calls now share a compact, dimmed one-line summary with a green success dot or red failure dot. Expanding reveals the full call arguments and output; long shell commands wrap, reads expose options such as offset/limit, edit and patch calls retain their diff while showing the real result/error, and write payloads stay hidden.
 - Model and session picker border cells now use the same surface background as the panel, preventing the frame from appearing detached. Added a wide-terminal render regression covering picker switches and resizes.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, targeted rustfmt, and `git diff --check` passed. Workspace-wide `cargo fmt --all -- --check` still reports pre-existing formatting differences outside the changed files.
+
+## 2026-10-30 — Remove runner limits and mute successful tool dots
+
+- Removed the runner's internal 50-step-per-turn failure limit and the production 1,000,000-token context cap. Turns now continue until completion, a user cancellation, a question handoff, or a provider/tool error; context is sent without an application-imposed token ceiling. Added a regression that completes 51 tool cycles and then returns a final answer.
+- Completed tool-card dots now use a separate muted green; failures remain red, running dots retain the accent color, and other success styling is unchanged.
+- Corrected the pending workspace `getrandom` 0.2 dependency declaration to remove an unsupported feature flag.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (395 TUI tests and the 51-cycle agent regression included), `cargo clippy --workspace --all-targets -- -D warnings`, changed-file Rust 2024 formatting, `git diff --check`, and Rust line-count check passed on `main` with the completed integration.
+
+## 2026-10-30 — Finish OpenCode free-model inference integration
+
+- OpenCode free models continue through the existing `OpenAiProvider`; provider resolution selects a validated discovered catalog entry and delegates compatibility identity to the provider config builder. The resolver does not hardcode OpenCode header names or claim OpenCode's client identity.
+- OpenCode-compatible requests identify the client as `mahcode` and send `x-opencode-session` only for discovered catalog models. Ordinary provider requests do not receive these headers.
+- Persisted per-conversation inference IDs use OpenCode's native `ses_` plus 26-character format, remain stable after database reopen, and are backfilled only for legacy sessions missing the value. Session API serialization omits this internal routing metadata.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (including 452 focused tests and 395 TUI tests), `cargo clippy --workspace --all-targets -- -D warnings`, reviewer audit, changed-file Rust 2024 formatting, `git diff --check`, and Rust line-count check passed. Live OpenCode inference was not exercised.
