@@ -118,6 +118,75 @@ fn question_write_in_keeps_spaces_and_supports_editing() {
     type_text(&mut app, "need one more", &ws_sender());
     assert!(matches!(
         app.active_modal,
-        Some(TuiModal::Question(ref question)) if question.buffer == "need one more"
+        Some(TuiModal::Question(ref question))
+            if question.buffer == "need one more" && question.focused == question.options.len()
+    ));
+}
+
+#[test]
+fn question_navigation_includes_custom_answer_row_and_typing_keeps_it_focused() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::single(
+        "Question",
+        "Pick one",
+        (1..=5).map(|n| n.to_string()).collect(),
+    )));
+
+    for _ in 0..5 {
+        app.handle_key_event(
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+            &ws_sender(),
+        );
+    }
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref question)) if question.focused == 5
+    ));
+
+    app.handle_key_event(char_key('s'), &ws_sender());
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref question))
+            if question.focused == 5 && question.buffer == "s"
+    ));
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE), &ws_sender());
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref question)) if question.focused == 4
+    ));
+}
+
+#[test]
+fn question_caret_blinks_on_app_ticks() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::single(
+        "Question",
+        "Pick one",
+        vec!["first".into()],
+    )));
+
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref question)) if !question.cursor_visible
+    ));
+    for _ in 0..14 {
+        app.tick();
+    }
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref question)) if !question.cursor_visible
+    ));
+    app.tick();
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref question)) if question.cursor_visible
+    ));
+    for _ in 0..15 {
+        app.tick();
+    }
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref question)) if !question.cursor_visible
     ));
 }

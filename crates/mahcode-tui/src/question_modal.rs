@@ -74,6 +74,10 @@ pub struct QuestionState {
     pub focused: usize,
     /// Whether the composed answer preview is visible.
     pub preview: bool,
+    /// Whether the custom-answer caret is currently visible.
+    pub cursor_visible: bool,
+    /// Ticks elapsed in the current caret blink phase.
+    pub cursor_blink_ticks: u8,
     /// Whether this is the legacy rename prompt with immediate Enter submit.
     pub mode: QuestionMode,
     /// Render tick used to blink the free-text caret.
@@ -177,22 +181,26 @@ impl QuestionState {
         if self.cursor == 0 || self.cursor > self.buffer.len() {
             return;
         }
-        let previous = self.buffer[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map(|(index, _)| index);
-        if let Some(previous) = previous {
+        if let Some((previous, _)) = self.buffer[..self.cursor].char_indices().next_back() {
             self.cursor = previous;
         }
     }
 
     /// Moves the write-in cursor one character right.
     pub fn cursor_right(&mut self) {
-        if self.cursor >= self.buffer.len() {
-            return;
+        if self.cursor < self.buffer.len() {
+            if let Some(next) = self.buffer[self.cursor..].chars().next() {
+                self.cursor += next.len_utf8();
+            }
         }
-        if let Some(next) = self.buffer[self.cursor..].chars().next() {
-            self.cursor += next.len_utf8();
+    }
+
+    /// Advances the custom-answer caret blink phase.
+    pub fn tick(&mut self) {
+        self.cursor_blink_ticks = self.cursor_blink_ticks.saturating_add(1);
+        if self.cursor_blink_ticks >= 15 {
+            self.cursor_blink_ticks = 0;
+            self.cursor_visible = !self.cursor_visible;
         }
     }
 
@@ -359,15 +367,15 @@ pub(super) fn render_question(
             Style::default().fg(theme.text_muted),
         )));
     }
-    let write_in_focused = question.focused == question.options.len();
+    let custom_focused = question.focused == question.options.len();
     lines.push(Line::from(vec![
         Span::styled(
             format!(
                 "{}{}. ",
-                if write_in_focused { "› " } else { "  " },
+                if custom_focused { "› " } else { "  " },
                 question.options.len() + 1
             ),
-            Style::default().fg(if write_in_focused {
+            Style::default().fg(if custom_focused {
                 theme.accent
             } else {
                 theme.text_muted
@@ -376,20 +384,44 @@ pub(super) fn render_question(
         Span::styled(
             "Type your own answer",
             Style::default()
-                .fg(if write_in_focused {
+                .fg(if custom_focused {
                     theme.border_active
                 } else {
                     theme.text_primary
                 })
-                .add_modifier(if write_in_focused {
+                .add_modifier(if custom_focused {
                     Modifier::BOLD
                 } else {
                     Modifier::empty()
                 }),
         ),
     ]));
-    if write_in_focused || !question.buffer.is_empty() {
-        lines.push(write_in_line(question, theme, write_in_focused));
+    if !question.buffer.is_empty() || custom_focused {
+        let cursor = question.cursor.min(question.buffer.len());
+        let cursor = (0..=cursor)
+            .rev()
+            .find(|index| question.buffer.is_char_boundary(*index))
+            .unwrap_or(0);
+        let mut spans = vec![Span::styled(
+            "     > ",
+            Style::default().fg(theme.text_muted),
+        )];
+        spans.push(Span::styled(
+            &question.buffer[..cursor],
+            Style::default().fg(theme.text_primary),
+        ));
+        if custom_focused {
+            let caret = if question.cursor_visible { "█" } else { " " };
+            spans.push(Span::styled(
+                caret,
+                Style::default().fg(theme.bg).bg(theme.accent),
+            ));
+        }
+        spans.push(Span::styled(
+            &question.buffer[cursor..],
+            Style::default().fg(theme.text_primary),
+        ));
+        lines.push(Line::from(spans));
     }
     lines.push(Line::from(""));
     let footer = if inner.width < 48 {
@@ -432,8 +464,8 @@ pub(super) fn render_question(
 /// Returns a bottom-anchored sheet sized to its content, clipped to the
 /// area above the one-row status bar and its preceding gap.
 pub(super) fn question_rect(area: Rect, question: &QuestionState) -> Rect {
-    // Align the sheet rail with the transcript's one-column inset. Centering
-    // this sheet made its left edge drift several columns right of chat cards.
+    // Align the sheet rail with the transcript's one-column inset instead of
+    // centering it independently of chat cards.
     let x = area
         .x
         .saturating_add(1)
@@ -473,10 +505,15 @@ fn question_focus_line(question: &QuestionState, width: u16) -> u16 {
             ));
         }
     }
-    row
+    if question.focused == question.options.len() {
+        row.saturating_add(1)
+    } else {
+        row
+    }
 }
 
 fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
+    let custom_focused = question.focused == question.options.len();
     if question.preview {
         let mut lines = preview_text_lines(question)
             .into_iter()
@@ -486,7 +523,6 @@ fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
         lines.push(Line::raw("↑↓ choose   Tab edit   Enter submit   Esc edit"));
         return lines;
     }
-
     let mut lines = vec![
         Line::raw(
             if question.title.is_empty() {
@@ -515,7 +551,7 @@ fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
         },
         question.options.len() + 1
     )));
-    if question.focused == question.options.len() || !question.buffer.is_empty() {
+    if !question.buffer.is_empty() || custom_focused {
         lines.push(Line::raw(write_in_measure_text(question)));
     }
     lines.push(Line::raw(""));
@@ -532,47 +568,6 @@ fn write_in_measure_text(question: &QuestionState) -> String {
         "    > █ Write your answer…".to_string()
     } else {
         format!("    > {}", question.buffer)
-    }
-}
-
-fn write_in_line(question: &QuestionState, theme: &TuiTheme, focused: bool) -> Line<'static> {
-    let prefix = Span::styled("    > ", Style::default().fg(theme.text_muted));
-    if !focused {
-        return Line::from(vec![
-            prefix,
-            Span::styled(
-                question.buffer.clone(),
-                Style::default().fg(theme.text_primary),
-            ),
-        ]);
-    }
-
-    let cursor = question.cursor.min(question.buffer.len());
-    let cursor = (0..=cursor)
-        .rev()
-        .find(|index| question.buffer.is_char_boundary(*index))
-        .unwrap_or(0);
-    let caret = if question.tick % 30 < 18 { "█" } else { " " };
-    let caret_style = Style::default().fg(theme.bg).bg(theme.accent);
-    if question.buffer.is_empty() {
-        Line::from(vec![
-            prefix,
-            Span::styled(caret, caret_style),
-            Span::styled(" Write your answer…", Style::default().fg(theme.text_muted)),
-        ])
-    } else {
-        Line::from(vec![
-            prefix,
-            Span::styled(
-                question.buffer[..cursor].to_string(),
-                Style::default().fg(theme.text_primary),
-            ),
-            Span::styled(caret, caret_style),
-            Span::styled(
-                question.buffer[cursor..].to_string(),
-                Style::default().fg(theme.text_primary),
-            ),
-        ])
     }
 }
 

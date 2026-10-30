@@ -247,7 +247,7 @@ async fn handle_run_submits_message_via_websocket() {
     // session, via the REST API.
     let project: serde_json::Value = client
         .post(format!("{base}/api/projects"))
-        .json(&json!({ "path": "/tmp/proj", "name": "proj" }))
+        .json(&json!({ "path": std::env::current_dir().expect("cwd exists"), "name": "proj" }))
         .send()
         .await
         .expect("project created")
@@ -347,7 +347,7 @@ async fn resolve_or_create_session_resumes_most_recent_session() {
 
     let project: ProjectRecord = client
         .post(format!("{base_url}/api/projects"))
-        .json(&json!({ "path": "/tmp/proj", "name": "proj" }))
+        .json(&json!({ "path": std::env::current_dir().expect("cwd exists"), "name": "proj" }))
         .send()
         .await
         .expect("project created")
@@ -412,7 +412,7 @@ async fn resolve_or_create_session_reuses_existing_project() {
 
     let project: ProjectRecord = client
         .post(format!("{base_url}/api/projects"))
-        .json(&json!({ "path": "/tmp/proj", "name": "proj" }))
+        .json(&json!({ "path": std::env::current_dir().expect("cwd exists"), "name": "proj" }))
         .send()
         .await
         .expect("project created")

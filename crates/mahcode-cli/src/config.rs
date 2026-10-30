@@ -41,6 +41,9 @@ pub struct MahcodeConfig {
     pub provider: Option<String>,
     /// Maximum retries after the initial transient provider failure.
     pub max_provider_retries: Option<usize>,
+    /// One-invocation `--model` selection, kept separate from configured defaults.
+    #[serde(skip)]
+    pub model_override: Option<String>,
 }
 
 /// User-facing metadata for one explicitly configured model.
@@ -93,22 +96,36 @@ impl Default for MahcodeConfig {
             wirellm_key: None,
             provider: None,
             max_provider_retries: Some(10),
+            model_override: None,
         }
     }
 }
 
 impl MahcodeConfig {
-    /// Apply a one-invocation model override only when its ID is configured.
+    /// Apply a one-invocation model override without changing the configured default.
     pub fn apply_model_override(&mut self, model: Option<&str>) -> Result<(), CliError> {
         if let Some(model) = model {
-            if !self.models.contains_key(model) {
+            let is_discovered_catalog_id = model.strip_prefix("opencode/").is_some_and(|slug| {
+                !slug.is_empty()
+                    && slug.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                    })
+            });
+            if !self.models.contains_key(model) && !is_discovered_catalog_id {
                 return Err(CliError::Config(format!(
                     "model '{model}' is not present in the configured models"
                 )));
             }
-            self.default_model = Some(model.to_string());
+            self.model_override = Some(model.to_string());
         }
         Ok(())
+    }
+
+    /// Selected model for this invocation, falling back to the config default.
+    pub fn selected_model(&self) -> Option<&str> {
+        self.model_override
+            .as_deref()
+            .or(self.default_model.as_deref())
     }
 
     /// Effective server port, falling back to the built-in default of 4040.

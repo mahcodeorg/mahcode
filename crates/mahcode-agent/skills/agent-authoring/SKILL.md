@@ -16,7 +16,7 @@ different harness merely because its format looks similar.
   profile in that project's agent directory. Use a personal/global directory
   only when the user explicitly requests it.
 - Mahcode: for a local agent, write only to
-  `<active-project>/.mc/agents/<name>.md`. Here “local” means inside the active
+  `<project>/.mc/agents/<name>.md`. Here “local” means inside the active
   project; “global” means under the user's home directory. The legacy
   `.mahcode/agents/` directory may still be discovered for compatibility, but
   never choose it as the destination for a newly authored profile. Global
@@ -102,7 +102,7 @@ configuration are not reproduced by Mahcode; do not imply runtime parity.
   `wirellm/main`. Do not substitute display names or aliases from another
   runtime. Check the available model catalog before writing or dispatching.
 - For a Mahcode local agent, create the parent directory if needed and write to
-  `<active-project>/.mc/agents/<name>.md` exactly. Do not use `.mahcode/agents/`
+  `<project>/.mc/agents/<name>.md` exactly. Do not use `.mahcode/agents/`
   for new files, even though older profiles there remain discoverable.
 - After writing, verify the write tool succeeded, then read the file back and
   confirm its resolved path is beneath the active project root and its format

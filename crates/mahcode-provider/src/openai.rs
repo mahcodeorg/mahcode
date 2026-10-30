@@ -6,8 +6,10 @@
 //! The SSE parsing logic lives in [`parse_chat_completion_chunk`], a pure
 //! function so it can be unit-tested deterministically without any network.
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
-use eventsource_stream::{Eventsource};
+use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,10 @@ pub struct OpenAiConfig {
     pub base_url: String,
     /// Optional organization id, sent as `OpenAI-Organization`.
     pub organization: Option<String>,
+    /// Additional trusted headers for OpenAI-compatible gateways.
+    pub request_headers: BTreeMap<String, String>,
+    /// Optional header populated with the current conversation's session ID.
+    pub session_id_headers: Vec<String>,
 }
 
 impl OpenAiConfig {
@@ -47,6 +53,8 @@ impl OpenAiConfig {
             api_key: api_key.into(),
             base_url: DEFAULT_BASE_URL.to_string(),
             organization: None,
+            request_headers: BTreeMap::new(),
+            session_id_headers: Vec::new(),
         }
     }
 
@@ -59,6 +67,22 @@ impl OpenAiConfig {
     /// Set an optional organization id.
     pub fn with_organization(mut self, organization: impl Into<String>) -> Self {
         self.organization = Some(organization.into());
+        self
+    }
+
+    /// Add a request header for a compatible provider or gateway.
+    pub fn with_request_header(
+        mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.request_headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Populate `header` with the session ID of each completion request.
+    pub fn with_session_id_header(mut self, header: impl Into<String>) -> Self {
+        self.session_id_headers.push(header.into());
         self
     }
 }
@@ -92,11 +116,7 @@ impl OpenAiProvider {
 
     /// Build the OpenAI chat-completions request body from a [`CompletionRequest`].
     pub(crate) fn build_request_body(&self, req: &CompletionRequest) -> serde_json::Value {
-        let messages: Vec<ChatMessage> = req
-            .messages
-            .iter()
-            .map(ChatMessage::from_core)
-            .collect();
+        let messages: Vec<ChatMessage> = req.messages.iter().map(ChatMessage::from_core).collect();
 
         let tools: Vec<ChatTool> = req
             .tools
@@ -122,7 +142,9 @@ impl OpenAiProvider {
             messages,
             tools,
             stream: true,
-            stream_options: StreamOptions { include_usage: true },
+            stream_options: StreamOptions {
+                include_usage: true,
+            },
             temperature: req.temperature,
             max_tokens: req.max_tokens,
             reasoning_effort,
@@ -154,6 +176,8 @@ impl LlmProvider for OpenAiProvider {
 
         let api_key = self.config.api_key.clone();
         let organization = self.config.organization.clone();
+        let request_headers = self.config.request_headers.clone();
+        let session_id_headers = self.config.session_id_headers.clone();
 
         let mut request = self
             .client
@@ -164,6 +188,15 @@ impl LlmProvider for OpenAiProvider {
 
         if let Some(org) = organization {
             request = request.header("OpenAI-Organization", org);
+        }
+
+        for (name, value) in request_headers {
+            request = request.header(name, value);
+        }
+        if let Some(session_id) = req.messages.first().map(|message| message.session_id) {
+            for name in session_id_headers {
+                request = request.header(name, session_id.to_string());
+            }
         }
 
         let response = request.send().await.map_err(ProviderError::Http)?;
@@ -308,9 +341,7 @@ struct ChatFunction {
 /// Parse a single SSE `data:` payload into zero or more stream chunks.
 ///
 /// This is a pure function so it can be unit-tested without any network.
-pub(crate) fn parse_chat_completion_chunk(
-    data: &str,
-) -> Vec<Result<StreamChunk, ProviderError>> {
+pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk, ProviderError>> {
     let trimmed = data.trim();
     if trimmed.is_empty() {
         return Vec::new();
@@ -416,6 +447,3 @@ fn reasoning_effort_for_budget(budget_tokens: u32) -> String {
         _ => "high".to_string(),
     }
 }
-
-
-

@@ -520,3 +520,25 @@ fn input_widget_cursor_aligns_with_multibyte_utf8_russian_text() {
     );
     assert_eq!(buf2.content()[row + 10].symbol(), "█");
 }
+
+#[test]
+fn input_widget_wraps_a_long_message_into_multiple_rows() {
+    let phrase = "Use Zod, Joi, or class-validator ";
+    let state = InputState {
+        buffer: phrase.repeat(8),
+        cursor: phrase.len() * 8,
+        ..Default::default()
+    };
+    let widget = InputWidget {
+        state: &state,
+        theme: &theme(),
+        view_only: false,
+    };
+
+    let (lines, _) = widget.wrapped_input(40);
+    assert!(
+        lines.len() >= 6,
+        "long composer input wraps: {}",
+        lines.len()
+    );
+}

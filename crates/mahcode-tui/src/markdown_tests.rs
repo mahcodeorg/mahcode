@@ -245,12 +245,12 @@ fn list_item_marker_replaces_continuation_indent() {
     // first line, outer frames keep indenting continuation lines.
     let text = render("- outer item\n  - inner item");
     assert_eq!(text.lines.len(), 2);
-    assert_eq!(line_text(&text.lines[0]), "• outer item");
-    assert_eq!(line_text(&text.lines[1]), "  • inner item");
+    assert_eq!(line_text(&text.lines[0]), "- outer item");
+    assert_eq!(line_text(&text.lines[1]), "  - inner item");
 
     // Blockquote prefix stacks on top of list prefixes.
     let text = render("> - item one");
-    assert_eq!(line_text(&text.lines[0]), "│ • item one");
+    assert_eq!(line_text(&text.lines[0]), "│ - item one");
 }
 
 #[test]
@@ -400,11 +400,11 @@ fn tight_list_items_keep_bold_italic_and_no_phantom_punctuation_spaces() {
     assert_eq!(text.lines.len(), 2);
     assert_eq!(
         line_text(&text.lines[0]),
-        "• New signature: fibonacci(n, depth)"
+        "- New signature: fibonacci(n, depth)"
     );
     assert_eq!(
         line_text(&text.lines[1]),
-        "• Fallback: if depth < n, computes (fibonacci(n))"
+        "- Fallback: if depth < n, computes (fibonacci(n))"
     );
     assert!(
         text.lines[0]

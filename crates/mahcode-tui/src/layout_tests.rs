@@ -141,3 +141,14 @@ fn modal_rect_handles_zero_sized_area() {
 
     assert_eq!(rect, Rect::new(0, 0, 0, 0));
 }
+
+#[test]
+fn layout_grows_the_composer_for_wrapped_input() {
+    let short = layout_with_input_rows(full_area(), None, 1);
+    let wrapped = layout_with_input_rows(full_area(), None, 4);
+
+    assert_eq!(short.input.height, 5);
+    assert_eq!(wrapped.input.height, 7);
+    assert!(wrapped.transcript.height < short.transcript.height);
+    assert_eq!(wrapped.status, short.status);
+}

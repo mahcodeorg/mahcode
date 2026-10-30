@@ -92,7 +92,7 @@ pub(crate) fn resolve_configured_model(
                     .to_string(),
             )
         })?;
-    if !state.models.contains_key(id) {
+    if !state.model_is_available(id) {
         return Err(ServerError::BadRequest(format!(
             "model '{id}' is not configured"
         )));
@@ -508,13 +508,12 @@ pub async fn dispatch_turn_with_messages(
     .with_tool_name("spawn_agent")
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id.clone())
-    .with_available_models(state.models.keys().cloned())
+    .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state.clone();
         move |model_id| {
             state
-                .models
-                .contains_key(model_id)
+                .model_is_available(model_id)
                 .then(|| resolve_provider_for_model(&state, model_id))
         }
     });
@@ -530,13 +529,12 @@ pub async fn dispatch_turn_with_messages(
     .with_result_sink(state.db.clone())
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id)
-    .with_available_models(state.models.keys().cloned())
+    .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state;
         move |model_id| {
             state
-                .models
-                .contains_key(model_id)
+                .model_is_available(model_id)
                 .then(|| resolve_provider_for_model(&state, model_id))
         }
     });

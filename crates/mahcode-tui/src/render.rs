@@ -347,32 +347,7 @@ impl App {
             areas.status.width.saturating_sub(1),
             areas.status.height,
         );
-        if let Some(retry) = self.provider_retry.as_ref().filter(|_| effective_running) {
-            let reason = retry.error.lines().next().unwrap_or_default().trim();
-            let reason: String = reason.chars().take(36).collect();
-            let retry_text = if reason.is_empty() {
-                format!(
-                    "⚠ Connection failed · retry {}/{} in {}s",
-                    retry.attempt,
-                    retry.max_retries,
-                    retry.seconds_remaining()
-                )
-            } else {
-                format!(
-                    "⚠ Connection failed ({reason}) · retry {}/{} in {}s",
-                    retry.attempt,
-                    retry.max_retries,
-                    retry.seconds_remaining()
-                )
-            };
-            Paragraph::new(Line::from(Span::styled(
-                retry_text,
-                Style::default()
-                    .fg(self.theme.warning)
-                    .add_modifier(Modifier::BOLD),
-            )))
-            .render(status_left_area, buf);
-        } else if effective_running {
+        if effective_running {
             render_running_animation(buf, status_left_area, self.animation_tick, &self.theme);
         } else {
             let left = match self.abort_state {

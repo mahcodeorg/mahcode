@@ -199,10 +199,11 @@ fn structured_question_navigation_toggle_and_single_recommendation_work() {
     state.toggle_focused();
     assert_eq!(state.selected, vec![2]);
     state.move_focus(20);
-    assert_eq!(state.focused, 3);
+    assert_eq!(state.focused, 3, "custom-answer row follows the options");
     state.move_focus(-20);
     assert_eq!(state.focused, 0);
     state.move_focus(20);
+    state.cursor_visible = true;
     assert_eq!(state.focused, state.options.len());
 }
 
@@ -300,17 +301,15 @@ fn question_custom_answer_row_is_focusable_and_shows_a_blinking_input() {
         vec![QuestionOption::new("first"), QuestionOption::new("second")],
         false,
     );
-    state.move_focus(2);
+    state.move_focus(20);
+    state.cursor_visible = true;
     assert_eq!(state.focused, state.options.len());
-
     let area = Rect::new(0, 0, 80, 24);
     let visible = render_modal(&TuiModal::Question(state.clone()), area);
-    let visible_text = buf_text(&visible);
-    assert!(visible_text.contains("› 3. Type your own answer"));
-    assert!(visible_text.contains("Write your answer"));
-    assert!(visible_text.contains("█"));
-
-    state.tick = 20;
+    let text = buf_text(&visible);
+    assert!(text.contains("› 3. Type your own answer"));
+    assert!(text.contains("█"));
+    state.cursor_visible = false;
     let hidden = render_modal(&TuiModal::Question(state), area);
     assert!(!buf_text(&hidden).contains("█"));
 }
@@ -327,7 +326,6 @@ fn question_preview_formats_choices_and_free_text_on_separate_rows() {
     state.buffer = "good it works".to_string();
     state.cursor = state.buffer.len();
     state.preview = true;
-
     let area = Rect::new(0, 0, 100, 30);
     let popup = question_modal::question_rect(area, &state);
     let buf = render_modal(&TuiModal::Question(state), area);
@@ -338,7 +336,6 @@ fn question_preview_formats_choices_and_free_text_on_separate_rows() {
                 .collect::<String>()
         })
         .collect::<Vec<_>>();
-
     assert!(
         popup.height < 12,
         "preview popup should fit its content: {popup:?}"
@@ -351,6 +348,30 @@ fn question_preview_formats_choices_and_free_text_on_separate_rows() {
     );
     assert!(lines.iter().any(|line| line.contains("Your answer")));
     assert!(lines.iter().any(|line| line.contains("good it works")));
+}
+
+#[test]
+fn question_modal_marks_custom_answer_as_focused_and_draws_caret_at_cursor() {
+    let mut state = QuestionState::single(
+        "Question",
+        "Pick one",
+        (1..=5).map(|n| n.to_string()).collect(),
+    );
+    state.focused = state.options.len();
+    state.buffer = "safely".into();
+    state.cursor = 3;
+    state.cursor_visible = true;
+    let area = Rect::new(0, 0, 80, 20);
+    let popup = question_modal::question_rect(area, &state);
+    let buf = render_modal(&TuiModal::Question(state), area);
+    assert!(buf_text(&buf).contains("› 6. Type your own answer"));
+    let caret = (popup.y..popup.y + popup.height)
+        .flat_map(|y| (popup.x..popup.x + popup.width).map(move |x| (x, y)))
+        .find(|(x, y)| buf[(*x, *y)].symbol() == "█")
+        .expect("caret is visible");
+    assert_eq!(buf[caret].fg, theme().bg);
+    assert_eq!(buf[caret].bg, theme().accent);
+    assert!(buf_text(&buf).contains("saf█ely"));
 }
 
 #[test]

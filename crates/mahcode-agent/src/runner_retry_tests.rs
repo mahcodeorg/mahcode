@@ -127,6 +127,42 @@ async fn retry_wait_is_cancellable_and_does_not_start_another_attempt() {
     assert_eq!(provider.requests().len(), 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn idle_stream_timeout_publishes_retry_and_cancels_before_next_attempt() {
+    let dir = TempDir::new().unwrap();
+    let (mut runner, provider, event_bus) = test_runner_with_config(
+        dir.path(),
+        RunnerConfig {
+            max_provider_retries: 1,
+            ..Default::default()
+        },
+    );
+    provider.queue_turn(ScriptedTurn {
+        // The mock stalls before yielding its first chunk. Tokio's paused
+        // clock advances directly to the runner's 60-second idle deadline.
+        delay_ms: 61_000,
+        ..Default::default()
+    });
+    let token = CancellationToken::new();
+    let cancel_after_retry = token.clone();
+    let mut rx = event_bus.subscribe();
+    let retry_event = tokio::spawn(async move {
+        while let Ok(event) = rx.recv().await {
+            if let SystemEvent::ProviderRetry { error, .. } = event {
+                cancel_after_retry.cancel();
+                return error;
+            }
+        }
+        panic!("runner ended without publishing a provider retry event");
+    });
+
+    let result = runner.run_turn(Some("retry a stalled stream"), token).await;
+    assert!(matches!(result, Err(AgentError::Cancelled)));
+    let error = retry_event.await.unwrap();
+    assert!(error.contains("provider stream sent no event for 60 seconds"));
+    assert_eq!(provider.requests().len(), 1);
+}
+
 #[tokio::test]
 async fn non_transient_provider_errors_are_not_retried() {
     let dir = TempDir::new().unwrap();

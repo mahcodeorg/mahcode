@@ -109,6 +109,26 @@ impl ProviderRetryStatus {
         let elapsed = self.started_at.elapsed();
         self.retry_in_seconds.saturating_sub(elapsed.as_secs())
     }
+
+    pub(crate) fn transcript_message(&self) -> String {
+        let reason = self.error.lines().next().unwrap_or_default().trim();
+        let reason: String = reason.chars().take(36).collect();
+        if reason.is_empty() {
+            format!(
+                "⚠ Connection failed · retry {}/{} in {}s",
+                self.attempt,
+                self.max_retries,
+                self.seconds_remaining()
+            )
+        } else {
+            format!(
+                "⚠ Connection failed ({reason}) · retry {}/{} in {}s",
+                self.attempt,
+                self.max_retries,
+                self.seconds_remaining()
+            )
+        }
+    }
 }
 
 /// A tool invocation tracked while its turn streams.
@@ -478,15 +498,23 @@ impl App {
     pub fn tick(&mut self) {
         self.input.tick = self.input.tick.wrapping_add(1);
         if let Some(crate::TuiModal::Question(question)) = self.active_modal.as_mut() {
-            question.tick = self.input.tick;
+            question.tick();
         }
         if self.active_session_id.is_none() || self.pending_session_switch.is_some() {
-            self.provider_retry = None;
+            self.clear_provider_retry();
+        } else if let Some(retry) = self.provider_retry.as_ref() {
+            self.transcript
+                .set_provider_retry_notice(retry.transcript_message());
         }
         self.status_hint_ttl = self.status_hint_ttl.saturating_sub(1);
         if self.status_hint_ttl == 0 {
             self.status_hint = None;
         }
+    }
+
+    pub(crate) fn clear_provider_retry(&mut self) {
+        self.provider_retry = None;
+        self.transcript.clear_provider_retry_notice();
     }
 
     /// Copies the selected transcript message (the last item when nothing is

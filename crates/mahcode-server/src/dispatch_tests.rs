@@ -86,6 +86,7 @@ pub(super) fn test_state() -> (AppState, EventBus) {
         )]
         .into_iter()
         .collect(),
+        discovered_models: Arc::default(),
         default_model: Some("wirellm/main".to_string()),
         max_provider_retries: 10,
         event_bus: event_bus.clone(),
@@ -128,6 +129,7 @@ fn fixture() -> Fixture {
         )]
         .into_iter()
         .collect(),
+        discovered_models: Arc::default(),
         default_model: Some("wirellm/main".to_string()),
         max_provider_retries: 10,
         event_bus: bus.clone(),

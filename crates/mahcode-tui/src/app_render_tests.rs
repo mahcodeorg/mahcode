@@ -505,6 +505,14 @@ fn render_shows_provider_retry_warning_and_countdown_in_orange() {
         .as_mut()
         .expect("retry state is active")
         .started_at = Instant::now() - Duration::from_secs(2);
+    app.tick();
+
+    assert!(matches!(
+        app.transcript.items().last(),
+        Some(TranscriptItem::System(notice))
+            if notice.starts_with("⚠ Connection failed (connection reset)")
+                && notice.contains("retry 2/5 in 5s")
+    ));
 
     let buf = render_app(&app, Rect::new(0, 0, 120, 40));
     let text = buf_text(&buf);

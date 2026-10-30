@@ -235,6 +235,7 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
                     KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
                 ) =>
         {
+            question.focused = question.options.len();
             question.insert_char(c);
         }
         _ => {}

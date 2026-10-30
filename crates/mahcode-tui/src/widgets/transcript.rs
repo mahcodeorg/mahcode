@@ -233,6 +233,34 @@ impl TranscriptState {
         self.rebalance_window();
     }
 
+    /// Appends or refreshes the transient provider retry notice at the end of
+    /// the transcript. Retry notices are UI state and are never persisted.
+    pub(crate) fn set_provider_retry_notice(&mut self, message: String) {
+        if let Some(TranscriptItem::System(existing)) = self.items.last_mut()
+            && existing.starts_with("⚠ Connection failed")
+        {
+            if *existing == message {
+                return;
+            }
+            *existing = message;
+            return;
+        }
+        self.clear_provider_retry_notice();
+        self.push(TranscriptItem::System(message));
+    }
+
+    /// Removes transient retry notices from the transcript.
+    pub(crate) fn clear_provider_retry_notice(&mut self) {
+        let old_len = self.items.len();
+        self.items.retain(|item| {
+            !matches!(item, TranscriptItem::System(text) if text.starts_with("⚠ Connection failed"))
+        });
+        if self.items.len() != old_len {
+            self.selected = None;
+        }
+        self.rebalance_window();
+    }
+
     /// Returns the transcript items, oldest first.
     pub fn items(&self) -> &[TranscriptItem] {
         &self.items
@@ -604,11 +632,19 @@ impl<'a> TranscriptWidget<'a> {
             }
             TranscriptItem::System(hint) => {
                 let inner_w = width.saturating_sub(3).max(1);
-                let base = Style::default().fg(if hint.starts_with("Error:") {
-                    self.theme.danger
-                } else {
-                    self.theme.text_muted
-                });
+                let base = Style::default()
+                    .fg(if hint.starts_with("Error:") {
+                        self.theme.danger
+                    } else if hint.starts_with("⚠ Connection failed") {
+                        self.theme.warning
+                    } else {
+                        self.theme.text_muted
+                    })
+                    .add_modifier(if hint.starts_with("⚠ Connection failed") {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    });
                 self.markdown_lines(hint, inner_w)
                     .into_iter()
                     .map(|line| {
@@ -618,6 +654,7 @@ impl<'a> TranscriptWidget<'a> {
                                 .map(|mut span| {
                                     span.style.fg = base.fg;
                                     span.style.bg = None;
+                                    span.style = span.style.add_modifier(base.add_modifier);
                                     span
                                 })
                                 .collect::<Vec<_>>(),

@@ -36,7 +36,7 @@ use crate::{
 };
 use mahcode_agent::{CancellationToken, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
-use mahcode_provider::LlmProvider;
+use mahcode_provider::{DiscoveredModel, LlmProvider, discover_opencode_free_models};
 use mahcode_tools::todo::TodoTool;
 
 // ---------------------------------------------------------------------------
@@ -67,6 +67,8 @@ pub struct AppState {
     pub wirellm_key: Option<String>,
     /// Models explicitly declared in the user's configuration.
     pub models: BTreeMap<String, ConfiguredModel>,
+    /// Last-known-good OpenCode free-model catalog, refreshed on CLI startup.
+    pub discovered_models: Arc<RwLock<BTreeMap<String, DiscoveredModel>>>,
     /// Optional default model; guaranteed to name an entry in `models`.
     pub default_model: Option<String>,
     /// Maximum retries after the initial transient provider failure.
@@ -85,8 +87,27 @@ impl AppState {
             .or_default()
             .clone()
     }
-}
 
+    /// Whether a model ID is configured locally or present in a discovered catalog.
+    pub fn model_is_available(&self, id: &str) -> bool {
+        self.models.contains_key(id)
+            || self.discovered_models.read().expect("discovered model catalog lock poisoned").contains_key(id)
+    }
+
+    /// Return every configured and discovered model ID, sorted and deduplicated.
+    pub fn available_model_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.models.keys().cloned().collect();
+        ids.extend(self.discovered_models.read().expect("discovered model catalog lock poisoned").keys().cloned());
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// Look up a discovered OpenCode model by its public `opencode/<id>` ID.
+    pub fn discovered_model(&self, id: &str) -> Option<DiscoveredModel> {
+        self.discovered_models.read().expect("discovered model catalog lock poisoned").get(id).cloned()
+    }
+}
 /// Live input channel and skill catalog for one running session.
 #[derive(Clone)]
 pub struct ActiveSteerSession {
@@ -122,6 +143,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sessions/{id}/overseer/runs", get(list_overseer_runs))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/models", get(list_models))
+        .route("/api/models/refresh", post(refresh_models))
         .route("/api/agents", get(list_agents))
         .route("/api/ws", get(ws_handler))
         .route("/api/mcp", post(mcp_handler))
@@ -307,7 +329,7 @@ async fn update_session(
         session.status = status;
     }
     if let Some(selected_model) = payload.selected_model.as_deref() {
-        if !state.models.contains_key(selected_model) {
+        if !state.model_is_available(selected_model) {
             return Err(ServerError::BadRequest(format!(
                 "selected_model is not configured: {selected_model}"
             )));
@@ -443,24 +465,95 @@ async fn list_overseer_runs(
 // Models & agents
 // ---------------------------------------------------------------------------
 
-/// `GET /api/models` — explicitly configured models.
+/// `GET /api/models` — configured and discovered models.
 async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo>>, ServerError> {
-    Ok(Json(
+    let mut models: Vec<ModelInfo> = state
+        .models
+        .iter()
+        .map(|(id, model)| ModelInfo {
+            id: id.clone(),
+            provider: id
+                .split_once('/')
+                .map_or("", |(provider, _)| provider)
+                .to_string(),
+            name: model.name.clone().unwrap_or_else(|| id.clone()),
+            status: "configured".to_string(),
+            is_active: state.default_model.as_deref() == Some(id.as_str()),
+        })
+        .collect();
+    models.extend(
         state
-            .models
+            .discovered_models
+            .read()
+            .expect("discovered model catalog lock poisoned")
             .iter()
+            .filter(|(id, _)| !state.models.contains_key(*id))
             .map(|(id, model)| ModelInfo {
                 id: id.clone(),
-                provider: id
-                    .split_once('/')
-                    .map_or("", |(provider, _)| provider)
-                    .to_string(),
-                name: model.name.clone().unwrap_or_else(|| id.clone()),
-                status: "configured".to_string(),
+                provider: "opencode".to_string(),
+                name: model.name.clone(),
+                status: "discovered".to_string(),
                 is_active: state.default_model.as_deref() == Some(id.as_str()),
-            })
-            .collect(),
-    ))
+            }),
+    );
+    models.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(Json(models))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelRefreshResult {
+    pub refreshed: bool,
+    pub model_count: usize,
+    pub warning: Option<String>,
+}
+
+/// `POST /api/models/refresh` — refresh OpenCode's zero-cost chat model list.
+async fn refresh_models(
+    State(state): State<AppState>,
+) -> Result<Json<ModelRefreshResult>, ServerError> {
+    match discover_opencode_free_models().await {
+        Ok(models) if !models.is_empty() => {
+            let discovered: BTreeMap<String, DiscoveredModel> = models
+                .into_iter()
+                .map(|model| (format!("opencode/{}", model.id), model))
+                .collect();
+            let count = discovered.len();
+            *state
+                .discovered_models
+                .write()
+                .expect("discovered model catalog lock poisoned") = discovered;
+            Ok(Json(ModelRefreshResult {
+                refreshed: true,
+                model_count: count,
+                warning: None,
+            }))
+        }
+        Ok(_) => Ok(Json(ModelRefreshResult {
+            refreshed: false,
+            model_count: state
+                .discovered_models
+                .read()
+                .expect("discovered model catalog lock poisoned")
+                .len(),
+            warning: Some(
+                "OpenCode returned no eligible free chat models; keeping the last known catalog"
+                    .to_string(),
+            ),
+        })),
+        Err(error) => {
+            tracing::warn!(%error, "could not refresh OpenCode model catalog; keeping last-known-good models");
+            Ok(Json(ModelRefreshResult {
+                refreshed: false,
+                model_count: state
+                    .discovered_models
+                    .read()
+                    .expect("discovered model catalog lock poisoned")
+                    .len(),
+                warning: Some(error.to_string()),
+            }))
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

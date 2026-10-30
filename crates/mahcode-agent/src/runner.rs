@@ -31,6 +31,11 @@ use mahcode_provider::{
     CompletionRequest, LlmProvider, ProviderError, StreamAccumulator, StreamChunk,
 };
 
+/// Maximum time to wait for the provider to open a stream or send its next
+/// event. A stalled stream becomes a retryable provider error instead of
+/// leaving the session in `thinking` forever.
+const PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
 // ---------------------------------------------------------------------------
 // CancellationToken
 // ---------------------------------------------------------------------------
@@ -458,7 +463,16 @@ impl SessionRunner {
                 return Err(AgentError::Cancelled);
             }
             let stream_result = tokio::select! {
-                result = self.provider.stream(request) => result,
+                result = tokio::time::timeout(
+                    PROVIDER_STREAM_IDLE_TIMEOUT,
+                    self.provider.stream(request),
+                ) => match result {
+                    Ok(result) => result,
+                    Err(_) => Err(ProviderError::Stream(format!(
+                        "provider did not open a response stream within {} seconds",
+                        PROVIDER_STREAM_IDLE_TIMEOUT.as_secs(),
+                    ))),
+                },
                 () = wait_until_cancelled(cancel_token) => return Err(AgentError::Cancelled),
             };
             let mut stream = match stream_result {
@@ -476,7 +490,18 @@ impl SessionRunner {
 
             loop {
                 let next = tokio::select! {
-                    item = stream.next() => item,
+                    item = tokio::time::timeout(PROVIDER_STREAM_IDLE_TIMEOUT, stream.next()) => {
+                        match item {
+                            Ok(item) => item,
+                            Err(_) => {
+                                stream_error = Some(ProviderError::Stream(format!(
+                                    "provider stream sent no event for {} seconds",
+                                    PROVIDER_STREAM_IDLE_TIMEOUT.as_secs(),
+                                )));
+                                break;
+                            }
+                        }
+                    },
                     () = wait_until_cancelled(cancel_token) => return Err(AgentError::Cancelled),
                 };
                 let Some(chunk_result) = next else {

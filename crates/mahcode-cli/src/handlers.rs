@@ -46,6 +46,9 @@ const TUI_TICK_RATE: Duration = Duration::from_millis(33);
 #[path = "project_session.rs"]
 mod project_session;
 use project_session::{create_session_for_current_project, resolve_or_create_session};
+#[path = "model_discovery.rs"]
+mod model_discovery;
+use model_discovery::{apply_session_model, refresh_model_catalog, validate_model_override};
 
 #[derive(Deserialize)]
 struct ModelApiInfo {
@@ -144,6 +147,7 @@ pub async fn handle_web(
     runtime_config.server_port = Some(port);
 
     ensure_daemon_running(&runtime_config, DAEMON_STARTUP_TIMEOUT)?;
+    refresh_model_catalog(&format!("http://{host}:{port}")).await;
 
     if !no_open {
         open_browser(&url)
@@ -169,20 +173,6 @@ fn tui_should_quit(key: KeyEvent, _app: &App) -> bool {
         && matches!(key.code, KeyCode::Char('c' | 'C'))
 }
 
-/// Apply a saved session model only when the daemon currently advertises it.
-/// The configured default is used when the saved choice is absent or stale.
-fn apply_session_model(app: &mut App, saved: Option<&str>, default: Option<&str>) {
-    app.configured_default_model = default.map(str::to_string);
-    let selected = saved
-        .filter(|id| app.available_models.iter().any(|model| model.id == *id))
-        .or_else(|| default.filter(|id| app.available_models.iter().any(|model| model.id == *id)));
-    app.active_model = selected.map(str::to_string);
-    app.input.model_label = selected
-        .and_then(|id| app.available_models.iter().find(|model| model.id == id))
-        .map(|model| mahcode_tui::widgets::input::format_model_label(&model.provider, &model.name))
-        .unwrap_or_default();
-}
-
 /// Ensure a daemon is running, then enter terminal raw mode, connect the
 /// WebSocket client to the daemon, and run the [`App`] event loop until the
 /// user quits (`Ctrl+C`) or the connection drops.
@@ -204,6 +194,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
 
     let base_url = format!("http://{host}:{port}");
+    refresh_model_catalog(&base_url).await;
+    validate_model_override(&base_url, config.model_override.as_deref()).await?;
     let ws_url = format!("ws://{host}:{port}/api/ws");
 
     // When no session was requested on the command line, resume the most
@@ -305,8 +297,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             })
             .collect();
         let configured_default = config
-            .default_model
-            .as_deref()
+            .selected_model()
             .filter(|id| app.available_models.iter().any(|model| model.id == *id));
         let saved_model = get_json::<SessionRecord>(
             &http_client,
@@ -315,7 +306,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         .await
         .ok()
         .and_then(|record| record.selected_model);
-        apply_session_model(&mut app, saved_model.as_deref(), configured_default);
+        apply_session_model(
+            &mut app,
+            config.model_override.as_deref().or(saved_model.as_deref()),
+            configured_default,
+        );
     }
 
     // Load the initial session's persisted message history (including thinking
@@ -474,13 +469,16 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         app.session_history_loading = load_history;
                         app.set_available_skills(Vec::new());
                         let default_model = config
-                            .default_model
-                            .as_deref()
+                            .selected_model()
                             .filter(|id| app.available_models.iter().any(|model| model.id == *id));
                         let pending_model = pending_model_selections
                             .get(&new_id)
                             .map(String::as_str);
-                        apply_session_model(&mut app, pending_model, default_model);
+apply_session_model(
+                            &mut app,
+                            config.model_override.as_deref().or(pending_model),
+                            default_model,
+                        );
                         // Mark the target immediately so the key handler does
                         // not schedule this same switch repeatedly.
                         subscribed_session = Some(new_id);
@@ -567,14 +565,17 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     if let Ok(session) = result {
                         app.is_running = session.status == mahcode_core::SessionStatus::Running;
                         let default_model = config
-                            .default_model
-                            .as_deref()
+                            .selected_model()
                             .filter(|id| app.available_models.iter().any(|model| model.id == *id));
                         let saved_model = pending_model_selections
                             .get(&new_id)
                             .map(String::as_str)
                             .or(session.selected_model.as_deref());
-                        apply_session_model(&mut app, saved_model, default_model);
+                        apply_session_model(
+                            &mut app,
+                            config.model_override.as_deref().or(saved_model),
+                            default_model,
+                        );
                     }
                 }
             },
@@ -752,6 +753,8 @@ pub async fn handle_run(
     let host = config.server_host();
     let port = config.server_port();
     let base_url = format!("http://{host}:{port}");
+refresh_model_catalog(&base_url).await;
+    validate_model_override(&base_url, config.model_override.as_deref()).await?;
     let ws_url = format!("ws://{host}:{port}/api/ws");
     let session_id = match continued_session {
         Some(session_id) => session_id,
@@ -793,7 +796,7 @@ fn run_message_command(
         session_id,
         content,
         message_id: None,
-        model: config.default_model.clone(),
+        model: config.selected_model().map(str::to_string),
     }
 }
 

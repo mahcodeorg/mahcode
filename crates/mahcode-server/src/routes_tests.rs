@@ -65,6 +65,7 @@ async fn harness_with_models(
         wirellm_url: None,
         wirellm_key: None,
         models,
+        discovered_models: Arc::default(),
         default_model: None,
         max_provider_retries: 10,
         event_bus: Default::default(),
@@ -93,6 +94,7 @@ async fn session_todo_tool_is_shared_across_turn_registries() {
         wirellm_url: None,
         wirellm_key: None,
         models: Default::default(),
+        discovered_models: Arc::default(),
         default_model: None,
         max_provider_retries: 10,
         event_bus: Default::default(),
@@ -320,7 +322,7 @@ async fn session_lifecycle() {
         body.get("title").and_then(Value::as_str),
         Some("first session")
     );
-    assert_eq!(body.get("status").and_then(Value::as_str), Some("running"));
+    assert_eq!(body.get("status").and_then(Value::as_str), Some("idle"));
     assert_eq!(
         body.get("project_id").and_then(Value::as_str),
         Some(&*project_id)

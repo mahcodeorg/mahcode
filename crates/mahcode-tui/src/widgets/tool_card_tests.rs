@@ -96,7 +96,7 @@ fn tool_card_title_shows_status_icon_and_argument() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("✓ read Cargo.toml"));
+    assert!(text.contains("→ Explored: 1 read"));
     assert!(!text.contains("Read "));
     assert!(!text.contains("content"));
 
@@ -269,7 +269,7 @@ fn read_card_hides_contents_until_expanded() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("✓ read src/main.rs"));
+    assert!(text.contains("→ Explored: 1 read"));
     assert!(!text.contains("fn main()"));
 
     let mut expanded = state;

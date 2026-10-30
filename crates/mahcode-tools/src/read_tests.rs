@@ -96,17 +96,28 @@ async fn read_existing_file_returns_numbered_lines() {
 #[tokio::test]
 async fn read_offset_and_limit_paginate_lines() {
     let workspace = fresh_workspace("pagination");
-    let content = (1..=10).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n") + "\n";
+    let content = (1..=10)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
     write_file(&workspace, "data.txt", &content);
 
     let tool = ReadTool;
     let ctx = test_ctx(&workspace);
     let result = tool
-        .execute(&ctx, "call-2", json!({ "path": "data.txt", "offset": 3, "limit": 4 }))
+        .execute(
+            &ctx,
+            "call-2",
+            json!({ "path": "data.txt", "offset": 3, "limit": 4 }),
+        )
         .await
         .expect("read should succeed");
 
-    assert_eq!(result.output, "3: line 3\n4: line 4\n5: line 5\n6: line 6\n");
+    assert_eq!(
+        result.output,
+        "3: line 3\n4: line 4\n5: line 5\n6: line 6\n"
+    );
 }
 
 #[tokio::test]
@@ -132,7 +143,11 @@ async fn read_offset_beyond_end_returns_empty_output() {
     let tool = ReadTool;
     let ctx = test_ctx(&workspace);
     let result = tool
-        .execute(&ctx, "call-4", json!({ "path": "notes.txt", "offset": 100 }))
+        .execute(
+            &ctx,
+            "call-4",
+            json!({ "path": "notes.txt", "offset": 100 }),
+        )
         .await
         .expect("read should succeed");
 
@@ -207,14 +222,14 @@ async fn read_path_outside_workspace_is_rejected() {
         .execute(&ctx, "call-8", json!({ "path": "/etc/passwd" }))
         .await
         .unwrap_err();
-    assert!(matches!(err, ToolError::ExecutionFailed(_)));
+    assert!(matches!(err, ToolError::InvalidArguments(_)));
 
     // Relative path escaping the workspace.
     let err = tool
         .execute(&ctx, "call-9", json!({ "path": "../outside.txt" }))
         .await
         .unwrap_err();
-    assert!(matches!(err, ToolError::ExecutionFailed(_)));
+    assert!(matches!(err, ToolError::InvalidArguments(_)));
 }
 
 #[tokio::test]
