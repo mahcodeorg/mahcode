@@ -707,3 +707,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, targeted `rustfmt`, and `git diff --check` passed. Tests were not run. Installed the release CLI at `/Users/nc/.cargo/bin/mahcode`; restarted the local daemon and confirmed health plus eight discovered OpenCode models.
 
 - Final verification for the integration: `cargo check --workspace`, `cargo test --workspace` (378 passed), `cargo clippy --workspace --all-targets -- -D warnings`, and `git diff --check` passed. Added coverage for multiline composer wrapping and layout growth. Branch audit found no omitted local work: the clipboard and queue/steer branches are already ancestors of `main`; the only additional two-commit work was the OpenCode model/retry branch now included in this merge. Mainline popup alignment and compact composer changes were already present in the merged history.
+
+## 2026-10-30 — Mainline merge, regression checks, and local install
+
+- Integrated the two OpenCode model-discovery/retry commits into `main`. Branch audit confirmed `codex/mcp-interoperability`, `codex/tui-clipboard`, and `codex/tui-queue-steer` are also ancestors of `main`; no local branch commits were omitted. This repository uses `main`; there is no `master` branch.
+- Added regression coverage for multiline composer wrapping and dynamic composer height. Updated stale assertions for current project-scoped sessions, idle session creation, compact read cards, markdown list markers, and path-boundary errors.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (378 passed), `cargo clippy --workspace --all-targets -- -D warnings`, `git diff --check`, and the Rust line-count check (all files below 1,000 lines) passed.
+- Installed the release CLI at `/Users/nc/.cargo/bin/mahcode`, restarted the daemon on `127.0.0.1:4040`, and confirmed `/api/health` returns `ok`. The `mahcode` SSH identity is configured only in this repository's `.git/config`.
