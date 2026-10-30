@@ -1,18 +1,13 @@
 //! Unit tests for centralized path resolution (`path.rs`).
-//!
-//! Lives in a sibling file per the project's mandatory test-separation rule:
-//! never at the bottom of `path.rs`.
 
 use super::*;
 
-use std::path::PathBuf;
 use std::fs;
+use std::sync::{Arc, Mutex};
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
+use mahcode_core::tool::{PermissionGrant, ToolPermissionService};
+use mahcode_core::{MessageId, SessionId};
 
-/// Fresh workspace directory for a single test.
 fn fresh_workspace(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mahcode-path-tests-{name}"));
     let _ = fs::remove_dir_all(&dir);
@@ -20,17 +15,17 @@ fn fresh_workspace(name: &str) -> PathBuf {
     dir
 }
 
-// ---------------------------------------------------------------------------
-// resolve_path
-// ---------------------------------------------------------------------------
-
 #[test]
 fn resolve_relative_path_inside_workspace() {
     let workspace = fresh_workspace("relative");
     fs::write(workspace.join("notes.txt"), "hello\n").expect("write fixture");
 
-    let resolved = resolve_path(&workspace, "notes.txt").expect("resolve should succeed");
-    assert_eq!(resolved, fs::canonicalize(&workspace).unwrap().join("notes.txt"));
+    let resolved = resolve_path(&workspace, "notes.txt", PermissionCapability::Read)
+        .expect("resolve should succeed");
+    assert_eq!(
+        resolved,
+        fs::canonicalize(&workspace).unwrap().join("notes.txt")
+    );
     assert!(resolved.is_absolute());
 }
 
@@ -40,14 +35,20 @@ fn resolve_absolute_path_inside_workspace() {
     fs::write(workspace.join("notes.txt"), "hello\n").expect("write fixture");
 
     let abs = fs::canonicalize(&workspace).unwrap().join("notes.txt");
-    let resolved = resolve_path(&workspace, &abs.to_string_lossy()).expect("resolve should succeed");
+    let resolved = resolve_path(
+        &workspace,
+        &abs.to_string_lossy(),
+        PermissionCapability::Read,
+    )
+    .expect("resolve should succeed");
     assert_eq!(resolved, abs);
 }
 
 #[test]
 fn resolve_dot_refers_to_workspace_itself() {
     let workspace = fresh_workspace("dot");
-    let resolved = resolve_path(&workspace, ".").expect("resolve should succeed");
+    let resolved =
+        resolve_path(&workspace, ".", PermissionCapability::Read).expect("resolve should succeed");
     assert_eq!(resolved, fs::canonicalize(&workspace).unwrap());
 }
 
@@ -56,18 +57,25 @@ fn resolve_nonexistent_file_in_existing_parent_does_not_create_it() {
     let workspace = fresh_workspace("nonexistent");
     fs::create_dir_all(workspace.join("src")).expect("create fixture dir");
 
-    let resolved = resolve_path(&workspace, "src/new_file.rs").expect("resolve should succeed");
+    let resolved = resolve_path(&workspace, "src/new_file.rs", PermissionCapability::Write)
+        .expect("resolve should succeed");
     assert_eq!(
         resolved,
-        fs::canonicalize(workspace.join("src")).unwrap().join("new_file.rs")
+        fs::canonicalize(workspace.join("src"))
+            .unwrap()
+            .join("new_file.rs")
     );
-    assert!(!resolved.exists(), "resolve_path must not create anything on disk");
+    assert!(
+        !resolved.exists(),
+        "resolve_path must not create anything on disk"
+    );
 }
 
 #[test]
 fn resolve_deeply_nested_nonexistent_path() {
     let workspace = fresh_workspace("deep");
-    let resolved = resolve_path(&workspace, "a/b/c/deep.txt").expect("resolve should succeed");
+    let resolved = resolve_path(&workspace, "a/b/c/deep.txt", PermissionCapability::Write)
+        .expect("resolve should succeed");
     assert_eq!(
         resolved,
         fs::canonicalize(&workspace).unwrap().join("a/b/c/deep.txt")
@@ -76,44 +84,290 @@ fn resolve_deeply_nested_nonexistent_path() {
 }
 
 #[test]
-fn reject_relative_path_escaping_workspace() {
+fn normalize_dotdot_in_missing_suffix_before_checking_workspace_boundary() {
+    let workspace = fresh_workspace("missing-dotdot");
+
+    let inside = resolve_path(&workspace, "new/../inside.txt", PermissionCapability::Write)
+        .expect("normalized path should remain inside workspace");
+    assert_eq!(
+        inside,
+        fs::canonicalize(&workspace).unwrap().join("inside.txt")
+    );
+
+    let error = resolve_path(
+        &workspace,
+        "new/../../outside.txt",
+        PermissionCapability::Write,
+    )
+    .expect_err("normalized path should request permission outside workspace");
+    assert!(matches!(error, ToolError::PermissionRequired { .. }));
+}
+
+#[test]
+fn outside_path_returns_canonical_permission_request() {
+    let workspace = fresh_workspace("outside");
+    let outside = fresh_workspace("outside-target");
+    let target = outside.join("nested").join("file.txt");
+    fs::create_dir_all(target.parent().unwrap()).expect("create outside target directory");
+
+    let error = resolve_path(
+        &workspace,
+        &target.to_string_lossy(),
+        PermissionCapability::Read,
+    )
+    .expect_err("outside path should request permission");
+    let ToolError::PermissionRequired {
+        canonical_path,
+        suggested_directory,
+        capability,
+    } = error
+    else {
+        panic!("expected permission request, got {error:?}");
+    };
+    assert_eq!(canonical_path, target.to_string_lossy());
+    assert_eq!(
+        suggested_directory,
+        fs::canonicalize(target.parent().unwrap())
+            .unwrap()
+            .to_string_lossy()
+    );
+    assert_eq!(capability, PermissionCapability::Read);
+}
+
+#[test]
+fn relative_path_escaping_workspace_requests_permission() {
     let workspace = fresh_workspace("traversal-relative");
+    let target = workspace.parent().unwrap().join("outside.txt");
 
-    let err = resolve_path(&workspace, "../outside.txt")
-        .expect_err("traversal should be rejected");
-    assert!(err.contains("escapes the workspace directory"));
-    assert!(!std::env::temp_dir().join("outside.txt").exists());
+    let error = resolve_path(&workspace, "../outside.txt", PermissionCapability::Write)
+        .expect_err("traversal should require permission");
+    assert!(matches!(
+        error,
+        ToolError::PermissionRequired {
+            capability: PermissionCapability::Write,
+            ..
+        }
+    ));
+    assert!(!target.exists());
 }
 
 #[test]
-fn reject_absolute_path_outside_workspace() {
-    let workspace = fresh_workspace("traversal-absolute");
-
-    let err = resolve_path(&workspace, "/etc/passwd")
-        .expect_err("absolute path outside workspace should be rejected");
-    assert!(err.contains("escapes the workspace directory"));
-}
-
-#[test]
-fn reject_symlink_escaping_workspace() {
+fn symlink_escaping_workspace_requests_permission_for_canonical_target() {
     let workspace = fresh_workspace("symlink");
-    let outside = std::env::temp_dir().join("mahcode-path-tests-symlink-outside.txt");
+    let outside = fresh_workspace("symlink-outside").join("secret.txt");
     fs::write(&outside, "secret\n").expect("write outside fixture");
+    symlink_for_test(&outside, &workspace.join("escape"));
 
-    // A symlink inside the workspace pointing outside must be rejected.
-    fs::symlink(&outside, workspace.join("escape")).expect("create symlink");
-
-    let err = resolve_path(&workspace, "escape")
-        .expect_err("symlink escape should be rejected");
-    assert!(err.contains("escapes the workspace directory"));
+    let error = resolve_path(&workspace, "escape", PermissionCapability::Read)
+        .expect_err("symlink escape should request permission");
+    assert!(matches!(
+        error,
+        ToolError::PermissionRequired { canonical_path, .. }
+            if canonical_path == fs::canonicalize(outside).unwrap().to_string_lossy()
+    ));
 }
 
 #[test]
-fn reject_nonexistent_workspace() {
-    let missing = std::env::temp_dir().join("mahcode-path-tests-missing-workspace");
-    let _ = fs::remove_dir_all(&missing);
+fn directory_permission_grant_uses_component_containment() {
+    let grant = PermissionGrant {
+        canonical_directory: PathBuf::from("/Users/nc/.codex/skills"),
+        capability: PermissionCapability::Read,
+    };
+    assert!(grant.covers(
+        Path::new("/Users/nc/.codex/skills/typescript-review/SKILL.md"),
+        PermissionCapability::Read
+    ));
+    assert!(!grant.covers(
+        Path::new("/Users/nc/.codex/skills-other/SKILL.md"),
+        PermissionCapability::Read
+    ));
+    assert!(!grant.covers(
+        Path::new("/Users/nc/.codex/skills/SKILL.md"),
+        PermissionCapability::Write
+    ));
+}
 
-    let err = resolve_path(&missing, "notes.txt")
-        .expect_err("missing workspace should be rejected");
-    assert!(err.contains("workspace directory is not accessible"));
+#[cfg(unix)]
+fn symlink_for_test(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).expect("create symlink");
+}
+
+#[cfg(windows)]
+fn symlink_for_test(target: &Path, link: &Path) {
+    std::os::windows::fs::symlink_file(target, link).expect("create symlink");
+}
+
+#[derive(Clone)]
+struct FixedPermissionService {
+    decision: PermissionDecision,
+    received: Arc<Mutex<Option<PermissionRequest>>>,
+}
+
+impl ToolPermissionService for FixedPermissionService {
+    fn request_permission<'a>(
+        &'a self,
+        request: PermissionRequest,
+        cancellation_flag: Arc<std::sync::atomic::AtomicBool>,
+    ) -> mahcode_core::tool::BoxFuture<'a, Result<PermissionDecision, ToolError>> {
+        *self.received.lock().unwrap() = Some(request);
+        Box::pin(async move {
+            if cancellation_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(ToolError::Cancelled);
+            }
+            Ok(self.decision)
+        })
+    }
+}
+
+#[tokio::test]
+async fn permission_service_receives_exact_call_and_can_allow_once() {
+    let workspace = fresh_workspace("service");
+    let outside = fresh_workspace("service-outside").join("file.txt");
+    let service = Arc::new(FixedPermissionService {
+        decision: PermissionDecision::AllowOnce,
+        received: Arc::new(Mutex::new(None)),
+    });
+    let session_id = SessionId::new();
+    let message_id = MessageId::new();
+    let ctx = ToolContext::new(session_id, message_id, workspace.clone())
+        .with_permission_service(service.clone());
+
+    let args = serde_json::json!({"path": outside, "limit": 12});
+    let resolved = resolve_path_with_permission(
+        &ctx,
+        "call-42",
+        "read",
+        args.clone(),
+        args["path"].as_str().unwrap(),
+        PermissionCapability::Read,
+    )
+    .await
+    .expect("permission should allow this call");
+    assert_eq!(resolved, outside);
+
+    let request = service
+        .received
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("request captured");
+    assert_eq!(request.session_id, session_id);
+    assert_eq!(request.prompt_session_id, session_id);
+    assert_eq!(request.message_id, message_id);
+    assert_eq!(request.call_id, "call-42");
+    assert_eq!(request.tool_name, "read");
+    assert_eq!(request.arguments, args);
+    assert_eq!(request.capability, PermissionCapability::Read);
+    assert!(!request.protected_path);
+    assert_eq!(request.canonical_target, outside);
+}
+
+#[tokio::test]
+async fn permission_service_denial_stops_operation() {
+    let workspace = fresh_workspace("deny-service");
+    let outside = fresh_workspace("deny-outside").join("file.txt");
+    let service = Arc::new(FixedPermissionService {
+        decision: PermissionDecision::Deny,
+        received: Arc::new(Mutex::new(None)),
+    });
+    let ctx = ToolContext::new(SessionId::new(), MessageId::new(), workspace)
+        .with_permission_service(service);
+
+    let error = resolve_path_with_permission(
+        &ctx,
+        "call-denied",
+        "write",
+        serde_json::json!({"path": outside}),
+        &outside.to_string_lossy(),
+        PermissionCapability::Write,
+    )
+    .await
+    .expect_err("denied permission must stop the operation");
+    assert!(matches!(error, ToolError::PermissionDenied { .. }));
+}
+
+#[tokio::test]
+async fn permission_service_waiter_observes_cancellation_flag() {
+    let workspace = fresh_workspace("cancel-service");
+    let outside = fresh_workspace("cancel-outside").join("file.txt");
+    let service = Arc::new(FixedPermissionService {
+        decision: PermissionDecision::AllowOnce,
+        received: Arc::new(Mutex::new(None)),
+    });
+    let ctx = ToolContext::new(SessionId::new(), MessageId::new(), workspace)
+        .with_permission_service(service);
+    ctx.cancel();
+
+    let error = resolve_path_with_permission(
+        &ctx,
+        "call-cancelled",
+        "read",
+        serde_json::json!({"path": outside}),
+        &outside.to_string_lossy(),
+        PermissionCapability::Read,
+    )
+    .await
+    .expect_err("cancelled operations should not proceed");
+    assert_eq!(error, ToolError::Cancelled);
+}
+
+#[tokio::test]
+async fn workspace_env_requires_read_and_write_permission_without_service() {
+    let workspace = fresh_workspace("env-permission-required");
+    let env_path = workspace.join(".env");
+    fs::write(&env_path, "SECRET=value\n").expect("write fixture");
+    let ctx = ToolContext::new(SessionId::new(), MessageId::new(), workspace);
+
+    for capability in [PermissionCapability::Read, PermissionCapability::Write] {
+        let error = resolve_path_with_permission(
+            &ctx,
+            "env-call",
+            "read",
+            serde_json::json!({"path": ".env"}),
+            ".env",
+            capability,
+        )
+        .await
+        .expect_err("protected env access requires explicit permission");
+        assert!(matches!(
+            error,
+            ToolError::PermissionRequired { capability: actual, .. } if actual == capability
+        ));
+    }
+}
+
+#[tokio::test]
+async fn workspace_env_permission_request_is_marked_protected() {
+    let workspace = fresh_workspace("env-service");
+    let env_path = workspace.join(".env");
+    fs::write(&env_path, "SECRET=value\n").expect("write fixture");
+    let service = Arc::new(FixedPermissionService {
+        decision: PermissionDecision::AllowOnce,
+        received: Arc::new(Mutex::new(None)),
+    });
+    let ctx = ToolContext::new(SessionId::new(), MessageId::new(), workspace.clone())
+        .with_permission_service(service.clone());
+
+    let resolved = resolve_path_with_permission(
+        &ctx,
+        "env-call",
+        "read",
+        serde_json::json!({"path": ".env"}),
+        ".env",
+        PermissionCapability::Read,
+    )
+    .await
+    .expect("explicit approval should permit the current operation");
+    assert_eq!(resolved, fs::canonicalize(env_path).unwrap());
+    let request = service
+        .received
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("request captured");
+    assert!(request.protected_path);
+    assert_eq!(
+        request.suggested_directory,
+        fs::canonicalize(workspace).unwrap()
+    );
 }

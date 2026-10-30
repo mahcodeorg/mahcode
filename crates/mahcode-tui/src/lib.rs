@@ -46,7 +46,9 @@ pub mod layout;
 pub use layout::{LayoutAreas, layout, modal_rect};
 
 pub mod modals;
-pub use modals::{ModalWidget, QuestionMode, QuestionOption, QuestionState, TuiModal};
+pub use modals::{
+    ModalWidget, PermissionPromptState, QuestionMode, QuestionOption, QuestionState, TuiModal,
+};
 
 pub mod app;
 pub use app::{AbortState, App, OverseerRunInfo, QueuedMessage, SidePanelMode, SubagentInfo};

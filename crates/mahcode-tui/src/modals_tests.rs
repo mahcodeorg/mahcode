@@ -429,6 +429,45 @@ fn question_modal_clips_long_option_lists_to_available_bottom_viewport() {
 }
 
 #[test]
+fn permission_modal_shows_redacted_scope_and_all_three_decisions() {
+    let prompt = PermissionPromptState::new(
+        SessionId::new(),
+        SessionId::new(),
+        "permission-1",
+        "read",
+        "/outside/notes.txt",
+        "/outside",
+        mahcode_core::PermissionCapability::Read,
+    );
+    let buf = render_modal(&TuiModal::Permission(prompt), Rect::new(0, 0, 100, 30));
+    let text = buf_text(&buf);
+    assert!(text.contains("read requests read access"));
+    assert!(text.contains("/outside/notes.txt"));
+    assert!(text.contains("/outside"));
+    assert!(text.contains("Allow once"));
+    assert!(text.contains("Always allow in /outside"));
+    assert!(text.contains("Deny"));
+    assert!(text.contains("Permission request"));
+}
+
+#[test]
+fn permission_modal_explains_that_env_approval_is_file_scoped() {
+    let prompt = PermissionPromptState::new(
+        SessionId::new(),
+        SessionId::new(),
+        "permission-env",
+        "read",
+        "/project/.env",
+        "/project",
+        mahcode_core::PermissionCapability::Read,
+    );
+    let buf = render_modal(&TuiModal::Permission(prompt), Rect::new(0, 0, 100, 30));
+    let text = buf_text(&buf);
+    assert!(text.contains("Always allow this .env file"));
+    assert!(!text.contains("Always allow in /project"));
+}
+
+#[test]
 fn modal_title_falls_back_to_variant_name() {
     let buf = render_modal(
         &TuiModal::Question(QuestionState::default()),

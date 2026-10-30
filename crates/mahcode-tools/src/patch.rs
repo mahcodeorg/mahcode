@@ -8,10 +8,10 @@
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::path::resolve_path;
+use crate::path::resolve_path_with_permission;
 
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
+use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
 
 // ---------------------------------------------------------------------------
 // PatchArgs
@@ -46,7 +46,7 @@ impl AsyncTool for PatchTool {
     }
 
     fn description(&self) -> &str {
-        "Applies a unified diff patch to a file. Supports standard unified diff format with hunk headers, context lines, deletions, and additions."
+        "Apply a unified diff patch to a file. Relative paths start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for write permission. Supports standard unified diff hunks."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -55,7 +55,7 @@ impl AsyncTool for PatchTool {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "The path of the file to patch."
+                    "description": "Path to the file. Relative paths start at the workspace root; absolute and `~` paths outside it pause for write permission."
                 },
                 "patch": {
                     "type": "string",
@@ -73,6 +73,7 @@ impl AsyncTool for PatchTool {
         params: serde_json::Value,
     ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
         Box::pin(async move {
+            let original_arguments = params.clone();
             let args: PatchArgs = serde_json::from_value(params).map_err(|e| {
                 ToolError::InvalidArguments(format!("failed to parse patch arguments: {e}"))
             })?;
@@ -81,12 +82,23 @@ impl AsyncTool for PatchTool {
                 return Err(ToolError::Cancelled);
             }
 
-            let resolved = match resolve_path(&ctx.workspace_dir, &args.path) {
+            let resolved = match resolve_path_with_permission(
+                ctx,
+                call_id,
+                self.name(),
+                original_arguments,
+                &args.path,
+                PermissionCapability::Write,
+            )
+            .await
+            {
                 Ok(resolved) => resolved,
-                Err(msg) => {
+                Err(error @ ToolError::PermissionRequired { .. })
+                | Err(error @ ToolError::PermissionDenied { .. }) => return Err(error),
+                Err(error) => {
                     return Ok(ToolResult {
                         call_id: call_id.to_string(),
-                        output: msg,
+                        output: error.to_string(),
                         is_error: true,
                     });
                 }
@@ -103,17 +115,12 @@ impl AsyncTool for PatchTool {
                 }
             };
 
-            let content = if tokio::fs::try_exists(&resolved)
-                .await
-                .map_err(|e| {
-                    ToolError::ExecutionFailed(format!("failed to stat '{}': {e}", args.path))
+            let content = if tokio::fs::try_exists(&resolved).await.map_err(|e| {
+                ToolError::ExecutionFailed(format!("failed to stat '{}': {e}", args.path))
+            })? {
+                tokio::fs::read_to_string(&resolved).await.map_err(|e| {
+                    ToolError::ExecutionFailed(format!("failed to read '{}': {e}", args.path))
                 })?
-            {
-                tokio::fs::read_to_string(&resolved)
-                    .await
-                    .map_err(|e| {
-                        ToolError::ExecutionFailed(format!("failed to read '{}': {e}", args.path))
-                    })?
             } else {
                 // Creating a new file: patch against empty content.
                 String::new()
@@ -195,9 +202,8 @@ fn parse_patch(patch: &str) -> Result<Vec<Hunk>, String> {
             if let Some(hunk) = current.take() {
                 hunks.push(validate_hunk(hunk)?);
             }
-            let header = parse_hunk_header(raw_line).ok_or_else(|| {
-                format!("malformed hunk header: {raw_line}")
-            })?;
+            let header = parse_hunk_header(raw_line)
+                .ok_or_else(|| format!("malformed hunk header: {raw_line}"))?;
             current = Some(Hunk {
                 header,
                 lines: Vec::new(),
@@ -215,7 +221,9 @@ fn parse_patch(patch: &str) -> Result<Vec<Hunk>, String> {
                 continue;
             }
             match raw_line.as_bytes().first() {
-                Some(b' ') => hunk.lines.push(HunkLine::Context(raw_line[1..].to_string())),
+                Some(b' ') => hunk
+                    .lines
+                    .push(HunkLine::Context(raw_line[1..].to_string())),
                 Some(b'-') => hunk.lines.push(HunkLine::Delete(raw_line[1..].to_string())),
                 Some(b'+') => hunk.lines.push(HunkLine::Add(raw_line[1..].to_string())),
                 _ => return Err(format!("malformed diff line: {raw_line}")),
@@ -256,13 +264,22 @@ fn validate_hunk(hunk: Hunk) -> Result<Hunk, String> {
     if context + deletions != header.old_count {
         return Err(format!(
             "malformed hunk at old line {}: old_count is {} but the body has {} old-side lines ({} context, {} deletion)",
-            header.old_start, header.old_count, context + deletions, context, deletions
+            header.old_start,
+            header.old_count,
+            context + deletions,
+            context,
+            deletions
         ));
     }
     if context + additions != header.new_count {
         return Err(format!(
             "malformed hunk at old line {} / new line {}: new_count is {} but the body has {} new-side lines ({} context, {} addition)",
-            header.old_start, header.new_start, header.new_count, context + additions, context, additions
+            header.old_start,
+            header.new_start,
+            header.new_count,
+            context + additions,
+            context,
+            additions
         ));
     }
 
@@ -277,7 +294,10 @@ fn parse_hunk_header(line: &str) -> Option<HunkHeader> {
     let (old_part, rest) = rest.split_once(' ')?;
     let new_part = rest.strip_prefix('+')?;
     // The header may carry trailing context after the closing `@@`.
-    let new_part = new_part.split_once(" @@").map(|(head, _)| head).unwrap_or(new_part);
+    let new_part = new_part
+        .split_once(" @@")
+        .map(|(head, _)| head)
+        .unwrap_or(new_part);
 
     let (old_start, old_count) = parse_count(old_part)?;
     let (new_start, new_count) = parse_count(new_part)?;

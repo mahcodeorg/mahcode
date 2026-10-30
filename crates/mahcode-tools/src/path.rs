@@ -1,60 +1,274 @@
-//! Centralized path resolution for `mahcode-tools`.
-//!
-//! Every tool that takes a caller-supplied path (`read`, `write`, `edit`,
-//! `patch`) resolves it through [`resolve_path`] so the path-traversal guard
-//! and the non-existent-ancestor handling live in exactly one place.
+//! Centralized canonical path resolution for workspace filesystem tools.
 
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-/// Resolve `input` relative to `workspace` and confirm it stays inside the
-/// workspace, rejecting path traversal attempts.
-///
-/// Handles both relative and absolute paths. When the target (or some of its
-/// ancestors) does not exist yet — exactly what `write` and `patch` need
-/// before creating new files — the longest existing ancestor is canonicalized
-/// and the non-existent suffix is re-attached, so callers can still create
-/// parent directories afterward. Nothing is created on disk by this function.
-pub fn resolve_path(workspace: &Path, input: &str) -> Result<PathBuf, String> {
-    let workspace = workspace
-        .canonicalize()
-        .map_err(|e| format!("workspace directory is not accessible: {e}"))?;
+use mahcode_core::tool::{
+    PermissionCapability, PermissionDecision, PermissionRequest, ToolContext, ToolError,
+};
 
-    let candidate = if Path::new(input).is_absolute() {
-        PathBuf::from(input)
+/// Resolve a caller-supplied path to its canonical target, preserving the
+/// workspace boundary and returning a typed permission request for paths
+/// outside the workspace.
+pub fn resolve_path(
+    workspace: &Path,
+    input: &str,
+    capability: PermissionCapability,
+) -> Result<PathBuf, ToolError> {
+    let canonical_workspace = workspace.canonicalize().map_err(|error| {
+        ToolError::ExecutionFailed(format!("workspace directory is not accessible: {error}"))
+    })?;
+    let expanded = expand_home(input)?;
+    let candidate = if expanded.is_absolute() {
+        expanded
     } else {
-        workspace.join(input)
+        canonical_workspace.join(expanded)
     };
+    let canonical_target = canonicalize_allow_missing_suffix(&candidate, 0)?;
 
-    // Walk up to the longest existing ancestor so it can be canonicalized,
-    // collecting the non-existent suffix components to re-attach afterward.
-    let mut existing = candidate.clone();
-    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
-    while !existing.exists() {
+    let protected_path = is_protected_path(&canonical_target, &canonical_workspace)
+        || (canonical_target.starts_with(&canonical_workspace)
+            && candidate.file_name().is_some_and(|name| name == ".env"));
+    if canonical_target.starts_with(&canonical_workspace) && !protected_path {
+        return Ok(canonical_target);
+    }
+
+    let suggested_directory = if protected_path {
+        canonical_target
+            .parent()
+            .ok_or_else(|| {
+                ToolError::ExecutionFailed(format!(
+                    "protected target {} has no parent directory",
+                    canonical_target.display()
+                ))
+            })?
+            .to_path_buf()
+    } else {
+        suggested_grant_directory(&canonical_target)?
+    };
+    Err(ToolError::PermissionRequired {
+        canonical_path: canonical_target.to_string_lossy().into_owned(),
+        suggested_directory: suggested_directory.to_string_lossy().into_owned(),
+        capability,
+    })
+}
+
+/// Resolve and, when needed, await permission for a path outside the
+/// workspace or targets a protected workspace file such as `.env`. `arguments`
+/// should be the original tool-call JSON so the host
+/// can display the exact pending operation while it is paused.
+pub async fn resolve_path_with_permission(
+    ctx: &ToolContext,
+    call_id: &str,
+    tool_name: &str,
+    arguments: serde_json::Value,
+    input: &str,
+    capability: PermissionCapability,
+) -> Result<PathBuf, ToolError> {
+    if ctx.is_cancelled() {
+        return Err(ToolError::Cancelled);
+    }
+    match resolve_path(&ctx.workspace_dir, input, capability) {
+        Ok(path) => Ok(path),
+        Err(ToolError::PermissionRequired {
+            canonical_path,
+            suggested_directory,
+            capability,
+        }) => {
+            let Some(service) = &ctx.permission_service else {
+                return Err(ToolError::PermissionRequired {
+                    canonical_path,
+                    suggested_directory,
+                    capability,
+                });
+            };
+
+            let workspace_root = ctx.workspace_dir.canonicalize().map_err(|error| {
+                ToolError::ExecutionFailed(format!(
+                    "workspace directory is not accessible: {error}"
+                ))
+            })?;
+            let request = PermissionRequest {
+                session_id: ctx.session_id,
+                prompt_session_id: ctx.permission_prompt_session_id.unwrap_or(ctx.session_id),
+                message_id: ctx.message_id,
+                call_id: call_id.to_string(),
+                workspace_root: workspace_root.clone(),
+                tool_name: tool_name.to_string(),
+                arguments,
+                canonical_target: PathBuf::from(&canonical_path),
+                suggested_directory: PathBuf::from(&suggested_directory),
+                capability,
+                protected_path: is_protected_path(Path::new(&canonical_path), &workspace_root)
+                    || (Path::new(&canonical_path).starts_with(&workspace_root)
+                        && Path::new(input)
+                            .file_name()
+                            .is_some_and(|name| name == ".env")),
+            };
+
+            match service
+                .request_permission(request, Arc::clone(&ctx.cancellation_flag))
+                .await?
+            {
+                PermissionDecision::AllowOnce | PermissionDecision::AllowDirectory => {
+                    if ctx.is_cancelled() {
+                        Err(ToolError::Cancelled)
+                    } else {
+                        Ok(PathBuf::from(canonical_path))
+                    }
+                }
+                PermissionDecision::Deny => Err(ToolError::PermissionDenied {
+                    canonical_path,
+                    capability,
+                }),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn expand_home(input: &str) -> Result<PathBuf, ToolError> {
+    if input == "~" {
+        return home_directory()
+            .map(PathBuf::from)
+            .ok_or_else(|| ToolError::InvalidArguments("home directory is unavailable".into()));
+    }
+    if let Some(suffix) = input
+        .strip_prefix("~/")
+        .or_else(|| input.strip_prefix("~\\"))
+    {
+        let home = home_directory()
+            .ok_or_else(|| ToolError::InvalidArguments("home directory is unavailable".into()))?;
+        return Ok(PathBuf::from(home).join(suffix));
+    }
+    if input.starts_with('~') {
+        return Err(ToolError::InvalidArguments(
+            "only the current user's `~` home path is supported".into(),
+        ));
+    }
+    Ok(PathBuf::from(input))
+}
+
+fn home_directory() -> Option<String> {
+    std::env::var("HOME")
+        .ok()
+        .or_else(|| std::env::var("USERPROFILE").ok())
+}
+
+/// Canonicalize the longest existing ancestor and append the missing suffix.
+/// Resolving the existing ancestor follows symlinks, so symlink escapes are
+/// checked against the final canonical target.
+fn canonicalize_allow_missing_suffix(
+    candidate: &Path,
+    symlink_depth: usize,
+) -> Result<PathBuf, ToolError> {
+    if symlink_depth > 40 {
+        return Err(ToolError::ExecutionFailed(format!(
+            "too many symbolic links while resolving '{}'",
+            candidate.display()
+        )));
+    }
+
+    let mut existing = candidate.to_path_buf();
+    let mut suffix = Vec::new();
+    loop {
+        match fs::symlink_metadata(&existing) {
+            Ok(_) => break,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(error) => {
+                return Err(ToolError::ExecutionFailed(format!(
+                    "failed to inspect path '{}': {error}",
+                    existing.display()
+                )));
+            }
+        }
         let Some(parent) = existing.parent() else {
             break;
         };
-        let file_name = existing
-            .file_name()
-            .ok_or_else(|| format!("path '{input}' has no file name"))?
-            .to_owned();
+        let name = existing.file_name().ok_or_else(|| {
+            ToolError::InvalidArguments(format!("path '{}' has no file name", candidate.display()))
+        })?;
+        suffix.push(name.to_os_string());
         existing = parent.to_path_buf();
-        suffix.push(file_name);
     }
 
-    let canonical = existing
-        .canonicalize()
-        .map_err(|e| format!("failed to resolve path '{input}': {e}"))?;
+    if let Ok(metadata) = fs::symlink_metadata(&existing) {
+        if metadata.file_type().is_symlink() {
+            let link_target = fs::read_link(&existing).map_err(|error| {
+                ToolError::ExecutionFailed(format!(
+                    "failed to read symbolic link '{}': {error}",
+                    existing.display()
+                ))
+            })?;
+            let resolved_link = if link_target.is_absolute() {
+                link_target
+            } else {
+                existing
+                    .parent()
+                    .unwrap_or_else(|| Path::new("/"))
+                    .join(link_target)
+            };
+            let mut redirected = resolved_link;
+            for component in suffix.iter().rev() {
+                redirected.push(component);
+            }
+            return canonicalize_allow_missing_suffix(&redirected, symlink_depth + 1);
+        }
+    }
 
-    let mut normalized = canonical;
+    let mut resolved = existing.canonicalize().map_err(|error| {
+        ToolError::ExecutionFailed(format!(
+            "failed to resolve path '{}': {error}",
+            candidate.display()
+        ))
+    })?;
     for component in suffix.iter().rev() {
-        normalized.push(component);
+        match component.to_str() {
+            Some(".") => {}
+            Some("..") => {
+                resolved.pop();
+            }
+            _ => resolved.push(component),
+        }
     }
+    Ok(resolved)
+}
 
-    // `Path::starts_with` compares path components, so a sibling such as
-    // `/workspace2/file` cannot masquerade as being inside `/workspace`.
-    if !normalized.starts_with(&workspace) {
-        return Err(format!("path '{input}' escapes the workspace directory"));
+/// Protected files require an explicit decision even when they are inside the workspace.
+fn is_protected_path(target: &Path, workspace: &Path) -> bool {
+    target.starts_with(workspace) && target.file_name().is_some_and(|name| name == ".env")
+}
+
+/// Suggest the deepest existing canonical directory that contains a target.
+/// Existing directories suggest themselves; file and create targets suggest
+/// their nearest existing parent directory.
+fn suggested_grant_directory(target: &Path) -> Result<PathBuf, ToolError> {
+    let start = if target.is_dir() {
+        target
+    } else {
+        target.parent().unwrap_or(target)
+    };
+    let mut candidate = start.to_path_buf();
+    loop {
+        if candidate.is_dir() {
+            return candidate.canonicalize().map_err(|error| {
+                ToolError::ExecutionFailed(format!(
+                    "failed to resolve permission directory '{}': {error}",
+                    candidate.display()
+                ))
+            });
+        }
+        if !candidate.pop() {
+            break;
+        }
     }
-
-    Ok(normalized)
+    Err(ToolError::ExecutionFailed(format!(
+        "no existing parent directory for permission target '{}'",
+        target.display()
+    )))
 }

@@ -29,6 +29,7 @@ mod dispatch_provider;
 pub mod error;
 pub mod mcp;
 pub mod mcp_client;
+pub mod permissions;
 pub mod routes;
 pub mod transcript;
 pub mod ws;
@@ -41,6 +42,7 @@ pub use dispatch::dispatch_turn;
 pub use dispatch_compact::dispatch_compact;
 pub use error::ServerError;
 pub use mcp::{JsonRpcRequest, JsonRpcResponse, handle_mcp_request, mcp_handler};
+pub use permissions::{PermissionCoordinator, PermissionPrompt};
 pub use routes::{AppState, build_router};
 pub use transcript::{TranscriptEntry, TranscriptManager};
 pub use ws::{ClientCommand, ServerMessage, ws_handler};
@@ -55,6 +57,8 @@ mod db_tests;
 mod lib_tests;
 #[cfg(test)]
 mod mcp_tests;
+#[cfg(test)]
+mod permissions_tests;
 #[cfg(test)]
 mod routes_tests;
 #[cfg(test)]

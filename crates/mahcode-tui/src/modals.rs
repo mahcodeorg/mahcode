@@ -17,10 +17,13 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Widget};
 
 use crate::layout::modal_rect;
+#[path = "permission_modal.rs"]
+mod permission_modal;
 #[path = "question_modal.rs"]
 mod question_modal;
 use crate::theme::TuiTheme;
 use mahcode_core::SessionId;
+pub use permission_modal::PermissionPromptState;
 pub use question_modal::{QuestionMode, QuestionOption, QuestionState};
 
 /// Kinds of modal popups the TUI can show.
@@ -36,6 +39,8 @@ pub enum TuiModal {
     Overseer,
     /// Interactive single/multi-choice selection with write-in buffer.
     Question(QuestionState),
+    /// Permission decision for an out-of-workspace tool request.
+    Permission(PermissionPromptState),
 }
 
 /// A single selectable row inside a list-based modal.
@@ -141,6 +146,7 @@ impl<'a> ModalWidget<'a> {
         match self.modal {
             TuiModal::ModelPicker | TuiModal::Sessions => modal_rect(area, 75, 70, 76, 86, 20, 26),
             TuiModal::Question(question) => question_modal::question_rect(area, question),
+            TuiModal::Permission(prompt) => permission_modal::permission_rect(area, prompt),
             _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
         }
     }
@@ -152,6 +158,7 @@ impl<'a> ModalWidget<'a> {
             TuiModal::Overseer => "Overseer Recipes".to_string(),
             TuiModal::Question(q) if !q.title.is_empty() => q.title.clone(),
             TuiModal::Question(_) => "Question".to_string(),
+            TuiModal::Permission(_) => "Permission request".to_string(),
             _ => String::new(),
         }
     }
@@ -166,6 +173,10 @@ impl<'a> Widget for ModalWidget<'a> {
 
         if let TuiModal::Question(question) = self.modal {
             question_modal::render_question(popup, buf, self.theme, question);
+            return;
+        }
+        if let TuiModal::Permission(prompt) = self.modal {
+            permission_modal::render_permission(popup, buf, self.theme, prompt);
             return;
         }
 
@@ -223,6 +234,9 @@ impl<'a> Widget for ModalWidget<'a> {
             }
             TuiModal::Overseer => render_overseer(inner, buf, self.theme),
             TuiModal::Question(q) => question_modal::render_question(inner, buf, self.theme, q),
+            TuiModal::Permission(q) => {
+                permission_modal::render_permission(inner, buf, self.theme, q)
+            }
         }
     }
 }
@@ -695,7 +709,9 @@ pub fn modal_rows(
             .flat_map(|section| section.rows)
             .collect(),
         TuiModal::Sessions => sessions_modal_rows(available_sessions, filter),
-        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) => Vec::new(),
+        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) | TuiModal::Permission(_) => {
+            Vec::new()
+        }
     }
 }
 

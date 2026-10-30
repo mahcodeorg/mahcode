@@ -6,8 +6,8 @@
 use serde::Deserialize;
 use serde_json::json;
 
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
+use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 
 // ---------------------------------------------------------------------------
 // QuestionArgs
@@ -58,7 +58,13 @@ impl QuestionOption {
 
     /// Returns whether the model recommends selecting this option.
     pub fn recommended(&self) -> bool {
-        matches!(self, Self::Detailed { recommended: true, .. })
+        matches!(
+            self,
+            Self::Detailed {
+                recommended: true,
+                ..
+            }
+        )
     }
 }
 
@@ -155,8 +161,17 @@ impl AsyncTool for QuestionTool {
             lines.push(format!("Question: {}", args.question));
             lines.push(format!("Mode: {mode}"));
             for (index, option) in args.options.iter().enumerate() {
-                let recommendation = if option.recommended() { " (recommended)" } else { "" };
-                lines.push(format!("[{}] {}{}", index + 1, option.label(), recommendation));
+                let recommendation = if option.recommended() {
+                    " (recommended)"
+                } else {
+                    ""
+                };
+                lines.push(format!(
+                    "[{}] {}{}",
+                    index + 1,
+                    option.label(),
+                    recommendation
+                ));
                 if !option.description().is_empty() {
                     lines.push(format!("    {}", option.description()));
                 }

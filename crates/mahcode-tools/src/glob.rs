@@ -4,7 +4,7 @@
 //! `.gitignore`, and returns the matching relative paths sorted
 //! alphabetically.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 
 use glob::Pattern;
 use ignore::WalkBuilder;
@@ -12,7 +12,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use mahcode_core::ToolResult;
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
+
+use crate::path::resolve_path_with_permission;
 
 // ---------------------------------------------------------------------------
 // GlobArgs
@@ -23,9 +25,8 @@ use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 pub struct GlobArgs {
     /// The glob pattern to search for (e.g. `'**/*.rs'`).
     pub pattern: String,
-    /// Workspace-relative directory to search. Omit this to search from the
-    /// workspace root. Absolute paths, `~` paths, and paths that escape the
-    /// workspace are not allowed.
+    /// Directory to search. Relative paths start at the active workspace;
+    /// paths outside it require read permission.
     pub path: Option<String>,
 }
 
@@ -51,7 +52,7 @@ impl AsyncTool for GlobTool {
     }
 
     fn description(&self) -> &str {
-        "Find files matching a glob pattern inside the active workspace. `path` is workspace-relative; omit it to search from the workspace root. Absolute paths, `~` home paths, and paths escaping the workspace are not allowed. For example, use path `src` or `.mc/skills`, not `/Users/...` or `~/.codex/...`. To find installed skills, use the `skill` tool's list/load actions instead of filesystem paths. Returns relative matches alphabetically and respects .gitignore."
+        "Find files matching a glob pattern. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Use the `skill` tool's list/load actions for installed skills. Returns matching paths alphabetically and respects .gitignore."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -64,7 +65,7 @@ impl AsyncTool for GlobTool {
                 },
                 "path": {
                     "type": "string",
-                    "description": "Optional directory relative to the active workspace root; omit to search the entire workspace. Examples: `src`, `.mc/skills`. Do not use absolute paths or `~` home paths, and do not use `..` to escape the workspace. Use the `skill` tool to find or load installed skills."
+                    "description": "Optional directory to search. Relative paths start at the workspace root (examples: `src`, `.mc/skills`); omit to search the workspace root. Absolute and `~` paths outside the workspace pause for read permission. Use the `skill` tool to find or load installed skills."
                 }
             },
             "required": ["pattern"]
@@ -82,6 +83,7 @@ impl AsyncTool for GlobTool {
                 return Err(ToolError::Cancelled);
             }
 
+            let original_arguments = params.clone();
             let args: GlobArgs = serde_json::from_value(params).map_err(|e| {
                 ToolError::InvalidArguments(format!("failed to parse glob arguments: {e}"))
             })?;
@@ -93,12 +95,24 @@ impl AsyncTool for GlobTool {
             let pattern = Pattern::new(&args.pattern)
                 .map_err(|e| ToolError::InvalidArguments(format!("invalid glob pattern: {e}")))?;
 
+            let workspace_root = ctx.workspace_dir.canonicalize().map_err(|error| {
+                ToolError::ExecutionFailed(format!(
+                    "workspace directory is not accessible: {error}"
+                ))
+            })?;
             let search_root = match &args.path {
                 Some(requested) => {
-                    reject_non_relative_workspace_path(requested)?;
-                    resolve_within_workspace(&ctx.workspace_dir, requested)?
+                    resolve_path_with_permission(
+                        ctx,
+                        call_id,
+                        self.name(),
+                        original_arguments,
+                        requested,
+                        PermissionCapability::Read,
+                    )
+                    .await?
                 }
-                None => ctx.workspace_dir.clone(),
+                None => workspace_root.clone(),
             };
 
             let mut matches = Vec::new();
@@ -122,11 +136,15 @@ impl AsyncTool for GlobTool {
                     continue;
                 }
 
-                let Ok(rel) = entry.path().strip_prefix(&ctx.workspace_dir) else {
-                    continue;
-                };
-                if pattern.matches_path(rel) {
-                    matches.push(rel.to_path_buf());
+                let workspace_relative = entry.path().strip_prefix(&workspace_root).ok();
+                let match_path = workspace_relative.unwrap_or_else(|| {
+                    entry
+                        .path()
+                        .strip_prefix(&search_root)
+                        .unwrap_or(entry.path())
+                });
+                if pattern.matches_path(match_path) {
+                    matches.push(workspace_relative.unwrap_or(entry.path()).to_path_buf());
                 }
             }
 
@@ -154,55 +172,6 @@ impl AsyncTool for GlobTool {
             })
         })
     }
-}
-
-// ---------------------------------------------------------------------------
-// Workspace path guards
-// ---------------------------------------------------------------------------
-
-/// Resolve `requested` relative to `workspace`, rejecting anything that
-/// escapes the workspace directory lexically (no filesystem access required).
-fn resolve_within_workspace(workspace: &Path, requested: &str) -> Result<PathBuf, ToolError> {
-    let joined = workspace.join(requested);
-    let normalized = normalize_path(&joined);
-    if !normalized.starts_with(workspace) {
-        return Err(ToolError::InvalidArguments(format!(
-            "path `{requested}` escapes the active workspace. Use a workspace-relative directory such as `src` or `.mc/skills`, or omit `path` to search from the workspace root. Use the `skill` tool's list/load actions for installed skills outside the workspace."
-        )));
-    }
-    Ok(normalized)
-}
-
-/// Reject absolute and home-relative spellings before joining them to the
-/// workspace. `Path::join` treats absolute paths specially, while `~` is not
-/// expanded by Rust and would otherwise misleadingly search for a literal
-/// directory named `~` inside the workspace.
-fn reject_non_relative_workspace_path(requested: &str) -> Result<(), ToolError> {
-    if Path::new(requested).is_absolute() || requested.starts_with('~') {
-        return Err(ToolError::InvalidArguments(format!(
-            "path `{requested}` must be relative to the active workspace; absolute and `~` home paths are not allowed. Use a workspace-relative path such as `src` or `.mc/skills`, or omit `path` to search from the workspace root. Use the `skill` tool's list/load actions for installed skills outside the workspace."
-        )));
-    }
-    Ok(())
-}
-
-/// Lexically collapse `.` and `..` components without touching the
-/// filesystem. A `..` that cannot be popped is preserved so escapes remain
-/// detectable.
-fn normalize_path(path: &Path) -> PathBuf {
-    let mut result = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                if !result.pop() {
-                    result.push("..");
-                }
-            }
-            Component::CurDir => {}
-            component => result.push(component.as_os_str()),
-        }
-    }
-    result
 }
 
 #[cfg(test)]

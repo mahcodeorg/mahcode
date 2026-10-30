@@ -4,8 +4,8 @@
 //! `.gitignore`, and returns matching lines with file paths and line
 //! numbers.
 
-use std::io::{BufRead, Read, BufReader};
-use std::path::{Component, Path, PathBuf};
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
 
 use glob::Pattern;
 use ignore::WalkBuilder;
@@ -13,8 +13,10 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::json;
 
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
+use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
+
+use crate::path::resolve_path_with_permission;
 
 // ---------------------------------------------------------------------------
 // GrepArgs
@@ -25,7 +27,8 @@ use mahcode_core::ToolResult;
 pub struct GrepArgs {
     /// The regular expression pattern to search for.
     pub pattern: String,
-    /// Directory or file to search in. Defaults to workspace root.
+    /// Directory or file to search. Relative paths start at workspace root;
+    /// paths outside it require read permission.
     pub path: Option<String>,
     /// File pattern filter to include (e.g. `'*.rs'`, `'*.{ts,tsx}'`).
     pub include: Option<String>,
@@ -56,7 +59,7 @@ impl AsyncTool for GrepTool {
     }
 
     fn description(&self) -> &str {
-        "Searches for a regular expression pattern across files in the workspace. Returns matching lines with line numbers and file paths. Respects .gitignore."
+        "Search for a regular expression across files. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Returns matching lines with paths and line numbers, respecting .gitignore."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -69,7 +72,7 @@ impl AsyncTool for GrepTool {
                 },
                 "path": {
                     "type": "string",
-                    "description": "Directory or file to search in. Defaults to workspace root."
+                    "description": "Optional directory or file to search. Relative paths start at the workspace root; omit to search the workspace root. Absolute and `~` paths outside it pause for read permission."
                 },
                 "include": {
                     "type": "string",
@@ -91,6 +94,7 @@ impl AsyncTool for GrepTool {
                 return Err(ToolError::Cancelled);
             }
 
+            let original_arguments = params.clone();
             let args: GrepArgs = serde_json::from_value(params).map_err(|e| {
                 ToolError::InvalidArguments(format!("failed to parse grep arguments: {e}"))
             })?;
@@ -104,23 +108,36 @@ impl AsyncTool for GrepTool {
             })?;
 
             let include = match &args.include {
-                Some(pattern) => Some(
-                    Pattern::new(pattern).map_err(|e| {
-                        ToolError::InvalidArguments(format!("invalid include pattern: {e}"))
-                    })?,
-                ),
+                Some(pattern) => Some(Pattern::new(pattern).map_err(|e| {
+                    ToolError::InvalidArguments(format!("invalid include pattern: {e}"))
+                })?),
                 None => None,
             };
 
+            let workspace_root = ctx.workspace_dir.canonicalize().map_err(|error| {
+                ToolError::ExecutionFailed(format!(
+                    "workspace directory is not accessible: {error}"
+                ))
+            })?;
             let target = match &args.path {
-                Some(requested) => resolve_within_workspace(&ctx.workspace_dir, requested)?,
-                None => ctx.workspace_dir.clone(),
+                Some(requested) => {
+                    resolve_path_with_permission(
+                        ctx,
+                        call_id,
+                        self.name(),
+                        original_arguments.clone(),
+                        requested,
+                        PermissionCapability::Read,
+                    )
+                    .await?
+                }
+                None => workspace_root.clone(),
             };
 
             let mut matches = Vec::new();
 
             if target.is_file() {
-                search_file(&target, &ctx.workspace_dir, &regex, &mut matches);
+                search_file(&target, &workspace_root, &regex, &mut matches);
             } else {
                 let mut walked = 0usize;
                 for entry in WalkBuilder::new(&target)
@@ -148,7 +165,20 @@ impl AsyncTool for GrepTool {
                             continue;
                         }
                     }
-                    search_file(entry.path(), &ctx.workspace_dir, &regex, &mut matches);
+                    if entry.path().file_name().is_some_and(|name| name == ".env") {
+                        let candidate = resolve_path_with_permission(
+                            ctx,
+                            call_id,
+                            self.name(),
+                            original_arguments.clone(),
+                            &entry.path().to_string_lossy(),
+                            PermissionCapability::Read,
+                        )
+                        .await?;
+                        search_file(&candidate, &workspace_root, &regex, &mut matches);
+                    } else {
+                        search_file(entry.path(), &workspace_root, &regex, &mut matches);
+                    }
                     if matches.len() >= MAX_MATCHES {
                         break;
                     }
@@ -162,9 +192,7 @@ impl AsyncTool for GrepTool {
                 let limited: Vec<String> = matches.into_iter().take(MAX_MATCHES).collect();
                 let text = limited.join("\n");
                 if truncated {
-                    format!(
-                        "{text}\n... (truncated: showing first 500 matches)"
-                    )
+                    format!("{text}\n... (truncated: showing first 500 matches)")
                 } else {
                     text
                 }
@@ -177,42 +205,6 @@ impl AsyncTool for GrepTool {
             })
         })
     }
-}
-
-// ---------------------------------------------------------------------------
-// Workspace path guards
-// ---------------------------------------------------------------------------
-
-/// Resolve `requested` relative to `workspace`, rejecting anything that
-/// escapes the workspace directory lexically (no filesystem access required).
-fn resolve_within_workspace(workspace: &Path, requested: &str) -> Result<PathBuf, ToolError> {
-    let joined = workspace.join(requested);
-    let normalized = normalize_path(&joined);
-    if !normalized.starts_with(workspace) {
-        return Err(ToolError::InvalidArguments(format!(
-            "path `{requested}` escapes the workspace directory"
-        )));
-    }
-    Ok(normalized)
-}
-
-/// Lexically collapse `.` and `..` components without touching the
-/// filesystem. A `..` that cannot be popped is preserved so escapes remain
-/// detectable.
-fn normalize_path(path: &Path) -> PathBuf {
-    let mut result = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                if !result.pop() {
-                    result.push("..");
-                }
-            }
-            Component::CurDir => {}
-            component => result.push(component.as_os_str()),
-        }
-    }
-    result
 }
 
 // ---------------------------------------------------------------------------
@@ -238,12 +230,7 @@ fn is_binary_file(path: &Path) -> bool {
 ///
 /// Binary files and files that turn out to be unreadable or non-UTF-8 midway
 /// through are skipped gracefully.
-fn search_file(
-    path: &Path,
-    workspace: &Path,
-    regex: &Regex,
-    matches: &mut Vec<String>,
-) {
+fn search_file(path: &Path, workspace: &Path, regex: &Regex, matches: &mut Vec<String>) {
     if is_binary_file(path) {
         return;
     }

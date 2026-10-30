@@ -9,10 +9,10 @@
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::path::resolve_path;
+use crate::path::resolve_path_with_permission;
 
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
+use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
 
 // ---------------------------------------------------------------------------
 // EditArgs
@@ -51,7 +51,7 @@ impl AsyncTool for EditTool {
     }
 
     fn description(&self) -> &str {
-        "Performs exact string replacements in a file. The target old_string must match existing file content exactly (including whitespace and indentation). If multiple occurrences exist and replace_all is false, the edit fails to prevent unintended changes."
+        "Perform exact string replacements in a file. Relative paths start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for write permission. The target old_string must match exactly; multiple matches fail unless replace_all is true."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -60,7 +60,7 @@ impl AsyncTool for EditTool {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "The path of the file to edit."
+                    "description": "Path to the file. Relative paths start at the workspace root; absolute and `~` paths outside it pause for write permission."
                 },
                 "old_string": {
                     "type": "string",
@@ -86,6 +86,7 @@ impl AsyncTool for EditTool {
         params: serde_json::Value,
     ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
         Box::pin(async move {
+            let original_arguments = params.clone();
             let args: EditArgs = serde_json::from_value(params).map_err(|e| {
                 ToolError::InvalidArguments(format!("failed to parse edit arguments: {e}"))
             })?;
@@ -94,15 +95,19 @@ impl AsyncTool for EditTool {
                 return Err(ToolError::Cancelled);
             }
 
-            let resolved = resolve_path(&ctx.workspace_dir, &args.path)
-                .map_err(ToolError::ExecutionFailed)?;
+            let resolved = resolve_path_with_permission(
+                ctx,
+                call_id,
+                self.name(),
+                original_arguments,
+                &args.path,
+                PermissionCapability::Write,
+            )
+            .await?;
 
-            if !tokio::fs::try_exists(&resolved)
-                .await
-                .map_err(|e| {
-                    ToolError::ExecutionFailed(format!("failed to stat '{}': {e}", args.path))
-                })?
-            {
+            if !tokio::fs::try_exists(&resolved).await.map_err(|e| {
+                ToolError::ExecutionFailed(format!("failed to stat '{}': {e}", args.path))
+            })? {
                 return Ok(ToolResult {
                     call_id: call_id.to_string(),
                     output: format!("Error: file not found: {}", args.path),
@@ -110,11 +115,9 @@ impl AsyncTool for EditTool {
                 });
             }
 
-            let content = tokio::fs::read_to_string(&resolved)
-                .await
-                .map_err(|e| {
-                    ToolError::ExecutionFailed(format!("failed to read '{}': {e}", args.path))
-                })?;
+            let content = tokio::fs::read_to_string(&resolved).await.map_err(|e| {
+                ToolError::ExecutionFailed(format!("failed to read '{}': {e}", args.path))
+            })?;
 
             if args.old_string.is_empty() {
                 return Ok(ToolResult {
@@ -151,8 +154,7 @@ impl AsyncTool for EditTool {
                 });
             }
 
-            let new_content =
-                content.replace(args.old_string.as_str(), args.new_string.as_str());
+            let new_content = content.replace(args.old_string.as_str(), args.new_string.as_str());
 
             tokio::fs::write(&resolved, &new_content)
                 .await

@@ -235,6 +235,7 @@ pub async fn start_server(
         active_cancellations: Arc::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
+        permission_service: Arc::new(crate::PermissionCoordinator::new()),
         provider: None,
         models: config.models,
         discovered_models: Arc::default(),

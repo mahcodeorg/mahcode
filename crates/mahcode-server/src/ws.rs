@@ -25,12 +25,14 @@ use axum::{
     response::IntoResponse,
 };
 use futures_util::{SinkExt, StreamExt};
+use mahcode_core::tool::{PermissionCapability, PermissionDecision};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::AppState;
+use crate::permissions::PermissionPrompt;
 use mahcode_core::{MessageId, SessionId, SystemEvent};
 
 // ---------------------------------------------------------------------------
@@ -76,6 +78,12 @@ pub enum ClientCommand {
         call_id: String,
         answer: String,
     },
+    /// Resolve a pending filesystem permission prompt.
+    AnswerPermission {
+        session_id: SessionId,
+        request_id: String,
+        decision: PermissionDecision,
+    },
     /// Deliver a steer to the active runner at its next safe boundary.
     Steer {
         session_id: SessionId,
@@ -112,6 +120,19 @@ pub enum ServerMessage {
     SteerAccepted { steer_id: MessageId },
     /// No active runner remained to accept the steer.
     SteerRejected { steer_id: MessageId, reason: String },
+    /// A filesystem tool is waiting for user approval. Arguments are omitted
+    /// because write payloads can contain full file contents and secrets.
+    PermissionRequested {
+        request_id: String,
+        session_id: SessionId,
+        prompt_session_id: SessionId,
+        message_id: MessageId,
+        call_id: String,
+        tool_name: String,
+        canonical_target: std::path::PathBuf,
+        suggested_directory: std::path::PathBuf,
+        capability: PermissionCapability,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -137,6 +158,7 @@ pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> 
 async fn connection_task(socket: WebSocket, state: AppState) {
     let (mut sink, mut stream) = socket.split();
     let mut bus_rx = state.event_bus.subscribe();
+    let mut permission_rx = state.permission_service.subscribe();
     let mut subscribed_session: Option<SessionId> = None;
     let mut child_sessions: std::collections::HashSet<SessionId> = std::collections::HashSet::new();
 
@@ -200,6 +222,31 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                         Err(RecvError::Closed) => return,
                     }
                 }
+                // Outgoing: permission broker -> subscribed session.
+                permission = permission_rx.recv() => {
+                    match permission {
+                        Ok(prompt) => {
+                            let is_subscribed = subscribed_session == Some(prompt.prompt_session_id);
+                            if !is_subscribed {
+                                continue;
+                            }
+                            if !send_permission_prompt(&out_tx, prompt) {
+                                return;
+                            }
+                        }
+                        Err(RecvError::Lagged(skipped)) => {
+                            warn!(skipped, "websocket permission receiver lagged behind");
+                            if let Some(session_id) = subscribed_session {
+                                for prompt in state.permission_service.pending_for_session(session_id) {
+                                    if !send_permission_prompt(&out_tx, prompt) {
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                        Err(RecvError::Closed) => return,
+                    }
+                }
                 // Incoming: client socket -> control command.
                 frame = stream.next() => match frame {
                     Some(Ok(Message::Text(text))) => {
@@ -207,6 +254,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                             &text,
                             &state,
                             &mut subscribed_session,
+                            &mut child_sessions,
                             &out_tx,
                         )
                         .is_err()
@@ -264,6 +312,7 @@ fn process_command(
     text: &str,
     state: &AppState,
     subscribed_session: &mut Option<SessionId>,
+    _child_sessions: &mut std::collections::HashSet<SessionId>,
     out_tx: &mpsc::UnboundedSender<String>,
 ) -> Result<(), ()> {
     let command: ClientCommand = match serde_json::from_str(text) {
@@ -305,6 +354,11 @@ fn process_command(
                         crate::dispatch::event_from_pending_question(session_id, record)
                 {
                     send_json(out_tx, ServerMessage::Event(event));
+                }
+                for prompt in state.permission_service.pending_for_session(session_id) {
+                    if !send_permission_prompt(out_tx, prompt) {
+                        return Err(());
+                    }
                 }
             }
         }
@@ -389,6 +443,28 @@ fn process_command(
                 )
                 .await;
             });
+        }
+        ClientCommand::AnswerPermission {
+            session_id,
+            request_id,
+            decision,
+        } => {
+            let is_subscribed = *subscribed_session == Some(session_id);
+            if !is_subscribed {
+                send_json(
+                    out_tx,
+                    ServerMessage::Error {
+                        message: "subscribe to the permission request's session before answering"
+                            .into(),
+                    },
+                );
+            } else if let Err(message) =
+                state
+                    .permission_service
+                    .resolve(session_id, &request_id, decision)
+            {
+                send_json(out_tx, ServerMessage::Error { message });
+            }
         }
         ClientCommand::Steer {
             session_id,
@@ -490,6 +566,26 @@ fn process_command(
     }
 
     Ok(())
+}
+
+fn send_permission_prompt(
+    out_tx: &mpsc::UnboundedSender<String>,
+    prompt: PermissionPrompt,
+) -> bool {
+    send_json(
+        out_tx,
+        ServerMessage::PermissionRequested {
+            request_id: prompt.request_id,
+            session_id: prompt.session_id,
+            prompt_session_id: prompt.prompt_session_id,
+            message_id: prompt.message_id,
+            call_id: prompt.call_id,
+            tool_name: prompt.tool_name,
+            canonical_target: prompt.canonical_target,
+            suggested_directory: prompt.suggested_directory,
+            capability: prompt.capability,
+        },
+    )
 }
 
 /// Serialize `message` to JSON and hand it to the writer channel.

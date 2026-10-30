@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
-use mahcode_core::{MessageId, SessionId, TokenUsage};
+use mahcode_core::{MessageId, PermissionDecision, SessionId, TokenUsage};
 
 #[cfg(test)]
 use crate::WsServerMessage;
@@ -258,6 +258,8 @@ pub struct App {
     pub pending_question_answer: Option<String>,
     /// Original session/message/tool-call identity for the active question.
     pub active_question_request: Option<(SessionId, mahcode_core::MessageId, String)>,
+    /// Permission decision queued for submission by the CLI event loop.
+    pub pending_permission_answer: Option<(SessionId, String, PermissionDecision)>,
     /// Live transcript and token usage per spawned child subagent session.
     pub subagent_views: std::collections::HashMap<SessionId, SubagentViewState>,
     /// The assistant turn currently being streamed for the active session,
@@ -315,6 +317,7 @@ impl Default for App {
             pending_session_rename: None,
             pending_question_answer: None,
             active_question_request: None,
+            pending_permission_answer: None,
             subagent_views: std::collections::HashMap::new(),
             pending_assistant: None,
         }
@@ -369,6 +372,7 @@ impl Clone for App {
             pending_session_rename: self.pending_session_rename.clone(),
             pending_question_answer: self.pending_question_answer.clone(),
             active_question_request: self.active_question_request.clone(),
+            pending_permission_answer: self.pending_permission_answer.clone(),
             subagent_views: self
                 .subagent_views
                 .iter()
@@ -421,6 +425,7 @@ impl std::fmt::Debug for App {
             .field("queued_next_id", &self.queued_next_id)
             .field("pending_question_answer", &self.pending_question_answer)
             .field("active_question_request", &self.active_question_request)
+            .field("pending_permission_answer", &self.pending_permission_answer)
             .field("copy_to_clipboard", &"fn pointer")
             .field("read_from_clipboard", &"fn pointer")
             .field("pending_assistant", &self.pending_assistant)
@@ -459,6 +464,13 @@ impl App {
         let answer = self.pending_question_answer.take()?;
         let (session_id, message_id, call_id) = self.active_question_request.take()?;
         Some((session_id, message_id, call_id, answer))
+    }
+
+    /// Takes the selected decision for the CLI to send to the daemon.
+    pub fn take_pending_permission_answer(
+        &mut self,
+    ) -> Option<(SessionId, String, PermissionDecision)> {
+        self.pending_permission_answer.take()
     }
 
     /// Replace the active workspace's discovered skill catalog and refresh

@@ -9,10 +9,10 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -34,8 +34,98 @@ pub enum ToolError {
     NotFound(String),
     #[error("tool execution cancelled")]
     Cancelled,
+    /// Tool needs approval to access a canonical path outside its workspace.
+    #[error("permission required: {capability} access to {canonical_path}")]
+    PermissionRequired {
+        canonical_path: String,
+        suggested_directory: String,
+        capability: PermissionCapability,
+    },
+    /// The user denied access to a canonical path outside the workspace.
+    #[error("permission denied: {capability} access to {canonical_path}")]
+    PermissionDenied {
+        canonical_path: String,
+        capability: PermissionCapability,
+    },
     #[error("internal error: {0}")]
     Internal(String),
+}
+
+/// Filesystem capability requested when a tool targets a path outside its
+/// active workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionCapability {
+    /// Read or search filesystem content.
+    Read,
+    /// Create or modify filesystem content.
+    Write,
+}
+
+impl std::fmt::Display for PermissionCapability {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Read => "read",
+            Self::Write => "write",
+        })
+    }
+}
+
+/// User or policy decision returned by the host permission coordinator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionDecision {
+    /// Permit only the currently pending operation.
+    AllowOnce,
+    /// Permit the suggested directory and its descendants for this capability.
+    AllowDirectory,
+    /// Reject the currently pending operation.
+    Deny,
+}
+
+/// Permission request emitted when a filesystem tool needs explicit approval.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PermissionRequest {
+    pub session_id: SessionId,
+    /// Session whose UI should display the permission question. For a
+    /// subagent operation this is normally the parent session.
+    pub prompt_session_id: SessionId,
+    pub message_id: MessageId,
+    pub call_id: String,
+    pub workspace_root: PathBuf,
+    pub tool_name: String,
+    pub arguments: serde_json::Value,
+    pub canonical_target: PathBuf,
+    pub suggested_directory: PathBuf,
+    pub capability: PermissionCapability,
+    /// True when the target is a protected basename such as `.env`; generic directory grants must not bypass it.
+    #[serde(default)]
+    pub protected_path: bool,
+}
+
+/// Host-provided permission coordinator. Implementations may pause the tool
+/// call until the user decides and persist directory grants for later calls.
+pub trait ToolPermissionService: Send + Sync {
+    fn request_permission<'a>(
+        &'a self,
+        request: PermissionRequest,
+        cancellation_flag: Arc<AtomicBool>,
+    ) -> BoxFuture<'a, Result<PermissionDecision, ToolError>>;
+}
+
+/// Persistent grant for a canonical directory and one filesystem capability.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PermissionGrant {
+    pub canonical_directory: PathBuf,
+    pub capability: PermissionCapability,
+}
+
+impl PermissionGrant {
+    /// Returns whether this grant covers `target` using path-component
+    /// containment. The supplied paths must already be canonicalized.
+    pub fn covers(&self, target: &Path, capability: PermissionCapability) -> bool {
+        self.capability == capability && target.starts_with(&self.canonical_directory)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -56,22 +146,41 @@ pub struct ToolContext {
     pub workspace_dir: PathBuf,
     /// Set to `true` to request cancellation of the in-flight execution.
     pub cancellation_flag: Arc<AtomicBool>,
+    /// Host service for pausing out-of-workspace filesystem operations until
+    /// the user or policy coordinator grants or denies access.
+    pub permission_service: Option<Arc<dyn ToolPermissionService>>,
+    /// Parent session that should receive permission prompts for work
+    /// delegated from this context. `None` means prompt this context's session.
+    pub permission_prompt_session_id: Option<SessionId>,
 }
 
 impl ToolContext {
     /// Construct a new context with cancellation not requested.
     #[allow(clippy::new_without_default)]
-    pub fn new(
-        session_id: SessionId,
-        message_id: MessageId,
-        workspace_dir: PathBuf,
-    ) -> Self {
+    pub fn new(session_id: SessionId, message_id: MessageId, workspace_dir: PathBuf) -> Self {
         Self {
             session_id,
             message_id,
             workspace_dir,
             cancellation_flag: Arc::new(AtomicBool::new(false)),
+            permission_service: None,
+            permission_prompt_session_id: None,
         }
+    }
+
+    /// Attach a host permission coordinator to this execution context.
+    pub fn with_permission_service(
+        mut self,
+        permission_service: Arc<dyn ToolPermissionService>,
+    ) -> Self {
+        self.permission_service = Some(permission_service);
+        self
+    }
+
+    /// Route permission prompts from delegated work to its parent session.
+    pub fn with_permission_prompt_session_id(mut self, session_id: SessionId) -> Self {
+        self.permission_prompt_session_id = Some(session_id);
+        self
     }
 
     /// Returns `true` when cancellation has been requested.
@@ -193,10 +302,7 @@ impl ToolRegistry {
 
     /// Return the [`ToolDefinition`] of every registered tool.
     pub fn definitions(&self) -> Vec<ToolDefinition> {
-        self.tools
-            .values()
-            .map(|tool| tool.definition())
-            .collect()
+        self.tools.values().map(|tool| tool.definition()).collect()
     }
 
     /// Execute a [`ToolCall`] through the registered tool.

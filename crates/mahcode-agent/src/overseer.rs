@@ -524,6 +524,9 @@ impl OverseerEngine {
                 message_id: assistant.id,
                 workspace_dir: self.config.workspace_root.clone(),
                 cancellation_flag: cancel_token.flag(),
+                // Overseer recipes run without an interactive permission UI.
+                permission_service: None,
+                permission_prompt_session_id: None,
             };
             match self.tools.execute(&ctx, call).await {
                 Ok(_result) => executed.push(call.clone()),

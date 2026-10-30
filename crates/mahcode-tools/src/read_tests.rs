@@ -47,7 +47,7 @@ fn read_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "read");
     assert_eq!(
         tool.description(),
-        "Read a file or list a directory inside the active workspace. `path` must be workspace-relative (for example `src/main.rs` or `.mc/skills`); absolute paths, `~` home paths, and paths escaping the workspace are not allowed. Do not try to read `~/.codex/...` directly: only files inside the active workspace are available. Use the `skill` tool's list/load actions to discover and read installed skills. File reads return numbered lines and support offset/limit; directory reads list entries."
+        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads return numbered lines and support offset/limit; directory reads list entries."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -56,7 +56,7 @@ fn read_tool_name_description_and_schema() {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "File or directory path relative to the active workspace root. Examples: `src/main.rs`, `.mc/skills`. Absolute paths (such as `/Users/...`), `~` home paths (such as `~/.codex/...`), and paths using `..` to escape the workspace are not allowed. Use the `skill` tool to discover or load installed skills."
+                    "description": "File or directory path. Relative paths start at the active workspace root (examples: `src/main.rs`, `.mc/skills`). Absolute paths and `~` home paths are canonicalized; if they resolve outside the workspace, the tool pauses for read permission. Use the `skill` tool to discover or load installed skills."
                 },
                 "offset": {
                     "type": "integer",
@@ -222,14 +222,14 @@ async fn read_path_outside_workspace_is_rejected() {
         .execute(&ctx, "call-8", json!({ "path": "/etc/passwd" }))
         .await
         .unwrap_err();
-    assert!(matches!(err, ToolError::InvalidArguments(_)));
+    assert!(matches!(err, ToolError::PermissionRequired { .. }));
 
     // Relative path escaping the workspace.
     let err = tool
         .execute(&ctx, "call-9", json!({ "path": "../outside.txt" }))
         .await
         .unwrap_err();
-    assert!(matches!(err, ToolError::InvalidArguments(_)));
+    assert!(matches!(err, ToolError::PermissionRequired { .. }));
 }
 
 #[tokio::test]

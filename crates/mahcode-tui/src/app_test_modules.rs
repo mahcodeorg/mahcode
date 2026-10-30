@@ -4,6 +4,9 @@ mod app_tests;
 #[path = "app_question_tests.rs"]
 mod app_question_tests;
 
+#[path = "app_permission_tests.rs"]
+mod app_permission_tests;
+
 #[path = "app_input_tests.rs"]
 mod app_input_tests;
 

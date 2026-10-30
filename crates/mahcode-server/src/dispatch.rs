@@ -506,6 +506,7 @@ pub async fn dispatch_turn_with_messages(
         workspace_root.clone(),
     )
     .with_tool_name("spawn_agent")
+    .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id.clone())
     .with_available_models(state.available_model_ids())
@@ -527,6 +528,7 @@ pub async fn dispatch_turn_with_messages(
         workspace_root.clone(),
     )
     .with_result_sink(state.db.clone())
+    .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id)
     .with_available_models(state.available_model_ids())
@@ -574,7 +576,8 @@ pub async fn dispatch_turn_with_messages(
             max_provider_retries: state.max_provider_retries,
             ..RunnerConfig::default()
         },
-    );
+    )
+    .with_permission_service(state.permission_service.clone());
 
     // --- 9. Run the turn -----------------------------------------------------
     let turn_start = Instant::now();

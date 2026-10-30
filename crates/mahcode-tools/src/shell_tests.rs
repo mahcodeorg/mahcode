@@ -115,7 +115,11 @@ async fn shell_captures_stderr() {
     let tool = ShellTool;
     let ctx = test_ctx(&workspace);
     let result = tool
-        .execute(&ctx, "call-4", json!({ "command": "ls /nonexistent_path_xyz" }))
+        .execute(
+            &ctx,
+            "call-4",
+            json!({ "command": "ls /nonexistent_path_xyz" }),
+        )
         .await
         .expect("shell should return a result for failing commands");
 

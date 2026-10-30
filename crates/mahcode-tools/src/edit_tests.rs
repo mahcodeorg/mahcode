@@ -51,7 +51,7 @@ fn edit_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "edit");
     assert_eq!(
         tool.description(),
-        "Performs exact string replacements in a file. The target old_string must match existing file content exactly (including whitespace and indentation). If multiple occurrences exist and replace_all is false, the edit fails to prevent unintended changes."
+        "Perform exact string replacements in a file. Relative paths start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for write permission. The target old_string must match exactly; multiple matches fail unless replace_all is true."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -60,7 +60,7 @@ fn edit_tool_name_description_and_schema() {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "The path of the file to edit."
+                    "description": "Path to the file. Relative paths start at the workspace root; absolute and `~` paths outside it pause for write permission."
                 },
                 "old_string": {
                     "type": "string",
@@ -112,7 +112,11 @@ async fn edit_replaces_single_exact_match() {
 #[tokio::test]
 async fn edit_replaces_nested_path() {
     let workspace = fresh_workspace("nested-path");
-    write_file(&workspace, "sub/deep.txt", "fn main() {\n    let x = 1;\n}\n");
+    write_file(
+        &workspace,
+        "sub/deep.txt",
+        "fn main() {\n    let x = 1;\n}\n",
+    );
 
     let tool = EditTool;
     let ctx = test_ctx(&workspace);
@@ -263,7 +267,10 @@ async fn edit_multiple_occurrences_without_replace_all_is_rejected() {
         "Target string appears 3 times in notes.txt. Set replace_all: true or provide more surrounding context to uniquely identify the match."
     );
     // The file must be left untouched by a rejected ambiguous edit.
-    assert_eq!(read_file(&workspace, "notes.txt"), "foo\nbar\nfoo\nbaz\nfoo\n");
+    assert_eq!(
+        read_file(&workspace, "notes.txt"),
+        "foo\nbar\nfoo\nbaz\nfoo\n"
+    );
 }
 
 #[tokio::test]
@@ -292,7 +299,10 @@ async fn edit_multiple_occurrences_with_replace_all_replaces_all() {
         result.output,
         "Successfully replaced 3 occurrence(s) in notes.txt"
     );
-    assert_eq!(read_file(&workspace, "notes.txt"), "FOO\nbar\nFOO\nbaz\nFOO\n");
+    assert_eq!(
+        read_file(&workspace, "notes.txt"),
+        "FOO\nbar\nFOO\nbaz\nFOO\n"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -353,7 +363,7 @@ async fn edit_path_outside_workspace_is_rejected() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, ToolError::ExecutionFailed(_)));
+    assert!(matches!(err, ToolError::PermissionRequired { .. }));
 
     // Relative path escaping the workspace.
     let err = tool
@@ -364,7 +374,7 @@ async fn edit_path_outside_workspace_is_rejected() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, ToolError::ExecutionFailed(_)));
+    assert!(matches!(err, ToolError::PermissionRequired { .. }));
 
     // Nothing was written outside the workspace.
     let escaped = workspace.join("..").join("outside.txt");

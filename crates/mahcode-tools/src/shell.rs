@@ -10,8 +10,8 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::ToolResult;
+use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 
 // ---------------------------------------------------------------------------
 // ShellArgs
@@ -138,10 +138,8 @@ impl AsyncTool for ShellTool {
                             Some(code) => {
                                 format!("Command exited with code {code} and produced no output")
                             }
-                            None => {
-                                "Command was terminated by a signal and produced no output"
-                                    .to_string()
-                            }
+                            None => "Command was terminated by a signal and produced no output"
+                                .to_string(),
                         }
                     };
 

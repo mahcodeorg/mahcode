@@ -16,7 +16,9 @@ use crate::context::{ContextAssembler, ContextConfig};
 use crate::discovery::instruction_files;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
 use crate::system_prompts::{subagent_session_prompt, subagent_system_prompt};
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
+use mahcode_core::tool::{
+    AsyncTool, BoxFuture, ToolContext, ToolError, ToolPermissionService, ToolRegistry,
+};
 use mahcode_core::{EventBus, Session, SystemEvent, ToolResult};
 use mahcode_provider::LlmProvider;
 use serde_json::json;
@@ -156,6 +158,8 @@ pub struct SubagentTool {
     available_models: HashSet<String>,
     /// Optional durable inbox used for background completions.
     result_sink: Option<Arc<dyn BackgroundSubagentResultSink>>,
+    /// Host-side permission broker inherited by child sessions.
+    permission_service: Option<Arc<dyn ToolPermissionService>>,
 }
 
 type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
@@ -181,6 +185,7 @@ impl SubagentTool {
             max_provider_retries: 10,
             available_models: HashSet::new(),
             result_sink: None,
+            permission_service: None,
         }
     }
 
@@ -224,6 +229,15 @@ impl SubagentTool {
     /// after the child finishes, including after a reconnect.
     pub fn with_result_sink(mut self, sink: Arc<dyn BackgroundSubagentResultSink>) -> Self {
         self.result_sink = Some(sink);
+        self
+    }
+
+    /// Attach the host permission broker inherited by spawned child sessions.
+    pub fn with_permission_service(
+        mut self,
+        permission_service: Arc<dyn ToolPermissionService>,
+    ) -> Self {
+        self.permission_service = Some(permission_service);
         self
     }
 
@@ -396,7 +410,7 @@ impl SubagentTool {
         };
         let context_assembler = ContextAssembler::new(context_config);
 
-        SessionRunner::new(
+        let runner = SessionRunner::new(
             child_session,
             provider,
             child_tools,
@@ -406,7 +420,11 @@ impl SubagentTool {
                 max_provider_retries: self.max_provider_retries,
                 ..RunnerConfig::default()
             },
-        )
+        );
+        match &self.permission_service {
+            Some(service) => runner.with_permission_service(Arc::clone(service)),
+            None => runner,
+        }
     }
 
     /// Run the child agent synchronously and return its final completion text.
@@ -482,6 +500,7 @@ impl SubagentTool {
         let agent_name = profile.name.clone();
         let max_provider_retries = self.max_provider_retries;
         let child_instruction_files = instruction_files(&workspace_root, true);
+        let permission_service = self.permission_service.clone();
 
         let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
             parent_session_id,
@@ -498,7 +517,7 @@ impl SubagentTool {
                 model,
             };
             let context_assembler = ContextAssembler::new(context_config);
-            let mut runner = SessionRunner::new(
+            let runner = SessionRunner::new(
                 child_session,
                 provider,
                 child_tools,
@@ -509,6 +528,10 @@ impl SubagentTool {
                     ..RunnerConfig::default()
                 },
             );
+            let mut runner = match permission_service {
+                Some(service) => runner.with_permission_service(service),
+                None => runner,
+            };
 
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;
 

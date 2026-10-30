@@ -32,7 +32,7 @@ use crate::mcp::mcp_handler;
 use crate::ws::ws_handler;
 use crate::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
-    TranscriptManager, assets::static_handler,
+    TranscriptManager, assets::static_handler, permissions::PermissionCoordinator,
 };
 use mahcode_agent::{CancellationToken, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
@@ -57,6 +57,8 @@ pub struct AppState {
     pub todo_tools: Arc<RwLock<HashMap<SessionId, TodoTool>>>,
     /// Live user-input channels for running turns, used by the steer command.
     pub active_steers: Arc<RwLock<HashMap<SessionId, ActiveSteerSession>>>,
+    /// Permission request broker shared by filesystem tools and WebSocket clients.
+    pub permission_service: Arc<PermissionCoordinator>,
     /// Optional LLM provider handle. Stored behind `Arc<dyn LlmProvider>`;
     /// `Arc` is `Clone` for any `T` (refcount bump only), so [`AppState`]
     /// derives `Clone` fine, which axum's [`State`] extractor requires.
@@ -91,13 +93,23 @@ impl AppState {
     /// Whether a model ID is configured locally or present in a discovered catalog.
     pub fn model_is_available(&self, id: &str) -> bool {
         self.models.contains_key(id)
-            || self.discovered_models.read().expect("discovered model catalog lock poisoned").contains_key(id)
+            || self
+                .discovered_models
+                .read()
+                .expect("discovered model catalog lock poisoned")
+                .contains_key(id)
     }
 
     /// Return every configured and discovered model ID, sorted and deduplicated.
     pub fn available_model_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.models.keys().cloned().collect();
-        ids.extend(self.discovered_models.read().expect("discovered model catalog lock poisoned").keys().cloned());
+        ids.extend(
+            self.discovered_models
+                .read()
+                .expect("discovered model catalog lock poisoned")
+                .keys()
+                .cloned(),
+        );
         ids.sort();
         ids.dedup();
         ids
@@ -105,7 +117,11 @@ impl AppState {
 
     /// Look up a discovered OpenCode model by its public `opencode/<id>` ID.
     pub fn discovered_model(&self, id: &str) -> Option<DiscoveredModel> {
-        self.discovered_models.read().expect("discovered model catalog lock poisoned").get(id).cloned()
+        self.discovered_models
+            .read()
+            .expect("discovered model catalog lock poisoned")
+            .get(id)
+            .cloned()
     }
 }
 /// Live input channel and skill catalog for one running session.

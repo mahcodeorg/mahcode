@@ -75,6 +75,7 @@ fn harness() -> Harness {
             active_cancellations: Arc::clone(&cancellations),
             todo_tools: Arc::default(),
             active_steers: Arc::default(),
+            permission_service: Arc::new(crate::PermissionCoordinator::new()),
             provider: None,
             wirellm_url: None,
             wirellm_key: None,

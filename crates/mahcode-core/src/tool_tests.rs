@@ -68,7 +68,11 @@ fn echo_tool() -> Arc<dyn AsyncTool> {
 
 /// Build a fresh [`ToolContext`] with cancellation not requested.
 fn test_context() -> ToolContext {
-    ToolContext::new(SessionId::new(), MessageId::new(), PathBuf::from("/tmp/mahcode-tool-tests"))
+    ToolContext::new(
+        SessionId::new(),
+        MessageId::new(),
+        PathBuf::from("/tmp/mahcode-tool-tests"),
+    )
 }
 
 /// Build a sample [`ToolCall`] targeting the echo tool.
@@ -88,10 +92,7 @@ fn echo_call(text: &str) -> ToolCall {
 fn echo_tool_trait_methods() {
     let tool = EchoTool;
     assert_eq!(tool.name(), "echo");
-    assert_eq!(
-        tool.description(),
-        "Echoes back the `text` parameter."
-    );
+    assert_eq!(tool.description(), "Echoes back the `text` parameter.");
     assert_eq!(
         tool.parameters_schema(),
         json!({
@@ -206,7 +207,10 @@ fn registry_register_get_has_list() {
     let definitions = registry.definitions();
     assert_eq!(definitions.len(), 1);
     assert_eq!(definitions[0].name, "echo");
-    assert_eq!(definitions[0].description, "Echoes back the `text` parameter.");
+    assert_eq!(
+        definitions[0].description,
+        "Echoes back the `text` parameter."
+    );
 }
 
 #[test]
@@ -242,9 +246,9 @@ impl AsyncTool for OtherEchoTool {
         _call_id: &'a str,
         _params: serde_json::Value,
     ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
-        Box::pin(async move {
-            unreachable!("other echo tool should not be called in overwrite test")
-        })
+        Box::pin(
+            async move { unreachable!("other echo tool should not be called in overwrite test") },
+        )
     }
 }
 
@@ -255,7 +259,10 @@ fn registry_register_overwrites_by_name() {
 
     registry.register(Arc::new(OtherEchoTool));
     assert_eq!(registry.list().len(), 1);
-    assert_eq!(registry.get("echo").unwrap().description(), "a different echo");
+    assert_eq!(
+        registry.get("echo").unwrap().description(),
+        "a different echo"
+    );
 }
 
 #[tokio::test]
@@ -321,9 +328,23 @@ fn tool_error_display_formatting() {
         ToolError::NotFound("nope".to_string()).to_string(),
         "tool not found: nope"
     );
+    assert_eq!(ToolError::Cancelled.to_string(), "tool execution cancelled");
     assert_eq!(
-        ToolError::Cancelled.to_string(),
-        "tool execution cancelled"
+        ToolError::PermissionRequired {
+            canonical_path: "/Users/test/.config/file".to_string(),
+            suggested_directory: "/Users/test/.config".to_string(),
+            capability: PermissionCapability::Read,
+        }
+        .to_string(),
+        "permission required: read access to /Users/test/.config/file"
+    );
+    assert_eq!(
+        ToolError::PermissionDenied {
+            canonical_path: "/Users/test/.config/file".to_string(),
+            capability: PermissionCapability::Write,
+        }
+        .to_string(),
+        "permission denied: write access to /Users/test/.config/file"
     );
     assert_eq!(
         ToolError::Internal("panic".to_string()).to_string(),
@@ -338,6 +359,15 @@ fn tool_error_serde_round_trip() {
         ToolError::ExecutionFailed("y".to_string()),
         ToolError::NotFound("z".to_string()),
         ToolError::Cancelled,
+        ToolError::PermissionRequired {
+            canonical_path: "/outside/file".to_string(),
+            suggested_directory: "/outside".to_string(),
+            capability: PermissionCapability::Read,
+        },
+        ToolError::PermissionDenied {
+            canonical_path: "/outside/file".to_string(),
+            capability: PermissionCapability::Write,
+        },
         ToolError::Internal("w".to_string()),
     ];
 
@@ -346,6 +376,26 @@ fn tool_error_serde_round_trip() {
         let back: ToolError = serde_json::from_str(&json).expect("deserializes");
         assert_eq!(back, original);
     }
+}
+
+#[test]
+fn permission_grant_only_covers_descendants_for_its_capability() {
+    let grant = PermissionGrant {
+        canonical_directory: std::path::PathBuf::from("/home/user/skills"),
+        capability: PermissionCapability::Read,
+    };
+    assert!(grant.covers(
+        std::path::Path::new("/home/user/skills/review/SKILL.md"),
+        PermissionCapability::Read
+    ));
+    assert!(!grant.covers(
+        std::path::Path::new("/home/user/skills-archive/SKILL.md"),
+        PermissionCapability::Read
+    ));
+    assert!(!grant.covers(
+        std::path::Path::new("/home/user/skills/review/SKILL.md"),
+        PermissionCapability::Write
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -368,8 +418,7 @@ fn tool_definition_serializes_matching_schema() {
     };
 
     let serialized = serde_json::to_string(&definition).expect("serializes");
-    let deserialized: ToolDefinition =
-        serde_json::from_str(&serialized).expect("deserializes");
+    let deserialized: ToolDefinition = serde_json::from_str(&serialized).expect("deserializes");
     assert_eq!(deserialized, definition);
 
     // Spot-check the wire shape.

@@ -43,7 +43,7 @@ fn grep_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "grep");
     assert_eq!(
         tool.description(),
-        "Searches for a regular expression pattern across files in the workspace. Returns matching lines with line numbers and file paths. Respects .gitignore."
+        "Search for a regular expression across files. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Returns matching lines with paths and line numbers, respecting .gitignore."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -56,7 +56,7 @@ fn grep_tool_name_description_and_schema() {
                 },
                 "path": {
                     "type": "string",
-                    "description": "Directory or file to search in. Defaults to workspace root."
+                    "description": "Optional directory or file to search. Relative paths start at the workspace root; omit to search the workspace root. Absolute and `~` paths outside it pause for read permission."
                 },
                 "include": {
                     "type": "string",
@@ -91,7 +91,11 @@ async fn grep_finds_matching_lines_with_line_numbers() {
 #[tokio::test]
 async fn grep_supports_regular_expressions() {
     let workspace = fresh_workspace("regex");
-    write_file(&workspace, "log.txt", "error: timeout\nwarn: retrying\nerror: not found\n");
+    write_file(
+        &workspace,
+        "log.txt",
+        "error: timeout\nwarn: retrying\nerror: not found\n",
+    );
 
     let tool = GrepTool;
     let ctx = test_ctx(&workspace);
@@ -223,8 +227,8 @@ async fn grep_path_escape_outside_workspace_is_rejected() {
         )
         .await;
     assert!(
-        matches!(result, Err(ToolError::InvalidArguments(_))),
-        "escaping path must be rejected: {result:?}"
+        matches!(result, Err(ToolError::PermissionRequired { .. })),
+        "escaping path must request permission: {result:?}"
     );
 }
 

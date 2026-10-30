@@ -958,6 +958,8 @@ async fn test_cancelling_parent_token_cancels_child() {
         message_id: test_ctx().message_id,
         workspace_dir: test_ctx().workspace_dir.clone(),
         cancellation_flag: token.flag(),
+        permission_service: None,
+        permission_prompt_session_id: None,
     };
 
     let err = tool.execute(&ctx, "call-9", params).await.unwrap_err();

@@ -18,7 +18,7 @@ use tokio_tungstenite::accept_async;
 use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
 
 use super::*;
-use mahcode_core::{MessageId, SessionId, SystemEvent};
+use mahcode_core::{MessageId, PermissionCapability, PermissionDecision, SessionId, SystemEvent};
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -142,6 +142,38 @@ fn ws_command_serializes_with_command_tag() {
         matches!(command, WsCommand::SendMessage { ref content, ref model, .. } if content == "hi" && model.is_none()),
         "unexpected: {command:?}"
     );
+}
+
+#[test]
+fn permission_wire_messages_preserve_request_and_scope() {
+    let child = SessionId::new();
+    let parent = SessionId::new();
+    let message_id = MessageId::new();
+    let command = WsCommand::AnswerPermission {
+        session_id: child,
+        request_id: "request-1".into(),
+        decision: PermissionDecision::AllowDirectory,
+    };
+    let value = serde_json::to_value(command).expect("command serializes");
+    assert_eq!(value["command"], "answer_permission");
+    assert_eq!(value["session_id"], child.to_string());
+    assert_eq!(value["request_id"], "request-1");
+    assert_eq!(value["decision"], "allow_directory");
+
+    let server_message = WsServerMessage::PermissionRequested {
+        request_id: "request-1".into(),
+        session_id: child,
+        prompt_session_id: parent,
+        message_id,
+        call_id: "tool-1".into(),
+        tool_name: "read".into(),
+        canonical_target: std::path::PathBuf::from("/outside/file.txt"),
+        suggested_directory: std::path::PathBuf::from("/outside"),
+        capability: PermissionCapability::Read,
+    };
+    let json = serde_json::to_string(&server_message).expect("event serializes");
+    let decoded: WsServerMessage = serde_json::from_str(&json).expect("event deserializes");
+    assert_eq!(decoded, server_message);
 }
 
 #[test]

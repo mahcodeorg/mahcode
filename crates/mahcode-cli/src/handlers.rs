@@ -431,6 +431,16 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         });
                     }
 
+                    if let Some((session_id, request_id, decision)) =
+                        app.take_pending_permission_answer()
+                    {
+                        sender.send(mahcode_tui::WsCommand::AnswerPermission {
+                            session_id,
+                            request_id,
+                            decision,
+                        });
+                    }
+
                     if let Some((rename_id, new_title)) = app.pending_session_rename.take() {
                         let client = http_client.clone();
                         let base_url = base_url.clone();

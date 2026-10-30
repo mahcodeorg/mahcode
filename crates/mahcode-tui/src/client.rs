@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
 
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::{PermissionDecision, SessionId, SystemEvent};
 
 // ---------------------------------------------------------------------------
 // Wire protocol
@@ -65,6 +65,12 @@ pub enum WsCommand {
         call_id: String,
         answer: String,
     },
+    /// Resolve an out-of-workspace filesystem permission request.
+    AnswerPermission {
+        session_id: SessionId,
+        request_id: String,
+        decision: PermissionDecision,
+    },
     /// Add an instruction to a running turn at the next safe step boundary.
     Steer {
         session_id: SessionId,
@@ -104,6 +110,18 @@ pub enum WsServerMessage {
     SteerRejected {
         steer_id: mahcode_core::MessageId,
         reason: String,
+    },
+    /// A tool is paused awaiting an explicit filesystem permission decision.
+    PermissionRequested {
+        request_id: String,
+        session_id: SessionId,
+        prompt_session_id: SessionId,
+        message_id: mahcode_core::MessageId,
+        call_id: String,
+        tool_name: String,
+        canonical_target: std::path::PathBuf,
+        suggested_directory: std::path::PathBuf,
+        capability: mahcode_core::PermissionCapability,
     },
 }
 

@@ -5,7 +5,7 @@
 //! `pub`, so no accessor changes are required.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mahcode_core::SystemEvent;
+use mahcode_core::{PermissionDecision, SystemEvent};
 
 use super::app_skills::refresh_skill_suggestions;
 use crate::app::App;
@@ -24,6 +24,10 @@ use crate::{
 pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
     if matches!(app.active_modal, Some(TuiModal::Question(_))) {
         handle_question_key(app, key);
+        return;
+    }
+    if matches!(app.active_modal, Some(TuiModal::Permission(_))) {
+        handle_permission_key(app, key);
         return;
     }
 
@@ -240,6 +244,37 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
         }
         _ => {}
     }
+}
+
+fn handle_permission_key(app: &mut App, key: KeyEvent) {
+    let action = match (app.active_modal.as_mut(), key.code) {
+        (Some(TuiModal::Permission(prompt)), KeyCode::Up) => {
+            prompt.move_focus(-1);
+            None
+        }
+        (Some(TuiModal::Permission(prompt)), KeyCode::Down) => {
+            prompt.move_focus(1);
+            None
+        }
+        (Some(TuiModal::Permission(prompt)), KeyCode::Enter) => Some((
+            prompt.session_id,
+            prompt.request_id.clone(),
+            prompt.decision(),
+        )),
+        (Some(TuiModal::Permission(prompt)), KeyCode::Esc) => Some((
+            prompt.session_id,
+            prompt.request_id.clone(),
+            PermissionDecision::Deny,
+        )),
+        _ => None,
+    };
+    let Some(answer) = action else {
+        return;
+    };
+    app.pending_permission_answer = Some(answer);
+    app.active_modal = None;
+    app.modal_filter.clear();
+    app.modal_selected = 0;
 }
 
 /// Recomputes the floating suggestions from the current input buffer.

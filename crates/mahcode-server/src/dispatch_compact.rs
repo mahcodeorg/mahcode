@@ -12,8 +12,7 @@ use std::time::Instant;
 
 use futures_util::StreamExt;
 use mahcode_agent::{
-    compactor::ContextCompactor,
-    runner::CancellationToken,
+    compactor::ContextCompactor, runner::CancellationToken,
     system_prompts::MANUAL_COMPACTION_SYSTEM_PROMPT,
 };
 use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};

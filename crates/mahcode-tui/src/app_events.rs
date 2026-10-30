@@ -1,7 +1,7 @@
 use mahcode_core::{SessionId, SessionStatus, SystemEvent, TokenUsage};
 
 use super::{App, OverseerRunInfo, PendingTool, STATUS_HINT_TTL, app_modal};
-use crate::modals::{QuestionOption, QuestionState, TuiModal};
+use crate::modals::{PermissionPromptState, QuestionOption, QuestionState, TuiModal};
 use crate::widgets::{ThinkingState, ToolCardState};
 use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
 
@@ -55,6 +55,30 @@ impl App {
             }
             WsServerMessage::SteerRejected { steer_id, .. } => {
                 self.handle_steer_rejected(steer_id, ws_sender);
+            }
+            WsServerMessage::PermissionRequested {
+                request_id,
+                session_id,
+                prompt_session_id,
+                message_id: _,
+                call_id: _,
+                tool_name,
+                canonical_target,
+                suggested_directory,
+                capability,
+            } => {
+                self.connected = true;
+                if self.active_session_id == Some(prompt_session_id) {
+                    self.active_modal = Some(TuiModal::Permission(PermissionPromptState::new(
+                        session_id,
+                        prompt_session_id,
+                        request_id,
+                        tool_name,
+                        canonical_target.to_string_lossy(),
+                        suggested_directory.to_string_lossy(),
+                        capability,
+                    )));
+                }
             }
             WsServerMessage::Error { .. } => {
                 self.connected = false;

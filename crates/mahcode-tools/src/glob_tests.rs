@@ -43,7 +43,7 @@ fn glob_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "glob");
     assert_eq!(
         tool.description(),
-        "Find files matching a glob pattern inside the active workspace. `path` is workspace-relative; omit it to search from the workspace root. Absolute paths, `~` home paths, and paths escaping the workspace are not allowed. For example, use path `src` or `.mc/skills`, not `/Users/...` or `~/.codex/...`. To find installed skills, use the `skill` tool's list/load actions instead of filesystem paths. Returns relative matches alphabetically and respects .gitignore."
+        "Find files matching a glob pattern. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Use the `skill` tool's list/load actions for installed skills. Returns matching paths alphabetically and respects .gitignore."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -56,7 +56,7 @@ fn glob_tool_name_description_and_schema() {
                 },
                 "path": {
                     "type": "string",
-                    "description": "Optional directory relative to the active workspace root; omit to search the entire workspace. Examples: `src`, `.mc/skills`. Do not use absolute paths or `~` home paths, and do not use `..` to escape the workspace. Use the `skill` tool to find or load installed skills."
+                    "description": "Optional directory to search. Relative paths start at the workspace root (examples: `src`, `.mc/skills`); omit to search the workspace root. Absolute and `~` paths outside the workspace pause for read permission. Use the `skill` tool to find or load installed skills."
                 }
             },
             "required": ["pattern"]
@@ -101,10 +101,7 @@ async fn glob_recursive_double_star_matches_nested_files() {
         .await
         .expect("glob should succeed");
 
-    assert_eq!(
-        result.output,
-        "a.rs\nsrc/b.rs\nsrc/deep/c.rs"
-    );
+    assert_eq!(result.output, "a.rs\nsrc/b.rs\nsrc/deep/c.rs");
 }
 
 #[tokio::test]
@@ -148,7 +145,10 @@ async fn glob_respects_gitignore() {
         .expect("glob should succeed");
 
     let lines: Vec<&str> = result.output.lines().collect();
-    assert!(lines.contains(&"kept.txt"), "kept.txt should be listed: {lines:?}");
+    assert!(
+        lines.contains(&"kept.txt"),
+        "kept.txt should be listed: {lines:?}"
+    );
     assert!(
         !lines.iter().any(|line| line.ends_with("ignored.log")),
         "ignored.log must be excluded by .gitignore: {lines:?}"
@@ -187,27 +187,19 @@ async fn glob_path_escape_outside_workspace_is_rejected() {
     let ctx = test_ctx(&workspace);
 
     let result = tool
-        .execute(
-            &ctx,
-            "call-1",
-            json!({ "pattern": "*", "path": "../.." }),
-        )
+        .execute(&ctx, "call-1", json!({ "pattern": "*", "path": "../.." }))
         .await;
     assert!(
-        matches!(result, Err(ToolError::InvalidArguments(_))),
-        "escaping path must be rejected: {result:?}"
+        matches!(result, Err(ToolError::PermissionRequired { .. })),
+        "escaping path must request permission: {result:?}"
     );
 
     let result = tool
-        .execute(
-            &ctx,
-            "call-2",
-            json!({ "pattern": "*", "path": "/etc" }),
-        )
+        .execute(&ctx, "call-2", json!({ "pattern": "*", "path": "/etc" }))
         .await;
     assert!(
-        matches!(result, Err(ToolError::InvalidArguments(_))),
-        "absolute path must be rejected: {result:?}"
+        matches!(result, Err(ToolError::PermissionRequired { .. })),
+        "absolute path must request permission: {result:?}"
     );
 }
 

@@ -10,10 +10,10 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::path::resolve_path;
+use crate::path::resolve_path_with_permission;
 
 use mahcode_core::ToolResult;
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::tool::{AsyncTool, BoxFuture, PermissionCapability, ToolContext, ToolError};
 
 // ---------------------------------------------------------------------------
 // ReadArgs
@@ -22,8 +22,8 @@ use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 /// Arguments accepted by the [`ReadTool`].
 #[derive(Debug, Deserialize)]
 pub struct ReadArgs {
-    /// File or directory path relative to the active workspace. Absolute
-    /// paths, `~` paths, and paths escaping the workspace are not allowed.
+    /// File or directory path. Relative paths start at the active workspace;
+    /// paths outside it require read permission.
     pub path: String,
     /// The 1-based line number to start reading from (inclusive).
     pub offset: Option<usize>,
@@ -49,7 +49,7 @@ impl AsyncTool for ReadTool {
     }
 
     fn description(&self) -> &str {
-        "Read a file or list a directory inside the active workspace. `path` must be workspace-relative (for example `src/main.rs` or `.mc/skills`); absolute paths, `~` home paths, and paths escaping the workspace are not allowed. Do not try to read `~/.codex/...` directly: only files inside the active workspace are available. Use the `skill` tool's list/load actions to discover and read installed skills. File reads return numbered lines and support offset/limit; directory reads list entries."
+        "Read a file or list a directory. Relative paths are resolved from the active workspace (for example `src/main.rs` or `.mc/skills`); `~` expands to the current user's home. Access outside the workspace pauses for read permission. Use the `skill` tool's list/load actions to discover and read installed skills. File reads return numbered lines and support offset/limit; directory reads list entries."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -58,7 +58,7 @@ impl AsyncTool for ReadTool {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "File or directory path relative to the active workspace root. Examples: `src/main.rs`, `.mc/skills`. Absolute paths (such as `/Users/...`), `~` home paths (such as `~/.codex/...`), and paths using `..` to escape the workspace are not allowed. Use the `skill` tool to discover or load installed skills."
+                    "description": "File or directory path. Relative paths start at the active workspace root (examples: `src/main.rs`, `.mc/skills`). Absolute paths and `~` home paths are canonicalized; if they resolve outside the workspace, the tool pauses for read permission. Use the `skill` tool to discover or load installed skills."
                 },
                 "offset": {
                     "type": "integer",
@@ -84,20 +84,20 @@ impl AsyncTool for ReadTool {
                 return Err(ToolError::Cancelled);
             }
 
+            let original_arguments = params.clone();
             let args: ReadArgs = serde_json::from_value(params).map_err(|e| {
                 ToolError::InvalidArguments(format!("failed to parse read arguments: {e}"))
             })?;
 
-            reject_non_relative_workspace_path(&args.path)?;
-            let resolved = resolve_path(&ctx.workspace_dir, &args.path).map_err(|error| {
-                if error.contains("escapes the workspace directory") {
-                    ToolError::InvalidArguments(format!(
-                        "{error}. Use a workspace-relative path such as `src/main.rs` or `.mc/skills`; paths outside the active workspace cannot be read. Use the `skill` tool's list/load actions for installed skills outside the workspace."
-                    ))
-                } else {
-                    ToolError::ExecutionFailed(error)
-                }
-            })?;
+            let resolved = resolve_path_with_permission(
+                ctx,
+                call_id,
+                self.name(),
+                original_arguments,
+                &args.path,
+                PermissionCapability::Read,
+            )
+            .await?;
 
             if ctx.is_cancelled() {
                 return Err(ToolError::Cancelled);
@@ -144,17 +144,6 @@ impl AsyncTool for ReadTool {
             })
         })
     }
-}
-
-/// Require workspace-relative paths and explain that Rust does not expand
-/// `~`; accepting it would otherwise look like an ordinary missing path.
-fn reject_non_relative_workspace_path(requested: &str) -> Result<(), ToolError> {
-    if Path::new(requested).is_absolute() || requested.starts_with('~') {
-        return Err(ToolError::InvalidArguments(format!(
-            "path `{requested}` must be relative to the active workspace; absolute and `~` home paths are not allowed. Use a workspace-relative path such as `src/main.rs` or `.mc/skills`. Use the `skill` tool's list/load actions for installed skills outside the workspace."
-        )));
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------

@@ -51,7 +51,7 @@ fn patch_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "patch");
     assert_eq!(
         tool.description(),
-        "Applies a unified diff patch to a file. Supports standard unified diff format with hunk headers, context lines, deletions, and additions."
+        "Apply a unified diff patch to a file. Relative paths start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for write permission. Supports standard unified diff hunks."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -60,7 +60,7 @@ fn patch_tool_name_description_and_schema() {
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "The path of the file to patch."
+                    "description": "Path to the file. Relative paths start at the workspace root; absolute and `~` paths outside it pause for write permission."
                 },
                 "patch": {
                     "type": "string",
@@ -79,11 +79,7 @@ fn patch_tool_name_description_and_schema() {
 #[tokio::test]
 async fn patch_applies_single_hunk_with_context_addition_and_deletion() {
     let workspace = fresh_workspace("single-hunk");
-    write_file(
-        &workspace,
-        "notes.txt",
-        "alpha\nbeta\ngamma\ndelta\n",
-    );
+    write_file(&workspace, "notes.txt", "alpha\nbeta\ngamma\ndelta\n");
 
     let tool = PatchTool;
     let ctx = test_ctx(&workspace);
@@ -343,10 +339,9 @@ async fn patch_rejects_path_escaping_workspace() {
             }),
         )
         .await
-        .expect("patch should return a result");
+        .expect_err("out-of-workspace patch should request permission");
 
-    assert!(result.is_error);
-    assert!(result.output.contains("escapes the workspace directory"));
+    assert!(matches!(result, ToolError::PermissionRequired { .. }));
     assert!(!escaped.exists());
 }
 
@@ -379,4 +374,3 @@ async fn patch_respects_cancellation() {
     // No changes were applied after cancellation.
     assert_eq!(read_file(&workspace, "notes.txt"), "alpha\nbeta\n");
 }
-

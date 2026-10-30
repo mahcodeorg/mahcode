@@ -12,23 +12,23 @@
 //! Unit 2.6: `glob` and `grep` tools.
 //! Unit 2.7: `todo` and `question` tools.
 
-pub mod read;
-pub mod write;
 pub mod edit;
-pub mod patch;
-pub mod path;
-pub mod shell;
 pub mod glob;
 pub mod grep;
-pub mod todo;
+pub mod patch;
+pub mod path;
 pub mod question;
-pub use read::*;
-pub use write::*;
+pub mod read;
+pub mod shell;
+pub mod todo;
+pub mod write;
 pub use edit::*;
-pub use patch::*;
-pub use path::*;
-pub use shell::*;
 pub use glob::*;
 pub use grep::*;
-pub use todo::*;
+pub use patch::*;
+pub use path::*;
 pub use question::*;
+pub use read::*;
+pub use shell::*;
+pub use todo::*;
+pub use write::*;

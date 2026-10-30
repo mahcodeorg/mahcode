@@ -25,6 +25,7 @@ use crate::error::AgentError;
 use mahcode_core::{
     EventBus, Message, MessageId, Session, SystemEvent, TokenUsage, ToolCall, ToolDefinition,
     ToolResult,
+    tool::ToolPermissionService,
     tool::{ToolContext, ToolError, ToolRegistry},
 };
 use mahcode_provider::{
@@ -180,6 +181,8 @@ pub struct SessionRunner {
     context_assembler: ContextAssembler,
     /// Runner behavior knobs.
     config: RunnerConfig,
+    /// Host-side approval service for out-of-workspace filesystem access.
+    permission_service: Option<Arc<dyn ToolPermissionService>>,
     /// Message transcript appended turn by turn.
     messages: Vec<Message>,
 }
@@ -201,8 +204,18 @@ impl SessionRunner {
             event_bus,
             context_assembler,
             config,
+            permission_service: None,
             messages: Vec::new(),
         }
+    }
+
+    /// Attach the host permission broker used by filesystem tools.
+    pub fn with_permission_service(
+        mut self,
+        permission_service: Arc<dyn ToolPermissionService>,
+    ) -> Self {
+        self.permission_service = Some(permission_service);
+        self
     }
 
     /// Returns an immutable reference to the session.
@@ -622,6 +635,8 @@ impl SessionRunner {
             message_id,
             workspace_dir,
             cancellation_flag: cancel_token.flag(),
+            permission_service: self.permission_service.as_ref().map(Arc::clone),
+            permission_prompt_session_id: self.session.parent_session_id,
         };
 
         let execute_one = |call: ToolCall| async {
@@ -630,6 +645,8 @@ impl SessionRunner {
                 message_id: base_ctx.message_id,
                 workspace_dir: base_ctx.workspace_dir.clone(),
                 cancellation_flag: base_ctx.cancellation_flag.clone(),
+                permission_service: base_ctx.permission_service.as_ref().map(Arc::clone),
+                permission_prompt_session_id: base_ctx.permission_prompt_session_id,
             };
             match self.tools.execute(&ctx, &call).await {
                 Ok(result) => Ok((call, result)),
