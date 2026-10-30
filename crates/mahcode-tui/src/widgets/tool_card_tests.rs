@@ -96,7 +96,7 @@ fn tool_card_title_shows_status_icon_and_argument() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("→ Explored: 1 read"));
+    assert!(text.contains("● read Cargo.toml"));
     assert!(!text.contains("Read "));
     assert!(!text.contains("content"));
 
@@ -109,7 +109,7 @@ fn tool_card_title_shows_status_icon_and_argument() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
     let text = all_text(&buf);
-    assert!(text.contains("✓ write out.txt"));
+    assert!(text.contains("● write out.txt"));
     assert!(!text.contains("Write "));
     assert!(!text.contains("bytes"));
 
@@ -144,13 +144,14 @@ fn tool_card_title_shows_status_icon_and_argument() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
     let text = all_text(&buf);
-    assert!(text.contains("✗ edit a.txt"));
+    assert!(text.contains("● edit a.txt"));
 }
 
 #[test]
 fn tool_card_output_truncates_after_five_lines() {
-    let state = ToolCardState::bash("ls")
+    let mut state = ToolCardState::bash("ls")
         .with_output("a.txt\nb.txt\nc.txt\nd.txt\ne.txt\nf.txt\n".to_string());
+    state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
         theme: &theme(),
@@ -160,8 +161,7 @@ fn tool_card_output_truncates_after_five_lines() {
     let text = all_text(&buf);
     assert!(text.contains("a.txt"));
     assert!(text.contains("e.txt"));
-    assert!(!text.contains("f.txt"));
-    assert!(text.contains("... (+1 more line; click to expand)"));
+    assert!(text.contains("f.txt"));
 }
 
 #[test]
@@ -255,13 +255,46 @@ fn tool_card_widget_shows_short_output_when_collapsed() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("secret"));
+    assert!(!text.contains("secret"));
     assert!(!text.contains("hidden"));
 }
 
 #[test]
+fn expanded_shell_card_shows_the_full_long_command() {
+    let command = "grep -R pattern /workspace/a/long/path/that/does/not/fit/in/the/summary --include=*.rs --tail-marker";
+    let mut state = ToolCardState::bash(command);
+    let collapsed = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    }
+    .render_lines(32);
+    assert_eq!(collapsed.len(), 1);
+    assert!(!collapsed[0].to_string().contains("--tail-marker"));
+
+    state.toggle_expand();
+    let expanded = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    }
+    .render_lines(32);
+    let expanded_text = expanded
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(expanded_text.contains("--tail-marker"));
+}
+
+#[test]
 fn read_card_hides_contents_until_expanded() {
-    let state = ToolCardState::read("src/main.rs").with_output("fn main() {}".to_string());
+    let state = ToolCardState {
+        tool_name: "read".into(),
+        arguments: json!({ "path": "src/main.rs", "offset": 12, "limit": 4 }),
+        output: Some("fn main() {}".into()),
+        ..Default::default()
+    };
     let widget = ToolCardWidget {
         state: &state,
         theme: &theme(),
@@ -269,7 +302,7 @@ fn read_card_hides_contents_until_expanded() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("→ Explored: 1 read"));
+    assert!(text.contains("● read src/main.rs"));
     assert!(!text.contains("fn main()"));
 
     let mut expanded = state;
@@ -279,13 +312,66 @@ fn read_card_hides_contents_until_expanded() {
         theme: &theme(),
         renderer: &renderer(),
     };
-    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
-    assert!(all_text(&buf).contains("fn main() {}"));
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 15));
+    let expanded_text = all_text(&buf);
+    assert!(expanded_text.contains("\"offset\": 12"));
+    assert!(expanded_text.contains("\"limit\": 4"));
+    assert!(expanded_text.contains("fn main() {}"));
+}
+
+#[test]
+fn expanded_edit_shows_arguments_and_actual_output_or_error_after_diff() {
+    let mut state = ToolCardState {
+        tool_name: "edit".into(),
+        arguments: json!({ "path": "src/main.rs", "old_string": "old", "new_string": "new" }),
+        output: Some("permission denied: write access required".into()),
+        is_error: true,
+        ..Default::default()
+    };
+    state.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let text = all_text(&render_to_buffer(widget, Rect::new(0, 0, 80, 30)));
+    assert!(text.contains("\"old_string\": \"old\""));
+    assert!(text.contains("-old"));
+    assert!(text.contains("error"));
+    assert!(text.contains("permission denied: write access required"));
+}
+
+#[test]
+fn failed_edit_output_is_not_misrendered_as_a_patch() {
+    let mut state = ToolCardState::edit("src/main.rs", "")
+        .with_output("-not a diff\n+permission denied")
+        .with_error();
+    state.toggle_expand();
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 12));
+    let text = all_text(&buf);
+    assert!(text.contains("-not a diff"));
+    assert!(text.contains("permission denied"));
+    assert!(!buf.content().iter().any(|cell| {
+        matches!(
+            cell.style().bg,
+            Some(Color::Rgb(50, 20, 20)) | Some(Color::Rgb(20, 50, 20))
+        )
+    }));
 }
 
 #[test]
 fn write_card_never_shows_written_contents_even_when_expanded() {
-    let mut state = ToolCardState::write("secret.txt").with_output("private contents".to_string());
+    let mut state = ToolCardState {
+        tool_name: "write".into(),
+        arguments: json!({ "path": "secret.txt", "content": "private contents" }),
+        output: Some("private contents".into()),
+        ..Default::default()
+    };
     state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
@@ -294,8 +380,64 @@ fn write_card_never_shows_written_contents_even_when_expanded() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("✓ write secret.txt"));
+    assert!(text.contains("● write secret.txt"));
+    assert!(text.contains("content: [redacted]"));
     assert!(!text.contains("private contents"));
+}
+
+#[test]
+fn all_tool_kinds_collapse_to_a_single_dimmed_summary_line() {
+    let states = [
+        ToolCardState::bash("grep -R pattern src"),
+        ToolCardState::read("src/main.rs"),
+        ToolCardState::write("out.txt"),
+        ToolCardState {
+            tool_name: "skill".into(),
+            arguments: json!({ "action": "load", "name": "agent-authoring" }),
+            ..Default::default()
+        },
+        ToolCardState {
+            tool_name: "grep".into(),
+            arguments: json!({ "pattern": "TODO" }),
+            ..Default::default()
+        },
+        ToolCardState::subagent("reviewer", "review the change"),
+    ];
+
+    for state in states {
+        let widget = ToolCardWidget {
+            state: &state,
+            theme: &theme(),
+            renderer: &renderer(),
+        };
+        let lines = widget.render_lines(80);
+        assert_eq!(
+            lines.len(),
+            1,
+            "{} collapsed to multiple rows",
+            state.tool_name
+        );
+        let title = lines[0].to_string();
+        assert!(!title.contains("review the change"));
+    }
+}
+
+#[test]
+fn tool_status_dot_is_green_or_red_and_summary_is_dimmed() {
+    for (state, color) in [
+        (ToolCardState::bash("ls").with_output("ok"), theme().success),
+        (ToolCardState::bash("ls").with_error(), theme().danger),
+    ] {
+        let widget = ToolCardWidget {
+            state: &state,
+            theme: &theme(),
+            renderer: &renderer(),
+        };
+        let line = widget.render_lines(80).remove(0);
+        assert_eq!(line.spans[0].content, "●");
+        assert_eq!(line.spans[0].style.fg, Some(color));
+        assert!(line.spans[2].style.add_modifier.contains(Modifier::DIM));
+    }
 }
 
 #[test]
@@ -311,7 +453,7 @@ fn expanded_failed_write_shows_its_diagnostic() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("✗ write restricted.txt"));
+    assert!(text.contains("● write restricted.txt"));
     assert!(text.contains("error"));
     assert!(text.contains("permission denied"));
 }
@@ -337,7 +479,7 @@ fn todo_card_is_one_line_until_expanded_then_shows_meaningful_details() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 100, 6));
     let text = all_text(&buf);
-    assert!(text.contains("✓ todo add: Create test agent profile"));
+    assert!(text.contains("● todo add: Create test agent profile"));
     assert!(!text.contains("\"action\""));
     assert!(!text.contains("[ ] 1 Create test agent profile"));
 
@@ -358,58 +500,52 @@ fn todo_card_is_one_line_until_expanded_then_shows_meaningful_details() {
 
 #[test]
 fn tool_card_widget_diff_colors() {
-    let state = ToolCardState::edit("a.txt", "")
-        .with_output("-removed line\n+added line\n context".to_string());
+    let mut state = ToolCardState {
+        tool_name: "edit".into(),
+        arguments: json!({ "path": "a.txt", "patch": "-removed line\n+added line\n context" }),
+        output: Some("edit complete".into()),
+        ..Default::default()
+    };
+    state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
         theme: &theme(),
         renderer: &renderer(),
     };
-    let area = Rect::new(0, 0, 80, 10);
+    let area = Rect::new(0, 0, 80, 30);
     let buf = render_to_buffer(widget, area);
 
-    // Row 1 is the title; diff lines start at row 2: removed, added, context.
-    let removed_row = &buf.content()[(2 * 80)..(3 * 80)];
-    let added_row = &buf.content()[(3 * 80)..(4 * 80)];
-    let mut removed_bg = false;
-    let mut removed_fg = false;
-    let mut added_bg = false;
-    let mut added_fg = false;
-    for cell in removed_row {
-        if cell.style().bg == Some(Color::Rgb(50, 20, 20)) {
-            removed_bg = true;
-        }
-        if cell.style().fg == Some(Color::Rgb(255, 0, 0)) {
-            removed_fg = true;
-        }
-    }
-    for cell in added_row {
-        if cell.style().bg == Some(Color::Rgb(20, 50, 20)) {
-            added_bg = true;
-        }
-        if cell.style().fg == Some(Color::Rgb(0, 255, 0)) {
-            added_fg = true;
-        }
-    }
+    let removed_bg = buf
+        .content()
+        .iter()
+        .any(|cell| cell.style().bg == Some(Color::Rgb(50, 20, 20)));
+    let removed_fg = buf
+        .content()
+        .iter()
+        .any(|cell| cell.style().fg == Some(Color::Rgb(255, 0, 0)));
+    let added_bg = buf
+        .content()
+        .iter()
+        .any(|cell| cell.style().bg == Some(Color::Rgb(20, 50, 20)));
+    let added_fg = buf
+        .content()
+        .iter()
+        .any(|cell| cell.style().fg == Some(Color::Rgb(0, 255, 0)));
     assert!(removed_bg, "removed lines get a dark red background");
     assert!(removed_fg, "removed lines get red text");
     assert!(added_bg, "added lines get a dark green background");
     assert!(added_fg, "added lines get green text");
 
     // Backgrounds run full width: the padding cell at the right edge is still colored.
-    assert_eq!(
-        buf.cell((78, 2))
-            .expect("removed line extends to the right edge")
-            .style()
-            .bg,
-        Some(Color::Rgb(50, 20, 20))
+    assert!(
+        buf.content().iter().any(|cell| {
+            cell.style().bg == Some(Color::Rgb(50, 20, 20)) && cell.symbol() == " "
+        })
     );
-    assert_eq!(
-        buf.cell((78, 3))
-            .expect("added line extends to the right edge")
-            .style()
-            .bg,
-        Some(Color::Rgb(20, 50, 20))
+    assert!(
+        buf.content().iter().any(|cell| {
+            cell.style().bg == Some(Color::Rgb(20, 50, 20)) && cell.symbol() == " "
+        })
     );
 
     // Gutter line numbers are dim muted text.
@@ -426,40 +562,44 @@ fn tool_card_diff_truncates_after_five_lines() {
         .map(|i| format!(" line {i}"))
         .collect::<Vec<_>>()
         .join("\n");
-    let state = ToolCardState::edit("a.txt", "").with_output(patch);
+    let mut state = ToolCardState {
+        tool_name: "edit".into(),
+        arguments: json!({ "path": "a.txt", "patch": patch }),
+        output: Some("edit complete".into()),
+        ..Default::default()
+    };
+    state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
         theme: &theme(),
         renderer: &renderer(),
     };
-    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 20));
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 40));
     let text = all_text(&buf);
 
-    assert!(text.contains("✓ edit a.txt"));
+    assert!(text.contains("● edit a.txt"));
     assert!(text.contains("line 0"));
     assert!(text.contains("line 4"));
-    assert!(!text.contains("line 5"));
-    assert!(text.contains("... (+7 more lines; click to expand)"));
+    assert!(text.contains("line 5"));
+    assert!(text.contains("line 11"));
 }
 
 #[test]
 fn tool_card_widget_renders_subagent_delegation_header() {
-    // Running subagent: 4-line padded colorful block showing a braille spinner,
-    // `delegate agent - <name>` and `running agent - <name>`, never the raw prompt.
+    // All tool types share the same compact one-line collapsed presentation.
     let running = ToolCardState::subagent("researcher", "find bugs".to_string());
     let widget = ToolCardWidget {
         state: &running,
         theme: &theme(),
         renderer: &renderer(),
     };
-    assert_eq!(widget.render_lines(80).len(), 4);
+    assert_eq!(widget.render_lines(80).len(), 1);
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("delegate agent - researcher"));
-    assert!(text.contains("running agent - researcher"));
+    assert!(text.contains("● subagent researcher"));
     assert!(!text.contains("find bugs"));
 
-    // Completed subagent: `✓ running agent - researcher (done)`.
+    // Completed subagent uses the success dot.
     let mut completed = ToolCardState::subagent("researcher", "find bugs".to_string());
     completed.completed = true;
     let widget = ToolCardWidget {
@@ -469,11 +609,10 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("delegate agent - researcher"));
-    assert!(text.contains("✓ running agent - researcher (done)"));
+    assert!(text.contains("● subagent researcher"));
     assert!(!text.contains("find bugs"));
 
-    // Failed subagent: `✗ running agent - researcher (failed)` rendered in red.
+    // Failed subagent uses the failure dot.
     let failed = ToolCardState::subagent("researcher", "find bugs".to_string()).with_error();
     let widget = ToolCardWidget {
         state: &failed,
@@ -482,15 +621,12 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("delegate agent - researcher"));
-    assert!(text.contains("✗ running agent - researcher (failed)"));
+    assert!(text.contains("● subagent researcher"));
     assert!(!text.contains("find bugs"));
     assert!(
         buf.content()
             .iter()
-            .any(|cell| cell.style().bg == Some(Color::Rgb(42, 16, 22))
-                && cell.style().fg == Some(Color::Rgb(248, 113, 113))),
-        "failed subagent block must render with red border/text on dark red surface"
+            .any(|cell| { cell.symbol() == "●" && cell.style().fg == Some(theme().danger) })
     );
 }
 
@@ -553,7 +689,7 @@ fn tool_card_title_shows_shell_command_when_completed() {
     };
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
     let text = all_text(&buf);
-    assert!(text.contains("✓ shell cargo test"));
+    assert!(text.contains("● shell cargo test"));
     assert!(!text.contains("null"));
 }
 
@@ -577,7 +713,7 @@ fn tool_card_render_generic_handles_null_arguments() {
 
 #[test]
 fn tool_card_widget_renders_diff_from_old_and_new_string_arguments() {
-    let state = ToolCardState {
+    let mut state = ToolCardState {
         tool_name: "edit".to_string(),
         arguments: json!({
             "path": "hello.txt",
@@ -588,30 +724,29 @@ fn tool_card_widget_renders_diff_from_old_and_new_string_arguments() {
         completed: true,
         ..Default::default()
     };
+    state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
         theme: &theme(),
         renderer: &renderer(),
     };
-    let area = Rect::new(0, 0, 80, 6);
+    let area = Rect::new(0, 0, 80, 30);
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("✓ edit hello.txt"));
+    assert!(text.contains("● edit hello.txt"));
     assert!(text.contains("-hello world"));
     assert!(text.contains("+hello beautiful world"));
     // Verify colors
-    let removed_row = &buf.content()[(2 * 80)..(3 * 80)];
-    let added_row = &buf.content()[(3 * 80)..(4 * 80)];
     assert!(
-        removed_row
+        buf.content()
             .iter()
-            .any(|c| c.style().bg == Some(Color::Rgb(50, 20, 20)))
+            .any(|cell| cell.style().bg == Some(Color::Rgb(50, 20, 20)))
     );
     assert!(
-        added_row
+        buf.content()
             .iter()
-            .any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20)))
+            .any(|cell| cell.style().bg == Some(Color::Rgb(20, 50, 20)))
     );
 }
 
@@ -629,7 +764,7 @@ fn compute_contextual_diff_separates_context_from_added_lines() {
 
 #[test]
 fn tool_card_widget_renders_opencode_split_diff_block_at_wide_viewport() {
-    let state = ToolCardState {
+    let mut state = ToolCardState {
         tool_name: "edit".to_string(),
         arguments: json!({
             "path": "hello.txt",
@@ -639,12 +774,13 @@ fn tool_card_widget_renders_opencode_split_diff_block_at_wide_viewport() {
         completed: true,
         ..Default::default()
     };
+    state.toggle_expand();
     let widget = ToolCardWidget {
         state: &state,
         theme: &theme(),
         renderer: &renderer(),
     };
-    let area = Rect::new(0, 0, 100, 10);
+    let area = Rect::new(0, 0, 100, 30);
     let buf = render_to_buffer(widget, area);
     let text = all_text(&buf);
     assert!(text.contains("← Edit hello.txt"));

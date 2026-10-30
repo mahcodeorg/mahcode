@@ -67,3 +67,6 @@ mod lib_tests;
 #[cfg(test)]
 #[path = "client_tests.rs"]
 mod client_tests;
+#[cfg(test)]
+#[path = "client_wire_tests.rs"]
+mod client_wire_tests;

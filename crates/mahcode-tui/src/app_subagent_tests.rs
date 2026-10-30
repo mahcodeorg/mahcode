@@ -211,8 +211,7 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     // Render main chat so viewport coordinates are recorded.
     let buf = render_app(&app, Rect::new(0, 0, 100, 30));
     let main_text = buf_text(&buf);
-    assert!(main_text.contains("delegate agent - coder"));
-    assert!(main_text.contains("running agent - coder"));
+    assert!(main_text.contains("● spawn_agent coder"));
     assert!(!main_text.contains("append AAA to hello.txt"));
 
     // Click on the subagent block (row 1 or 2 inside the transcript viewport).

@@ -50,6 +50,15 @@ pub(super) fn title(state: &ToolCardState) -> String {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("files"),
         ),
+        "grep" => (
+            "search",
+            state
+                .arguments
+                .get("pattern")
+                .or_else(|| state.arguments.get("query"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("text"),
+        ),
         "question" => (
             "ask",
             state

@@ -378,7 +378,7 @@ fn transcript_widget_inlines_thinking_and_tools() {
     // The active thinking trace renders as a yellow indicator line.
     assert!(text.contains("+ Thought ·"));
     // The command lives in the card's single-line title only.
-    assert!(text.contains("✓ bash ls"));
+    assert!(text.contains("● bash ls"));
     assert!(!text.contains("$ ls"));
     assert!(text.contains("a.txt"));
     assert!(text.contains("b.txt"));
@@ -455,12 +455,12 @@ fn transcript_widget_inserts_blank_lines_between_content_and_tools() {
     assert!(
         lines
             .iter()
-            .any(|line| line_text(line).contains("→ Explored: 1 read"))
+            .any(|line| line_text(line).contains("● read a.txt"))
     );
     assert!(
         lines
             .iter()
-            .any(|line| line_text(line).contains("→ Explored: 1 read"))
+            .any(|line| line_text(line).contains("● read b.txt"))
     );
 }
 
@@ -579,7 +579,7 @@ fn transcript_widget_renders_expanded_thinking_body_and_padding_before_tools() {
     assert!(
         lines
             .iter()
-            .any(|l| line_text(l).contains("→ Explored: 1 read"))
+            .any(|l| line_text(l).contains("● read hello.txt"))
     );
     // One blank line after header before expanded body, one blank line before tool card.
     assert!(blank_line_count(&lines) >= 2);
@@ -650,7 +650,7 @@ fn clicking_read_tool_card_reveals_full_file_contents() {
         };
         let buf = render_to_buffer(widget, area);
         let text = all_text(&buf);
-        assert!(text.contains("→ Explored: 1 read"));
+        assert!(text.contains("● read cli-calc/Cargo.toml"));
         assert!(!text.contains("one"));
         assert!(!text.contains("six"));
     }

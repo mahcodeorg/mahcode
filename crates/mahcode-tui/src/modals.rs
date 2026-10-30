@@ -183,7 +183,15 @@ impl<'a> Widget for ModalWidget<'a> {
         let mut block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(self.theme.border))
+            // Ratatui applies `border_style` over the block style on edge
+            // cells. Keep the same surface background there so the border
+            // belongs to the panel instead of looking like a second floating
+            // rectangle offset around a darker inner panel.
+            .border_style(
+                Style::default()
+                    .fg(self.theme.border)
+                    .bg(self.theme.surface),
+            )
             .style(Style::default().bg(self.theme.surface))
             .padding(Padding::new(2, 2, 1, 1));
         // List-based modals draw their own header line (title left, `esc`
@@ -745,6 +753,9 @@ fn render_overseer(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
     Paragraph::new(Text::from(lines)).render(inner, buf);
 }
 
+#[cfg(test)]
+#[path = "modals_picker_tests.rs"]
+mod modals_picker_tests;
 #[cfg(test)]
 #[path = "modals_tests.rs"]
 mod modals_tests;

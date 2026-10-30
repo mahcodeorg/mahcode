@@ -34,6 +34,9 @@ mod tool_card_skill;
 #[path = "tool_card_compact.rs"]
 mod tool_card_compact;
 
+#[path = "tool_card_details.rs"]
+mod tool_card_details;
+
 /// State for a tool card.
 #[derive(Clone, Debug)]
 pub struct ToolCardState {
@@ -193,48 +196,40 @@ impl<'a> ToolCardWidget<'a> {
     /// outer block. Used by [`Widget::render`] and by the transcript widget
     /// for inline rendering.
     pub fn render_lines(&self, width: u16) -> Vec<Line<'static>> {
-        let mut lines = Vec::new();
-        if matches!(self.state.tool_name.as_str(), "edit" | "patch") && width >= 84 {
-            self.render_opencode_edit_block(&mut lines, width);
+        let mut lines = vec![self.title_line(width)];
+        // Keep the transcript quiet by default: every tool, including edits
+        // and delegated agents, occupies exactly one compact summary row.
+        if !self.state.is_expanded {
             return lines;
         }
-        if matches!(self.state.tool_name.as_str(), "subagent" | "spawn_agent") {
-            self.render_subagent_block(&mut lines, width);
-            return lines;
-        }
-        lines.push(self.title_line());
         match self.state.tool_name.as_str() {
-            "bash" | "shell" => self.render_bash(&mut lines),
+            "bash" | "shell" => self.render_bash(&mut lines, width),
             "read" | "write" => self.render_file(&mut lines, width),
             "todo" => self.render_todo(&mut lines),
             "skill" => self.render_skill(&mut lines, width),
             "agents" | "glob" | "question" => self.render_compact_details(&mut lines, width),
-            "edit" | "patch" => self.render_diff(&mut lines, width),
+            "edit" | "patch" => {
+                self.render_call_arguments(&mut lines, width);
+                if width >= 84 {
+                    self.render_opencode_edit_block(&mut lines, width);
+                } else {
+                    self.render_diff(&mut lines, width);
+                }
+                self.render_call_output(&mut lines, width);
+            }
             _ => self.render_generic(&mut lines),
         }
         lines
     }
 
-    /// The title bar: one clean row — status icon, tool name, and the path or
-    /// command. Never renders a duplicate body row under the title.
-    ///
-    /// Completed reads: `→ Explored: 1 read`. Running: `● read /path/to/file`.
-    /// Error: `✗ read /path/to/file`. Bash: `✓ bash <command>` / `● bash <command>`.
-    /// Subagent: `⚡ <agent> — <task>` running / `✓ <agent> — <task>` done /
-    /// `✗ <agent> — <task>` failed.
-    fn title_line(&self) -> Line<'static> {
+    /// The shared compact row: a green success dot, red failure dot, or
+    /// accent running dot, followed by a dimmed tool/action summary.
+    fn title_line(&self, width: u16) -> Line<'static> {
         let name = self.state.tool_name.as_str();
-        let completed_read = name == "read"
-            && !self.state.is_error
-            && (self.state.completed || self.state.output.is_some());
         let (icon, icon_style) = if self.state.is_error {
-            ("✗", self.theme.danger)
-        } else if completed_read {
-            ("→", self.theme.text_muted)
+            ("●", self.theme.danger)
         } else if self.state.completed || self.state.output.is_some() {
-            ("✓", self.theme.success)
-        } else if matches!(name, "subagent" | "spawn_agent") {
-            ("⚡", self.theme.warning)
+            ("●", self.theme.success)
         } else {
             ("●", self.theme.accent)
         };
@@ -246,7 +241,6 @@ impl<'a> ToolCardWidget<'a> {
                     .map(|command| command.to_string())
                     .unwrap_or_default()
             ),
-            "read" if completed_read => "Explored: 1 read".to_string(),
             "read" | "write" | "edit" | "patch" => format!(
                 "{name} {}",
                 self.state
@@ -255,7 +249,9 @@ impl<'a> ToolCardWidget<'a> {
                     .unwrap_or_default()
             ),
             "todo" => self.todo_summary(),
-            "skill" | "agents" | "glob" | "question" => tool_card_compact::title(self.state),
+            "skill" | "agents" | "glob" | "grep" | "question" => {
+                tool_card_compact::title(self.state)
+            }
             "subagent" | "spawn_agent" => {
                 let agent = self
                     .state
@@ -265,16 +261,18 @@ impl<'a> ToolCardWidget<'a> {
                     .or_else(|| self.state.arguments.get("path"))
                     .and_then(Value::as_str)
                     .unwrap_or("agent");
-                let task = self
-                    .state
-                    .arguments
-                    .get("prompt")
-                    .or_else(|| self.state.arguments.get("task"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                format!("{agent} — {task}")
+                format!("{name} {agent}")
             }
             _ => name.to_string(),
+        };
+        let available = usize::from(width).saturating_sub(2);
+        let label = if label.chars().count() > available && available > 0 {
+            let mut shortened = truncate_to(&label, available);
+            shortened.pop();
+            shortened.push('…');
+            shortened
+        } else {
+            label
         };
         Line::from(vec![
             Span::styled(
@@ -282,14 +280,39 @@ impl<'a> ToolCardWidget<'a> {
                 Style::default().fg(icon_style).add_modifier(Modifier::BOLD),
             ),
             Span::styled(" ", Style::default()),
-            Span::styled(label, self.title_style(name)),
+            Span::styled(
+                label,
+                Style::default()
+                    .fg(self.theme.text_muted)
+                    .add_modifier(Modifier::DIM),
+            ),
         ])
     }
 
-    /// Bash body: optional stdout, truncated to the first 5 output lines with
-    /// a muted `... (+N more lines)` line. The command itself is only shown
-    /// in the single-line title (`✓ bash <command>`), never repeated here.
-    fn render_bash(&self, lines: &mut Vec<Line<'static>>) {
+    /// Expanded shell details include the entire command even when its
+    /// collapsed summary had to be clipped to fit the transcript width.
+    fn render_bash(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+        if let Some(command) = self.state.command() {
+            let label_style = Style::default()
+                .fg(self.theme.text_muted)
+                .add_modifier(Modifier::DIM | Modifier::BOLD);
+            let command_style = Style::default().fg(self.theme.text_primary);
+            lines.push(Span::styled("command", label_style).into());
+            let wrap_width = usize::from(width).max(1);
+            for raw_line in command.split('\n') {
+                let chars: Vec<char> = raw_line.chars().collect();
+                if chars.is_empty() {
+                    lines.push(Line::from(""));
+                } else {
+                    for chunk in chars.chunks(wrap_width) {
+                        lines.push(Line::from(Span::styled(
+                            chunk.iter().collect::<String>(),
+                            command_style,
+                        )));
+                    }
+                }
+            }
+        }
         if let Some(output) = &self.state.output {
             lines.push(
                 Span::styled(
@@ -330,17 +353,13 @@ impl<'a> ToolCardWidget<'a> {
             return compute_contextual_diff(self.state.path(), old_str, new_str);
         }
 
-        let patch_source = if let Some(patch_arg) = self
+        let patch_source = self
             .state
             .arguments
             .get("patch")
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
-        {
-            patch_arg
-        } else {
-            self.state.output.as_deref().unwrap_or("")
-        };
+            .unwrap_or_default();
 
         let mut raw_lines: Vec<&str> = patch_source.split('\n').collect();
         while raw_lines.last().is_some_and(|line| line.is_empty()) {
@@ -598,128 +617,6 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Renders a colorful 4-line background-agent block (1 top padding row,
-    /// `◆ delegate agent - {name}`, `{spinner|✓|✗} running agent - {name}`,
-    /// 1 bottom padding row) for `subagent` / `spawn_agent` without showing
-    /// the raw prompt text.
-    fn render_subagent_block(&self, lines: &mut Vec<Line<'static>>, width: u16) {
-        const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-        let agent = self.state.subagent_name();
-        let (
-            block_bg,
-            border_fg,
-            delegate_fg,
-            icon_fg,
-            accent_fg,
-            hint_fg,
-            status_icon,
-            status_text,
-        ) = if self.state.is_error {
-            (
-                Color::Rgb(42, 16, 22),
-                Color::Rgb(248, 113, 113),
-                Color::Rgb(254, 202, 202),
-                Color::Rgb(248, 113, 113),
-                Color::Rgb(248, 113, 113),
-                Color::Rgb(252, 165, 165),
-                "✗",
-                format!("running agent - {agent} (failed)"),
-            )
-        } else if self.state.completed || self.state.output.is_some() {
-            (
-                Color::Rgb(28, 20, 48),
-                Color::Rgb(168, 85, 247),
-                Color::Rgb(233, 213, 255),
-                Color::Rgb(56, 189, 248),
-                Color::Rgb(52, 211, 153),
-                Color::Rgb(167, 139, 250),
-                "✓",
-                format!("running agent - {agent} (done)"),
-            )
-        } else {
-            let frame_idx = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| (d.as_millis() / 80) as usize % SPINNER_FRAMES.len())
-                .unwrap_or(0);
-            (
-                Color::Rgb(28, 20, 48),
-                Color::Rgb(168, 85, 247),
-                Color::Rgb(233, 213, 255),
-                Color::Rgb(56, 189, 248),
-                Color::Rgb(250, 204, 21),
-                Color::Rgb(167, 139, 250),
-                SPINNER_FRAMES[frame_idx],
-                format!("running agent - {agent}"),
-            )
-        };
-        let border_style = Style::default()
-            .fg(border_fg)
-            .bg(block_bg)
-            .add_modifier(Modifier::BOLD);
-        let block_w = (width as usize).saturating_sub(2).clamp(24, 72);
-        let blank_pad = " ".repeat(block_w.saturating_sub(3));
-        let pad_line = || {
-            Line::from(vec![
-                Span::styled("┃  ", border_style),
-                Span::styled(blank_pad.clone(), Style::default().bg(block_bg)),
-            ])
-        };
-
-        // 1-row top padding inside the agent block
-        lines.push(pad_line());
-
-        let delegate_label = format!("delegate agent - {agent}");
-        let row1_used = 5 + delegate_label.chars().count();
-        let row1_pad = " ".repeat(block_w.saturating_sub(row1_used));
-        lines.push(Line::from(vec![
-            Span::styled("┃  ", border_style),
-            Span::styled(
-                "◆ ",
-                Style::default()
-                    .fg(icon_fg)
-                    .bg(block_bg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                delegate_label,
-                Style::default()
-                    .fg(delegate_fg)
-                    .bg(block_bg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(row1_pad, Style::default().bg(block_bg)),
-        ]));
-
-        let hint = "   [click to open]";
-        let row2_used = 3
-            + status_icon.chars().count()
-            + 1
-            + status_text.chars().count()
-            + hint.chars().count();
-        let row2_pad = " ".repeat(block_w.saturating_sub(row2_used));
-        lines.push(Line::from(vec![
-            Span::styled("┃  ", border_style),
-            Span::styled(
-                format!("{status_icon} {status_text}"),
-                Style::default()
-                    .fg(accent_fg)
-                    .bg(block_bg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                hint,
-                Style::default()
-                    .fg(hint_fg)
-                    .bg(block_bg)
-                    .add_modifier(Modifier::DIM),
-            ),
-            Span::styled(row2_pad, Style::default().bg(block_bg)),
-        ]));
-
-        // 1-row bottom padding inside the agent block
-        lines.push(pad_line());
-    }
-
     /// Fallback body for unknown tools: pretty-printed arguments.
     ///
     /// `null` arguments (or anything that fails to serialize) render nothing
@@ -735,6 +632,25 @@ impl<'a> ToolCardWidget<'a> {
                         .into(),
                 );
             }
+        }
+        if let Some(output) = &self.state.output {
+            lines.push(Line::from(Span::styled(
+                "output",
+                Style::default()
+                    .fg(self.theme.text_muted)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            append_output_lines(
+                output.split_terminator('\n').map(|line| {
+                    (
+                        line.to_string(),
+                        Style::default().fg(self.theme.text_primary),
+                    )
+                }),
+                Style::default().fg(self.theme.text_muted),
+                lines,
+                true,
+            );
         }
     }
 }
