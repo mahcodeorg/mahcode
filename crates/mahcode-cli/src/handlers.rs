@@ -24,7 +24,7 @@ use mahcode_server::{DaemonConfig, MessageRecord, SessionRecord, default_data_di
 use mahcode_tui::{
     App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, ThinkingState, ToolCardState,
     TranscriptItem, TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage,
-    modals::{ModelSummary, SessionSummary},
+    modals::ModelSummary,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -338,7 +338,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let (model_update_result_tx, mut model_update_result_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<(), String>>();
     let (catalog_tx, mut catalog_rx) =
-        tokio::sync::mpsc::unbounded_channel::<Result<Vec<SessionSummary>, String>>();
+        tokio::sync::mpsc::unbounded_channel::<session_catalog::RefreshResult>();
+    let mut catalog_status_refresh = time::interval(Duration::from_secs(5));
+    // Catalog snapshots use this monotonic revision so a status cycle that
+    // returns to its original value still invalidates an in-flight response.
+    let mut status_event_revision = 0_u64;
     let (delete_tx, mut delete_rx) =
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<(), String>)>();
     let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
@@ -411,8 +415,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         tokio::select! {
             msg = client.next() => match msg {
                 Some(msg) => {
-                    if session_catalog::should_refresh(&msg) {
-                        session_catalog::request_refresh(&catalog_tx, http_client.clone(), base_url.clone());
+                    if session_catalog::observe_message(&mut status_event_revision, &msg) {
+                        session_catalog::request_refresh(&catalog_tx, http_client.clone(), base_url.clone(), &app, status_event_revision);
                     }
                     if let Some(session_id) =
                         skill_refresh::completed_active_session(&msg, app.active_session_id)
@@ -423,6 +427,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 }
                 None => break, // client shut down: the daemon is gone
             },
+            _ = catalog_status_refresh.tick() => session_catalog::request_running_refresh(&app, &catalog_tx, http_client.clone(), base_url.clone(), status_event_revision),
             event = events.next() => match event {
                 Ok(TuiEvent::Key(key)) => {
                     if tui_should_quit(key, &app) {
@@ -554,18 +559,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     app.set_available_skills(skills);
                 }
             },
-            Some(catalog) = catalog_rx.recv() => {
-                match catalog {
-                    Ok(mut sessions) => {
-                        session_catalog::preserve_live_statuses(&mut sessions, &app.available_sessions);
-                        app.available_sessions = sessions;
-                        if let Some(active) = app.active_session_id {
-                            app.sidebar_selected_session = Some(active);
-                        }
-                    }
-                    Err(error) => tracing::debug!(%error, "could not refresh TUI session catalog"),
-                }
-            },
+            Some(catalog) = catalog_rx.recv() => session_catalog::apply_result(
+                &mut app,
+                catalog,
+                status_event_revision,
+            ),
             Some((deleted_id, result)) = delete_rx.recv() => {
                 app.complete_session_delete(deleted_id, result);
                 process_session_switch(

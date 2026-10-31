@@ -54,7 +54,15 @@ impl App {
     pub fn render(&self, frame: &mut Frame) {
         let area = frame.area();
         let buf = frame.buffer_mut();
-        let composer_width = area.width.saturating_sub(4);
+        let provisional = crate::layout::layout_with_input_rows_and_sidebar(
+            area,
+            (self.side_panel != SidePanelMode::None).then_some(self.side_panel),
+            1,
+            self.sidebar_visible,
+        );
+        // InputWidget receives a one-column inset and reserves five more
+        // columns for its accent border and internal padding.
+        let composer_width = provisional.input.width.saturating_sub(6);
         let composer_rows = InputWidget {
             state: &self.input,
             theme: &self.theme,
@@ -82,6 +90,7 @@ impl App {
                     selected: self.sidebar_selected_session.or(self.active_session_id),
                     active: self.active_session_id,
                     focused: self.sidebar_search_focused,
+                    list_focused: self.sidebar_list_focused,
                     tick: self.input.tick,
                     scroll: self.sidebar_scroll,
                 },
@@ -310,8 +319,8 @@ impl App {
         }
 
         // ---- bottom input bar, subline, and status line ----
-        // One-column left margin so the input card's left border is not glued
-        // to the window's left edge.
+        // Keep the composer inside the chat column and align its left accent
+        // with the transcript's one-column inset.
         InputWidget {
             state: &self.input,
             theme: &self.theme,
@@ -382,10 +391,18 @@ impl App {
             .render(status_left_area, buf);
         }
 
-        let base = format!(
-            "{}   ctrl+p commands   ?: help   tab: side panel",
+        // The sessions column leaves a narrower Chat status line on typical
+        // terminal widths. Keep the token metric visible there and omit the
+        // keyboard hints so they cannot paint over the running indicator or
+        // working-directory label on the left.
+        let base = if areas.status.width < 100 {
             self.token_metric()
-        );
+        } else {
+            format!(
+                "{}   ctrl+p commands   ?: help   tab: side panel",
+                self.token_metric()
+            )
+        };
         let mut right_spans: Vec<Span> = Vec::new();
         if let Some(hint) = &self.status_hint {
             right_spans.push(Span::styled(

@@ -23,6 +23,8 @@
 pub mod assets;
 pub mod daemon;
 pub mod db;
+#[path = "db_recovery.rs"]
+mod db_recovery;
 pub mod dispatch;
 pub mod dispatch_compact;
 mod dispatch_provider;
@@ -40,6 +42,7 @@ pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use db::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
 };
+pub(crate) use db_recovery::recover_interrupted_sessions;
 pub use dispatch::dispatch_turn;
 pub use dispatch_compact::dispatch_compact;
 pub use error::ServerError;

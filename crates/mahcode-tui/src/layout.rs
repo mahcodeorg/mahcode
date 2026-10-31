@@ -11,16 +11,15 @@ use crate::app::SidePanelMode;
 
 /// Computed areas for one full render pass of the TUI.
 ///
-/// The screen divides into a one-row header bar at the top, a one-row blank
-/// gap below the header (so the session title is not flush against the first
-/// chat card), a central body holding the transcript viewport plus an
-/// optional right-hand side drawer, a one-row gap, a composer that grows with
-/// wrapped input, another one-row gap, and the status line at the bottom.
+/// The screen divides into a one-row shared header, a one-row blank gap, and
+/// two columns. The sessions column spans to the terminal bottom; the chat
+/// column holds the transcript, optional drawer, composer, and status line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutAreas {
     /// Top header bar, one row tall: connection dot and the session title.
     pub header: Rect,
-    /// Persistent project/session browser. Hidden below 96 columns.
+    /// Persistent project/session browser. Hidden below 96 columns and spans
+    /// from the body top through the terminal bottom.
     pub sessions_sidebar: Option<Rect>,
     /// Main transcript viewport (left column), spanning every row below the
     /// header and above the input band. Expands to the full body width when
@@ -29,12 +28,10 @@ pub struct LayoutAreas {
     /// Optional right-hand side drawer: 28% of the body width with a 30
     /// column minimum. Present when a side panel mode is active.
     pub side_drawer: Option<Rect>,
-    /// Bottom input card: five rows in the standard layout, growing with
-    /// wrapped input in the full render path. Contains the buffer and the
-    /// `<agent> · <model> · <reasoning>` subline.
+    /// Bottom input card in the chat column: five rows in the standard
+    /// layout, growing with wrapped input in the full render path.
     pub input: Rect,
-    /// Bottom status line, one row tall: cwd/git branch on the left, token
-    /// metric and keybinding hints on the right.
+    /// Bottom status line in the chat column, one row tall.
     pub status: Rect,
 }
 
@@ -121,7 +118,9 @@ fn layout_inner(
     let sidebar_min_width = if side_panel.is_some() { 120 } else { 96 };
     let show_sidebar = sidebar_visible && body.width >= sidebar_min_width;
     let sidebar_width = if show_sidebar { 28.min(body.width) } else { 0 };
-    let remaining = body.width.saturating_sub(sidebar_width);
+    let chat_x = area.x.saturating_add(sidebar_width);
+    let chat_width = area.width.saturating_sub(sidebar_width);
+    let remaining = chat_width;
     let show_drawer = side_panel.is_some() && remaining >= 90;
     let drawer_width = if show_drawer {
         ((f64::from(remaining) * 0.28).round() as u16)
@@ -131,20 +130,25 @@ fn layout_inner(
         0
     };
     let transcript_width = remaining.saturating_sub(drawer_width);
-    let mut constraints = vec![
-        Constraint::Length(sidebar_width),
-        Constraint::Length(transcript_width),
-    ];
+    let mut constraints = vec![Constraint::Length(transcript_width)];
     if show_drawer {
         constraints.push(Constraint::Length(drawer_width));
     }
+    let chat_area = Rect::new(chat_x, body.y, chat_width, body.height);
     let parts = Layout::default()
         .direction(Direction::Horizontal)
         .constraints(constraints)
-        .split(body);
-    let sessions_sidebar = show_sidebar.then_some(parts[0]);
-    let transcript = parts[1];
-    let side_drawer = if show_drawer { Some(parts[2]) } else { None };
+        .split(chat_area);
+    let sessions_sidebar = show_sidebar.then_some(Rect::new(
+        area.x,
+        body.y,
+        sidebar_width,
+        area.height.saturating_sub(body.y.saturating_sub(area.y)),
+    ));
+    let transcript = parts[0];
+    let side_drawer = if show_drawer { Some(parts[1]) } else { None };
+    let input = Rect::new(transcript.x, input.y, transcript.width, input.height);
+    let status = Rect::new(chat_x, status.y, chat_width, status.height);
 
     LayoutAreas {
         header,

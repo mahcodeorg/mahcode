@@ -282,12 +282,13 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_list_focused = false;
         return true;
     }
-    if (key.code == KeyCode::Delete
-        || (key.code == KeyCode::Backspace && key.modifiers.contains(KeyModifiers::SUPER)))
-        && visible
-        && app.sidebar_list_focused
-    {
-        if let Some(id) = app.sidebar_selected_session {
+    let delete_shortcut = key.code == KeyCode::Delete
+        || (key.code == KeyCode::Backspace
+            && key
+                .modifiers
+                .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL));
+    if delete_shortcut && visible && app.sidebar_list_focused {
+        if let Some(id) = selected_session(app) {
             request_delete(app, id);
         }
         return true;
@@ -457,6 +458,7 @@ pub(crate) struct SidebarRenderState<'a> {
     pub(crate) selected: Option<SessionId>,
     pub(crate) active: Option<SessionId>,
     pub(crate) focused: bool,
+    pub(crate) list_focused: bool,
     pub(crate) tick: u64,
     pub(crate) scroll: usize,
 }
@@ -469,13 +471,18 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
         selected,
         active,
         focused,
+        list_focused,
         tick,
         scroll,
     } = state;
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let border = if focused { theme.accent } else { theme.border };
+    let border = if focused || list_focused {
+        theme.accent
+    } else {
+        theme.border
+    };
     let block = Block::default()
         .title(" Sessions ")
         .borders(Borders::ALL)

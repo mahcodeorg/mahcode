@@ -211,13 +211,13 @@ fn input_widget_renders_buffer_without_prompt() {
     // The cursor overwrites the character at byte 5 ('l').
     assert!(text.contains("echo █ello"));
 
-    // Card geometry: left border at col 0, LEFT_PAD=2 padding columns, so
-    // the buffer starts at absolute col 3 on row 1 (top padding row 0).
-    let first_char = &buf.content()[(area.width as usize) + 3];
+    // Card geometry: left border at col 0, LEFT_PAD=3 padding columns, so
+    // the buffer starts at absolute col 4 on row 1 (top padding row 0).
+    let first_char = &buf.content()[(area.width as usize) + 4];
     assert_eq!(first_char.symbol(), "e");
 
-    // Buffer text starts at absolute col 3; cursor at byte 5 -> col 8, row 1.
-    let cursor_cell = &buf.content()[(area.width as usize) + 8];
+    // Buffer text starts at absolute col 4; cursor at byte 5 -> col 9, row 1.
+    let cursor_cell = &buf.content()[(area.width as usize) + 9];
     assert_eq!(cursor_cell.symbol(), "█");
     // Steady vivid-cyan caret: foreground is the theme accent color.
     assert_eq!(cursor_cell.fg, theme().accent);
@@ -238,8 +238,8 @@ fn input_widget_caret_at_end_of_buffer() {
     let area = Rect::new(0, 0, 40, 5);
     let buf = render_to_buffer(widget, area);
 
-    // text_x(3) + cursor(2) = col 5, row 1.
-    let cursor_cell = &buf.content()[(area.width as usize) + 5];
+    // text_x(4) + cursor(2) = col 6, row 1.
+    let cursor_cell = &buf.content()[(area.width as usize) + 6];
     assert_eq!(cursor_cell.symbol(), "█");
     assert_eq!(cursor_cell.fg, theme().accent);
     assert!(all_text(&buf).contains("hi█"));
@@ -257,7 +257,7 @@ fn input_widget_caret_on_empty_buffer() {
     let buf = render_to_buffer(widget, area);
 
     // The caret sits at the left padding even with an empty buffer.
-    let cursor_cell = &buf.content()[(area.width as usize) + 3];
+    let cursor_cell = &buf.content()[(area.width as usize) + 4];
     assert_eq!(cursor_cell.symbol(), "█");
     assert_eq!(cursor_cell.fg, theme().accent);
 }
@@ -322,16 +322,16 @@ fn input_widget_renders_agent_model_reasoning_subline() {
 
     // Subline sits on the bottom row inside the card (row 3 of a 5-row
     // area: top padding row 1, text rows 1-2, subline row 3, bottom pad
-    // row 4), starting after the left border and LEFT_PAD columns (col 3).
+    // row 4), starting after the left border and LEFT_PAD columns (col 4).
     let subline_row = 3 * area.width as usize;
-    let agent_cell = &buf.content()[subline_row + 3];
+    let agent_cell = &buf.content()[subline_row + 4];
     assert_eq!(agent_cell.symbol(), "C");
     // Agent name: magenta + bold.
     assert_eq!(agent_cell.fg, AGENT_NAME_COLOR);
     assert!(agent_cell.modifier.contains(Modifier::BOLD));
 
     // With no configured model, reasoning follows the agent label directly.
-    let reasoning_col = 3 + "Code · ".chars().count();
+    let reasoning_col = 4 + "Code · ".chars().count();
     let reasoning_cell = &buf.content()[subline_row + reasoning_col];
     assert_eq!(reasoning_cell.symbol(), "h");
     assert_eq!(reasoning_cell.fg, theme().warning);
@@ -559,16 +559,16 @@ fn input_widget_cursor_aligns_with_multibyte_utf8_russian_text() {
         area,
     );
 
-    // Content starts at x = 3 (1 border + 2 LEFT_PAD), y = 1.
-    // After 8 columns ("а пофыва"), the block caret must be at x = 3 + 8 = 11, NOT 3 + 15 = 18.
+    // Content starts at x = 4 (1 border + 3 LEFT_PAD), y = 1.
+    // After 8 columns ("а пофыва"), the block caret must be at x = 4 + 8 = 12, NOT 4 + 15 = 19.
     let row = area.width as usize;
-    assert_eq!(buf.content()[row + 3].symbol(), "а");
-    assert_eq!(buf.content()[row + 10].symbol(), "а");
-    assert_eq!(buf.content()[row + 11].symbol(), "█");
-    assert_eq!(buf.content()[row + 11].fg, theme().accent);
-    assert_eq!(buf.content()[row + 18].symbol(), " ");
+    assert_eq!(buf.content()[row + 4].symbol(), "а");
+    assert_eq!(buf.content()[row + 11].symbol(), "а");
+    assert_eq!(buf.content()[row + 12].symbol(), "█");
+    assert_eq!(buf.content()[row + 12].fg, theme().accent);
+    assert_eq!(buf.content()[row + 19].symbol(), " ");
 
-    // Moving cursor left by one Cyrillic character steps back 2 bytes, 1 column (x = 10).
+    // Moving cursor left by one Cyrillic character steps back 2 bytes, 1 column (x = 11).
     state.cursor_left();
     assert_eq!(state.cursor, 13);
     let buf2 = render_to_buffer(
@@ -579,7 +579,7 @@ fn input_widget_cursor_aligns_with_multibyte_utf8_russian_text() {
         },
         area,
     );
-    assert_eq!(buf2.content()[row + 10].symbol(), "█");
+    assert_eq!(buf2.content()[row + 11].symbol(), "█");
 }
 
 #[test]

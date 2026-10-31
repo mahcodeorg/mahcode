@@ -282,6 +282,48 @@ fn list_focused_delete_requires_confirmation_with_yes_selected_by_default() {
 }
 
 #[test]
+fn cmd_backspace_deletes_the_active_focused_session_without_raw_selection() {
+    let mut app = App::new();
+    let target = session("active session", "/p", "idle");
+    app.active_session_id = Some(target.id);
+    app.available_sessions.push(target.clone());
+    app.sidebar_visible = true;
+    app.sidebar_list_focused = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
+
+    assert!(
+        matches!(app.active_modal, Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE)
+    );
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+    assert_eq!(app.modal_selected, 0);
+    assert!(app.input.buffer.is_empty());
+}
+
+#[test]
+fn ctrl_backspace_is_a_delete_alias_only_while_the_session_list_is_focused() {
+    let mut app = App::new();
+    let target = session("active session", "/p", "idle");
+    app.active_session_id = Some(target.id);
+    app.available_sessions.push(target.clone());
+    app.sidebar_visible = true;
+    app.sidebar_list_focused = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::CONTROL), &sender());
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+
+    app.active_modal = None;
+    app.pending_delete_confirmation = None;
+    app.sidebar_list_focused = false;
+    app.input.insert_str("keep this composer text");
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::CONTROL), &sender());
+    assert!(app.active_modal.is_none());
+    assert_eq!(app.input.buffer, "keep this composer tex");
+}
+
+#[test]
 fn successful_delete_switches_to_most_recent_remaining_session_in_project() {
     let mut app = App::new();
     let deleted = session("active", "/p", "idle");

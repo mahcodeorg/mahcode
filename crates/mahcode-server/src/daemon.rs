@@ -236,6 +236,13 @@ pub async fn start_server(
 
     // 2. Subsystems.
     let db = Arc::new(Database::open(&config.db_path)?);
+    let interrupted = crate::recover_interrupted_sessions(&db)?;
+    if interrupted > 0 {
+        tracing::warn!(
+            interrupted,
+            "marked persisted running sessions as interrupted"
+        );
+    }
     let transcript_mgr = Arc::new(TranscriptManager::new(&config.transcripts_dir));
     let state = AppState {
         db,

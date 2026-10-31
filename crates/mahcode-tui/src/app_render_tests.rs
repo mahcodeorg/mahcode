@@ -16,7 +16,9 @@ fn render_draws_body_input_and_status_without_panicking() {
     let mut app = App::new();
     app.cwd = "/work/mahcode".to_string();
     app.git_branch = "main".to_string();
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
+    // Keep enough room in Chat for the full path and right-side status hints
+    // now that the sessions column occupies 28 columns.
+    let buf = render_app(&app, Rect::new(0, 0, 180, 40));
     let text = buf_text(&buf);
 
     // The top header band is gone: no connection chip, model tag, or
@@ -32,6 +34,26 @@ fn render_draws_body_input_and_status_without_panicking() {
     assert!(text.contains("Code · high"));
     assert!(text.contains("?: help"));
     assert!(text.contains("tab: side panel"));
+}
+
+#[test]
+fn chat_composer_text_aligns_with_user_message_text_after_sidebar() {
+    let mut app = App::new();
+    app.active_session_id = Some(SessionId::new());
+    app.transcript.push(TranscriptItem::User("hello".into()));
+    app.input.insert_str("ask");
+
+    let sidebar_width = 28;
+    let chat_x = sidebar_width;
+    let text_x = chat_x + 5;
+    let buf = render_app(&app, Rect::new(0, 0, 180, 40));
+
+    // The user's message rail and composer accent both start one cell after
+    // the chat column begins; their text starts at the same four-cell indent.
+    assert_eq!(buf[(chat_x + 1, 3)].symbol(), "│");
+    assert_eq!(buf[(text_x, 3)].symbol(), "h");
+    assert_eq!(buf[(chat_x + 1, 34)].symbol(), "│");
+    assert_eq!(buf[(text_x, 34)].symbol(), "a");
 }
 
 #[test]
@@ -59,7 +81,7 @@ fn status_line_shows_session_token_metric() {
         &ws_sender(),
     );
 
-    let buf = render_app(&app, Rect::new(0, 0, 120, 40));
+    let buf = render_app(&app, Rect::new(0, 0, 180, 40));
     let text = buf_text(&buf);
 
     assert!(text.contains("/Users/nc/work/mahcode:feature-input-box"));
@@ -284,28 +306,28 @@ fn render_shows_running_animation_in_status_bar() {
     let mut app = App::new();
     app.is_running = true;
     // animation_tick 0: the three compact squares cycle dark purple → magenta
-    // in the bottom status bar (`row 39`, starting at `col 1`).
+    // in Chat's bottom status bar (`row 39`, starting at `col 29`).
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("▪▪▪ thinking... · esc to abort"));
     assert!(!text.contains("... █████ esc interrupt"));
 
     let status_row = 39 * 100;
-    let row: Vec<_> = buf.content()[status_row..status_row + 32].iter().collect();
-    assert_eq!(row[0].symbol(), " "); // 1-column left margin
-    assert_eq!(row[1].symbol(), "▪"); // first square col 1
-    assert_eq!(row[1].style().fg, Some(Color::Rgb(58, 20, 60)));
-    assert_eq!(row[2].symbol(), "▪"); // second square col 2
-    assert_eq!(row[2].style().fg, Some(Color::Rgb(88, 28, 90)));
-    assert_eq!(row[3].symbol(), "▪"); // third square col 3
-    assert_eq!(row[3].style().fg, Some(Color::Rgb(128, 38, 130)));
-    assert_eq!(row[4].symbol(), " "); // space before "thinking..."
-    assert_eq!(row[5].symbol(), "t");
-    assert_eq!(row[19].symbol(), "e"); // "esc" in light cyan
-    assert_eq!(row[19].style().fg, Some(Color::Rgb(200, 240, 255)));
+    let row: Vec<_> = buf.content()[status_row..status_row + 100].iter().collect();
+    assert_eq!(row[28].symbol(), " "); // Chat's 1-column left margin
+    assert_eq!(row[29].symbol(), "▪");
+    assert_eq!(row[29].style().fg, Some(Color::Rgb(58, 20, 60)));
+    assert_eq!(row[30].symbol(), "▪");
+    assert_eq!(row[30].style().fg, Some(Color::Rgb(88, 28, 90)));
+    assert_eq!(row[31].symbol(), "▪");
+    assert_eq!(row[31].style().fg, Some(Color::Rgb(128, 38, 130)));
+    assert_eq!(row[32].symbol(), " "); // space before "thinking..."
+    assert_eq!(row[33].symbol(), "t");
+    assert_eq!(row[47].symbol(), "e"); // "esc" in light cyan
+    assert_eq!(row[47].style().fg, Some(Color::Rgb(200, 240, 255)));
 
-    // The input card's cyan left border at row 33, col 1 is untouched.
-    let border_cell = buf.cell((1, 33)).expect("input card border cell");
+    // The input card's cyan left border at row 33, Chat col 29 is untouched.
+    let border_cell = buf.cell((29, 33)).expect("input card border cell");
     assert_eq!(border_cell.symbol(), "│");
     assert_eq!(border_cell.style().fg, Some(Color::Rgb(34, 211, 238)));
     assert!(border_cell.style().add_modifier.contains(Modifier::BOLD));
@@ -317,18 +339,18 @@ fn render_running_animation_cycles_gradient_across_ticks() {
     app.is_running = true;
 
     let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
-    // Compact squares start at column 1 on status row 39.
-    let first_block = &buf0.content()[(39 * 100) + 1];
+    // Compact squares start at Chat column 29 on status row 39.
+    let first_block = &buf0.content()[(39 * 100) + 29];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
 
     app.animation_tick = 1;
     let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf1.content()[(39 * 100) + 1];
+    let first_block = &buf1.content()[(39 * 100) + 29];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
 
     app.animation_tick = 4;
     let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf4.content()[(39 * 100) + 1];
+    let first_block = &buf4.content()[(39 * 100) + 29];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
 }
 
@@ -353,8 +375,8 @@ fn render_shows_user_message_card() {
     }));
     // The header bar occupies row 0 and the header gap row 1, so the
     // transcript starts at row 2: top padding row at row 2, the card bar at
-    // col 1 (left margin), and the text at col 3 on row 3.
-    let text_cell = &buf.content()[303];
+    // col 1 (left margin), and the text at col 5 on row 3.
+    let text_cell = &buf.content()[305];
     assert_eq!(text_cell.symbol(), "p");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
     // Card bar at column 0 of the first transcript row.

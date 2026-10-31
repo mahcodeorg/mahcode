@@ -489,6 +489,31 @@ fn test_session_crud() {
     assert!(matches!(err, ServerError::NotFoundSession(_)));
 }
 
+#[test]
+fn daemon_recovery_marks_interrupted_sessions_faulted_and_deletable() {
+    let db = Database::open_in_memory().expect("in-memory database opens");
+    db.insert_project(&test_project()).unwrap();
+    let running = test_session("proj-001", None);
+    let idle = Session {
+        status: SessionStatus::Idle,
+        ..test_session("proj-001", None)
+    };
+    db.insert_session(&running).unwrap();
+    db.insert_session(&idle).unwrap();
+
+    assert_eq!(crate::recover_interrupted_sessions(&db).unwrap(), 1);
+    assert_eq!(
+        db.get_session(&running.id).unwrap().unwrap().status,
+        SessionStatus::Faulted
+    );
+    assert_eq!(
+        db.get_session(&idle.id).unwrap().unwrap().status,
+        SessionStatus::Idle
+    );
+    db.delete_session(&running.id)
+        .expect("interrupted session is no longer treated as running");
+}
+
 // ---------------------------------------------------------------------------
 // Subagent hierarchy (parent_session_id)
 // ---------------------------------------------------------------------------

@@ -19,12 +19,12 @@ fn layout_splits_into_header_body_input_and_status_bands() {
     // Body: transcript below the header gap
     // (40 rows - 1 header - 1 header gap - 1 gap above input - 5 input - 1 gap below input - 1 status = 30),
     // starting at row 2.
-    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.transcript, Rect::new(28, 2, 72, 30));
     assert_eq!(areas.side_drawer, None);
     // Input card: 5 rows; gap: 1 row; status line: 1 row at the very bottom.
-    assert_eq!(areas.input, Rect::new(0, 33, 100, 5));
-    assert_eq!(areas.status, Rect::new(0, 39, 100, 1));
+    assert_eq!(areas.input, Rect::new(28, 33, 72, 5));
+    assert_eq!(areas.status, Rect::new(28, 39, 72, 1));
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn layout_side_drawer_is_28_percent_on_wide_terminals() {
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
     // The left browser gets 28 columns; the right drawer uses 28% of what remains.
     assert_eq!(areas.header, Rect::new(0, 0, 200, 1));
-    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.transcript, Rect::new(28, 2, 124, 30));
     assert_eq!(drawer, Rect::new(152, 2, 48, 30));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
@@ -54,7 +54,7 @@ fn layout_side_drawer_is_28_percent_on_wide_terminals() {
 #[test]
 fn layout_keeps_sidebar_when_no_right_drawer_is_open() {
     let areas = layout(full_area(), None);
-    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.transcript.width, 72);
     assert_eq!(areas.side_drawer, None);
     assert_eq!(areas.transcript.y, areas.header.y.saturating_add(2));
@@ -85,25 +85,25 @@ fn layout_hides_sidebar_and_drawer_on_narrow_terminals() {
 #[test]
 fn sidebar_appears_at_the_minimum_width_threshold() {
     let areas = layout(Rect::new(0, 0, 96, 20), None);
-    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 10)));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 18)));
     assert_eq!(areas.transcript.width, 68);
 }
 
 #[test]
-fn toggling_sidebar_keeps_composer_and_question_geometry_full_width() {
+fn toggling_sidebar_moves_composer_to_chat_and_keeps_question_full_frame() {
     let area = Rect::new(0, 0, 180, 50);
     let shown = layout_with_input_rows_and_sidebar(area, None, 3, true);
     let hidden = layout_with_input_rows_and_sidebar(area, None, 3, false);
 
     assert!(shown.sessions_sidebar.is_some());
     assert_eq!(hidden.sessions_sidebar, None);
-    assert_eq!(shown.input, hidden.input);
-    assert_eq!(
-        shown.input,
-        Rect::new(0, shown.input.y, 180, shown.input.height)
-    );
+    assert_eq!(shown.input.x, 28);
+    assert_eq!(shown.input.width, 152);
+    assert_eq!(hidden.input.x, 0);
+    assert_eq!(hidden.input.width, 180);
     assert_eq!(shown.header, hidden.header);
-    assert_eq!(shown.status, hidden.status);
+    assert_eq!(shown.status.x, 28);
+    assert_eq!(shown.sessions_sidebar.unwrap().bottom(), area.bottom());
 
     let question_popup = modal_rect(area, 80, 65, 40, area.width, 10, area.height);
     assert_eq!(question_popup.x, (area.width - question_popup.width) / 2);
@@ -113,9 +113,11 @@ fn toggling_sidebar_keeps_composer_and_question_geometry_full_width() {
 #[test]
 fn sidebar_and_right_drawer_coexist_at_120_columns() {
     let areas = layout(Rect::new(0, 0, 120, 40), Some(SidePanelMode::Telemetry));
-    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.transcript, Rect::new(28, 2, 62, 30));
     assert_eq!(areas.side_drawer, Some(Rect::new(90, 2, 30, 30)));
+    assert_eq!(areas.input, Rect::new(28, 33, 62, 5));
+    assert_eq!(areas.status, Rect::new(28, 39, 92, 1));
 }
 
 #[test]

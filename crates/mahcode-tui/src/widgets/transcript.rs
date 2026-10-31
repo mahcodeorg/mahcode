@@ -436,9 +436,9 @@ impl<'a> TranscriptWidget<'a> {
                 if content.trim().is_empty() {
                     return Vec::new();
                 }
-                // Two columns are reserved for the gap between the magenta
-                // left bar and the text.
-                let text_width = width.saturating_sub(2);
+                // Four columns are reserved for the rail and the breathing
+                // room before the message text.
+                let text_width = width.saturating_sub(4);
                 // Pad the item with a blank line above and below so the card's
                 // top/bottom padding occupies physical rows in the layout
                 // math (`content_height`) and the rendered output matches.
@@ -470,9 +470,9 @@ impl<'a> TranscriptWidget<'a> {
                 if text.trim().is_empty() {
                     return Vec::new();
                 }
-                // Two columns are reserved for the gap between the magenta
-                // left bar and the text.
-                let text_width = width.saturating_sub(2);
+                // Four columns are reserved for the rail and the breathing
+                // room before the message text.
+                let text_width = width.saturating_sub(4);
                 let mut lines = vec![Line::from("")];
                 let mut first = true;
                 for mut line in self.markdown_lines(text, text_width) {
@@ -497,7 +497,7 @@ impl<'a> TranscriptWidget<'a> {
                 if text.trim().is_empty() {
                     return Vec::new();
                 }
-                let text_width = width.saturating_sub(2);
+                let text_width = width.saturating_sub(4);
                 let mut lines = vec![Line::from("")];
                 let label = if *accepted {
                     "[Steering] "
@@ -886,10 +886,10 @@ impl<'a> TranscriptWidget<'a> {
         let text_rows = bottom.saturating_sub(text_start) as usize;
         let first = if start == 0 { 1 } else { 0 };
         let text_lines = &lines[first..lines.len().min(first + text_rows)];
-        // 2-col indent: bar at rect.x, text at rect.x + 2.
+        // 4-col indent aligns message text with the chat composer.
         draw_lines(
             buf,
-            rect.x.saturating_add(2),
+            rect.x.saturating_add(4),
             text_start,
             rect.right,
             text_lines,
