@@ -804,3 +804,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Framed transcript rendering now stays inside the Chat content rectangle instead of widening over the outer frame. User-message rails and composer accents align at the Chat inner edge; content text and wrapping remain aligned. The composer row calculation accounts for the input border and padding.
 - Added render regressions asserting that transcript rendering leaves Sessions and the outer Chat border unchanged, the magenta rail/composer accent share the inner edge, and the title spacer and text baseline remain correct.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed; TUI 423/423), `cargo clippy --workspace -- -D warnings`, changed Rust formatting, `git diff --check`, independent code review, and source Rust line-cap check (largest file: 999 lines) passed.
+
+## 2026-10-31 — Align transcript content and click wrapping
+
+- Assistant, system, and Overseer transcript text now shares the same left inset and right breathing room as user-card text and the composer. The magenta rail and composer accent stay aligned at Chat's inner edge, and transcript text no longer sits flush against the frame.
+- Click-to-expand row reconstruction now uses the same transcript wrapping width as rendering, so wrapped assistant content does not shift tool click targets.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed; TUI 424/424), `cargo clippy --workspace -- -D warnings`, changed Rust formatting, `git diff --check`, independent review, and source Rust line-cap check (largest file: 999 lines) passed.

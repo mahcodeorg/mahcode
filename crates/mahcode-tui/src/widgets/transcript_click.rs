@@ -5,7 +5,7 @@
 
 use std::sync::atomic::Ordering;
 
-use super::{TranscriptClick, TranscriptItem, TranscriptWidget};
+use super::{TranscriptClick, TranscriptItem, TranscriptWidget, transcript_text_width};
 use crate::widgets::tool_card::ToolCardWidget;
 
 impl<'a> TranscriptWidget<'a> {
@@ -44,7 +44,7 @@ impl<'a> TranscriptWidget<'a> {
             self.state.scroll_offset.min(max_scroll)
         };
         let target_line = offset.saturating_add(row.saturating_sub(vy));
-        let inner_w = vw.saturating_sub(3).max(1);
+        let inner_w = transcript_text_width(vw);
 
         let mut current_line: u16 = 0;
         let mut subagent_ordinal: usize = 0;

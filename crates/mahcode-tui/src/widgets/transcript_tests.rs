@@ -312,9 +312,10 @@ fn transcript_widget_assistant_text_has_left_margin() {
 
     let text = all_text(&buf);
     assert!(text.contains("Hello world"));
-    // Assistant text starts at column 1 — it never touches column 0.
+    // Transcript text shares the five-column inset used by cards and composer.
     assert_eq!(buf.content()[0].symbol(), " ");
-    assert_eq!(buf.content()[1].symbol(), "H");
+    assert_eq!(buf.content()[4].symbol(), " ");
+    assert_eq!(buf.content()[5].symbol(), "H");
 }
 
 #[test]
@@ -630,7 +631,9 @@ fn transcript_widget_shows_dim_preview_when_collapsed_and_expands_on_click() {
 fn clicking_read_tool_card_reveals_full_file_contents() {
     let mut state = TranscriptState::new();
     state.push(TranscriptItem::Assistant {
-        content: String::new(),
+        // At width 80 this wraps to two rows at the shared 74-column text
+        // width. The blank separator before the tool is the boundary under test.
+        content: "A".repeat(75),
         thinking: None,
         tools: vec![
             ToolCardState::read("cli-calc/Cargo.toml")
@@ -639,7 +642,7 @@ fn clicking_read_tool_card_reveals_full_file_contents() {
         duration: None,
     });
     let area = Rect::new(0, 0, 80, 20);
-    {
+    let tool_row = {
         let widget = TranscriptWidget {
             state: &mut state,
             theme: &theme(),
@@ -653,7 +656,17 @@ fn clicking_read_tool_card_reveals_full_file_contents() {
         assert!(text.contains("● read cli-calc/Cargo.toml"));
         assert!(!text.contains("one"));
         assert!(!text.contains("six"));
-    }
+        (0..area.height)
+            .find(|row| {
+                let start = *row as usize * area.width as usize;
+                buf.content()[start..start + area.width as usize]
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>()
+                    .contains("read cli-calc/Cargo.toml")
+            })
+            .expect("tool card header row")
+    };
 
     let mut widget = TranscriptWidget {
         state: &mut state,
@@ -663,8 +676,9 @@ fn clicking_read_tool_card_reveals_full_file_contents() {
         agent_label: "Code",
         model_label: "WireLLM: Main",
     };
+    assert_eq!(widget.handle_click_action(3, tool_row - 1), None);
     assert_eq!(
-        widget.handle_click_action(3, 0),
+        widget.handle_click_action(3, tool_row),
         Some(TranscriptClick::ToolToggled {
             item_index: 0,
             tool_index: 0,

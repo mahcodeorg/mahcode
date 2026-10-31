@@ -40,8 +40,15 @@ fn render_draws_body_input_and_status_without_panicking() {
 fn chat_composer_text_aligns_with_user_message_text_after_sidebar() {
     let mut app = App::new();
     app.active_session_id = Some(SessionId::new());
-    app.transcript.push(TranscriptItem::User("hello".into()));
-    app.input.insert_str("ask");
+    app.transcript
+        .push(TranscriptItem::User("USERMARKER".into()));
+    app.transcript.push(TranscriptItem::Assistant {
+        content: "ASSISTANTMARKER".into(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    app.input.insert_str("COMPOSERMARKER");
 
     let sidebar_width = 28;
     let chat_x = sidebar_width;
@@ -62,11 +69,42 @@ fn chat_composer_text_aligns_with_user_message_text_after_sidebar() {
         buf[(chat_x + 1, 4)].style().fg,
         Some(Color::Rgb(217, 70, 239))
     );
-    assert_eq!(buf[(text_x, 5)].symbol(), "h");
+    let user_text = find_text(&buf, "USERMARKER", 4, 30).expect("user message text");
+    let assistant_text = find_text(&buf, "ASSISTANTMARKER", 4, 30).expect("assistant text");
+    let composer_text = find_text(&buf, "COMPOSERMARKER", 30, 36).expect("composer text");
+    assert_eq!(user_text.0, text_x);
+    assert_eq!(assistant_text.0, text_x);
+    assert_eq!(composer_text.0, text_x);
+    assert_eq!(buf[(text_x - 1, user_text.1)].symbol(), " ");
+    assert_eq!(buf[(text_x - 1, assistant_text.1)].symbol(), " ");
+    assert_eq!(buf[(text_x - 1, composer_text.1)].symbol(), " ");
     assert_eq!(buf[(chat_x + 1, 34)].symbol(), "│");
     assert_eq!(buf[(chat_x + 1, 34)].style().fg, Some(app.theme.accent));
-    assert_eq!(buf[(text_x, 34)].symbol(), "a");
+    assert_eq!(buf[(chat_x, user_text.1)].symbol(), "│");
     assert_eq!(buf[(chat_x, 3)].style().fg, Some(app.theme.border));
+}
+
+#[test]
+fn assistant_transcript_is_inset_and_wraps_before_the_chat_border() {
+    let mut app = App::new();
+    let message = "A".repeat(146);
+    app.transcript.push(TranscriptItem::Assistant {
+        content: message,
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    let buf = render_app(&app, Rect::new(0, 0, 180, 40));
+
+    let chat_border_x = 28;
+    let content_x = chat_border_x + 6;
+    assert_eq!(buf[(chat_border_x, 4)].symbol(), "│");
+    assert_eq!(buf[(content_x - 1, 4)].symbol(), " ");
+    assert_eq!(buf[(content_x, 4)].symbol(), "A");
+    // The 144-column content area ends one cell before the panel border.
+    assert_eq!(buf[(content_x + 143, 4)].symbol(), "A");
+    assert_eq!(buf[(content_x + 144, 4)].symbol(), " ");
+    assert_eq!(buf[(content_x, 5)].symbol(), "A");
 }
 
 #[test]
@@ -120,6 +158,24 @@ fn framed_chat_user_and_composer_wrap_at_the_same_content_width() {
     assert_eq!(buf[(text_x, 35)].symbol(), "x");
     assert_eq!(buf[(last_text_x, 34)].symbol(), "x");
     assert_eq!(buf[(text_x + 144, 34)].symbol(), " ");
+}
+
+fn find_text(
+    buf: &ratatui::buffer::Buffer,
+    text: &str,
+    start_y: u16,
+    end_y: u16,
+) -> Option<(u16, u16)> {
+    let chars: Vec<_> = text.chars().collect();
+    (start_y..end_y).find_map(|y| {
+        (0..buf.area.width.saturating_sub(chars.len() as u16) + 1).find_map(|x| {
+            chars
+                .iter()
+                .enumerate()
+                .all(|(offset, ch)| buf[(x + offset as u16, y)].symbol() == ch.to_string())
+                .then_some((x, y))
+        })
+    })
 }
 
 #[test]

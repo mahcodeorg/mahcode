@@ -393,11 +393,18 @@ impl TranscriptState {
 
 /// Magenta left border of user-message cards (`rgb(217, 70, 239)`).
 const USER_CARD_BORDER: Color = Color::Rgb(217, 70, 239);
-/// Shared text inset for user cards and composer content.
+/// Shared text inset for transcript and composer content from the Chat inner
+/// edge. The user card rail and composer accent both begin at that edge.
 const USER_CARD_TEXT_INSET: u16 = 5;
-/// Breathing room between the message text and the Chat panel edge, matching
-/// the composer's right-side padding.
+/// Breathing room between transcript text and the Chat panel's right edge,
+/// matching the composer's right-side padding.
 const USER_CARD_RIGHT_PAD: u16 = 1;
+/// Available wrapped columns shared by transcript and composer content.
+pub(super) fn transcript_text_width(width: u16) -> u16 {
+    width
+        .saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD)
+        .max(1)
+}
 /// Dark surface background of user-message cards (`#121214`).
 const USER_CARD_BG: Color = Color::Rgb(18, 18, 20);
 /// Cool tinted surface used to distinguish queued/steering cards.
@@ -529,9 +536,9 @@ impl<'a> TranscriptWidget<'a> {
                 duration,
             } => {
                 let mut lines = Vec::new();
-                // Reserve 3 columns (1 left margin + 2 right margin) so lines
-                // never clip at the right edge of the viewport.
-                let inner_w = width.saturating_sub(3).max(1);
+                // Keep Markdown and tool output aligned with user-card and
+                // composer text, with the same right-side breathing room.
+                let inner_w = transcript_text_width(width);
 
                 // Render the thinking header and optional expanded body whenever
                 // a thinking trace exists (both while active and after completion,
@@ -629,7 +636,7 @@ impl<'a> TranscriptWidget<'a> {
                 action,
                 content,
             } => {
-                let inner_w = width.saturating_sub(3).max(1);
+                let inner_w = transcript_text_width(width);
                 let mut lines = Vec::new();
                 lines.push(
                     Span::styled(
@@ -644,7 +651,7 @@ impl<'a> TranscriptWidget<'a> {
                 lines
             }
             TranscriptItem::System(hint) => {
-                let inner_w = width.saturating_sub(3).max(1);
+                let inner_w = transcript_text_width(width);
                 let base = Style::default()
                     .fg(if hint.starts_with("Error:") {
                         self.theme.danger
@@ -798,12 +805,8 @@ impl<'a> TranscriptWidget<'a> {
 
     /// Renders one group of lines into the buffer inside `rect`. User-message
     /// groups are drawn inside a dark card with a magenta left border;
-    /// everything else is drawn with a 1-column left margin so nothing
-    /// touches column 0. `rect.view_bottom` is the exclusive bottom edge of
-    /// the viewport so card padding never writes past it. `start` is the
-    /// index of the first visible line within the group — when it is greater
-    /// than zero the viewport was scrolled past the group's leading lines.
-    /// `lines` is already sliced at `start` by the caller.
+    /// everything else starts at the shared transcript text inset. `start` is
+    /// the index of the first visible line after viewport scrolling.
     fn render_group(
         &self,
         buf: &mut Buffer,
@@ -816,22 +819,19 @@ impl<'a> TranscriptWidget<'a> {
         if is_user {
             self.render_user_card(buf, lines, rect, is_queued, start);
         } else {
-            draw_lines(buf, rect.x.saturating_add(1), rect.y, rect.right, lines);
+            draw_lines(
+                buf,
+                rect.x.saturating_add(USER_CARD_TEXT_INSET),
+                rect.y,
+                rect.right.saturating_sub(USER_CARD_RIGHT_PAD),
+                lines,
+            );
         }
     }
 
-    /// Renders a user-message card: dark surface background, a single magenta
-    /// left border on every row, 1 row of top padding and 1 row of bottom
-    /// padding inside the card (the leading/trailing blank lines of `lines`),
-    /// and the text starting four columns from the left bar. `view_bottom`
-    /// clamps rendering so nothing is drawn past the bottom edge of the
-    /// viewport. `start` is the index of `lines[0]` within the group: when it
-    /// is zero the first line is the top padding blank and text begins one
-    /// row below; when it is greater than zero the viewport was scrolled past
-    /// the padding, so `lines[0]` is content and text begins on the first
-    /// rendered row. The first visible line is never assumed to be padding,
-    /// which avoids misaligned indices and out-of-bounds reads when the card
-    /// is partially scrolled into view.
+    /// Renders a padded user card with a magenta rail and shared text inset.
+    /// `start` is the index of the first visible line after scrolling; the
+    /// leading blank line is skipped when the card's padding was scrolled past.
     fn render_user_card(
         &self,
         buf: &mut Buffer,
