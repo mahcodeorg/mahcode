@@ -84,6 +84,7 @@ fn harness() -> Harness {
             default_model: None,
             max_provider_retries: 10,
             event_bus: Default::default(),
+            web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         },
         _temp_dir: temp_dir,
     }

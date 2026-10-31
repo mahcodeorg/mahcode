@@ -16,6 +16,9 @@ import type {
   SessionStatus,
   TranscriptEntry,
   Message,
+  WebFetchResponse,
+  WebSearchResponse,
+  WebStatus,
 } from "../types"
 
 const API_BASE = "/api"
@@ -142,6 +145,49 @@ export const api = {
 
   /** GET /api/health — liveness check returning the daemon version. */
   fetchHealth: () => request<{ status: string; version: string }>(`${API_BASE}/health`),
+
+  /** GET /api/web/status — availability of the managed web search provider. */
+  fetchWebStatus: () => request<WebStatus>(`${API_BASE}/web/status`),
+
+  /** POST /api/web/search — search the web and return ranked sources. */
+  searchWeb: (query: string, limit?: number) =>
+    request<WebSearchResponse>(`${API_BASE}/web/search`, {
+      method: "POST",
+      body: JSON.stringify({ query, ...(limit === undefined ? {} : { limit }) }),
+    }),
+
+  /** POST /api/web/fetch — read a page, optionally continuing from an offset. */
+  fetchWebPage: (url: string, offset?: number, maxChars?: number) =>
+    request<WebFetchResponse>(`${API_BASE}/web/fetch`, {
+      method: "POST",
+      body: JSON.stringify({
+        url,
+        ...(offset === undefined ? {} : { offset }),
+        ...(maxChars === undefined ? {} : { max_chars: maxChars }),
+      }),
+    }),
+
+  /** POST /api/web/screenshot — capture a page and return its PNG bytes. */
+  fetchWebScreenshot: async (url: string, fullPage = false): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/web/screenshot`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, full_page: fullPage }),
+    })
+    if (!response.ok) {
+      let body: unknown
+      try {
+        body = await response.json()
+      } catch {
+        body = undefined
+      }
+      const message = body !== null && typeof body === "object" && "error" in body
+        ? String((body as { error: unknown }).error)
+        : response.statusText
+      throw new ApiError(message, response.status, body)
+    }
+    return response.blob()
+  },
 }
 
 export { ApiError }

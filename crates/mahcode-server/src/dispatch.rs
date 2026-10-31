@@ -38,6 +38,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::db::{Database, PendingSubagentResult, ProjectRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
+use crate::web_tools::{WebCrawlTool, WebFetchTool, WebScreenshotTool, WebSearchTool};
 
 #[cfg(test)]
 use crate::dispatch_provider::resolve_provider;
@@ -443,6 +444,7 @@ pub async fn dispatch_turn_with_messages(
     }
     let mcp_status_tool = crate::mcp_client::status_tool(mcp_statuses);
     tools.register(Arc::clone(&mcp_status_tool));
+    register_web_tools(&mut tools, Arc::clone(&state.web_provider));
 
     // Discover profiles through the priority registry; `agents` exposes only
     // metadata, while `spawn_agent` resolves and loads the selected profile.
@@ -482,6 +484,7 @@ pub async fn dispatch_turn_with_messages(
             reg.register(Arc::clone(tool));
         }
         reg.register(Arc::clone(&mcp_status_tool));
+        register_web_tools(&mut reg, Arc::clone(&state.web_provider));
         reg
     };
 
@@ -727,6 +730,16 @@ pub async fn dispatch_turn_with_messages(
             publish_error(&state.event_bus, session_id, errors.join("; "));
         }
     }
+}
+
+fn register_web_tools(
+    registry: &mut ToolRegistry,
+    provider: Arc<crate::web_provider::WebProvider>,
+) {
+    registry.register(Arc::new(WebSearchTool::new(Arc::clone(&provider))));
+    registry.register(Arc::new(WebFetchTool::new(Arc::clone(&provider))));
+    registry.register(Arc::new(WebCrawlTool::new(Arc::clone(&provider))));
+    registry.register(Arc::new(WebScreenshotTool::new(provider)));
 }
 
 /// Completes a persisted interactive question call and resumes the original

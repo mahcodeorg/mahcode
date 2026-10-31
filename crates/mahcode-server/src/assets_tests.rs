@@ -42,6 +42,7 @@ fn app_state() -> (AppState, TempDir) {
         default_model: None,
         max_provider_retries: 10,
         event_bus: Default::default(),
+        web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
     (state, temp_dir)
 }

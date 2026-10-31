@@ -130,6 +130,40 @@ export interface AgentInfo {
   name: string
 }
 
+export type WebProviderStatus = "installing" | "ready" | "unavailable"
+
+export interface WebStatus {
+  status: WebProviderStatus
+  version?: string | null
+  message?: string
+}
+
+export interface WebSearchResult {
+  title: string
+  url: string
+  snippet: string
+  source_type?: string
+  score?: number
+  consensus?: string | number
+}
+
+export interface WebSearchResponse {
+  query: string
+  results: WebSearchResult[]
+  degraded: boolean
+  warnings: string[]
+}
+
+export interface WebFetchResponse {
+  url: string
+  title: string
+  content: string
+  content_complete: boolean
+  read_status: string
+  next_offset?: number | null
+  warnings: string[]
+}
+
 // ---------------------------------------------------------------------------
 // WebSocket wire protocol (see `mahcode-server/src/ws.rs`)
 // ---------------------------------------------------------------------------

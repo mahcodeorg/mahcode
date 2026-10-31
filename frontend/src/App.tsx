@@ -30,6 +30,7 @@ import { OverseerDrawer } from "@/components/sidebar/OverseerDrawer"
 import { OverseerPill } from "@/components/sidebar/OverseerPill"
 import { ChatView } from "@/components/chat/ChatView"
 import { ModalsHost } from "@/components/modals/ModalsHost"
+import { WebView } from "@/components/web/WebView"
 import type {
   ModelInfo,
   Project,
@@ -50,6 +51,7 @@ export function App(): JSX.Element {
   const [selectedSubagentSessionId, setSelectedSubagentSessionId] = useState<SessionId | null>(null)
   /** Whether the right-hand telemetry sidebar is collapsed. */
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [activeView, setActiveView] = useState<"chat" | "web">("chat")
 
   const {
     status: wsStatus,
@@ -196,6 +198,24 @@ export function App(): JSX.Element {
         <div className="flex items-center gap-2">
           <span className="font-mono font-bold text-terminal-accent tracking-tight">mahcode</span>
           <span className="mx-0.5 w-0.5 h-0.5 rounded-full bg-terminal-accent" />
+          <div className="ml-2 flex items-center gap-1" role="group" aria-label="Workspace views">
+            <button
+              type="button"
+              aria-pressed={activeView === "chat"}
+              onClick={() => setActiveView("chat")}
+              className={`rounded px-2.5 py-1 text-[10px] font-mono transition-colors focus:outline-none focus:ring-1 focus:ring-terminal-accent ${activeView === "chat" ? "bg-terminal-surface text-terminal-text" : "text-terminal-muted hover:text-terminal-text"}`}
+            >
+              chat
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeView === "web"}
+              onClick={() => setActiveView("web")}
+              className={`rounded px-2.5 py-1 text-[10px] font-mono transition-colors focus:outline-none focus:ring-1 focus:ring-terminal-accent ${activeView === "web" ? "bg-terminal-surface text-terminal-text" : "text-terminal-muted hover:text-terminal-text"}`}
+            >
+              web
+            </button>
+          </div>
         </div>
 
         <div className="hidden md:flex flex-1 items-center justify-center gap-3">
@@ -263,7 +283,7 @@ export function App(): JSX.Element {
       )}
 
       <div className="flex-1 flex overflow-hidden">
-        <aside className="flex-shrink-0 hidden md:flex flex-col w-80 border-r border-terminal-border bg-terminal-surface/50">
+        {activeView === "chat" && <aside className="flex-shrink-0 hidden md:flex flex-col w-80 border-r border-terminal-border bg-terminal-surface/50">
           <div className="flex h-12 shrink-0 items-center justify-between border-b border-terminal-border bg-terminal-bg/40 px-3">
             <span className="text-[10px] font-mono font-semibold text-terminal-muted uppercase tracking-wider">
               sessions
@@ -310,10 +330,10 @@ export function App(): JSX.Element {
               ))
             )}
           </div>
-        </aside>
+        </aside>}
 
         <main className="flex-1 min-w-0 flex flex-col relative">
-          {activeSession ? (
+          {activeView === "web" ? <WebView /> : activeSession ? (
             <ChatView
               session={activeSession}
               connected={connected}
@@ -346,7 +366,7 @@ export function App(): JSX.Element {
           )}
         </main>
 
-        <Sidebar
+        {activeView === "chat" && <Sidebar
           session={activeSession}
           subagents={subagents}
           selectedSubagentSessionId={selectedSubagentSessionId}
@@ -358,10 +378,10 @@ export function App(): JSX.Element {
           collapsed={sidebarCollapsed}
           onToggleCollapse={(): void => setSidebarCollapsed((prev) => !prev)}
           connected={connected}
-        />
+        />}
 
         {/* Reopen trigger when the sidebar is collapsed. */}
-        {sidebarCollapsed && (
+        {activeView === "chat" && sidebarCollapsed && (
           <button
             type="button"
             onClick={(): void => setSidebarCollapsed(false)}

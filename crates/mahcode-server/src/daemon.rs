@@ -17,6 +17,7 @@ use tokio::net::TcpListener;
 use crate::{
     Database, ServerError, TranscriptManager,
     routes::{AppState, build_router},
+    web_provider::WebProvider,
 };
 
 // ---------------------------------------------------------------------------
@@ -146,6 +147,13 @@ pub(crate) fn validate_chatgpt_bind_host(
     )))
 }
 
+/// Web provider operations are unauthenticated local proxy endpoints. Keep
+/// them disabled when the daemon listens beyond the loopback interface.
+pub(crate) fn web_tools_enabled_for_bind_host(host: &str) -> bool {
+    host.parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback())
+}
+
 /// Returns the persistent data directory (`~/.local/share/mahcode`), falling
 /// back to `std::env::temp_dir()` only when `HOME` is unset.
 pub fn default_data_dir() -> PathBuf {
@@ -244,6 +252,13 @@ pub async fn start_server(
         wirellm_url,
         wirellm_key,
         event_bus: Default::default(),
+        web_provider: Arc::new(if web_tools_enabled_for_bind_host(&config.host) {
+            WebProvider::start_background(default_data_dir().join("web-provider"))
+        } else {
+            WebProvider::disabled(
+                "Web tools are disabled because the daemon is not bound to a loopback address.",
+            )
+        }),
     };
     let router = build_router(state);
 

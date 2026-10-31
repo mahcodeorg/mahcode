@@ -32,6 +32,8 @@ pub mod mcp_client;
 pub mod permissions;
 pub mod routes;
 pub mod transcript;
+pub mod web_provider;
+pub(crate) mod web_tools;
 pub mod ws;
 
 pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
