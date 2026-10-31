@@ -62,7 +62,16 @@ impl App {
         );
         // InputWidget receives a one-column inset and reserves five more
         // columns for its accent border and internal padding.
-        let composer_width = provisional.input.width.saturating_sub(6);
+        // InputWidget content width is its area width minus left border,
+        // internal padding, and right breathing room. A framed Chat layout
+        // passes its inner area directly; the unframed path keeps its legacy
+        // one-cell render inset.
+        let composer_inset = if provisional.chat_panel.is_some() {
+            5
+        } else {
+            7
+        };
+        let composer_width = provisional.input.width.saturating_sub(composer_inset);
         let composer_rows = InputWidget {
             state: &self.input,
             theme: &self.theme,
@@ -132,15 +141,17 @@ impl App {
         // The framed Chat panel already provides its one-column inset; retain
         // the traditional inner margin when the sidebar is hidden.
         let framed_chat = areas.chat_panel.is_some();
-        let transcript_x = if framed_chat {
-            areas.transcript.x
+        let transcript_x = if let Some(chat_panel) = areas.chat_panel {
+            chat_panel.x
         } else {
             areas.transcript.x.saturating_add(1)
         };
         let transcript_width = if framed_chat {
-            areas.transcript.width.max(1)
+            // Start on the frame edge so a user card's magenta rail replaces
+            // that border cell instead of drawing a second vertical line.
+            areas.transcript.width.saturating_add(1).max(1)
         } else {
-            areas.transcript.width.saturating_sub(2).max(1)
+            areas.transcript.width.saturating_sub(1).max(1)
         };
         let inspected_subagent = match self.side_panel {
             SidePanelMode::Subagent(idx) => self
@@ -336,8 +347,8 @@ impl App {
         }
 
         // ---- bottom input bar, subline, and status line ----
-        // The framed Chat layout supplies the outer inset. Keep the composer
-        // accent aligned with the user-message rail and transcript text.
+        // Align the composer accent with the Chat frame and user-message rail;
+        // its larger inner padding keeps message and input text on one column.
         InputWidget {
             state: &self.input,
             theme: &self.theme,
@@ -345,7 +356,13 @@ impl App {
         }
         .render(
             if framed_chat {
-                areas.input
+                let chat_panel = areas.chat_panel.expect("framed chat panel is present");
+                Rect::new(
+                    chat_panel.x,
+                    areas.input.y,
+                    areas.input.width.saturating_add(1),
+                    areas.input.height,
+                )
             } else {
                 Rect::new(
                     areas.input.x.saturating_add(1),

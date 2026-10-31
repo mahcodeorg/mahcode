@@ -792,3 +792,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Added a muted-gray Chat frame that shares the Sessions panel's top and bottom edges. Transcript, composer, drawer, and status now use the framed inner geometry; user-message rails align with the composer accent and share its text inset. The Sessions outline remains muted during focus.
 - Focused session-list deletion now accepts Delete and Backspace across terminal key encodings, including unmodified Backspace, without intercepting composer Backspace when list focus is off.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed; TUI 421/421), `cargo clippy --workspace -- -D warnings`, changed Rust-file formatting, `git diff --check`, source Rust line-cap check (largest file: 1,000 lines), and independent code review passed.
+
+## 2026-10-31 — Align transcript and composer rails
+
+- The Chat frame's left edge now aligns with the magenta user-message rail and composer accent. Transcript and composer text share an origin and wrap width, and a blank content row separates the Chat title from the transcript.
+- Added render and layout regressions for the shared rails, text baseline, top breathing row, and wrapping width. Existing full-frame modal behavior remains covered.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed; TUI 422/422), `cargo clippy --workspace -- -D warnings`, changed Rust formatting, `git diff --check`, and source Rust line-cap check (largest file: 999 lines) passed.

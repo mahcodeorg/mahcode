@@ -21,7 +21,7 @@ fn layout_splits_into_header_body_input_and_status_bands() {
     // starting at row 2.
     assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.chat_panel, Some(Rect::new(28, 2, 72, 38)));
-    assert_eq!(areas.transcript, Rect::new(29, 3, 70, 29));
+    assert_eq!(areas.transcript, Rect::new(29, 4, 70, 28));
     assert_eq!(areas.side_drawer, None);
     // Input card: 5 rows; gap: 1 row; status line: 1 row at the very bottom.
     assert_eq!(areas.input, Rect::new(29, 33, 70, 5));
@@ -52,8 +52,8 @@ fn layout_side_drawer_is_28_percent_on_wide_terminals() {
     assert_eq!(areas.header, Rect::new(0, 0, 200, 1));
     assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.chat_panel, Some(Rect::new(28, 2, 172, 38)));
-    assert_eq!(areas.transcript, Rect::new(29, 3, 122, 29));
-    assert_eq!(drawer, Rect::new(151, 3, 48, 29));
+    assert_eq!(areas.transcript, Rect::new(29, 4, 122, 28));
+    assert_eq!(drawer, Rect::new(151, 4, 48, 28));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
@@ -66,7 +66,7 @@ fn layout_keeps_sidebar_when_no_right_drawer_is_open() {
     assert_eq!(areas.chat_panel, Some(Rect::new(28, 2, 72, 38)));
     assert_eq!(areas.transcript.width, 70);
     assert_eq!(areas.side_drawer, None);
-    assert_eq!(areas.transcript.y, areas.header.y.saturating_add(3));
+    assert_eq!(areas.transcript.y, areas.header.y.saturating_add(4));
 }
 
 #[test]
@@ -126,9 +126,10 @@ fn sidebar_and_right_drawer_coexist_at_120_columns() {
     let areas = layout(Rect::new(0, 0, 120, 40), Some(SidePanelMode::Telemetry));
     assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.chat_panel, Some(Rect::new(28, 2, 92, 38)));
-    assert_eq!(areas.transcript, Rect::new(29, 3, 60, 29));
-    assert_eq!(areas.side_drawer, Some(Rect::new(89, 3, 30, 29)));
-    assert_eq!(areas.input, Rect::new(29, 33, 90, 5));
+    assert_eq!(areas.transcript, Rect::new(29, 4, 60, 28));
+    assert_eq!(areas.side_drawer, Some(Rect::new(89, 4, 30, 28)));
+    assert_eq!(areas.input, Rect::new(29, 33, 60, 5));
+    assert_eq!(areas.input.width, areas.transcript.width);
     assert_eq!(areas.status, Rect::new(29, 38, 90, 1));
 }
 

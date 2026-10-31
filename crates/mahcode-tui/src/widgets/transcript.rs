@@ -393,8 +393,11 @@ impl TranscriptState {
 
 /// Magenta left border of user-message cards (`rgb(217, 70, 239)`).
 const USER_CARD_BORDER: Color = Color::Rgb(217, 70, 239);
-/// Text inset shared by transcript user cards and the composer content rail.
-const USER_CARD_TEXT_INSET: u16 = 4;
+/// Shared text inset for user cards and composer content.
+const USER_CARD_TEXT_INSET: u16 = 5;
+/// Breathing room between the message text and the Chat panel edge, matching
+/// the composer's right-side padding.
+const USER_CARD_RIGHT_PAD: u16 = 1;
 /// Dark surface background of user-message cards (`#121214`).
 const USER_CARD_BG: Color = Color::Rgb(18, 18, 20);
 /// Cool tinted surface used to distinguish queued/steering cards.
@@ -438,12 +441,9 @@ impl<'a> TranscriptWidget<'a> {
                 if content.trim().is_empty() {
                     return Vec::new();
                 }
-                // Four columns are reserved for the rail and the breathing
-                // room before the message text.
-                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET);
-                // Pad the item with a blank line above and below so the card's
-                // top/bottom padding occupies physical rows in the layout
-                // math (`content_height`) and the rendered output matches.
+                // Reserve the rail, text inset, and right breathing room.
+                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
+                // Match the card's visible top/bottom padding to `content_height`.
                 let mut lines = vec![Line::from("")];
                 lines.extend(
                     self.markdown_lines(content, text_width)
@@ -453,9 +453,7 @@ impl<'a> TranscriptWidget<'a> {
                                 line.spans
                                     .into_iter()
                                     .map(|mut span| {
-                                        // User text inherits the card's surface
-                                        // background; only the foreground is
-                                        // restyled.
+                                        // Keep the card surface while restyling user text.
                                         span.style.fg = Some(self.theme.text_primary);
                                         span.style.bg = None;
                                         span
@@ -472,9 +470,8 @@ impl<'a> TranscriptWidget<'a> {
                 if text.trim().is_empty() {
                     return Vec::new();
                 }
-                // Four columns are reserved for the rail and the breathing
-                // room before the message text.
-                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET);
+                // Reserve the rail, text inset, and right breathing room.
+                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
                 let mut lines = vec![Line::from("")];
                 let mut first = true;
                 for mut line in self.markdown_lines(text, text_width) {
@@ -499,7 +496,7 @@ impl<'a> TranscriptWidget<'a> {
                 if text.trim().is_empty() {
                     return Vec::new();
                 }
-                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET);
+                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
                 let mut lines = vec![Line::from("")];
                 let label = if *accepted {
                     "[Steering] "
@@ -893,7 +890,7 @@ impl<'a> TranscriptWidget<'a> {
             buf,
             rect.x.saturating_add(USER_CARD_TEXT_INSET),
             text_start,
-            rect.right,
+            rect.right.saturating_sub(USER_CARD_RIGHT_PAD),
             text_lines,
         );
     }

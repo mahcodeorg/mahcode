@@ -134,8 +134,12 @@ fn layout_inner(
     // keeping the composer and status within the same full-height panel.
     let content_x = chat_x.saturating_add(u16::from(show_sidebar));
     let content_width = chat_width.saturating_sub(2 * u16::from(show_sidebar));
-    let content_body_y = body.y.saturating_add(u16::from(show_sidebar));
-    let content_body_height = body.height.saturating_sub(u16::from(show_sidebar));
+    // Leave a blank content row below the Chat title, then begin the
+    // transcript/drawer on the following row. The composer and status keep
+    // their independently allocated bands inside the same frame.
+    let content_body_offset = if show_sidebar { 2 } else { 0 };
+    let content_body_y = body.y.saturating_add(content_body_offset);
+    let content_body_height = body.height.saturating_sub(content_body_offset);
     let remaining = content_width;
     let show_drawer = side_panel.is_some() && remaining >= 90;
     let drawer_width = if show_drawer {
@@ -168,7 +172,7 @@ fn layout_inner(
     ));
     let transcript = parts[0];
     let side_drawer = if show_drawer { Some(parts[1]) } else { None };
-    let input = Rect::new(content_x, input.y, content_width, input.height);
+    let input = Rect::new(content_x, input.y, transcript.width, input.height);
     let status = Rect::new(
         content_x,
         status.y.saturating_sub(u16::from(show_sidebar)),

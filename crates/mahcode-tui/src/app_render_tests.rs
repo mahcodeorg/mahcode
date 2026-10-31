@@ -48,18 +48,42 @@ fn chat_composer_text_aligns_with_user_message_text_after_sidebar() {
     let text_x = chat_x + 5;
     let buf = render_app(&app, Rect::new(0, 0, 180, 40));
 
-    // The Chat frame and Sessions panel share their top/bottom edges. Inside
-    // Chat, the user-message rail and composer accent align, and their text
-    // begins at the same four-cell inset.
+    // The Chat frame and Sessions panel share their top/bottom edges. The
+    // magenta message rail and cyan composer accent replace the Chat frame's
+    // left edge; their text starts at the same baseline.
     assert_eq!(buf[(0, 2)].symbol(), "╭");
     assert_eq!(buf[(chat_x, 2)].symbol(), "╭");
     assert_eq!(buf[(0, 39)].symbol(), "╰");
     assert_eq!(buf[(chat_x, 39)].symbol(), "╰");
-    assert_eq!(buf[(chat_x + 1, 4)].symbol(), "│");
-    assert_eq!(buf[(text_x, 4)].symbol(), "h");
-    assert_eq!(buf[(chat_x + 1, 34)].symbol(), "│");
+    assert_eq!(buf[(chat_x + 1, 3)].symbol(), " "); // breathing row below title
+    assert_eq!(buf[(chat_x, 4)].symbol(), "│");
+    assert_eq!(buf[(chat_x, 4)].style().fg, Some(Color::Rgb(217, 70, 239)));
+    assert_ne!(buf[(chat_x + 1, 4)].symbol(), "│"); // no doubled vertical rule
+    assert_eq!(buf[(text_x, 5)].symbol(), "h");
+    assert_eq!(buf[(chat_x, 34)].symbol(), "│");
+    assert_eq!(buf[(chat_x, 34)].style().fg, Some(app.theme.accent));
     assert_eq!(buf[(text_x, 34)].symbol(), "a");
-    assert_eq!(buf[(chat_x, 2)].style().fg, Some(app.theme.border));
+    assert_eq!(buf[(chat_x, 3)].style().fg, Some(app.theme.border));
+}
+
+#[test]
+fn framed_chat_user_and_composer_wrap_at_the_same_content_width() {
+    let mut app = App::new();
+    let message = "x".repeat(146);
+    app.transcript.push(TranscriptItem::User(message.clone()));
+    app.input.insert_str(&message);
+    let buf = render_app(&app, Rect::new(0, 0, 180, 40));
+
+    // The inner content width is 145 columns for both the user card and the
+    // composer. The final input cell is followed by one column of right pad.
+    let text_x = 28 + 5;
+    let last_text_x = text_x + 144;
+    assert_eq!(buf[(text_x, 5)].symbol(), "x");
+    assert_eq!(buf[(last_text_x, 5)].symbol(), "x");
+    assert_eq!(buf[(text_x + 145, 5)].symbol(), " ");
+    assert_eq!(buf[(text_x, 35)].symbol(), "x");
+    assert_eq!(buf[(last_text_x, 34)].symbol(), "x");
+    assert_eq!(buf[(text_x + 145, 34)].symbol(), " ");
 }
 
 #[test]
@@ -332,8 +356,8 @@ fn render_shows_running_animation_in_status_bar() {
     assert_eq!(row[47].symbol(), "e"); // "esc" in light cyan
     assert_eq!(row[47].style().fg, Some(Color::Rgb(200, 240, 255)));
 
-    // The input card's cyan left border at row 33, Chat col 29 is untouched.
-    let border_cell = buf.cell((29, 33)).expect("input card border cell");
+    // The input accent replaces Chat's left frame edge at row 33.
+    let border_cell = buf.cell((28, 33)).expect("input card border cell");
     assert_eq!(border_cell.symbol(), "│");
     assert_eq!(border_cell.style().fg, Some(Color::Rgb(34, 211, 238)));
     assert!(border_cell.style().add_modifier.contains(Modifier::BOLD));
@@ -382,7 +406,7 @@ fn render_shows_user_message_card() {
     // The header bar occupies row 0 and the header gap row 1, so the
     // transcript starts at row 2: top padding row at row 2, the card bar at
     // col 1 (left margin), and the text at col 5 on row 3.
-    let text_cell = &buf.content()[305];
+    let text_cell = &buf.content()[306];
     assert_eq!(text_cell.symbol(), "p");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
     // Card bar at column 0 of the first transcript row.

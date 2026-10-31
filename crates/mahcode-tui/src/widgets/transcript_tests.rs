@@ -202,9 +202,9 @@ fn transcript_widget_renders_user_message_in_card() {
             .iter()
             .all(|cell| cell.symbol() == " " || cell.symbol() == "│")
     );
-    // Text starts four columns from the left bar: bar at col 0, text at col 4,
+    // Text starts five columns from the left bar: bar at col 0, text at col 5,
     // on the row below the top padding row.
-    let text_cell = &buf.content()[60 + 4];
+    let text_cell = &buf.content()[60 + 5];
     assert_eq!(text_cell.symbol(), "h");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
 }
@@ -270,7 +270,7 @@ fn transcript_widget_user_card_scrolled_past_top_padding() {
     let text = all_text(&buf);
     // Row 0 is absolute line 5 = item 1's first content line ("line 1"):
     // previously visible[0] was misread as padding and text started on row 1.
-    assert_eq!(buf.content()[4].symbol(), "l");
+    assert_eq!(buf.content()[5].symbol(), "l");
     assert!(text.contains("line 1"));
     // The magenta bar renders on every row of the visible card, including row 0.
     assert_eq!(buf.content()[0].symbol(), "│");
