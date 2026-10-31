@@ -240,7 +240,7 @@ fn clicking_a_sidebar_session_row_selects_it_and_consumes_sidebar_clicks() {
 }
 
 #[test]
-fn composer_delete_keys_are_not_intercepted_without_list_focus() {
+fn composer_delete_keys_preserve_text_then_offer_delete_when_empty() {
     let mut app = App::new();
     let target = session("to delete", "/p", "idle");
     app.available_sessions.push(target.clone());
@@ -257,7 +257,7 @@ fn composer_delete_keys_are_not_intercepted_without_list_focus() {
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender);
     assert!(app.active_modal.is_none());
     app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender);
-    assert!(app.active_modal.is_none());
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
 }
 
 #[test]
@@ -278,6 +278,122 @@ fn command_backspace_opens_delete_confirmation_without_sidebar_list_focus() {
     assert_eq!(app.modal_selected, 0, "Yes remains the default choice");
     assert!(app.input.buffer.is_empty());
     assert!(!app.sidebar_list_focused);
+}
+
+#[test]
+fn plain_backspace_or_delete_with_empty_chat_focus_opens_delete_confirmation() {
+    for code in [KeyCode::Backspace, KeyCode::Delete] {
+        let mut app = App::new();
+        let target = session("selected session", "/p", "idle");
+        app.available_sessions.push(target.clone());
+        app.sidebar_selected_session = Some(target.id);
+        app.sidebar_visible = true;
+        // Chat/composer retains focus; this is the path that previously
+        // swallowed Mac's unmodified Backspace encoding of Cmd+Backspace.
+        *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+        app.handle_key_event(key(code, KeyModifiers::NONE), &sender());
+
+        assert!(matches!(
+            app.active_modal,
+            Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE
+        ));
+        assert_eq!(app.pending_delete_confirmation, Some(target.id));
+        assert_eq!(app.modal_selected, 0);
+        assert!(app.input.buffer.is_empty());
+    }
+}
+
+#[test]
+fn empty_chat_delete_fallback_preserves_composer_text_and_search_backspace() {
+    let target = session("selected session", "/p", "idle");
+    let mut composer = App::new();
+    composer.available_sessions.push(target.clone());
+    composer.sidebar_selected_session = Some(target.id);
+    composer.sidebar_visible = true;
+    *composer.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    composer.input.insert_str("keep this");
+    composer.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender());
+    assert!(composer.active_modal.is_none());
+    assert_eq!(composer.input.buffer, "keep thi");
+
+    let mut search = App::new();
+    search.available_sessions.push(target);
+    search.sidebar_visible = true;
+    search.sidebar_search_focused = true;
+    search.sidebar_filter = "query".into();
+    *search.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    search.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender());
+    assert!(search.active_modal.is_none());
+    assert_eq!(search.sidebar_filter, "quer");
+}
+
+#[test]
+fn backspace_cancels_selected_queued_card_with_rendered_sidebar() {
+    let mut app = App::new();
+    let session_id = SessionId::new();
+    let queued_id = 17;
+    app.active_session_id = Some(session_id);
+    app.available_sessions
+        .push(session("active session", "/p", "running"));
+    app.queued_messages.push(crate::QueuedMessage {
+        id: queued_id,
+        content: "cancel this queued message".into(),
+        session_id,
+    });
+    app.transcript.push(crate::TranscriptItem::QueuedUser {
+        text: "cancel this queued message".into(),
+        id: queued_id,
+    });
+    app.transcript.selected = Some(0);
+    app.sidebar_visible = true;
+    app.sidebar_selected_session = Some(session_id);
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender());
+
+    assert!(app.queued_messages.is_empty());
+    assert!(app.transcript.items().is_empty());
+    assert!(app.active_modal.is_none());
+    assert_eq!(app.status_hint.as_deref(), Some("Queued message removed"));
+}
+
+#[test]
+fn focused_sidebar_backspace_deletes_selected_session_even_when_queued_card_is_selected() {
+    let mut app = App::new();
+    let active_session_id = SessionId::new();
+    let target = session("selected session", "/p", "idle");
+    let queued_id = 23;
+    app.active_session_id = Some(active_session_id);
+    app.available_sessions
+        .push(session("active session", "/p", "running"));
+    app.available_sessions.push(target.clone());
+    app.sidebar_selected_session = Some(target.id);
+    app.queued_messages.push(crate::QueuedMessage {
+        id: queued_id,
+        content: "keep this queued message".into(),
+        session_id: active_session_id,
+    });
+    app.transcript.push(crate::TranscriptItem::QueuedUser {
+        text: "keep this queued message".into(),
+        id: queued_id,
+    });
+    // The transcript selection remains on the queued message, but the user's
+    // explicit list focus means Backspace should act on the highlighted row.
+    app.transcript.selected = Some(0);
+    app.sidebar_visible = true;
+    app.sidebar_list_focused = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender());
+
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE
+    ));
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+    assert_eq!(app.queued_messages.len(), 1);
+    assert_eq!(app.transcript.items().len(), 1);
 }
 
 #[test]
@@ -352,13 +468,13 @@ fn focused_list_delete_survives_missing_cached_geometry_and_unmodified_backspace
 }
 
 #[test]
-fn control_h_backspace_encoding_deletes_only_with_list_focus() {
+fn control_h_backspace_encoding_deletes_with_empty_chat_focus() {
     let mut app = App::new();
     let target = session("focused session", "/p", "idle");
     app.active_session_id = Some(target.id);
     app.available_sessions.push(target.clone());
     app.sidebar_visible = true;
-    app.sidebar_list_focused = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
     app.handle_key_event(key(KeyCode::Char('h'), KeyModifiers::SUPER), &sender());
     assert_eq!(app.pending_delete_confirmation, Some(target.id));
 
@@ -418,7 +534,7 @@ fn full_sidebar_keeps_both_shortcut_hints_visible_at_twenty_rows() {
 
     let line = |y| (1..99).map(|x| buffer[(x, y)].symbol()).collect::<String>();
     assert!(line(17).contains("ctrl+f search · ctrl+b"));
-    assert!(line(18).contains("list focus: del/cmd+bksp"));
+    assert!(line(18).contains("del/bksp: delete selected"));
     assert!(!line(18).contains("visible session"));
 
     let mut app = App::new();
@@ -456,7 +572,7 @@ fn compact_sidebar_keeps_delete_hint_when_list_viewport_collapses() {
 
     let line = |y| (1..39).map(|x| buffer[(x, y)].symbol()).collect::<String>();
     assert!(line(2).contains("ctrl+f search · ctrl+b"));
-    assert!(line(3).contains("list focus: del/cmd+bksp"));
+    assert!(line(3).contains("del/bksp: delete selected"));
 }
 
 #[test]

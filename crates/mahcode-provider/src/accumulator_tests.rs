@@ -35,9 +35,12 @@ async fn thinking_deltas_accumulate_and_publish_thinking_delta_events() {
     let mut rx = bus.subscribe();
     let mut acc = StreamAccumulator::new(session_id).with_event_bus(bus);
 
-    acc.process_chunk(StreamChunk::Thinking("while ".into())).unwrap();
-    acc.process_chunk(StreamChunk::Thinking("true {".into())).unwrap();
-    acc.process_chunk(StreamChunk::Thinking(" }".into())).unwrap();
+    acc.process_chunk(StreamChunk::Thinking("while ".into()))
+        .unwrap();
+    acc.process_chunk(StreamChunk::Thinking("true {".into()))
+        .unwrap();
+    acc.process_chunk(StreamChunk::Thinking(" }".into()))
+        .unwrap();
 
     assert_eq!(acc.thinking_buffer, "while true { }");
     assert!(acc.content_buffer.is_empty());
@@ -75,8 +78,10 @@ async fn content_deltas_accumulate_and_publish_token_delta_events() {
     let mut rx = bus.subscribe();
     let mut acc = StreamAccumulator::new(session_id).with_event_bus(bus);
 
-    acc.process_chunk(StreamChunk::Content("hello ".into())).unwrap();
-    acc.process_chunk(StreamChunk::Content("world".into())).unwrap();
+    acc.process_chunk(StreamChunk::Content("hello ".into()))
+        .unwrap();
+    acc.process_chunk(StreamChunk::Content("world".into()))
+        .unwrap();
 
     assert_eq!(acc.content_buffer, "hello world");
     assert!(acc.thinking_buffer.is_empty());
@@ -179,6 +184,45 @@ fn usage_stats_accumulate() {
     assert!(message.tool_calls.is_empty());
 }
 
+#[test]
+fn partial_usage_chunks_merge_without_double_counting_snapshots() {
+    let mut acc = StreamAccumulator::new(SessionId::new());
+    let input = TokenUsage {
+        input_tokens: 50,
+        cache_read_tokens: 8,
+        ..Default::default()
+    };
+    acc.process_chunk(StreamChunk::Usage(input)).unwrap();
+
+    let output = TokenUsage {
+        output_tokens: 24,
+        reasoning_tokens: 5,
+        ..Default::default()
+    };
+    acc.process_chunk(StreamChunk::Usage(output)).unwrap();
+
+    // A repeated cumulative snapshot must not be counted a second time.
+    let cumulative = TokenUsage {
+        input_tokens: 50,
+        output_tokens: 24,
+        reasoning_tokens: 5,
+        cache_read_tokens: 8,
+        cache_write_tokens: 2,
+    };
+    acc.process_chunk(StreamChunk::Usage(cumulative)).unwrap();
+
+    assert_eq!(
+        acc.token_usage,
+        Some(TokenUsage {
+            input_tokens: 50,
+            output_tokens: 24,
+            reasoning_tokens: 5,
+            cache_read_tokens: 8,
+            cache_write_tokens: 2,
+        })
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Stream error handling
 // ---------------------------------------------------------------------------
@@ -238,35 +282,30 @@ async fn consume_stream_builds_complete_message_and_broadcasts_events() {
     assert_eq!(message.tool_calls[0].name, "echo");
     assert_eq!(message.tool_calls[0].arguments, json!({"text": "hi"}));
 
-    // `Done` emits no event: 1 thinking, 1 token, 1 step progress.
+    // `Done` and usage chunks emit no events: only deltas are streamed here.
     let mut saw_thinking = false;
     let mut saw_token = false;
-    let mut saw_progress = false;
-    for _ in 0..3 {
+    for _ in 0..2 {
         match rx.recv().await.expect("event") {
-            SystemEvent::ThinkingDelta { session_id, delta, .. }
-                if session_id == sid && delta == "let me think" =>
-            {
+            SystemEvent::ThinkingDelta {
+                session_id, delta, ..
+            } if session_id == sid && delta == "let me think" => {
                 saw_thinking = true;
             }
-            SystemEvent::TokenDelta { session_id, delta, .. }
-                if session_id == sid && delta == "hello " =>
-            {
+            SystemEvent::TokenDelta {
+                session_id, delta, ..
+            } if session_id == sid && delta == "hello " => {
                 saw_token = true;
-            }
-            SystemEvent::StepProgress {
-                session_id,
-                token_usage,
-                ..
-            } if session_id == sid && token_usage == test_usage() => {
-                saw_progress = true;
             }
             _ => {}
         }
     }
     assert!(saw_thinking, "expected a ThinkingDelta event");
     assert!(saw_token, "expected a TokenDelta event");
-    assert!(saw_progress, "expected a StepProgress event");
+    assert!(
+        rx.try_recv().is_err(),
+        "usage chunks and Done do not publish extra events"
+    );
 
     // The accumulator is still inspectable after consumption.
     assert_eq!(acc.token_usage, Some(test_usage()));

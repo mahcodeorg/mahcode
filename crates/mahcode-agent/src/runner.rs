@@ -348,12 +348,14 @@ impl SessionRunner {
             self.record_message(message.clone());
             step_count += 1;
 
-            let _ = self.event_bus.publish(SystemEvent::StepProgress {
-                session_id: self.session.id,
-                step_index: step_count.saturating_sub(1),
-                token_usage: message.token_usage.unwrap_or_default(),
-                duration_ms: 0,
-            });
+            if let Some(token_usage) = message.token_usage {
+                let _ = self.event_bus.publish(SystemEvent::StepProgress {
+                    session_id: self.session.id,
+                    step_index: step_count.saturating_sub(1),
+                    token_usage,
+                    duration_ms: 0,
+                });
+            }
 
             // A steer received during generation takes effect at this safe
             // boundary. Retain any final answer and ask the model to continue.

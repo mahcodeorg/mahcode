@@ -40,7 +40,7 @@ struct ScriptedTurn {
     /// Tool calls the assistant requests at the end of the turn.
     tool_calls: Vec<ToolCall>,
     /// Final token usage for the turn.
-    usage: TokenUsage,
+    usage: Option<TokenUsage>,
     /// Finish reason forwarded as `StreamChunk::Done`.
     finish_reason: Option<String>,
     /// Delay in ms between streamed chunks (after the first chunk).
@@ -118,7 +118,9 @@ impl LlmProvider for MockProvider {
                 arguments_delta: call.arguments.to_string(),
             })));
         }
-        chunks.push(Ok(StreamChunk::Usage(turn.usage)));
+        if let Some(usage) = turn.usage {
+            chunks.push(Ok(StreamChunk::Usage(usage)));
+        }
         chunks.push(Ok(StreamChunk::Done(turn.finish_reason)));
         if let Some((after, message)) = turn.stream_error_after {
             chunks.insert(after.min(chunks.len()), Err(ProviderError::Stream(message)));
@@ -284,13 +286,13 @@ async fn test_text_only_response_completes_in_one_step() {
     provider.queue_turn(ScriptedTurn {
         thinking: vec!["Computing ".into(), "40 + 2 = 42.".into()],
         content: vec!["The answer is ".into(), "42.".into()],
-        usage: TokenUsage {
+        usage: Some(TokenUsage {
             input_tokens: 10,
             output_tokens: 4,
             reasoning_tokens: 6,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
-        },
+        }),
         ..Default::default()
     });
 
@@ -345,6 +347,14 @@ async fn test_text_only_response_completes_in_one_step() {
             .any(|e| matches!(e, SystemEvent::StepProgress { .. })),
         "step progress published"
     );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, SystemEvent::StepProgress { .. }))
+            .count(),
+        1,
+        "one final usage event is published per model step"
+    );
 
     // The request carried the system prompt and the user message.
     let requests = provider.requests();
@@ -352,6 +362,34 @@ async fn test_text_only_response_completes_in_one_step() {
     assert_eq!(requests[0].messages.len(), 2);
     assert_eq!(requests[0].messages[0].role, Role::System);
     assert_eq!(requests[0].messages[1].role, Role::User);
+}
+
+#[tokio::test]
+async fn provider_without_usage_does_not_publish_measured_zero_progress() {
+    let dir = TempDir::new().unwrap();
+    let (mut runner, provider, event_bus) = test_runner(dir.path());
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["answer without usage metadata".into()],
+        ..Default::default()
+    });
+
+    let mut rx = event_bus.subscribe();
+    let result = runner
+        .run_turn(Some("answer"), CancellationToken::new())
+        .await
+        .unwrap();
+
+    let TurnResult::Completed { final_message, .. } = result else {
+        panic!("expected a completed turn");
+    };
+    assert_eq!(final_message.token_usage, None);
+    assert!(
+        collect_events(&mut rx)
+            .await
+            .iter()
+            .all(|event| !matches!(event, SystemEvent::StepProgress { .. })),
+        "unreported token usage must remain unavailable"
+    );
 }
 
 #[tokio::test]
@@ -538,20 +576,20 @@ async fn test_tool_calling_chain_turn_1_calls_tool_turn_2_answers() {
             name: "read".to_string(),
             arguments: json!({ "path": "README.md" }),
         }],
-        usage: TokenUsage {
+        usage: Some(TokenUsage {
             input_tokens: 5,
             output_tokens: 2,
             ..Default::default()
-        },
+        }),
         ..Default::default()
     });
     provider.queue_turn(ScriptedTurn {
         content: vec!["The file says hello.".into()],
-        usage: TokenUsage {
+        usage: Some(TokenUsage {
             input_tokens: 8,
             output_tokens: 3,
             ..Default::default()
-        },
+        }),
         ..Default::default()
     });
 

@@ -394,7 +394,7 @@ impl TranscriptState {
 const USER_CARD_BORDER: Color = Color::Rgb(217, 70, 239);
 /// Shared text inset for transcript and composer content from the Chat inner
 /// edge. The user card rail and composer accent both begin at that edge.
-const USER_CARD_TEXT_INSET: u16 = 5;
+const USER_CARD_TEXT_INSET: u16 = 3;
 /// Breathing room between transcript text and the Chat panel's right edge,
 /// matching the composer's right-side padding.
 const USER_CARD_RIGHT_PAD: u16 = 1;
@@ -447,7 +447,7 @@ impl<'a> TranscriptWidget<'a> {
                 if content.trim().is_empty() {
                     return Vec::new();
                 }
-                // Reserve the rail, text inset, and right breathing room.
+                // Reserve the rail, compact shared text inset, and right breathing room.
                 let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
                 // Match the card's visible top/bottom padding to `content_height`.
                 let mut lines = vec![Line::from("")];
@@ -476,7 +476,7 @@ impl<'a> TranscriptWidget<'a> {
                 if text.trim().is_empty() {
                     return Vec::new();
                 }
-                // Reserve the rail, text inset, and right breathing room.
+                // Reserve the rail, compact shared text inset, and right breathing room.
                 let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
                 let mut lines = vec![Line::from("")];
                 lines.extend(
@@ -890,7 +890,7 @@ impl<'a> TranscriptWidget<'a> {
         let text_rows = bottom.saturating_sub(text_start) as usize;
         let first = if start == 0 { 1 } else { 0 };
         let text_lines = &lines[first..lines.len().min(first + text_rows)];
-        // 4-col indent aligns message text with the chat composer.
+        // Keep message text on the compact shared inset used by the composer.
         draw_lines(
             buf,
             rect.x.saturating_add(USER_CARD_TEXT_INSET),

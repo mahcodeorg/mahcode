@@ -20,8 +20,8 @@
 use std::collections::BTreeMap;
 
 use futures_util::StreamExt;
-use serde_json::json;
 use mahcode_core::{EventBus, Message, MessageId, SessionId, SystemEvent, TokenUsage, ToolCall};
+use serde_json::json;
 
 use crate::{BoxStreamChunk, ProviderError, StreamChunk};
 
@@ -101,10 +101,11 @@ impl StreamAccumulator {
                 }
             }
             StreamChunk::ToolCall(delta) => {
-                let entry = self
-                    .tool_calls_in_progress
-                    .entry(delta.index)
-                    .or_insert((None, None, String::new()));
+                let entry = self.tool_calls_in_progress.entry(delta.index).or_insert((
+                    None,
+                    None,
+                    String::new(),
+                ));
                 if delta.id.is_some() {
                     entry.0 = delta.id;
                 }
@@ -114,15 +115,10 @@ impl StreamAccumulator {
                 entry.2.push_str(&delta.arguments_delta);
             }
             StreamChunk::Usage(usage) => {
-                self.token_usage = Some(usage);
-                if let Some(bus) = &self.event_bus {
-                    let _ = bus.publish(SystemEvent::StepProgress {
-                        session_id: self.session_id,
-                        step_index: 0,
-                        token_usage: usage,
-                        duration_ms: 0,
-                    });
-                }
+                self.token_usage = Some(match self.token_usage {
+                    Some(previous) => merge_usage(previous, usage),
+                    None => usage,
+                });
             }
             StreamChunk::Done(_) => {}
         }
@@ -142,7 +138,11 @@ impl StreamAccumulator {
             let name = name.unwrap_or_else(|| format!("tool_{index}"));
             let arguments =
                 serde_json::from_str(&args_buffer).unwrap_or_else(|_| json!(args_buffer));
-            tool_calls.push(ToolCall { id, name, arguments });
+            tool_calls.push(ToolCall {
+                id,
+                name,
+                arguments,
+            });
         }
 
         let mut message = Message::assistant(self.session_id, self.content_buffer);
@@ -167,5 +167,21 @@ impl StreamAccumulator {
             self.process_chunk(chunk?)?;
         }
         Ok(self.clone().into_message())
+    }
+}
+
+/// Merge cumulative or partial provider usage snapshots without double-counting.
+///
+/// Providers such as Anthropic report input and output in separate chunks;
+/// other providers may repeat cumulative snapshots. Taking the per-field
+/// maximum preserves both cases without summing a value that was reported
+/// more than once.
+fn merge_usage(previous: TokenUsage, incoming: TokenUsage) -> TokenUsage {
+    TokenUsage {
+        input_tokens: previous.input_tokens.max(incoming.input_tokens),
+        output_tokens: previous.output_tokens.max(incoming.output_tokens),
+        reasoning_tokens: previous.reasoning_tokens.max(incoming.reasoning_tokens),
+        cache_read_tokens: previous.cache_read_tokens.max(incoming.cache_read_tokens),
+        cache_write_tokens: previous.cache_write_tokens.max(incoming.cache_write_tokens),
     }
 }

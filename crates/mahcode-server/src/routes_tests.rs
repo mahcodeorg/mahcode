@@ -19,7 +19,10 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use super::routes::{CreateProjectRequest, CreateSessionRequest, HealthResponse};
+use super::routes::{CreateProjectRequest, CreateSessionRequest, HealthResponse, ModelInfo};
+
+#[path = "routes_subagent_tests.rs"]
+mod subagent_tests;
 use super::{
     AppState, Database, OverseerRunRecord, TranscriptEntry, TranscriptManager, build_router,
 };
@@ -854,6 +857,20 @@ async fn models_endpoint_returns_configured_providers() {
     let body = response_json(&harness.router, Method::GET, "/api/models", None).await;
     let list = body.as_array().expect("models response is an array");
     assert!(list.is_empty(), "no provider configured => empty list");
+}
+
+#[test]
+fn model_context_window_metadata_serializes_as_camel_case() {
+    let model = ModelInfo {
+        id: "opencode/example".into(),
+        provider: "opencode".into(),
+        name: "Example".into(),
+        status: "discovered".into(),
+        is_active: false,
+        context_window_tokens: Some(128_000),
+    };
+    let value = serde_json::to_value(model).unwrap();
+    assert_eq!(value["contextWindowTokens"], 128_000);
 }
 
 #[tokio::test]

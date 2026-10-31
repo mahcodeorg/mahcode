@@ -52,7 +52,7 @@ fn chat_composer_text_aligns_with_user_message_text_after_sidebar() {
 
     let sidebar_width = 28;
     let chat_x = sidebar_width;
-    let text_x = chat_x + 6;
+    let text_x = chat_x + 4;
     let buf = render_app(&app, Rect::new(0, 0, 180, 40));
 
     // The Chat frame and Sessions panel share their top/bottom edges. Message
@@ -85,9 +85,29 @@ fn chat_composer_text_aligns_with_user_message_text_after_sidebar() {
 }
 
 #[test]
+fn unframed_composer_text_aligns_with_transcript_after_inset_reduction() {
+    let mut app = App::new();
+    app.transcript.push(TranscriptItem::Assistant {
+        content: "ASSISTANTMARKER".into(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    app.input.insert_str("COMPOSERMARKER");
+
+    let buf = render_app(&app, Rect::new(0, 0, 80, 30));
+    let transcript_text = find_text(&buf, "ASSISTANTMARKER", 0, 20).unwrap();
+    let composer_text = find_text(&buf, "COMPOSERMARKER", 20, 28).unwrap();
+
+    assert_eq!(transcript_text.0, 4);
+    assert_eq!(composer_text.0, transcript_text.0);
+    assert_eq!(buf[(1, composer_text.1)].symbol(), "│");
+}
+
+#[test]
 fn assistant_transcript_is_inset_and_wraps_before_the_chat_border() {
     let mut app = App::new();
-    let message = "A".repeat(146);
+    let message = "A".repeat(147);
     app.transcript.push(TranscriptItem::Assistant {
         content: message,
         thinking: None,
@@ -97,13 +117,13 @@ fn assistant_transcript_is_inset_and_wraps_before_the_chat_border() {
     let buf = render_app(&app, Rect::new(0, 0, 180, 40));
 
     let chat_border_x = 28;
-    let content_x = chat_border_x + 6;
+    let content_x = chat_border_x + 4;
     assert_eq!(buf[(chat_border_x, 4)].symbol(), "│");
     assert_eq!(buf[(content_x - 1, 4)].symbol(), " ");
     assert_eq!(buf[(content_x, 4)].symbol(), "A");
-    // The 144-column content area ends one cell before the panel border.
-    assert_eq!(buf[(content_x + 143, 4)].symbol(), "A");
-    assert_eq!(buf[(content_x + 144, 4)].symbol(), " ");
+    // The 146-column content area ends one cell before the panel border.
+    assert_eq!(buf[(content_x + 145, 4)].symbol(), "A");
+    assert_eq!(buf[(content_x + 146, 4)].symbol(), " ");
     assert_eq!(buf[(content_x, 5)].symbol(), "A");
 }
 
@@ -140,24 +160,24 @@ fn transcript_cards_never_paint_over_sessions_or_chat_border() {
 #[test]
 fn framed_chat_user_and_composer_wrap_at_the_same_content_width() {
     let mut app = App::new();
-    let message = "x".repeat(146);
+    let message = "x".repeat(147);
     app.transcript.push(TranscriptItem::User(message.clone()));
     app.input.insert_str(&message);
     let buf = render_app(&app, Rect::new(0, 0, 180, 40));
 
     // The transcript viewport clips to the Chat inner rectangle. Its rail is
     // one cell inside the frame, while the card and composer text still align.
-    let text_x = 28 + 6;
-    let last_text_x = text_x + 143;
+    let text_x = 28 + 4;
+    let last_text_x = text_x + 145;
     assert_eq!(buf[(28, 4)].symbol(), "│");
     assert_eq!(buf[(29, 4)].symbol(), "│");
     assert_eq!(buf[(29, 4)].style().fg, Some(Color::Rgb(217, 70, 239)));
     assert_eq!(buf[(text_x, 5)].symbol(), "x");
     assert_eq!(buf[(last_text_x, 5)].symbol(), "x");
-    assert_eq!(buf[(text_x + 144, 5)].symbol(), " ");
+    assert_eq!(buf[(text_x + 146, 5)].symbol(), " ");
     assert_eq!(buf[(text_x, 35)].symbol(), "x");
     assert_eq!(buf[(last_text_x, 34)].symbol(), "x");
-    assert_eq!(buf[(text_x + 144, 34)].symbol(), " ");
+    assert_eq!(buf[(text_x + 146, 34)].symbol(), " ");
 }
 
 fn find_text(
@@ -258,10 +278,9 @@ fn telemetry_drawer_renders_open_code_readout() {
     assert!(text.contains("Interactive Session"));
     // Cumulative session usage is distinct from current context occupancy.
     assert!(text.contains("Session usage"));
-    // Spend = (5,000*3 + 3,000*15)/1e6 = $0.06.
     assert!(text.contains("8,000 cumulative tokens"));
-    assert!(!text.contains("% used"));
-    assert!(text.contains("$0.06 spent"));
+    assert!(text.contains("5,000 / 1,000,000 tokens (0.5%)"));
+    assert!(!text.contains("spent"));
     // Overseer & MCP sections.
     assert!(text.contains("▼ Overseer"));
     assert!(text.contains("▼ MCP & Tools"));
@@ -499,8 +518,8 @@ fn render_shows_user_message_card() {
             && cell.style().add_modifier.contains(Modifier::BOLD)
     }));
     // The sidebar is hidden at this width, so the legacy transcript viewport
-    // starts at col 1 on row 2 and the text starts at col 6 on row 3.
-    let text_cell = &buf.content()[306];
+    // starts at col 1 on row 2 and the text starts at col 4 on row 3.
+    let text_cell = &buf.content()[304];
     assert_eq!(text_cell.symbol(), "p");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
     // Card bar at column 0 of the first transcript row.

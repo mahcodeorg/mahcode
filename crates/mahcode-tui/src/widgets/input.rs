@@ -29,7 +29,7 @@ use crate::theme::TuiTheme;
 const BOX_BG: Color = Color::Rgb(18, 18, 20);
 
 /// Left inner padding in columns, inside the left border.
-const LEFT_PAD: u16 = 4;
+const LEFT_PAD: u16 = 2;
 /// Keep a visible breathing gap between composer text and the right edge.
 const RIGHT_PAD: u16 = 1;
 

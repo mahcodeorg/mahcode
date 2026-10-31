@@ -141,6 +141,9 @@ async fn idle_stream_timeout_publishes_retry_and_cancels_before_next_attempt() {
         // The mock stalls before yielding its first chunk. Tokio's paused
         // clock advances directly to the runner's 60-second idle deadline.
         delay_ms: 61_000,
+        // Keep a nonterminal first chunk so the mock applies its configured
+        // delay before the terminal Done chunk.
+        usage: Some(TokenUsage::default()),
         ..Default::default()
     });
     let token = CancellationToken::new();

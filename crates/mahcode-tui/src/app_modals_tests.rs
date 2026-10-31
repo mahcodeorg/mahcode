@@ -34,21 +34,25 @@ fn test_models() -> Vec<ModelSummary> {
             id: "wirellm/main".to_string(),
             provider: "wirellm".to_string(),
             name: "Main".to_string(),
+            context_window_tokens: None,
         },
         ModelSummary {
             id: "anthropic/claude-3-7-sonnet".to_string(),
             provider: "anthropic".to_string(),
             name: "Claude 3.7 Sonnet".to_string(),
+            context_window_tokens: None,
         },
         ModelSummary {
             id: "anthropic/claude-3-5-sonnet".to_string(),
             provider: "anthropic".to_string(),
             name: "Claude 3.5 Sonnet".to_string(),
+            context_window_tokens: None,
         },
         ModelSummary {
             id: "openai/gpt-4o".to_string(),
             provider: "openai".to_string(),
             name: "GPT-4o".to_string(),
+            context_window_tokens: None,
         },
     ]
 }

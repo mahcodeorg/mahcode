@@ -407,20 +407,38 @@ pub fn parse_anthropic_sse(
 fn parse_message_start(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
     #[derive(Deserialize)]
     struct Payload {
+        message: Option<Message>,
         usage: Option<Usage>,
     }
     #[derive(Deserialize)]
+    struct Message {
+        usage: Option<Usage>,
+    }
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
     struct Usage {
         input_tokens: u64,
+        cache_creation_input_tokens: u64,
+        cache_read_input_tokens: u64,
     }
 
     let payload: Payload = serde_json::from_str(data).map_err(ProviderError::Json)?;
-    Ok(payload
-        .usage
-        .map(|u| StreamChunk::Usage(TokenUsage {
-            input_tokens: u.input_tokens,
-            ..Default::default()
-        }))
+    let usage = payload
+        .message
+        .and_then(|message| message.usage)
+        .or(payload.usage);
+    Ok(usage
+        .map(|usage| {
+            StreamChunk::Usage(TokenUsage {
+                input_tokens: usage
+                    .input_tokens
+                    .saturating_add(usage.cache_creation_input_tokens)
+                    .saturating_add(usage.cache_read_input_tokens),
+                cache_read_tokens: usage.cache_read_input_tokens,
+                cache_write_tokens: usage.cache_creation_input_tokens,
+                ..Default::default()
+            })
+        })
         .into_iter()
         .collect())
 }
@@ -433,12 +451,7 @@ fn parse_content_block_start(data: &str) -> Result<Vec<StreamChunk>, ProviderErr
     }
 
     let payload: Payload = serde_json::from_str(data).map_err(ProviderError::Json)?;
-    if payload
-        .content_block
-        .get("type")
-        .and_then(|t| t.as_str())
-        != Some("tool_use")
-    {
+    if payload.content_block.get("type").and_then(|t| t.as_str()) != Some("tool_use") {
         return Ok(Vec::new());
     }
 
@@ -475,7 +488,9 @@ fn parse_content_block_delta(data: &str) -> Result<Vec<StreamChunk>, ProviderErr
     let text = |value: &serde_json::Value| value.as_str().unwrap_or("").to_string();
 
     match delta_type {
-        "thinking_delta" => Ok(vec![StreamChunk::Thinking(text(&payload.delta["thinking"]))]),
+        "thinking_delta" => Ok(vec![StreamChunk::Thinking(text(
+            &payload.delta["thinking"],
+        ))]),
         "text_delta" => Ok(vec![StreamChunk::Content(text(&payload.delta["text"]))]),
         "input_json_delta" => Ok(vec![StreamChunk::ToolCall(ToolCallDelta {
             index: payload.index,
@@ -500,10 +515,12 @@ fn parse_message_delta(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
     let payload: Payload = serde_json::from_str(data).map_err(ProviderError::Json)?;
     Ok(payload
         .usage
-        .map(|u| StreamChunk::Usage(TokenUsage {
-            output_tokens: u.output_tokens,
-            ..Default::default()
-        }))
+        .map(|u| {
+            StreamChunk::Usage(TokenUsage {
+                output_tokens: u.output_tokens,
+                ..Default::default()
+            })
+        })
         .into_iter()
         .collect())
 }
@@ -523,10 +540,5 @@ fn parse_error(data: &str) -> Result<Vec<StreamChunk>, ProviderError> {
         .error
         .and_then(|e| e.message)
         .unwrap_or_else(|| data.to_string());
-    Err(ProviderError::ApiError {
-        status: 0,
-        message,
-    })
+    Err(ProviderError::ApiError { status: 0, message })
 }
-
-

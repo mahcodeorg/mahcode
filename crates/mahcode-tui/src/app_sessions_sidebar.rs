@@ -87,6 +87,7 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
     app.pending_assistant = None;
     app.transcript.clear();
     app.session_token_usage = mahcode_core::TokenUsage::default();
+    app.current_prompt_input_tokens = None;
     app.is_running = false;
     app.abort_state = crate::AbortState::Idle;
     app.clear_provider_retry();
@@ -198,6 +199,15 @@ fn selected_session(app: &App) -> Option<SessionId> {
     app.active_session_id
         .filter(|id| filtered.iter().any(|session| session.id == *id))
         .or_else(|| ordered_session_ids(&filtered).first().copied())
+}
+
+fn queued_message_is_focused(app: &App) -> bool {
+    app.transcript.selected.is_some_and(|index| {
+        matches!(
+            app.transcript.items().get(index),
+            Some(crate::TranscriptItem::QueuedUser { .. })
+        )
+    })
 }
 
 fn ordered_session_ids(sessions: &[&SessionSummary]) -> Vec<SessionId> {
@@ -317,6 +327,16 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_search_focused = false;
         app.sidebar_list_focused = false;
     }
+    // Backspace on a selected queued transcript card cancels that queued
+    // message in App::handle_key_event. Let it reach that handler even when
+    // the sidebar has rendered and the composer is empty.
+    if key.code == KeyCode::Backspace
+        && !app.sidebar_search_focused
+        && !app.sidebar_list_focused
+        && queued_message_is_focused(app)
+    {
+        return false;
+    }
     let focus_shortcut =
         key.code == KeyCode::Char('f') && key.modifiers.contains(KeyModifiers::CONTROL);
     if focus_shortcut && visible {
@@ -324,16 +344,24 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_list_focused = false;
         return true;
     }
-    // With an empty composer, Cmd+Backspace/Delete can act on the selected
-    // session while Chat has focus. Require a rendered sidebar rectangle so
-    // a hidden or not-yet-rendered sidebar never captures the shortcut.
-    let command_delete_shortcut = key.modifiers.contains(KeyModifiers::SUPER)
-        && matches!(key.code, KeyCode::Backspace | KeyCode::Delete);
-    if command_delete_shortcut
-        && app.sidebar_visible
-        && area_is_visible
+    // Some terminal/OS combinations report Mac Cmd+Backspace as plain
+    // Backspace (or Ctrl+H). With an empty composer those keys cannot edit
+    // anything, so let them open the selected session's confirmation even
+    // when Chat has focus. Never steal Backspace while the composer contains
+    // text or the session search owns focus.
+    let empty_composer_delete = app.input.buffer.is_empty()
         && !app.sidebar_search_focused
-        && app.input.buffer.is_empty()
+        && matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
+        && (key.modifiers.is_empty()
+            || key.modifiers.contains(KeyModifiers::SUPER)
+            || key.modifiers.contains(KeyModifiers::CONTROL));
+    let empty_composer_control_h = app.input.buffer.is_empty()
+        && !app.sidebar_search_focused
+        && matches!(key.code, KeyCode::Char('h' | 'H'))
+        && key
+            .modifiers
+            .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL);
+    if (empty_composer_delete || empty_composer_control_h) && app.sidebar_visible && area_is_visible
     {
         if let Some(id) = selected_session(app) {
             request_delete(app, id);
@@ -661,7 +689,7 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
     }
     if vertical.footer_rows >= 2 {
         lines.push(Line::from(Span::styled(
-            "list focus: del/cmd+bksp",
+            "del/bksp: delete selected",
             Style::default().fg(theme.text_muted),
         )));
     }

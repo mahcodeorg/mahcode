@@ -15,6 +15,8 @@ pub struct DiscoveredModel {
     pub id: String,
     pub name: String,
     pub base_url: String,
+    /// Context window reported by the provider catalog, when available.
+    pub context_window_tokens: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -29,7 +31,13 @@ struct CatalogEntry {
     #[serde(rename = "type")]
     model_type: Option<String>,
     cost: Option<Cost>,
+    limit: Option<ModelLimits>,
     api: Option<ApiRoutes>,
+}
+
+#[derive(Deserialize)]
+struct ModelLimits {
+    context: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -75,7 +83,11 @@ pub async fn discover_opencode_free_models() -> Result<Vec<DiscoveredModel>, Pro
     let response = response.error_for_status()?;
     let catalog: ModelCatalog = response.json().await?;
 
-    Ok(catalog
+    Ok(discovered_models(catalog))
+}
+
+fn discovered_models(catalog: ModelCatalog) -> Vec<DiscoveredModel> {
+    catalog
         .data
         .into_iter()
         .filter_map(|model| {
@@ -98,9 +110,10 @@ pub async fn discover_opencode_free_models() -> Result<Vec<DiscoveredModel>, Pro
                 id,
                 name,
                 base_url: OPENCODE_CHAT_BASE_URL.to_string(),
+                context_window_tokens: model.limit.and_then(|limit| limit.context),
             })
         })
-        .collect())
+        .collect()
 }
 
 fn is_opencode_chat_url(api: &Option<ChatCompletions>) -> bool {
@@ -135,3 +148,7 @@ fn valid_model_id(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
+
+#[cfg(test)]
+#[path = "model_catalog_tests.rs"]
+mod tests;

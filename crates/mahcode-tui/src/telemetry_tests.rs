@@ -31,27 +31,6 @@ fn format_tokens_inserts_thousands_separators() {
 }
 
 #[test]
-fn estimated_spend_matches_open_code_formula() {
-    // (input * 3 + output * 15) / 1,000,000 dollars.
-    let usage = TokenUsage {
-        input_tokens: 1_000_000,
-        output_tokens: 1_000_000,
-        ..Default::default()
-    };
-    assert!((estimated_spend(&usage) - 18.0).abs() < f64::EPSILON);
-
-    let usage = TokenUsage {
-        input_tokens: 64_000,
-        output_tokens: 0,
-        ..Default::default()
-    };
-    assert!((estimated_spend(&usage) - 0.192).abs() < f64::EPSILON);
-
-    let usage = TokenUsage::default();
-    assert_eq!(estimated_spend(&usage), 0.0);
-}
-
-#[test]
 fn telemetry_lines_renders_session_title() {
     let theme = TuiTheme::dark();
     let lines = telemetry_lines(
@@ -60,6 +39,7 @@ fn telemetry_lines_renders_session_title() {
         "/Users/nc/work/mahcode",
         &theme,
         80,
+        None,
         None,
     );
     let text = all_span_text(&lines);
@@ -87,14 +67,15 @@ fn telemetry_lines_renders_context_section() {
         output_tokens: 0,
         ..Default::default()
     };
-    // Session usage remains cumulative even when a model context size is known.
+    // Cumulative session usage is separate from current prompt occupancy.
     let lines = telemetry_lines(
         "Interactive Session",
         &usage,
         "/tmp/proj",
         &theme,
         80,
-        Some("gpt-4o"),
+        Some(64_000),
+        Some(128_000),
     );
     let text = all_span_text(&lines);
 
@@ -110,22 +91,68 @@ fn telemetry_lines_renders_context_section() {
         })
     }));
     assert!(text.contains("64,000 cumulative tokens"));
-    assert!(!text.contains("% used"));
-    assert!(text.contains("$0.19 spent"));
+    assert!(text.contains("Current prompt context"));
+    assert!(text.contains("64,000 / 128,000 tokens (50.0%)"));
+    assert!(!text.contains("spent"));
 
-    // When model context limit cannot be detected, token count is displayed without percentage.
+    // If provider metadata omits the limit, occupancy uses the 1M fallback.
     let lines_unknown = telemetry_lines(
         "Interactive Session",
         &usage,
         "/tmp/proj",
         &theme,
         80,
-        Some("custom-unknown-model"),
+        Some(64_000),
+        None,
     );
     let text_unknown = all_span_text(&lines_unknown);
     assert!(text_unknown.contains("64,000 cumulative tokens"));
-    assert!(!text_unknown.contains("% used"));
-    assert!(text_unknown.contains("$0.19 spent"));
+    assert!(text_unknown.contains("64,000 / 1,000,000 tokens (6.4%)"));
+    assert!(!text_unknown.contains("spent"));
+}
+
+#[test]
+fn telemetry_context_occupancy_wraps_within_a_28_column_drawer() {
+    let lines = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        "/tmp/proj",
+        &TuiTheme::dark(),
+        28,
+        Some(2_141_629),
+        None,
+    );
+    let context_start = lines
+        .iter()
+        .position(|line| {
+            line.spans
+                .iter()
+                .any(|span| span.content == "Current prompt context")
+        })
+        .unwrap();
+    let usage_start = lines
+        .iter()
+        .position(|line| {
+            line.spans
+                .iter()
+                .any(|span| span.content == "Session usage")
+        })
+        .unwrap();
+    let occupancy_lines = &lines[context_start + 1..usage_start];
+    let rendered = occupancy_lines
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>();
+
+    assert!(rendered.iter().all(|line| line.chars().count() <= 28));
+    assert!(rendered.iter().any(|line| line.contains("2,141,629")));
+    assert!(rendered.iter().any(|line| line.contains("1,000,000")));
+    assert!(rendered.iter().any(|line| line.contains("214.1%")));
 }
 
 #[test]
@@ -137,13 +164,14 @@ fn telemetry_lines_renders_zero_usage() {
         "/tmp/proj",
         &theme,
         80,
-        Some("main"),
+        Some(0),
+        None,
     );
     let text = all_span_text(&lines);
 
     assert!(text.contains("0 cumulative tokens"));
-    assert!(!text.contains("% used"));
-    assert!(text.contains("$0.00 spent"));
+    assert!(text.contains("0 / 1,000,000 tokens (0.0%)"));
+    assert!(!text.contains("spent"));
 }
 
 #[test]
@@ -155,6 +183,7 @@ fn telemetry_lines_renders_overseer_and_mcp_sections() {
         "/tmp/proj",
         &theme,
         80,
+        None,
         None,
     );
     let text = all_span_text(&lines);
@@ -272,7 +301,15 @@ fn telemetry_lines_shortens_home_directory() {
         "~/work/mahcode".to_string()
     };
 
-    let lines = telemetry_lines("Session", &TokenUsage::default(), &cwd, &theme, 80, None);
+    let lines = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        &cwd,
+        &theme,
+        80,
+        None,
+        None,
+    );
     let text = all_span_text(&lines);
     assert!(text.contains(&expected));
 }
@@ -286,6 +323,7 @@ fn telemetry_lines_ends_with_project_directory() {
         "/tmp/work/mahcode",
         &theme,
         80,
+        None,
         None,
     );
     assert_eq!(

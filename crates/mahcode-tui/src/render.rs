@@ -60,12 +60,12 @@ impl App {
             1,
             self.sidebar_visible,
         );
-        // Reserve the input border, four-column left pad, right pad, and the
-        // unframed path's extra render inset.
+        // Reserve the input border, compact two-column left pad, right pad,
+        // and (without a frame) the shared one-column content inset.
         let composer_inset = if provisional.chat_panel.is_some() {
-            6
+            4
         } else {
-            7
+            5
         };
         let composer_width = provisional.input.width.saturating_sub(composer_inset);
         let composer_rows = InputWidget {
@@ -249,8 +249,8 @@ impl App {
             drawer_block.render(drawer, buf);
             match self.side_panel {
                 SidePanelMode::Telemetry => {
-                    // Rich telemetry readout: session title, context
-                    // window, estimated spend, overseer/MCP processes, and
+                    // Rich telemetry readout: current prompt occupancy,
+                    // cumulative session usage, overseer/MCP processes, and
                     // the project directory.
                     let active_model = self
                         .active_model
@@ -262,7 +262,13 @@ impl App {
                         &shorten_cwd(&self.cwd),
                         &self.theme,
                         drawer_inner.width,
-                        active_model,
+                        self.current_prompt_input_tokens,
+                        active_model.and_then(|id| {
+                            self.available_models
+                                .iter()
+                                .find(|model| model.id == id)
+                                .and_then(|model| model.context_window_tokens)
+                        }),
                     )))
                     .render(drawer_inner, buf);
                 }
@@ -339,7 +345,7 @@ impl App {
 
         // ---- bottom input bar, subline, and status line ----
         // Align the composer accent with the Chat content's left edge and
-        // user-message rail; its inner padding keeps their text columns equal.
+        // user-message rail; its compact inset keeps their text columns equal.
         InputWidget {
             state: &self.input,
             theme: &self.theme,

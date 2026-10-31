@@ -18,11 +18,13 @@ fn demo_models() -> Vec<ModelSummary> {
             id: "openai/gpt-5".to_string(),
             provider: "openai".to_string(),
             name: "GPT 5".to_string(),
+            context_window_tokens: None,
         },
         ModelSummary {
             id: "anthropic/claude-sonnet".to_string(),
             provider: "anthropic".to_string(),
             name: "Claude Sonnet".to_string(),
+            context_window_tokens: None,
         },
     ]
 }

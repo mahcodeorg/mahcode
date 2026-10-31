@@ -705,7 +705,7 @@ fn subagent_card_uses_parent_supplied_title_and_animates_only_while_running() {
     let mut state = ToolCardState::subagent("todo-app-builder", "Create a todo list".to_string());
     state.arguments["title"] = json!("Todo List Builder");
     let first = tool_card_subagent::render_at_frame(&state, &theme(), 48, 0);
-    let later = tool_card_subagent::render_at_frame(&state, &theme(), 48, 4);
+    let later = tool_card_subagent::render_at_frame(&state, &theme(), 48, 1);
     assert!(first.iter().any(|line| {
         line.spans
             .iter()
@@ -716,7 +716,10 @@ fn subagent_card_uses_parent_supplied_title_and_animates_only_while_running() {
             .iter()
             .any(|span| span.content.contains("Create a todo list"))
     }));
-    assert_ne!(first[0], later[0], "the border trail advances each frame");
+    assert_ne!(
+        first[0], later[0],
+        "the border trail visibly advances on each animation tick"
+    );
 
     state.completed = true;
     let settled_first = tool_card_subagent::render_at_frame(&state, &theme(), 48, 0);

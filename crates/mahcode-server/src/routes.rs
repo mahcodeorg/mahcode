@@ -29,6 +29,9 @@ use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
 use crate::error::ServerError;
+
+#[path = "routes_messages.rs"]
+mod messages;
 use crate::mcp::mcp_handler;
 use crate::web_provider::{
     CrawlRequest, FetchRequest, ProviderStatus, ScreenshotRequest, SearchRequest, WebProvider,
@@ -43,6 +46,7 @@ use mahcode_agent::{CancellationToken, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
 use mahcode_provider::{DiscoveredModel, LlmProvider, discover_opencode_free_models};
 use mahcode_tools::todo::TodoTool;
+use messages::list_messages;
 
 // ---------------------------------------------------------------------------
 // Application state
@@ -728,19 +732,6 @@ pub struct UpdateSessionRequest {
 // Messages & transcripts
 // ---------------------------------------------------------------------------
 
-/// `GET /api/sessions/:id/messages` — list persisted messages, oldest first.
-async fn list_messages(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<Vec<MessageRecord>>, ServerError> {
-    let session_id = parse_session_id(&id)?;
-    if state.db.get_session(&session_id)?.is_none() {
-        return Err(ServerError::NotFoundSession(id));
-    }
-    let messages = state.db.list_messages(&session_id)?;
-    Ok(Json(messages))
-}
-
 /// `GET /api/sessions/:id/transcript` — read JSONL transcript steps.
 async fn get_transcript(
     State(state): State<AppState>,
@@ -836,6 +827,7 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
             name: model.name.clone().unwrap_or_else(|| id.clone()),
             status: "configured".to_string(),
             is_active: state.default_model.as_deref() == Some(id.as_str()),
+            context_window_tokens: None,
         })
         .collect();
     models.extend(
@@ -851,6 +843,7 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
                 name: model.name.clone(),
                 status: "discovered".to_string(),
                 is_active: state.default_model.as_deref() == Some(id.as_str()),
+                context_window_tokens: model.context_window_tokens,
             }),
     );
     models.sort_by(|left, right| left.id.cmp(&right.id));
@@ -926,6 +919,8 @@ pub struct ModelInfo {
     pub name: String,
     pub status: String,
     pub is_active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window_tokens: Option<u64>,
 }
 
 /// `GET /api/agents` — discovered agents.

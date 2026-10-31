@@ -22,6 +22,7 @@ use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
 use tokio_tungstenite::{MaybeTlsStream, connect_async};
 
 use super::{AppState, ClientCommand, Database, ServerMessage, TranscriptManager, build_router};
+use crate::db::{PendingSubagentResult, ProjectRecord};
 use crate::routes::ActiveSteerSession;
 
 const WS_PATH: &str = "/api/ws";
@@ -242,6 +243,53 @@ async fn subscribe_acknowledges_and_filters_events() {
         ServerMessage::Event(SystemEvent::SessionStatusChanged { session_id, status: SessionStatus::Running })
             if session_id == session_a
     ));
+}
+
+#[tokio::test]
+async fn subscribe_acknowledgement_follows_pending_subagent_report_delivery() {
+    let (state, _bus) = test_state();
+    let project = ProjectRecord {
+        id: "subagent-subscribe-project".into(),
+        path: "/tmp/subagent-subscribe-project".into(),
+        name: "subagent-subscribe-project".into(),
+        created_at: Utc::now(),
+    };
+    state.db.insert_project(&project).unwrap();
+    let parent = Session::new("coder", &project.id, None);
+    state.db.insert_session(&parent).unwrap();
+    let child_id = SessionId::new();
+    state
+        .db
+        .store_pending_subagent_result(&PendingSubagentResult {
+            parent_session_id: parent.id,
+            child_session_id: child_id,
+            agent: "rust-coder".into(),
+            success: true,
+            summary: "finished while viewing another session".into(),
+        })
+        .unwrap();
+
+    let url = serve(state.clone()).await;
+    let (mut write, mut read) = connect(&url).await.split();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Subscribe {
+            session_id: Some(parent.id),
+        })
+        .unwrap(),
+    )
+    .await;
+    let ack: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(ack, ServerMessage::Subscribed { session_id: Some(id) } if id == parent.id));
+
+    let messages = state.db.list_messages(&parent.id).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].content.contains(&child_id.to_string()));
+    assert!(
+        messages[0]
+            .content
+            .contains("finished while viewing another session")
+    );
 }
 
 #[tokio::test]

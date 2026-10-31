@@ -50,14 +50,14 @@ fn transcript_keeps_combining_and_joined_emoji_cells_and_card_border_aligned() {
 
     Widget::render(widget, area, &mut buf);
 
-    assert_eq!(buf[(5, 0)].symbol(), "e\u{301}");
-    assert_eq!(buf[(6, 0)].symbol(), "👩‍💻");
-    assert_eq!(buf[(7, 0)].symbol(), "");
-    assert_eq!(buf[(8, 0)].symbol(), "x");
+    assert_eq!(buf[(3, 0)].symbol(), "e\u{301}");
+    assert_eq!(buf[(4, 0)].symbol(), "👩‍💻");
+    assert_eq!(buf[(5, 0)].symbol(), "");
+    assert_eq!(buf[(6, 0)].symbol(), "x");
     // The card retains its full allocated width despite the multi-scalar title.
-    assert_eq!(buf[(5, 2)].symbol(), "┌");
+    assert_eq!(buf[(3, 2)].symbol(), "┌");
     assert_eq!(buf[(30, 2)].symbol(), "┐");
-    assert_eq!(buf[(5, 5)].symbol(), "└");
+    assert_eq!(buf[(3, 5)].symbol(), "└");
     assert_eq!(buf[(30, 5)].symbol(), "┘");
     assert_eq!(buf[(31, 2)].symbol(), " ");
 }

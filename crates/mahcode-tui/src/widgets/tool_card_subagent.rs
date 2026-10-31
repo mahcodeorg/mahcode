@@ -19,7 +19,7 @@ pub(super) fn render(state: &ToolCardState, theme: &TuiTheme, width: u16) -> Vec
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
-        .checked_div(120)
+        .checked_div(40)
         .unwrap_or_default() as usize;
     render_at_frame(state, theme, width, frame)
 }

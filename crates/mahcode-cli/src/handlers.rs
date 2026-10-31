@@ -36,7 +36,9 @@ use crate::error::CliError;
 
 #[path = "transcript_hydration.rs"]
 mod transcript_hydration;
-use transcript_hydration::populate_transcript_from_messages as rebuild_transcript;
+use transcript_hydration::{
+    populate_transcript_from_messages as rebuild_transcript, reconcile_subagent_reports,
+};
 
 /// How long to wait for an auto-spawned daemon to become healthy.
 const DAEMON_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -60,10 +62,13 @@ mod session_switch;
 mod skill_refresh;
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ModelApiInfo {
     id: String,
     provider: String,
     name: String,
+    #[serde(default)]
+    context_window_tokens: Option<u64>,
 }
 
 /// Daemon paths shared by every handler; only host/port are overridden per
@@ -295,6 +300,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 id: model.id,
                 provider: model.provider,
                 name: model.name,
+                context_window_tokens: model.context_window_tokens,
             })
             .collect();
         let configured_default = config
@@ -331,7 +337,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     // Session-switch history results are delivered here from spawned fetch
     // tasks so the event loop stays synchronous.
     let (switch_tx, mut switch_rx) =
-        tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<Vec<MessageRecord>, CliError>)>();
+        tokio::sync::mpsc::unbounded_channel::<session_switch::HistoryLoadResult>();
     let mut skill_refresh =
         skill_refresh::SkillRefreshWorker::start(http_client.clone(), base_url.clone());
     let (model_tx, mut model_rx) =
@@ -418,6 +424,29 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         tokio::select! {
             msg = client.next() => match msg {
                 Some(msg) => {
+                    // Subscribe is the server's completion-report delivery
+                    // barrier. Refresh history after its acknowledgement so
+                    // reports committed between the first GET and subscribe
+                    // are reconciled into the transcript and drawer.
+                    if let Some(session_id) =
+                        session_switch::history_refresh_after_subscribe(&msg, app.active_session_id)
+                    {
+                        let history_sender = switch_tx.clone();
+                        let history_client = http_client.clone();
+                        let history_url = base_url.clone();
+                        tokio::spawn(async move {
+                            let result = get_json::<Vec<MessageRecord>>(
+                                &history_client,
+                                &format!("{history_url}/api/sessions/{session_id}/messages"),
+                            )
+                            .await;
+                            let _ = history_sender.send((
+                                session_id,
+                                session_switch::HistoryLoadKind::PostSubscribeReconciliation,
+                                result,
+                            ));
+                        });
+                    }
                     if session_catalog::observe_message(&mut status_event_revision, &msg) {
                         session_catalog::request_refresh(&catalog_tx, http_client.clone(), base_url.clone(), &app, status_event_revision);
                     }
@@ -538,15 +567,22 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
-            Some((new_id, result)) = switch_rx.recv() => {
+            Some((new_id, load_kind, result)) = switch_rx.recv() => {
                 // Only apply the history load if this session is still active
                 // (the user may have switched again while the fetch flew).
                 if app.active_session_id == Some(new_id) {
                     app.session_history_loading = false;
                     match result {
                         Ok(messages) => {
-                            populate_transcript_from_messages(&mut app, messages);
-                            app.restore_queued_transcript(new_id);
+                            match load_kind {
+                                session_switch::HistoryLoadKind::SessionSwitch => {
+                                    populate_transcript_from_messages(&mut app, messages);
+                                    app.restore_queued_transcript(new_id);
+                                }
+                                session_switch::HistoryLoadKind::PostSubscribeReconciliation => {
+                                    reconcile_subagent_reports(&mut app, &messages);
+                                }
+                            }
                         }
                         Err(e) => {
                             app.transcript.push(TranscriptItem::System(format!(
@@ -554,7 +590,9 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             )));
                         }
                     }
-                    sender.send(WsCommand::Subscribe { session_id: Some(new_id) });
+                    if load_kind.sends_subscribe_after_load() {
+                        sender.send(WsCommand::Subscribe { session_id: Some(new_id) });
+                    }
                 }
             },
             Some((new_id, skills)) = skill_refresh.results.recv() => {

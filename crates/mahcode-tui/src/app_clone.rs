@@ -26,6 +26,7 @@ impl Clone for App {
             modal_selected: self.modal_selected,
             modal_filter: self.modal_filter.clone(),
             session_token_usage: self.session_token_usage,
+            current_prompt_input_tokens: self.current_prompt_input_tokens,
             is_running: self.is_running,
             provider_retry: self.provider_retry.clone(),
             animation_tick: self.animation_tick,

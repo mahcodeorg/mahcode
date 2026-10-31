@@ -115,6 +115,8 @@ pub struct ModelSummary {
     pub id: String,
     pub provider: String,
     pub name: String,
+    /// Provider-reported context window size, when available.
+    pub context_window_tokens: Option<u64>,
 }
 
 /// Renders the active modal over a centered floating block with a `Clear`

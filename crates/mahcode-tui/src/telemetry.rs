@@ -5,8 +5,7 @@
 //! active, matching OpenCode's telemetry panel:
 //!
 //! - a bold session-title header,
-//! - a `Session usage` section with cumulative provider-reported tokens and
-//!   an estimated spend,
+//! - separate current prompt occupancy and cumulative session token totals,
 //! - an `▼ Overseer` section (watcher, onstop, compact — all idle by
 //!   default),
 //! - an `▼ MCP & Tools` section (wirellm-gateway — connected),
@@ -18,6 +17,9 @@ use ratatui::text::{Line, Span};
 
 use crate::theme::TuiTheme;
 use mahcode_core::TokenUsage;
+
+/// Fallback context window used only when the provider catalog omits a limit.
+pub(crate) const FALLBACK_CONTEXT_WINDOW: u64 = 1_000_000;
 
 /// Formats `value` with thousands separators, e.g. `128,000`.
 pub(crate) fn format_tokens(value: u64) -> String {
@@ -47,10 +49,41 @@ pub(crate) fn shorten_cwd(cwd: &str) -> String {
     cwd.to_string()
 }
 
-/// Estimated dollars spent on the turn: `(input_tokens * 3 + output_tokens
-/// * 15) / 1,000,000`.
-pub(crate) fn estimated_spend(usage: &TokenUsage) -> f64 {
-    (usage.input_tokens as f64 * 3.0 + usage.output_tokens as f64 * 15.0) / 1_000_000.0
+/// Wraps an ASCII telemetry value at word boundaries without exceeding the
+/// available terminal columns.
+fn wrap_at_width(value: &str, max_width: usize) -> Vec<String> {
+    let max_width = max_width.max(1);
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in value.split_whitespace() {
+        if word.chars().count() > max_width {
+            if !current.is_empty() {
+                lines.push(std::mem::take(&mut current));
+            }
+            let mut piece = String::new();
+            for character in word.chars() {
+                if piece.chars().count() == max_width {
+                    lines.push(std::mem::take(&mut piece));
+                }
+                piece.push(character);
+            }
+            if !piece.is_empty() {
+                current = piece;
+            }
+        } else if current.is_empty() {
+            current.push_str(word);
+        } else if current.chars().count() + 1 + word.chars().count() <= max_width {
+            current.push(' ');
+            current.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut current));
+            current.push_str(word);
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
 }
 
 /// One overseer/MCP status row rendered in the telemetry panel.
@@ -98,9 +131,10 @@ const STATUS_NAME_WIDTH: usize = 16;
 /// ```text
 /// Interactive Session          <- bold session title
 ///                              <- empty row
+/// Current prompt               <- cyan bold section header
+/// 64,000 / 128,000 tokens      <- latest provider input usage / model limit
 /// Session usage                <- cyan bold section header
-/// 187,932 cumulative tokens    <- provider-reported session usage
-/// $0.19 spent                  <- estimated spend
+/// 187,932 cumulative tokens    <- cumulative provider-reported session usage
 ///                              <- empty row
 /// ▼ Overseer                   <- section header
 /// ● watcher          Idle      <- gray dot / gray status (idle by default)
@@ -118,11 +152,10 @@ pub(crate) fn telemetry_lines(
     cwd: &str,
     theme: &TuiTheme,
     width: u16,
-    _model: Option<&str>,
+    current_prompt_tokens: Option<u64>,
+    model_context_window: Option<u64>,
 ) -> Vec<Line<'static>> {
-    let _ = width; // reserved for future wrapping/gauges
     let total = usage.total();
-    let spend = estimated_spend(usage);
 
     let title_style = Style::default()
         .fg(theme.text_primary)
@@ -139,16 +172,40 @@ pub(crate) fn telemetry_lines(
     )));
     lines.push(Line::from(""));
 
+    if let Some(prompt_tokens) = current_prompt_tokens {
+        let context_limit = model_context_window
+            .filter(|limit| *limit > 0)
+            .unwrap_or(FALLBACK_CONTEXT_WINDOW);
+        let percent_tenths = u64::try_from(
+            (u128::from(prompt_tokens) * 1_000 / u128::from(context_limit))
+                .min(u128::from(u64::MAX)),
+        )
+        .unwrap_or(u64::MAX);
+        lines.push(Line::from(Span::styled(
+            "Current prompt context".to_string(),
+            section_style,
+        )));
+        let occupancy = format!(
+            "{} / {} tokens ({}.{:01}%)",
+            format_tokens(prompt_tokens),
+            format_tokens(context_limit),
+            percent_tenths / 10,
+            percent_tenths % 10
+        );
+        lines.extend(
+            wrap_at_width(&occupancy, usize::from(width))
+                .into_iter()
+                .map(|line| Line::from(Span::styled(line, muted))),
+        );
+        lines.push(Line::from(""));
+    }
+
     lines.push(Line::from(Span::styled(
         "Session usage".to_string(),
         section_style,
     )));
     lines.push(Line::from(Span::styled(
         format!("{} cumulative tokens", format_tokens(total)),
-        muted,
-    )));
-    lines.push(Line::from(Span::styled(
-        format!("${spend:.2} spent"),
         muted,
     )));
     lines.push(Line::from(""));

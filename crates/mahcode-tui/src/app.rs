@@ -205,6 +205,9 @@ pub struct App {
     /// Live token accounting for the active session, accumulated from
     /// [`SystemEvent::StepProgress`] events streamed by the daemon.
     pub session_token_usage: TokenUsage,
+    /// Latest provider-reported prompt input count, distinct from the
+    /// cumulative session total.
+    pub current_prompt_input_tokens: Option<u64>,
     /// Whether a turn is currently streaming for the active session.
     pub is_running: bool,
     /// Visible notice and countdown while a provider retry is scheduled.
@@ -310,6 +313,7 @@ impl Default for App {
             modal_selected: 0,
             modal_filter: String::new(),
             session_token_usage: TokenUsage::default(),
+            current_prompt_input_tokens: None,
             is_running: false,
             provider_retry: None,
             animation_tick: 0,
@@ -369,6 +373,10 @@ impl std::fmt::Debug for App {
             .field("modal_selected", &self.modal_selected)
             .field("modal_filter", &self.modal_filter)
             .field("session_token_usage", &self.session_token_usage)
+            .field(
+                "current_prompt_input_tokens",
+                &self.current_prompt_input_tokens,
+            )
             .field("is_running", &self.is_running)
             .field("provider_retry", &self.provider_retry)
             .field("animation_tick", &self.animation_tick)
@@ -399,6 +407,9 @@ mod app_clone;
 // Modal and command-suggestion handling.
 #[path = "app_modal.rs"]
 mod app_modal;
+
+#[path = "app_subagent_reconcile.rs"]
+mod app_subagent_reconcile;
 
 #[path = "app_skills.rs"]
 mod app_skills;
@@ -915,6 +926,7 @@ impl App {
             self.active_model = None;
             self.input.model_label.clear();
             self.session_token_usage = TokenUsage::default();
+            self.current_prompt_input_tokens = None;
             self.is_running = false;
         }
     }

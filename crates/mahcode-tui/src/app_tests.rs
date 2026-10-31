@@ -311,6 +311,7 @@ fn step_progress_accumulates_token_usage() {
     assert_eq!(app.session_token_usage.reasoning_tokens, 2_000);
     assert_eq!(app.session_token_usage.cache_read_tokens, 1_000);
     assert_eq!(app.session_token_usage.cache_write_tokens, 500);
+    assert_eq!(app.current_prompt_input_tokens, Some(10_000));
     // Without an explicitly selected model, do not infer a context limit.
     assert_eq!(app.token_metric(), "28.0K session");
 

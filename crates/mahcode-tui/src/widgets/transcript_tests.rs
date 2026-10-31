@@ -202,9 +202,9 @@ fn transcript_widget_renders_user_message_in_card() {
             .iter()
             .all(|cell| cell.symbol() == " " || cell.symbol() == "│")
     );
-    // Text starts five columns from the left bar: bar at col 0, text at col 5,
+    // Text starts three columns from the left bar: bar at col 0, text at col 3,
     // on the row below the top padding row.
-    let text_cell = &buf.content()[60 + 5];
+    let text_cell = &buf.content()[60 + 3];
     assert_eq!(text_cell.symbol(), "h");
     assert_eq!(text_cell.style().bg, Some(Color::Rgb(18, 18, 20)));
 }
@@ -228,7 +228,7 @@ fn transcript_widget_user_message_card_wraps_within_card() {
 
     // Every non-empty row of the card begins with the magenta bar at col 0;
     // no text bleeds past the card's right edge (text width 16 starting at
-    // col 4 ends at col 19).
+    // col 3 ends at col 18).
     let text = all_text(&buf);
     assert!(text.contains("card"));
     for row in 0..area.height {
@@ -270,7 +270,7 @@ fn transcript_widget_user_card_scrolled_past_top_padding() {
     let text = all_text(&buf);
     // Row 0 is absolute line 5 = item 1's first content line ("line 1"):
     // previously visible[0] was misread as padding and text started on row 1.
-    assert_eq!(buf.content()[5].symbol(), "l");
+    assert_eq!(buf.content()[3].symbol(), "l");
     assert!(text.contains("line 1"));
     // The magenta bar renders on every row of the visible card, including row 0.
     assert_eq!(buf.content()[0].symbol(), "│");
@@ -312,10 +312,10 @@ fn transcript_widget_assistant_text_has_left_margin() {
 
     let text = all_text(&buf);
     assert!(text.contains("Hello world"));
-    // Transcript text shares the five-column inset used by cards and composer.
+    // Transcript text uses the compact three-column inset shared with the composer.
     assert_eq!(buf.content()[0].symbol(), " ");
-    assert_eq!(buf.content()[4].symbol(), " ");
-    assert_eq!(buf.content()[5].symbol(), "H");
+    assert_eq!(buf.content()[2].symbol(), " ");
+    assert_eq!(buf.content()[3].symbol(), "H");
 }
 
 #[test]

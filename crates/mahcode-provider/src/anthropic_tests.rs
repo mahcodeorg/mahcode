@@ -34,7 +34,10 @@ fn config_with_base_url() {
 fn config_with_beta() {
     let config = AnthropicConfig::new("sk-ant-test-123".to_string())
         .with_beta("prompt-caching-2024-07-31".to_string());
-    assert_eq!(config.anthropic_beta, Some("prompt-caching-2024-07-31".to_string()));
+    assert_eq!(
+        config.anthropic_beta,
+        Some("prompt-caching-2024-07-31".to_string())
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -62,11 +65,15 @@ fn request_headers_include_api_key_and_version() {
     let provider = test_provider();
     let headers = provider.request_headers();
     assert!(
-        headers.iter().any(|(name, value)| *name == "x-api-key" && value == "sk-ant-test"),
+        headers
+            .iter()
+            .any(|(name, value)| *name == "x-api-key" && value == "sk-ant-test"),
         "x-api-key header missing"
     );
     assert!(
-        headers.iter().any(|(name, value)| *name == "anthropic-version" && value == "2023-06-01"),
+        headers
+            .iter()
+            .any(|(name, value)| *name == "anthropic-version" && value == "2023-06-01"),
         "anthropic-version header missing"
     );
     assert!(
@@ -82,7 +89,9 @@ fn request_headers_include_beta_when_configured() {
     );
     let headers = provider.request_headers();
     assert!(
-        headers.iter().any(|(name, value)| *name == "anthropic-beta" && value == "prompt-caching-2024-07-31"),
+        headers
+            .iter()
+            .any(|(name, value)| *name == "anthropic-beta" && value == "prompt-caching-2024-07-31"),
         "anthropic-beta header missing"
     );
 }
@@ -92,7 +101,9 @@ fn request_headers_include_content_type() {
     let provider = test_provider();
     let headers = provider.request_headers();
     assert!(
-        headers.iter().any(|(name, value)| *name == "content-type" && value == "application/json"),
+        headers
+            .iter()
+            .any(|(name, value)| *name == "content-type" && value == "application/json"),
         "content-type header missing"
     );
 }
@@ -112,11 +123,14 @@ fn user_message(content: &'static str) -> Message {
 #[test]
 fn request_serializes_system_prompt_extraction() {
     let provider = test_provider();
-    let req = CompletionRequest::new("claude-3-5-sonnet-20241022", vec![
-        Message::system(SessionId::new(), "You are a helpful coding agent."),
-        Message::system(SessionId::new(), "Prefer concise answers."),
-        user_message("hello"),
-    ]);
+    let req = CompletionRequest::new(
+        "claude-3-5-sonnet-20241022",
+        vec![
+            Message::system(SessionId::new(), "You are a helpful coding agent."),
+            Message::system(SessionId::new(), "Prefer concise answers."),
+            user_message("hello"),
+        ],
+    );
     let body = provider.build_request_body(&req);
 
     assert_eq!(body["model"], "claude-3-5-sonnet-20241022");
@@ -139,11 +153,14 @@ fn request_serializes_user_and_assistant_messages() {
         name: "grep".to_string(),
         arguments: json!({"query": "TODO", "path": "/src"}),
     }];
-    let req = CompletionRequest::new("claude-3-5-sonnet-20241022", vec![
-        user_message("find TODOs"),
-        assistant,
-        Message::tool(SessionId::new(), "call_1", "3 matches found", false),
-    ]);
+    let req = CompletionRequest::new(
+        "claude-3-5-sonnet-20241022",
+        vec![
+            user_message("find TODOs"),
+            assistant,
+            Message::tool(SessionId::new(), "call_1", "3 matches found", false),
+        ],
+    );
     let body = provider.build_request_body(&req);
 
     let messages = body["messages"].as_array().unwrap();
@@ -180,12 +197,15 @@ fn request_serializes_user_and_assistant_messages() {
 #[test]
 fn request_serializes_tool_error_flag() {
     let provider = test_provider();
-    let req = CompletionRequest::new("claude-3-5-sonnet-20241022", vec![Message::tool(
-        SessionId::new(),
-        "call_2",
-        "command failed",
-        true,
-    )]);
+    let req = CompletionRequest::new(
+        "claude-3-5-sonnet-20241022",
+        vec![Message::tool(
+            SessionId::new(),
+            "call_2",
+            "command failed",
+            true,
+        )],
+    );
     let body = provider.build_request_body(&req);
 
     let blocks = body["messages"][0]["content"].as_array().unwrap();
@@ -212,8 +232,8 @@ fn request_serializes_tools_with_input_schema() {
             "required": ["query"]
         }),
     };
-    let req = CompletionRequest::new("claude-3-5-sonnet-20241022", vec![])
-        .with_tools(vec![tool.clone()]);
+    let req =
+        CompletionRequest::new("claude-3-5-sonnet-20241022", vec![]).with_tools(vec![tool.clone()]);
     let body = provider.build_request_body(&req);
 
     let tools = body["tools"].as_array().unwrap();
@@ -226,10 +246,9 @@ fn request_serializes_tools_with_input_schema() {
 #[test]
 fn request_serializes_thinking_mode() {
     let provider = test_provider();
-    let req = CompletionRequest::new("claude-3-7-sonnet", vec![])
-        .with_thinking(ThinkingConfig {
-            budget_tokens: Some(1024),
-        });
+    let req = CompletionRequest::new("claude-3-7-sonnet", vec![]).with_thinking(ThinkingConfig {
+        budget_tokens: Some(1024),
+    });
     let body = provider.build_request_body(&req);
 
     assert_eq!(
@@ -255,8 +274,11 @@ fn request_thinking_keeps_larger_user_max_tokens() {
 #[test]
 fn request_thinking_without_budget_omits_thinking_block() {
     let provider = test_provider();
-    let req = CompletionRequest::new("claude-3-5-sonnet-20241022", vec![])
-        .with_thinking(ThinkingConfig { budget_tokens: None });
+    let req = CompletionRequest::new("claude-3-5-sonnet-20241022", vec![]).with_thinking(
+        ThinkingConfig {
+            budget_tokens: None,
+        },
+    );
     let body = provider.build_request_body(&req);
     let obj = body.as_object().unwrap();
     assert!(!obj.contains_key("thinking"));
@@ -269,14 +291,29 @@ fn request_thinking_without_budget_omits_thinking_block() {
 
 #[test]
 fn parse_message_start_emits_input_usage() {
-    let data = r#"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-3-5-sonnet-20241022","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":42}},"usage":{"input_tokens":42}}"#;
+    let data = r#"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-3-5-sonnet-20241022","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":42,"cache_creation_input_tokens":3,"cache_read_input_tokens":9}}}"#;
     let chunks = parse_anthropic_sse("message_start", data).expect("must parse");
     assert_eq!(chunks.len(), 1);
     let StreamChunk::Usage(u) = &chunks[0] else {
         panic!("expected a Usage chunk");
     };
-    assert_eq!(u.input_tokens, 42);
+    assert_eq!(u.input_tokens, 54);
     assert_eq!(u.output_tokens, 0);
+    assert_eq!(u.cache_write_tokens, 3);
+    assert_eq!(u.cache_read_tokens, 9);
+}
+
+#[test]
+fn parse_message_start_accepts_legacy_top_level_usage() {
+    let data = r#"{"type":"message_start","usage":{"input_tokens":42}}"#;
+    let chunks = parse_anthropic_sse("message_start", data).expect("must parse");
+    assert_eq!(
+        chunks,
+        vec![StreamChunk::Usage(TokenUsage {
+            input_tokens: 42,
+            ..Default::default()
+        })]
+    );
 }
 
 #[test]
@@ -295,7 +332,8 @@ fn parse_content_block_start_tool_use() {
 
 #[test]
 fn parse_content_block_start_ignores_non_tool_use() {
-    let data = r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#;
+    let data =
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#;
     let chunks = parse_anthropic_sse("content_block_start", data).expect("must parse");
     assert!(chunks.is_empty());
 }
@@ -350,14 +388,16 @@ fn parse_message_delta_emits_output_usage() {
 
 #[test]
 fn parse_message_stop_emits_done() {
-    let chunks = parse_anthropic_sse("message_stop", r#"{"type":"message_stop"}"#).expect("must parse");
+    let chunks =
+        parse_anthropic_sse("message_stop", r#"{"type":"message_stop"}"#).expect("must parse");
     assert_eq!(chunks, vec![StreamChunk::Done(None)]);
     assert!(chunks[0].is_done());
 }
 
 #[test]
 fn parse_error_event_returns_api_error() {
-    let data = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid API key"}}"#;
+    let data =
+        r#"{"type":"error","error":{"type":"authentication_error","message":"invalid API key"}}"#;
     let err = parse_anthropic_sse("error", data).expect_err("error event must fail");
     assert!(
         matches!(err, ProviderError::ApiError { status: 0, message } if message == "invalid API key")
@@ -383,21 +423,19 @@ fn parse_unknown_event_is_ignored() {
 #[test]
 fn error_response_maps_401_to_authentication() {
     let provider = test_provider();
-    let body = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid API key"}}"#;
+    let body =
+        r#"{"type":"error","error":{"type":"authentication_error","message":"invalid API key"}}"#;
     let err = provider.handle_error_response(reqwest::StatusCode::UNAUTHORIZED, body);
-    assert!(
-        matches!(err, ProviderError::Authentication(msg) if msg == "invalid API key")
-    );
+    assert!(matches!(err, ProviderError::Authentication(msg) if msg == "invalid API key"));
 }
 
 #[test]
 fn error_response_maps_429_to_rate_limit() {
     let provider = test_provider();
-    let body = r#"{"type":"error","error":{"type":"rate_limit_error","message":"rate limit reached"}}"#;
+    let body =
+        r#"{"type":"error","error":{"type":"rate_limit_error","message":"rate limit reached"}}"#;
     let err = provider.handle_error_response(reqwest::StatusCode::TOO_MANY_REQUESTS, body);
-    assert!(
-        matches!(err, ProviderError::RateLimit(msg) if msg == "rate limit reached")
-    );
+    assert!(matches!(err, ProviderError::RateLimit(msg) if msg == "rate limit reached"));
 }
 
 #[test]
@@ -414,7 +452,9 @@ fn error_response_maps_other_status_to_api_error() {
 fn error_response_extracts_message_from_non_json_body() {
     let provider = test_provider();
     let err = provider.handle_error_response(reqwest::StatusCode::BAD_REQUEST, "bad request");
-    assert!(matches!(err, ProviderError::ApiError { status: 400, message } if message == "bad request"));
+    assert!(
+        matches!(err, ProviderError::ApiError { status: 400, message } if message == "bad request")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -427,7 +467,7 @@ fn mock_sse_stream_full_conversation() {
     let events = [
         (
             "message_start",
-            r#"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":""}],"model":"claude-3-5-sonnet-20241022","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":50}},"usage":{"input_tokens":50}}"#,
+            r#"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":""}],"model":"claude-3-5-sonnet-20241022","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":50,"cache_creation_input_tokens":3,"cache_read_input_tokens":10}}}"#,
         ),
         (
             "content_block_start",
@@ -462,11 +502,11 @@ fn mock_sse_stream_full_conversation() {
         chunks,
         vec![
             StreamChunk::Usage(TokenUsage {
-                input_tokens: 50,
+                input_tokens: 63,
                 output_tokens: 0,
                 reasoning_tokens: 0,
-                cache_read_tokens: 0,
-                cache_write_tokens: 0,
+                cache_read_tokens: 10,
+                cache_write_tokens: 3,
             }),
             StreamChunk::ToolCall(ToolCallDelta {
                 index: 0,
@@ -493,4 +533,21 @@ fn mock_sse_stream_full_conversation() {
         ]
     );
     assert!(chunks.last().unwrap().is_done());
+
+    let mut accumulator = StreamAccumulator::new(SessionId::new());
+    for chunk in chunks {
+        accumulator
+            .process_chunk(chunk)
+            .expect("mock stream chunk should accumulate");
+    }
+    assert_eq!(
+        accumulator.into_message().token_usage,
+        Some(TokenUsage {
+            input_tokens: 63,
+            output_tokens: 24,
+            reasoning_tokens: 0,
+            cache_read_tokens: 10,
+            cache_write_tokens: 3,
+        })
+    );
 }

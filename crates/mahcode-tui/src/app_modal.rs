@@ -898,6 +898,7 @@ pub(crate) fn start_new_session(app: &mut App) {
     app.pending_session_create = true;
     app.session_title = "New session".to_string();
     app.session_token_usage = mahcode_core::TokenUsage::default();
+    app.current_prompt_input_tokens = None;
     app.subagents.clear();
     app.subagent_views.clear();
     app.pending_assistant = None;

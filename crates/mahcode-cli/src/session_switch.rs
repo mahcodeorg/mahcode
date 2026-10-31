@@ -4,13 +4,47 @@ use std::collections::HashMap;
 
 use mahcode_core::SessionId;
 use mahcode_server::{MessageRecord, SessionRecord};
-use mahcode_tui::{App, TuiWsSender, WsCommand};
+use mahcode_tui::{App, TuiWsSender, WsCommand, WsServerMessage};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::config::MahcodeConfig;
 use crate::error::CliError;
 
 use super::{apply_session_model, get_json, skill_refresh::SkillRefreshWorker};
+
+pub(super) fn history_refresh_after_subscribe(
+    message: &WsServerMessage,
+    active_session: Option<SessionId>,
+) -> Option<SessionId> {
+    match message {
+        WsServerMessage::Subscribed {
+            session_id: Some(session_id),
+        } if Some(*session_id) == active_session => Some(*session_id),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HistoryLoadKind {
+    SessionSwitch,
+    PostSubscribeReconciliation,
+}
+
+impl HistoryLoadKind {
+    pub(super) fn sends_subscribe_after_load(self) -> bool {
+        self == Self::SessionSwitch
+    }
+}
+
+pub(super) type HistoryLoadResult = (
+    SessionId,
+    HistoryLoadKind,
+    Result<Vec<MessageRecord>, CliError>,
+);
+
+#[cfg(test)]
+#[path = "session_switch_tests.rs"]
+mod tests;
 
 pub(super) struct SessionSwitchContext<'a> {
     pub(super) subscribed_session: &'a mut Option<SessionId>,
@@ -20,7 +54,7 @@ pub(super) struct SessionSwitchContext<'a> {
     pub(super) config: &'a MahcodeConfig,
     pub(super) pending_models: &'a HashMap<SessionId, String>,
     pub(super) model_tx: &'a UnboundedSender<(SessionId, Result<SessionRecord, CliError>)>,
-    pub(super) switch_tx: &'a UnboundedSender<(SessionId, Result<Vec<MessageRecord>, CliError>)>,
+    pub(super) switch_tx: &'a UnboundedSender<HistoryLoadResult>,
     pub(super) skills: &'a mut SkillRefreshWorker,
 }
 
@@ -88,7 +122,7 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
                 &format!("{history_url}/api/sessions/{session_id}/messages"),
             )
             .await;
-            let _ = history_sender.send((session_id, result));
+            let _ = history_sender.send((session_id, HistoryLoadKind::SessionSwitch, result));
         });
     }
     skills.request(session_id);

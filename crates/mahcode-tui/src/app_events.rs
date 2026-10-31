@@ -354,6 +354,7 @@ impl App {
                         token_usage,
                         ..
                     } if Some(session_id) == self.active_session_id => {
+                        self.current_prompt_input_tokens = Some(token_usage.input_tokens);
                         // Accumulate live token accounting from the runner so
                         // the footer metric and telemetry panel stay current.
                         self.session_token_usage.input_tokens = self

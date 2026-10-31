@@ -105,7 +105,6 @@ fn pending_subagent_results_are_durable_and_delivered_once() {
     let parent = test_session(&project.id, None);
     db.insert_session(&parent).unwrap();
     let child = test_session(&project.id, Some(parent.id));
-    db.insert_session(&child).unwrap();
     let report = PendingSubagentResult {
         parent_session_id: parent.id,
         child_session_id: child.id,
@@ -115,6 +114,14 @@ fn pending_subagent_results_are_durable_and_delivered_once() {
     };
 
     db.store_pending_subagent_result(&report).unwrap();
+    let persisted_child = db
+        .get_session(&child.id)
+        .unwrap()
+        .expect("storing a completion creates the child metadata row");
+    assert_eq!(persisted_child.project_id, project.id);
+    assert_eq!(persisted_child.parent_session_id, Some(parent.id));
+    assert_eq!(persisted_child.agent, "rust-coder");
+    assert_eq!(persisted_child.status, SessionStatus::Completed);
     drop(db);
 
     let db = Database::open(&path).expect("file-backed database reopens");

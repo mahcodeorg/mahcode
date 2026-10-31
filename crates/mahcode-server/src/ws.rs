@@ -335,12 +335,6 @@ fn process_command(
         }
         ClientCommand::Subscribe { session_id } => {
             *subscribed_session = session_id;
-            send_json(
-                out_tx,
-                ServerMessage::Subscribed {
-                    session_id: *subscribed_session,
-                },
-            );
             if let Some(session_id) = session_id {
                 if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
                     send_json(
@@ -362,6 +356,15 @@ fn process_command(
                     }
                 }
             }
+            // The acknowledgement is the synchronization point for clients
+            // that fetch history immediately after subscribing. Deliver
+            // completion reports first so that fetch cannot miss them.
+            send_json(
+                out_tx,
+                ServerMessage::Subscribed {
+                    session_id: *subscribed_session,
+                },
+            );
         }
         ClientCommand::Cancel { session_id } => {
             let token = {

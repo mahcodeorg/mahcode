@@ -23,6 +23,18 @@ use mahcode_tui::TuiModal;
 
 use super::*;
 
+#[test]
+fn model_api_metadata_deserializes_provider_context_window() {
+    let model: ModelApiInfo = serde_json::from_value(serde_json::json!({
+        "id": "opencode/example",
+        "provider": "opencode",
+        "name": "Example",
+        "contextWindowTokens": 128000
+    }))
+    .unwrap();
+    assert_eq!(model.context_window_tokens, Some(128_000));
+}
+
 fn test_config(port: u16) -> MahcodeConfig {
     MahcodeConfig {
         server_port: Some(port),
@@ -57,6 +69,7 @@ fn session_model_hydration_validates_saved_and_default_ids() {
         id: "openai/gpt-4o".to_string(),
         provider: "openai".to_string(),
         name: "GPT-4o".to_string(),
+        context_window_tokens: None,
     }];
 
     apply_session_model(&mut app, Some("openai/gpt-4o"), None);
@@ -121,6 +134,7 @@ fn transcript_hydration_sums_provider_usage_across_hidden_compaction_checkpoints
 
     assert_eq!(app.session_token_usage.input_tokens, 170);
     assert_eq!(app.session_token_usage.output_tokens, 65);
+    assert_eq!(app.current_prompt_input_tokens, Some(70));
     assert_eq!(app.transcript.items().len(), 2);
     assert!(matches!(
         &app.transcript.items()[0],
@@ -130,6 +144,9 @@ fn transcript_hydration_sums_provider_usage_across_hidden_compaction_checkpoints
         &app.transcript.items()[1],
         TranscriptItem::Assistant { content, .. } if content == "after compaction"
     ));
+
+    populate_transcript_from_messages(&mut app, Vec::new());
+    assert_eq!(app.current_prompt_input_tokens, None);
 }
 
 fn background_subagent_history(
@@ -291,6 +308,102 @@ fn transcript_hydration_keeps_completed_success_and_failure_states() {
     assert_eq!(app.subagents[1].status, "failed");
     assert!(!app.subagent_views[&successful_child_id].is_running);
     assert!(!app.subagent_views[&failed_child_id].is_running);
+}
+
+#[test]
+fn transcript_hydration_uses_durable_completion_over_stale_running_state() {
+    let parent_id = SessionId::new();
+    let child_id = SessionId::new();
+    let mut messages = background_subagent_history(parent_id, child_id, None);
+    messages.push(completed_subagent_report(parent_id, child_id, true));
+    let mut app = App::new();
+    app.active_session_id = Some(parent_id);
+    app.subagents.push(mahcode_tui::SubagentInfo {
+        session_id: child_id,
+        agent: "Fix the test".into(),
+        status: "running".into(),
+    });
+    app.subagent_views.entry(child_id).or_default().is_running = true;
+
+    populate_transcript_from_messages(&mut app, messages);
+
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[0] else {
+        panic!("expected persisted spawn card");
+    };
+    assert!(
+        tools[0].completed,
+        "durable report settles stale running card"
+    );
+    assert_eq!(app.subagents[0].status, "completed");
+    assert!(!app.subagent_views[&child_id].is_running);
+}
+
+#[test]
+fn transcript_hydration_reconciles_completion_after_initial_history_fetch() {
+    let parent_id = SessionId::new();
+    let child_id = SessionId::new();
+    let spawn_history = background_subagent_history(parent_id, child_id, None);
+    let mut app = App::new();
+    app.active_session_id = Some(parent_id);
+    app.subagents.push(mahcode_tui::SubagentInfo {
+        session_id: child_id,
+        agent: "Fix the test".into(),
+        status: "running".into(),
+    });
+    app.subagent_views.entry(child_id).or_default().is_running = true;
+
+    // The first GET can win the race with background completion. A subsequent
+    // history refresh after Subscribe must settle this same child entry/card.
+    populate_transcript_from_messages(&mut app, spawn_history);
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[0] else {
+        panic!("expected original spawn card");
+    };
+    assert_eq!(tools[0].subagent_session_id, Some(child_id));
+    assert!(!tools[0].completed);
+
+    let mut refreshed = background_subagent_history(parent_id, child_id, None);
+    refreshed.push(completed_subagent_report(parent_id, child_id, true));
+    populate_transcript_from_messages(&mut app, refreshed);
+
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[0] else {
+        panic!("expected refreshed original spawn card");
+    };
+    assert_eq!(tools[0].subagent_session_id, Some(child_id));
+    assert!(tools[0].completed);
+    assert_eq!(app.subagents.len(), 1);
+    assert_eq!(app.subagents[0].session_id, child_id);
+    assert_eq!(app.subagents[0].status, "completed");
+    assert!(!app.subagent_views[&child_id].is_running);
+}
+
+#[test]
+fn transcript_hydration_synthesizes_card_when_completion_precedes_spawn_history() {
+    let parent_id = SessionId::new();
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(parent_id);
+    app.subagents.push(mahcode_tui::SubagentInfo {
+        session_id: child_id,
+        agent: "stale agent label".into(),
+        status: "running".into(),
+    });
+
+    populate_transcript_from_messages(
+        &mut app,
+        vec![completed_subagent_report(parent_id, child_id, false)],
+    );
+
+    assert_eq!(app.subagents.len(), 1, "report hydration is deduplicated");
+    assert_eq!(app.subagents[0].session_id, child_id);
+    assert_eq!(app.subagents[0].status, "failed");
+    assert!(!app.subagent_views[&child_id].is_running);
+    let Some(TranscriptItem::Assistant { tools, .. }) = app.transcript.items().first() else {
+        panic!("expected synthesized completion card");
+    };
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].subagent_session_id, Some(child_id));
+    assert!(tools[0].completed);
+    assert!(tools[0].is_error);
 }
 
 #[test]
