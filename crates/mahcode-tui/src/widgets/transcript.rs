@@ -7,7 +7,7 @@
 //!
 //! User messages render in their own card: a dark surface (`#121214`) with a
 //! single magenta left border (`rgb(217, 70, 239)`), no `"You"` header, no
-//! `>` prefix, and the text starting two columns from the left bar. While a
+//! `>` prefix, and the text starting four columns from the left bar. While a
 //! turn's thinking trace is active a yellow `+ Thought · {duration}`
 //! indicator renders above the assistant's Markdown output, and once the
 //! turn completes a `<Agent> · <Model> · {duration}s` footer renders below
@@ -393,6 +393,8 @@ impl TranscriptState {
 
 /// Magenta left border of user-message cards (`rgb(217, 70, 239)`).
 const USER_CARD_BORDER: Color = Color::Rgb(217, 70, 239);
+/// Text inset shared by transcript user cards and the composer content rail.
+const USER_CARD_TEXT_INSET: u16 = 4;
 /// Dark surface background of user-message cards (`#121214`).
 const USER_CARD_BG: Color = Color::Rgb(18, 18, 20);
 /// Cool tinted surface used to distinguish queued/steering cards.
@@ -438,7 +440,7 @@ impl<'a> TranscriptWidget<'a> {
                 }
                 // Four columns are reserved for the rail and the breathing
                 // room before the message text.
-                let text_width = width.saturating_sub(4);
+                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET);
                 // Pad the item with a blank line above and below so the card's
                 // top/bottom padding occupies physical rows in the layout
                 // math (`content_height`) and the rendered output matches.
@@ -472,7 +474,7 @@ impl<'a> TranscriptWidget<'a> {
                 }
                 // Four columns are reserved for the rail and the breathing
                 // room before the message text.
-                let text_width = width.saturating_sub(4);
+                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET);
                 let mut lines = vec![Line::from("")];
                 let mut first = true;
                 for mut line in self.markdown_lines(text, text_width) {
@@ -497,7 +499,7 @@ impl<'a> TranscriptWidget<'a> {
                 if text.trim().is_empty() {
                     return Vec::new();
                 }
-                let text_width = width.saturating_sub(4);
+                let text_width = width.saturating_sub(USER_CARD_TEXT_INSET);
                 let mut lines = vec![Line::from("")];
                 let label = if *accepted {
                     "[Steering] "
@@ -824,7 +826,7 @@ impl<'a> TranscriptWidget<'a> {
     /// Renders a user-message card: dark surface background, a single magenta
     /// left border on every row, 1 row of top padding and 1 row of bottom
     /// padding inside the card (the leading/trailing blank lines of `lines`),
-    /// and the text starting two columns from the left bar. `view_bottom`
+    /// and the text starting four columns from the left bar. `view_bottom`
     /// clamps rendering so nothing is drawn past the bottom edge of the
     /// viewport. `start` is the index of `lines[0]` within the group: when it
     /// is zero the first line is the top padding blank and text begins one
@@ -889,7 +891,7 @@ impl<'a> TranscriptWidget<'a> {
         // 4-col indent aligns message text with the chat composer.
         draw_lines(
             buf,
-            rect.x.saturating_add(4),
+            rect.x.saturating_add(USER_CARD_TEXT_INSET),
             text_start,
             rect.right,
             text_lines,

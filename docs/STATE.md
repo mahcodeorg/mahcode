@@ -786,3 +786,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Extended the Sessions sidebar from below the shared header to the terminal bottom. The chat transcript, composer, and status stay in the right column; composer text now aligns with user-message text, and its wrapping follows the available Chat width. Question and session-search modals remain full-frame.
 - Fixed stale running indicators by reconciling the session catalog in the background while sessions are running and marking runs interrupted by a daemon restart as faulted. A monotonic status-event revision prevents an older background refresh from overwriting newer WebSocket state. Delete shortcuts now resolve the highlighted session and accept Cmd+Backspace or Ctrl+Backspace while the list is focused; the existing confirmation defaults to Yes.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed), `cargo clippy --workspace -- -D warnings`, changed Rust-file formatting, `git diff --check`, source Rust line-cap check (largest source file: 999 lines), and independent UI review passed.
+
+## 2026-10-31 — Refine Chat and session panel geometry
+
+- Added a muted-gray Chat frame that shares the Sessions panel's top and bottom edges. Transcript, composer, drawer, and status now use the framed inner geometry; user-message rails align with the composer accent and share its text inset. The Sessions outline remains muted during focus.
+- Focused session-list deletion now accepts Delete and Backspace across terminal key encodings, including unmodified Backspace, without intercepting composer Backspace when list focus is off.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed; TUI 421/421), `cargo clippy --workspace -- -D warnings`, changed Rust-file formatting, `git diff --check`, source Rust line-cap check (largest file: 1,000 lines), and independent code review passed.

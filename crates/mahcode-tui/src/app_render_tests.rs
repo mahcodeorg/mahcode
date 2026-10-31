@@ -48,12 +48,18 @@ fn chat_composer_text_aligns_with_user_message_text_after_sidebar() {
     let text_x = chat_x + 5;
     let buf = render_app(&app, Rect::new(0, 0, 180, 40));
 
-    // The user's message rail and composer accent both start one cell after
-    // the chat column begins; their text starts at the same four-cell indent.
-    assert_eq!(buf[(chat_x + 1, 3)].symbol(), "│");
-    assert_eq!(buf[(text_x, 3)].symbol(), "h");
+    // The Chat frame and Sessions panel share their top/bottom edges. Inside
+    // Chat, the user-message rail and composer accent align, and their text
+    // begins at the same four-cell inset.
+    assert_eq!(buf[(0, 2)].symbol(), "╭");
+    assert_eq!(buf[(chat_x, 2)].symbol(), "╭");
+    assert_eq!(buf[(0, 39)].symbol(), "╰");
+    assert_eq!(buf[(chat_x, 39)].symbol(), "╰");
+    assert_eq!(buf[(chat_x + 1, 4)].symbol(), "│");
+    assert_eq!(buf[(text_x, 4)].symbol(), "h");
     assert_eq!(buf[(chat_x + 1, 34)].symbol(), "│");
     assert_eq!(buf[(text_x, 34)].symbol(), "a");
+    assert_eq!(buf[(chat_x, 2)].style().fg, Some(app.theme.border));
 }
 
 #[test]
@@ -306,15 +312,15 @@ fn render_shows_running_animation_in_status_bar() {
     let mut app = App::new();
     app.is_running = true;
     // animation_tick 0: the three compact squares cycle dark purple → magenta
-    // in Chat's bottom status bar (`row 39`, starting at `col 29`).
+    // in Chat's bottom status bar (`row 38`, starting at `col 29`).
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("▪▪▪ thinking... · esc to abort"));
     assert!(!text.contains("... █████ esc interrupt"));
 
-    let status_row = 39 * 100;
+    let status_row = 38 * 100;
     let row: Vec<_> = buf.content()[status_row..status_row + 100].iter().collect();
-    assert_eq!(row[28].symbol(), " "); // Chat's 1-column left margin
+    assert_eq!(row[28].symbol(), "│"); // Chat's outer frame
     assert_eq!(row[29].symbol(), "▪");
     assert_eq!(row[29].style().fg, Some(Color::Rgb(58, 20, 60)));
     assert_eq!(row[30].symbol(), "▪");
@@ -339,18 +345,18 @@ fn render_running_animation_cycles_gradient_across_ticks() {
     app.is_running = true;
 
     let buf0 = render_app(&app, Rect::new(0, 0, 100, 40));
-    // Compact squares start at Chat column 29 on status row 39.
-    let first_block = &buf0.content()[(39 * 100) + 29];
+    // Compact squares start at Chat column 29 on status row 38.
+    let first_block = &buf0.content()[(38 * 100) + 29];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(58, 20, 60)));
 
     app.animation_tick = 1;
     let buf1 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf1.content()[(39 * 100) + 29];
+    let first_block = &buf1.content()[(38 * 100) + 29];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(88, 28, 90)));
 
     app.animation_tick = 4;
     let buf4 = render_app(&app, Rect::new(0, 0, 100, 40));
-    let first_block = &buf4.content()[(39 * 100) + 29];
+    let first_block = &buf4.content()[(38 * 100) + 29];
     assert_eq!(first_block.style().fg, Some(Color::Rgb(217, 70, 239)));
 }
 

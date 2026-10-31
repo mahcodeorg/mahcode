@@ -9,7 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Paragraph, Widget};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 use std::sync::atomic::Ordering;
 
 use crate::app::{AbortState, App, SidePanelMode};
@@ -90,11 +90,19 @@ impl App {
                     selected: self.sidebar_selected_session.or(self.active_session_id),
                     active: self.active_session_id,
                     focused: self.sidebar_search_focused,
-                    list_focused: self.sidebar_list_focused,
                     tick: self.input.tick,
                     scroll: self.sidebar_scroll,
                 },
             );
+        }
+        if let Some(chat_panel) = areas.chat_panel {
+            Block::default()
+                .title(" Chat ")
+                .title_style(Style::default().fg(self.theme.text_muted))
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .border_style(Style::default().fg(self.theme.border))
+                .render(chat_panel, buf);
         }
 
         // ---- top header bar ----
@@ -121,10 +129,19 @@ impl App {
         );
 
         // ---- central transcript viewport ----
-        // A one-column left margin and right margin keep the transcript text
-        // off the window edges.
-        let transcript_x = areas.transcript.x.saturating_add(1);
-        let transcript_width = areas.transcript.width.saturating_sub(2).max(1);
+        // The framed Chat panel already provides its one-column inset; retain
+        // the traditional inner margin when the sidebar is hidden.
+        let framed_chat = areas.chat_panel.is_some();
+        let transcript_x = if framed_chat {
+            areas.transcript.x
+        } else {
+            areas.transcript.x.saturating_add(1)
+        };
+        let transcript_width = if framed_chat {
+            areas.transcript.width.max(1)
+        } else {
+            areas.transcript.width.saturating_sub(2).max(1)
+        };
         let inspected_subagent = match self.side_panel {
             SidePanelMode::Subagent(idx) => self
                 .subagents
@@ -319,20 +336,24 @@ impl App {
         }
 
         // ---- bottom input bar, subline, and status line ----
-        // Keep the composer inside the chat column and align its left accent
-        // with the transcript's one-column inset.
+        // The framed Chat layout supplies the outer inset. Keep the composer
+        // accent aligned with the user-message rail and transcript text.
         InputWidget {
             state: &self.input,
             theme: &self.theme,
             view_only: matches!(self.side_panel, SidePanelMode::Subagent(_)),
         }
         .render(
-            Rect::new(
-                areas.input.x.saturating_add(1),
-                areas.input.y,
-                areas.input.width.saturating_sub(1),
-                areas.input.height,
-            ),
+            if framed_chat {
+                areas.input
+            } else {
+                Rect::new(
+                    areas.input.x.saturating_add(1),
+                    areas.input.y,
+                    areas.input.width.saturating_sub(1),
+                    areas.input.height,
+                )
+            },
             buf,
         );
 
@@ -371,12 +392,16 @@ impl App {
         // "Press ESC to abort" when the session is idle).
         // Left margin: 1 column so the status line is perfectly aligned with
         // the input card above it.
-        let status_left_area = Rect::new(
-            areas.status.x.saturating_add(1),
-            areas.status.y,
-            areas.status.width.saturating_sub(1),
-            areas.status.height,
-        );
+        let status_left_area = if framed_chat {
+            areas.status
+        } else {
+            Rect::new(
+                areas.status.x.saturating_add(1),
+                areas.status.y,
+                areas.status.width.saturating_sub(1),
+                areas.status.height,
+            )
+        };
         if effective_running {
             render_running_animation(buf, status_left_area, self.animation_tick, &self.theme);
         } else {

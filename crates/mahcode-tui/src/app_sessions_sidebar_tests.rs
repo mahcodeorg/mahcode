@@ -259,6 +259,69 @@ fn composer_delete_keys_are_not_intercepted_without_list_focus() {
 }
 
 #[test]
+fn focused_list_delete_survives_missing_cached_geometry_and_unmodified_backspace() {
+    let mut app = App::new();
+    let target = session("focused session", "/p", "idle");
+    app.available_sessions.push(target.clone());
+    app.sidebar_selected_session = Some(target.id);
+    app.sidebar_visible = true;
+    app.sidebar_list_focused = true;
+    // Before the next render (or during a layout transition) the cached area
+    // may be absent; keyboard focus must still route deletion to this row.
+    *app.sidebar_area.lock().unwrap() = None;
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender());
+
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE
+    ));
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+    assert!(app.input.buffer.is_empty());
+}
+
+#[test]
+fn control_h_backspace_encoding_deletes_only_with_list_focus() {
+    let mut app = App::new();
+    let target = session("focused session", "/p", "idle");
+    app.active_session_id = Some(target.id);
+    app.available_sessions.push(target.clone());
+    app.sidebar_visible = true;
+    app.sidebar_list_focused = true;
+    app.handle_key_event(key(KeyCode::Char('h'), KeyModifiers::SUPER), &sender());
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+
+    let mut composer = App::new();
+    composer.input.insert_str("preserve this");
+    composer.handle_key_event(key(KeyCode::Char('h'), KeyModifiers::CONTROL), &sender());
+    assert!(composer.active_modal.is_none());
+    assert_eq!(composer.input.buffer, "preserve this");
+}
+
+#[test]
+fn sidebar_focus_outline_stays_muted_when_list_or_search_has_focus() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 28, 12);
+    let state = |focused| SidebarRenderState {
+        theme: &theme,
+        sessions: &[],
+        filter: "",
+        selected: None,
+        active: None,
+        focused,
+        tick: 0,
+        scroll: 0,
+    };
+
+    for search_focused in [true, false] {
+        let mut buffer = Buffer::empty(area);
+        render(area, &mut buffer, state(search_focused));
+        assert_eq!(buffer[(0, 0)].symbol(), "╭");
+        assert_eq!(buffer[(0, 0)].style().fg, Some(theme.border));
+    }
+}
+
+#[test]
 fn list_focused_delete_requires_confirmation_with_yes_selected_by_default() {
     let mut app = App::new();
     let target = session("to delete", "/p", "idle");

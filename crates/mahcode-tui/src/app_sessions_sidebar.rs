@@ -265,12 +265,15 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_list_focused = app.sidebar_visible;
         return true;
     }
-    let visible = app.sidebar_visible
-        && app
-            .sidebar_area
-            .lock()
-            .expect("sidebar area lock not poisoned")
-            .is_some();
+    let area_is_visible = app
+        .sidebar_area
+        .lock()
+        .expect("sidebar area lock not poisoned")
+        .is_some();
+    // Mouse/keyboard focus is authoritative once the user has entered the
+    // list. A resize or the first frame can briefly leave no cached sidebar
+    // rectangle, but that must not drop a delete keystroke on the floor.
+    let visible = app.sidebar_visible && (area_is_visible || app.sidebar_list_focused);
     if !visible {
         app.sidebar_search_focused = false;
         app.sidebar_list_focused = false;
@@ -282,8 +285,13 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_list_focused = false;
         return true;
     }
+    // Terminals differ in how they encode the Mac delete key: Cmd+Backspace
+    // may arrive as Delete, Backspace, or Ctrl+H. Backspace and Ctrl+H are
+    // safe here because this branch only runs while the session list owns
+    // focus.
     let delete_shortcut = key.code == KeyCode::Delete
-        || (key.code == KeyCode::Backspace
+        || key.code == KeyCode::Backspace
+        || (matches!(key.code, KeyCode::Char('h' | 'H'))
             && key
                 .modifiers
                 .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL));
@@ -458,7 +466,6 @@ pub(crate) struct SidebarRenderState<'a> {
     pub(crate) selected: Option<SessionId>,
     pub(crate) active: Option<SessionId>,
     pub(crate) focused: bool,
-    pub(crate) list_focused: bool,
     pub(crate) tick: u64,
     pub(crate) scroll: usize,
 }
@@ -471,23 +478,19 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
         selected,
         active,
         focused,
-        list_focused,
         tick,
         scroll,
     } = state;
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let border = if focused || list_focused {
-        theme.accent
-    } else {
-        theme.border
-    };
     let block = Block::default()
         .title(" Sessions ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border));
+        // Keep keyboard focus visible through the selected row/caret without
+        // turning the entire sidebar outline into a bright cyan frame.
+        .border_style(Style::default().fg(theme.border));
     let inner = block.inner(area);
     block.render(area, buf);
     if inner.height == 0 || inner.width == 0 {

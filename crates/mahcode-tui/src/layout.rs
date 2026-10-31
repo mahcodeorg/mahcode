@@ -21,6 +21,9 @@ pub struct LayoutAreas {
     /// Persistent project/session browser. Hidden below 96 columns and spans
     /// from the body top through the terminal bottom.
     pub sessions_sidebar: Option<Rect>,
+    /// Chat panel framed alongside the session browser, with the same vertical
+    /// extent. `None` when the sidebar is hidden.
+    pub chat_panel: Option<Rect>,
     /// Main transcript viewport (left column), spanning every row below the
     /// header and above the input band. Expands to the full body width when
     /// the side panel is `None`.
@@ -120,7 +123,20 @@ fn layout_inner(
     let sidebar_width = if show_sidebar { 28.min(body.width) } else { 0 };
     let chat_x = area.x.saturating_add(sidebar_width);
     let chat_width = area.width.saturating_sub(sidebar_width);
-    let remaining = chat_width;
+    let chat_panel = show_sidebar.then_some(Rect::new(
+        chat_x,
+        body.y,
+        chat_width,
+        area.height.saturating_sub(body.y.saturating_sub(area.y)),
+    ));
+    // The framed panel contributes its own one-cell border. Place the content
+    // in that inner rectangle and reserve the top/bottom border rows while
+    // keeping the composer and status within the same full-height panel.
+    let content_x = chat_x.saturating_add(u16::from(show_sidebar));
+    let content_width = chat_width.saturating_sub(2 * u16::from(show_sidebar));
+    let content_body_y = body.y.saturating_add(u16::from(show_sidebar));
+    let content_body_height = body.height.saturating_sub(u16::from(show_sidebar));
+    let remaining = content_width;
     let show_drawer = side_panel.is_some() && remaining >= 90;
     let drawer_width = if show_drawer {
         ((f64::from(remaining) * 0.28).round() as u16)
@@ -134,7 +150,12 @@ fn layout_inner(
     if show_drawer {
         constraints.push(Constraint::Length(drawer_width));
     }
-    let chat_area = Rect::new(chat_x, body.y, chat_width, body.height);
+    let chat_area = Rect::new(
+        content_x,
+        content_body_y,
+        content_width,
+        content_body_height,
+    );
     let parts = Layout::default()
         .direction(Direction::Horizontal)
         .constraints(constraints)
@@ -147,12 +168,18 @@ fn layout_inner(
     ));
     let transcript = parts[0];
     let side_drawer = if show_drawer { Some(parts[1]) } else { None };
-    let input = Rect::new(transcript.x, input.y, transcript.width, input.height);
-    let status = Rect::new(chat_x, status.y, chat_width, status.height);
+    let input = Rect::new(content_x, input.y, content_width, input.height);
+    let status = Rect::new(
+        content_x,
+        status.y.saturating_sub(u16::from(show_sidebar)),
+        content_width,
+        status.height,
+    );
 
     LayoutAreas {
         header,
         sessions_sidebar,
+        chat_panel,
         transcript,
         side_drawer,
         input,
