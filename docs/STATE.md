@@ -768,3 +768,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Set `DONSETCH_BROWSER_BACKEND=headless` only on the managed DonSeTch subprocess, preventing visible Chrome windows on desktop hosts and making server behavior consistent when no GUI display exists.
 - Verification: workspace check, 1,048 workspace tests, clippy, changed-file Rust formatting, `git diff --check`, and Rust line-cap check passed. Rebuilt and relaunched the installed daemon locally; confirmed the child process environment contains the headless setting, `/api/health` and provider status are healthy, and `/api/web/screenshot` still returns a valid PNG without a visible browser window.
 - Linux builds need a compatible system Chromium/Chrome for rendered screenshots and browser escalation; ordinary HTTP search/fetch do not need a GUI browser. The DonSeTch v4.10.3 release notes document Linux glibc >= 2.35 for prebuilt binaries.
+
+## 2026-10-31 — Refresh TUI skills after agent turns
+
+- The TUI now requests a skill-catalog refresh in a background worker after the active session's `TurnCompleted` event. It keeps the currently loaded skill list responsive while fetching; the new list is applied only if the same session is still active. Session-switch refreshes use the same worker, and queued requests coalesce to the newest session.
+- Agent profiles continue to be discovered dynamically when resolving a named agent, so a newly created profile can be used by a subsequent task without restarting the daemon or TUI.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (1,050 passed), `cargo clippy --workspace -- -D warnings`, new-module Rust formatting, `git diff --check`, and Rust line-cap check passed. `handlers.rs` has existing `rustfmt --check` differences in its legacy event loop; no unrelated formatting was applied.

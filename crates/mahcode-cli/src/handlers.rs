@@ -49,6 +49,8 @@ use project_session::{create_session_for_current_project, resolve_or_create_sess
 #[path = "model_discovery.rs"]
 mod model_discovery;
 use model_discovery::{apply_session_model, refresh_model_catalog, validate_model_override};
+#[path = "skill_refresh.rs"]
+mod skill_refresh;
 
 #[derive(Deserialize)]
 struct ModelApiInfo {
@@ -331,10 +333,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     // tasks so the event loop stays synchronous.
     let (switch_tx, mut switch_rx) =
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<Vec<MessageRecord>, CliError>)>();
-    let (skill_tx, mut skill_rx) = tokio::sync::mpsc::unbounded_channel::<(
-        SessionId,
-        Result<Vec<SkillSuggestion>, CliError>,
-    )>();
+    let mut skill_refresh =
+        skill_refresh::SkillRefreshWorker::start(http_client.clone(), base_url.clone());
     let (model_tx, mut model_rx) =
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<SessionRecord, CliError>)>();
     let (model_update_tx, mut model_update_rx) =
@@ -389,7 +389,14 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
         tokio::select! {
             msg = client.next() => match msg {
-                Some(msg) => app.handle_server_message(msg, &sender),
+                Some(msg) => {
+                    if let Some(session_id) =
+                        skill_refresh::completed_active_session(&msg, app.active_session_id)
+                    {
+                        skill_refresh.request(session_id);
+                    }
+                    app.handle_server_message(msg, &sender)
+                }
                 None => break, // client shut down: the daemon is gone
             },
             event = events.next() => match event {
@@ -520,17 +527,7 @@ apply_session_model(
                                 let _ = tx.send((new_id, result));
                             });
                         }
-                        let tx = skill_tx.clone();
-                        let client = http_client.clone();
-                        let skills_base_url = base_url.clone();
-                        tokio::spawn(async move {
-                            let result = get_json::<Vec<SkillSuggestion>>(
-                                &client,
-                                &format!("{skills_base_url}/api/sessions/{new_id}/skills"),
-                            )
-                            .await;
-                            let _ = tx.send((new_id, result));
-                        });
+                        skill_refresh.request(new_id);
                     }
                 }
                 Ok(TuiEvent::Mouse(mouse)) => {
@@ -565,9 +562,9 @@ apply_session_model(
                     sender.send(WsCommand::Subscribe { session_id: Some(new_id) });
                 }
             },
-            Some((new_id, result)) = skill_rx.recv() => {
+            Some((new_id, skills)) = skill_refresh.results.recv() => {
                 if app.active_session_id == Some(new_id) {
-                    app.set_available_skills(result.unwrap_or_default());
+                    app.set_available_skills(skills);
                 }
             },
             Some((new_id, result)) = model_rx.recv() => {
