@@ -34,8 +34,8 @@ get_pid() {
             return 0
         fi
     fi
-    # Fallback to finding by command pattern
-    pgrep -f "mahcode serve --port $PORT" | head -n 1 || true
+    # The installed binary may be exposed through the `mc` symlink.
+    pgrep -f "(^|/)(mahcode|mc) serve --port $PORT([[:space:]]|$)" | head -n 1 || true
 }
 
 stop() {
