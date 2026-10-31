@@ -60,14 +60,10 @@ impl App {
             1,
             self.sidebar_visible,
         );
-        // InputWidget receives a one-column inset and reserves five more
-        // columns for its accent border and internal padding.
-        // InputWidget content width is its area width minus left border,
-        // internal padding, and right breathing room. A framed Chat layout
-        // passes its inner area directly; the unframed path keeps its legacy
-        // one-cell render inset.
+        // Reserve the input border, four-column left pad, right pad, and the
+        // unframed path's extra render inset.
         let composer_inset = if provisional.chat_panel.is_some() {
-            5
+            6
         } else {
             7
         };
@@ -138,21 +134,12 @@ impl App {
         );
 
         // ---- central transcript viewport ----
-        // The framed Chat panel already provides its one-column inset; retain
-        // the traditional inner margin when the sidebar is hidden.
+        // Paint only inside the transcript's allocated Chat content rectangle.
+        // In particular, never widen the viewport across the frame edge: the
+        // session list is a separate column and must remain untouched.
         let framed_chat = areas.chat_panel.is_some();
-        let transcript_x = if let Some(chat_panel) = areas.chat_panel {
-            chat_panel.x
-        } else {
-            areas.transcript.x.saturating_add(1)
-        };
-        let transcript_width = if framed_chat {
-            // Start on the frame edge so a user card's magenta rail replaces
-            // that border cell instead of drawing a second vertical line.
-            areas.transcript.width.saturating_add(1).max(1)
-        } else {
-            areas.transcript.width.saturating_sub(1).max(1)
-        };
+        let transcript_x = areas.transcript.x;
+        let transcript_width = areas.transcript.width;
         let inspected_subagent = match self.side_panel {
             SidePanelMode::Subagent(idx) => self
                 .subagents
@@ -163,12 +150,16 @@ impl App {
         let effective_running = inspected_subagent
             .map(|(_, view)| view.is_running)
             .unwrap_or(self.is_running);
-        let transcript_area = Rect::new(
-            transcript_x,
-            areas.transcript.y,
-            transcript_width,
-            areas.transcript.height,
-        );
+        let transcript_area = if framed_chat {
+            areas.transcript
+        } else {
+            Rect::new(
+                transcript_x.saturating_add(1),
+                areas.transcript.y,
+                transcript_width.saturating_sub(1),
+                areas.transcript.height,
+            )
+        };
         // `TranscriptWidget` normalizes scrolling while rendering, so render
         // onto a clone and keep `&self` on this method.
         if let Some((sub, view)) = inspected_subagent {
@@ -347,8 +338,8 @@ impl App {
         }
 
         // ---- bottom input bar, subline, and status line ----
-        // Align the composer accent with the Chat frame and user-message rail;
-        // its larger inner padding keeps message and input text on one column.
+        // Align the composer accent with the Chat content's left edge and
+        // user-message rail; its inner padding keeps their text columns equal.
         InputWidget {
             state: &self.input,
             theme: &self.theme,
@@ -358,9 +349,9 @@ impl App {
             if framed_chat {
                 let chat_panel = areas.chat_panel.expect("framed chat panel is present");
                 Rect::new(
-                    chat_panel.x,
+                    chat_panel.x.saturating_add(1),
                     areas.input.y,
-                    areas.input.width.saturating_add(1),
+                    areas.input.width,
                     areas.input.height,
                 )
             } else {

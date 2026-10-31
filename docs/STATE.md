@@ -798,3 +798,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - The Chat frame's left edge now aligns with the magenta user-message rail and composer accent. Transcript and composer text share an origin and wrap width, and a blank content row separates the Chat title from the transcript.
 - Added render and layout regressions for the shared rails, text baseline, top breathing row, and wrapping width. Existing full-frame modal behavior remains covered.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed; TUI 422/422), `cargo clippy --workspace -- -D warnings`, changed Rust formatting, `git diff --check`, and source Rust line-cap check (largest file: 999 lines) passed.
+
+## 2026-10-31 — Keep transcript cards inside the Chat frame
+
+- Framed transcript rendering now stays inside the Chat content rectangle instead of widening over the outer frame. User-message rails and composer accents align at the Chat inner edge; content text and wrapping remain aligned. The composer row calculation accounts for the input border and padding.
+- Added render regressions asserting that transcript rendering leaves Sessions and the outer Chat border unchanged, the magenta rail/composer accent share the inner edge, and the title spacer and text baseline remain correct.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all tests passed; TUI 423/423), `cargo clippy --workspace -- -D warnings`, changed Rust formatting, `git diff --check`, independent code review, and source Rust line-cap check (largest file: 999 lines) passed.
