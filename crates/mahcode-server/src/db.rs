@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, Error, params, types::Type};
+use rusqlite::{Connection, Error, OptionalExtension, params, types::Type};
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 use uuid::Uuid;
@@ -662,17 +662,28 @@ impl Database {
         Ok(())
     }
 
-    /// Delete a session and everything owned by it (messages, tool calls,
-    /// overseer runs, and any child sessions cascade automatically).
+    /// Delete a session and its owned records; running sessions are rejected.
     pub fn delete_session(&self, id: &SessionId) -> Result<(), ServerError> {
         let conn = self.lock();
-        let changed = conn.execute("DELETE FROM sessions WHERE id = ?1", params![id.0])?;
+        let changed = conn.execute(
+            "DELETE FROM sessions WHERE id = ?1 AND status != 'running'",
+            params![id.0],
+        )?;
         if changed == 0 {
-            return Err(ServerError::NotFoundSession(id.to_string()));
+            let status: Option<String> = conn
+                .query_row(
+                    "SELECT status FROM sessions WHERE id = ?1",
+                    params![id.0],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            return match status.as_deref() {
+                Some("running") => Err(ServerError::RunningSession(id.to_string())),
+                _ => Err(ServerError::NotFoundSession(id.to_string())),
+            };
         }
         Ok(())
     }
-
     // ------------------------------------------------------------------
     // Messages
     // ------------------------------------------------------------------

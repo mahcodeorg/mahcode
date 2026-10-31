@@ -1,0 +1,430 @@
+//! Focused tests for project grouping, filtering, input, deletion, and status updates.
+
+use super::*;
+use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use mahcode_core::{MessageId, SessionStatus, SystemEvent};
+use ratatui::layout::Rect;
+
+fn session(title: &str, project: &str, status: &str) -> SessionSummary {
+    SessionSummary {
+        id: SessionId::new(),
+        title: title.into(),
+        project: project.into(),
+        status: status.into(),
+    }
+}
+
+fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+    KeyEvent::new(code, modifiers)
+}
+
+fn sender() -> crate::TuiWsSender {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::TuiWsSender::test_new(tx)
+}
+
+#[test]
+fn same_named_projects_are_grouped_by_full_path_and_disambiguated() {
+    let left = session("left session", "/Users/nc/work/alpha", "idle");
+    let left_again = session("second in alpha", "/Users/nc/work/alpha", "idle");
+    let right = session("right session", "/Users/nc/work/beta", "idle");
+    let all = [&left, &left_again, &right];
+    let rows = grouped_rows(&all);
+    let headings: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            SidebarRow::Project(label) => Some(label.as_str()),
+            SidebarRow::Session(_) => None,
+        })
+        .collect();
+    assert_eq!(headings, vec!["alpha", "beta"]);
+
+    let same_basename = session("other", "/tmp/alpha", "idle");
+    let rows = grouped_rows(&[&left, &same_basename]);
+    let headings: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            SidebarRow::Project(label) => Some(label.as_str()),
+            SidebarRow::Session(_) => None,
+        })
+        .collect();
+    assert!(headings[0].contains("work #1"));
+    assert!(headings[1].contains("tmp #2"));
+    assert_ne!(
+        truncate_project_label(headings[0], 10),
+        truncate_project_label(headings[1], 10)
+    );
+}
+
+#[test]
+fn duplicate_project_paths_count_once_and_labels_are_terminal_safe() {
+    let first = session("first", "/tmp/one/alpha", "idle");
+    let second = session("second", "/tmp/one/alpha", "idle");
+    let rows = grouped_rows(&[&first, &second]);
+    let headings: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            SidebarRow::Project(label) => Some(label.as_str()),
+            SidebarRow::Session(_) => None,
+        })
+        .collect();
+    assert_eq!(headings, vec!["alpha"]);
+
+    assert_eq!(project_label("/tmp/unsafe\u{1b}[31m"), "unsafe [31m");
+    let unsafe_title = session("bad\u{1b}[2Jname", "/tmp/safe", "idle");
+    assert_eq!(display_title(&unsafe_title), "bad [2Jname");
+}
+
+#[test]
+fn sidebar_search_matches_titles_and_full_project_paths_case_insensitively() {
+    let sessions = vec![
+        session("Fix renderer", "/Users/nc/work/mahcode", "idle"),
+        session("Write docs", "/tmp/other", "idle"),
+    ];
+    assert_eq!(filtered_sessions(&sessions, "RENDER").len(), 1);
+    assert_eq!(filtered_sessions(&sessions, "/WORK/MAH").len(), 1);
+    assert!(filtered_sessions(&sessions, "no match").is_empty());
+}
+
+#[test]
+fn non_active_status_events_update_catalog_metadata() {
+    let mut app = App::new();
+    let active = session("active", "/p", "idle");
+    let mut other = session("other", "/p", "idle");
+    app.active_session_id = Some(active.id);
+    app.available_sessions = vec![active, other.clone()];
+
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::SessionStatusChanged {
+            session_id: other.id,
+            status: SessionStatus::Running,
+        }),
+        &sender(),
+    );
+
+    other.status = "running".into();
+    assert_eq!(app.available_sessions[1], other);
+}
+
+#[test]
+fn switching_sessions_discards_old_pending_assistant_before_new_deltas() {
+    let mut app = App::new();
+    let first = SessionId::new();
+    let second = SessionId::new();
+    let first_message = MessageId::new();
+    let second_message = MessageId::new();
+    let sender = sender();
+    app.active_session_id = Some(first);
+
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: first,
+            message_id: first_message,
+            delta: "partial response from A".into(),
+        }),
+        &sender,
+    );
+    assert!(app.pending_assistant.is_some());
+    assert!(!app.transcript.items().is_empty());
+
+    prepare_session_switch(&mut app, second, "session B");
+    assert!(app.pending_assistant.is_none());
+    assert!(app.transcript.items().is_empty());
+
+    // A late event is filtered by the active-session guard, and B starts with
+    // a fresh pending assistant instead of refreshing A's transcript row.
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: first,
+            message_id: first_message,
+            delta: "late response from A".into(),
+        }),
+        &sender,
+    );
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: second,
+            message_id: second_message,
+            delta: "response from B".into(),
+        }),
+        &sender,
+    );
+
+    let pending = app
+        .pending_assistant
+        .as_ref()
+        .expect("B response is pending");
+    assert_eq!(pending.message_id, second_message);
+    assert_eq!(pending.content, "response from B");
+    assert_eq!(app.transcript.items().len(), 1);
+    assert!(matches!(
+        &app.transcript.items()[0],
+        crate::TranscriptItem::Assistant { content, .. } if content == "response from B"
+    ));
+}
+
+#[test]
+fn queued_messages_and_cards_survive_switching_away_and_back() {
+    let mut app = App::new();
+    let first = SessionId::new();
+    let second = SessionId::new();
+    let queued_id = 41;
+    app.active_session_id = Some(first);
+    app.queued_messages.push(crate::QueuedMessage {
+        id: queued_id,
+        content: "keep this for A".into(),
+        session_id: first,
+    });
+    app.transcript.push(crate::TranscriptItem::QueuedUser {
+        text: "keep this for A".into(),
+        id: queued_id,
+    });
+
+    prepare_session_switch(&mut app, second, "session B");
+    assert_eq!(app.queued_messages.len(), 1);
+    assert!(app.transcript.items().is_empty());
+
+    prepare_session_switch(&mut app, first, "session A");
+    app.restore_queued_transcript(first);
+
+    assert_eq!(app.queued_messages.len(), 1);
+    assert!(matches!(
+        app.transcript.items().first(),
+        Some(crate::TranscriptItem::QueuedUser { id, text })
+            if *id == queued_id && text == "keep this for A"
+    ));
+}
+
+#[test]
+fn ctrl_f_search_then_enter_selects_matching_session() {
+    let mut app = App::new();
+    let first = session("first", "/one", "idle");
+    let target = session("Gamma task", "/two", "idle");
+    app.available_sessions = vec![first, target.clone()];
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    let sender = sender();
+
+    app.handle_key_event(key(KeyCode::Char('f'), KeyModifiers::CONTROL), &sender);
+    app.handle_key_event(key(KeyCode::Char('g'), KeyModifiers::NONE), &sender);
+    app.handle_key_event(key(KeyCode::Char('A'), KeyModifiers::NONE), &sender);
+    app.handle_key_event(key(KeyCode::Char('M'), KeyModifiers::NONE), &sender);
+    app.handle_key_event(key(KeyCode::Char('M'), KeyModifiers::NONE), &sender);
+    app.handle_key_event(key(KeyCode::Char('A'), KeyModifiers::NONE), &sender);
+    app.handle_key_event(key(KeyCode::Enter, KeyModifiers::NONE), &sender);
+
+    assert_eq!(app.active_session_id, Some(target.id));
+    assert_eq!(app.pending_session_switch, Some(target.id));
+    assert!(!app.sidebar_search_focused);
+    assert!(app.sidebar_list_focused);
+}
+
+#[test]
+fn clicking_a_sidebar_session_row_selects_it_and_consumes_sidebar_clicks() {
+    let mut app = App::new();
+    let first = session("first", "/p", "idle");
+    let second = session("second", "/p", "idle");
+    app.available_sessions = vec![first, second.clone()];
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_mouse_event(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 3,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    });
+
+    assert_eq!(app.active_session_id, Some(second.id));
+    assert_eq!(app.pending_session_switch, Some(second.id));
+    assert!(!app.sidebar_search_focused);
+    assert!(app.sidebar_list_focused);
+}
+
+#[test]
+fn composer_delete_keys_are_not_intercepted_without_list_focus() {
+    let mut app = App::new();
+    let target = session("to delete", "/p", "idle");
+    app.available_sessions.push(target.clone());
+    app.sidebar_selected_session = Some(target.id);
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    let sender = sender();
+
+    app.sidebar_list_focused = true;
+    app.handle_key_event(key(KeyCode::Char('x'), KeyModifiers::NONE), &sender);
+    assert_eq!(app.input.buffer, "x");
+    assert!(!app.sidebar_list_focused);
+    app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender);
+    assert!(app.active_modal.is_none());
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender);
+    assert!(app.active_modal.is_none());
+}
+
+#[test]
+fn list_focused_delete_requires_confirmation_with_yes_selected_by_default() {
+    let mut app = App::new();
+    let target = session("to delete", "/p", "idle");
+    app.available_sessions.push(target.clone());
+    app.sidebar_selected_session = Some(target.id);
+    app.sidebar_visible = true;
+    app.sidebar_list_focused = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    let sender = sender();
+
+    app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender);
+    assert!(
+        matches!(app.active_modal, Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE)
+    );
+    assert_eq!(app.modal_selected, 0);
+    assert_eq!(app.pending_session_delete, None);
+
+    app.handle_key_event(key(KeyCode::Enter, KeyModifiers::NONE), &sender);
+    assert_eq!(app.pending_session_delete, Some(target.id));
+    assert!(app.active_modal.is_none());
+}
+
+#[test]
+fn successful_delete_switches_to_most_recent_remaining_session_in_project() {
+    let mut app = App::new();
+    let deleted = session("active", "/p", "idle");
+    let fallback = session("recent", "/p", "idle");
+    let other = session("other project", "/q", "idle");
+    app.active_session_id = Some(deleted.id);
+    app.available_sessions = vec![deleted.clone(), fallback.clone(), other];
+
+    app.complete_session_delete(deleted.id, Ok(()));
+
+    assert_eq!(app.active_session_id, Some(fallback.id));
+    assert_eq!(app.pending_session_switch, Some(fallback.id));
+    assert!(
+        !app.available_sessions
+            .iter()
+            .any(|item| item.id == deleted.id)
+    );
+}
+
+#[test]
+fn deleting_session_removes_only_its_queued_messages() {
+    let mut app = App::new();
+    let deleted = session("active", "/p", "idle");
+    let fallback = session("remaining", "/p", "idle");
+    app.active_session_id = Some(deleted.id);
+    app.available_sessions = vec![deleted.clone(), fallback.clone()];
+    app.queued_messages = vec![
+        crate::QueuedMessage {
+            id: 1,
+            content: "remove with A".into(),
+            session_id: deleted.id,
+        },
+        crate::QueuedMessage {
+            id: 2,
+            content: "keep with B".into(),
+            session_id: fallback.id,
+        },
+    ];
+
+    app.complete_session_delete(deleted.id, Ok(()));
+
+    assert_eq!(app.queued_messages.len(), 1);
+    assert_eq!(app.queued_messages[0].session_id, fallback.id);
+    assert_eq!(app.queued_messages[0].content, "keep with B");
+}
+
+#[test]
+fn sidebar_keyboard_selection_follows_project_sorted_display_order() {
+    let mut app = App::new();
+    let z_project = session("z folder", "/z", "idle");
+    let a_project = session("a folder", "/a", "idle");
+    app.available_sessions = vec![z_project.clone(), a_project.clone()];
+    app.sidebar_selected_session = Some(z_project.id);
+    app.sidebar_list_focused = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_key_event(key(KeyCode::Up, KeyModifiers::NONE), &sender());
+
+    assert_eq!(app.sidebar_selected_session, Some(a_project.id));
+}
+
+#[test]
+fn outside_click_and_hidden_sidebar_clear_focus_and_ctrl_b_toggles() {
+    let mut app = App::new();
+    let target = session("target", "/p", "idle");
+    app.available_sessions.push(target.clone());
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    let sender = sender();
+    app.handle_key_event(key(KeyCode::Char('f'), KeyModifiers::CONTROL), &sender);
+    assert!(app.sidebar_search_focused);
+    app.handle_mouse_event(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 40,
+        row: 10,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert!(!app.sidebar_search_focused);
+
+    app.sidebar_list_focused = true;
+    app.handle_key_event(key(KeyCode::Char('b'), KeyModifiers::CONTROL), &sender);
+    assert!(!app.sidebar_visible);
+    assert!(!app.sidebar_list_focused);
+    app.handle_key_event(key(KeyCode::Char('b'), KeyModifiers::NONE), &sender);
+    assert_eq!(app.input.buffer, "b");
+    app.handle_key_event(key(KeyCode::Char('b'), KeyModifiers::CONTROL), &sender);
+    assert!(app.sidebar_visible);
+    assert!(app.sidebar_list_focused);
+
+    *app.sidebar_area.lock().unwrap() = None;
+    app.sidebar_search_focused = true;
+    app.handle_terminal_resize(80);
+    assert!(!app.sidebar_search_focused);
+    app.sidebar_search_focused = true;
+    app.handle_key_event(key(KeyCode::Char('x'), KeyModifiers::NONE), &sender);
+    assert!(!app.sidebar_search_focused);
+    assert_eq!(app.sidebar_filter, "");
+    assert_eq!(app.input.buffer, "bx");
+}
+
+#[test]
+fn deleting_last_project_session_clears_active_transcript_and_model() {
+    let mut app = App::new();
+    let deleted = session("only one", "/p", "idle");
+    app.active_session_id = Some(deleted.id);
+    app.session_history_loading = true;
+    app.active_model = Some("provider/model".into());
+    app.transcript
+        .push(crate::TranscriptItem::User("old history".into()));
+    app.available_sessions.push(deleted.clone());
+
+    app.complete_session_delete(deleted.id, Ok(()));
+
+    assert_eq!(app.active_session_id, None);
+    assert_eq!(app.pending_session_switch, None);
+    assert!(app.transcript.items().is_empty());
+    assert_eq!(app.active_model, None);
+    assert!(!app.session_history_loading);
+}
+
+#[test]
+fn failed_delete_keeps_session_and_shows_error() {
+    let mut app = App::new();
+    let target = session("still here", "/p", "idle");
+    app.active_session_id = Some(target.id);
+    app.available_sessions.push(target.clone());
+
+    app.complete_session_delete(target.id, Err("server returned 409 Conflict".into()));
+
+    assert_eq!(app.available_sessions, vec![target]);
+    assert!(app.status_hint.as_deref().unwrap().contains("409"));
+}
+
+#[test]
+fn running_session_delete_is_disabled_in_sidebar() {
+    let mut app = App::new();
+    let target = session("busy", "/p", "running");
+    app.available_sessions.push(target.clone());
+    app.sidebar_selected_session = Some(target.id);
+    app.sidebar_list_focused = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender());
+
+    assert!(app.active_modal.is_none());
+    assert!(app.status_hint.as_deref().unwrap().contains("running"));
+}

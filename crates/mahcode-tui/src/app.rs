@@ -2,6 +2,7 @@
 //!
 //! [`App`] owns TUI state, handles events, and renders frames with Ratatui.
 
+use std::sync::Mutex;
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
@@ -214,6 +215,24 @@ pub struct App {
     pub session_title: String,
     /// Sessions offered by the sessions modal (live store or demo sessions).
     pub available_sessions: Vec<SessionSummary>,
+    /// Search text for the persistent project/session sidebar.
+    pub sidebar_filter: String,
+    /// Whether the persistent sessions sidebar is enabled.
+    pub sidebar_visible: bool,
+    /// Selected sidebar row, stable across catalog refreshes.
+    pub sidebar_selected_session: Option<SessionId>,
+    /// Whether keyboard input is currently directed to sidebar search.
+    pub sidebar_search_focused: bool,
+    /// Whether keyboard navigation and deletion are directed to the session list.
+    pub sidebar_list_focused: bool,
+    /// First sidebar row currently scrolled past.
+    pub sidebar_scroll: usize,
+    /// Session id awaiting confirmation in the delete dialog.
+    pub pending_delete_confirmation: Option<SessionId>,
+    /// Terminal rectangle from the most recently rendered sidebar frame.
+    pub(crate) sidebar_area: Mutex<Option<ratatui::layout::Rect>>,
+    /// Session id confirmed for asynchronous deletion by the CLI loop.
+    pub pending_session_delete: Option<SessionId>,
     /// Models explicitly configured on the connected daemon.
     pub available_models: Vec<ModelSummary>,
     /// Current working directory for the bottom status line.
@@ -296,6 +315,15 @@ impl Default for App {
             animation_tick: 0,
             session_title: "Interactive Session".to_string(),
             available_sessions: Vec::new(),
+            sidebar_filter: String::new(),
+            sidebar_visible: true,
+            sidebar_selected_session: None,
+            sidebar_search_focused: false,
+            sidebar_list_focused: false,
+            sidebar_scroll: 0,
+            pending_delete_confirmation: None,
+            sidebar_area: Mutex::new(None),
+            pending_session_delete: None,
             available_models: Vec::new(),
             cwd: String::new(),
             git_branch: String::new(),
@@ -318,75 +346,6 @@ impl Default for App {
             pending_permission_answer: None,
             subagent_views: std::collections::HashMap::new(),
             pending_assistant: None,
-        }
-    }
-}
-
-impl Clone for App {
-    fn clone(&self) -> Self {
-        Self {
-            theme: self.theme.clone(),
-            renderer: MarkdownRenderer::new(),
-            transcript: self.transcript.clone_without_selection(),
-            input: self.input.clone(),
-            command_suggestions: self.command_suggestions.clone(),
-            skill_suggestions: self.skill_suggestions.clone(),
-            available_skills: self.available_skills.clone(),
-            side_panel: self.side_panel,
-            active_modal: self.active_modal.clone(),
-            abort_state: self.abort_state,
-            connected: self.connected,
-            active_session_id: self.active_session_id,
-            subagents: self.subagents.clone(),
-            overseer_runs: self.overseer_runs.clone(),
-            active_model: self.active_model.clone(),
-            configured_default_model: self.configured_default_model.clone(),
-            pending_model_update: self.pending_model_update.clone(),
-            pending_new_session_model: self.pending_new_session_model.clone(),
-            modal_selected: self.modal_selected,
-            modal_filter: self.modal_filter.clone(),
-            session_token_usage: self.session_token_usage,
-            is_running: self.is_running,
-            provider_retry: self.provider_retry.clone(),
-            animation_tick: self.animation_tick,
-            session_title: self.session_title.clone(),
-            available_sessions: self.available_sessions.clone(),
-            available_models: self.available_models.clone(),
-            cwd: self.cwd.clone(),
-            git_branch: self.git_branch.clone(),
-            status_hint: self.status_hint.clone(),
-            status_hint_ttl: self.status_hint_ttl,
-            queued_messages: self.queued_messages.clone(),
-            queued_next_id: self.queued_next_id,
-            steering_messages: self.steering_messages.clone(),
-            awaiting_terminal_idle: self.awaiting_terminal_idle,
-            copy_to_clipboard: Box::new(crate::clipboard::copy_to_clipboard),
-            read_from_clipboard: Box::new(crate::clipboard::read_from_clipboard),
-            pending_mouse_down: None,
-            recent_paste: None,
-            pending_session_switch: self.pending_session_switch,
-            pending_session_create: self.pending_session_create,
-            session_history_loading: self.session_history_loading,
-            pending_session_rename: self.pending_session_rename.clone(),
-            pending_question_answer: self.pending_question_answer.clone(),
-            active_question_request: self.active_question_request.clone(),
-            pending_permission_answer: self.pending_permission_answer.clone(),
-            subagent_views: self
-                .subagent_views
-                .iter()
-                .map(|(id, view)| {
-                    (
-                        *id,
-                        SubagentViewState {
-                            transcript: view.transcript.clone_without_selection(),
-                            pending_assistant: view.pending_assistant.clone(),
-                            token_usage: view.token_usage,
-                            is_running: view.is_running,
-                        },
-                    )
-                })
-                .collect(),
-            pending_assistant: self.pending_assistant.clone(),
         }
     }
 }
@@ -430,6 +389,12 @@ impl std::fmt::Debug for App {
             .finish()
     }
 }
+
+#[path = "app_sessions_sidebar.rs"]
+pub(crate) mod app_sessions_sidebar;
+
+#[path = "app_clone.rs"]
+mod app_clone;
 
 // Modal and command-suggestion handling.
 #[path = "app_modal.rs"]
@@ -576,6 +541,9 @@ impl App {
         }
         if self.active_modal.is_some() {
             app_modal::handle_modal_key(self, key);
+            return;
+        }
+        if app_sessions_sidebar::handle_key(self, key) {
             return;
         }
 
@@ -885,7 +853,80 @@ impl App {
     /// or scrolling the transcript with the mouse wheel).
     pub fn handle_mouse_event(&mut self, mouse: crossterm::event::MouseEvent) {
         self.recent_paste = None;
+        if self.active_modal.is_none() {
+            match mouse.kind {
+                crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left)
+                    if app_sessions_sidebar::handle_mouse(self, mouse.column, mouse.row) =>
+                {
+                    return;
+                }
+                crossterm::event::MouseEventKind::ScrollUp
+                    if app_sessions_sidebar::contains(self, mouse.column, mouse.row) =>
+                {
+                    app_sessions_sidebar::scroll(self, true);
+                    return;
+                }
+                crossterm::event::MouseEventKind::ScrollDown
+                    if app_sessions_sidebar::contains(self, mouse.column, mouse.row) =>
+                {
+                    app_sessions_sidebar::scroll(self, false);
+                    return;
+                }
+                _ => {}
+            }
+        }
         app_mouse::handle_mouse_event(self, mouse);
+    }
+
+    /// Applies the result of a confirmed session deletion.
+    pub fn complete_session_delete(&mut self, id: SessionId, result: Result<(), String>) {
+        if let Err(error) = result {
+            self.status_hint = Some(format!("Could not delete session: {error}"));
+            self.status_hint_ttl = STATUS_HINT_TTL;
+            return;
+        }
+        let Some(deleted) = self
+            .available_sessions
+            .iter()
+            .find(|session| session.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        self.queued_messages
+            .retain(|message| message.session_id != id);
+        self.available_sessions.retain(|session| session.id != id);
+        if self.sidebar_selected_session == Some(id) {
+            self.sidebar_selected_session = None;
+        }
+        self.status_hint = Some("Session deleted".into());
+        self.status_hint_ttl = STATUS_HINT_TTL;
+        if self.active_session_id != Some(id) {
+            return;
+        }
+        let next = self
+            .available_sessions
+            .iter()
+            .find(|session| session.project == deleted.project)
+            .cloned();
+        if let Some(session) = next {
+            app_sessions_sidebar::prepare_session_switch(self, session.id, &session.title);
+            self.sidebar_selected_session = Some(session.id);
+        } else {
+            self.active_session_id = None;
+            self.pending_session_switch = None;
+            self.session_history_loading = false;
+            self.pending_assistant = None;
+            self.sidebar_selected_session = None;
+            self.session_title = "New session".into();
+            self.transcript = TranscriptState::default();
+            self.transcript.set_auto_scroll(true);
+            self.set_available_skills(Vec::new());
+            self.active_model = None;
+            self.input.model_label.clear();
+            self.session_token_usage = TokenUsage::default();
+            self.is_running = false;
+        }
     }
 
     /// Returns the in-progress assistant turn for `message_id`, creating it

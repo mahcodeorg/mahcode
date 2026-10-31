@@ -87,6 +87,15 @@ impl App {
                 // Keep the sessions switcher list updated across all sessions
                 // whenever a session is created or renamed.
                 app_modal::record_session_meta_event(self, &event);
+                if let SystemEvent::SessionStatusChanged { session_id, status } = &event {
+                    if let Some(session) = self
+                        .available_sessions
+                        .iter_mut()
+                        .find(|item| item.id == *session_id)
+                    {
+                        session.status = format!("{status:?}").to_lowercase();
+                    }
+                }
                 if app_modal::handle_subagent_event(self, &event) {
                     return;
                 }

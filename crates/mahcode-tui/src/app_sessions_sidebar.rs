@@ -1,0 +1,623 @@
+//! Persistent project/session sidebar state, rendering, and input handling.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use mahcode_core::SessionId;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span, Text};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
+
+use crate::app::App;
+use crate::modals::{QuestionState, SessionSummary, TuiModal};
+use crate::theme::TuiTheme;
+
+const DELETE_CONFIRM_TITLE: &str = "Delete session";
+
+impl App {
+    /// Clears sidebar focus when a resize makes its panel unavailable.
+    pub fn handle_terminal_resize(&mut self, columns: u16) {
+        let sidebar_min_width = if self.side_panel == crate::SidePanelMode::None {
+            96
+        } else {
+            120
+        };
+        if columns < sidebar_min_width || !self.sidebar_visible {
+            self.sidebar_search_focused = false;
+            self.sidebar_list_focused = false;
+            *self
+                .sidebar_area
+                .lock()
+                .expect("sidebar area lock not poisoned") = None;
+        }
+    }
+}
+
+/// Starts a clean view of another session before its persisted history loads.
+pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) {
+    app.active_session_id = Some(id);
+    app.pending_session_switch = Some(id);
+    app.session_title = if title.trim().is_empty() {
+        "Untitled session".into()
+    } else {
+        sanitize_terminal_text(title)
+    };
+    app.active_model = None;
+    app.input.model_label.clear();
+    app.session_history_loading = true;
+    app.pending_assistant = None;
+    app.transcript.clear();
+    app.session_token_usage = mahcode_core::TokenUsage::default();
+    app.is_running = false;
+    app.abort_state = crate::AbortState::Idle;
+    app.clear_provider_retry();
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SidebarRow {
+    Project(String),
+    Session(SessionId),
+}
+
+/// Sessions matching the sidebar search, preserving the catalog's recency order.
+pub(crate) fn filtered_sessions<'a>(
+    sessions: &'a [SessionSummary],
+    filter: &str,
+) -> Vec<&'a SessionSummary> {
+    let needle = filter.to_lowercase();
+    sessions
+        .iter()
+        .filter(|session| {
+            session.title.to_lowercase().contains(&needle)
+                || session.project.to_lowercase().contains(&needle)
+                || project_label(&session.project)
+                    .to_lowercase()
+                    .contains(&needle)
+        })
+        .collect()
+}
+
+/// Basename of a project path, with a useful fallback for missing metadata.
+pub(crate) fn project_label(path: &str) -> String {
+    let trimmed = path.trim_end_matches(std::path::MAIN_SEPARATOR);
+    std::path::Path::new(trimmed)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .map(sanitize_terminal_text)
+        .unwrap_or_else(|| {
+            if path.is_empty() {
+                "Unknown project".into()
+            } else {
+                sanitize_terminal_text(path)
+            }
+        })
+}
+
+fn sanitize_terminal_text(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
+}
+
+fn grouped_rows(sessions: &[&SessionSummary]) -> Vec<SidebarRow> {
+    let mut ordered = sessions.to_vec();
+    ordered.sort_by(|left, right| left.project.cmp(&right.project));
+    let distinct_paths: std::collections::BTreeSet<_> = sessions
+        .iter()
+        .map(|session| session.project.as_str())
+        .collect();
+    let mut basename_counts = std::collections::HashMap::new();
+    for path in &distinct_paths {
+        *basename_counts.entry(project_label(path)).or_insert(0usize) += 1;
+    }
+    let mut rows = Vec::new();
+    let mut previous = None;
+    for session in ordered {
+        if previous.as_deref() != Some(session.project.as_str()) {
+            let name = project_label(&session.project);
+            let duplicates = basename_counts.get(&name).copied().unwrap_or_default() > 1;
+            let label = if duplicates && !session.project.is_empty() {
+                let ordinal = distinct_paths
+                    .iter()
+                    .filter(|path| {
+                        project_label(path) == name && **path <= session.project.as_str()
+                    })
+                    .count();
+                let parent = std::path::Path::new(&session.project)
+                    .parent()
+                    .and_then(std::path::Path::file_name)
+                    .and_then(|parent| parent.to_str())
+                    .map(sanitize_terminal_text)
+                    .unwrap_or_else(|| "path".into());
+                format!("{name} · {parent} #{ordinal}")
+            } else {
+                name
+            };
+            rows.push(SidebarRow::Project(label));
+            previous = Some(session.project.clone());
+        }
+        rows.push(SidebarRow::Session(session.id));
+    }
+    rows
+}
+
+fn selected_session(app: &App) -> Option<SessionId> {
+    let filtered = filtered_sessions(&app.available_sessions, &app.sidebar_filter);
+    if let Some(id) = app.sidebar_selected_session
+        && filtered.iter().any(|session| session.id == id)
+    {
+        return Some(id);
+    }
+    app.active_session_id
+        .filter(|id| filtered.iter().any(|session| session.id == *id))
+        .or_else(|| ordered_session_ids(&filtered).first().copied())
+}
+
+fn ordered_session_ids(sessions: &[&SessionSummary]) -> Vec<SessionId> {
+    grouped_rows(sessions)
+        .into_iter()
+        .filter_map(|row| match row {
+            SidebarRow::Session(id) => Some(id),
+            SidebarRow::Project(_) => None,
+        })
+        .collect()
+}
+
+fn set_selected(app: &mut App, direction: i32) {
+    let filtered = filtered_sessions(&app.available_sessions, &app.sidebar_filter);
+    if filtered.is_empty() {
+        app.sidebar_selected_session = None;
+        return;
+    }
+    let ordered = ordered_session_ids(&filtered);
+    let current = selected_session(app)
+        .and_then(|id| ordered.iter().position(|candidate| *candidate == id))
+        .unwrap_or(0);
+    let next = if direction < 0 {
+        current.saturating_sub(1)
+    } else {
+        (current + 1).min(ordered.len().saturating_sub(1))
+    };
+    app.sidebar_selected_session = Some(ordered[next]);
+    let rows = grouped_rows(&filtered);
+    let selected_row = rows
+        .iter()
+        .position(|row| *row == SidebarRow::Session(ordered[next]))
+        .unwrap_or(0);
+    let area = *app
+        .sidebar_area
+        .lock()
+        .expect("sidebar area lock not poisoned");
+    let visible_height = area.map_or(0, |area| area.height.saturating_sub(6) as usize);
+    if selected_row < app.sidebar_scroll {
+        app.sidebar_scroll = selected_row;
+    } else if visible_height > 0
+        && selected_row >= app.sidebar_scroll.saturating_add(visible_height)
+    {
+        app.sidebar_scroll = selected_row.saturating_sub(visible_height.saturating_sub(1));
+    }
+}
+
+fn select_session(app: &mut App, id: SessionId) {
+    if app.active_session_id == Some(id) {
+        app.sidebar_search_focused = false;
+        return;
+    }
+    let Some(summary) = app
+        .available_sessions
+        .iter()
+        .find(|session| session.id == id)
+    else {
+        return;
+    };
+    prepare_session_switch(app, id, &display_title(summary));
+    app.sidebar_selected_session = Some(id);
+    app.sidebar_search_focused = false;
+}
+
+fn display_title(session: &SessionSummary) -> String {
+    if session.title.trim().is_empty() {
+        "Untitled session".to_string()
+    } else {
+        sanitize_terminal_text(&session.title)
+    }
+}
+
+pub(crate) fn request_delete(app: &mut App, id: SessionId) {
+    let Some(session) = app
+        .available_sessions
+        .iter()
+        .find(|session| session.id == id)
+    else {
+        return;
+    };
+    if session.status.eq_ignore_ascii_case("running") {
+        app.status_hint = Some("A running session cannot be deleted".into());
+        app.status_hint_ttl = super::STATUS_HINT_TTL;
+        return;
+    }
+    let prompt = format!(
+        "Are you sure you want to delete \"{}\" and its child sessions and conversation data?",
+        display_title(session)
+    );
+    app.sidebar_selected_session = Some(id);
+    app.pending_delete_confirmation = Some(id);
+    app.active_modal = Some(TuiModal::Question(QuestionState::single(
+        DELETE_CONFIRM_TITLE,
+        prompt,
+        vec!["Yes, delete permanently".into(), "No, cancel".into()],
+    )));
+    app.modal_selected = 0;
+}
+
+pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
+    if key.code == KeyCode::Char('b') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        app.sidebar_visible = !app.sidebar_visible;
+        app.sidebar_search_focused = false;
+        app.sidebar_list_focused = app.sidebar_visible;
+        return true;
+    }
+    let visible = app.sidebar_visible
+        && app
+            .sidebar_area
+            .lock()
+            .expect("sidebar area lock not poisoned")
+            .is_some();
+    if !visible {
+        app.sidebar_search_focused = false;
+        app.sidebar_list_focused = false;
+    }
+    let focus_shortcut =
+        key.code == KeyCode::Char('f') && key.modifiers.contains(KeyModifiers::CONTROL);
+    if focus_shortcut && visible {
+        app.sidebar_search_focused = true;
+        app.sidebar_list_focused = false;
+        return true;
+    }
+    if (key.code == KeyCode::Delete
+        || (key.code == KeyCode::Backspace && key.modifiers.contains(KeyModifiers::SUPER)))
+        && visible
+        && app.sidebar_list_focused
+    {
+        if let Some(id) = app.sidebar_selected_session {
+            request_delete(app, id);
+        }
+        return true;
+    }
+    if app.sidebar_list_focused && visible {
+        match key.code {
+            KeyCode::Enter => {
+                if let Some(id) = selected_session(app) {
+                    select_session(app, id);
+                }
+                return true;
+            }
+            KeyCode::Up => {
+                set_selected(app, -1);
+                return true;
+            }
+            KeyCode::Down => {
+                set_selected(app, 1);
+                return true;
+            }
+            KeyCode::Esc => {
+                app.sidebar_list_focused = false;
+                return true;
+            }
+            _ => {}
+        }
+        app.sidebar_list_focused = false;
+    }
+    if !app.sidebar_search_focused || !visible {
+        return false;
+    }
+    match key.code {
+        KeyCode::Esc => app.sidebar_search_focused = false,
+        KeyCode::Enter => {
+            if let Some(id) = selected_session(app) {
+                select_session(app, id);
+                app.sidebar_list_focused = true;
+            }
+        }
+        KeyCode::Up => set_selected(app, -1),
+        KeyCode::Down => set_selected(app, 1),
+        KeyCode::Backspace => {
+            app.sidebar_filter.pop();
+            app.sidebar_selected_session = None;
+            app.sidebar_scroll = 0;
+        }
+        KeyCode::Char(character)
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) =>
+        {
+            app.sidebar_filter.push(character);
+            app.sidebar_selected_session = None;
+            app.sidebar_scroll = 0;
+        }
+        _ => {}
+    }
+    true
+}
+
+pub(crate) fn contains(app: &App, column: u16, row: u16) -> bool {
+    app.sidebar_visible
+        && app
+            .sidebar_area
+            .lock()
+            .expect("sidebar area lock not poisoned")
+            .is_some_and(|area| {
+                column >= area.x
+                    && column < area.x.saturating_add(area.width)
+                    && row >= area.y
+                    && row < area.y.saturating_add(area.height)
+            })
+}
+
+pub(crate) fn handle_mouse(app: &mut App, column: u16, row: u16) -> bool {
+    let area = *app
+        .sidebar_area
+        .lock()
+        .expect("sidebar area lock not poisoned");
+    let Some(area) = area.filter(|_| app.sidebar_visible) else {
+        app.sidebar_search_focused = false;
+        app.sidebar_list_focused = false;
+        return false;
+    };
+    if column < area.x
+        || column >= area.x.saturating_add(area.width)
+        || row < area.y
+        || row >= area.y.saturating_add(area.height)
+    {
+        app.sidebar_search_focused = false;
+        app.sidebar_list_focused = false;
+        return false;
+    }
+    let rows = grouped_rows(&filtered_sessions(
+        &app.available_sessions,
+        &app.sidebar_filter,
+    ));
+    let search_y = area.y.saturating_add(1);
+    if row == search_y {
+        app.sidebar_search_focused = true;
+        app.sidebar_list_focused = false;
+        return true;
+    }
+    app.sidebar_search_focused = false;
+    app.sidebar_list_focused = true;
+    let visible_height = area.height.saturating_sub(6) as usize;
+    let offset = visible_offset(&rows, visible_height, app.sidebar_scroll);
+    let list_y = area.y.saturating_add(3);
+    let index = row.saturating_sub(list_y) as usize + offset;
+    match rows.get(index) {
+        Some(SidebarRow::Session(id)) => select_session(app, *id),
+        Some(SidebarRow::Project(_)) | None => {}
+    }
+    true
+}
+
+pub(crate) fn scroll(app: &mut App, up: bool) {
+    if up {
+        app.sidebar_scroll = app.sidebar_scroll.saturating_sub(3);
+    } else {
+        app.sidebar_scroll = app.sidebar_scroll.saturating_add(3);
+    }
+}
+
+fn visible_offset(rows: &[SidebarRow], visible_height: usize, requested: usize) -> usize {
+    rows.len()
+        .saturating_sub(visible_height.max(1))
+        .min(requested)
+}
+
+pub(crate) fn handle_delete_confirmation(app: &mut App, key: KeyEvent) -> bool {
+    let is_delete = matches!(app.active_modal, Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE);
+    if !is_delete {
+        return false;
+    }
+    match key.code {
+        KeyCode::Esc => {
+            app.active_modal = None;
+            app.pending_delete_confirmation = None;
+        }
+        KeyCode::Up | KeyCode::Down => {
+            app.modal_selected = 1usize.saturating_sub(app.modal_selected.min(1));
+            if let Some(TuiModal::Question(question)) = app.active_modal.as_mut() {
+                question.focused = app.modal_selected;
+            }
+        }
+        KeyCode::Enter => {
+            let selected = app.modal_selected;
+            if selected == 0 {
+                if let Some(id) = app.pending_delete_confirmation.take() {
+                    app.pending_session_delete = Some(id);
+                }
+            }
+            app.active_modal = None;
+            app.pending_delete_confirmation = None;
+            app.modal_selected = 0;
+        }
+        _ => {}
+    }
+    true
+}
+
+pub(crate) struct SidebarRenderState<'a> {
+    pub(crate) theme: &'a TuiTheme,
+    pub(crate) sessions: &'a [SessionSummary],
+    pub(crate) filter: &'a str,
+    pub(crate) selected: Option<SessionId>,
+    pub(crate) active: Option<SessionId>,
+    pub(crate) focused: bool,
+    pub(crate) tick: u64,
+    pub(crate) scroll: usize,
+}
+
+pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>) {
+    let SidebarRenderState {
+        theme,
+        sessions,
+        filter,
+        selected,
+        active,
+        focused,
+        tick,
+        scroll,
+    } = state;
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let border = if focused { theme.accent } else { theme.border };
+    let block = Block::default()
+        .title(" Sessions ")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border));
+    let inner = block.inner(area);
+    block.render(area, buf);
+    if inner.height == 0 || inner.width == 0 {
+        return;
+    }
+    let search_text = if filter.is_empty() {
+        "Search sessions"
+    } else {
+        filter
+    };
+    let mut lines = vec![Line::from(vec![
+        Span::styled("⌕ ", Style::default().fg(theme.accent)),
+        Span::styled(
+            format!(
+                "{}{}",
+                search_text,
+                if focused && tick % 20 < 10 { "▏" } else { "" }
+            ),
+            Style::default().fg(if filter.is_empty() {
+                theme.text_muted
+            } else {
+                theme.text_primary
+            }),
+        ),
+    ])];
+    lines.push(Line::from(Span::styled(
+        "────────────",
+        Style::default().fg(theme.border),
+    )));
+    let filtered = filtered_sessions(sessions, filter);
+    let rows = grouped_rows(&filtered);
+    let viewport_height = inner.height.saturating_sub(4) as usize;
+    let offset = visible_offset(&rows, viewport_height, scroll);
+    if filtered.is_empty() {
+        lines.push(Line::from(Span::styled(
+            if filter.is_empty() {
+                "No sessions yet"
+            } else {
+                "No matches"
+            },
+            Style::default().fg(theme.text_muted),
+        )));
+    }
+    for row in rows.iter().skip(offset).take(viewport_height) {
+        match row {
+            SidebarRow::Project(label) => lines.push(Line::from(Span::styled(
+                truncate_project_label(label, inner.width.saturating_sub(2) as usize),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ))),
+            SidebarRow::Session(id) => {
+                let Some(session) = filtered.iter().find(|session| session.id == *id) else {
+                    continue;
+                };
+                let active_row = active == Some(*id);
+                let selected_row = selected == Some(*id);
+                let spinner = if session.status.eq_ignore_ascii_case("running") {
+                    ["◐", "◓", "◑", "◒"][tick as usize % 4]
+                } else {
+                    "·"
+                };
+                let title = truncate(
+                    &display_title(session),
+                    inner.width.saturating_sub(5) as usize,
+                );
+                let style = if selected_row {
+                    Style::default().fg(theme.bg).bg(theme.accent)
+                } else if active_row {
+                    Style::default()
+                        .fg(theme.text_primary)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.text_muted)
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(if active_row { "›" } else { " " }, style),
+                    Span::styled(
+                        spinner,
+                        Style::default().fg(if session.status.eq_ignore_ascii_case("running") {
+                            theme.warning
+                        } else {
+                            theme.text_muted
+                        }),
+                    ),
+                    Span::styled(" ", style),
+                    Span::styled(title, style),
+                ]));
+            }
+        }
+    }
+    if inner.height > 2 {
+        lines.push(Line::from(Span::styled("", Style::default())));
+        lines.push(Line::from(Span::styled(
+            "ctrl+f search · ctrl+b",
+            Style::default().fg(theme.text_muted),
+        )));
+        lines.push(Line::from(Span::styled(
+            "list focus: del/cmd+bksp",
+            Style::default().fg(theme.text_muted),
+        )));
+    }
+    Paragraph::new(Text::from(lines))
+        .scroll((0, 0))
+        .render(inner, buf);
+}
+
+fn truncate(value: &str, width: usize) -> String {
+    let mut chars = value.chars();
+    let text: String = chars.by_ref().take(width).collect();
+    if chars.next().is_some() && width > 1 {
+        format!("{}…", text.chars().take(width - 1).collect::<String>())
+    } else {
+        text
+    }
+}
+
+fn truncate_project_label(value: &str, width: usize) -> String {
+    let Some((name, suffix)) = value.split_once(" · ") else {
+        return truncate(value, width);
+    };
+    if value.chars().count() <= width {
+        return value.to_string();
+    }
+    let suffix_width = suffix.chars().count().min(width.saturating_sub(1));
+    let name_width = width.saturating_sub(suffix_width + 1);
+    let suffix_text: String = suffix
+        .chars()
+        .rev()
+        .take(suffix_width)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    format!("{}·{}", truncate(name, name_width), suffix_text)
+}
+
+#[cfg(test)]
+#[path = "app_sessions_sidebar_tests.rs"]
+mod tests;

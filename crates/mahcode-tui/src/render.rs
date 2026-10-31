@@ -61,11 +61,32 @@ impl App {
             view_only: matches!(self.side_panel, SidePanelMode::Subagent(_)),
         }
         .wrapped_row_count(composer_width);
-        let areas = crate::layout::layout_with_input_rows(
+        let areas = crate::layout::layout_with_input_rows_and_sidebar(
             area,
             (self.side_panel != SidePanelMode::None).then_some(self.side_panel),
             composer_rows,
+            self.sidebar_visible,
         );
+        *self
+            .sidebar_area
+            .lock()
+            .expect("sidebar area lock not poisoned") = areas.sessions_sidebar;
+        if let Some(sidebar) = areas.sessions_sidebar {
+            crate::app::app_sessions_sidebar::render(
+                sidebar,
+                buf,
+                crate::app::app_sessions_sidebar::SidebarRenderState {
+                    theme: &self.theme,
+                    sessions: &self.available_sessions,
+                    filter: &self.sidebar_filter,
+                    selected: self.sidebar_selected_session.or(self.active_session_id),
+                    active: self.active_session_id,
+                    focused: self.sidebar_search_focused,
+                    tick: self.input.tick,
+                    scroll: self.sidebar_scroll,
+                },
+            );
+        }
 
         // ---- top header bar ----
         let dot_color = if self.connected {

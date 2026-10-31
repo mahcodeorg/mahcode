@@ -19,7 +19,8 @@ fn layout_splits_into_header_body_input_and_status_bands() {
     // Body: transcript below the header gap
     // (40 rows - 1 header - 1 header gap - 1 gap above input - 5 input - 1 gap below input - 1 status = 30),
     // starting at row 2.
-    assert_eq!(areas.transcript, Rect::new(0, 2, 100, 30));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.transcript, Rect::new(28, 2, 72, 30));
     assert_eq!(areas.side_drawer, None);
     // Input card: 5 rows; gap: 1 row; status line: 1 row at the very bottom.
     assert_eq!(areas.input, Rect::new(0, 33, 100, 5));
@@ -27,17 +28,12 @@ fn layout_splits_into_header_body_input_and_status_bands() {
 }
 
 #[test]
-fn layout_side_drawer_takes_twenty_eight_percent_of_body() {
+fn right_drawer_keeps_priority_when_there_is_not_room_for_both_panels() {
     let areas = layout(full_area(), Some(SidePanelMode::Telemetry));
 
-    let drawer = areas.side_drawer.expect("drawer present for a side panel");
-    assert_eq!(areas.header, Rect::new(0, 0, 100, 1));
-    // 28% of 100 columns is 28, clamped up to the 30 column minimum.
+    assert_eq!(areas.sessions_sidebar, None);
     assert_eq!(areas.transcript, Rect::new(0, 2, 70, 30));
-    assert_eq!(drawer, Rect::new(70, 2, 30, 30));
-    assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
-    assert_eq!(drawer.y, areas.transcript.y);
-    assert_eq!(drawer.height, areas.transcript.height);
+    assert_eq!(areas.side_drawer, Some(Rect::new(70, 2, 30, 30)));
 }
 
 #[test]
@@ -45,21 +41,22 @@ fn layout_side_drawer_is_28_percent_on_wide_terminals() {
     let areas = layout(Rect::new(0, 0, 200, 40), Some(SidePanelMode::Telemetry));
 
     let drawer = areas.side_drawer.expect("drawer present for a side panel");
-    // 28% of 200 columns is 56, above the 30 column minimum.
+    // The left browser gets 28 columns; the right drawer uses 28% of what remains.
     assert_eq!(areas.header, Rect::new(0, 0, 200, 1));
-    assert_eq!(areas.transcript, Rect::new(0, 2, 144, 30));
-    assert_eq!(drawer, Rect::new(144, 2, 56, 30));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.transcript, Rect::new(28, 2, 124, 30));
+    assert_eq!(drawer, Rect::new(152, 2, 48, 30));
     assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
     assert_eq!(drawer.y, areas.transcript.y);
     assert_eq!(drawer.height, areas.transcript.height);
 }
 
 #[test]
-fn layout_hides_drawer_when_no_side_panel() {
+fn layout_keeps_sidebar_when_no_right_drawer_is_open() {
     let areas = layout(full_area(), None);
-    assert_eq!(areas.transcript.width, full_area().width);
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.transcript.width, 72);
     assert_eq!(areas.side_drawer, None);
-    // The transcript starts below the header and its 1-row gap.
     assert_eq!(areas.transcript.y, areas.header.y.saturating_add(2));
 }
 
@@ -76,14 +73,49 @@ fn layout_clamps_to_small_areas_without_panicking() {
 }
 
 #[test]
-fn layout_still_splits_body_into_transcript_and_drawer_on_tiny_terminals() {
+fn layout_hides_sidebar_and_drawer_on_narrow_terminals() {
     let areas = layout(Rect::new(0, 0, 80, 8), Some(SidePanelMode::Telemetry));
 
     assert_eq!(areas.header, Rect::new(0, 0, 80, 1));
-    // 28% of 80 is 22, clamped up to the 30 column minimum; body shrinks to 0
-    // rows once the header gap is accounted for.
-    assert_eq!(areas.transcript, Rect::new(0, 2, 50, 0));
-    assert_eq!(areas.side_drawer, Some(Rect::new(50, 2, 30, 0)));
+    assert_eq!(areas.sessions_sidebar, None);
+    assert_eq!(areas.transcript, Rect::new(0, 2, 80, 0));
+    assert_eq!(areas.side_drawer, None);
+}
+
+#[test]
+fn sidebar_appears_at_the_minimum_width_threshold() {
+    let areas = layout(Rect::new(0, 0, 96, 20), None);
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 10)));
+    assert_eq!(areas.transcript.width, 68);
+}
+
+#[test]
+fn toggling_sidebar_keeps_composer_and_question_geometry_full_width() {
+    let area = Rect::new(0, 0, 180, 50);
+    let shown = layout_with_input_rows_and_sidebar(area, None, 3, true);
+    let hidden = layout_with_input_rows_and_sidebar(area, None, 3, false);
+
+    assert!(shown.sessions_sidebar.is_some());
+    assert_eq!(hidden.sessions_sidebar, None);
+    assert_eq!(shown.input, hidden.input);
+    assert_eq!(
+        shown.input,
+        Rect::new(0, shown.input.y, 180, shown.input.height)
+    );
+    assert_eq!(shown.header, hidden.header);
+    assert_eq!(shown.status, hidden.status);
+
+    let question_popup = modal_rect(area, 80, 65, 40, area.width, 10, area.height);
+    assert_eq!(question_popup.x, (area.width - question_popup.width) / 2);
+    assert_eq!(question_popup.y, (area.height - question_popup.height) / 2);
+}
+
+#[test]
+fn sidebar_and_right_drawer_coexist_at_120_columns() {
+    let areas = layout(Rect::new(0, 0, 120, 40), Some(SidePanelMode::Telemetry));
+    assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 30)));
+    assert_eq!(areas.transcript, Rect::new(28, 2, 62, 30));
+    assert_eq!(areas.side_drawer, Some(Rect::new(90, 2, 30, 30)));
 }
 
 #[test]

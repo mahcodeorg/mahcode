@@ -20,6 +20,8 @@ use crate::app::SidePanelMode;
 pub struct LayoutAreas {
     /// Top header bar, one row tall: connection dot and the session title.
     pub header: Rect,
+    /// Persistent project/session browser. Hidden below 96 columns.
+    pub sessions_sidebar: Option<Rect>,
     /// Main transcript viewport (left column), spanning every row below the
     /// header and above the input band. Expands to the full body width when
     /// the side panel is `None`.
@@ -54,7 +56,16 @@ pub struct LayoutAreas {
 ///
 /// Never: [`Layout::split`] returns exactly one rectangle per constraint.
 pub fn layout(area: Rect, side_panel: Option<SidePanelMode>) -> LayoutAreas {
-    layout_inner(area, side_panel, 5)
+    layout_inner(area, side_panel, 5, true)
+}
+
+/// Split the screen while allowing the sessions browser to be hidden.
+pub fn layout_with_sidebar(
+    area: Rect,
+    side_panel: Option<SidePanelMode>,
+    sidebar_visible: bool,
+) -> LayoutAreas {
+    layout_inner(area, side_panel, 5, sidebar_visible)
 }
 
 /// Split the screen like [`layout`], growing the composer to accommodate
@@ -66,15 +77,30 @@ pub fn layout_with_input_rows(
     side_panel: Option<SidePanelMode>,
     wrapped_input_rows: usize,
 ) -> LayoutAreas {
+    layout_with_input_rows_and_sidebar(area, side_panel, wrapped_input_rows, true)
+}
+
+/// Split the screen with a growing composer and optional sessions browser.
+pub fn layout_with_input_rows_and_sidebar(
+    area: Rect,
+    side_panel: Option<SidePanelMode>,
+    wrapped_input_rows: usize,
+    sidebar_visible: bool,
+) -> LayoutAreas {
     let desired_input_height = (wrapped_input_rows.min(u16::MAX as usize) as u16)
         .saturating_add(3)
         .max(5);
     let max_input_height = area.height.saturating_sub(7).max(3);
     let input_height = desired_input_height.min(max_input_height).max(3);
-    layout_inner(area, side_panel, input_height)
+    layout_inner(area, side_panel, input_height, sidebar_visible)
 }
 
-fn layout_inner(area: Rect, side_panel: Option<SidePanelMode>, input_height: u16) -> LayoutAreas {
+fn layout_inner(
+    area: Rect,
+    side_panel: Option<SidePanelMode>,
+    input_height: u16,
+    sidebar_visible: bool,
+) -> LayoutAreas {
     let bands = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -92,27 +118,37 @@ fn layout_inner(area: Rect, side_panel: Option<SidePanelMode>, input_height: u16
     let input = bands[4];
     let status = bands[6];
 
-    let (transcript, side_drawer) = match side_panel {
-        Some(_) => {
-            // 28% of the body for the drawer, never below 30 columns;
-            // the transcript takes the remainder (72% on typical sizes).
-            let drawer_width = (f64::from(body.width) * 0.28).round() as u16;
-            let drawer_width = drawer_width.max(30).min(body.width);
-            let transcript_width = body.width.saturating_sub(drawer_width);
-            let parts = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([
-                    Constraint::Length(transcript_width),
-                    Constraint::Length(drawer_width),
-                ])
-                .split(body);
-            (parts[0], Some(parts[1]))
-        }
-        None => (body, None),
+    let sidebar_min_width = if side_panel.is_some() { 120 } else { 96 };
+    let show_sidebar = sidebar_visible && body.width >= sidebar_min_width;
+    let sidebar_width = if show_sidebar { 28.min(body.width) } else { 0 };
+    let remaining = body.width.saturating_sub(sidebar_width);
+    let show_drawer = side_panel.is_some() && remaining >= 90;
+    let drawer_width = if show_drawer {
+        ((f64::from(remaining) * 0.28).round() as u16)
+            .max(30)
+            .min(remaining)
+    } else {
+        0
     };
+    let transcript_width = remaining.saturating_sub(drawer_width);
+    let mut constraints = vec![
+        Constraint::Length(sidebar_width),
+        Constraint::Length(transcript_width),
+    ];
+    if show_drawer {
+        constraints.push(Constraint::Length(drawer_width));
+    }
+    let parts = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints(constraints)
+        .split(body);
+    let sessions_sidebar = show_sidebar.then_some(parts[0]);
+    let transcript = parts[1];
+    let side_drawer = if show_drawer { Some(parts[2]) } else { None };
 
     LayoutAreas {
         header,
+        sessions_sidebar,
         transcript,
         side_drawer,
         input,

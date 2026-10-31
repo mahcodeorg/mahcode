@@ -49,6 +49,10 @@ use project_session::{create_session_for_current_project, resolve_or_create_sess
 #[path = "model_discovery.rs"]
 mod model_discovery;
 use model_discovery::{apply_session_model, refresh_model_catalog, validate_model_override};
+#[path = "session_catalog.rs"]
+mod session_catalog;
+#[path = "session_switch.rs"]
+mod session_switch;
 #[path = "skill_refresh.rs"]
 mod skill_refresh;
 
@@ -265,22 +269,14 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         }
     }
 
-    // Populate the sessions modal from the daemon's session store so the
-    // user can switch between existing sessions.
-    if let Ok(sessions) =
-        get_json::<Vec<SessionRecord>>(&http_client, &format!("{base_url}/api/sessions")).await
-    {
-        app.available_sessions = sessions
-            .into_iter()
-            .rev()
-            .map(|session| SessionSummary {
-                id: session.id,
-                title: session.title.unwrap_or_default(),
-                project: String::new(),
-                status: format!("{:?}", session.status).to_lowercase(),
-            })
-            .collect();
-        if let Some(active) = app.available_sessions.iter().find(|s| s.id == session_id) {
+    // Populate the project-aware top-level session catalog for the sidebar and modal.
+    if let Ok(sessions) = session_catalog::load(&http_client, &base_url).await {
+        app.available_sessions = sessions;
+        if let Some(active) = app
+            .available_sessions
+            .iter()
+            .find(|session| session.id == session_id)
+        {
             if !active.title.trim().is_empty() {
                 app.session_title = active.title.clone();
             }
@@ -341,6 +337,10 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         tokio::sync::mpsc::unbounded_channel::<(SessionId, String)>();
     let (model_update_result_tx, mut model_update_result_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<(), String>>();
+    let (catalog_tx, mut catalog_rx) =
+        tokio::sync::mpsc::unbounded_channel::<Result<Vec<SessionSummary>, String>>();
+    let (delete_tx, mut delete_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<(), String>)>();
     let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
     let update_client = http_client.clone();
     let update_base_url = base_url.clone();
@@ -382,6 +382,27 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         }
     });
 
+    let process_session_switch =
+        |app: &mut App,
+         subscribed_session: &mut Option<SessionId>,
+         pending_models: &std::collections::HashMap<SessionId, String>,
+         skills: &mut skill_refresh::SkillRefreshWorker| {
+            session_switch::process(
+                app,
+                session_switch::SessionSwitchContext {
+                    subscribed_session,
+                    sender: &sender,
+                    client: &http_client,
+                    base_url: &base_url,
+                    config,
+                    pending_models,
+                    model_tx: &model_tx,
+                    switch_tx: &switch_tx,
+                    skills,
+                },
+            );
+        };
+
     loop {
         terminal
             .draw(|frame| app.render(frame))
@@ -390,6 +411,9 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         tokio::select! {
             msg = client.next() => match msg {
                 Some(msg) => {
+                    if session_catalog::should_refresh(&msg) {
+                        session_catalog::request_refresh(&catalog_tx, http_client.clone(), base_url.clone());
+                    }
                     if let Some(session_id) =
                         skill_refresh::completed_active_session(&msg, app.active_session_id)
                     {
@@ -465,82 +489,45 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         let _ = model_update_tx.send((model_session, model_id));
                     }
 
-                    if app.active_session_id.is_none() {
-                        subscribed_session = None;
-                    }
-
-                    // A session switch made in the Sessions modal (or a newly
-                    // allocated session id): re-subscribe the WebSocket and
-                    // load its persisted message history into the transcript.
-                    let explicit_session_switch = app.pending_session_switch.take();
-                    let switch_target = explicit_session_switch.or_else(|| {
-                        (app.active_session_id != subscribed_session)
-                            .then_some(app.active_session_id)
-                            .flatten()
-                    });
-                    if let Some(new_id) = switch_target {
-                        // A modal-selected session has persisted history. A
-                        // freshly allocated TUI session has none yet, and its
-                        // first user message is already in the transcript.
-                        let load_history = explicit_session_switch.is_some();
-                        app.session_history_loading = load_history;
-                        app.set_available_skills(Vec::new());
-                        let default_model = config
-                            .selected_model()
-                            .filter(|id| app.available_models.iter().any(|model| model.id == *id));
-                        let pending_model = pending_model_selections
-                            .get(&new_id)
-                            .map(String::as_str);
-apply_session_model(
-                            &mut app,
-                            config.model_override.as_deref().or(pending_model),
-                            default_model,
-                        );
-                        // Mark the target immediately so the key handler does
-                        // not schedule this same switch repeatedly.
-                        subscribed_session = Some(new_id);
-                        if !load_history {
-                            sender.send(WsCommand::Subscribe {
-                                session_id: Some(new_id),
-                            });
-                        }
-                        let tx = model_tx.clone();
+                    if let Some(delete_id) = app.pending_session_delete.take() {
+                        let tx = delete_tx.clone();
                         let client = http_client.clone();
-                        let model_base_url = base_url.clone();
+                        let url = base_url.clone();
                         tokio::spawn(async move {
-                            let result = get_json::<SessionRecord>(
-                                &client,
-                                &format!("{model_base_url}/api/sessions/{new_id}"),
-                            ).await;
-                            let _ = tx.send((new_id, result));
+                            let result = match client.delete(format!("{url}/api/sessions/{delete_id}")).send().await {
+                                Ok(response) if response.status().is_success() => Ok(()),
+                                Ok(response) => Err(format!("server returned {}", response.status())),
+                                Err(error) => Err(error.to_string()),
+                            };
+                            let _ = tx.send((delete_id, result));
                         });
-                        if load_history {
-                            let tx = switch_tx.clone();
-                            let client = http_client.clone();
-                            let history_base_url = base_url.clone();
-                            tokio::spawn(async move {
-                                let result = get_json::<Vec<MessageRecord>>(
-                                    &client,
-                                    &format!("{history_base_url}/api/sessions/{new_id}/messages"),
-                                )
-                                .await;
-                                let _ = tx.send((new_id, result));
-                            });
-                        }
-                        skill_refresh.request(new_id);
                     }
+                    process_session_switch(
+                        &mut app,
+                        &mut subscribed_session,
+                        &pending_model_selections,
+                        &mut skill_refresh,
+                    );
                 }
                 Ok(TuiEvent::Mouse(mouse)) => {
                     app.handle_mouse_event(mouse);
+                    process_session_switch(
+                        &mut app,
+                        &mut subscribed_session,
+                        &pending_model_selections,
+                        &mut skill_refresh,
+                    );
                 }
+                Ok(TuiEvent::Resize(columns, _)) => app.handle_terminal_resize(columns),
                 Ok(TuiEvent::Tick) => {
                     app.tick();
-                    if app.is_running {
+                    if app.is_running
+                        || app.available_sessions.iter().any(|session| session.status == "running")
+                    {
                         app.animation_tick = app.animation_tick.wrapping_add(1);
                     }
                 }
                 Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
-                Ok(_) => {}
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
             Some((new_id, result)) = switch_rx.recv() => {
@@ -566,6 +553,27 @@ apply_session_model(
                 if app.active_session_id == Some(new_id) {
                     app.set_available_skills(skills);
                 }
+            },
+            Some(catalog) = catalog_rx.recv() => {
+                match catalog {
+                    Ok(mut sessions) => {
+                        session_catalog::preserve_live_statuses(&mut sessions, &app.available_sessions);
+                        app.available_sessions = sessions;
+                        if let Some(active) = app.active_session_id {
+                            app.sidebar_selected_session = Some(active);
+                        }
+                    }
+                    Err(error) => tracing::debug!(%error, "could not refresh TUI session catalog"),
+                }
+            },
+            Some((deleted_id, result)) = delete_rx.recv() => {
+                app.complete_session_delete(deleted_id, result);
+                process_session_switch(
+                    &mut app,
+                    &mut subscribed_session,
+                    &pending_model_selections,
+                    &mut skill_refresh,
+                );
             },
             Some((new_id, result)) = model_rx.recv() => {
                 if app.active_session_id == Some(new_id) {
@@ -759,7 +767,7 @@ pub async fn handle_run(
     let host = config.server_host();
     let port = config.server_port();
     let base_url = format!("http://{host}:{port}");
-refresh_model_catalog(&base_url).await;
+    refresh_model_catalog(&base_url).await;
     validate_model_override(&base_url, config.model_override.as_deref()).await?;
     let ws_url = format!("ws://{host}:{port}/api/ws");
     let session_id = match continued_session {

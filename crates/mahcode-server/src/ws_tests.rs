@@ -11,7 +11,9 @@ use std::time::Duration;
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use mahcode_agent::{CancellationToken, SkillRegistry};
-use mahcode_core::{EventBus, Message, MessageId, Role, Session, SessionId, SystemEvent};
+use mahcode_core::{
+    EventBus, Message, MessageId, Role, Session, SessionId, SessionStatus, SystemEvent,
+};
 use tempfile::TempDir;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
@@ -224,8 +226,22 @@ async fn subscribe_acknowledges_and_filters_events() {
     let result = tokio::time::timeout(Duration::from_millis(250), read_text(&mut read_b)).await;
     assert!(
         result.is_err(),
-        "client B must not receive events for session A"
+        "client B must not receive transcript events for session A"
     );
+
+    // Lightweight status metadata is global so the sidebar can update every row.
+    bus.publish(SystemEvent::SessionStatusChanged {
+        session_id: session_a,
+        status: SessionStatus::Running,
+    })
+    .expect("status event is published");
+    let frame = read_text(&mut read_b).await;
+    let message: ServerMessage = serde_json::from_str(&frame).expect("status event is JSON");
+    assert!(matches!(
+        message,
+        ServerMessage::Event(SystemEvent::SessionStatusChanged { session_id, status: SessionStatus::Running })
+            if session_id == session_a
+    ));
 }
 
 #[tokio::test]

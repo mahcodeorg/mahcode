@@ -29,6 +29,10 @@ pub enum ServerError {
     #[error("session not found: {0}")]
     NotFoundSession(String),
 
+    /// A running session cannot be deleted.
+    #[error("session is running and cannot be deleted: {0}")]
+    RunningSession(String),
+
     /// A project with the given id does not exist.
     #[error("project not found: {0}")]
     NotFoundProject(String),

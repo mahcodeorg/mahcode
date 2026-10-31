@@ -630,6 +630,11 @@ async fn create_session(
         .db
         .get_session(&session.id)?
         .expect("newly inserted session must be readable");
+    let _ = state
+        .event_bus
+        .publish(mahcode_core::SystemEvent::SessionCreated {
+            session_id: session.id,
+        });
     Ok(Json(record))
 }
 
@@ -655,13 +660,18 @@ async fn get_session(
     }
 }
 
-/// `PATCH /api/sessions/:id` — update a session's title and/or status.
+/// `PATCH /api/sessions/:id` — update user-editable session metadata.
 async fn update_session(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(payload): Json<UpdateSessionRequest>,
 ) -> Result<Json<crate::SessionRecord>, ServerError> {
     let session_id = parse_session_id(&id)?;
+    if payload.status.is_some() {
+        return Err(ServerError::BadRequest(
+            "session status is managed by the runtime".into(),
+        ));
+    }
     let mut session = match state.db.get_session(&session_id)? {
         Some(session) => session,
         None => return Err(ServerError::NotFoundSession(id.clone())),
@@ -670,11 +680,10 @@ async fn update_session(
         state
             .db
             .update_session_title(&session_id, Some(title.clone()))?;
-        session.title = Some(title);
-    }
-    if let Some(status) = payload.status {
-        state.db.update_session_status(&session_id, status)?;
-        session.status = status;
+        session.title = Some(title.clone());
+        let _ = state
+            .event_bus
+            .publish(mahcode_core::SystemEvent::SessionRenamed { session_id, title });
     }
     if let Some(selected_model) = payload.selected_model.as_deref() {
         if !state.model_is_available(selected_model) {
@@ -961,7 +970,9 @@ impl IntoResponse for ServerError {
             ServerError::NotFoundSession(_) | ServerError::NotFoundProject(_) => {
                 (StatusCode::NOT_FOUND, self.to_string())
             }
-            ServerError::DuplicatePath(_) => (StatusCode::CONFLICT, self.to_string()),
+            ServerError::DuplicatePath(_) | ServerError::RunningSession(_) => {
+                (StatusCode::CONFLICT, self.to_string())
+            }
             ServerError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
             ServerError::AlreadyRunning(_) => (StatusCode::CONFLICT, self.to_string()),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),

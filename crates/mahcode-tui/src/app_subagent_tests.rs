@@ -153,6 +153,7 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     use mahcode_core::{MessageId, TokenUsage};
 
     let mut app = App::new();
+    app.sidebar_visible = false;
     let parent = SessionId::new();
     let child = SessionId::new();
     let parent_msg = MessageId::new();

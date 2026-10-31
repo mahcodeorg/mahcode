@@ -335,6 +335,7 @@ fn render_running_animation_cycles_gradient_across_ticks() {
 #[test]
 fn render_shows_user_message_card() {
     let mut app = App::new();
+    app.sidebar_visible = false;
     app.transcript
         .push(TranscriptItem::User("ping".to_string()));
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));

@@ -527,7 +527,8 @@ fn test_subagent_session_hierarchy() {
     let db = Database::open_in_memory().expect("in-memory database opens");
     db.insert_project(&test_project()).expect("insert project");
 
-    let parent = test_session("proj-001", None);
+    let mut parent = test_session("proj-001", None);
+    parent.status = SessionStatus::Idle;
     db.insert_session(&parent).expect("insert parent session");
 
     let child_a = test_session("proj-001", Some(parent.id));

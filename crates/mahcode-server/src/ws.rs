@@ -195,6 +195,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                 event,
                                 SystemEvent::SessionCreated { .. }
                                     | SystemEvent::SessionRenamed { .. }
+                                    | SystemEvent::SessionStatusChanged { .. }
                             );
                             if !is_global_session_meta {
                                 if let Some(session_id) = subscribed_session.as_ref() {

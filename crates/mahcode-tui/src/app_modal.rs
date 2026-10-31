@@ -22,6 +22,9 @@ use crate::{
 /// types their characters into the modal's filter (a question modal
 /// types into its write-in buffer instead).
 pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
+    if super::app_sessions_sidebar::handle_delete_confirmation(app, key) {
+        return;
+    }
     if matches!(app.active_modal, Some(TuiModal::Question(_))) {
         handle_question_key(app, key);
         return;
@@ -110,11 +113,12 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                                     .get(app.modal_selected.saturating_sub(1))
                                     .cloned()
                             {
-                                app.active_session_id = Some(summary.id);
-                                app.pending_session_switch = Some(summary.id);
-                                app.session_title = summary.title.clone();
-                                app.active_model = None;
-                                app.input.model_label.clear();
+                                super::app_sessions_sidebar::prepare_session_switch(
+                                    app,
+                                    summary.id,
+                                    &summary.title,
+                                );
+                                app.sidebar_selected_session = Some(summary.id);
                             }
                         }
                     }
@@ -571,7 +575,7 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
                         id: *session_id,
                         title: "New session".to_string(),
                         project: String::new(),
-                        status: "running".to_string(),
+                        status: "idle".to_string(),
                     },
                 );
             }
