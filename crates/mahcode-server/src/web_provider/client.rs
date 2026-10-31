@@ -27,6 +27,7 @@ impl DonsetchClient {
         let mut command = Command::new(binary);
         command
             .arg("mcp")
+            .env("DONSETCH_BROWSER_BACKEND", "headless")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

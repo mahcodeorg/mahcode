@@ -762,3 +762,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Updated the manager system prompt to use web search and page reading for current-information and research requests, cite sources actually read, distinguish sourced facts from inference, treat page content as untrusted, and report provider failures or degraded results only after trying the tools. Clarified that screenshot images are UI/API-only and not model-visible.
 - Added a focused manager-prompt regression test. Verification: `cargo check --workspace`, `cargo test --workspace` (1,048 passed), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust line-cap check passed.
 - Rebuilt and reinstalled from this checkout, then launched the installed `mahcode serve --port 4040 --host 127.0.0.1` process locally; verified the binary includes the new prompt text, `/api/health` returns `ok`, and `/api/web/status` reports DonSeTch 4.10.3 ready.
+
+## 2026-10-31 — Keep managed DonSeTch browser headless
+
+- Set `DONSETCH_BROWSER_BACKEND=headless` only on the managed DonSeTch subprocess, preventing visible Chrome windows on desktop hosts and making server behavior consistent when no GUI display exists.
+- Verification: workspace check, 1,048 workspace tests, clippy, changed-file Rust formatting, `git diff --check`, and Rust line-cap check passed. Rebuilt and relaunched the installed daemon locally; confirmed the child process environment contains the headless setting, `/api/health` and provider status are healthy, and `/api/web/screenshot` still returns a valid PNG without a visible browser window.
+- Linux builds need a compatible system Chromium/Chrome for rendered screenshots and browser escalation; ordinary HTTP search/fetch do not need a GUI browser. The DonSeTch v4.10.3 release notes document Linux glibc >= 2.35 for prebuilt binaries.
