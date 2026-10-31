@@ -1,4 +1,4 @@
-//! Distinct subagent delegation cards with a small live border animation.
+//! Distinct subagent delegation cards with a bright, fast border animation.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,16 +12,21 @@ use crate::widgets::single_line;
 use super::ToolCardState;
 
 const SPINNER: [&str; 4] = ["◐", "◓", "◑", "◒"];
-const SNAKE_TAIL: usize = 3;
+const ANIMATION_FRAME_MS: u128 = 12;
+const SNAKE_HEAD: usize = 4;
+const SNAKE_TAIL: usize = 12;
 
 pub(super) fn render(state: &ToolCardState, theme: &TuiTheme, width: u16) -> Vec<Line<'static>> {
-    let frame = SystemTime::now()
+    let elapsed_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis()
-        .checked_div(40)
-        .unwrap_or_default() as usize;
+        .as_millis();
+    let frame = animation_frame(elapsed_ms);
     render_at_frame(state, theme, width, frame)
+}
+
+pub(super) fn animation_frame(elapsed_ms: u128) -> usize {
+    (elapsed_ms / ANIMATION_FRAME_MS) as usize
 }
 
 pub(super) fn render_at_frame(
@@ -255,7 +260,7 @@ fn snake_color(
         return border;
     }
     let distance = (head + perimeter - pos) % perimeter.max(1);
-    if distance == 0 {
+    if distance <= SNAKE_HEAD {
         active
     } else if distance <= SNAKE_TAIL {
         tail

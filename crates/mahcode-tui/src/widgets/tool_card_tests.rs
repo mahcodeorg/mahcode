@@ -720,11 +720,37 @@ fn subagent_card_uses_parent_supplied_title_and_animates_only_while_running() {
         first[0], later[0],
         "the border trail visibly advances on each animation tick"
     );
+    let animation_theme = theme();
+    let bright_cells = first
+        .iter()
+        .flat_map(|line| &line.spans)
+        .filter(|span| span.style.fg == Some(animation_theme.accent))
+        .count();
+    let trail_cells = first
+        .iter()
+        .flat_map(|line| &line.spans)
+        .filter(|span| span.style.fg == Some(animation_theme.success_muted))
+        .count();
+    assert!(
+        bright_cells >= 5,
+        "the bright snake head should span several cells"
+    );
+    assert!(
+        trail_cells >= 8,
+        "the contrasting tail should be clearly visible"
+    );
 
     state.completed = true;
     let settled_first = tool_card_subagent::render_at_frame(&state, &theme(), 48, 0);
     let settled_later = tool_card_subagent::render_at_frame(&state, &theme(), 48, 48);
     assert_eq!(settled_first, settled_later);
+}
+
+#[test]
+fn subagent_snake_advances_at_twelve_millisecond_intervals() {
+    assert_eq!(tool_card_subagent::animation_frame(11), 0);
+    assert_eq!(tool_card_subagent::animation_frame(12), 1);
+    assert_eq!(tool_card_subagent::animation_frame(48), 4);
 }
 
 #[test]

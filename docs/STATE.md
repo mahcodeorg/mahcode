@@ -823,3 +823,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Made focused-session deletion reachable from an empty composer with Delete/Backspace and terminal Cmd/Ctrl encodings while preserving normal text editing and queued-message cancellation. Reduced excess left inset, sped up the subagent snake animation, and kept the transcript and composer aligned.
 - Fixed usage snapshots being double-counted and corrected Anthropic nested `message.usage` parsing, including cached input in total prompt tokens. The usage panel no longer estimates prices; it distinguishes cumulative session totals from current prompt occupancy, uses provider context metadata, falls back to a 1M context window when metadata is absent, and leaves usage unavailable when the provider reports none.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, formatting checks for 46 changed Rust files, `git diff --check`, Rust source line-cap check (226 files; maximum 1,000 lines), plus independent subagent recovery, token accounting, and UI geometry reviews passed. One first test run exposed a mock fixture that no longer stalled after usage became optional; its fixture was corrected and the full workspace suite passed on rerun.
+
+## 2026-11-01 — Increase subagent snake visibility
+
+- Expanded the active subagent border animation to a five-cell bright head with an eight-cell contrasting tail, and advanced the perimeter every 12 ms so the snake moves multiple cells per TUI redraw.
+- Added deterministic rendering checks for animation timing and visible head/tail length.
+- Verification: focused TUI subagent tests (18 passed), `cargo check --workspace`, `cargo test --workspace` (452 TUI tests passed), `cargo clippy --workspace -- -D warnings`, and Rust formatting checks passed.
