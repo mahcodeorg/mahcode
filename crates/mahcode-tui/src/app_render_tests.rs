@@ -364,6 +364,72 @@ fn skill_suggestion_popup_height_tracks_five_visible_entries() {
 }
 
 #[test]
+fn child_context_uses_provider_metadata_for_the_child_model() {
+    let mut app = App::new();
+    let child_id = SessionId::new();
+    app.active_model = Some("openai/parent-model".into());
+    app.available_models = vec![
+        crate::modals::ModelSummary {
+            id: "openai/parent-model".into(),
+            provider: "openai".into(),
+            name: "Parent model".into(),
+            context_window_tokens: Some(128_000),
+        },
+        crate::modals::ModelSummary {
+            id: "anthropic/child-model".into(),
+            provider: "anthropic".into(),
+            name: "Child model".into(),
+            context_window_tokens: Some(200_000),
+        },
+    ];
+    app.subagents.push(SubagentInfo {
+        session_id: child_id,
+        agent: "coder".into(),
+        status: "completed".into(),
+    });
+    app.side_panel = SidePanelMode::Subagent(0);
+    let view = app.subagent_views.entry(child_id).or_default();
+    view.model_id = Some("anthropic/child-model".into());
+    view.current_prompt_input_tokens = Some(50_000);
+    view.token_usage.input_tokens = 70_000;
+
+    let text = buf_text(&render_app(&app, Rect::new(0, 0, 100, 30)));
+
+    assert!(text.contains("50,000 / 200,000 tokens"));
+    assert!(text.contains("(25.0%)"));
+    assert!(text.contains("70,000 cumulative tokens"));
+    assert!(!text.contains("$"));
+}
+
+#[test]
+fn unknown_explicit_child_model_uses_one_million_fallback_not_parent_limit() {
+    let mut app = App::new();
+    let child_id = SessionId::new();
+    app.active_model = Some("openai/parent-model".into());
+    app.available_models.push(crate::modals::ModelSummary {
+        id: "openai/parent-model".into(),
+        provider: "openai".into(),
+        name: "Parent model".into(),
+        context_window_tokens: Some(128_000),
+    });
+    app.subagents.push(SubagentInfo {
+        session_id: child_id,
+        agent: "coder".into(),
+        status: "running".into(),
+    });
+    app.side_panel = SidePanelMode::Subagent(0);
+    let view = app.subagent_views.entry(child_id).or_default();
+    view.model_id = Some("vendor/explicit-child-override".into());
+    view.current_prompt_input_tokens = Some(50_000);
+
+    let text = buf_text(&render_app(&app, Rect::new(0, 0, 100, 30)));
+
+    assert!(text.contains("50,000 / 1,000,000 tokens"));
+    assert!(text.contains("(5.0%)"));
+    assert!(!text.contains("50,000 / 128,000 tokens"));
+}
+
+#[test]
 fn render_shows_transcript_items() {
     let mut app = App::new();
     app.transcript

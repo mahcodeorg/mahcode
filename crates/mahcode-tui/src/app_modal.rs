@@ -656,7 +656,7 @@ pub(crate) fn record_subagent_completed(
         };
     }
     if let Some(view) = app.subagent_views.get_mut(&child_session_id) {
-        view.is_running = false;
+        view.finalize_stream();
     }
     finish_subagent_card(app, child_session_id, success);
 }
@@ -839,6 +839,7 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
             refresh_child_pending(view);
         }
         SystemEvent::StepProgress { token_usage, .. } => {
+            view.current_prompt_input_tokens = Some(token_usage.input_tokens);
             view.token_usage.input_tokens = view
                 .token_usage
                 .input_tokens
@@ -854,6 +855,7 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
         }
         SystemEvent::TurnCompleted { .. } => {
             view.is_running = false;
+            view.history_loaded = false;
             if let Some(pending) = view.pending_assistant.take() {
                 let thinking = pending.thinking.map(|t| t.finish());
                 let item = TranscriptItem::Assistant {

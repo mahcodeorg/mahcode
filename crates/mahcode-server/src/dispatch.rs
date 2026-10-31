@@ -20,7 +20,6 @@ use mahcode_agent::{
     context::{ContextAssembler, ContextConfig},
     instruction_files,
     runner::{CancellationToken, RunnerConfig, SessionRunner},
-    subagent::{BackgroundSubagentResult, BackgroundSubagentResultSink},
     system_prompts::manager_system_prompt,
 };
 use mahcode_core::{
@@ -36,26 +35,13 @@ use mahcode_tools::{
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::db::{Database, PendingSubagentResult, ProjectRecord, SessionRecord, ToolCallRecord};
+use crate::db::{Database, ProjectRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
 use crate::web_tools::{WebCrawlTool, WebFetchTool, WebScreenshotTool, WebSearchTool};
 
 #[cfg(test)]
 use crate::dispatch_provider::resolve_provider;
 pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
-
-impl BackgroundSubagentResultSink for Database {
-    fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
-        self.store_pending_subagent_result(&PendingSubagentResult {
-            parent_session_id: result.parent_session_id,
-            child_session_id: result.child_session_id,
-            agent: result.agent,
-            success: result.success,
-            summary: result.summary,
-        })
-        .map_err(|error| error.to_string())
-    }
-}
 
 // ---------------------------------------------------------------------------
 // dispatch_turn

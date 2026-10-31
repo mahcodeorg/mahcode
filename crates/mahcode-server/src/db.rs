@@ -18,6 +18,9 @@ use uuid::Uuid;
 use crate::error::ServerError;
 #[path = "db_subagent_results.rs"]
 mod subagent_results;
+#[cfg(test)]
+#[path = "db_subagent_results_tests.rs"]
+mod subagent_results_tests;
 
 use mahcode_core::{
     Message, MessageId, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall,

@@ -51,7 +51,7 @@ pub(crate) fn shorten_cwd(cwd: &str) -> String {
 
 /// Wraps an ASCII telemetry value at word boundaries without exceeding the
 /// available terminal columns.
-fn wrap_at_width(value: &str, max_width: usize) -> Vec<String> {
+pub(crate) fn wrap_at_width(value: &str, max_width: usize) -> Vec<String> {
     let max_width = max_width.max(1);
     let mut lines = Vec::new();
     let mut current = String::new();

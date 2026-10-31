@@ -43,6 +43,26 @@ pub struct BackgroundSubagentResult {
 /// Implementations should make storing the same child result idempotent so a
 /// retried completion cannot create duplicate parent inbox entries.
 pub trait BackgroundSubagentResultSink: Send + Sync {
+    /// Persist child-session metadata before its background runner starts.
+    /// Existing sinks may omit this when they only support completion reports.
+    fn store_child_session(
+        &self,
+        _session: &Session,
+        _selected_model: Option<&str>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Persist the complete child transcript after the runner finishes.
+    /// Existing sinks may omit this when they only support completion reports.
+    fn store_child_transcript(
+        &self,
+        _child_session_id: mahcode_core::SessionId,
+        _messages: &[mahcode_core::Message],
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Durably store a completed child report for later parent delivery.
     fn store(&self, result: BackgroundSubagentResult) -> Result<(), String>;
 }
@@ -510,6 +530,7 @@ impl SubagentTool {
         let model = provider_model_name(profile.model.as_deref());
         let opencode_session_id = Some(mahcode_core::opencode_session_id());
         let agent_name = profile.name.clone();
+        let selected_model = profile.model.clone();
         let display_name = child_session
             .title
             .as_deref()
@@ -518,6 +539,24 @@ impl SubagentTool {
         let max_provider_retries = self.max_provider_retries;
         let child_instruction_files = instruction_files(&workspace_root, true);
         let permission_service = self.permission_service.clone();
+        let child_session_metadata = child_session.clone();
+
+        if let Some(sink) = &result_sink
+            && let Err(error) = sink.store_child_session(&child_session, selected_model.as_deref())
+        {
+            warn!(
+                parent_session_id = %parent_session_id,
+                child_session_id = %child_session_id,
+                error = %error,
+                "failed to persist background subagent session metadata",
+            );
+            let _ = self.event_bus.publish(SystemEvent::ErrorOccurred {
+                session_id: Some(parent_session_id),
+                message:
+                    "A background subagent started, but its session details could not be saved."
+                        .to_string(),
+            });
+        }
 
         let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
             parent_session_id,
@@ -553,6 +592,36 @@ impl SubagentTool {
             };
 
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;
+
+            if let Some(sink) = &result_sink {
+                // Retry metadata persistence before messages in case the
+                // spawn-time write failed transiently.
+                if let Err(error) =
+                    sink.store_child_session(&child_session_metadata, selected_model.as_deref())
+                {
+                    warn!(
+                        parent_session_id = %parent_session_id,
+                        child_session_id = %child_session_id,
+                        error = %error,
+                        "failed to persist background subagent session metadata",
+                    );
+                }
+                if let Err(error) = sink.store_child_transcript(child_session_id, runner.messages())
+                {
+                    warn!(
+                        parent_session_id = %parent_session_id,
+                        child_session_id = %child_session_id,
+                        error = %error,
+                        "failed to persist background subagent transcript",
+                    );
+                    let _ = event_bus.publish(SystemEvent::ErrorOccurred {
+                        session_id: Some(parent_session_id),
+                        message:
+                            "A background subagent finished, but its transcript could not be saved."
+                                .to_string(),
+                    });
+                }
+            }
 
             let (success, summary) = match &result {
                 Ok(crate::runner::TurnResult::Completed { final_message, .. }) => {

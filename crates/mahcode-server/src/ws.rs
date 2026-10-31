@@ -313,7 +313,7 @@ fn process_command(
     text: &str,
     state: &AppState,
     subscribed_session: &mut Option<SessionId>,
-    _child_sessions: &mut std::collections::HashSet<SessionId>,
+    child_sessions: &mut std::collections::HashSet<SessionId>,
     out_tx: &mpsc::UnboundedSender<String>,
 ) -> Result<(), ()> {
     let command: ClientCommand = match serde_json::from_str(text) {
@@ -335,7 +335,21 @@ fn process_command(
         }
         ClientCommand::Subscribe { session_id } => {
             *subscribed_session = session_id;
+            child_sessions.clear();
             if let Some(session_id) = session_id {
+                match state.db.list_descendant_session_ids(&session_id) {
+                    Ok(descendants) => child_sessions.extend(descendants),
+                    Err(error) => {
+                        send_json(
+                            out_tx,
+                            ServerMessage::Error {
+                                message: format!(
+                                    "failed to restore child session routing: {error}"
+                                ),
+                            },
+                        );
+                    }
+                }
                 if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
                     send_json(
                         out_tx,

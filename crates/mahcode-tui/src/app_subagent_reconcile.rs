@@ -29,7 +29,10 @@ impl App {
                 status: status.to_string(),
             });
         }
-        self.subagent_views.entry(child_id).or_default().is_running = false;
+        self.subagent_views
+            .entry(child_id)
+            .or_default()
+            .finalize_stream();
 
         let mut card_found = false;
         for index in 0..self.transcript.items().len() {

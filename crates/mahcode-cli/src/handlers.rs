@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::size as terminal_size;
-use mahcode_core::SessionId;
+use mahcode_core::{SessionId, SystemEvent};
 use mahcode_server::{DaemonConfig, MessageRecord, SessionRecord, default_data_dir, start_server};
 use mahcode_tui::{
     App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, TranscriptItem, TuiEvent,
@@ -60,6 +60,8 @@ mod session_catalog;
 mod session_switch;
 #[path = "skill_refresh.rs"]
 mod skill_refresh;
+#[path = "subagent_history.rs"]
+mod subagent_history;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -338,6 +340,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     // tasks so the event loop stays synchronous.
     let (switch_tx, mut switch_rx) =
         tokio::sync::mpsc::unbounded_channel::<session_switch::HistoryLoadResult>();
+    let mut child_history =
+        subagent_history::ChildHistoryWorker::new(http_client.clone(), base_url.clone());
     let mut skill_refresh =
         skill_refresh::SkillRefreshWorker::start(http_client.clone(), base_url.clone());
     let (model_tx, mut model_rx) =
@@ -424,6 +428,14 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         tokio::select! {
             msg = client.next() => match msg {
                 Some(msg) => {
+                    let completed_child = match &msg {
+                        WsServerMessage::Event(SystemEvent::SubagentCompleted {
+                            parent_session_id,
+                            child_session_id,
+                            ..
+                        }) => Some((*parent_session_id, *child_session_id)),
+                        _ => None,
+                    };
                     // Subscribe is the server's completion-report delivery
                     // barrier. Refresh history after its acknowledgement so
                     // reports committed between the first GET and subscribe
@@ -455,7 +467,13 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     {
                         skill_refresh.request(session_id);
                     }
-                    app.handle_server_message(msg, &sender)
+                    app.handle_server_message(msg, &sender);
+                    if let Some((parent_id, child_id)) = completed_child
+                        && app.active_session_id == Some(parent_id)
+                        && subagent_history::selected_child(&app) == Some(child_id)
+                    {
+                        child_history.request_visible(&app, true);
+                    }
                 }
                 None => break, // client shut down: the daemon is gone
             },
@@ -545,6 +563,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         &pending_model_selections,
                         &mut skill_refresh,
                     );
+                    child_history.request_visible(&app, false);
                 }
                 Ok(TuiEvent::Mouse(mouse)) => {
                     app.handle_mouse_event(mouse);
@@ -554,6 +573,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         &pending_model_selections,
                         &mut skill_refresh,
                     );
+                    child_history.request_visible(&app, false);
                 }
                 Ok(TuiEvent::Resize(columns, _)) => app.handle_terminal_resize(columns),
                 Ok(TuiEvent::Tick) => {
@@ -600,6 +620,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     app.set_available_skills(skills);
                 }
             },
+            Some(result) = child_history.receiver.recv() => child_history.apply_result(&mut app, result),
             Some(catalog) = catalog_rx.recv() => session_catalog::apply_result(
                 &mut app,
                 catalog,

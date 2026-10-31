@@ -1,14 +1,143 @@
 //! Durable background subagent completion persistence and delivery.
 
 use chrono::Utc;
+use mahcode_agent::subagent::{BackgroundSubagentResult, BackgroundSubagentResultSink};
 use rusqlite::params;
 use uuid::Uuid;
 
-use mahcode_core::{Message, SessionId};
+use mahcode_core::{Message, Role, Session, SessionId};
 
-use super::{Database, PendingSubagentResult, ServerError, timestamp_to_datetime};
+use super::{Database, PendingSubagentResult, ServerError, role_to_string, timestamp_to_datetime};
 
 impl Database {
+    /// Persist the child session as soon as it is spawned, including the
+    /// effective configured model ID used by the child runner.
+    pub fn store_background_child_session(
+        &self,
+        session: &Session,
+        selected_model: Option<&str>,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let parent_id = session
+            .parent_session_id
+            .ok_or_else(|| ServerError::BadRequest("child session has no parent".into()))?;
+        let project_id: String = conn.query_row(
+            "SELECT project_id FROM sessions WHERE id = ?1",
+            params![parent_id.0],
+            |row| row.get(0),
+        )?;
+        conn.execute(
+            "INSERT INTO sessions
+                (id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'running', ?6, NULL, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                selected_model = excluded.selected_model,
+                updated_at = excluded.updated_at",
+            params![
+                session.id.0,
+                project_id,
+                parent_id.0,
+                session.agent,
+                session.title,
+                selected_model,
+                session.created_at.timestamp(),
+                session.updated_at.timestamp(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Persist a completed background child's full runner transcript. Stable
+    /// message and tool-call IDs make retries safe without duplicate rows.
+    pub fn store_background_child_transcript(
+        &self,
+        child_session_id: &SessionId,
+        messages: &[Message],
+    ) -> Result<(), ServerError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+
+        for message in messages {
+            let token_usage: Option<String> = message
+                .token_usage
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?;
+            tx.execute(
+                "INSERT OR IGNORE INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    message.id.0,
+                    child_session_id.0,
+                    role_to_string(message.role),
+                    message.content,
+                    message.thinking,
+                    token_usage,
+                    message.created_at.timestamp(),
+                ],
+            )?;
+        }
+
+        for (index, message) in messages.iter().enumerate() {
+            if message.role != Role::Assistant || message.tool_calls.is_empty() {
+                continue;
+            }
+            let results = messages[index + 1..]
+                .iter()
+                .take_while(|next| next.role != Role::Assistant)
+                .flat_map(|next| next.tool_results.iter())
+                .map(|result| (result.call_id.as_str(), result))
+                .collect::<std::collections::HashMap<_, _>>();
+            for call in &message.tool_calls {
+                let result = results.get(call.id.as_str());
+                let id = format!("{}:{}", message.id, call.id);
+                let arguments = serde_json::to_string(&call.arguments)?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO tool_calls
+                        (id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)",
+                    params![
+                        id,
+                        child_session_id.0,
+                        message.id.0,
+                        call.name,
+                        arguments,
+                        result.map(|result| result.output.as_str()),
+                        result.is_some_and(|result| result.is_error) as i8,
+                        message.created_at.timestamp(),
+                    ],
+                )?;
+            }
+        }
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// List all persisted descendants of a session in parent-before-child
+    /// order. Used to restore live WebSocket event routing after reconnect.
+    pub fn list_descendant_session_ids(
+        &self,
+        parent_session_id: &SessionId,
+    ) -> Result<Vec<SessionId>, ServerError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "WITH RECURSIVE descendants(id, depth) AS (
+                SELECT id, 1 FROM sessions WHERE parent_session_id = ?1
+                UNION ALL
+                SELECT child.id, parent.depth + 1
+                FROM sessions child
+                JOIN descendants parent ON child.parent_session_id = parent.id
+            )
+            SELECT id FROM descendants ORDER BY depth, id",
+        )?;
+        let rows = statement.query_map(params![parent_session_id.0], |row| {
+            row.get::<_, Uuid>(0).map(SessionId)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// Persist a background child report exactly once per child session.
     pub fn store_pending_subagent_result(
         &self,
@@ -111,5 +240,36 @@ impl Database {
 
         tx.commit()?;
         Ok(reports.len())
+    }
+}
+
+impl BackgroundSubagentResultSink for Database {
+    fn store_child_session(
+        &self,
+        session: &Session,
+        selected_model: Option<&str>,
+    ) -> Result<(), String> {
+        self.store_background_child_session(session, selected_model)
+            .map_err(|error| error.to_string())
+    }
+
+    fn store_child_transcript(
+        &self,
+        child_session_id: SessionId,
+        messages: &[Message],
+    ) -> Result<(), String> {
+        self.store_background_child_transcript(&child_session_id, messages)
+            .map_err(|error| error.to_string())
+    }
+
+    fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
+        self.store_pending_subagent_result(&PendingSubagentResult {
+            parent_session_id: result.parent_session_id,
+            child_session_id: result.child_session_id,
+            agent: result.agent,
+            success: result.success,
+            summary: result.summary,
+        })
+        .map_err(|error| error.to_string())
     }
 }

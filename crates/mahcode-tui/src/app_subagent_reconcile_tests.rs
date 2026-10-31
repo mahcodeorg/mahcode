@@ -2,8 +2,13 @@ use std::time::Instant;
 
 use crate::app::{PendingAssistant, PendingTool};
 use crate::widgets::ToolCardState;
-use crate::{App, TranscriptItem};
-use mahcode_core::{MessageId, SessionId};
+use crate::{App, TranscriptItem, TuiWsSender, WsServerMessage};
+use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
+
+fn ws_sender() -> TuiWsSender {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    TuiWsSender::test_new(tx)
+}
 
 #[test]
 fn durable_report_preserves_live_pending_assistant_and_settles_its_card() {
@@ -95,4 +100,94 @@ fn durable_success_replaces_unknown_cold_start_status_with_report_summary() {
     assert!(tools[0].completed);
     assert!(!tools[0].is_error);
     assert!(!tools[0].subagent_status_unknown());
+}
+
+#[test]
+fn durable_report_finalizes_live_child_stream_before_history_hydration() {
+    let child_id = SessionId::new();
+    let other_parent_id = SessionId::new();
+    let message_id = MessageId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(other_parent_id);
+    app.subagents.push(crate::SubagentInfo {
+        session_id: child_id,
+        agent: "coder".into(),
+        status: "running".into(),
+    });
+    app.subagent_views.entry(child_id).or_default().is_running = true;
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: child_id,
+            message_id,
+            delta: "streamed child output".into(),
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ToolStarted {
+            session_id: child_id,
+            message_id,
+            call_id: "read-call".into(),
+            tool_name: "read".into(),
+            arguments: Some(serde_json::json!({"path": "src/lib.rs"})),
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ToolCompleted {
+            session_id: child_id,
+            message_id,
+            call_id: "read-call".into(),
+            is_error: false,
+            output: Some("live tool output".into()),
+        }),
+        &ws_sender(),
+    );
+
+    app.reconcile_subagent_report(
+        child_id,
+        "coder".into(),
+        "Durable completion summary".into(),
+        true,
+    );
+
+    let view = &app.subagent_views[&child_id];
+    assert!(!view.is_running);
+    assert!(view.pending_assistant.is_none());
+    assert!(matches!(
+        view.transcript.items().last(),
+        Some(TranscriptItem::Assistant { content, tools, .. })
+            if content == "streamed child output"
+                && tools.len() == 1
+                && tools[0].output.as_deref() == Some("live tool output")
+    ));
+
+    assert!(app.hydrate_subagent_view(
+        child_id,
+        vec![
+            TranscriptItem::User("persisted prompt".into()),
+            TranscriptItem::Assistant {
+                content: "persisted final output".into(),
+                thinking: None,
+                tools: Vec::new(),
+                duration: None,
+            },
+        ],
+        TokenUsage {
+            input_tokens: 2_000,
+            output_tokens: 500,
+            ..Default::default()
+        },
+        Some(2_000),
+        Some("vendor/child-model".into()),
+    ));
+    let view = &app.subagent_views[&child_id];
+    assert!(view.history_loaded);
+    assert_eq!(view.token_usage.total(), 2_500);
+    assert_eq!(view.current_prompt_input_tokens, Some(2_000));
+    assert!(matches!(
+        view.transcript.items().last(),
+        Some(TranscriptItem::Assistant { content, .. }) if content == "persisted final output"
+    ));
 }

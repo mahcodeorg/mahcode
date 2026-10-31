@@ -297,16 +297,67 @@ impl App {
                                 Style::default().fg(self.theme.text_muted),
                             ),
                         ]));
-                        let tokens = self
-                            .subagent_views
-                            .get(&agent.session_id)
-                            .map(|v| v.token_usage.total())
-                            .unwrap_or(0);
-                        drawer_lines.push(Line::from(""));
-                        drawer_lines.push(Line::from(Span::styled(
-                            format!("Tokens: {tokens}"),
-                            Style::default().fg(self.theme.text_primary),
-                        )));
+                        if let Some(view) = self.subagent_views.get(&agent.session_id) {
+                            let model_id =
+                                view.model_id.as_deref().or(self.active_model.as_deref());
+                            let model_context = model_id
+                                .and_then(|id| {
+                                    self.available_models
+                                        .iter()
+                                        .find(|model| model.id == id)
+                                        .and_then(|model| model.context_window_tokens)
+                                })
+                                .filter(|limit| *limit > 0)
+                                .unwrap_or(crate::telemetry::FALLBACK_CONTEXT_WINDOW);
+                            if let Some(prompt_tokens) = view.current_prompt_input_tokens {
+                                let percent_tenths = u64::try_from(
+                                    (u128::from(prompt_tokens) * 1_000 / u128::from(model_context))
+                                        .min(u128::from(u64::MAX)),
+                                )
+                                .unwrap_or(u64::MAX);
+                                drawer_lines.push(Line::from(""));
+                                drawer_lines.push(Line::from(Span::styled(
+                                    "Current prompt context",
+                                    Style::default()
+                                        .fg(self.theme.accent)
+                                        .add_modifier(Modifier::BOLD),
+                                )));
+                                let occupancy = format!(
+                                    "{} / {} tokens ({}.{:01}%)",
+                                    crate::telemetry::format_tokens(prompt_tokens),
+                                    crate::telemetry::format_tokens(model_context),
+                                    percent_tenths / 10,
+                                    percent_tenths % 10,
+                                );
+                                drawer_lines.extend(
+                                    crate::telemetry::wrap_at_width(
+                                        &occupancy,
+                                        usize::from(drawer_inner.width),
+                                    )
+                                    .into_iter()
+                                    .map(|line| {
+                                        Line::from(Span::styled(
+                                            line,
+                                            Style::default().fg(self.theme.text_muted),
+                                        ))
+                                    }),
+                                );
+                            }
+                            drawer_lines.push(Line::from(""));
+                            drawer_lines.push(Line::from(Span::styled(
+                                "Session usage",
+                                Style::default()
+                                    .fg(self.theme.accent)
+                                    .add_modifier(Modifier::BOLD),
+                            )));
+                            drawer_lines.push(Line::from(Span::styled(
+                                format!(
+                                    "{} cumulative tokens",
+                                    crate::telemetry::format_tokens(view.token_usage.total())
+                                ),
+                                Style::default().fg(self.theme.text_muted),
+                            )));
+                        }
                         drawer_lines.push(Line::from(""));
                         drawer_lines.push(Line::from(Span::styled(
                             "Press ↑ or Esc to return",

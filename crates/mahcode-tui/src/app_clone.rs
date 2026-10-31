@@ -76,6 +76,9 @@ impl Clone for App {
                             transcript: view.transcript.clone_without_selection(),
                             pending_assistant: view.pending_assistant.clone(),
                             token_usage: view.token_usage,
+                            current_prompt_input_tokens: view.current_prompt_input_tokens,
+                            model_id: view.model_id.clone(),
+                            history_loaded: view.history_loaded,
                             is_running: view.is_running,
                         },
                     )

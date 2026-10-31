@@ -17,20 +17,49 @@ use crate::runner::CancellationToken;
 use crate::subagent::{BackgroundSubagentResult, BackgroundSubagentResultSink};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{
-    EventBus, MessageId, Role, SessionId, SystemEvent, TokenUsage, ToolCall, ToolResult,
+    EventBus, Message, MessageId, Role, Session, SessionId, SystemEvent, TokenUsage, ToolCall,
+    ToolResult,
 };
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
 };
+#[path = "subagent_background_persistence_tests.rs"]
+mod background_persistence_tests;
 #[path = "subagent_display_name_tests.rs"]
 mod display_name_tests;
 
 #[derive(Clone, Default)]
 struct RecordingSubagentResultSink {
     reports: Arc<Mutex<Vec<BackgroundSubagentResult>>>,
+    sessions: Arc<Mutex<Vec<(Session, Option<String>)>>>,
+    transcripts: Arc<Mutex<Vec<(SessionId, Vec<Message>)>>>,
 }
 
 impl BackgroundSubagentResultSink for RecordingSubagentResultSink {
+    fn store_child_session(
+        &self,
+        session: &Session,
+        selected_model: Option<&str>,
+    ) -> Result<(), String> {
+        self.sessions
+            .lock()
+            .map_err(|_| "recording sink lock poisoned".to_string())?
+            .push((session.clone(), selected_model.map(str::to_owned)));
+        Ok(())
+    }
+
+    fn store_child_transcript(
+        &self,
+        child_session_id: SessionId,
+        messages: &[Message],
+    ) -> Result<(), String> {
+        self.transcripts
+            .lock()
+            .map_err(|_| "recording sink lock poisoned".to_string())?
+            .push((child_session_id, messages.to_vec()));
+        Ok(())
+    }
+
     fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
         self.reports
             .lock()
@@ -729,86 +758,6 @@ async fn test_background_subagent_returns_spawned_status() {
 
     // Provider should not have been called yet (spawned async).
     assert!(provider.requests().is_empty());
-}
-
-#[tokio::test]
-async fn test_background_subagent_publishes_completion_notification() {
-    let registry = build_registry();
-    let (tool, provider, event_bus, _dir) = build_provider_and_tool(registry);
-    let result_sink = RecordingSubagentResultSink::default();
-    let tool = tool
-        .with_default_model("wirellm/main")
-        .with_result_sink(Arc::new(result_sink.clone()));
-
-    provider.queue_turn(ScriptedTurn {
-        content: vec!["background done".into()],
-        ..Default::default()
-    });
-
-    let params = json!({
-        "agent": "rust-coder",
-        "task": "run in background",
-        "mode": "background",
-    });
-
-    let ctx = test_ctx();
-    let mut rx = event_bus.subscribe();
-    let result = tool.execute(&ctx, "call-6", params).await.unwrap();
-    let status: serde_json::Value = serde_json::from_str(&result.output).unwrap();
-    let child_id = status["child_session_id"].as_str().unwrap();
-
-    // Should observe SubagentSpawned then SubagentCompleted.
-    let mut saw_spawned = false;
-    let mut saw_completed = false;
-    for _ in 0..50 {
-        if let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(100), rx.recv()).await {
-            match event {
-                SystemEvent::SubagentSpawned {
-                    child_session_id,
-                    agent,
-                    ..
-                } if child_session_id.to_string() == child_id && agent == "rust-coder" => {
-                    saw_spawned = true;
-                }
-                SystemEvent::SubagentCompleted {
-                    parent_session_id,
-                    child_session_id,
-                    success,
-                    summary,
-                } if child_session_id.to_string() == child_id => {
-                    saw_completed = true;
-                    assert!(success);
-                    assert_eq!(parent_session_id, ctx.session_id);
-                    assert_eq!(
-                        summary, None,
-                        "completion events must not duplicate reports"
-                    );
-                }
-                _ => {}
-            }
-            if saw_spawned && saw_completed {
-                break;
-            }
-        }
-    }
-
-    assert!(saw_spawned, "expected SubagentSpawned event");
-    assert!(saw_completed, "expected SubagentCompleted event");
-    assert_eq!(
-        result_sink.reports.lock().unwrap().as_slice(),
-        &[BackgroundSubagentResult {
-            parent_session_id: ctx.session_id,
-            child_session_id: mahcode_core::SessionId(child_id.parse().unwrap()),
-            agent: "rust-coder".to_string(),
-            success: true,
-            summary: "background done".to_string(),
-        }]
-    );
-
-    // The provider eventually served the child request.
-    let requests = provider.requests();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].model, "main");
 }
 
 #[tokio::test]

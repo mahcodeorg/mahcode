@@ -150,6 +150,37 @@ fn subagent_status_updates_on_completed_and_failed_events() {
 }
 
 #[test]
+fn completion_invalidates_hydrated_child_history_for_open_panel_refresh() {
+    let mut app = App::new();
+    let parent = SessionId::new();
+    let child = SessionId::new();
+    app.active_session_id = Some(parent);
+    app.subagents.push(SubagentInfo {
+        session_id: child,
+        agent: "coder".into(),
+        status: "running".into(),
+    });
+    app.side_panel = SidePanelMode::Subagent(0);
+    let view = app.subagent_views.entry(child).or_default();
+    view.is_running = true;
+    view.history_loaded = true;
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentCompleted {
+            parent_session_id: parent,
+            child_session_id: child,
+            success: true,
+            summary: Some("finished".into()),
+        }),
+        &ws_sender(),
+    );
+
+    assert_eq!(app.subagents[0].status, "completed");
+    assert!(!app.subagent_views[&child].is_running);
+    assert!(!app.subagent_views[&child].history_loaded);
+}
+
+#[test]
 fn background_cards_wait_for_the_matching_child_to_finish() {
     let mut app = App::new();
     let parent = SessionId::new();
@@ -331,7 +362,8 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     let sub_buf = render_app(&app, Rect::new(0, 0, 100, 30));
     let sub_text = buf_text(&sub_buf);
     assert!(sub_text.contains("Working on hello.txt now..."));
-    assert!(sub_text.contains("Tokens: 165"));
+    assert!(sub_text.contains("165 cumulative tokens"));
+    assert!(sub_text.contains("Current prompt context"));
     assert!(sub_text.contains("[Subagent session: view-only]"));
 
     // Press Arrow Up to return to the main chat.

@@ -167,6 +167,79 @@ pub(crate) fn reconcile_subagent_reports(app: &mut App, messages: &[MessageRecor
     }
 }
 
+/// Restores a child subagent's full persisted transcript and usage into its
+/// inspection view. The TUI declines to replace an active live stream.
+pub(crate) fn populate_child_view_from_messages(
+    app: &mut App,
+    child_id: SessionId,
+    messages: Vec<MessageRecord>,
+    model_id: Option<String>,
+) -> bool {
+    let mut items = Vec::new();
+    let mut usage = TokenUsage::default();
+    let mut current_prompt_input_tokens = None;
+    for message in messages {
+        if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
+        {
+            continue;
+        }
+        if let Some(tokens) = message.token_usage {
+            if message.role == Role::Assistant {
+                current_prompt_input_tokens = Some(tokens.input_tokens);
+            }
+            usage.input_tokens = usage.input_tokens.saturating_add(tokens.input_tokens);
+            usage.output_tokens = usage.output_tokens.saturating_add(tokens.output_tokens);
+            usage.reasoning_tokens = usage
+                .reasoning_tokens
+                .saturating_add(tokens.reasoning_tokens);
+            usage.cache_read_tokens = usage
+                .cache_read_tokens
+                .saturating_add(tokens.cache_read_tokens);
+            usage.cache_write_tokens = usage
+                .cache_write_tokens
+                .saturating_add(tokens.cache_write_tokens);
+        }
+        match message.role {
+            Role::User => items.push(TranscriptItem::User(message.content)),
+            Role::Assistant => {
+                let thinking = message
+                    .thinking
+                    .filter(|text| !text.trim().is_empty())
+                    .map(|text| ThinkingState::new(text).finish());
+                let tools: Vec<ToolCardState> = message
+                    .tool_calls
+                    .into_iter()
+                    .map(|tool| ToolCardState {
+                        tool_name: tool.tool_name,
+                        arguments: tool.arguments,
+                        output: tool.result,
+                        is_error: tool.is_error,
+                        completed: true,
+                        is_expanded: false,
+                        subagent_session_id: None,
+                    })
+                    .collect();
+                if !message.content.trim().is_empty() || thinking.is_some() || !tools.is_empty() {
+                    items.push(TranscriptItem::Assistant {
+                        content: message.content,
+                        thinking,
+                        tools,
+                        duration: None,
+                    });
+                }
+            }
+            Role::System | Role::Tool => {}
+        }
+    }
+    app.hydrate_subagent_view(
+        child_id,
+        items,
+        usage,
+        current_prompt_input_tokens,
+        model_id,
+    )
+}
+
 /// Extract the child ID from a persisted background subagent spawn result.
 fn background_child_session_id(call: &mahcode_server::ToolCallRecord) -> Option<SessionId> {
     if !matches!(call.tool_name.as_str(), "subagent" | "spawn_agent") {
@@ -221,3 +294,7 @@ fn completed_subagent_reports(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "transcript_hydration_tests.rs"]
+mod tests;

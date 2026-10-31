@@ -829,3 +829,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Expanded the active subagent border animation to a five-cell bright head with an eight-cell contrasting tail, and advanced the perimeter every 12 ms so the snake moves multiple cells per TUI redraw.
 - Added deterministic rendering checks for animation timing and visible head/tail length.
 - Verification: focused TUI subagent tests (18 passed), `cargo check --workspace`, `cargo test --workspace` (452 TUI tests passed), `cargo clippy --workspace -- -D warnings`, and Rust formatting checks passed.
+
+## 2026-11-01 — Restore background subagent details and context usage
+
+- Persist child-session metadata and effective model before a background agent starts, then save its full conversation, tool outputs, and token usage transactionally at completion. WebSocket subscriptions rebuild descendant routing from stored sessions after reconnect or navigation.
+- Child detail panels asynchronously load persisted messages and model metadata, refresh after completion, and reject stale responses when the user changes parent, child, or request generation. Both live completion events and durable completion-report reconciliation finalize any streamed assistant/tool card before hydration, preserving live counters until authoritative history is ready.
+- Show each child’s current prompt context against its own model’s context window and its cumulative token use. Fall back to 1M only when the child model has no context metadata. The faster, larger snake indicator is recorded in the preceding entry.
+- Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, formatting checks for changed Rust files, `git diff --check`, source line-cap check (largest changed file: 994 lines), and independent child recovery review passed. Missed live events cannot be replayed until a running child completes; completed history is durable and recoverable.

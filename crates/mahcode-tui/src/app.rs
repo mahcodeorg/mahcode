@@ -137,28 +137,6 @@ pub(crate) struct PendingTool {
     pub(crate) card: ToolCardState,
 }
 
-/// Live view-only state for a spawned child subagent session.
-#[derive(Clone, Debug)]
-pub struct SubagentViewState {
-    pub transcript: TranscriptState,
-    pub(crate) pending_assistant: Option<PendingAssistant>,
-    pub token_usage: TokenUsage,
-    pub is_running: bool,
-}
-
-impl Default for SubagentViewState {
-    fn default() -> Self {
-        let mut transcript = TranscriptState::default();
-        transcript.set_auto_scroll(true);
-        Self {
-            transcript,
-            pending_assistant: None,
-            token_usage: TokenUsage::default(),
-            is_running: false,
-        }
-    }
-}
-
 /// The full-screen TUI application.
 pub struct App {
     /// The active theme.
@@ -410,6 +388,10 @@ mod app_modal;
 
 #[path = "app_subagent_reconcile.rs"]
 mod app_subagent_reconcile;
+
+#[path = "app_subagent_hydration.rs"]
+mod app_subagent_hydration;
+pub use self::app_subagent_hydration::SubagentViewState;
 
 #[path = "app_skills.rs"]
 mod app_skills;

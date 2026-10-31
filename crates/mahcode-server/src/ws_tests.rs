@@ -293,6 +293,79 @@ async fn subscribe_acknowledgement_follows_pending_subagent_report_delivery() {
 }
 
 #[tokio::test]
+async fn subscribe_restores_persisted_child_event_routing_and_clears_old_children() {
+    let (state, bus) = test_state();
+    let project = ProjectRecord {
+        id: "restored-child-routing-project".into(),
+        path: "/tmp/restored-child-routing-project".into(),
+        name: "restored-child-routing-project".into(),
+        created_at: Utc::now(),
+    };
+    state.db.insert_project(&project).unwrap();
+    let parent = Session::new("manager", &project.id, None);
+    let other_parent = Session::new("manager", &project.id, None);
+    state.db.insert_session(&parent).unwrap();
+    state.db.insert_session(&other_parent).unwrap();
+    let child = Session::new("typescript-coder", "subagent", Some(parent.id));
+    state
+        .db
+        .store_background_child_session(&child, Some("test/test-model"))
+        .unwrap();
+
+    let url = serve(state).await;
+    let (mut write, mut read) = connect(&url).await.split();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Subscribe {
+            session_id: Some(parent.id),
+        })
+        .unwrap(),
+    )
+    .await;
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Subscribed { session_id: Some(id) } if id == parent.id
+    ));
+
+    bus.publish(SystemEvent::ThinkingDelta {
+        session_id: child.id,
+        message_id: MessageId::new(),
+        delta: "child event after reconnect".into(),
+    })
+    .unwrap();
+    let event: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(
+        event,
+        ServerMessage::Event(SystemEvent::ThinkingDelta { session_id, delta, .. })
+            if session_id == child.id && delta == "child event after reconnect"
+    ));
+
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Subscribe {
+            session_id: Some(other_parent.id),
+        })
+        .unwrap(),
+    )
+    .await;
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Subscribed { session_id: Some(id) } if id == other_parent.id
+    ));
+    bus.publish(SystemEvent::ThinkingDelta {
+        session_id: child.id,
+        message_id: MessageId::new(),
+        delta: "old parent event".into(),
+    })
+    .unwrap();
+    assert!(
+        timeout(Duration::from_millis(150), read_text(&mut read))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn unfiltered_client_receives_all_events() {
     let (state, bus) = test_state();
     let url = serve(state).await;
