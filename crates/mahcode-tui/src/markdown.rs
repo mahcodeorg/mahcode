@@ -241,11 +241,6 @@ impl RenderState<'_> {
     /// Consumes inline events until `stop`, pushing text segments onto `out`.
     ///
     /// Inline end tags (`Strong`, `Emphasis`, `Strikethrough`) are processed
-    /// as modifier pops. Only `stop` ends the scan; any other block-level end
-    /// tag is left unconsumed for the caller.
-    /// Consumes inline events until `stop`, pushing text segments onto `out`.
-    ///
-    /// Inline end tags (`Strong`, `Emphasis`, `Strikethrough`) are processed
     /// as modifier pops. Only `stop` ends the scan; any other block-level tag
     /// is left unconsumed for the block layer.
     fn render_inlines(
@@ -784,9 +779,14 @@ impl RenderState<'_> {
 
         let Some(header) = header else { return };
         let cell_width = |cell: &[Inline]| -> usize {
-            cell.iter()
-                .map(|inl| Span::raw(inl.text.as_str()).width())
-                .sum()
+            // Measure the complete cell as a string. Summing each styled
+            // segment separately can over-count a combining mark or a joined
+            // emoji when a style boundary splits a grapheme cluster.
+            let content = cell
+                .iter()
+                .map(|inline| inline.text.as_str())
+                .collect::<String>();
+            Span::raw(content).width()
         };
         let ncols = header
             .len()
@@ -804,34 +804,84 @@ impl RenderState<'_> {
             }
         }
 
-        let total_width: usize = widths.iter().sum::<usize>() + 3 * ncols + 1;
-        let available = self.width;
-        if total_width > available && ncols > 0 {
-            let scale = available as f64 / total_width as f64;
-            widths = widths
-                .iter()
-                .map(|width| ((*width as f64) * scale).max(1.0) as usize)
-                .collect();
-            let mut total = widths.iter().sum::<usize>() + 3 * ncols + 1;
-            while total > available {
-                let Some(index) = widths
-                    .iter()
-                    .position(|width| *width == widths.iter().max().copied().unwrap_or(1))
-                else {
-                    break;
-                };
-                if widths[index] > 1 {
-                    widths[index] -= 1;
-                    total -= 1;
-                } else {
-                    break;
-                }
-            }
-        }
-
         let border_style = Style::default().fg(Color::Rgb(82, 82, 91));
         let cell_pad_style = Style::default().fg(self.theme.text_primary);
         let line_prefix = self.block_indent_spans();
+        let prefix_width = line_prefix.iter().map(Span::width).sum::<usize>();
+        let available = self.width.saturating_sub(prefix_width);
+
+        // Every table character except cell content is fixed width: the
+        // vertical rails, separators, and padding. Measure against the actual
+        // remaining line width after quote/list indentation.
+        let fixed_width = ncols.saturating_mul(3).saturating_add(1);
+        let total_width = widths.iter().sum::<usize>().saturating_add(fixed_width);
+        if total_width > available {
+            let compact_cell_text = |cell: &[Inline]| {
+                cell.iter()
+                    .map(|inline| inline.text.as_str())
+                    .collect::<String>()
+            };
+            let wrap_field = |field: &str| {
+                let mut lines = Vec::new();
+                let mut current = String::new();
+                let mut used = 0usize;
+                for ch in field.chars() {
+                    let char_width = Span::raw(ch.to_string()).width();
+                    if used > 0 && used + char_width > available {
+                        lines.push(Line::from(
+                            line_prefix
+                                .iter()
+                                .cloned()
+                                .chain(std::iter::once(Span::raw(std::mem::take(&mut current))))
+                                .collect::<Vec<_>>(),
+                        ));
+                        used = 0;
+                    }
+                    if char_width <= available {
+                        current.push(ch);
+                        used += char_width;
+                    }
+                }
+                if !current.is_empty() || lines.is_empty() {
+                    lines.push(Line::from(
+                        line_prefix
+                            .iter()
+                            .cloned()
+                            .chain(std::iter::once(Span::raw(current)))
+                            .collect::<Vec<_>>(),
+                    ));
+                }
+                lines
+            };
+            let data_rows: Vec<Option<&Vec<Vec<Inline>>>> = if rows.is_empty() {
+                vec![None]
+            } else {
+                rows.iter().map(Some).collect()
+            };
+            for (row_index, row) in data_rows.iter().enumerate() {
+                if row_index > 0 {
+                    self.text.lines.push(Line::from(line_prefix.clone()));
+                }
+                for column in 0..ncols {
+                    let header_text = header
+                        .get(column)
+                        .map(|cell| compact_cell_text(cell))
+                        .filter(|text| !text.is_empty())
+                        .unwrap_or_else(|| format!("Column {}", column + 1));
+                    let value = row
+                        .and_then(|row| row.get(column))
+                        .map(|cell| compact_cell_text(cell))
+                        .unwrap_or_default();
+                    let field = if row.is_some() {
+                        format!("{header_text}: {value}")
+                    } else {
+                        format!("{header_text}:")
+                    };
+                    self.text.lines.extend(wrap_field(&field));
+                }
+            }
+            return;
+        }
 
         let hrule = |left: char, mid: char, right: char| -> Line<'static> {
             let mut s = String::from(left);
@@ -863,6 +913,19 @@ impl RenderState<'_> {
                     for inline in cell {
                         if used >= col_width {
                             break;
+                        }
+                        let inline_width = Span::raw(inline.text.as_str()).width();
+                        if inline_width <= col_width - used {
+                            if !inline.text.is_empty() {
+                                let style = if is_header {
+                                    inline.style.add_modifier(Modifier::BOLD)
+                                } else {
+                                    inline.style
+                                };
+                                spans.push(Span::styled(inline.text.clone(), style));
+                                used += inline_width;
+                            }
+                            continue;
                         }
                         let mut piece = String::new();
                         for ch in inline.text.chars() {
@@ -901,9 +964,7 @@ impl RenderState<'_> {
         self.text.lines.push(hrule('└', '┴', '┘'));
     }
 
-    /// Pushes a blank line between consecutive blocks, unless the output is
-    /// still empty.
-    /// Pushes a blank line between consecutive blocks, unless the output is
+    /// Pushes a blank line between consecutive blocks unless the output is
     /// still empty or we are inside a list (tight lists stay compact). The
     /// blank line keeps the current blockquote/list indentation.
     fn separate_block(&mut self) {

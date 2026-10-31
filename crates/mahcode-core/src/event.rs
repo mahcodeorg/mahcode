@@ -114,7 +114,10 @@ pub enum SystemEvent {
         parent_session_id: SessionId,
         /// Newly created child session.
         child_session_id: SessionId,
-        /// Agent definition name, e.g. `"rust-coder"`.
+        /// Tool invocation that spawned the child, when available.
+        #[serde(default)]
+        call_id: Option<String>,
+        /// Human-readable child display label (usually the profile name).
         agent: String,
     },
     /// A child subagent session finished.

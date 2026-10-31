@@ -32,15 +32,19 @@ fn captured_text(lock: &std::sync::Mutex<Option<String>>) -> Option<String> {
     lock.lock().expect("lock").clone()
 }
 
+fn super_c_key() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('c'), KeyModifiers::SUPER)
+}
+
 #[test]
-fn c_key_copies_selected_message_and_shows_hint() {
+fn super_c_copies_selected_message_and_shows_hint() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
     app.transcript
         .push(TranscriptItem::User("hello world".to_string()));
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
 
     assert_eq!(captured_text(&captured), Some("hello world".to_string()));
     assert_eq!(app.status_hint, Some("✓ Copied to clipboard".to_string()));
@@ -48,7 +52,7 @@ fn c_key_copies_selected_message_and_shows_hint() {
 }
 
 #[test]
-fn c_key_copies_explicitly_selected_message() {
+fn super_c_copies_explicitly_selected_message() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
@@ -58,26 +62,49 @@ fn c_key_copies_explicitly_selected_message() {
         .push(TranscriptItem::User("second".to_string()));
     app.transcript.selected = Some(0);
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
 
     assert_eq!(captured_text(&captured), Some("first".to_string()));
     assert_eq!(app.status_hint, Some("✓ Copied to clipboard".to_string()));
 }
 
 #[test]
-fn c_key_with_no_transcript_items_is_a_no_op() {
+fn ctrl_shift_c_copies_selected_message() {
+    let (captured, copier) = stub_copier();
+    let mut app = App::new();
+    app.copy_to_clipboard = copier;
+    app.transcript
+        .push(TranscriptItem::User("selected message".to_string()));
+
+    app.handle_key_event(
+        KeyEvent::new(
+            KeyCode::Char('c'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ),
+        &ws_sender(),
+    );
+
+    assert_eq!(
+        captured_text(&captured),
+        Some("selected message".to_string())
+    );
+}
+
+#[test]
+fn c_key_with_empty_input_and_no_transcript_inserts_char() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
 
     app.handle_key_event(char_key('c'), &ws_sender());
 
+    assert_eq!(app.input.buffer, "c");
     assert_eq!(captured_text(&captured), None);
     assert_eq!(app.status_hint, None);
 }
 
 #[test]
-fn c_key_copies_code_block_body_instead_of_whole_message() {
+fn super_c_copies_code_block_body_instead_of_whole_message() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
@@ -85,27 +112,27 @@ fn c_key_copies_code_block_body_instead_of_whole_message() {
         "Here is the fix:\n```rust\nfn main() {}\n```\nand that is it.".to_string(),
     ));
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
 
     assert_eq!(captured_text(&captured), Some("fn main() {}\n".to_string()));
     assert_eq!(app.status_hint, Some("✓ Copied to clipboard".to_string()));
 }
 
 #[test]
-fn c_key_copies_full_message_when_there_is_no_code_block() {
+fn super_c_copies_full_message_when_there_is_no_code_block() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
     app.transcript
         .push(TranscriptItem::User("plain message".to_string()));
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
 
     assert_eq!(captured_text(&captured), Some("plain message".to_string()));
 }
 
 #[test]
-fn c_key_copies_assistant_message_content() {
+fn super_c_copies_assistant_message_content() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
@@ -116,7 +143,7 @@ fn c_key_copies_assistant_message_content() {
         duration: None,
     });
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
 
     assert_eq!(captured_text(&captured), Some("cargo test\n".to_string()));
 }
@@ -134,7 +161,7 @@ fn copy_failure_shows_error_hint() {
     });
     app.transcript.push(TranscriptItem::User("x".to_string()));
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
 
     assert_eq!(captured_text(&captured), Some("called".to_string()));
     assert_eq!(
@@ -144,14 +171,14 @@ fn copy_failure_shows_error_hint() {
 }
 
 #[test]
-fn c_key_expires_after_status_hint_ttl_ticks() {
+fn super_c_expires_after_status_hint_ttl_ticks() {
     let (_captured, copier) = stub_copier();
     let mut app = App::new();
     app.copy_to_clipboard = copier;
     app.transcript
         .push(TranscriptItem::User("temporary".to_string()));
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
     assert_eq!(app.status_hint, Some("✓ Copied to clipboard".to_string()));
 
     for _ in 0..STATUS_HINT_TTL {
@@ -175,6 +202,21 @@ fn c_key_while_typing_inserts_char_instead_of_copying() {
 }
 
 #[test]
+fn c_key_with_empty_input_and_transcript_inserts_instead_of_copying() {
+    let (captured, copier) = stub_copier();
+    let mut app = App::new();
+    app.copy_to_clipboard = copier;
+    app.transcript
+        .push(TranscriptItem::User("hello world".to_string()));
+
+    app.handle_key_event(char_key('c'), &ws_sender());
+
+    assert_eq!(app.input.buffer, "c");
+    assert_eq!(captured_text(&captured), None);
+    assert_eq!(app.status_hint, None);
+}
+
+#[test]
 fn c_key_is_ignored_while_a_modal_is_active() {
     let (captured, copier) = stub_copier();
     let mut app = App::new();
@@ -182,7 +224,7 @@ fn c_key_is_ignored_while_a_modal_is_active() {
     app.active_modal = Some(crate::TuiModal::Help);
     app.transcript.push(TranscriptItem::User("x".to_string()));
 
-    app.handle_key_event(char_key('c'), &ws_sender());
+    app.handle_key_event(super_c_key(), &ws_sender());
 
     assert_eq!(captured_text(&captured), None);
     assert_eq!(app.status_hint, None);

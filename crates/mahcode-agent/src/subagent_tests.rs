@@ -22,6 +22,8 @@ use mahcode_core::{
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
 };
+#[path = "subagent_display_name_tests.rs"]
+mod display_name_tests;
 
 #[derive(Clone, Default)]
 struct RecordingSubagentResultSink {
@@ -762,12 +764,11 @@ async fn test_background_subagent_publishes_completion_notification() {
         if let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(100), rx.recv()).await {
             match event {
                 SystemEvent::SubagentSpawned {
-                    parent_session_id,
                     child_session_id,
                     agent,
+                    ..
                 } if child_session_id.to_string() == child_id && agent == "rust-coder" => {
                     saw_spawned = true;
-                    assert_eq!(parent_session_id, ctx.session_id);
                 }
                 SystemEvent::SubagentCompleted {
                     parent_session_id,

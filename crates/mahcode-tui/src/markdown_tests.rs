@@ -14,6 +14,10 @@ fn render(markdown: &str) -> Text<'static> {
     renderer.render(markdown, &theme, 80)
 }
 
+fn render_at_width(markdown: &str, width: u16) -> Text<'static> {
+    MarkdownRenderer::new().render(markdown, &TuiTheme::dark(), width)
+}
+
 /// Concatenates the text content of every span in a line.
 fn line_text(line: &Line) -> String {
     line.spans
@@ -440,7 +444,128 @@ fn markdown_table_clamps_to_available_width() {
             line_text(line)
         );
     }
-    assert!(text.lines.iter().any(|line| line_text(line).contains('┼')));
+    let rendered = text.lines.iter().map(line_text).collect::<String>();
+    assert!(rendered.contains("Long entry one: value"));
+    assert!(rendered.contains("Type: bar"));
+    assert!(!rendered.contains('┼'), "narrow tables use compact rows");
+}
+
+#[test]
+fn markdown_table_accounts_for_blockquote_indent_when_clamping() {
+    let text = render_at_width(
+        "> | Name | Description |\n> | --- | --- |\n> | 東京 | A deliberately long description |",
+        24,
+    );
+
+    for line in &text.lines {
+        assert!(
+            line.width() <= 24,
+            "indented table line exceeds terminal width: {:?} ({} columns)",
+            line_text(line),
+            line.width()
+        );
+    }
+
+    let rendered = text.lines.iter().map(line_text).collect::<String>();
+    let normalized = rendered.replace('│', "").replace(' ', "");
+    assert!(normalized.contains("Name:東京"), "rendered: {rendered:?}");
+    assert!(
+        normalized.contains("Description:Adeliberatelylongdescription"),
+        "rendered: {rendered:?}"
+    );
+    assert!(
+        !rendered.contains('┌'),
+        "too-narrow quoted tables stack fields"
+    );
+}
+
+#[test]
+fn markdown_table_stacks_without_losing_content_at_narrow_boundaries() {
+    let markdown = "| A | B | C |\n| --- | --- | --- |\n| one | two | three |";
+
+    for width in [8, 20] {
+        let text = render_at_width(markdown, width);
+        for line in &text.lines {
+            assert!(
+                line.width() <= width as usize,
+                "compact table overflows at width {width}: {:?}",
+                line_text(line)
+            );
+        }
+        let rendered = text.lines.iter().map(line_text).collect::<String>();
+        for value in ["A: one", "B: two", "C: three"] {
+            assert!(
+                rendered.contains(value),
+                "{value:?} retained at width {width}"
+            );
+        }
+        assert!(!rendered.contains('┌'));
+    }
+
+    // At the exact natural width, the bordered layout fits and remains a
+    // three-column table; one column narrower selects the compact fallback.
+    let exact_fit = render_at_width(markdown, 21);
+    assert!(line_text(&exact_fit.lines[0]).starts_with('┌'));
+    assert!(exact_fit.lines.iter().all(|line| line.width() <= 21));
+}
+
+#[test]
+fn markdown_table_compact_fallback_includes_list_indentation() {
+    let text = render_at_width(
+        "- | Name | Description |\n  | --- | --- |\n  | Tokyo | a full description |",
+        18,
+    );
+    for line in &text.lines {
+        assert!(
+            line.width() <= 18,
+            "list-indented compact table overflows: {:?}",
+            line_text(line)
+        );
+    }
+    let rendered = text.lines.iter().map(line_text).collect::<String>();
+    let normalized = rendered.replace('│', "").replace(' ', "");
+    assert!(normalized.contains("Name:Tokyo"), "rendered: {rendered:?}");
+    assert!(
+        normalized.contains("Description:afulldescription"),
+        "rendered: {rendered:?}"
+    );
+}
+
+#[test]
+fn markdown_table_keeps_display_columns_aligned_with_wide_cells() {
+    let text = render_at_width(
+        "| 名前 | Value |\n| --- | --- |\n| 東京 | 42 |\n| 🧭 | 100 |",
+        40,
+    );
+    let lines: Vec<String> = text.lines.iter().map(line_text).collect();
+    assert_eq!(text.lines.len(), 6);
+
+    // Measure border positions in terminal columns rather than UTF-8 bytes or
+    // Unicode scalar values; CJK and emoji occupy more than one cell.
+    let display_positions = |line: &str, marker: char| {
+        let mut column = 0;
+        let mut positions = Vec::new();
+        for ch in line.chars() {
+            if ch == marker {
+                positions.push(column);
+            }
+            column += Span::raw(ch.to_string()).width();
+        }
+        positions
+    };
+    let header_columns = display_positions(&lines[1], '│');
+    assert_eq!(header_columns.len(), 3);
+    for row in &lines[3..5] {
+        assert_eq!(
+            display_positions(row, '│'),
+            header_columns,
+            "vertical rules align with wide text: {row:?}"
+        );
+    }
+    for (line, rendered) in text.lines.iter().zip(&lines) {
+        assert_eq!(line.width(), Span::raw(rendered.as_str()).width());
+        assert_eq!(line.width(), text.lines[1].width());
+    }
 }
 
 #[test]

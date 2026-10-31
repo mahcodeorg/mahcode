@@ -146,6 +146,7 @@ fn server_events_track_subagents() {
         WsServerMessage::Event(SystemEvent::SubagentSpawned {
             parent_session_id: parent,
             child_session_id: child,
+            call_id: None,
             agent: "rust-coder".to_string(),
         }),
         &ws_sender(),
@@ -171,6 +172,7 @@ fn server_events_track_subagents() {
         WsServerMessage::Event(SystemEvent::SubagentSpawned {
             parent_session_id: parent,
             child_session_id: failing,
+            call_id: None,
             agent: "frontend-coder".to_string(),
         }),
         &ws_sender(),

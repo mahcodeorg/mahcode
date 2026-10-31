@@ -787,16 +787,6 @@ impl App {
             KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 app_modal::open_rename_modal(self);
             }
-            KeyCode::Char('c')
-                if self.input.is_empty()
-                    && self.active_modal.is_none()
-                    && matches!(self.side_panel, SidePanelMode::None) =>
-            {
-                // `c` copies the selected transcript message (or the last
-                // message when nothing is explicitly selected) to the system
-                // clipboard.
-                self.copy_selected_message();
-            }
             KeyCode::Char(c)
                 if !key.modifiers.intersects(
                     KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,

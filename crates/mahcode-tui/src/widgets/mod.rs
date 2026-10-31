@@ -17,9 +17,12 @@
 pub mod commands;
 pub mod input;
 pub mod skills;
+mod terminal_text;
 pub mod thinking;
 pub mod tool_card;
 pub mod transcript;
+
+pub(crate) use terminal_text::{single_line, strip_terminal_controls};
 
 pub use commands::{
     COMMAND_CATALOG, CommandSuggestion, CommandSuggestionState, CommandSuggestionsWidget,

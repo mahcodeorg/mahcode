@@ -14,6 +14,9 @@ use serde_json::Value;
 
 use crate::markdown::MarkdownRenderer;
 use crate::theme::TuiTheme;
+use crate::widgets::single_line;
+
+const UNKNOWN_SUBAGENT_STATUS: &str = "__mahcode_subagent_status_unknown__";
 
 #[cfg(test)]
 #[path = "tool_card_tests.rs"]
@@ -37,6 +40,9 @@ mod tool_card_compact;
 #[path = "tool_card_details.rs"]
 mod tool_card_details;
 
+#[path = "tool_card_subagent.rs"]
+mod tool_card_subagent;
+
 /// State for a tool card.
 #[derive(Clone, Debug)]
 pub struct ToolCardState {
@@ -53,6 +59,8 @@ pub struct ToolCardState {
     pub completed: bool,
     /// Whether the card body is expanded.
     pub is_expanded: bool,
+    /// Child session associated with a `subagent` / `spawn_agent` call.
+    pub subagent_session_id: Option<mahcode_core::SessionId>,
 }
 
 impl Default for ToolCardState {
@@ -64,6 +72,7 @@ impl Default for ToolCardState {
             is_error: false,
             completed: false,
             is_expanded: false,
+            subagent_session_id: None,
         }
     }
 }
@@ -78,6 +87,7 @@ impl ToolCardState {
             is_error: false,
             completed: false,
             is_expanded: false,
+            subagent_session_id: None,
         }
     }
 
@@ -90,6 +100,7 @@ impl ToolCardState {
             is_error: false,
             completed: false,
             is_expanded: false,
+            subagent_session_id: None,
         }
     }
 
@@ -102,6 +113,7 @@ impl ToolCardState {
             is_error: false,
             completed: false,
             is_expanded: false,
+            subagent_session_id: None,
         }
     }
 
@@ -114,6 +126,7 @@ impl ToolCardState {
             is_error: false,
             completed: false,
             is_expanded: false,
+            subagent_session_id: None,
         }
     }
 
@@ -128,6 +141,7 @@ impl ToolCardState {
             is_error: false,
             completed: false,
             is_expanded: false,
+            subagent_session_id: None,
         }
     }
 
@@ -179,6 +193,25 @@ impl ToolCardState {
             .or_else(|| self.arguments.get("task"))
             .and_then(Value::as_str)
     }
+
+    /// Whether this subagent call returns immediately while its child runs.
+    pub fn is_background_subagent(&self) -> bool {
+        matches!(self.tool_name.as_str(), "subagent" | "spawn_agent")
+            && self.arguments.get("mode").and_then(Value::as_str) == Some("background")
+    }
+
+    /// Marks a restored background card whose child status is not known yet.
+    /// This renders neutrally without implying that it is still running or
+    /// that it completed successfully.
+    pub fn with_unknown_subagent_status(mut self) -> Self {
+        self.output = Some(UNKNOWN_SUBAGENT_STATUS.to_string());
+        self
+    }
+
+    /// Whether this card is waiting for an authoritative lifecycle outcome.
+    pub fn subagent_status_unknown(&self) -> bool {
+        self.is_background_subagent() && self.output.as_deref() == Some(UNKNOWN_SUBAGENT_STATUS)
+    }
 }
 
 /// A single tool card widget.
@@ -196,6 +229,9 @@ impl<'a> ToolCardWidget<'a> {
     /// outer block. Used by [`Widget::render`] and by the transcript widget
     /// for inline rendering.
     pub fn render_lines(&self, width: u16) -> Vec<Line<'static>> {
+        if matches!(self.state.tool_name.as_str(), "subagent" | "spawn_agent") {
+            return tool_card_subagent::render(self.state, self.theme, width);
+        }
         let mut lines = vec![self.title_line(width)];
         // Keep the transcript quiet by default: every tool, including edits
         // and delegated agents, occupies exactly one compact summary row.
@@ -236,10 +272,7 @@ impl<'a> ToolCardWidget<'a> {
         let label = match name {
             "bash" | "shell" => format!(
                 "{name} {}",
-                self.state
-                    .command()
-                    .map(|command| command.to_string())
-                    .unwrap_or_default()
+                self.state.command().map(single_line).unwrap_or_default()
             ),
             "read" | "write" | "edit" | "patch" => format!(
                 "{name} {}",

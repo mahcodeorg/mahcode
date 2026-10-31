@@ -1,19 +1,11 @@
-//! Auto-scrolling chat viewport.
+//! Auto-scrolling chat viewport for user/assistant messages, thoughts, tools,
+//! and Overseer notices. [`TranscriptState`] tracks scroll and auto-scroll.
 //!
-//! [`TranscriptWidget`] renders the full transcript viewport: user messages,
-//! assistant messages with Markdown content, inline thinking indicators and
-//! tool cards, and amber Overseer poke banners. [`TranscriptState`] tracks
-//! the scroll offset and auto-scroll-to-bottom behavior.
-//!
-//! User messages render in their own card: a dark surface (`#121214`) with a
-//! single magenta left border (`rgb(217, 70, 239)`), no `"You"` header, no
-//! `>` prefix, and the text starting four columns from the left bar. While a
-//! turn's thinking trace is active a yellow `+ Thought · {duration}`
-//! indicator renders above the assistant's Markdown output, and once the
-//! turn completes a `<Agent> · <Model> · {duration}s` footer renders below
-//! it.
+//! User messages use a dark card with a magenta rail and aligned text. Active
+//! turns show a yellow thought header; completed turns show agent, model, and
+//! duration.
 
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -32,10 +24,17 @@ use transcript_click::wrap_plain_line;
 #[path = "transcript_selection.rs"]
 mod transcript_selection;
 use transcript_selection::{Point, SharedSelection};
+#[path = "transcript_draw.rs"]
+mod transcript_draw;
+use transcript_draw::draw_lines;
 
 #[cfg(test)]
 #[path = "transcript_tests.rs"]
 mod transcript_tests;
+
+#[cfg(test)]
+#[path = "transcript_control_tests.rs"]
+mod transcript_control_tests;
 
 /// One item in the transcript.
 #[derive(Clone, Debug)]
@@ -480,22 +479,16 @@ impl<'a> TranscriptWidget<'a> {
                 // Reserve the rail, text inset, and right breathing room.
                 let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
                 let mut lines = vec![Line::from("")];
-                let mut first = true;
-                for mut line in self.markdown_lines(text, text_width) {
-                    if first {
-                        line.spans.insert(
-                            0,
-                            Span::styled(
-                                "[Queued] ",
-                                Style::default()
-                                    .fg(self.theme.warning)
-                                    .add_modifier(Modifier::BOLD),
-                            ),
-                        );
-                        first = false;
-                    }
-                    lines.push(line);
-                }
+                lines.extend(
+                    self.markdown_lines_with_prefix(
+                        text,
+                        text_width,
+                        "[Queued] ",
+                        Style::default()
+                            .fg(self.theme.warning)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                );
                 lines.push(Line::from(""));
                 lines
             }
@@ -510,22 +503,16 @@ impl<'a> TranscriptWidget<'a> {
                 } else {
                     "[Steering…] "
                 };
-                let mut first = true;
-                for mut line in self.markdown_lines(text, text_width) {
-                    if first {
-                        line.spans.insert(
-                            0,
-                            Span::styled(
-                                label,
-                                Style::default()
-                                    .fg(self.theme.accent)
-                                    .add_modifier(Modifier::BOLD),
-                            ),
-                        );
-                        first = false;
-                    }
-                    lines.push(line);
-                }
+                lines.extend(
+                    self.markdown_lines_with_prefix(
+                        text,
+                        text_width,
+                        label,
+                        Style::default()
+                            .fg(self.theme.accent)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                );
                 lines.push(Line::from(""));
                 lines
             }
@@ -744,6 +731,24 @@ impl<'a> TranscriptWidget<'a> {
             return Vec::new();
         }
         self.renderer.render(content, self.theme, width).lines
+    }
+
+    fn markdown_lines_with_prefix(
+        &self,
+        content: &str,
+        width: u16,
+        prefix: &str,
+        style: Style,
+    ) -> Vec<Line<'static>> {
+        let prefix_width = prefix.cell_width();
+        let body_width = width.saturating_sub(prefix_width).max(1);
+        let mut lines = self.markdown_lines(content, body_width);
+        if let Some(first) = lines.first_mut() {
+            first
+                .spans
+                .insert(0, Span::styled(prefix.to_string(), style));
+        }
+        lines
     }
 
     /// Builds one [`RenderGroup`] per active transcript item (plus blank
@@ -965,33 +970,5 @@ impl<'a> Widget for TranscriptWidget<'a> {
             line_index = group_end;
         }
         self.state.selection.capture(area, buf);
-    }
-}
-
-/// Writes `lines` into `buf` starting at column `x` on row `y`, never writing
-/// past `max_x`. Each line advances to the next row, accounting for the
-/// display width of multi-column Unicode glyphs (such as `✅`).
-fn draw_lines(buf: &mut Buffer, x: u16, mut y: u16, max_x: u16, lines: &[Line<'static>]) {
-    for line in lines {
-        let mut cx = x;
-        'spans: for span in &line.spans {
-            for ch in span.content.chars() {
-                let s = ch.to_string();
-                let w = Span::raw(s.as_str()).width().max(1) as u16;
-                if cx.saturating_add(w) > max_x {
-                    break 'spans;
-                }
-                let cell = &mut buf[(cx, y)];
-                cell.set_symbol(&s);
-                cell.set_style(cell.style().patch(span.style));
-                for extra in 1..w {
-                    let trailing = &mut buf[(cx + extra, y)];
-                    trailing.set_symbol("");
-                    trailing.set_style(trailing.style().patch(span.style));
-                }
-                cx = cx.saturating_add(w);
-            }
-        }
-        y = y.saturating_add(1);
     }
 }

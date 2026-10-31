@@ -254,8 +254,79 @@ fn composer_delete_keys_are_not_intercepted_without_list_focus() {
     assert!(!app.sidebar_list_focused);
     app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender);
     assert!(app.active_modal.is_none());
-    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender);
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender);
     assert!(app.active_modal.is_none());
+    app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender);
+    assert!(app.active_modal.is_none());
+}
+
+#[test]
+fn command_backspace_opens_delete_confirmation_without_sidebar_list_focus() {
+    let mut app = App::new();
+    let target = session("selected session", "/p", "idle");
+    app.available_sessions.push(target.clone());
+    app.sidebar_selected_session = Some(target.id);
+    app.sidebar_visible = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
+
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE
+    ));
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+    assert_eq!(app.modal_selected, 0, "Yes remains the default choice");
+    assert!(app.input.buffer.is_empty());
+    assert!(!app.sidebar_list_focused);
+}
+
+#[test]
+fn command_backspace_with_composer_text_keeps_line_delete_behavior() {
+    let mut app = App::new();
+    let target = session("selected session", "/p", "idle");
+    app.available_sessions.push(target);
+    app.sidebar_visible = true;
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+    app.input.insert_str("delete this composer line");
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
+
+    assert!(app.active_modal.is_none());
+    assert!(app.pending_delete_confirmation.is_none());
+    assert!(app.input.buffer.is_empty());
+}
+
+#[test]
+fn command_backspace_does_not_intercept_without_rendered_sidebar_area() {
+    let mut app = App::new();
+    let target = session("selected session", "/p", "idle");
+    app.available_sessions.push(target.clone());
+    app.sidebar_selected_session = Some(target.id);
+    app.sidebar_visible = true;
+    *app.sidebar_area.lock().unwrap() = None;
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
+
+    assert!(app.active_modal.is_none());
+    assert!(app.pending_delete_confirmation.is_none());
+    assert!(app.input.buffer.is_empty());
+}
+
+#[test]
+fn command_backspace_edits_focused_session_search_without_deleting_session() {
+    let mut app = App::new();
+    let target = session("selected session", "/p", "idle");
+    app.available_sessions.push(target);
+    app.sidebar_visible = true;
+    app.sidebar_search_focused = true;
+    app.sidebar_filter = "selected".into();
+    *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
+
+    assert_eq!(app.sidebar_filter, "selecte");
+    assert!(app.active_modal.is_none());
+    assert!(app.pending_delete_confirmation.is_none());
 }
 
 #[test]
@@ -319,6 +390,73 @@ fn sidebar_focus_outline_stays_muted_when_list_or_search_has_focus() {
         assert_eq!(buffer[(0, 0)].symbol(), "╭");
         assert_eq!(buffer[(0, 0)].style().fg, Some(theme.border));
     }
+}
+
+#[test]
+fn full_sidebar_keeps_both_shortcut_hints_visible_at_twenty_rows() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 100, 20);
+    let sessions: Vec<_> = (0..20)
+        .map(|index| session(&format!("visible session {index}"), "/project", "idle"))
+        .collect();
+    let mut buffer = Buffer::empty(area);
+
+    render(
+        area,
+        &mut buffer,
+        SidebarRenderState {
+            theme: &theme,
+            sessions: &sessions,
+            filter: "",
+            selected: sessions.first().map(|session| session.id),
+            active: None,
+            focused: false,
+            tick: 0,
+            scroll: 0,
+        },
+    );
+
+    let line = |y| (1..99).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+    assert!(line(17).contains("ctrl+f search · ctrl+b"));
+    assert!(line(18).contains("list focus: del/cmd+bksp"));
+    assert!(!line(18).contains("visible session"));
+
+    let mut app = App::new();
+    app.available_sessions = sessions.clone();
+    app.sidebar_visible = true;
+    app.sidebar_selected_session = sessions.first().map(|session| session.id);
+    *app.sidebar_area.lock().unwrap() = Some(area);
+    assert!(handle_mouse(&mut app, 4, 17));
+    assert_eq!(
+        app.sidebar_selected_session,
+        sessions.first().map(|session| session.id)
+    );
+}
+
+#[test]
+fn compact_sidebar_keeps_delete_hint_when_list_viewport_collapses() {
+    let theme = TuiTheme::dark();
+    let area = Rect::new(0, 0, 40, 5);
+    let mut buffer = Buffer::empty(area);
+
+    render(
+        area,
+        &mut buffer,
+        SidebarRenderState {
+            theme: &theme,
+            sessions: &[],
+            filter: "",
+            selected: None,
+            active: None,
+            focused: false,
+            tick: 0,
+            scroll: 0,
+        },
+    );
+
+    let line = |y| (1..39).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+    assert!(line(2).contains("ctrl+f search · ctrl+b"));
+    assert!(line(3).contains("list focus: del/cmd+bksp"));
 }
 
 #[test]

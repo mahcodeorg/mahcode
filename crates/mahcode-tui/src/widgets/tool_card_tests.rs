@@ -4,6 +4,7 @@
 
 use super::*;
 
+use ratatui::buffer::CellWidth;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
@@ -74,6 +75,45 @@ fn tool_card_state_constructors() {
         sub.arguments.get("task").and_then(|v| v.as_str()),
         Some("find bugs")
     );
+}
+
+#[test]
+fn subagent_card_uses_terminal_columns_for_wide_text_and_padding() {
+    let state = ToolCardState {
+        tool_name: "subagent".to_string(),
+        arguments: json!({
+            "name": "coder",
+            "display_name": "前端开发",
+            "task": "创建 一个待办列表",
+            "mode": "background",
+        }),
+        ..Default::default()
+    };
+    let theme = theme();
+
+    for width in [8_u16, 13, 24] {
+        let lines = super::tool_card_subagent::render_at_frame(&state, &theme, width, 0);
+        assert_eq!(lines.len(), 4);
+        for line in &lines {
+            let columns: usize = line
+                .styled_graphemes(ratatui::style::Style::default())
+                .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
+                .sum();
+            assert!(
+                columns <= usize::from(width),
+                "line uses {columns} columns in a {width}-column card: {line:?}"
+            );
+        }
+        if width >= 8 {
+            for line in &lines[1..3] {
+                let columns: usize = line
+                    .styled_graphemes(ratatui::style::Style::default())
+                    .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
+                    .sum();
+                assert_eq!(columns, usize::from(width));
+            }
+        }
+    }
 }
 
 #[test]
@@ -288,6 +328,24 @@ fn expanded_shell_card_shows_the_full_long_command() {
 }
 
 #[test]
+fn collapsed_shell_summary_flattens_multiline_and_terminal_controls() {
+    let state = ToolCardState::bash("echo one\n\u{1b}[31mprintf two\u{1b}[0m\u{7}");
+    let lines = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    }
+    .render_lines(80);
+
+    assert_eq!(lines.len(), 1);
+    let title = lines[0].to_string();
+    assert!(title.contains("echo one printf two"), "{title:?}");
+    assert!(!title.contains('\n'));
+    assert!(!title.contains('\u{1b}'));
+    assert!(!title.contains("[31m"));
+}
+
+#[test]
 fn read_card_hides_contents_until_expanded() {
     let state = ToolCardState {
         tool_name: "read".into(),
@@ -386,7 +444,7 @@ fn write_card_never_shows_written_contents_even_when_expanded() {
 }
 
 #[test]
-fn all_tool_kinds_collapse_to_a_single_dimmed_summary_line() {
+fn ordinary_tool_kinds_collapse_while_subagents_keep_their_card() {
     let states = [
         ToolCardState::bash("grep -R pattern src"),
         ToolCardState::read("src/main.rs"),
@@ -411,11 +469,16 @@ fn all_tool_kinds_collapse_to_a_single_dimmed_summary_line() {
             renderer: &renderer(),
         };
         let lines = widget.render_lines(80);
+        let expected_rows = if matches!(state.tool_name.as_str(), "subagent" | "spawn_agent") {
+            4
+        } else {
+            1
+        };
         assert_eq!(
             lines.len(),
-            1,
-            "{} collapsed to multiple rows",
-            state.tool_name
+            expected_rows,
+            "unexpected collapsed row count for {}",
+            state.tool_name,
         );
         let title = lines[0].to_string();
         assert!(!title.contains("review the change"));
@@ -478,6 +541,7 @@ fn todo_card_is_one_line_until_expanded_then_shows_meaningful_details() {
         is_error: false,
         completed: true,
         is_expanded: false,
+        subagent_session_id: None,
     };
     let widget = ToolCardWidget {
         state: &state,
@@ -593,48 +657,93 @@ fn tool_card_diff_truncates_after_five_lines() {
 
 #[test]
 fn tool_card_widget_renders_subagent_delegation_header() {
-    // All tool types share the same compact one-line collapsed presentation.
+    // Subagent delegation has its own compact, inspectable card instead of
+    // the plain one-line tool summary used by ordinary calls.
     let running = ToolCardState::subagent("researcher", "find bugs".to_string());
     let widget = ToolCardWidget {
         state: &running,
         theme: &theme(),
         renderer: &renderer(),
     };
-    assert_eq!(widget.render_lines(80).len(), 1);
+    assert_eq!(widget.render_lines(80).len(), 4);
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("● subagent researcher"));
-    assert!(!text.contains("find bugs"));
+    assert!(text.contains("┌"));
+    assert!(text.contains("Researcher"));
+    assert!(text.contains("find bugs"));
 
-    // Completed subagent uses the success dot.
+    // Completed subagents settle into a stable success card.
     let mut completed = ToolCardState::subagent("researcher", "find bugs".to_string());
     completed.completed = true;
-    let widget = ToolCardWidget {
-        state: &completed,
-        theme: &theme(),
-        renderer: &renderer(),
-    };
-    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
-    let text = all_text(&buf);
-    assert!(text.contains("● subagent researcher"));
-    assert!(!text.contains("find bugs"));
+    let settled_a = tool_card_subagent::render_at_frame(&completed, &theme(), 80, 0);
+    let settled_b = tool_card_subagent::render_at_frame(&completed, &theme(), 80, 11);
+    assert_eq!(settled_a, settled_b);
+    assert!(
+        settled_a
+            .iter()
+            .any(|line| line.spans.iter().any(|span| span.content.contains('✓')))
+    );
 
     // Failed subagent uses the failure dot.
     let failed = ToolCardState::subagent("researcher", "find bugs".to_string()).with_error();
-    let widget = ToolCardWidget {
-        state: &failed,
-        theme: &theme(),
-        renderer: &renderer(),
-    };
-    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
-    let text = all_text(&buf);
-    assert!(text.contains("● subagent researcher"));
-    assert!(!text.contains("find bugs"));
+    let failed_lines = tool_card_subagent::render_at_frame(&failed, &theme(), 80, 0);
     assert!(
-        buf.content()
+        failed_lines
             .iter()
-            .any(|cell| { cell.symbol() == "●" && cell.style().fg == Some(theme().danger) })
+            .any(|line| line.spans.iter().any(|span| span.content.contains('×')))
     );
+    assert!(
+        failed_lines[0]
+            .spans
+            .iter()
+            .any(|span| span.style.fg == Some(theme().danger))
+    );
+}
+
+#[test]
+fn subagent_card_uses_parent_supplied_title_and_animates_only_while_running() {
+    let mut state = ToolCardState::subagent("todo-app-builder", "Create a todo list".to_string());
+    state.arguments["title"] = json!("Todo List Builder");
+    let first = tool_card_subagent::render_at_frame(&state, &theme(), 48, 0);
+    let later = tool_card_subagent::render_at_frame(&state, &theme(), 48, 4);
+    assert!(first.iter().any(|line| {
+        line.spans
+            .iter()
+            .any(|span| span.content.contains("Todo List Builder"))
+    }));
+    assert!(first.iter().any(|line| {
+        line.spans
+            .iter()
+            .any(|span| span.content.contains("Create a todo list"))
+    }));
+    assert_ne!(first[0], later[0], "the border trail advances each frame");
+
+    state.completed = true;
+    let settled_first = tool_card_subagent::render_at_frame(&state, &theme(), 48, 0);
+    let settled_later = tool_card_subagent::render_at_frame(&state, &theme(), 48, 48);
+    assert_eq!(settled_first, settled_later);
+}
+
+#[test]
+fn restored_subagent_with_unknown_status_is_static_and_neutral() {
+    let mut state = ToolCardState::subagent("researcher", "Find the answer");
+    state.arguments["mode"] = json!("background");
+    state.subagent_session_id = Some(mahcode_core::SessionId::new());
+    state.completed = true;
+    let state = state.with_unknown_subagent_status();
+
+    let first = tool_card_subagent::render_at_frame(&state, &theme(), 48, 0);
+    let later = tool_card_subagent::render_at_frame(&state, &theme(), 48, 48);
+
+    assert!(
+        first
+            .iter()
+            .any(|line| { line.spans.iter().any(|span| span.content.contains('?')) })
+    );
+    assert_eq!(first, later, "unknown status must not animate");
+    assert!(first[1].spans.iter().any(|span| {
+        span.content.contains("Researcher") && span.style.fg == Some(theme().text_muted)
+    }));
 }
 
 #[test]

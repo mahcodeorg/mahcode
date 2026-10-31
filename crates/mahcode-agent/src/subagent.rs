@@ -103,6 +103,10 @@ struct SubagentArgs {
     /// Alias for `name`.
     #[serde(default)]
     agent: Option<String>,
+    /// Task-specific display label chosen by the parent, without changing the
+    /// canonical profile name or the child's persona.
+    #[serde(default)]
+    display_name: Option<String>,
     /// Task instructions / prompt for the spawned agent to execute.
     #[serde(default)]
     prompt: Option<String>,
@@ -440,11 +444,17 @@ impl SubagentTool {
     ) -> Result<ToolResult, ToolError> {
         let child_session_id = child_session.id;
         let parent_session_id = child_session.parent_session_id;
+        let display_name = child_session
+            .title
+            .as_deref()
+            .unwrap_or(&profile.name)
+            .to_string();
         if let Some(parent_session_id) = parent_session_id {
             let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
                 parent_session_id,
                 child_session_id,
-                agent: profile.name.clone(),
+                call_id: Some(call_id.to_string()),
+                agent: display_name,
             });
         }
 
@@ -500,6 +510,11 @@ impl SubagentTool {
         let model = provider_model_name(profile.model.as_deref());
         let opencode_session_id = Some(mahcode_core::opencode_session_id());
         let agent_name = profile.name.clone();
+        let display_name = child_session
+            .title
+            .as_deref()
+            .unwrap_or(&profile.name)
+            .to_string();
         let max_provider_retries = self.max_provider_retries;
         let child_instruction_files = instruction_files(&workspace_root, true);
         let permission_service = self.permission_service.clone();
@@ -507,7 +522,8 @@ impl SubagentTool {
         let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
             parent_session_id,
             child_session_id,
-            agent: agent_name.clone(),
+            call_id: Some(call_id.to_string()),
+            agent: display_name,
         });
 
         tokio::spawn(async move {
@@ -716,6 +732,10 @@ impl AsyncTool for SubagentTool {
                     "type": "string",
                     "description": "Alias for `name`.",
                 },
+                "display_name": {
+                    "type": "string",
+                    "description": "Concise, human-readable label for this delegated task (for example, \"Todo List Builder\"). The parent agent should provide one for each spawned child; this label affects only the child session display and spawn event, never profile resolution or the child's instructions. If omitted or blank, the canonical profile name is used.",
+                },
                 "path": {
                     "type": "string",
                     "description": "Optional path to a markdown file with YAML frontmatter and prompt settings for the agent.",
@@ -784,8 +804,8 @@ impl AsyncTool for SubagentTool {
 
             let profile = self.resolve_profile(&args)?;
 
-            let child_session =
-                Session::new(profile.name.clone(), "subagent", Some(ctx.session_id));
+            let display_name = resolve_display_name(args.display_name.as_deref(), &profile.name);
+            let child_session = build_child_session(&profile, &display_name, ctx.session_id);
 
             let child_tools = self.build_child_registry(
                 profile.tools.as_deref(),
@@ -816,3 +836,33 @@ impl AsyncTool for SubagentTool {
         })
     }
 }
+
+fn resolve_display_name(requested: Option<&str>, profile_name: &str) -> String {
+    let normalized = requested
+        .unwrap_or_default()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if normalized.is_empty() {
+        profile_name.to_string()
+    } else {
+        normalized
+    }
+}
+
+fn build_child_session(
+    profile: &AgentProfile,
+    display_name: &str,
+    parent: mahcode_core::SessionId,
+) -> Session {
+    let mut session = Session::new(profile.name.clone(), "subagent", Some(parent));
+    session.title = Some(display_name.to_string());
+    session
+}
+
+#[cfg(test)]
+#[path = "subagent_display_name_internal_tests.rs"]
+mod display_name_internal_tests;

@@ -99,11 +99,7 @@ impl PermissionPromptState {
             ]),
             Line::from(""),
             self.choice_line(0, "Allow once", theme),
-            self.choice_line(
-                1,
-                &self.always_allow_label(),
-                theme,
-            ),
+            self.choice_line(1, &self.always_allow_label(), theme),
             self.choice_line(2, "Deny", theme),
             Line::from(""),
             Line::from(vec![

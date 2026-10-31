@@ -7,7 +7,7 @@ use super::app_tests::{buf_text, char_key, enter, esc, render_app, tab, type_tex
 use crate::WsServerMessage;
 use crate::{SidePanelMode, SubagentInfo};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId, SystemEvent};
 use ratatui::layout::Rect;
 
 fn subagent_app() -> App {
@@ -105,6 +105,7 @@ fn subagent_status_updates_on_completed_and_failed_events() {
         WsServerMessage::Event(SystemEvent::SubagentSpawned {
             parent_session_id: parent,
             child_session_id: child,
+            call_id: None,
             agent: "researcher".to_string(),
         }),
         &ws_sender(),
@@ -131,6 +132,7 @@ fn subagent_status_updates_on_completed_and_failed_events() {
         WsServerMessage::Event(SystemEvent::SubagentSpawned {
             parent_session_id: parent,
             child_session_id: failing,
+            call_id: None,
             agent: "frontend-coder".to_string(),
         }),
         &ws_sender(),
@@ -145,6 +147,100 @@ fn subagent_status_updates_on_completed_and_failed_events() {
         &ws_sender(),
     );
     assert_eq!(app.subagents[1].status, "failed");
+}
+
+#[test]
+fn background_cards_wait_for_the_matching_child_to_finish() {
+    let mut app = App::new();
+    let parent = SessionId::new();
+    let first_child = SessionId::new();
+    let second_child = SessionId::new();
+    let message_id = MessageId::new();
+    let sender = ws_sender();
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(parent),
+        },
+        &sender,
+    );
+
+    for call_id in ["background-1", "background-2"] {
+        app.handle_server_message(
+            WsServerMessage::Event(SystemEvent::ToolStarted {
+                session_id: parent,
+                message_id,
+                call_id: call_id.to_string(),
+                tool_name: "subagent".to_string(),
+                arguments: Some(serde_json::json!({
+                    "name": "coder",
+                    "display_name": "Build Todo App",
+                    "mode": "background",
+                    "task": "Build a todo app",
+                })),
+            }),
+            &sender,
+        );
+    }
+    for (call_id, child_id) in [
+        ("background-1", first_child),
+        ("background-2", second_child),
+    ] {
+        app.handle_server_message(
+            WsServerMessage::Event(SystemEvent::SubagentSpawned {
+                parent_session_id: parent,
+                child_session_id: child_id,
+                call_id: Some(call_id.to_string()),
+                agent: "Build Todo App".to_string(),
+            }),
+            &sender,
+        );
+        app.handle_server_message(
+            WsServerMessage::Event(SystemEvent::ToolCompleted {
+                session_id: parent,
+                message_id,
+                call_id: call_id.to_string(),
+                is_error: false,
+                output: Some("Spawned child session".to_string()),
+            }),
+            &sender,
+        );
+    }
+
+    let pending = app.pending_assistant.as_ref().unwrap();
+    assert_eq!(pending.tools.len(), 2);
+    assert!(pending.tools.iter().all(|tool| !tool.card.completed));
+    assert_eq!(pending.tools[0].card.subagent_session_id, Some(first_child));
+    assert_eq!(
+        pending.tools[1].card.subagent_session_id,
+        Some(second_child)
+    );
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentCompleted {
+            parent_session_id: parent,
+            child_session_id: first_child,
+            success: true,
+            summary: None,
+        }),
+        &sender,
+    );
+    let tools = &app.pending_assistant.as_ref().unwrap().tools;
+    assert!(tools[0].card.completed);
+    assert!(!tools[0].card.is_error);
+    assert!(!tools[1].card.completed);
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentCompleted {
+            parent_session_id: parent,
+            child_session_id: second_child,
+            success: false,
+            summary: None,
+        }),
+        &sender,
+    );
+    let tools = &app.pending_assistant.as_ref().unwrap().tools;
+    assert!(tools[1].card.completed);
+    assert!(tools[1].card.is_error);
 }
 
 #[test]
@@ -182,6 +278,7 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
         WsServerMessage::Event(SystemEvent::SubagentSpawned {
             parent_session_id: parent,
             child_session_id: child,
+            call_id: None,
             agent: "coder".to_string(),
         }),
         &ws_sender(),
@@ -212,8 +309,8 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     // Render main chat so viewport coordinates are recorded.
     let buf = render_app(&app, Rect::new(0, 0, 100, 30));
     let main_text = buf_text(&buf);
-    assert!(main_text.contains("● spawn_agent coder"));
-    assert!(!main_text.contains("append AAA to hello.txt"));
+    assert!(main_text.contains("Coder"));
+    assert!(main_text.contains("append AAA to hello.txt"));
 
     // Click on the subagent block (row 1 or 2 inside the transcript viewport).
     app.handle_mouse_event(MouseEvent {

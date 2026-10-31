@@ -13,6 +13,45 @@ use crate::modals::{QuestionState, SessionSummary, TuiModal};
 use crate::theme::TuiTheme;
 
 const DELETE_CONFIRM_TITLE: &str = "Delete session";
+const SIDEBAR_SEARCH_ROWS: usize = 1;
+const SIDEBAR_SEPARATOR_ROWS: usize = 1;
+const SIDEBAR_FOOTER_ROWS: usize = 2;
+const SIDEBAR_FOOTER_GAP_ROWS: usize = 1;
+
+#[derive(Clone, Copy, Debug)]
+struct SidebarVerticalLayout {
+    separator_rows: usize,
+    list_height: usize,
+    footer_gap_rows: usize,
+    footer_rows: usize,
+}
+
+fn sidebar_vertical_layout(inner_height: usize) -> SidebarVerticalLayout {
+    // The search and both hints are the useful fixed content. Keep the divider
+    // and breathing room when there is enough height, and reclaim them first
+    // in small terminals so the delete shortcut stays visible.
+    let minimum_full_layout = SIDEBAR_SEARCH_ROWS
+        + SIDEBAR_SEPARATOR_ROWS
+        + SIDEBAR_FOOTER_ROWS
+        + SIDEBAR_FOOTER_GAP_ROWS;
+    let separator_rows = usize::from(inner_height >= minimum_full_layout);
+    let footer_rows =
+        SIDEBAR_FOOTER_ROWS.min(inner_height.saturating_sub(SIDEBAR_SEARCH_ROWS + separator_rows));
+    let footer_gap_rows = usize::from(separator_rows > 0 && inner_height >= minimum_full_layout)
+        * SIDEBAR_FOOTER_GAP_ROWS;
+    let list_height = inner_height
+        .saturating_sub(SIDEBAR_SEARCH_ROWS + separator_rows + footer_rows + footer_gap_rows);
+    SidebarVerticalLayout {
+        separator_rows,
+        list_height,
+        footer_gap_rows,
+        footer_rows,
+    }
+}
+
+fn sidebar_list_height(area: Rect) -> usize {
+    sidebar_vertical_layout(area.height.saturating_sub(2) as usize).list_height
+}
 
 impl App {
     /// Clears sidebar focus when a resize makes its panel unavailable.
@@ -196,7 +235,7 @@ fn set_selected(app: &mut App, direction: i32) {
         .sidebar_area
         .lock()
         .expect("sidebar area lock not poisoned");
-    let visible_height = area.map_or(0, |area| area.height.saturating_sub(6) as usize);
+    let visible_height = area.map_or(0, sidebar_list_height);
     if selected_row < app.sidebar_scroll {
         app.sidebar_scroll = selected_row;
     } else if visible_height > 0
@@ -283,6 +322,22 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
     if focus_shortcut && visible {
         app.sidebar_search_focused = true;
         app.sidebar_list_focused = false;
+        return true;
+    }
+    // With an empty composer, Cmd+Backspace/Delete can act on the selected
+    // session while Chat has focus. Require a rendered sidebar rectangle so
+    // a hidden or not-yet-rendered sidebar never captures the shortcut.
+    let command_delete_shortcut = key.modifiers.contains(KeyModifiers::SUPER)
+        && matches!(key.code, KeyCode::Backspace | KeyCode::Delete);
+    if command_delete_shortcut
+        && app.sidebar_visible
+        && area_is_visible
+        && !app.sidebar_search_focused
+        && app.input.buffer.is_empty()
+    {
+        if let Some(id) = selected_session(app) {
+            request_delete(app, id);
+        }
         return true;
     }
     // Terminals differ in how they encode the Mac delete key: Cmd+Backspace
@@ -402,13 +457,18 @@ pub(crate) fn handle_mouse(app: &mut App, column: u16, row: u16) -> bool {
     }
     app.sidebar_search_focused = false;
     app.sidebar_list_focused = true;
-    let visible_height = area.height.saturating_sub(6) as usize;
+    let visible_height = sidebar_list_height(area);
     let offset = visible_offset(&rows, visible_height, app.sidebar_scroll);
-    let list_y = area.y.saturating_add(3);
-    let index = row.saturating_sub(list_y) as usize + offset;
-    match rows.get(index) {
-        Some(SidebarRow::Session(id)) => select_session(app, *id),
-        Some(SidebarRow::Project(_)) | None => {}
+    let layout = sidebar_vertical_layout(area.height.saturating_sub(2) as usize);
+    let list_y = area
+        .y
+        .saturating_add(1 + SIDEBAR_SEARCH_ROWS as u16 + layout.separator_rows as u16);
+    if row >= list_y && row < list_y.saturating_add(layout.list_height as u16) {
+        let index = row.saturating_sub(list_y) as usize + offset;
+        match rows.get(index) {
+            Some(SidebarRow::Session(id)) => select_session(app, *id),
+            Some(SidebarRow::Project(_)) | None => {}
+        }
     }
     true
 }
@@ -516,25 +576,33 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
             }),
         ),
     ])];
-    lines.push(Line::from(Span::styled(
-        "────────────",
-        Style::default().fg(theme.border),
-    )));
     let filtered = filtered_sessions(sessions, filter);
     let rows = grouped_rows(&filtered);
-    let viewport_height = inner.height.saturating_sub(4) as usize;
+    let vertical = sidebar_vertical_layout(inner.height as usize);
+    let viewport_height = vertical.list_height;
     let offset = visible_offset(&rows, viewport_height, scroll);
-    if filtered.is_empty() {
+    if vertical.separator_rows > 0 {
         lines.push(Line::from(Span::styled(
-            if filter.is_empty() {
-                "No sessions yet"
-            } else {
-                "No matches"
-            },
-            Style::default().fg(theme.text_muted),
+            "────────────",
+            Style::default().fg(theme.border),
         )));
     }
-    for row in rows.iter().skip(offset).take(viewport_height) {
+    for list_index in 0..viewport_height {
+        let Some(row) = rows.get(offset + list_index) else {
+            if filtered.is_empty() && list_index == 0 {
+                lines.push(Line::from(Span::styled(
+                    if filter.is_empty() {
+                        "No sessions yet"
+                    } else {
+                        "No matches"
+                    },
+                    Style::default().fg(theme.text_muted),
+                )));
+            } else {
+                lines.push(Line::default());
+            }
+            continue;
+        };
         match row {
             SidebarRow::Project(label) => lines.push(Line::from(Span::styled(
                 truncate_project_label(label, inner.width.saturating_sub(2) as usize),
@@ -582,12 +650,16 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
             }
         }
     }
-    if inner.height > 2 {
+    for _ in 0..vertical.footer_gap_rows {
         lines.push(Line::from(Span::styled("", Style::default())));
+    }
+    if vertical.footer_rows >= 1 {
         lines.push(Line::from(Span::styled(
             "ctrl+f search · ctrl+b",
             Style::default().fg(theme.text_muted),
         )));
+    }
+    if vertical.footer_rows >= 2 {
         lines.push(Line::from(Span::styled(
             "list focus: del/cmd+bksp",
             Style::default().fg(theme.text_muted),

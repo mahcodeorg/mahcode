@@ -50,6 +50,7 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
         SystemEvent::SubagentSpawned {
             parent_session_id: parent,
             child_session_id: child,
+            call_id: None,
             agent: "rust-coder".to_string(),
         },
         SystemEvent::SubagentCompleted {

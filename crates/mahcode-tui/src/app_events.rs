@@ -205,8 +205,12 @@ impl App {
                                 .iter_mut()
                                 .find(|tool| tool.call_id == call_id)
                             {
-                                tool.card.is_error = is_error;
-                                tool.card.completed = true;
+                                let waiting_for_child =
+                                    tool.card.is_background_subagent() && !is_error;
+                                if !waiting_for_child {
+                                    tool.card.is_error = is_error;
+                                    tool.card.completed = true;
+                                }
                                 if let Some(out) = output {
                                     tool.card.output = Some(out);
                                 }
@@ -270,10 +274,16 @@ impl App {
                     }
                     SystemEvent::SubagentSpawned {
                         child_session_id,
+                        call_id,
                         agent,
                         ..
                     } => {
-                        app_modal::record_subagent_spawned(self, child_session_id, agent);
+                        app_modal::record_subagent_spawned(
+                            self,
+                            child_session_id,
+                            agent,
+                            call_id.as_deref(),
+                        );
                     }
                     SystemEvent::SubagentCompleted {
                         child_session_id,

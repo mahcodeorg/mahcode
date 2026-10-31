@@ -609,6 +609,7 @@ pub(crate) fn record_subagent_spawned(
     app: &mut App,
     child_session_id: mahcode_core::SessionId,
     agent: String,
+    call_id: Option<&str>,
 ) {
     app.subagents.push(super::SubagentInfo {
         session_id: child_session_id,
@@ -616,11 +617,15 @@ pub(crate) fn record_subagent_spawned(
         status: "running".to_string(),
     });
     let mut prompt_text = None;
-    if let Some(pending) = &app.pending_assistant {
-        for tool in pending.tools.iter().rev() {
-            if matches!(tool.card.tool_name.as_str(), "subagent" | "spawn_agent") {
+    if let Some(pending) = &mut app.pending_assistant {
+        if let Some(call_id) = call_id {
+            if let Some(tool) = pending
+                .tools
+                .iter_mut()
+                .find(|tool| tool.call_id == call_id)
+            {
+                tool.card.subagent_session_id = Some(child_session_id);
                 prompt_text = tool.card.subagent_prompt().map(str::to_string);
-                break;
             }
         }
     }
@@ -652,6 +657,50 @@ pub(crate) fn record_subagent_completed(
     }
     if let Some(view) = app.subagent_views.get_mut(&child_session_id) {
         view.is_running = false;
+    }
+    finish_subagent_card(app, child_session_id, success);
+}
+
+fn finish_subagent_card(app: &mut App, child_session_id: mahcode_core::SessionId, success: bool) {
+    let updated_pending = app.pending_assistant.as_mut().is_some_and(|pending| {
+        if let Some(tool) = pending
+            .tools
+            .iter_mut()
+            .find(|tool| tool.card.subagent_session_id == Some(child_session_id))
+        {
+            tool.card.completed = true;
+            tool.card.is_error = !success;
+            true
+        } else {
+            false
+        }
+    });
+    if updated_pending {
+        app.refresh_pending();
+        return;
+    }
+
+    for (index, item) in app.transcript.items().iter().enumerate() {
+        let TranscriptItem::Assistant { tools, .. } = item else {
+            continue;
+        };
+        if !tools
+            .iter()
+            .any(|tool| tool.subagent_session_id == Some(child_session_id))
+        {
+            continue;
+        }
+        let mut updated = item.clone();
+        if let TranscriptItem::Assistant { tools, .. } = &mut updated {
+            for tool in tools {
+                if tool.subagent_session_id == Some(child_session_id) {
+                    tool.completed = true;
+                    tool.is_error = !success;
+                }
+            }
+        }
+        app.transcript.replace_at(index, updated);
+        break;
     }
 }
 

@@ -19,12 +19,11 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::size as terminal_size;
-use mahcode_core::{Role, SessionId, TokenUsage};
+use mahcode_core::SessionId;
 use mahcode_server::{DaemonConfig, MessageRecord, SessionRecord, default_data_dir, start_server};
 use mahcode_tui::{
-    App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, ThinkingState, ToolCardState,
-    TranscriptItem, TuiEvent, TuiWsClient, WsClientConfig, WsCommand, WsServerMessage,
-    modals::ModelSummary,
+    App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, TranscriptItem, TuiEvent,
+    TuiWsClient, WsClientConfig, WsCommand, WsServerMessage, modals::ModelSummary,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -34,6 +33,10 @@ use crate::cli::{AuthAction, Commands};
 use crate::config::MahcodeConfig;
 use crate::daemon_mgr::{ensure_daemon_running, open_browser};
 use crate::error::CliError;
+
+#[path = "transcript_hydration.rs"]
+mod transcript_hydration;
+use transcript_hydration::populate_transcript_from_messages as rebuild_transcript;
 
 /// How long to wait for an auto-spawned daemon to become healthy.
 const DAEMON_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -618,71 +621,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 /// Rebuilds `app.transcript` and `app.session_token_usage` from persisted
 /// [`MessageRecord`]s, including completed thinking traces and tool cards.
 pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<MessageRecord>) {
-    app.transcript.clear();
-    app.session_token_usage = TokenUsage::default();
-    for message in messages {
-        if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
-        {
-            // Checkpoints summarize context for future requests; their
-            // estimated size is not provider-reported session usage.
-            continue;
-        }
-        if let Some(usage) = message.token_usage {
-            app.session_token_usage.input_tokens = app
-                .session_token_usage
-                .input_tokens
-                .saturating_add(usage.input_tokens);
-            app.session_token_usage.output_tokens = app
-                .session_token_usage
-                .output_tokens
-                .saturating_add(usage.output_tokens);
-            app.session_token_usage.reasoning_tokens = app
-                .session_token_usage
-                .reasoning_tokens
-                .saturating_add(usage.reasoning_tokens);
-            app.session_token_usage.cache_read_tokens = app
-                .session_token_usage
-                .cache_read_tokens
-                .saturating_add(usage.cache_read_tokens);
-            app.session_token_usage.cache_write_tokens = app
-                .session_token_usage
-                .cache_write_tokens
-                .saturating_add(usage.cache_write_tokens);
-        }
-        match message.role {
-            Role::User => {
-                app.transcript.push(TranscriptItem::User(message.content));
-            }
-            Role::Assistant => {
-                let thinking = message
-                    .thinking
-                    .filter(|t| !t.trim().is_empty())
-                    .map(|t| ThinkingState::new(t).finish());
-                let tools: Vec<ToolCardState> = message
-                    .tool_calls
-                    .into_iter()
-                    .map(|tc| ToolCardState {
-                        tool_name: tc.tool_name,
-                        arguments: tc.arguments,
-                        output: tc.result,
-                        is_error: tc.is_error,
-                        completed: true,
-                        is_expanded: false,
-                    })
-                    .collect();
-                if !message.content.trim().is_empty() || thinking.is_some() || !tools.is_empty() {
-                    app.transcript.push(TranscriptItem::Assistant {
-                        content: message.content,
-                        thinking,
-                        tools,
-                        duration: None,
-                    });
-                }
-            }
-            Role::System | Role::Tool => {}
-        }
-    }
-    app.transcript.scroll_to_bottom();
+    rebuild_transcript(app, messages);
 }
 
 /// `GET` a JSON resource from the daemon, surfacing transport and HTTP
