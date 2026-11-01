@@ -29,6 +29,9 @@ mod transcript_draw;
 use transcript_draw::draw_lines;
 
 #[cfg(test)]
+#[path = "transcript_insert_tests.rs"]
+mod transcript_insert_tests;
+#[cfg(test)]
 #[path = "transcript_tests.rs"]
 mod transcript_tests;
 
@@ -224,6 +227,13 @@ impl TranscriptState {
     /// offset is pinned to the end on the next render and older items beyond
     /// [`MAX_ACTIVE_ITEMS`] are lazily offloaded.
     pub fn push(&mut self, item: TranscriptItem) -> usize {
+        self.insert_at(self.items.len(), item)
+    }
+
+    /// Inserts an item at a transcript index, keeping queued user messages at
+    /// the end so historical hydration can restore rows without reordering
+    /// work that is waiting to be sent.
+    pub fn insert_at(&mut self, index: usize, item: TranscriptItem) -> usize {
         let vh = self.viewport_height.load(Ordering::Relaxed);
         let max_scroll = self
             .content_height
@@ -236,10 +246,12 @@ impl TranscriptState {
         let insert_at = if matches!(&item, TranscriptItem::QueuedUser { .. }) {
             self.items.len()
         } else {
-            self.items
-                .iter()
-                .position(|existing| matches!(existing, TranscriptItem::QueuedUser { .. }))
-                .unwrap_or(self.items.len())
+            index.min(self.items.len()).min(
+                self.items
+                    .iter()
+                    .position(|existing| matches!(existing, TranscriptItem::QueuedUser { .. }))
+                    .unwrap_or(self.items.len()),
+            )
         };
         if let Some(selected) = self.selected
             && selected >= insert_at

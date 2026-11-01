@@ -1,7 +1,7 @@
 use super::*;
 use chrono::{Duration as ChronoDuration, Utc};
 use mahcode_core::{SessionId, SessionStatus};
-use mahcode_server::{DaemonConfig, SessionRecord, start_server};
+use mahcode_server::{DaemonConfig, MessageRecord, SessionRecord, start_server};
 use mahcode_tui::{App, ChildSummaryMetadata, SubagentInfo, TranscriptItem};
 use serde_json::json;
 use std::time::Duration;
@@ -67,6 +67,25 @@ fn child_record(
     .expect("session record deserializes")
 }
 
+fn parent_message(
+    parent_id: SessionId,
+    role: &str,
+    content: &str,
+    created_at: &str,
+) -> MessageRecord {
+    serde_json::from_value(json!({
+        "id": mahcode_core::MessageId::new(),
+        "session_id": parent_id,
+        "role": role,
+        "content": content,
+        "thinking": null,
+        "token_usage": null,
+        "created_at": created_at,
+        "tool_calls": []
+    }))
+    .expect("parent history message deserializes")
+}
+
 #[test]
 fn child_catalog_restores_live_and_finished_parent_cards_idempotently() {
     let parent_id = SessionId::new();
@@ -95,6 +114,7 @@ fn child_catalog_restores_live_and_finished_parent_cards_idempotently() {
             ),
             child_record(unrelated_id, unrelated_id, "other", "Other task", "running"),
         ],
+        None,
     );
 
     assert_eq!(app.subagents.len(), 2);
@@ -120,6 +140,7 @@ fn child_catalog_restores_live_and_finished_parent_cards_idempotently() {
                 "running",
             ),
         ],
+        None,
     );
     assert_eq!(app.subagents.len(), 2);
     assert_eq!(
@@ -244,7 +265,7 @@ fn session_switch_catalog_resumes_cached_terminal_child_from_newer_durable_statu
         "running",
     );
     resumed.updated_at = Utc::now();
-    restore_child_summaries(&mut app, parent_id, vec![resumed]);
+    restore_child_summaries(&mut app, parent_id, vec![resumed], None);
 
     assert_eq!(app.subagents.len(), 1);
     assert_eq!(app.subagents[0].status, "running");
@@ -279,6 +300,137 @@ fn session_switch_catalog_resumes_cached_terminal_child_from_newer_durable_statu
     assert!(card.subagent_started_at.is_some());
     assert_eq!(card.subagent_model_id.as_deref(), Some("provider/model"));
     assert!(app.subagent_views[&child_id].is_running);
+}
+
+#[test]
+fn session_switch_places_unlinked_child_card_at_its_creation_time() {
+    let parent_id = SessionId::new();
+    let child_id = SessionId::new();
+    let mut child = child_record(
+        child_id,
+        parent_id,
+        "typescript-coder",
+        "Create a feature",
+        "completed",
+    );
+    child.created_at = chrono::DateTime::parse_from_rfc3339("2025-01-01T00:00:00.500000Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    let before_user = parent_message(
+        parent_id,
+        "user",
+        "start the task",
+        "2025-01-01T00:00:00.100000Z",
+    );
+    let before_assistant = parent_message(
+        parent_id,
+        "assistant",
+        "I am delegating this now.",
+        "2025-01-01T00:00:00.300000Z",
+    );
+    let after_assistant = parent_message(
+        parent_id,
+        "assistant",
+        "The work is complete.",
+        "2025-01-01T00:00:00.800000Z",
+    );
+    let mut app = App::new();
+
+    apply_history_snapshot(
+        &mut app,
+        parent_id,
+        1,
+        HistoryLoadKind::SessionSwitch,
+        super::super::session_switch::SessionHistorySnapshot {
+            messages: vec![before_user, before_assistant, after_assistant],
+            children: vec![child],
+            parent_status: None,
+        },
+    );
+
+    let items = app.transcript.items();
+    assert!(matches!(&items[0], TranscriptItem::User(text) if text == "start the task"));
+    assert!(matches!(
+        &items[1],
+        TranscriptItem::Assistant { content, .. } if content == "I am delegating this now."
+    ));
+    assert!(
+        matches!(
+            &items[2],
+            TranscriptItem::Assistant { tools, .. }
+                if tools.iter().any(|tool| tool.subagent_session_id == Some(child_id))
+        ),
+        "the orphaned catalog card is restored at the child launch time"
+    );
+    assert!(matches!(
+        &items[3],
+        TranscriptItem::Assistant { content, .. } if content == "The work is complete."
+    ));
+}
+
+#[test]
+fn session_switch_legacy_child_timestamp_waits_until_same_second_rows() {
+    let parent_id = SessionId::new();
+    let child_id = SessionId::new();
+    let child = child_record(
+        child_id,
+        parent_id,
+        "typescript-coder",
+        "Create a feature",
+        "completed",
+    );
+    let messages = vec![
+        parent_message(
+            parent_id,
+            "user",
+            "launch task",
+            "2025-01-01T00:00:00.100000Z",
+        ),
+        parent_message(
+            parent_id,
+            "assistant",
+            "The child launched.",
+            "2025-01-01T00:00:00.700000Z",
+        ),
+        parent_message(
+            parent_id,
+            "assistant",
+            "A later reply.",
+            "2025-01-01T00:00:01.100000Z",
+        ),
+    ];
+    let mut app = App::new();
+
+    apply_history_snapshot(
+        &mut app,
+        parent_id,
+        1,
+        HistoryLoadKind::SessionSwitch,
+        super::super::session_switch::SessionHistorySnapshot {
+            messages,
+            children: vec![child],
+            parent_status: None,
+        },
+    );
+
+    let items = app.transcript.items();
+    assert!(matches!(&items[0], TranscriptItem::User(text) if text == "launch task"));
+    assert!(matches!(
+        &items[1],
+        TranscriptItem::Assistant { content, .. } if content == "The child launched."
+    ));
+    assert!(
+        matches!(
+            &items[2],
+            TranscriptItem::Assistant { tools, .. }
+                if tools.iter().any(|tool| tool.subagent_session_id == Some(child_id))
+        ),
+        "legacy whole-second session timestamps should follow all rows from that second"
+    );
+    assert!(matches!(
+        &items[3],
+        TranscriptItem::Assistant { content, .. } if content == "A later reply."
+    ));
 }
 
 #[test]
@@ -467,7 +619,7 @@ fn restored_child_cards_keep_catalog_model_and_elapsed_time() {
     completed.updated_at = now - ChronoDuration::seconds(64);
 
     let mut app = App::new();
-    restore_child_summaries(&mut app, parent_id, vec![running, completed]);
+    restore_child_summaries(&mut app, parent_id, vec![running, completed], None);
 
     let card = |child_id| {
         app.transcript

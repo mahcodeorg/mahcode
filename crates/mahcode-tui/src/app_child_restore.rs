@@ -61,6 +61,28 @@ impl App {
         task: Option<String>,
         metadata: ChildSummaryMetadata,
     ) {
+        self.restore_child_summary_at_transcript_index(
+            child_session_id,
+            agent,
+            status,
+            task,
+            metadata,
+            None,
+        );
+    }
+
+    /// Restores a child summary and places a synthetic card at its historical
+    /// transcript index when no persisted spawn row can be associated with it.
+    /// Returns whether a synthetic row was inserted.
+    pub fn restore_child_summary_at_transcript_index(
+        &mut self,
+        child_session_id: SessionId,
+        agent: String,
+        status: String,
+        task: Option<String>,
+        metadata: ChildSummaryMetadata,
+        transcript_index: Option<usize>,
+    ) -> bool {
         let ChildSummaryMetadata {
             model_id,
             elapsed,
@@ -154,20 +176,21 @@ impl App {
             model_id.as_deref(),
             elapsed,
         ) {
-            return;
+            return false;
         }
 
         if update_exact_spawn_card(self, child_session_id, &agent, task.as_deref(), |tool| {
             apply_restored_metadata(tool, running, success, model_id.as_deref(), elapsed);
         }) {
-            return;
+            return false;
         }
 
         let task = task.unwrap_or_else(|| "Delegated task details unavailable".into());
         let mut card = ToolCardState::subagent(agent, task);
         card.subagent_session_id = Some(child_session_id);
         apply_restored_metadata(&mut card, running, success, model_id.as_deref(), elapsed);
-        insert_child_card_near_spawn(self, card);
+        insert_child_card_near_spawn(self, card, transcript_index);
+        true
     }
 }
 
@@ -294,16 +317,25 @@ fn is_unlinked_spawn_for(card: &ToolCardState, agent: &str) -> bool {
 }
 
 /// Keeps synthetic child cards in a separate assistant row when no persisted
-/// spawn call could be uniquely matched. The historical anchor is unavailable;
-/// attaching to the last delegation could falsely associate it with a newer,
-/// unrelated child. Appending each synthetic row preserves catalog chronology.
-pub(super) fn insert_child_card_near_spawn(app: &mut App, card: ToolCardState) {
-    app.transcript.push(TranscriptItem::Assistant {
+/// spawn call could be uniquely matched. If parent history supplies a
+/// timestamp-derived index, place the card there; otherwise append it without
+/// guessing which unrelated spawn call it belongs to.
+pub(super) fn insert_child_card_near_spawn(
+    app: &mut App,
+    card: ToolCardState,
+    transcript_index: Option<usize>,
+) {
+    let item = TranscriptItem::Assistant {
         content: String::new(),
         thinking: None,
         tools: vec![card],
         duration: None,
-    });
+    };
+    if let Some(index) = transcript_index {
+        app.transcript.insert_at(index, item);
+    } else {
+        app.transcript.push(item);
+    }
 }
 
 fn update_existing_child_card(

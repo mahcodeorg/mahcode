@@ -93,6 +93,7 @@ impl App {
                     subagent_started_at: None,
                     subagent_elapsed: None,
                 },
+                None,
             );
         }
     }

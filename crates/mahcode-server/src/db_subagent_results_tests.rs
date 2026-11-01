@@ -20,10 +20,14 @@ fn background_child_metadata_and_transcript_are_durable_and_idempotent() {
     db.insert_session(&parent).unwrap();
     let mut child = Session::new("typescript-coder", "subagent", Some(parent.id));
     child.title = Some("Todo persistence task".into());
+    child.created_at = chrono::DateTime::parse_from_rfc3339("2025-01-01T00:00:00.123456Z")
+        .unwrap()
+        .with_timezone(&Utc);
 
     db.store_background_child_session(&child, Some("openai/gpt-4.1"))
         .unwrap();
     let child_record = db.get_session(&child.id).unwrap().unwrap();
+    assert_eq!(child_record.created_at, child.created_at);
     assert_eq!(
         child_record.selected_model.as_deref(),
         Some("openai/gpt-4.1")

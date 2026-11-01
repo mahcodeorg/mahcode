@@ -16,6 +16,9 @@ use tracing::debug;
 use uuid::Uuid;
 
 use crate::error::ServerError;
+#[cfg(test)]
+#[path = "db_session_timestamp_tests.rs"]
+mod session_timestamp_tests;
 #[path = "db_subagent_results.rs"]
 mod subagent_results;
 #[cfg(test)]
@@ -576,7 +579,7 @@ impl Database {
                 session.title,
                 status_to_string(session.status),
                 opencode_session_id,
-                session.created_at.timestamp(),
+                session.created_at.timestamp_micros(),
                 session.updated_at.timestamp_millis(),
             ],
         )?;

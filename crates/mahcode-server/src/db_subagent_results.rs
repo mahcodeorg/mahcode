@@ -41,7 +41,7 @@ impl Database {
                 session.agent,
                 session.title,
                 selected_model,
-                session.created_at.timestamp(),
+                session.created_at.timestamp_micros(),
                 session.updated_at.timestamp_millis(),
             ],
         )?;
@@ -211,7 +211,7 @@ impl Database {
                 result.parent_session_id.0,
                 result.agent,
                 if result.success { "completed" } else { "faulted" },
-                now.timestamp(),
+                now.timestamp_micros(),
                 now.timestamp_millis(),
             ],
         )?;
