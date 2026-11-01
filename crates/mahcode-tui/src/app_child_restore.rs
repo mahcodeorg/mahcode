@@ -1,6 +1,7 @@
 //! Restores child session summaries into the parent transcript and drawer.
 
 use mahcode_core::SessionId;
+use std::time::{Duration, Instant};
 
 use crate::{App, TranscriptItem, widgets::ToolCardState};
 
@@ -13,6 +14,20 @@ impl App {
         agent: String,
         status: String,
         task: Option<String>,
+    ) {
+        self.restore_child_summary_with_metadata(child_session_id, agent, status, task, None, None);
+    }
+
+    /// Restores a child summary while carrying durable presentation metadata
+    /// from the session catalog. Existing live in-memory values remain primary.
+    pub fn restore_child_summary_with_metadata(
+        &mut self,
+        child_session_id: SessionId,
+        agent: String,
+        status: String,
+        task: Option<String>,
+        model_id: Option<String>,
+        elapsed: Option<Duration>,
     ) {
         let status = self
             .subagents
@@ -42,6 +57,17 @@ impl App {
         let running = status == "running";
         let success = status == "completed";
         let view = self.subagent_views.entry(child_session_id).or_default();
+        if view.model_id.is_none() {
+            view.model_id.clone_from(&model_id);
+        }
+        if running && view.subagent_started_at.is_none() && view.subagent_elapsed.is_none() {
+            view.subagent_started_at =
+                elapsed.and_then(|duration| Instant::now().checked_sub(duration));
+        } else if !running && view.subagent_elapsed.is_none() {
+            view.subagent_elapsed =
+                elapsed.or_else(|| view.subagent_started_at.map(|started| started.elapsed()));
+            view.subagent_started_at = None;
+        }
         view.is_running = running;
         if !running {
             view.finalize_stream();
@@ -58,7 +84,13 @@ impl App {
                 .iter_mut()
                 .filter(|tool| tool.card.subagent_session_id == Some(child_session_id));
             if let Some(tool) = matches.next() {
-                apply_restored_status(&mut tool.card, running, success);
+                apply_restored_metadata(
+                    &mut tool.card,
+                    running,
+                    success,
+                    model_id.as_deref(),
+                    elapsed,
+                );
                 return true;
             }
             let mut candidates = pending.tools.iter_mut().filter(|tool| {
@@ -72,7 +104,13 @@ impl App {
                 return false;
             }
             tool.card.subagent_session_id = Some(child_session_id);
-            apply_restored_status(&mut tool.card, running, success);
+            apply_restored_metadata(
+                &mut tool.card,
+                running,
+                success,
+                model_id.as_deref(),
+                elapsed,
+            );
             true
         });
         if pending_updated {
@@ -91,7 +129,13 @@ impl App {
             if let TranscriptItem::Assistant { tools, .. } = &mut item {
                 for tool in tools {
                     if tool.subagent_session_id == Some(child_session_id) {
-                        apply_restored_status(tool, running, success);
+                        apply_restored_metadata(
+                            tool,
+                            running,
+                            success,
+                            model_id.as_deref(),
+                            elapsed,
+                        );
                     }
                 }
             }
@@ -124,7 +168,7 @@ impl App {
             if let TranscriptItem::Assistant { tools, .. } = &mut item {
                 let tool = &mut tools[*tool_index];
                 tool.subagent_session_id = Some(child_session_id);
-                apply_restored_status(tool, running, success);
+                apply_restored_metadata(tool, running, success, model_id.as_deref(), elapsed);
             }
             self.transcript.replace_at(*item_index, item);
             return;
@@ -133,7 +177,7 @@ impl App {
         let task = task.unwrap_or_else(|| "Delegated task details unavailable".into());
         let mut card = ToolCardState::subagent(agent, task);
         card.subagent_session_id = Some(child_session_id);
-        apply_restored_status(&mut card, running, success);
+        apply_restored_metadata(&mut card, running, success, model_id.as_deref(), elapsed);
         self.transcript.push(TranscriptItem::Assistant {
             content: String::new(),
             thinking: None,
@@ -149,9 +193,32 @@ fn has_child_card(item: &TranscriptItem, child_session_id: SessionId) -> bool {
             if tools.iter().any(|tool| tool.subagent_session_id == Some(child_session_id)))
 }
 
-fn apply_restored_status(card: &mut ToolCardState, running: bool, success: bool) {
+fn apply_restored_metadata(
+    card: &mut ToolCardState,
+    running: bool,
+    success: bool,
+    model_id: Option<&str>,
+    elapsed: Option<Duration>,
+) {
     card.completed = !running;
     card.is_error = !running && !success;
+    if card.subagent_model_id.is_none() {
+        card.subagent_model_id = model_id.map(str::to_string);
+    }
+    if !running {
+        if card.subagent_elapsed.is_none() {
+            card.subagent_elapsed =
+                elapsed.or_else(|| card.subagent_started_at.map(|started| started.elapsed()));
+            if card.subagent_elapsed.is_none() {
+                card.finish_subagent_timer();
+            }
+        }
+    } else if card.subagent_started_at.is_none()
+        && card.subagent_elapsed.is_none()
+        && let Some(elapsed) = elapsed
+    {
+        card.subagent_started_at = Instant::now().checked_sub(elapsed);
+    }
 }
 
 fn matches_restored_child(card: &ToolCardState, agent: &str, task: Option<&str>) -> bool {

@@ -183,14 +183,16 @@ impl App {
                             Some(thinking) if thinking.is_active => Some(thinking.finish()),
                             other => other,
                         };
-                        pending.tools.push(PendingTool {
-                            call_id,
-                            card: ToolCardState {
-                                tool_name,
-                                arguments: arguments.unwrap_or(serde_json::Value::Null),
-                                ..Default::default()
-                            },
-                        });
+                        let is_subagent = matches!(tool_name.as_str(), "subagent" | "spawn_agent");
+                        let mut card = ToolCardState {
+                            tool_name,
+                            arguments: arguments.unwrap_or(serde_json::Value::Null),
+                            ..Default::default()
+                        };
+                        if is_subagent {
+                            card.subagent_started_at = Some(std::time::Instant::now());
+                        }
+                        pending.tools.push(PendingTool { call_id, card });
                         self.refresh_pending();
                     }
                     SystemEvent::ToolCompleted {
@@ -210,6 +212,12 @@ impl App {
                                 if !waiting_for_child {
                                     tool.card.is_error = is_error;
                                     tool.card.completed = true;
+                                    if matches!(
+                                        tool.card.tool_name.as_str(),
+                                        "subagent" | "spawn_agent"
+                                    ) {
+                                        tool.card.finish_subagent_timer();
+                                    }
                                 }
                                 if let Some(out) = output {
                                     tool.card.output = Some(out);
@@ -276,12 +284,14 @@ impl App {
                         child_session_id,
                         call_id,
                         agent,
+                        model_id,
                         ..
                     } => {
                         app_modal::record_subagent_spawned(
                             self,
                             child_session_id,
                             agent,
+                            model_id,
                             call_id.as_deref(),
                         );
                     }

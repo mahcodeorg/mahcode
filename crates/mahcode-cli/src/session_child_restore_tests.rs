@@ -1,4 +1,5 @@
 use super::*;
+use chrono::{Duration as ChronoDuration, Utc};
 use mahcode_core::{SessionId, SessionStatus};
 use mahcode_server::{DaemonConfig, SessionRecord, start_server};
 use mahcode_tui::{App, SubagentInfo, TranscriptItem};
@@ -128,6 +129,118 @@ fn child_catalog_restores_live_and_finished_parent_cards_idempotently() {
             .map(|child| child.status.as_str()),
         Some("completed")
     );
+}
+
+#[test]
+fn restored_child_cards_keep_catalog_model_and_elapsed_time() {
+    let parent_id = SessionId::new();
+    let running_id = SessionId::new();
+    let completed_id = SessionId::new();
+    let now = Utc::now();
+    let mut running = child_record(
+        running_id,
+        parent_id,
+        "typescript-coder",
+        "Running work",
+        "running",
+    );
+    running.selected_model = Some("provider/child-model".into());
+    running.created_at = now - ChronoDuration::seconds(65);
+    running.updated_at = now;
+    let mut completed = child_record(
+        completed_id,
+        parent_id,
+        "rust-reviewer",
+        "Finished work",
+        "completed",
+    );
+    completed.selected_model = Some("provider/review-model".into());
+    completed.created_at = now - ChronoDuration::seconds(90);
+    completed.updated_at = now - ChronoDuration::seconds(64);
+
+    let mut app = App::new();
+    restore_child_summaries(&mut app, parent_id, vec![running, completed]);
+
+    let card = |child_id| {
+        app.transcript
+            .items()
+            .iter()
+            .find_map(|item| match item {
+                TranscriptItem::Assistant { tools, .. } => tools
+                    .iter()
+                    .find(|tool| tool.subagent_session_id == Some(child_id)),
+                _ => None,
+            })
+            .expect("restored child card exists")
+    };
+    let running_card = card(running_id);
+    assert_eq!(
+        running_card.subagent_model_id.as_deref(),
+        Some("provider/child-model")
+    );
+    assert!(!running_card.completed);
+    assert!(running_card.subagent_started_at.is_some());
+    assert!(
+        running_card
+            .subagent_duration()
+            .is_some_and(|duration| { (64..=66).contains(&duration.as_secs()) })
+    );
+
+    let completed_card = card(completed_id);
+    assert_eq!(
+        completed_card.subagent_model_id.as_deref(),
+        Some("provider/review-model")
+    );
+    assert!(completed_card.completed);
+    assert_eq!(
+        completed_card.subagent_elapsed,
+        Some(Duration::from_secs(26))
+    );
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(
+        card(completed_id).subagent_elapsed,
+        Some(Duration::from_secs(26))
+    );
+}
+
+#[test]
+fn completed_catalog_duration_overrides_a_stale_running_timer() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    app.restore_child_summary_with_metadata(
+        child_id,
+        "typescript-coder".into(),
+        "running".into(),
+        Some("Work".into()),
+        Some("provider/model".into()),
+        Some(Duration::from_secs(90)),
+    );
+    app.restore_child_summary_with_metadata(
+        child_id,
+        "typescript-coder".into(),
+        "completed".into(),
+        Some("Work".into()),
+        Some("provider/model".into()),
+        Some(Duration::from_secs(26)),
+    );
+
+    let card = app
+        .transcript
+        .items()
+        .iter()
+        .find_map(|item| match item {
+            TranscriptItem::Assistant { tools, .. } => tools
+                .iter()
+                .find(|tool| tool.subagent_session_id == Some(child_id)),
+            _ => None,
+        })
+        .expect("restored child card exists");
+    assert_eq!(card.subagent_elapsed, Some(Duration::from_secs(26)));
+    assert_eq!(
+        app.subagent_views[&child_id].subagent_elapsed,
+        Some(Duration::from_secs(26))
+    );
+    assert_eq!(app.subagent_views[&child_id].subagent_started_at, None);
 }
 
 #[test]

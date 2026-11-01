@@ -11,7 +11,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -240,6 +240,7 @@ fn transcript_hydration_restores_running_child_after_navigating_away_and_back() 
     });
     let mut view = mahcode_tui::app::SubagentViewState::default();
     view.is_running = true;
+    view.model_id = Some("provider/child-model".into());
     view.transcript
         .push(TranscriptItem::User("Fix the test".into()));
     app.subagent_views.insert(child_id, view);
@@ -255,6 +256,17 @@ fn transcript_hydration_restores_running_child_after_navigating_away_and_back() 
     assert_eq!(tools[0].subagent_session_id, Some(child_id));
     assert_eq!(app.subagents[0].status, "running");
     assert!(app.subagent_views[&child_id].is_running);
+    assert_eq!(
+        tools[0].subagent_model_id.as_deref(),
+        Some("provider/child-model")
+    );
+    let started_at = Instant::now() - Duration::from_secs(17);
+    let mut item = app.transcript.items()[0].clone();
+    let TranscriptItem::Assistant { tools, .. } = &mut item else {
+        panic!("expected assistant transcript item");
+    };
+    tools[0].subagent_started_at = Some(started_at);
+    app.transcript.replace_at(0, item);
     assert!(matches!(
         app.subagent_views[&child_id].transcript.items().first(),
         Some(TranscriptItem::User(prompt)) if prompt == "Fix the test"
@@ -274,6 +286,11 @@ fn transcript_hydration_restores_running_child_after_navigating_away_and_back() 
     };
     assert!(!tools[0].completed);
     assert_eq!(tools[0].subagent_session_id, Some(child_id));
+    assert_eq!(
+        tools[0].subagent_model_id.as_deref(),
+        Some("provider/child-model")
+    );
+    assert_eq!(tools[0].subagent_started_at, Some(started_at));
     assert_eq!(app.subagents[0].session_id, child_id);
     assert!(app.subagent_views[&child_id].is_running);
 }

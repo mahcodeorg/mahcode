@@ -7,6 +7,34 @@ fn ws_sender() -> TuiWsSender {
 }
 
 #[test]
+fn hydrated_child_model_is_reflected_on_its_parent_transcript_card() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    let mut card = crate::widgets::ToolCardState::subagent("coder", "private task");
+    card.arguments["mode"] = serde_json::json!("background");
+    card.subagent_session_id = Some(child_id);
+    app.transcript.push(TranscriptItem::Assistant {
+        content: String::new(),
+        thinking: None,
+        tools: vec![card],
+        duration: None,
+    });
+
+    app.hydrate_subagent_view(
+        child_id,
+        Vec::new(),
+        TokenUsage::default(),
+        None,
+        Some("anthropic/claude-sonnet-4".into()),
+    );
+
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[0] else {
+        panic!("expected parent assistant transcript item");
+    };
+    assert_eq!(tools[0].subagent_model(), Some("anthropic/claude-sonnet-4"));
+}
+
+#[test]
 fn persisted_child_history_restores_transcript_and_usage() {
     let child_id = SessionId::new();
     let mut app = App::new();
@@ -171,6 +199,7 @@ fn subagent_completion_finalizes_live_row_before_persisted_history_hydration() {
             child_session_id: child_id,
             call_id: None,
             agent: "coder".into(),
+            model_id: None,
         }),
         &ws_sender(),
     );

@@ -78,6 +78,8 @@ impl Clone for App {
                             token_usage: view.token_usage,
                             current_prompt_input_tokens: view.current_prompt_input_tokens,
                             model_id: view.model_id.clone(),
+                            subagent_started_at: view.subagent_started_at,
+                            subagent_elapsed: view.subagent_elapsed,
                             history_loaded: view.history_loaded,
                             is_running: view.is_running,
                         },

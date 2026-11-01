@@ -107,6 +107,7 @@ fn subagent_status_updates_on_completed_and_failed_events() {
             child_session_id: child,
             call_id: None,
             agent: "researcher".to_string(),
+            model_id: None,
         }),
         &ws_sender(),
     );
@@ -134,6 +135,7 @@ fn subagent_status_updates_on_completed_and_failed_events() {
             child_session_id: failing,
             call_id: None,
             agent: "frontend-coder".to_string(),
+            model_id: None,
         }),
         &ws_sender(),
     );
@@ -212,9 +214,9 @@ fn background_cards_wait_for_the_matching_child_to_finish() {
             &sender,
         );
     }
-    for (call_id, child_id) in [
-        ("background-1", first_child),
-        ("background-2", second_child),
+    for (call_id, child_id, model_id) in [
+        ("background-1", first_child, Some("anthropic/child-model")),
+        ("background-2", second_child, None),
     ] {
         app.handle_server_message(
             WsServerMessage::Event(SystemEvent::SubagentSpawned {
@@ -222,6 +224,7 @@ fn background_cards_wait_for_the_matching_child_to_finish() {
                 child_session_id: child_id,
                 call_id: Some(call_id.to_string()),
                 agent: "Build Todo App".to_string(),
+                model_id: model_id.map(str::to_string),
             }),
             &sender,
         );
@@ -245,6 +248,11 @@ fn background_cards_wait_for_the_matching_child_to_finish() {
         pending.tools[1].card.subagent_session_id,
         Some(second_child)
     );
+    assert_eq!(
+        pending.tools[0].card.subagent_model(),
+        Some("anthropic/child-model")
+    );
+    assert_eq!(pending.tools[1].card.subagent_model(), None);
 
     app.handle_server_message(
         WsServerMessage::Event(SystemEvent::SubagentCompleted {
@@ -318,6 +326,7 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
             child_session_id: child,
             call_id: Some("call-1".to_string()),
             agent: "coder".to_string(),
+            model_id: None,
         }),
         &ws_sender(),
     );
@@ -348,7 +357,10 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     let buf = render_app(&app, Rect::new(0, 0, 100, 30));
     let main_text = buf_text(&buf);
     assert!(main_text.contains("Coder"));
-    assert!(main_text.contains("append AAA to hello.txt"));
+    assert!(
+        !main_text.contains("append AAA to hello.txt"),
+        "the main transcript card no longer repeats the initial delegated prompt"
+    );
     assert!(
         app.pending_assistant.as_ref().is_some_and(|pending| pending
             .tools

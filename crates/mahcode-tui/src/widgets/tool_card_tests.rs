@@ -8,6 +8,7 @@ use ratatui::buffer::CellWidth;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
+use ratatui::text::Text;
 use ratatui::widgets::Widget;
 use serde_json::json;
 
@@ -118,17 +119,18 @@ fn subagent_card_uses_terminal_columns_for_wide_text_and_padding() {
 
 #[test]
 fn subagent_prompt_preview_wraps_300_characters_without_crossing_card_edges() {
-    use ratatui::text::Text;
-
     let prompt =
         "建立 一个 todo application with robust local storage and keyboard navigation. ".repeat(12);
     let state = ToolCardState::subagent("todo-app-builder", prompt);
 
     for width in [18_u16, 84] {
         let lines = tool_card_subagent::render_at_frame(&state, &theme(), width, 0);
+        assert_eq!(lines.len(), 4, "the card stays compact and prompt-free");
         assert!(
-            lines.len() > 4,
-            "the task preview should wrap to multiple rows"
+            !lines
+                .iter()
+                .flat_map(|line| &line.spans)
+                .any(|span| span.content.contains("todo application"))
         );
         for line in &lines {
             let columns: usize = line
@@ -137,15 +139,6 @@ fn subagent_prompt_preview_wraps_300_characters_without_crossing_card_edges() {
                 .sum();
             assert!(columns <= usize::from(width));
         }
-
-        let visible_prompt = lines[2..lines.len() - 1]
-            .iter()
-            .filter_map(|line| line.spans.get(1))
-            .map(|span| span.content.trim_end())
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert_eq!(visible_prompt.chars().count(), 301);
-        assert!(visible_prompt.ends_with('…'));
 
         // Leave sentinel columns on both sides of the allocated card. The
         // right border must land on its final column and no content may leak
@@ -593,6 +586,9 @@ fn todo_card_is_one_line_until_expanded_then_shows_meaningful_details() {
         completed: true,
         is_expanded: false,
         subagent_session_id: None,
+        subagent_model_id: None,
+        subagent_started_at: None,
+        subagent_elapsed: None,
     };
     let widget = ToolCardWidget {
         state: &state,
@@ -721,7 +717,7 @@ fn tool_card_widget_renders_subagent_delegation_header() {
     let text = all_text(&buf);
     assert!(text.contains("┌"));
     assert!(text.contains("Researcher"));
-    assert!(text.contains("find bugs"));
+    assert!(!text.contains("find bugs"));
 
     // Completed subagents settle into a stable success card.
     let mut completed = ToolCardState::subagent("researcher", "find bugs".to_string());
@@ -762,7 +758,7 @@ fn subagent_card_uses_parent_supplied_title_and_animates_only_while_running() {
             .iter()
             .any(|span| span.content.contains("Todo List Builder"))
     }));
-    assert!(first.iter().any(|line| {
+    assert!(!first.iter().any(|line| {
         line.spans
             .iter()
             .any(|span| span.content.contains("Create a todo list"))

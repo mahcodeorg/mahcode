@@ -1,6 +1,6 @@
 //! Rebuild the TUI transcript and subagent links from persisted messages.
 
-use std::str::FromStr;
+use std::{collections::HashMap, str::FromStr};
 
 use mahcode_core::{Role, SessionId, TokenUsage};
 use mahcode_server::MessageRecord;
@@ -9,6 +9,50 @@ use mahcode_tui::{App, ThinkingState, ToolCardState, TranscriptItem};
 /// Rebuilds `app.transcript` and `app.session_token_usage` from persisted
 /// messages, preserving in-memory child status across parent-session switches.
 pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<MessageRecord>) {
+    let mut child_metadata = HashMap::new();
+    for item in app.transcript.items() {
+        if let TranscriptItem::Assistant { tools, .. } = item {
+            for card in tools {
+                if let Some(child_id) = card.subagent_session_id {
+                    child_metadata.insert(
+                        child_id,
+                        (
+                            card.subagent_model_id.clone(),
+                            card.subagent_started_at,
+                            card.subagent_elapsed,
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    for (child_id, metadata) in &child_metadata {
+        if let Some(view) = app.subagent_views.get_mut(child_id) {
+            if view.model_id.is_none() {
+                view.model_id.clone_from(&metadata.0);
+            }
+            if view.subagent_started_at.is_none() {
+                view.subagent_started_at = metadata.1;
+            }
+            if view.subagent_elapsed.is_none() {
+                view.subagent_elapsed = metadata.2;
+            }
+        }
+    }
+    for (child_id, view) in &app.subagent_views {
+        let metadata = child_metadata
+            .entry(*child_id)
+            .or_insert((None, None, None));
+        if metadata.0.is_none() {
+            metadata.0.clone_from(&view.model_id);
+        }
+        if metadata.1.is_none() {
+            metadata.1 = view.subagent_started_at;
+        }
+        if metadata.2.is_none() {
+            metadata.2 = view.subagent_elapsed;
+        }
+    }
     app.transcript.clear();
     app.session_token_usage = TokenUsage::default();
     app.current_prompt_input_tokens = None;
@@ -76,6 +120,9 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
                         let status_unknown = known_status.is_none();
                         let running = known_status == Some("running");
                         let failed = known_status == Some("failed");
+                        let (model_id, started_at, elapsed) = child_id
+                            .and_then(|id| child_metadata.get(&id).cloned())
+                            .unwrap_or((None, None, None));
                         let card = ToolCardState {
                             tool_name: tc.tool_name,
                             arguments: tc.arguments,
@@ -86,6 +133,9 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
                             completed: !running,
                             is_expanded: false,
                             subagent_session_id: child_id,
+                            subagent_model_id: model_id,
+                            subagent_started_at: started_at,
+                            subagent_elapsed: elapsed,
                         };
                         let card = if status_unknown && child_id.is_some() {
                             card.with_unknown_subagent_status()
@@ -117,6 +167,15 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
                             }
                             let mut view = app.subagent_views.remove(&child_id).unwrap_or_default();
                             view.is_running = running;
+                            if view.model_id.is_none() {
+                                view.model_id.clone_from(&card.subagent_model_id);
+                            }
+                            if view.subagent_started_at.is_none() {
+                                view.subagent_started_at = card.subagent_started_at;
+                            }
+                            if view.subagent_elapsed.is_none() {
+                                view.subagent_elapsed = card.subagent_elapsed;
+                            }
                             if let Some(prompt) = card
                                 .subagent_prompt()
                                 .filter(|prompt| !prompt.trim().is_empty())
@@ -217,6 +276,9 @@ pub(crate) fn populate_child_view_from_messages(
                         completed: true,
                         is_expanded: false,
                         subagent_session_id: None,
+                        subagent_model_id: None,
+                        subagent_started_at: None,
+                        subagent_elapsed: None,
                     })
                     .collect();
                 if !message.content.trim().is_empty() || thinking.is_some() || !tools.is_empty() {

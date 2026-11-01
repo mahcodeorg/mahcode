@@ -66,7 +66,26 @@ pub(super) fn restore_child_summaries(
             SessionStatus::Faulted => "failed",
             SessionStatus::Idle | SessionStatus::Completed => "completed",
         };
-        app.restore_child_summary(session.id, session.agent, status.to_string(), session.title);
+        let elapsed = if status == "running" {
+            chrono::Utc::now()
+                .signed_duration_since(session.created_at)
+                .to_std()
+                .unwrap_or_default()
+        } else {
+            session
+                .updated_at
+                .signed_duration_since(session.created_at)
+                .to_std()
+                .unwrap_or_default()
+        };
+        app.restore_child_summary_with_metadata(
+            session.id,
+            session.agent,
+            status.to_string(),
+            session.title,
+            session.selected_model,
+            Some(elapsed),
+        );
     }
 }
 

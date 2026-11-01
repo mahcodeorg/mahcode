@@ -88,6 +88,37 @@ fn system_event_deserializes_from_json_literal() {
 }
 
 #[test]
+fn subagent_spawned_model_metadata_is_optional_and_backward_compatible() {
+    let parent = SessionId::new();
+    let child = SessionId::new();
+    let legacy: SystemEvent = serde_json::from_value(json!({
+        "type": "subagent_spawned",
+        "parent_session_id": parent.to_string(),
+        "child_session_id": child.to_string(),
+        "agent": "coder"
+    }))
+    .expect("legacy event without model metadata deserializes");
+    assert!(matches!(
+        legacy,
+        SystemEvent::SubagentSpawned { model_id: None, .. }
+    ));
+
+    let with_model = SystemEvent::SubagentSpawned {
+        parent_session_id: parent,
+        child_session_id: child,
+        call_id: None,
+        agent: "coder".into(),
+        model_id: Some("provider/model".into()),
+    };
+    let encoded = serde_json::to_value(&with_model).expect("event serializes");
+    assert_eq!(encoded["model_id"], json!("provider/model"));
+    assert_eq!(
+        serde_json::from_value::<SystemEvent>(encoded).expect("event deserializes"),
+        with_model
+    );
+}
+
+#[test]
 fn system_event_rejects_unknown_discriminator() {
     let invalid = json!({ "type": "nonsense" }).to_string();
     assert!(serde_json::from_str::<SystemEvent>(&invalid).is_err());

@@ -444,6 +444,7 @@ impl SubagentTool {
                 child_session_id,
                 call_id: Some(call_id.to_string()),
                 agent: display_name,
+                model_id: profile.model.clone(),
             });
         }
 
@@ -557,6 +558,7 @@ impl SubagentTool {
             child_session_id,
             call_id: Some(call_id.to_string()),
             agent: display_name,
+            model_id: selected_model.clone(),
         });
 
         tokio::spawn(async move {

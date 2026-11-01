@@ -11,6 +11,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Widget};
 use serde_json::Value;
+use std::time::{Duration, Instant};
 
 use crate::markdown::MarkdownRenderer;
 use crate::theme::TuiTheme;
@@ -61,6 +62,12 @@ pub struct ToolCardState {
     pub is_expanded: bool,
     /// Child session associated with a `subagent` / `spawn_agent` call.
     pub subagent_session_id: Option<mahcode_core::SessionId>,
+    /// Effective model learned from child-session metadata, when available.
+    pub subagent_model_id: Option<String>,
+    /// UI-only timer for the visible subagent card.
+    pub subagent_started_at: Option<Instant>,
+    /// Frozen elapsed time for completed subagent cards.
+    pub subagent_elapsed: Option<Duration>,
 }
 
 impl Default for ToolCardState {
@@ -73,6 +80,9 @@ impl Default for ToolCardState {
             completed: false,
             is_expanded: false,
             subagent_session_id: None,
+            subagent_model_id: None,
+            subagent_started_at: None,
+            subagent_elapsed: None,
         }
     }
 }
@@ -88,6 +98,9 @@ impl ToolCardState {
             completed: false,
             is_expanded: false,
             subagent_session_id: None,
+            subagent_model_id: None,
+            subagent_started_at: None,
+            subagent_elapsed: None,
         }
     }
 
@@ -101,6 +114,9 @@ impl ToolCardState {
             completed: false,
             is_expanded: false,
             subagent_session_id: None,
+            subagent_model_id: None,
+            subagent_started_at: None,
+            subagent_elapsed: None,
         }
     }
 
@@ -114,6 +130,9 @@ impl ToolCardState {
             completed: false,
             is_expanded: false,
             subagent_session_id: None,
+            subagent_model_id: None,
+            subagent_started_at: None,
+            subagent_elapsed: None,
         }
     }
 
@@ -127,12 +146,13 @@ impl ToolCardState {
             completed: false,
             is_expanded: false,
             subagent_session_id: None,
+            subagent_model_id: None,
+            subagent_started_at: None,
+            subagent_elapsed: None,
         }
     }
 
-    /// A subagent spawn card: renders as the OpenCode delegation header
-    /// `⚡ <agent> — <task>` while running and `✓ <agent> — <task>` once the
-    /// child subagent completes.
+    /// A compact transcript card for a spawned child subagent.
     pub fn subagent(agent: impl Into<String>, task: impl Into<String>) -> Self {
         Self {
             tool_name: "subagent".to_string(),
@@ -142,6 +162,9 @@ impl ToolCardState {
             completed: false,
             is_expanded: false,
             subagent_session_id: None,
+            subagent_model_id: None,
+            subagent_started_at: None,
+            subagent_elapsed: None,
         }
     }
 
@@ -192,6 +215,31 @@ impl ToolCardState {
             .get("prompt")
             .or_else(|| self.arguments.get("task"))
             .and_then(Value::as_str)
+    }
+
+    /// Effective child model for display. Child-session metadata takes
+    /// precedence; an explicit model argument is a truthful fallback.
+    pub fn subagent_model(&self) -> Option<&str> {
+        self.subagent_model_id.as_deref().or_else(|| {
+            self.arguments
+                .get("model")
+                .or_else(|| self.arguments.get("model_id"))
+                .and_then(Value::as_str)
+                .filter(|model| !model.trim().is_empty())
+        })
+    }
+
+    /// Elapsed duration while running, or the frozen duration after finish.
+    pub fn subagent_duration(&self) -> Option<Duration> {
+        self.subagent_elapsed
+            .or_else(|| self.subagent_started_at.map(|started| started.elapsed()))
+    }
+
+    /// Freeze the display timer at the current elapsed duration.
+    pub(crate) fn finish_subagent_timer(&mut self) {
+        if self.subagent_elapsed.is_none() {
+            self.subagent_elapsed = self.subagent_started_at.map(|started| started.elapsed());
+        }
     }
 
     /// Whether this subagent call returns immediately while its child runs.

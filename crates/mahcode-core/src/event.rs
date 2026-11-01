@@ -119,6 +119,9 @@ pub enum SystemEvent {
         call_id: Option<String>,
         /// Human-readable child display label (usually the profile name).
         agent: String,
+        /// Effective model selected for the child, when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_id: Option<String>,
     },
     /// A child subagent session finished.
     SubagentCompleted {

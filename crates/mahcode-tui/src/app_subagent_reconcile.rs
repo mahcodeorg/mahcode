@@ -84,6 +84,9 @@ impl App {
                     completed: true,
                     is_expanded: false,
                     subagent_session_id: Some(child_id),
+                    subagent_model_id: None,
+                    subagent_started_at: None,
+                    subagent_elapsed: None,
                 }],
                 duration: None,
             });
@@ -97,6 +100,7 @@ fn settle_card(card: &mut ToolCardState, success: bool, summary: &str) {
     }
     card.completed = true;
     card.is_error = !success;
+    card.finish_subagent_timer();
 }
 
 #[cfg(test)]

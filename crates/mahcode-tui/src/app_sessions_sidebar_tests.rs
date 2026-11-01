@@ -205,6 +205,7 @@ fn switching_back_restores_live_parent_transcript_and_tool_cards() {
             parent_session_id: first,
             child_session_id: child_id,
             agent: "typescript-coder".into(),
+            model_id: None,
             call_id: None,
         }),
         &sender,

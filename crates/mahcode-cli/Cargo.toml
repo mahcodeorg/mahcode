@@ -7,6 +7,7 @@ version = "0.1.0"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+chrono.workspace = true
 mahcode-core = { path = "../mahcode-core" }
 mahcode-server = { path = "../mahcode-server", features = ["web-ui"] }
 mahcode-tui = { path = "../mahcode-tui" }

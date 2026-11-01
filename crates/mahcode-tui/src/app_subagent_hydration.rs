@@ -1,6 +1,7 @@
 //! Safe reconciliation of persisted child-session detail into live TUI state.
 
 use mahcode_core::{SessionId, TokenUsage};
+use std::time::{Duration, Instant};
 
 use crate::{App, TranscriptItem};
 
@@ -14,6 +15,9 @@ pub struct SubagentViewState {
     pub current_prompt_input_tokens: Option<u64>,
     /// Effective child model id (including an explicit child override).
     pub model_id: Option<String>,
+    /// Transcript-card timer metadata retained while the parent is elsewhere.
+    pub subagent_started_at: Option<Instant>,
+    pub subagent_elapsed: Option<Duration>,
     /// Whether persisted child history has been loaded for this view.
     pub history_loaded: bool,
     pub is_running: bool,
@@ -29,6 +33,8 @@ impl Default for SubagentViewState {
             token_usage: TokenUsage::default(),
             current_prompt_input_tokens: None,
             model_id: None,
+            subagent_started_at: None,
+            subagent_elapsed: None,
             history_loaded: false,
             is_running: false,
         }
@@ -64,10 +70,45 @@ impl App {
         current_prompt_input_tokens: Option<u64>,
         model_id: Option<String>,
     ) -> bool {
-        let view = self.subagent_views.entry(child_id).or_default();
         // Session metadata is authoritative for the child even during a live
         // turn (especially when the child selected a different model).
-        view.model_id = model_id;
+        self.subagent_views.entry(child_id).or_default().model_id = model_id.clone();
+        if let Some(model_id) = model_id {
+            let mut pending_changed = false;
+            if let Some(pending) = &mut self.pending_assistant {
+                for tool in &mut pending.tools {
+                    if tool.card.subagent_session_id == Some(child_id) {
+                        tool.card.subagent_model_id = Some(model_id.clone());
+                        pending_changed = true;
+                    }
+                }
+            }
+            if pending_changed {
+                self.refresh_pending();
+            }
+            for (index, item) in self.transcript.items().iter().enumerate() {
+                let TranscriptItem::Assistant { tools, .. } = item else {
+                    continue;
+                };
+                if !tools
+                    .iter()
+                    .any(|tool| tool.subagent_session_id == Some(child_id))
+                {
+                    continue;
+                }
+                let mut item = item.clone();
+                if let TranscriptItem::Assistant { tools, .. } = &mut item {
+                    for tool in tools {
+                        if tool.subagent_session_id == Some(child_id) {
+                            tool.subagent_model_id = Some(model_id.clone());
+                        }
+                    }
+                }
+                self.transcript.replace_at(index, item);
+                break;
+            }
+        }
+        let view = self.subagent_views.entry(child_id).or_default();
         if view.is_running || view.pending_assistant.is_some() {
             return false;
         }

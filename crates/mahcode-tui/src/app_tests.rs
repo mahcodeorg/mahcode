@@ -148,6 +148,7 @@ fn server_events_track_subagents() {
             child_session_id: child,
             call_id: None,
             agent: "rust-coder".to_string(),
+            model_id: None,
         }),
         &ws_sender(),
     );
@@ -174,6 +175,7 @@ fn server_events_track_subagents() {
             child_session_id: failing,
             call_id: None,
             agent: "frontend-coder".to_string(),
+            model_id: None,
         }),
         &ws_sender(),
     );

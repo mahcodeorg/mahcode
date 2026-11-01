@@ -609,6 +609,7 @@ pub(crate) fn record_subagent_spawned(
     app: &mut App,
     child_session_id: mahcode_core::SessionId,
     agent: String,
+    model_id: Option<String>,
     call_id: Option<&str>,
 ) {
     app.subagents.push(super::SubagentInfo {
@@ -636,8 +637,46 @@ pub(crate) fn record_subagent_spawned(
         // and mouse hit testing. Refresh it so clicks carry this child ID.
         app.refresh_pending();
     }
+    if let Some(model_id) = model_id.as_ref() {
+        let mut pending_model_updated = false;
+        if let Some(pending) = &mut app.pending_assistant {
+            if let Some(tool) = pending
+                .tools
+                .iter_mut()
+                .find(|tool| tool.card.subagent_session_id == Some(child_session_id))
+            {
+                tool.card.subagent_model_id = Some(model_id.clone());
+                pending_model_updated = true;
+            }
+        }
+        if pending_model_updated {
+            app.refresh_pending();
+        }
+        for (index, item) in app.transcript.items().iter().enumerate() {
+            let TranscriptItem::Assistant { tools, .. } = item else {
+                continue;
+            };
+            if !tools
+                .iter()
+                .any(|tool| tool.subagent_session_id == Some(child_session_id))
+            {
+                continue;
+            }
+            let mut item = item.clone();
+            if let TranscriptItem::Assistant { tools, .. } = &mut item {
+                for tool in tools {
+                    if tool.subagent_session_id == Some(child_session_id) {
+                        tool.subagent_model_id = Some(model_id.clone());
+                    }
+                }
+            }
+            app.transcript.replace_at(index, item);
+            break;
+        }
+    }
     let view = app.subagent_views.entry(child_session_id).or_default();
     view.is_running = true;
+    view.model_id.clone_from(&model_id);
     if view.transcript.items().is_empty() {
         if let Some(p) = prompt_text.filter(|s| !s.trim().is_empty()) {
             view.transcript.push(TranscriptItem::User(p));
@@ -677,6 +716,7 @@ fn finish_subagent_card(app: &mut App, child_session_id: mahcode_core::SessionId
         {
             tool.card.completed = true;
             tool.card.is_error = !success;
+            tool.card.finish_subagent_timer();
             true
         } else {
             false
@@ -703,6 +743,7 @@ fn finish_subagent_card(app: &mut App, child_session_id: mahcode_core::SessionId
                 if tool.subagent_session_id == Some(child_session_id) {
                     tool.completed = true;
                     tool.is_error = !success;
+                    tool.finish_subagent_timer();
                 }
             }
         }

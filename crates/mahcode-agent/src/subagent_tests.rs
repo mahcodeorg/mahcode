@@ -27,6 +27,8 @@ use mahcode_provider::{
 mod background_persistence_tests;
 #[path = "subagent_display_name_tests.rs"]
 mod display_name_tests;
+#[path = "subagent_model_event_tests.rs"]
+mod model_event_tests;
 
 type RecordedChildSession = (Session, Option<String>);
 type RecordedChildTranscript = (SessionId, Vec<Message>);
@@ -606,46 +608,6 @@ async fn test_foreground_subagent_defaults_to_foreground_mode() {
 }
 
 #[tokio::test]
-async fn foreground_subagent_routes_explicit_model_to_its_configured_provider() {
-    let registry = build_registry();
-    let parent_provider = MockProvider::new();
-    let child_provider = MockProvider::new();
-    child_provider.queue_turn(ScriptedTurn {
-        content: vec!["routed through child provider".into()],
-        ..Default::default()
-    });
-    let event_bus = EventBus::default();
-    let dir = TempDir::new().unwrap();
-    let tool = build_routed_tool(
-        registry,
-        &parent_provider,
-        &child_provider,
-        &event_bus,
-        dir.path().to_path_buf(),
-    );
-
-    let result = tool
-        .execute(
-            &test_ctx(),
-            "routed-foreground",
-            json!({
-                "agent": "rust-coder",
-                "model": "chatgpt/account-model",
-                "task": "use the selected provider",
-                "mode": "foreground"
-            }),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(result.output, "routed through child provider");
-    assert!(parent_provider.requests().is_empty());
-    let child_requests = child_provider.requests();
-    assert_eq!(child_requests.len(), 1);
-    assert_eq!(child_requests[0].model, "account-model");
-}
-
-#[tokio::test]
 async fn routed_subagent_inherits_parent_default_model_and_provider() {
     let registry = build_registry();
     let parent_provider = MockProvider::new();
@@ -803,60 +765,6 @@ async fn test_background_subagent_returns_spawned_status() {
 
     // Provider should not have been called yet (spawned async).
     assert!(provider.requests().is_empty());
-}
-
-#[tokio::test]
-async fn background_subagent_routes_explicit_model_to_its_configured_provider() {
-    let registry = build_registry();
-    let parent_provider = MockProvider::new();
-    let child_provider = MockProvider::new();
-    child_provider.queue_turn(ScriptedTurn {
-        content: vec!["background routed result".into()],
-        ..Default::default()
-    });
-    let event_bus = EventBus::default();
-    let dir = TempDir::new().unwrap();
-    let tool = build_routed_tool(
-        registry,
-        &parent_provider,
-        &child_provider,
-        &event_bus,
-        dir.path().to_path_buf(),
-    );
-    let mut events = event_bus.subscribe();
-
-    let result = tool
-        .execute(
-            &test_ctx(),
-            "routed-background",
-            json!({
-                "agent": "rust-coder",
-                "model": "chatgpt/account-model",
-                "task": "use the selected provider",
-                "mode": "background"
-            }),
-        )
-        .await
-        .unwrap();
-    assert!(!result.is_error);
-
-    let mut completed = false;
-    for _ in 0..50 {
-        let event = tokio::time::timeout(Duration::from_millis(100), events.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if let SystemEvent::SubagentCompleted { success, .. } = event {
-            assert!(success);
-            completed = true;
-            break;
-        }
-    }
-    assert!(completed, "background child should complete");
-    assert!(parent_provider.requests().is_empty());
-    let child_requests = child_provider.requests();
-    assert_eq!(child_requests.len(), 1);
-    assert_eq!(child_requests[0].model, "account-model");
 }
 
 // ---------------------------------------------------------------------------

@@ -871,3 +871,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - The right drawer now ends at the same bottom edge as the composer. A one-column gutter separates the drawer from both transcript and composer while preserving their shared width and text alignment.
 - Added geometry assertions for the gutter and matching bottom edges across standard and wrapped-input layouts.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all passed; TUI 477 passed), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust source line-cap check passed.
+
+## 2026-11-01 — Redesign subagent transcript cards
+
+- Replaced the prompt preview in main-chat subagent cards with a compact agent name, running/completed/failed status, elapsed duration, and effective child model. Running cards retain the faster animated border; completed durations freeze in place.
+- Keep card model/timer metadata through parent transcript reconstruction and session navigation. Restore it from child session records after reconnect, preferring authoritative completed duration over a stale running timer while retaining a frozen in-memory result.
+- Added backward-compatible optional model metadata to subagent spawn events and regression coverage for rendering, event serialization, child catalog restoration, session switching, and stale timer reconciliation.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all passed; TUI 485/485), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, source Rust line-cap check (all files at or below 1,000 lines), and independent UI/lifecycle review passed. Full workspace rustfmt check was not used because it reports unrelated pre-existing formatting differences.
