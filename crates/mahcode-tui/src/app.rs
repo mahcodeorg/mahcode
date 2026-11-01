@@ -913,6 +913,9 @@ impl App {
             self.sidebar_selected_session = Some(session.id);
         } else {
             self.active_session_id = None;
+            if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
+                self.side_panel = SidePanelMode::None;
+            }
             self.pending_session_switch = None;
             self.session_history_loading = false;
             self.pending_assistant = None;

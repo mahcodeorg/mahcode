@@ -54,6 +54,17 @@ impl App {
     pub fn render(&self, frame: &mut Frame) {
         let area = frame.area();
         let buf = frame.buffer_mut();
+        // Set a deterministic base color for every cell before widgets draw.
+        // Without this, cells no widget touches inherit the terminal profile's
+        // default background (often charcoal), producing a visibly mixed canvas
+        // in terminals whose default differs from the app's near-black theme.
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    cell.set_bg(self.theme.bg);
+                }
+            }
+        }
         let provisional = crate::layout::layout_with_input_rows_and_sidebar(
             area,
             (self.side_panel != SidePanelMode::None).then_some(self.side_panel),
@@ -537,6 +548,10 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "render_tests.rs"]
+mod render_tests;
 
 /// Draws the compact running indicator — `▪▪▪ thinking... · esc to abort` —
 /// into the left side of the bottom status bar.

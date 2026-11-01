@@ -1,7 +1,7 @@
 use mahcode_core::SessionId;
 use mahcode_tui::WsServerMessage;
 
-use super::{HistoryLoadKind, history_refresh_after_subscribe};
+use super::{HistoryLoadKind, history_refresh_after_subscribe, sync_workspace};
 
 #[test]
 fn history_refresh_waits_for_ack_of_the_active_session() {
@@ -29,4 +29,18 @@ fn history_refresh_waits_for_ack_of_the_active_session() {
 fn post_subscribe_reconciliation_does_not_subscribe_again() {
     assert!(HistoryLoadKind::SessionSwitch.sends_subscribe_after_load());
     assert!(!HistoryLoadKind::PostSubscribeReconciliation.sends_subscribe_after_load());
+}
+
+#[test]
+fn workspace_sync_uses_selected_project_and_drops_stale_branch() {
+    let mut app = mahcode_tui::App::new();
+    app.cwd = "/old/workspace".into();
+    app.git_branch = "old-branch".into();
+    let project = std::env::temp_dir().join(format!("mahcode-missing-{}", SessionId::new()));
+    let project = project.to_string_lossy().into_owned();
+
+    sync_workspace(&mut app, &project);
+
+    assert_eq!(app.cwd, project);
+    assert!(app.git_branch.is_empty());
 }

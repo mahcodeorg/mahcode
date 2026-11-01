@@ -164,6 +164,25 @@ fn switching_sessions_discards_old_pending_assistant_before_new_deltas() {
 }
 
 #[test]
+fn switching_sessions_closes_subagent_inspector() {
+    let mut app = App::new();
+    let first = session("session A", "/workspace/alpha", "idle");
+    let second = session("session B", "/workspace/beta", "idle");
+    app.available_sessions = vec![first.clone(), second.clone()];
+    app.active_session_id = Some(first.id);
+    app.cwd = first.project.clone();
+    app.git_branch = "alpha-branch".into();
+    app.side_panel = crate::SidePanelMode::Subagent(0);
+
+    prepare_session_switch(&mut app, second.id, "session B");
+
+    assert_eq!(app.active_session_id, Some(second.id));
+    assert_eq!(app.cwd, second.project);
+    assert!(app.git_branch.is_empty());
+    assert_eq!(app.side_panel, crate::SidePanelMode::None);
+}
+
+#[test]
 fn switching_back_restores_live_parent_transcript_and_tool_cards() {
     let mut app = App::new();
     let first = SessionId::new();
@@ -872,6 +891,7 @@ fn deleting_last_project_session_clears_active_transcript_and_model() {
     app.active_session_id = Some(deleted.id);
     app.session_history_loading = true;
     app.active_model = Some("provider/model".into());
+    app.side_panel = crate::SidePanelMode::Subagent(0);
     app.transcript
         .push(crate::TranscriptItem::User("old history".into()));
     app.available_sessions.push(deleted.clone());
@@ -882,6 +902,7 @@ fn deleting_last_project_session_clears_active_transcript_and_model() {
     assert_eq!(app.pending_session_switch, None);
     assert!(app.transcript.items().is_empty());
     assert_eq!(app.active_model, None);
+    assert_eq!(app.side_panel, crate::SidePanelMode::None);
     assert!(!app.session_history_loading);
 }
 

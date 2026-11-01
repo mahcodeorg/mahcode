@@ -13,7 +13,6 @@
 //! `mahcode serve` process when needed.
 
 use std::env;
-use std::process::Command;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -267,29 +266,22 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             app.cwd = cwd.to_string();
         }
     }
-    if let Ok(output) = Command::new("git")
-        .arg("branch")
-        .arg("--show-current")
-        .output()
-    {
-        if let Ok(branch) = String::from_utf8(output.stdout) {
-            let branch = branch.trim();
-            if !branch.is_empty() {
-                app.git_branch = branch.to_string();
-            }
-        }
-    }
+    session_switch::refresh_git_branch(&mut app);
 
     // Populate the project-aware top-level session catalog for the sidebar and modal.
     if let Ok(sessions) = session_catalog::load(&http_client, &base_url).await {
         app.available_sessions = sessions;
-        if let Some(active) = app
+        if let Some((project, title)) = app
             .available_sessions
             .iter()
             .find(|session| session.id == session_id)
+            .map(|session| (session.project.clone(), session.title.clone()))
         {
-            if !active.title.trim().is_empty() {
-                app.session_title = active.title.clone();
+            if !project.trim().is_empty() {
+                session_switch::sync_workspace(&mut app, &project);
+            }
+            if !title.trim().is_empty() {
+                app.session_title = title;
             }
         }
     }

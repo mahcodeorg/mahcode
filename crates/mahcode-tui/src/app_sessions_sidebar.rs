@@ -77,6 +77,23 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
     if let Some(previous_id) = app.active_session_id.filter(|previous| *previous != id) {
         app.save_live_session_view(previous_id);
     }
+    if let Some(project) = app
+        .available_sessions
+        .iter()
+        .find(|session| session.id == id)
+        .map(|session| session.project.as_str())
+        .filter(|project| !project.trim().is_empty())
+        && app.cwd != project
+    {
+        app.cwd = project.to_string();
+        // The CLI refreshes this from the selected workspace after the switch.
+        app.git_branch.clear();
+    }
+    // A child inspector belongs to the currently selected parent session.
+    // Do not leave its view open after moving to a different conversation.
+    if matches!(app.side_panel, crate::SidePanelMode::Subagent(_)) {
+        app.side_panel = crate::SidePanelMode::None;
+    }
     app.session_view_revision = app.session_view_revision.wrapping_add(1);
     app.active_session_id = Some(id);
     app.pending_session_switch = Some(id);

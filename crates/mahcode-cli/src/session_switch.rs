@@ -1,6 +1,7 @@
 //! Shared session switch side effects for keyboard, mouse, and delete fallback.
 
 use std::collections::HashMap;
+use std::process::Command;
 
 use mahcode_core::SessionId;
 use mahcode_server::{MessageRecord, SessionRecord};
@@ -11,6 +12,32 @@ use crate::config::MahcodeConfig;
 use crate::error::CliError;
 
 use super::{apply_session_model, get_json, skill_refresh::SkillRefreshWorker};
+
+/// Select a workspace for the local status line and refresh its git branch.
+/// Tool execution remains scoped by the selected server session.
+pub(super) fn sync_workspace(app: &mut App, project: &str) {
+    if !project.trim().is_empty() {
+        app.cwd = project.to_string();
+    }
+    refresh_git_branch(app);
+}
+
+pub(super) fn refresh_git_branch(app: &mut App) {
+    app.git_branch.clear();
+    if app.cwd.trim().is_empty() {
+        return;
+    }
+    if let Ok(output) = Command::new("git")
+        .arg("-C")
+        .arg(&app.cwd)
+        .args(["branch", "--show-current"])
+        .output()
+        && output.status.success()
+        && let Ok(branch) = String::from_utf8(output.stdout)
+    {
+        app.git_branch = branch.trim().to_string();
+    }
+}
 
 pub(super) fn history_refresh_after_subscribe(
     message: &WsServerMessage,
@@ -118,6 +145,7 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
             .flatten()
     });
     let Some(session_id) = target else { return };
+    refresh_git_branch(app);
     let load_history = explicit.is_some();
     app.session_history_loading = load_history;
     app.set_available_skills(Vec::new());

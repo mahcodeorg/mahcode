@@ -852,3 +852,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Fixed child inspector 404s caused by an unlinked rendered transcript copy: recording `SubagentSpawned` now refreshes the pending transcript after attaching the persisted child ID. Transcript click events carry that exact ID, and mouse routing no longer guesses by card ordinal or fabricates a random child session.
 - Added regression coverage for the pending/rendered card link, card click routing when child-list position differs from transcript order, and legacy cards without child IDs. Split click tests into a sibling module to keep Rust source files at or below 1,000 lines.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (TUI 472 passed), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust source line-cap check passed. The affected child messages endpoint returned HTTP 200 with persisted history during investigation.
+
+## 2026-11-01 — Close child inspector and sync workspace on session switch
+
+- Switching parent sessions now closes an open subagent inspector. Deleting the final active session also clears it. Regression tests cover both cases.
+- The TUI status path and Git branch now follow the selected session's project. This also applies when starting with `--session`; tool execution was already scoped by the server session's project.
+- The TUI now paints its base theme background across the full frame, including untouched cells, so native Terminal profile charcoal no longer bleeds through the app canvas. Added render tests for background coverage, custom backgrounds, elevated card colors, and geometry.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (TUI 476 passed), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust source line-cap check passed.
