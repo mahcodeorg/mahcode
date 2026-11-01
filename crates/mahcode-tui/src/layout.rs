@@ -29,7 +29,10 @@ pub struct LayoutAreas {
     /// the side panel is `None`.
     pub transcript: Rect,
     /// Optional right-hand side drawer: 28% of the body width with a 30
-    /// column minimum. Present when a side panel mode is active.
+    /// column minimum. It runs from the transcript top to the bottom inner
+    /// edge of the Chat frame (or terminal bottom when the frame is hidden),
+    /// beside the composer and status line. Present when a side panel mode is
+    /// active.
     pub side_drawer: Option<Rect>,
     /// Bottom input card in the chat column: five rows in the standard
     /// layout, growing with wrapped input in the full render path.
@@ -171,7 +174,18 @@ fn layout_inner(
         area.height.saturating_sub(body.y.saturating_sub(area.y)),
     ));
     let transcript = parts[0];
-    let side_drawer = if show_drawer { Some(parts[1]) } else { None };
+    let side_drawer = if show_drawer {
+        let drawer_column = parts[1];
+        let bottom = chat_panel.map_or(area.bottom(), |panel| panel.bottom().saturating_sub(1));
+        Some(Rect::new(
+            drawer_column.x,
+            drawer_column.y,
+            drawer_column.width,
+            bottom.saturating_sub(drawer_column.y),
+        ))
+    } else {
+        None
+    };
     let input = Rect::new(content_x, input.y, transcript.width, input.height);
     let status = Rect::new(
         content_x,

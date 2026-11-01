@@ -859,3 +859,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - The TUI status path and Git branch now follow the selected session's project. This also applies when starting with `--session`; tool execution was already scoped by the server session's project.
 - The TUI now paints its base theme background across the full frame, including untouched cells, so native Terminal profile charcoal no longer bleeds through the app canvas. Added render tests for background coverage, custom backgrounds, elevated card colors, and geometry.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (TUI 476 passed), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust source line-cap check passed.
+
+## 2026-11-01 — Extend the foldable right drawer to the Chat bottom
+
+- The right telemetry/side drawer now extends from the transcript top to the bottom inner edge of the Chat frame, alongside the composer and status line. Its width and transcript/composer column geometry remain unchanged; the drawer does not cover the composer.
+- Added layout regression coverage for framed Chat layouts with different wrapped-input heights, and updated drawer geometry expectations.
+- Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust source line-cap check passed.
