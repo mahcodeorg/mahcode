@@ -487,6 +487,7 @@ pub async fn dispatch_turn_with_messages(
         workspace_root.clone(),
     )
     .with_tool_name("spawn_agent")
+    .with_result_sink(state.db.clone())
     .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id.clone())

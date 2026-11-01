@@ -93,7 +93,7 @@ fn subagent_card_uses_terminal_columns_for_wide_text_and_padding() {
 
     for width in [8_u16, 13, 24] {
         let lines = super::tool_card_subagent::render_at_frame(&state, &theme, width, 0);
-        assert_eq!(lines.len(), 4);
+        assert!(lines.len() >= 4);
         for line in &lines {
             let columns: usize = line
                 .styled_graphemes(ratatui::style::Style::default())
@@ -105,12 +105,63 @@ fn subagent_card_uses_terminal_columns_for_wide_text_and_padding() {
             );
         }
         if width >= 8 {
-            for line in &lines[1..3] {
+            for line in &lines[1..lines.len() - 1] {
                 let columns: usize = line
                     .styled_graphemes(ratatui::style::Style::default())
                     .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
                     .sum();
                 assert_eq!(columns, usize::from(width));
+            }
+        }
+    }
+}
+
+#[test]
+fn subagent_prompt_preview_wraps_300_characters_without_crossing_card_edges() {
+    use ratatui::text::Text;
+
+    let prompt =
+        "建立 一个 todo application with robust local storage and keyboard navigation. ".repeat(12);
+    let state = ToolCardState::subagent("todo-app-builder", prompt);
+
+    for width in [18_u16, 84] {
+        let lines = tool_card_subagent::render_at_frame(&state, &theme(), width, 0);
+        assert!(
+            lines.len() > 4,
+            "the task preview should wrap to multiple rows"
+        );
+        for line in &lines {
+            let columns: usize = line
+                .styled_graphemes(Style::default())
+                .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
+                .sum();
+            assert!(columns <= usize::from(width));
+        }
+
+        let visible_prompt = lines[2..lines.len() - 1]
+            .iter()
+            .filter_map(|line| line.spans.get(1))
+            .map(|span| span.content.trim_end())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(visible_prompt.chars().count(), 301);
+        assert!(visible_prompt.ends_with('…'));
+
+        // Leave sentinel columns on both sides of the allocated card. The
+        // right border must land on its final column and no content may leak
+        // into the space after it.
+        let x = 3;
+        let height = lines.len() as u16;
+        let mut buffer = Buffer::empty(Rect::new(0, 0, width + x + 2, height));
+        let area = Rect::new(x, 0, width, height);
+        ratatui::widgets::Paragraph::new(Text::from(lines.clone())).render(area, &mut buffer);
+        assert_eq!(buffer[(x, 0)].symbol(), "┌");
+        assert_eq!(buffer[(area.right() - 1, 0)].symbol(), "┐");
+        assert_eq!(buffer[(x, height - 1)].symbol(), "└");
+        assert_eq!(buffer[(area.right() - 1, height - 1)].symbol(), "┘");
+        for row in 0..height {
+            for column in area.right()..buffer.area.right() {
+                assert_eq!(buffer[(column, row)].symbol(), " ");
             }
         }
     }

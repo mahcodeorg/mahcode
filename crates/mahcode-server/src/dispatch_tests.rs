@@ -23,6 +23,8 @@ use crate::{AppState, Database, TranscriptManager};
 
 #[path = "dispatch_batch_tests.rs"]
 mod dispatch_batch_tests;
+#[path = "dispatch_subagent_persistence_tests.rs"]
+mod dispatch_subagent_persistence_tests;
 
 // ---------------------------------------------------------------------------
 // Fixtures

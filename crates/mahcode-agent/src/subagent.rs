@@ -16,66 +16,15 @@ use crate::context::{ContextAssembler, ContextConfig};
 use crate::discovery::instruction_files;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
 use crate::system_prompts::{subagent_session_prompt, subagent_system_prompt};
+#[path = "subagent_result_sink.rs"]
+mod result_sink;
 use mahcode_core::tool::{
     AsyncTool, BoxFuture, ToolContext, ToolError, ToolPermissionService, ToolRegistry,
 };
 use mahcode_core::{EventBus, Session, SessionStatus, SystemEvent, ToolResult};
 use mahcode_provider::LlmProvider;
+pub use result_sink::{BackgroundSubagentResult, BackgroundSubagentResultSink};
 use serde_json::json;
-
-/// Durable report emitted when a background child session finishes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BackgroundSubagentResult {
-    /// Parent session that should receive the report.
-    pub parent_session_id: mahcode_core::SessionId,
-    /// Completed child session.
-    pub child_session_id: mahcode_core::SessionId,
-    /// Profile name used for the child.
-    pub agent: String,
-    /// Whether the child completed successfully.
-    pub success: bool,
-    /// Final child output or a safe failure summary. Treat this as untrusted.
-    pub summary: String,
-}
-
-/// Persistence boundary for background child reports.
-///
-/// Implementations should make storing the same child result idempotent so a
-/// retried completion cannot create duplicate parent inbox entries.
-pub trait BackgroundSubagentResultSink: Send + Sync {
-    /// Persist child-session metadata before its background runner starts.
-    /// Existing sinks may omit this when they only support completion reports.
-    fn store_child_session(
-        &self,
-        _session: &Session,
-        _selected_model: Option<&str>,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Persist the complete child transcript after the runner finishes.
-    /// Existing sinks may omit this when they only support completion reports.
-    fn store_child_transcript(
-        &self,
-        _child_session_id: mahcode_core::SessionId,
-        _messages: &[mahcode_core::Message],
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Update the durable lifecycle status after a child runner finishes.
-    /// Foreground children use this without emitting a background inbox report.
-    fn complete_child_session(
-        &self,
-        _child_session_id: mahcode_core::SessionId,
-        _status: SessionStatus,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Durably store a completed child report for later parent delivery.
-    fn store(&self, result: BackgroundSubagentResult) -> Result<(), String>;
-}
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -480,7 +429,8 @@ impl SubagentTool {
             .unwrap_or(&profile.name)
             .to_string();
         if let Some(sink) = &self.result_sink
-            && let Err(error) = sink.store_child_session(&child_session, profile.model.as_deref())
+            && let Err(error) =
+                sink.store_child_session_with_prompt(&child_session, profile.model.as_deref(), task)
         {
             warn!(
                 child_session_id = %child_session_id,
@@ -582,7 +532,11 @@ impl SubagentTool {
         let child_session_metadata = child_session.clone();
 
         if let Some(sink) = &result_sink
-            && let Err(error) = sink.store_child_session(&child_session, selected_model.as_deref())
+            && let Err(error) = sink.store_child_session_with_prompt(
+                &child_session,
+                selected_model.as_deref(),
+                &task,
+            )
         {
             warn!(
                 parent_session_id = %parent_session_id,
@@ -636,9 +590,11 @@ impl SubagentTool {
             if let Some(sink) = &result_sink {
                 // Retry metadata persistence before messages in case the
                 // spawn-time write failed transiently.
-                if let Err(error) =
-                    sink.store_child_session(&child_session_metadata, selected_model.as_deref())
-                {
+                if let Err(error) = sink.store_child_session_with_prompt(
+                    &child_session_metadata,
+                    selected_model.as_deref(),
+                    &task,
+                ) {
                     warn!(
                         parent_session_id = %parent_session_id,
                         child_session_id = %child_session_id,

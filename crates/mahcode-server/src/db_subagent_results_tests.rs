@@ -101,6 +101,42 @@ fn background_child_metadata_and_transcript_are_durable_and_idempotent() {
 }
 
 #[test]
+fn child_task_is_visible_before_runner_starts_without_duplicate_transcript_prompt() {
+    let db = Database::open_in_memory().unwrap();
+    let project = ProjectRecord {
+        id: "child-prompt-project".into(),
+        path: "/tmp/child-prompt-project".into(),
+        name: "child-prompt-project".into(),
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project).unwrap();
+    let parent = Session::new("manager", &project.id, None);
+    db.insert_session(&parent).unwrap();
+    let child = Session::new("rust-coder", "subagent", Some(parent.id));
+    let prompt = "Implement the change and report verification.";
+
+    db.store_background_child_session_with_prompt(&child, None, prompt)
+        .unwrap();
+
+    let before_start = db.list_messages(&child.id).unwrap();
+    assert_eq!(before_start.len(), 1);
+    assert_eq!(before_start[0].role, Role::User);
+    assert_eq!(before_start[0].content, prompt);
+
+    let transcript = vec![
+        Message::user(child.id, prompt),
+        Message::assistant(child.id, "The change is complete."),
+    ];
+    db.store_background_child_transcript(&child.id, &transcript)
+        .unwrap();
+
+    let after_completion = db.list_messages(&child.id).unwrap();
+    assert_eq!(after_completion.len(), 2);
+    assert_eq!(after_completion[0].content, prompt);
+    assert_eq!(after_completion[1].content, "The change is complete.");
+}
+
+#[test]
 fn descendant_lookup_includes_nested_children() {
     let db = Database::open_in_memory().unwrap();
     let project = ProjectRecord {

@@ -15,6 +15,7 @@ const SPINNER: [&str; 4] = ["◐", "◓", "◑", "◒"];
 const ANIMATION_FRAME_MS: u128 = 12;
 const SNAKE_HEAD: usize = 4;
 const SNAKE_TAIL: usize = 12;
+const PROMPT_PREVIEW_CHARS: usize = 300;
 
 pub(super) fn render(state: &ToolCardState, theme: &TuiTheme, width: u16) -> Vec<Line<'static>> {
     let elapsed_ms = SystemTime::now()
@@ -63,7 +64,8 @@ pub(super) fn render_at_frame(
         .unwrap_or_else(|| "Working on the delegated task".to_string());
     let inner_width = width.saturating_sub(2);
     let title = truncate(&format!("{status}  {name}"), inner_width);
-    let prompt = truncate(&prompt, inner_width);
+    let prompt = prompt_preview(&prompt);
+    let prompt_lines = wrap_prompt(&prompt, inner_width);
     let border_color = if state.is_error {
         theme.danger
     } else {
@@ -89,58 +91,126 @@ pub(super) fn render_at_frame(
     };
     let detail_style = surface.fg(theme.text_muted);
 
-    let perimeter = inner_width.saturating_mul(2).saturating_add(4);
+    let height = prompt_lines.len().saturating_add(3);
+    let perimeter = inner_width
+        .saturating_mul(2)
+        .saturating_add(height.saturating_sub(2).saturating_mul(2));
     let head = frame % perimeter.max(1);
-    vec![
-        border_row(
+    let mut lines = Vec::with_capacity(height);
+    lines.push(border_row(
+        width,
+        '┌',
+        '┐',
+        0,
+        height,
+        perimeter,
+        head,
+        running,
+        border_color,
+        active_color,
+        tail_color,
+    ));
+    lines.push(content_row(
+        width,
+        &title,
+        title_style,
+        1,
+        perimeter,
+        head,
+        running,
+        border_color,
+        active_color,
+        tail_color,
+    ));
+    for (index, prompt_line) in prompt_lines.iter().enumerate() {
+        lines.push(content_row(
             width,
-            '┌',
-            '┐',
-            0,
-            perimeter,
-            head,
-            running,
-            border_color,
-            active_color,
-            tail_color,
-        ),
-        content_row(
-            width,
-            &title,
-            title_style,
-            1,
-            perimeter,
-            head,
-            running,
-            border_color,
-            active_color,
-            tail_color,
-        ),
-        content_row(
-            width,
-            &prompt,
+            prompt_line,
             detail_style,
-            2,
+            index + 2,
             perimeter,
             head,
             running,
             border_color,
             active_color,
             tail_color,
-        ),
-        border_row(
-            width,
-            '└',
-            '┘',
-            3,
-            perimeter,
-            head,
-            running,
-            border_color,
-            active_color,
-            tail_color,
-        ),
-    ]
+        ));
+    }
+    lines.push(border_row(
+        width,
+        '└',
+        '┘',
+        height - 1,
+        height,
+        perimeter,
+        head,
+        running,
+        border_color,
+        active_color,
+        tail_color,
+    ));
+    lines
+}
+
+fn prompt_preview(prompt: &str) -> String {
+    let mut chars = prompt.chars();
+    let preview: String = chars.by_ref().take(PROMPT_PREVIEW_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{preview}…")
+    } else {
+        preview
+    }
+}
+
+fn text_cell_width(text: &str) -> usize {
+    Line::from(text.to_string())
+        .styled_graphemes(Style::default())
+        .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
+        .sum()
+}
+
+/// Wraps the bounded task preview by terminal-cell width so card rows remain
+/// inside their allocated transcript column, including for CJK and emoji.
+fn wrap_prompt(prompt: &str, width: usize) -> Vec<String> {
+    if width == 0 {
+        return vec![String::new()];
+    }
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    let mut current_width = 0;
+
+    for word in prompt.split_whitespace() {
+        let word_width = text_cell_width(word);
+        if current_width > 0 && current_width + 1 + word_width <= width {
+            current.push(' ');
+            current.push_str(word);
+            current_width += 1 + word_width;
+            continue;
+        }
+        if current_width > 0 {
+            lines.push(std::mem::take(&mut current));
+            current_width = 0;
+        }
+        if word_width <= width {
+            current.push_str(word);
+            current_width = word_width;
+            continue;
+        }
+
+        for grapheme in Line::from(word.to_string()).styled_graphemes(Style::default()) {
+            let grapheme_width = usize::from(grapheme.symbol.cell_width());
+            if current_width > 0 && current_width + grapheme_width > width {
+                lines.push(std::mem::take(&mut current));
+                current_width = 0;
+            }
+            current.push_str(grapheme.symbol);
+            current_width += grapheme_width;
+        }
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    lines
 }
 
 fn display_name(state: &ToolCardState) -> String {
@@ -198,6 +268,7 @@ fn border_row(
     left: char,
     right: char,
     row: usize,
+    height: usize,
     perimeter: usize,
     head: usize,
     running: bool,
@@ -210,7 +281,7 @@ fn border_row(
         let pos = if row == 0 {
             column - 1
         } else {
-            width.saturating_sub(2) + 2 + (width.saturating_sub(2) - column)
+            width.saturating_sub(2) + height.saturating_sub(2) + (width.saturating_sub(2) - column)
         };
         let color = snake_color(pos, perimeter, head, running, border, active, tail);
         spans.push(Span::styled("─".to_string(), Style::default().fg(color)));
@@ -232,7 +303,7 @@ fn content_row(
     active: ratatui::style::Color,
     tail: ratatui::style::Color,
 ) -> Line<'static> {
-    let left_pos = perimeter.saturating_sub(1 + row.saturating_sub(1));
+    let left_pos = perimeter.saturating_sub(row);
     let right_pos = width.saturating_sub(2) + row.saturating_sub(1);
     let left_color = snake_color(left_pos, perimeter, head, running, border, active, tail);
     let right_color = snake_color(right_pos, perimeter, head, running, border, active, tail);

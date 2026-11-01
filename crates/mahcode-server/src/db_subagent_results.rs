@@ -48,6 +48,34 @@ impl Database {
         Ok(())
     }
 
+    /// Persist child metadata and the initial task before execution begins so
+    /// the child can be opened immediately, including after a session switch.
+    pub fn store_background_child_session_with_prompt(
+        &self,
+        session: &Session,
+        selected_model: Option<&str>,
+        initial_prompt: &str,
+    ) -> Result<(), ServerError> {
+        self.store_background_child_session(session, selected_model)?;
+
+        let conn = self.lock();
+        let initial_message = Message::user(session.id, initial_prompt);
+        conn.execute(
+            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
+             SELECT ?1, ?2, 'user', ?3, NULL, NULL, ?4
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM messages WHERE session_id = ?2 AND role = 'user' AND content = ?3
+             )",
+            params![
+                initial_message.id.0,
+                session.id.0,
+                initial_message.content,
+                initial_message.created_at.timestamp(),
+            ],
+        )?;
+        Ok(())
+    }
+
     /// Persist a completed background child's full runner transcript. Stable
     /// message and tool-call IDs make retries safe without duplicate rows.
     pub fn store_background_child_transcript(
@@ -58,7 +86,21 @@ impl Database {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
 
+        let mut persisted_initial_prompt = false;
         for message in messages {
+            if !persisted_initial_prompt && message.role == Role::User {
+                persisted_initial_prompt = true;
+                let already_persisted = tx.query_row(
+                    "SELECT EXISTS(
+                         SELECT 1 FROM messages WHERE session_id = ?1 AND role = 'user' AND content = ?2
+                     )",
+                    params![child_session_id.0, message.content],
+                    |row| row.get::<_, bool>(0),
+                )?;
+                if already_persisted {
+                    continue;
+                }
+            }
             let token_usage: Option<String> = message
                 .token_usage
                 .as_ref()
@@ -250,6 +292,16 @@ impl BackgroundSubagentResultSink for Database {
         selected_model: Option<&str>,
     ) -> Result<(), String> {
         self.store_background_child_session(session, selected_model)
+            .map_err(|error| error.to_string())
+    }
+
+    fn store_child_session_with_prompt(
+        &self,
+        session: &Session,
+        selected_model: Option<&str>,
+        initial_prompt: &str,
+    ) -> Result<(), String> {
+        self.store_background_child_session_with_prompt(session, selected_model, initial_prompt)
             .map_err(|error| error.to_string())
     }
 
