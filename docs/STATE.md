@@ -865,3 +865,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - The right telemetry/side drawer now extends from the transcript top to the bottom inner edge of the Chat frame, alongside the composer and status line. Its width and transcript/composer column geometry remain unchanged; the drawer does not cover the composer.
 - Added layout regression coverage for framed Chat layouts with different wrapped-input heights, and updated drawer geometry expectations.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust source line-cap check passed.
+
+## 2026-11-01 — Align the drawer and composer with a quiet gutter
+
+- The right drawer now ends at the same bottom edge as the composer. A one-column gutter separates the drawer from both transcript and composer while preserving their shared width and text alignment.
+- Added geometry assertions for the gutter and matching bottom edges across standard and wrapped-input layouts.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all passed; TUI 477 passed), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, and Rust source line-cap check passed.

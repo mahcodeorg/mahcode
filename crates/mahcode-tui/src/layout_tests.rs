@@ -39,8 +39,8 @@ fn right_drawer_keeps_priority_when_there_is_not_room_for_both_panels() {
 
     assert_eq!(areas.sessions_sidebar, None);
     assert_eq!(areas.chat_panel, None);
-    assert_eq!(areas.transcript, Rect::new(0, 2, 70, 30));
-    assert_eq!(areas.side_drawer, Some(Rect::new(70, 2, 30, 38)));
+    assert_eq!(areas.transcript, Rect::new(0, 2, 69, 30));
+    assert_eq!(areas.side_drawer, Some(Rect::new(70, 2, 30, 36)));
 }
 
 #[test]
@@ -52,12 +52,12 @@ fn layout_side_drawer_is_28_percent_on_wide_terminals() {
     assert_eq!(areas.header, Rect::new(0, 0, 200, 1));
     assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.chat_panel, Some(Rect::new(28, 2, 172, 38)));
-    assert_eq!(areas.transcript, Rect::new(29, 4, 122, 28));
-    assert_eq!(drawer, Rect::new(151, 4, 48, 35));
-    assert_eq!(drawer.x, areas.transcript.x + areas.transcript.width);
+    assert_eq!(areas.transcript, Rect::new(29, 4, 121, 28));
+    assert_eq!(drawer, Rect::new(151, 4, 48, 34));
+    assert_eq!(drawer.x, areas.transcript.right() + 1);
     assert_eq!(drawer.y, areas.transcript.y);
-    assert_eq!(drawer.bottom(), areas.chat_panel.unwrap().bottom() - 1);
-    assert_eq!(areas.input.right(), drawer.x);
+    assert_eq!(drawer.bottom(), areas.input.bottom());
+    assert_eq!(areas.input.right() + 1, drawer.x);
 }
 
 #[test]
@@ -127,9 +127,9 @@ fn sidebar_and_right_drawer_coexist_at_120_columns() {
     let areas = layout(Rect::new(0, 0, 120, 40), Some(SidePanelMode::Telemetry));
     assert_eq!(areas.sessions_sidebar, Some(Rect::new(0, 2, 28, 38)));
     assert_eq!(areas.chat_panel, Some(Rect::new(28, 2, 92, 38)));
-    assert_eq!(areas.transcript, Rect::new(29, 4, 60, 28));
-    assert_eq!(areas.side_drawer, Some(Rect::new(89, 4, 30, 35)));
-    assert_eq!(areas.input, Rect::new(29, 33, 60, 5));
+    assert_eq!(areas.transcript, Rect::new(29, 4, 59, 28));
+    assert_eq!(areas.side_drawer, Some(Rect::new(89, 4, 30, 34)));
+    assert_eq!(areas.input, Rect::new(29, 33, 59, 5));
     assert_eq!(areas.input.width, areas.transcript.width);
     assert_eq!(areas.status, Rect::new(29, 38, 90, 1));
 }
@@ -149,10 +149,11 @@ fn right_drawer_reaches_chat_inner_bottom_without_covering_composer() {
         let chat = areas.chat_panel.expect("framed chat panel present");
 
         assert_eq!(drawer.y, areas.transcript.y);
-        assert_eq!(drawer.bottom(), chat.bottom() - 1);
-        assert!(areas.input.right() <= drawer.x);
+        assert_eq!(drawer.bottom(), areas.input.bottom());
+        assert_eq!(areas.input.right() + 1, drawer.x);
         assert_eq!(areas.input.x, areas.transcript.x);
         assert_eq!(areas.input.width, areas.transcript.width);
+        assert_eq!(areas.transcript.right() + 1, drawer.x);
         assert_eq!(areas.status.bottom(), chat.bottom() - 1);
     }
 }
