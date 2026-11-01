@@ -285,6 +285,13 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     let child = SessionId::new();
     let parent_msg = MessageId::new();
     let child_msg = MessageId::new();
+    // Keep an earlier child in the list so the transcript card ordinal (0)
+    // differs from the actual index of the child whose card is clicked (1).
+    app.subagents.push(SubagentInfo {
+        session_id: SessionId::new(),
+        agent: "earlier-agent".to_string(),
+        status: "completed".to_string(),
+    });
 
     app.handle_server_message(
         WsServerMessage::Subscribed {
@@ -309,7 +316,7 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
         WsServerMessage::Event(SystemEvent::SubagentSpawned {
             parent_session_id: parent,
             child_session_id: child,
-            call_id: None,
+            call_id: Some("call-1".to_string()),
             agent: "coder".to_string(),
         }),
         &ws_sender(),
@@ -342,6 +349,20 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     let main_text = buf_text(&buf);
     assert!(main_text.contains("Coder"));
     assert!(main_text.contains("append AAA to hello.txt"));
+    assert!(
+        app.pending_assistant.as_ref().is_some_and(|pending| pending
+            .tools
+            .iter()
+            .any(|tool| { tool.card.subagent_session_id == Some(child) })),
+        "child ID should be attached to its pending tool card"
+    );
+    assert!(
+        app.transcript.items().iter().any(|item| {
+            matches!(item, crate::TranscriptItem::Assistant { tools, .. }
+                if tools.iter().any(|tool| tool.subagent_session_id == Some(child)))
+        }),
+        "live transcript mirror must be refreshed with the child ID for click routing"
+    );
 
     // Click on the subagent block (row 1 or 2 inside the transcript viewport).
     app.handle_mouse_event(MouseEvent {
@@ -356,7 +377,14 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
         row: 2,
         modifiers: KeyModifiers::NONE,
     });
-    assert_eq!(app.side_panel, SidePanelMode::Subagent(0));
+    assert_eq!(
+        app.side_panel,
+        SidePanelMode::Subagent(1),
+        "hint={:?}, subagents={:?}",
+        app.status_hint,
+        app.subagents
+    );
+    assert_eq!(app.subagents[1].session_id, child);
 
     // Render the opened subagent session: shows child streaming output, tokens, and view-only input.
     let sub_buf = render_app(&app, Rect::new(0, 0, 100, 30));

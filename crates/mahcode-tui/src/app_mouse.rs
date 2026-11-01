@@ -149,21 +149,21 @@ fn handle_transcript_mouse_event(app: &mut App, mouse: MouseEvent) {
                     }
                 }
                 Some(crate::widgets::transcript::TranscriptClick::SubagentClicked {
+                    child_session_id,
                     agent_name,
                     prompt,
                     output,
                     is_error,
                     completed,
-                    ordinal,
                 }) => {
-                    let target_idx = if ordinal < app.subagents.len() {
-                        ordinal
-                    } else if let Some(pos) =
-                        app.subagents.iter().rposition(|s| s.agent == agent_name)
-                    {
-                        pos
-                    } else {
-                        let sid = mahcode_core::SessionId::new();
+                    let target_idx = child_session_id.map(|sid| {
+                        if let Some(index) = app
+                            .subagents
+                            .iter()
+                            .position(|subagent| subagent.session_id == sid)
+                        {
+                            return index;
+                        }
                         let status = if is_error {
                             "failed"
                         } else if completed {
@@ -177,6 +177,13 @@ fn handle_transcript_mouse_event(app: &mut App, mouse: MouseEvent) {
                             status: status.to_string(),
                         });
                         app.subagents.len() - 1
+                    });
+                    let Some(target_idx) = target_idx else {
+                        app.status_hint = Some(
+                            "This subagent card has no linked child session history".to_string(),
+                        );
+                        app.status_hint_ttl = super::STATUS_HINT_TTL;
+                        return;
                     };
                     let sid = app.subagents[target_idx].session_id;
                     let view = app.subagent_views.entry(sid).or_default();

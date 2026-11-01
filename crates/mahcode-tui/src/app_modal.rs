@@ -617,6 +617,7 @@ pub(crate) fn record_subagent_spawned(
         status: "running".to_string(),
     });
     let mut prompt_text = None;
+    let mut card_linked = false;
     if let Some(pending) = &mut app.pending_assistant {
         if let Some(call_id) = call_id {
             if let Some(tool) = pending
@@ -626,8 +627,14 @@ pub(crate) fn record_subagent_spawned(
             {
                 tool.card.subagent_session_id = Some(child_session_id);
                 prompt_text = tool.card.subagent_prompt().map(str::to_string);
+                card_linked = true;
             }
         }
+    }
+    if card_linked {
+        // The pending assistant is mirrored into the transcript for rendering
+        // and mouse hit testing. Refresh it so clicks carry this child ID.
+        app.refresh_pending();
     }
     let view = app.subagent_views.entry(child_session_id).or_default();
     view.is_running = true;

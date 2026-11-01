@@ -33,6 +33,10 @@ use transcript_draw::draw_lines;
 mod transcript_tests;
 
 #[cfg(test)]
+#[path = "transcript_click_tests.rs"]
+mod transcript_click_tests;
+
+#[cfg(test)]
 #[path = "transcript_control_tests.rs"]
 mod transcript_control_tests;
 
@@ -84,12 +88,13 @@ pub enum TranscriptClick {
     },
     /// Clicked a spawned subagent card (`spawn_agent` / `subagent`).
     SubagentClicked {
+        /// Persisted child session associated with this exact tool card.
+        child_session_id: Option<mahcode_core::SessionId>,
         agent_name: String,
         prompt: Option<String>,
         output: Option<String>,
         is_error: bool,
         completed: bool,
-        ordinal: usize,
     },
 }
 

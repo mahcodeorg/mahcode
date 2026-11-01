@@ -47,17 +47,8 @@ impl<'a> TranscriptWidget<'a> {
         let inner_w = transcript_text_width(vw);
 
         let mut current_line: u16 = 0;
-        let mut subagent_ordinal: usize = 0;
         let len = self.state.items.len();
         let win_start = self.state.window_start.min(len);
-        for index in 0..win_start {
-            if let TranscriptItem::Assistant { tools, .. } = &self.state.items[index] {
-                subagent_ordinal += tools
-                    .iter()
-                    .filter(|t| matches!(t.tool_name.as_str(), "subagent" | "spawn_agent"))
-                    .count();
-            }
-        }
         if win_start > 0 {
             current_line = current_line.saturating_add(1);
         }
@@ -139,12 +130,12 @@ impl<'a> TranscriptWidget<'a> {
                             if rel_line >= cursor && rel_line < cursor + t_rows {
                                 if is_subagent {
                                     clicked_subagent = Some(TranscriptClick::SubagentClicked {
+                                        child_session_id: tool.subagent_session_id,
                                         agent_name: tool.subagent_name().to_string(),
                                         prompt: tool.subagent_prompt().map(str::to_string),
                                         output: tool.output.clone(),
                                         is_error: tool.is_error,
                                         completed: tool.completed || tool.output.is_some(),
-                                        ordinal: subagent_ordinal,
                                     });
                                 } else if tool.output.is_some()
                                     || tool.is_error
@@ -153,9 +144,6 @@ impl<'a> TranscriptWidget<'a> {
                                     clicked_tool = Some(t_idx);
                                 }
                                 break;
-                            }
-                            if is_subagent {
-                                subagent_ordinal += 1;
                             }
                             cursor += t_rows;
                         }
@@ -184,12 +172,6 @@ impl<'a> TranscriptWidget<'a> {
                     }
                 }
                 return clicked_subagent;
-            }
-            if let TranscriptItem::Assistant { tools, .. } = &self.state.items[index] {
-                subagent_ordinal += tools
-                    .iter()
-                    .filter(|t| matches!(t.tool_name.as_str(), "subagent" | "spawn_agent"))
-                    .count();
             }
             current_line = current_line.saturating_add(item_height);
         }
