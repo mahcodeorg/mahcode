@@ -64,6 +64,10 @@ const DEFAULT_OVERSEER_MODEL: &str = "mahcode-overseer";
 /// Maximum number of run records kept in the in-memory ring buffer.
 const RUN_HISTORY_CAPACITY: usize = 1_000;
 
+/// Maximum provider turns in one overseer evaluation, including the final
+/// answer turn. This bounds recipes that repeatedly request more tools.
+const MAX_OVERSEER_STEPS: usize = 8;
+
 // ---------------------------------------------------------------------------
 // OverseerFrequency
 // ---------------------------------------------------------------------------
@@ -495,45 +499,109 @@ impl OverseerEngine {
             .collect();
         request = request.with_tools(authorized);
 
-        let mut stream = self
-            .provider
-            .stream(&request)
-            .await
-            .map_err(AgentError::from)?;
-        let mut accumulator = StreamAccumulator::new(session.id);
+        let mut executed: Vec<ToolCall> = Vec::new();
+        let mut thinking_parts: Vec<String> = Vec::new();
+        let mut completed = false;
 
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(AgentError::from)?;
+        for step in 0..MAX_OVERSEER_STEPS {
             if cancel_token.is_cancelled() {
                 return Err(AgentError::Cancelled);
             }
-            accumulator.process_chunk(chunk)?;
+
+            let mut stream = self
+                .provider
+                .stream(&request)
+                .await
+                .map_err(AgentError::from)?;
+            let mut accumulator = StreamAccumulator::new(session.id);
+
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(AgentError::from)?;
+                if cancel_token.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
+                accumulator.process_chunk(chunk)?;
+            }
+
+            let assistant = accumulator.into_message();
+            if let Some(thinking) = assistant.thinking.as_deref().filter(|s| !s.is_empty()) {
+                thinking_parts.push(thinking.to_string());
+            }
+
+            if assistant.tool_calls.is_empty() {
+                completed = true;
+                break;
+            }
+
+            // Do not execute a final, unanswerable batch of side effects when
+            // no provider turn remains to consume its results.
+            if step + 1 == MAX_OVERSEER_STEPS {
+                return Err(AgentError::OverseerError(format!(
+                    "recipe '{recipe_name}' exceeded the {MAX_OVERSEER_STEPS}-step tool limit"
+                )));
+            }
+
+            // Keep the assistant's tool request in context and return one
+            // result message for every call, including rejected calls, so the
+            // provider can make an informed follow-up decision.
+            request.messages.push(assistant.clone());
+            for call in &assistant.tool_calls {
+                if !recipe.tools.contains(&call.name) {
+                    request.messages.push(Message::tool(
+                        session.id,
+                        call.id.clone(),
+                        format!(
+                            "Tool '{}' is not authorized by recipe '{recipe_name}'.",
+                            call.name
+                        ),
+                        true,
+                    ));
+                    continue;
+                }
+
+                let ctx = ToolContext {
+                    session_id: session.id,
+                    message_id: assistant.id,
+                    workspace_dir: self.config.workspace_root.clone(),
+                    cancellation_flag: cancel_token.flag(),
+                    // Overseer recipes run without an interactive permission UI.
+                    permission_service: None,
+                    permission_prompt_session_id: None,
+                };
+                let result = match self.tools.execute(&ctx, call).await {
+                    Ok(result) => result,
+                    Err(ToolError::Cancelled) => return Err(AgentError::Cancelled),
+                    Err(error) => mahcode_core::ToolResult {
+                        call_id: call.id.clone(),
+                        output: error.to_string(),
+                        is_error: true,
+                    },
+                };
+                if cancel_token.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
+                executed.push(call.clone());
+                request.messages.push(Message::tool(
+                    session.id,
+                    call.id.clone(),
+                    result.output,
+                    result.is_error,
+                ));
+            }
         }
 
-        let assistant = accumulator.into_message();
-        let thinking = assistant.thinking.clone();
-
-        // Execute only tool calls the recipe is authorized to use.
-        let mut executed: Vec<ToolCall> = Vec::new();
-        for call in &assistant.tool_calls {
-            if !recipe.tools.contains(&call.name) {
-                continue;
-            }
-            let ctx = ToolContext {
-                session_id: session.id,
-                message_id: assistant.id,
-                workspace_dir: self.config.workspace_root.clone(),
-                cancellation_flag: cancel_token.flag(),
-                // Overseer recipes run without an interactive permission UI.
-                permission_service: None,
-                permission_prompt_session_id: None,
-            };
-            match self.tools.execute(&ctx, call).await {
-                Ok(_result) => executed.push(call.clone()),
-                Err(ToolError::Cancelled) => return Err(AgentError::Cancelled),
-                Err(error) => return Err(AgentError::ToolExecution(error.to_string())),
-            }
+        if !completed {
+            return Err(AgentError::OverseerError(format!(
+                "recipe '{recipe_name}' exceeded the {MAX_OVERSEER_STEPS}-step tool limit"
+            )));
         }
+        let thinking = if thinking_parts.is_empty() {
+            None
+        } else {
+            Some(thinking_parts.join("\n"))
+        };
+
+        // Tool execution is restricted to calls explicitly allowed by the recipe.
 
         let action_taken = if executed.is_empty() {
             "none (on track)".to_string()

@@ -42,7 +42,7 @@ use crate::{
     Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
     TranscriptManager, assets::static_handler, permissions::PermissionCoordinator,
 };
-use mahcode_agent::{CancellationToken, SkillRegistry, SteerInput};
+use mahcode_agent::{CancellationToken, ChildControlRegistry, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
 use mahcode_provider::{DiscoveredModel, LlmProvider, discover_opencode_free_models};
 use mahcode_tools::todo::TodoTool;
@@ -62,6 +62,8 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub transcript_mgr: Arc<TranscriptManager>,
     pub active_cancellations: Arc<RwLock<HashMap<SessionId, CancellationToken>>>,
+    /// In-process supervisors for live foreground and background child sessions.
+    pub child_controls: ChildControlRegistry,
     /// In-memory todo tools shared by every turn in a session.
     pub todo_tools: Arc<RwLock<HashMap<SessionId, TodoTool>>>,
     /// Live user-input channels for running turns, used by the steer command.

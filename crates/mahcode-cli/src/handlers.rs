@@ -35,7 +35,6 @@ use crate::error::CliError;
 
 #[path = "transcript_hydration.rs"]
 mod transcript_hydration;
-use transcript_hydration::populate_transcript_from_messages as rebuild_transcript;
 
 /// How long to wait for an auto-spawned daemon to become healthy.
 const DAEMON_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -57,7 +56,7 @@ mod session_catalog;
 mod session_child_restore;
 #[path = "session_switch.rs"]
 mod session_switch;
-use session_child_restore::{apply_history_snapshot, restore_child_summaries};
+use session_child_restore::{apply_history_snapshot, apply_initial_session_history};
 #[path = "skill_refresh.rs"]
 mod skill_refresh;
 #[path = "subagent_history.rs"]
@@ -315,24 +314,19 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         );
     }
 
-    // Load the initial session's persisted message history (including thinking
-    // traces and tool cards) so resuming a session shows its conversation.
-    if let Ok(messages) = get_json::<Vec<MessageRecord>>(
+    // The child catalog is applied before parent reports so an earlier run's
+    // delivered failure cannot overwrite a resumed child's Running status.
+    let children =
+        get_json::<Vec<SessionRecord>>(&http_client, &format!("{base_url}/api/sessions"))
+            .await
+            .ok();
+    let messages = get_json::<Vec<MessageRecord>>(
         &http_client,
         &format!("{base_url}/api/sessions/{session_id}/messages"),
     )
     .await
-    {
-        populate_transcript_from_messages(&mut app, messages);
-    }
-    // Child records are persisted before their runner starts. Discover them
-    // independently from the parent transcript so a live child stays visible
-    // even while the parent's tool-call result has not been committed yet.
-    if let Ok(sessions) =
-        get_json::<Vec<SessionRecord>>(&http_client, &format!("{base_url}/api/sessions")).await
-    {
-        restore_child_summaries(&mut app, session_id, sessions);
-    }
+    .ok();
+    apply_initial_session_history(&mut app, session_id, children, messages);
 
     // The session the WebSocket is currently subscribed to; diverges from
     // `app.active_session_id` when the user switches sessions in a modal.
@@ -674,10 +668,18 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     Ok(())
 }
 
-/// Rebuilds `app.transcript` and `app.session_token_usage` from persisted
-/// [`MessageRecord`]s, including completed thinking traces and tool cards.
+/// Rebuilds parent history for unit tests, including completed child reports.
+#[cfg(test)]
 pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<MessageRecord>) {
-    rebuild_transcript(app, messages);
+    use std::collections::HashSet;
+
+    use self::transcript_hydration::{
+        populate_transcript_from_messages_deferred_reports, reconcile_subagent_results,
+    };
+
+    let reports =
+        populate_transcript_from_messages_deferred_reports(app, messages, &HashSet::new());
+    reconcile_subagent_results(app, reports, &HashSet::new());
 }
 
 /// `GET` a JSON resource from the daemon, surfacing transport and HTTP

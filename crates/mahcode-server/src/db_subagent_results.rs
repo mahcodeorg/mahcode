@@ -42,7 +42,7 @@ impl Database {
                 session.title,
                 selected_model,
                 session.created_at.timestamp(),
-                session.updated_at.timestamp(),
+                session.updated_at.timestamp_millis(),
             ],
         )?;
         Ok(())
@@ -70,7 +70,7 @@ impl Database {
                 initial_message.id.0,
                 session.id.0,
                 initial_message.content,
-                initial_message.created_at.timestamp(),
+                initial_message.created_at.timestamp_micros(),
             ],
         )?;
         Ok(())
@@ -116,7 +116,7 @@ impl Database {
                     message.content,
                     message.thinking,
                     token_usage,
-                    message.created_at.timestamp(),
+                    message.created_at.timestamp_micros(),
                 ],
             )?;
         }
@@ -136,9 +136,13 @@ impl Database {
                 let id = format!("{}:{}", message.id, call.id);
                 let arguments = serde_json::to_string(&call.arguments)?;
                 tx.execute(
-                    "INSERT OR IGNORE INTO tool_calls
+                    "INSERT INTO tool_calls
                         (id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)
+                     ON CONFLICT(id) DO UPDATE SET
+                        result = excluded.result,
+                        is_error = excluded.is_error
+                     WHERE tool_calls.result IS NULL AND excluded.result IS NOT NULL",
                     params![
                         id,
                         child_session_id.0,
@@ -147,7 +151,7 @@ impl Database {
                         arguments,
                         result.map(|result| result.output.as_str()),
                         result.is_some_and(|result| result.is_error) as i8,
-                        message.created_at.timestamp(),
+                        message.created_at.timestamp_micros(),
                     ],
                 )?;
             }
@@ -195,11 +199,11 @@ impl Database {
             params![result.parent_session_id.0],
             |row| row.get(0),
         )?;
-        let now = Utc::now().timestamp();
+        let now = Utc::now();
         tx.execute(
             "INSERT INTO sessions
                 (id, project_id, parent_session_id, agent, title, status, opencode_session_id, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?5, NULL, ?6, ?6)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5, NULL, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at",
             params![
                 result.child_session_id.0,
@@ -207,21 +211,26 @@ impl Database {
                 result.parent_session_id.0,
                 result.agent,
                 if result.success { "completed" } else { "faulted" },
-                now,
+                now.timestamp(),
+                now.timestamp_millis(),
             ],
         )?;
         tx.execute(
             "INSERT INTO pending_subagent_results
                 (child_session_id, parent_session_id, agent, success, summary, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(child_session_id) DO NOTHING",
+             ON CONFLICT(child_session_id) DO UPDATE SET
+                success = excluded.success,
+                summary = excluded.summary,
+                created_at = excluded.created_at
+             WHERE pending_subagent_results.delivered_at IS NULL",
             params![
                 result.child_session_id.0,
                 result.parent_session_id.0,
                 result.agent,
                 result.success,
                 result.summary,
-                now,
+                now.timestamp_micros(),
             ],
         )?;
         tx.commit()?;
@@ -271,7 +280,12 @@ impl Database {
             tx.execute(
                 "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
                  VALUES (?1, ?2, 'system', ?3, NULL, NULL, ?4)",
-                params![message.id.0, message.session_id.0, message.content, created_at],
+                params![
+                    message.id.0,
+                    message.session_id.0,
+                    message.content,
+                    message.created_at.timestamp_micros()
+                ],
             )?;
             tx.execute(
                 "UPDATE pending_subagent_results SET delivered_at = ?1

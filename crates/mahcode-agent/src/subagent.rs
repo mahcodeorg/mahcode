@@ -11,11 +11,14 @@ use std::sync::Arc;
 use serde::Deserialize;
 use tracing::warn;
 
+use crate::ChildControlRegistry;
 use crate::agent_registry::{AgentProfile, AgentRegistry};
 use crate::context::{ContextAssembler, ContextConfig};
 use crate::discovery::instruction_files;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
 use crate::system_prompts::{subagent_session_prompt, subagent_system_prompt};
+#[path = "subagent_control_runtime.rs"]
+mod control_runtime;
 #[path = "subagent_result_sink.rs"]
 mod result_sink;
 use mahcode_core::tool::{
@@ -143,6 +146,8 @@ pub struct SubagentTool {
     result_sink: Option<Arc<dyn BackgroundSubagentResultSink>>,
     /// Host-side permission broker inherited by child sessions.
     permission_service: Option<Arc<dyn ToolPermissionService>>,
+    /// Optional runtime supervisor used by the server to expose live controls.
+    child_controls: Option<ChildControlRegistry>,
 }
 
 type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
@@ -169,6 +174,7 @@ impl SubagentTool {
             available_models: HashSet::new(),
             result_sink: None,
             permission_service: None,
+            child_controls: None,
         }
     }
 
@@ -221,6 +227,13 @@ impl SubagentTool {
         permission_service: Arc<dyn ToolPermissionService>,
     ) -> Self {
         self.permission_service = Some(permission_service);
+        self
+    }
+
+    /// Attach the server-owned child supervisor while preserving legacy
+    /// behavior for harnesses that construct a subagent tool without one.
+    pub fn with_child_control_registry(mut self, registry: ChildControlRegistry) -> Self {
+        self.child_controls = Some(registry);
         self
     }
 
@@ -449,8 +462,26 @@ impl SubagentTool {
         }
 
         let provider = self.provider_for_profile(profile)?;
-        let mut runner = self.build_child_runner(profile, child_session, child_tools, provider);
+        let runner = self.build_child_runner(profile, child_session.clone(), child_tools, provider);
 
+        if let Some(registry) = &self.child_controls {
+            let parent = parent_session_id.expect("child session has a parent");
+            return control_runtime::run_foreground_registered(
+                registry,
+                parent,
+                child_session,
+                runner,
+                task.to_string(),
+                cancel_token,
+                call_id,
+                &profile.name,
+                self.event_bus.clone(),
+                self.result_sink.clone(),
+            )
+            .await;
+        }
+
+        let mut runner = runner;
         let result = runner.run_turn(Some(task), cancel_token).await;
 
         let success = matches!(result, Ok(crate::runner::TurnResult::Completed { .. }));
@@ -531,6 +562,23 @@ impl SubagentTool {
         let child_instruction_files = instruction_files(&workspace_root, true);
         let permission_service = self.permission_service.clone();
         let child_session_metadata = child_session.clone();
+
+        if let Some(registry) = &self.child_controls {
+            let runner =
+                self.build_child_runner(profile, child_session.clone(), child_tools, provider);
+            return control_runtime::spawn_background_registered(
+                registry,
+                child_session,
+                runner,
+                task,
+                call_id,
+                display_name,
+                agent_name,
+                selected_model,
+                event_bus,
+                result_sink,
+            );
+        }
 
         if let Some(sink) = &result_sink
             && let Err(error) = sink.store_child_session_with_prompt(

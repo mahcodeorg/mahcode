@@ -18,6 +18,8 @@ pub struct SubagentViewState {
     /// Transcript-card timer metadata retained while the parent is elsewhere.
     pub subagent_started_at: Option<Instant>,
     pub subagent_elapsed: Option<Duration>,
+    /// Wall-clock ordering for child lifecycle updates from events/catalog.
+    pub(crate) status_updated_at: Option<i64>,
     /// Whether persisted child history has been loaded for this view.
     pub history_loaded: bool,
     pub is_running: bool,
@@ -35,6 +37,7 @@ impl Default for SubagentViewState {
             model_id: None,
             subagent_started_at: None,
             subagent_elapsed: None,
+            status_updated_at: None,
             history_loaded: false,
             is_running: false,
         }
@@ -42,6 +45,15 @@ impl Default for SubagentViewState {
 }
 
 impl SubagentViewState {
+    pub(crate) fn mark_status_updated_now(&mut self) {
+        self.status_updated_at = Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64,
+        );
+    }
+
     /// Stops the live child turn and commits its pending assistant row.
     pub(crate) fn finalize_stream(&mut self) {
         self.is_running = false;

@@ -1,7 +1,9 @@
-use super::populate_child_view_from_messages;
+use super::{
+    CompletedSubagentReport, populate_child_view_from_messages, reconcile_subagent_results,
+};
 use mahcode_core::{MessageId, Role, SessionId, TokenUsage};
 use mahcode_server::MessageRecord;
-use mahcode_tui::{App, TranscriptItem};
+use mahcode_tui::{App, ChildSummaryMetadata, TranscriptItem};
 use serde_json::json;
 
 fn message(
@@ -106,4 +108,68 @@ fn child_hydration_keeps_existing_live_content_when_history_is_empty() {
         app.subagent_views[&child_id].transcript.items().first(),
         Some(TranscriptItem::Assistant { content, .. }) if content == "live result"
     ));
+}
+
+#[test]
+fn historical_failure_report_does_not_override_running_resumed_child() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    app.restore_child_summary_with_status_timestamp(
+        child_id,
+        "coder".into(),
+        "running".into(),
+        Some("resume the failed task".into()),
+        ChildSummaryMetadata {
+            model_id: None,
+            elapsed: None,
+            status_updated_at: Some(1_800_000_000_123),
+        },
+    );
+    let stale_report = CompletedSubagentReport {
+        status: "failed",
+        agent: "coder".into(),
+        summary: "previous generation failed".into(),
+    };
+
+    reconcile_subagent_results(
+        &mut app,
+        vec![(child_id, stale_report)],
+        &std::collections::HashSet::from([child_id]),
+    );
+
+    assert_eq!(app.subagents[0].status, "running");
+    assert!(!app.transcript.items().iter().any(|item| {
+        matches!(item, TranscriptItem::Assistant { tools, .. }
+            if tools.iter().any(|tool| tool.output.as_deref() == Some("previous generation failed")))
+    }));
+}
+
+#[test]
+fn new_terminal_report_reconciles_after_resumed_child_completes() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    app.restore_child_summary_with_status_timestamp(
+        child_id,
+        "coder".into(),
+        "failed".into(),
+        Some("resume the failed task".into()),
+        ChildSummaryMetadata {
+            model_id: None,
+            elapsed: None,
+            status_updated_at: Some(1_800_000_000_456),
+        },
+    );
+    let completed_report = CompletedSubagentReport {
+        status: "completed",
+        agent: "coder".into(),
+        summary: "resumed generation completed".into(),
+    };
+
+    reconcile_subagent_results(
+        &mut app,
+        vec![(child_id, completed_report)],
+        &std::collections::HashSet::new(),
+    );
+
+    assert_eq!(app.subagents[0].status, "completed");
 }

@@ -2,6 +2,7 @@
 
 use mahcode_core::SessionId;
 
+use super::app_child_restore::{insert_child_card_near_spawn, update_unlinked_spawn_card};
 use crate::widgets::ToolCardState;
 use crate::{App, SubagentInfo, TranscriptItem};
 
@@ -29,10 +30,9 @@ impl App {
                 status: status.to_string(),
             });
         }
-        self.subagent_views
-            .entry(child_id)
-            .or_default()
-            .finalize_stream();
+        let view = self.subagent_views.entry(child_id).or_default();
+        view.mark_status_updated_now();
+        view.finalize_stream();
 
         let mut card_found = false;
         for index in 0..self.transcript.items().len() {
@@ -69,10 +69,15 @@ impl App {
         }
 
         if !card_found {
-            self.transcript.push(TranscriptItem::Assistant {
-                content: String::new(),
-                thinking: None,
-                tools: vec![ToolCardState {
+            card_found = update_unlinked_spawn_card(self, child_id, &agent, false, |card| {
+                settle_card(card, success, &summary);
+            });
+        }
+
+        if !card_found {
+            insert_child_card_near_spawn(
+                self,
+                ToolCardState {
                     tool_name: "subagent".into(),
                     arguments: serde_json::json!({
                         "agent": agent,
@@ -87,9 +92,8 @@ impl App {
                     subagent_model_id: None,
                     subagent_started_at: None,
                     subagent_elapsed: None,
-                }],
-                duration: None,
-            });
+                },
+            );
         }
     }
 }

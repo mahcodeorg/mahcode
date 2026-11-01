@@ -4,12 +4,17 @@ use std::process::Stdio;
 use std::sync::atomic::AtomicU64;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 
 use super::config::{McpServerConfig, ServerTransport};
 
 static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
+
+const MAX_HTTP_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_STDIO_LINE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_TOOL_CATALOG_BYTES: usize = 8 * 1024 * 1024;
+const MAX_TOOL_CATALOG_TOOLS: usize = 10_000;
 
 pub(super) struct McpConnection(ConnectedTransport);
 
@@ -58,6 +63,7 @@ impl McpConnection {
 
     async fn list_tools(&mut self) -> Result<Vec<Value>, String> {
         let mut all = Vec::new();
+        let mut catalog_bytes = 0;
         let mut cursor: Option<String> = None;
         let mut seen_cursors = HashSet::new();
         loop {
@@ -73,7 +79,13 @@ impl McpConnection {
                 .get("tools")
                 .and_then(Value::as_array)
                 .ok_or("tools/list returned no tools array")?;
-            all.extend(page.iter().cloned());
+            append_tool_page(
+                &mut all,
+                &mut catalog_bytes,
+                page,
+                MAX_TOOL_CATALOG_BYTES,
+                MAX_TOOL_CATALOG_TOOLS,
+            )?;
             cursor = result
                 .get("nextCursor")
                 .and_then(Value::as_str)
@@ -189,18 +201,14 @@ impl StdioClient {
             .map_err(|_| "failed to flush MCP request")?;
         let response = tokio::time::timeout(std::time::Duration::from_secs(20), async {
             loop {
-                let mut line = String::new();
-                let count = self
-                    .output
-                    .read_line(&mut line)
+                let Some(line) = read_bounded_line(&mut self.output, MAX_STDIO_LINE_BYTES)
                     .await
-                    .map_err(|_| "failed to read MCP server output")?;
-                if count == 0 {
+                    .map_err(|_| "failed to read MCP server output")?
+                else {
                     return Err("stdio MCP server closed its output".to_string());
-                }
-                if line.len() > 8 * 1024 * 1024 {
-                    return Err("MCP response exceeded 8 MiB".into());
-                }
+                };
+                let line =
+                    String::from_utf8(line).map_err(|_| "failed to read MCP server output")?;
                 let Ok(value) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
@@ -219,6 +227,65 @@ impl StdioClient {
 impl Drop for StdioClient {
     fn drop(&mut self) {
         let _ = self.child.start_kill();
+    }
+}
+
+fn append_tool_page(
+    catalog: &mut Vec<Value>,
+    catalog_bytes: &mut usize,
+    page: &[Value],
+    max_bytes: usize,
+    max_tools: usize,
+) -> Result<(), String> {
+    if page.len() > max_tools.saturating_sub(catalog.len()) {
+        return Err(format!("tools/list exceeded {max_tools} tools"));
+    }
+    let page_bytes = page.iter().try_fold(0_usize, |total, tool| {
+        let bytes = serde_json::to_vec(tool)
+            .map_err(|_| "failed to encode MCP tool definition")?
+            .len();
+        total
+            .checked_add(bytes)
+            .ok_or_else(|| "tools/list catalog exceeded configured byte limit".to_string())
+    })?;
+    if page_bytes > max_bytes.saturating_sub(*catalog_bytes) {
+        return Err(format!("tools/list catalog exceeded {max_bytes} bytes"));
+    }
+    *catalog_bytes += page_bytes;
+    catalog.extend(page.iter().cloned());
+    Ok(())
+}
+
+async fn read_bounded_line<R>(reader: &mut R, max_bytes: usize) -> std::io::Result<Option<Vec<u8>>>
+where
+    R: AsyncBufRead + Unpin,
+{
+    let mut line = Vec::new();
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            return if line.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(line))
+            };
+        }
+        let segment_len = available
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(available.len(), |index| index + 1);
+        if segment_len > max_bytes.saturating_sub(line.len()) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "MCP response line exceeded configured limit",
+            ));
+        }
+        let has_newline = available.get(segment_len - 1) == Some(&b'\n');
+        line.extend_from_slice(&available[..segment_len]);
+        reader.consume(segment_len);
+        if has_newline {
+            return Ok(Some(line));
+        }
     }
 }
 
@@ -309,10 +376,7 @@ impl HttpClient {
             .and_then(|h| h.to_str().ok())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let body = response
-            .text()
-            .await
-            .map_err(|_| "failed to read MCP HTTP response")?;
+        let body = read_bounded_response(response).await?;
         if body.is_empty() {
             return Ok(Value::Null);
         }
@@ -322,6 +386,21 @@ impl HttpClient {
             serde_json::from_str(&body).map_err(|_| "invalid JSON from MCP HTTP server".to_string())
         }
     }
+}
+
+async fn read_bounded_response(mut response: reqwest::Response) -> Result<String, String> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "failed to read MCP HTTP response")?
+    {
+        if chunk.len() > MAX_HTTP_RESPONSE_BYTES.saturating_sub(body.len()) {
+            return Err("MCP HTTP response exceeded 8 MiB".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    String::from_utf8(body).map_err(|_| "MCP HTTP response was not valid UTF-8".into())
 }
 
 impl Drop for HttpClient {
@@ -384,3 +463,7 @@ fn parse_rpc_result(response: Value) -> Result<Value, String> {
         .cloned()
         .ok_or_else(|| "MCP JSON-RPC response has no result".into())
 }
+
+#[cfg(test)]
+#[path = "transport_tests.rs"]
+mod transport_tests;

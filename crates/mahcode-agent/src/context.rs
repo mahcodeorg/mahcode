@@ -79,6 +79,11 @@ impl ContextAssembler {
         self
     }
 
+    /// Return the currently assembled conversation history in order.
+    pub fn messages(&self) -> &[Message] {
+        &self.messages
+    }
+
     /// Append a single message to the history.
     pub fn push_message(&mut self, message: Message) {
         self.messages.push(message);

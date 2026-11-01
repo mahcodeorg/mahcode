@@ -11,6 +11,7 @@
 
 pub mod agent_registry;
 pub mod agent_tool;
+pub mod child_control;
 pub mod compactor;
 pub mod context;
 pub mod discovery;
@@ -23,11 +24,17 @@ pub mod system_prompts;
 
 pub use agent_registry::{AgentInfo, AgentProfile, AgentRegistry};
 pub use agent_tool::AgentTool;
+pub use child_control::{
+    ChildControlHandle, ChildControlRegistry, ChildControlResult, ChildRunOutcome,
+    ChildRunSnapshot, ChildRunState, MAX_CHILD_INSPECTION_MESSAGES,
+};
 pub use compactor::{CompactionResult, CompactorConfig, ContextCompactor};
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
-pub use runner::{CancellationToken, RunnerConfig, SessionRunner, SteerInput, TurnResult};
+pub use runner::{
+    CancellationToken, PreparedSteerInput, RunnerConfig, SessionRunner, SteerInput, TurnResult,
+};
 pub use skill_tool::SkillTool;
 pub use subagent::SubagentTool;
 

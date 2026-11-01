@@ -51,7 +51,10 @@ pub use modals::{
 };
 
 pub mod app;
-pub use app::{AbortState, App, OverseerRunInfo, QueuedMessage, SidePanelMode, SubagentInfo};
+pub use app::{
+    AbortState, App, ChildSummaryMetadata, OverseerRunInfo, QueuedMessage, SidePanelMode,
+    SubagentInfo,
+};
 
 pub mod clipboard;
 pub use clipboard::ClipboardError;

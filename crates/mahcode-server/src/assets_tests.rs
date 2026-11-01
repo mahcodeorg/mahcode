@@ -31,6 +31,7 @@ fn app_state() -> (AppState, TempDir) {
         db,
         transcript_mgr,
         active_cancellations: Arc::default(),
+        child_controls: Default::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
         permission_service: Arc::new(crate::PermissionCoordinator::new()),

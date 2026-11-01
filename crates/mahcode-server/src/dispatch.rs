@@ -438,6 +438,12 @@ pub async fn dispatch_turn_with_messages(
     let skills = SkillRegistry::discover(&workspace_root);
     tools.register(Arc::new(AgentTool::new(&workspace_root, None)));
     tools.register(Arc::new(SkillTool::for_workspace(&workspace_root)));
+    for tool in crate::child_control_tools::child_control_tools(
+        state.child_controls.clone(),
+        Arc::clone(&state.db),
+    ) {
+        tools.register(tool);
+    }
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider_for_model(&state, &selected_model_id);
@@ -488,6 +494,7 @@ pub async fn dispatch_turn_with_messages(
     )
     .with_tool_name("spawn_agent")
     .with_result_sink(state.db.clone())
+    .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id.clone())
@@ -510,6 +517,7 @@ pub async fn dispatch_turn_with_messages(
         workspace_root.clone(),
     )
     .with_result_sink(state.db.clone())
+    .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(selected_model_id)

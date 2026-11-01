@@ -21,6 +21,7 @@
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
 pub mod assets;
+pub mod child_control_tools;
 pub mod daemon;
 pub mod db;
 #[path = "db_recovery.rs"]
@@ -55,7 +56,11 @@ pub use ws::{ClientCommand, ServerMessage, ws_handler};
 #[cfg(test)]
 mod assets_tests;
 #[cfg(test)]
+mod child_control_tools_tests;
+#[cfg(test)]
 mod daemon_tests;
+#[cfg(test)]
+mod db_child_message_order_tests;
 #[cfg(test)]
 mod db_tests;
 #[cfg(test)]

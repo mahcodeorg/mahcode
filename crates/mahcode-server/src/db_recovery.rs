@@ -14,7 +14,7 @@ pub(crate) fn recover_interrupted_sessions(db: &Database) -> Result<usize, Serve
     connection
         .execute(
             "UPDATE sessions SET status = 'faulted', updated_at = ?1 WHERE status = 'running'",
-            params![Utc::now().timestamp()],
+            params![Utc::now().timestamp_millis()],
         )
         .map_err(Into::into)
 }

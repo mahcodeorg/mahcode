@@ -12,8 +12,8 @@
 //! question, or the caller cancels.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use futures_util::{StreamExt, future::join_all};
@@ -79,6 +79,15 @@ impl CancellationToken {
     /// [`ToolContext`](mahcode_core::tool::ToolContext).
     pub fn flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.flag)
+    }
+
+    /// Wait until this token is cancelled. CancellationToken deliberately
+    /// keeps its existing atomic representation for tool compatibility; this
+    /// future polls it at a short interval for supervisor select loops.
+    pub async fn cancelled(&self) {
+        while !self.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     /// Create a token that shares `flag` with another token, so cancelling
@@ -156,6 +165,15 @@ pub struct SteerInput {
     pub acknowledgment: tokio::sync::oneshot::Sender<bool>,
 }
 
+/// A child control message whose durable persistence has already succeeded.
+/// The runner acknowledges only after recording it in the session context.
+#[derive(Debug)]
+pub struct PreparedSteerInput {
+    pub message: Message,
+    pub skill_context: String,
+    pub acknowledgment: tokio::sync::oneshot::Sender<bool>,
+}
+
 // ---------------------------------------------------------------------------
 // SessionRunner
 // ---------------------------------------------------------------------------
@@ -182,6 +200,8 @@ pub struct SessionRunner {
     permission_service: Option<Arc<dyn ToolPermissionService>>,
     /// Message transcript appended turn by turn.
     messages: Vec<Message>,
+    /// Optional shared live transcript for supervisors inspecting this run.
+    transcript_observer: Option<Arc<RwLock<Vec<Message>>>>,
 }
 
 impl SessionRunner {
@@ -203,6 +223,7 @@ impl SessionRunner {
             config,
             permission_service: None,
             messages: Vec::new(),
+            transcript_observer: None,
         }
     }
 
@@ -212,6 +233,17 @@ impl SessionRunner {
         permission_service: Arc<dyn ToolPermissionService>,
     ) -> Self {
         self.permission_service = Some(permission_service);
+        self
+    }
+
+    /// Mirror every recorded message into a shared snapshot for a child
+    /// supervisor. The observer is updated only after a message is part of
+    /// runner history, so readers never see speculative provider chunks.
+    pub fn with_transcript_observer(mut self, observer: Arc<RwLock<Vec<Message>>>) -> Self {
+        if let Ok(mut snapshot) = observer.write() {
+            *snapshot = self.context_assembler.messages().to_vec();
+        }
+        self.transcript_observer = Some(observer);
         self
     }
 
@@ -285,7 +317,26 @@ impl SessionRunner {
         mut steer_rx: mpsc::UnboundedReceiver<SteerInput>,
     ) -> Result<TurnResult, AgentError> {
         let result = self
-            .run_turn_inner(user_inputs, cancel_token, &mut steer_rx)
+            .run_turn_inner(user_inputs, Vec::new(), cancel_token, &mut steer_rx)
+            .await;
+        steer_rx.close();
+        while let Ok(input) = steer_rx.try_recv() {
+            let _ = input.acknowledgment.send(false);
+        }
+        result
+    }
+
+    /// Start a turn with a control message already persisted by the server.
+    /// Its stable ID is retained and acknowledged after transcript insertion.
+    pub async fn run_turn_with_prepared_input(
+        &mut self,
+        user_inputs: Vec<String>,
+        prepared: PreparedSteerInput,
+        cancel_token: CancellationToken,
+        mut steer_rx: mpsc::UnboundedReceiver<SteerInput>,
+    ) -> Result<TurnResult, AgentError> {
+        let result = self
+            .run_turn_inner(user_inputs, vec![prepared], cancel_token, &mut steer_rx)
             .await;
         steer_rx.close();
         while let Ok(input) = steer_rx.try_recv() {
@@ -297,6 +348,7 @@ impl SessionRunner {
     async fn run_turn_inner(
         &mut self,
         user_inputs: Vec<String>,
+        prepared_inputs: Vec<PreparedSteerInput>,
         cancel_token: CancellationToken,
         steer_rx: &mut mpsc::UnboundedReceiver<SteerInput>,
     ) -> Result<TurnResult, AgentError> {
@@ -306,6 +358,12 @@ impl SessionRunner {
 
         for input in user_inputs {
             self.record_message(Message::user(self.session.id, input));
+        }
+        for input in prepared_inputs {
+            self.context_assembler
+                .append_system_context(&input.skill_context);
+            self.record_message(input.message);
+            let _ = input.acknowledgment.send(true);
         }
 
         let mut step_count: usize = 0;
@@ -440,6 +498,53 @@ impl SessionRunner {
     fn record_message(&mut self, message: Message) {
         self.context_assembler.push_message(message.clone());
         self.messages.push(message);
+        if let Some(observer) = &self.transcript_observer
+            && let Ok(mut snapshot) = observer.write()
+        {
+            snapshot.push(
+                self.messages
+                    .last()
+                    .expect("record_message appended")
+                    .clone(),
+            );
+        }
+    }
+
+    /// Close any assistant tool calls left unanswered when a turn was
+    /// interrupted. The error result prevents replaying side effects when
+    /// this session resumes; the child must inspect state before retrying.
+    pub fn close_interrupted_tool_calls(&mut self, reason: &str) -> usize {
+        let mut outstanding = Vec::new();
+        let mut completed = HashSet::new();
+        for message in self.context_assembler.messages() {
+            if message.role == mahcode_core::Role::Assistant {
+                for call in &message.tool_calls {
+                    outstanding.push(call.id.clone());
+                }
+            }
+            for result in &message.tool_results {
+                completed.insert(result.call_id.clone());
+            }
+        }
+        let missing: Vec<_> = outstanding
+            .into_iter()
+            .filter(|call_id| !completed.contains(call_id))
+            .collect();
+        if missing.is_empty() {
+            return 0;
+        }
+
+        // One explicit error result per interrupted call. Do not execute the
+        // calls again: a side effect may have completed before cancellation.
+        for call_id in &missing {
+            self.record_message(Message::tool(
+                self.session.id,
+                call_id,
+                format!("Interrupted before a result was recorded: {reason}. Inspect the current state before retrying this operation."),
+                true,
+            ));
+        }
+        missing.len()
     }
 
     /// Stream one provider turn and materialize it into an assistant

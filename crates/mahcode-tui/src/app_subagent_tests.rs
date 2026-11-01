@@ -152,6 +152,79 @@ fn subagent_status_updates_on_completed_and_failed_events() {
 }
 
 #[test]
+fn resumed_child_reuses_its_card_and_restarts_its_timer() {
+    for success in [true, false] {
+        let mut app = App::new();
+        let parent = SessionId::new();
+        let child = SessionId::new();
+        app.handle_server_message(
+            WsServerMessage::Subscribed {
+                session_id: Some(parent),
+            },
+            &ws_sender(),
+        );
+        app.transcript
+            .push(crate::TranscriptItem::User("before child".into()));
+        let mut card = crate::widgets::ToolCardState::default();
+        card.tool_name = "spawn_agent".into();
+        card.subagent_session_id = Some(child);
+        card.subagent_model_id = Some("wirellm/main".into());
+        card.completed = true;
+        card.is_error = !success;
+        card.subagent_elapsed = Some(std::time::Duration::from_secs(30));
+        app.transcript.push(crate::TranscriptItem::Assistant {
+            content: String::new(),
+            thinking: None,
+            tools: vec![card],
+            duration: None,
+        });
+        app.transcript
+            .push(crate::TranscriptItem::User("after child".into()));
+        app.subagents.push(SubagentInfo {
+            session_id: child,
+            agent: "coder".into(),
+            status: if success { "completed" } else { "failed" }.into(),
+        });
+        app.subagent_views.entry(child).or_default().model_id = Some("wirellm/main".into());
+
+        app.handle_server_message(
+            WsServerMessage::Event(SystemEvent::SubagentSpawned {
+                parent_session_id: parent,
+                child_session_id: child,
+                call_id: None,
+                agent: "coder".into(),
+                model_id: None,
+            }),
+            &ws_sender(),
+        );
+
+        assert_eq!(app.subagents.len(), 1);
+        assert_eq!(app.subagents[0].status, "running");
+        assert_eq!(
+            app.transcript.items().len(),
+            3,
+            "resume must preserve card position"
+        );
+        let crate::TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[1] else {
+            panic!("the child card must remain at its original transcript position");
+        };
+        assert_eq!(tools.len(), 1, "resume must not append a duplicate card");
+        assert!(!tools[0].completed);
+        assert!(!tools[0].is_error);
+        assert_eq!(tools[0].subagent_elapsed, None);
+        assert!(tools[0].subagent_started_at.is_some());
+        assert_eq!(tools[0].subagent_model_id.as_deref(), Some("wirellm/main"));
+        assert!(app.subagent_views[&child].is_running);
+        assert!(app.subagent_views[&child].subagent_started_at.is_some());
+        assert_eq!(app.subagent_views[&child].subagent_elapsed, None);
+        assert_eq!(
+            app.subagent_views[&child].model_id.as_deref(),
+            Some("wirellm/main")
+        );
+    }
+}
+
+#[test]
 fn completion_invalidates_hydrated_child_history_for_open_panel_refresh() {
     let mut app = App::new();
     let parent = SessionId::new();

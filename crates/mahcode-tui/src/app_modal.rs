@@ -4,6 +4,9 @@
 //! so that `app.rs` stays under the file-size cap. All fields they touch are
 //! `pub`, so no accessor changes are required.
 
+#[path = "app_modal_resume.rs"]
+mod resume;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{PermissionDecision, SystemEvent};
 
@@ -612,11 +615,20 @@ pub(crate) fn record_subagent_spawned(
     model_id: Option<String>,
     call_id: Option<&str>,
 ) {
-    app.subagents.push(super::SubagentInfo {
-        session_id: child_session_id,
-        agent: agent.clone(),
-        status: "running".to_string(),
-    });
+    if let Some(existing) = app
+        .subagents
+        .iter_mut()
+        .find(|entry| entry.session_id == child_session_id)
+    {
+        existing.agent.clone_from(&agent);
+        existing.status = "running".to_string();
+    } else {
+        app.subagents.push(super::SubagentInfo {
+            session_id: child_session_id,
+            agent: agent.clone(),
+            status: "running".to_string(),
+        });
+    }
     let mut prompt_text = None;
     let mut card_linked = false;
     if let Some(pending) = &mut app.pending_assistant {
@@ -674,17 +686,10 @@ pub(crate) fn record_subagent_spawned(
             break;
         }
     }
-    let view = app.subagent_views.entry(child_session_id).or_default();
-    view.is_running = true;
-    view.model_id.clone_from(&model_id);
-    if view.transcript.items().is_empty() {
-        if let Some(p) = prompt_text.filter(|s| !s.trim().is_empty()) {
-            view.transcript.push(TranscriptItem::User(p));
-        }
-    }
+    resume::reset_resumed_subagent_card(app, child_session_id);
+    resume::mark_subagent_running(app, child_session_id, model_id, prompt_text);
 }
 
-/// Records completion of a child subagent.
 pub(crate) fn record_subagent_completed(
     app: &mut App,
     child_session_id: mahcode_core::SessionId,
@@ -702,6 +707,7 @@ pub(crate) fn record_subagent_completed(
         };
     }
     if let Some(view) = app.subagent_views.get_mut(&child_session_id) {
+        view.mark_status_updated_now();
         view.finalize_stream();
     }
     finish_subagent_card(app, child_session_id, success);

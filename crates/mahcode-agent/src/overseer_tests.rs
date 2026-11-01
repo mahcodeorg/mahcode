@@ -18,7 +18,7 @@ use crate::runner::CancellationToken;
 use super::{OverseerConfig, OverseerEngine, OverseerRecipe};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{
-    EventBus, Message, Session, SessionId, SessionStatus, SystemEvent, ToolCall, ToolResult,
+    EventBus, Message, Role, Session, SessionId, SessionStatus, SystemEvent, ToolCall, ToolResult,
 };
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
@@ -157,6 +157,9 @@ impl AsyncTool for MockTool {
         })
     }
 }
+
+#[path = "overseer_control_tests.rs"]
+mod control_tests;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -422,6 +425,10 @@ async fn test_evaluate_recipe_send_message_poke() {
         }],
         ..Default::default()
     });
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["The message was sent.".to_string()],
+        ..Default::default()
+    });
 
     let record = engine
         .evaluate_recipe(
@@ -477,6 +484,10 @@ async fn test_evaluate_recipe_interrupt() {
         }],
         ..Default::default()
     });
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["The child was interrupted.".to_string()],
+        ..Default::default()
+    });
 
     let record = engine
         .evaluate_recipe(&session, "interrupt", "onstop", CancellationToken::new())
@@ -519,6 +530,10 @@ async fn test_evaluate_recipe_ignores_unauthorized_tool_calls() {
         }],
         ..Default::default()
     });
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["The requested tool was rejected.".to_string()],
+        ..Default::default()
+    });
 
     let record = engine
         .evaluate_recipe(&session, "watcher", "onstop", CancellationToken::new())
@@ -527,6 +542,13 @@ async fn test_evaluate_recipe_ignores_unauthorized_tool_calls() {
 
     assert_eq!(record.action_taken, "none (on track)");
     assert!(record.tool_calls.is_empty());
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].tools.iter().all(|tool| tool.name != "compact"));
+    let rejection = requests[1].messages.last().unwrap();
+    assert_eq!(rejection.role, Role::Tool);
+    assert!(rejection.content.contains("not authorized"));
+    assert!(rejection.tool_results[0].is_error);
 }
 
 #[tokio::test]

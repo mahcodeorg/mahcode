@@ -3,6 +3,9 @@
 use super::{AgentProfile, build_child_session, resolve_display_name};
 use mahcode_core::SessionId;
 
+#[path = "subagent_control_tests.rs"]
+mod control_tests;
+
 fn profile() -> AgentProfile {
     AgentProfile {
         name: "rust-coder".to_string(),

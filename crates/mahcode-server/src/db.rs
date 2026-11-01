@@ -3,8 +3,8 @@
 //! [`Database`] wraps a `rusqlite::Connection` in a `std::sync::Mutex` and
 //! provides durable WAL-mode storage for projects, sessions, transcripts
 //! (messages + thinking traces + token usage), tool invocations, and
-//! overseer execution records. All timestamps are stored as Unix epoch
-//! seconds (`INTEGER`) so the schema stays exactly as declared.
+//! overseer execution records. Timestamps use Unix epoch integers with
+//! seconds, milliseconds, or microseconds depending on the persisted record.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -257,10 +257,19 @@ fn status_from_string(value: &str) -> Result<SessionStatus, Error> {
     }
 }
 
-/// Convert Unix epoch seconds into a [`DateTime<Utc>`].
+/// Convert persisted Unix epoch seconds, milliseconds, or microseconds into a
+/// [`DateTime<Utc>`]. Message and tool-call timestamps use microseconds while
+/// older rows may contain milliseconds or seconds.
 fn timestamp_to_datetime(ts: i64) -> Result<DateTime<Utc>, Error> {
-    DateTime::from_timestamp(ts, 0)
-        .ok_or_else(|| Error::InvalidColumnType(0, "created_at".to_string(), Type::Integer))
+    let magnitude = ts.unsigned_abs();
+    let timestamp = if magnitude >= 100_000_000_000_000 {
+        DateTime::from_timestamp_micros(ts)
+    } else if magnitude >= 100_000_000_000 {
+        DateTime::from_timestamp_millis(ts)
+    } else {
+        DateTime::from_timestamp(ts, 0)
+    };
+    timestamp.ok_or_else(|| Error::InvalidColumnType(0, "created_at".to_string(), Type::Integer))
 }
 
 // ---------------------------------------------------------------------------
@@ -568,7 +577,7 @@ impl Database {
                 status_to_string(session.status),
                 opencode_session_id,
                 session.created_at.timestamp(),
-                session.updated_at.timestamp(),
+                session.updated_at.timestamp_millis(),
             ],
         )?;
         Ok(session.id)
@@ -589,8 +598,9 @@ impl Database {
         }
     }
 
-    /// List sessions, oldest first. When `project_id` is `Some`, only
-    /// sessions belonging to that project are returned.
+    /// List sessions, oldest first. Sessions created in the same second keep
+    /// their insertion order. When `project_id` is `Some`, only sessions
+    /// belonging to that project are returned.
     pub fn list_sessions(
         &self,
         project_id: Option<&str>,
@@ -600,7 +610,7 @@ impl Database {
             Some(pid) => {
                 let mut stmt = conn.prepare(
                     "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
-                     FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, id ASC",
+                     FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
                     .collect::<rusqlite::Result<Vec<_>>>()?
@@ -608,7 +618,7 @@ impl Database {
             None => {
                 let mut stmt = conn.prepare(
                     "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
-                     FROM sessions ORDER BY created_at ASC, id ASC",
+                     FROM sessions ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?
                     .collect::<rusqlite::Result<Vec<_>>>()?
@@ -626,7 +636,11 @@ impl Database {
         let conn = self.lock();
         let changed = conn.execute(
             "UPDATE sessions SET status = ?1, updated_at = ?2 WHERE id = ?3",
-            params![status_to_string(status), Utc::now().timestamp(), id.0],
+            params![
+                status_to_string(status),
+                Utc::now().timestamp_millis(),
+                id.0
+            ],
         )?;
         if changed == 0 {
             return Err(ServerError::NotFoundSession(id.to_string()));
@@ -660,7 +674,7 @@ impl Database {
         let conn = self.lock();
         let changed = conn.execute(
             "UPDATE sessions SET selected_model = ?1, updated_at = ?2 WHERE id = ?3",
-            params![selected_model, Utc::now().timestamp(), id.0],
+            params![selected_model, Utc::now().timestamp_millis(), id.0],
         )?;
         if changed == 0 {
             return Err(ServerError::NotFoundSession(id.to_string()));
@@ -712,7 +726,7 @@ impl Database {
                 message.content,
                 message.thinking,
                 token_usage,
-                message.created_at.timestamp(),
+                message.created_at.timestamp_micros(),
             ],
         )?;
         Ok(message.id)
@@ -728,7 +742,7 @@ impl Database {
             "INSERT OR IGNORE INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![message.id.0, message.session_id.0, role_to_string(message.role), message.content,
-                message.thinking, None::<String>, message.created_at.timestamp()],
+                message.thinking, None::<String>, message.created_at.timestamp_micros()],
         )?;
         if changed == 1 {
             return Ok(MessageInsertResult::Inserted);
@@ -749,6 +763,57 @@ impl Database {
                 message.id
             )))
         }
+    }
+
+    /// Persist an accepted child-resume message and retire the previous run's
+    /// pending result in one transaction. A delivered report remains in the
+    /// parent transcript; only the one-row inbox slot is reopened for the new
+    /// generation's eventual result.
+    pub fn insert_child_resume_message_once(
+        &self,
+        message: &Message,
+    ) -> Result<MessageInsertResult, ServerError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "INSERT OR IGNORE INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
+             VALUES (?1, ?2, 'user', ?3, ?4, NULL, ?5)",
+            params![
+                message.id.0,
+                message.session_id.0,
+                message.content,
+                message.thinking,
+                message.created_at.timestamp_micros(),
+            ],
+        )?;
+        let result = if changed == 1 {
+            MessageInsertResult::Inserted
+        } else {
+            let existing: (Vec<u8>, String, String) = tx.query_row(
+                "SELECT session_id, role, content FROM messages WHERE id = ?1",
+                params![message.id.0],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            if existing.0.as_slice() == message.session_id.0.as_bytes()
+                && existing.1 == role_to_string(message.role)
+                && existing.2 == message.content
+            {
+                MessageInsertResult::AlreadyPresent
+            } else {
+                return Err(ServerError::BadRequest(format!(
+                    "message ID {} conflicts with an existing child message",
+                    message.id
+                )));
+            }
+        };
+        if result == MessageInsertResult::Inserted {
+            tx.execute(
+                "DELETE FROM pending_subagent_results WHERE child_session_id = ?1",
+                params![message.session_id.0],
+            )?;
+        }
+        tx.commit()?;
+        Ok(result)
     }
 
     /// List every message of a session, oldest first, with any associated
@@ -798,13 +863,14 @@ impl Database {
                 call.result,
                 call.is_error as i8,
                 call.duration_ms.map(|ms| ms as i64),
-                call.created_at.timestamp(),
+                call.created_at.timestamp_micros(),
             ],
         )?;
         Ok(())
     }
 
-    /// List every tool invocation of a session, oldest first.
+    /// List every tool invocation of a session, oldest first. Calls with the
+    /// same timestamp retain their insertion order from the assistant turn.
     pub fn list_tool_calls(
         &self,
         session_id: &SessionId,
@@ -812,7 +878,7 @@ impl Database {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at
-             FROM tool_calls WHERE session_id = ?1 ORDER BY created_at ASC, id ASC",
+             FROM tool_calls WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
         )?;
         let rows = stmt.query_map(params![session_id.0], tool_call_from_row)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()

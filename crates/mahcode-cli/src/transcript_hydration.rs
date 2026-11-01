@@ -6,9 +6,13 @@ use mahcode_core::{Role, SessionId, TokenUsage};
 use mahcode_server::MessageRecord;
 use mahcode_tui::{App, ThinkingState, ToolCardState, TranscriptItem};
 
-/// Rebuilds `app.transcript` and `app.session_token_usage` from persisted
-/// messages, preserving in-memory child status across parent-session switches.
-pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<MessageRecord>) {
+/// Rebuilds durable transcript rows while returning completion reports for
+/// callers that must restore the child catalog before reconciling reports.
+pub(crate) fn populate_transcript_from_messages_deferred_reports(
+    app: &mut App,
+    messages: Vec<MessageRecord>,
+    catalog_running_children: &std::collections::HashSet<SessionId>,
+) -> Vec<(SessionId, CompletedSubagentReport)> {
     let mut child_metadata = HashMap::new();
     for item in app.transcript.items() {
         if let TranscriptItem::Assistant { tools, .. } = item {
@@ -56,7 +60,8 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
     app.transcript.clear();
     app.session_token_usage = TokenUsage::default();
     app.current_prompt_input_tokens = None;
-    let completed_children = completed_subagent_reports(&messages);
+    let mut completed_children = completed_subagent_reports(&messages);
+    completed_children.retain(|child_id, _| !catalog_running_children.contains(child_id));
     for message in messages {
         if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
         {
@@ -201,8 +206,19 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
             Role::System | Role::Tool => {}
         }
     }
-    // Reconcile durable completions after rebuilding the persisted transcript.
-    for (child_id, report) in completed_children {
+    app.transcript.scroll_to_bottom();
+    completed_children.into_iter().collect()
+}
+
+pub(crate) fn reconcile_subagent_results(
+    app: &mut App,
+    reports: Vec<(SessionId, CompletedSubagentReport)>,
+    catalog_running_children: &std::collections::HashSet<SessionId>,
+) {
+    for (child_id, report) in reports {
+        if catalog_running_children.contains(&child_id) {
+            continue;
+        }
         app.reconcile_subagent_report(
             child_id,
             report.agent,
@@ -210,13 +226,19 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
             report.status == "completed",
         );
     }
-    app.transcript.scroll_to_bottom();
 }
 
 /// Reconcile report state without rebuilding transcript rows that may contain
 /// live, in-progress assistant content.
-pub(crate) fn reconcile_subagent_reports(app: &mut App, messages: &[MessageRecord]) {
+pub(crate) fn reconcile_subagent_reports(
+    app: &mut App,
+    messages: &[MessageRecord],
+    catalog_running_children: &std::collections::HashSet<SessionId>,
+) {
     for (child_id, report) in completed_subagent_reports(messages) {
+        if catalog_running_children.contains(&child_id) {
+            continue;
+        }
         app.reconcile_subagent_report(
             child_id,
             report.agent,
@@ -318,7 +340,7 @@ fn background_child_session_id(call: &mahcode_server::ToolCallRecord) -> Option<
 
 /// Reads completed outcomes embedded in background reports already delivered
 /// into the parent's durable transcript.
-struct CompletedSubagentReport {
+pub(crate) struct CompletedSubagentReport {
     status: &'static str,
     agent: String,
     summary: String,

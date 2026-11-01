@@ -113,6 +113,14 @@ fn pending_subagent_results_are_durable_and_delivered_once() {
         summary: "Implemented the requested change.".to_string(),
     };
 
+    let failed_report = PendingSubagentResult {
+        success: false,
+        summary: "The first run was canceled by an error.".to_string(),
+        ..report.clone()
+    };
+    db.store_pending_subagent_result(&failed_report).unwrap();
+    // A resumed generation updates the one undelivered inbox row instead of
+    // producing a duplicate child report.
     db.store_pending_subagent_result(&report).unwrap();
     let persisted_child = db
         .get_session(&child.id)
@@ -128,6 +136,8 @@ fn pending_subagent_results_are_durable_and_delivered_once() {
     db.store_pending_subagent_result(&report).unwrap();
 
     assert_eq!(db.deliver_pending_subagent_results(&parent.id).unwrap(), 1);
+    // Once delivered, a later report cannot create or rewrite a second entry.
+    db.store_pending_subagent_result(&failed_report).unwrap();
     assert_eq!(db.deliver_pending_subagent_results(&parent.id).unwrap(), 0);
 
     let messages = db.list_messages(&parent.id).unwrap();
@@ -143,6 +153,7 @@ fn pending_subagent_results_are_durable_and_delivered_once() {
             .content
             .contains("Implemented the requested change.")
     );
+    assert!(!messages[0].content.contains("first run was canceled"));
 }
 
 #[test]
@@ -600,6 +611,51 @@ fn test_subagent_session_hierarchy() {
     );
 }
 
+#[test]
+fn session_list_preserves_insertion_order_for_same_second_children() {
+    let db = Database::open_in_memory().expect("in-memory database opens");
+    db.insert_project(&test_project()).expect("insert project");
+
+    let mut parent = test_session("proj-001", None);
+    parent.created_at = Utc::now() - Duration::seconds(2);
+    parent.updated_at = parent.created_at;
+    db.insert_session(&parent).expect("insert parent session");
+
+    let launch_time = Utc::now();
+    // The first launched child has a lexically larger UUID than the second.
+    // Both timestamps persist at second precision, so the ordering should be
+    // determined by row insertion rather than by their random IDs.
+    let mut first_launched = test_session("proj-001", Some(parent.id));
+    first_launched.id =
+        SessionId(uuid::Uuid::parse_str("ffffffff-ffff-4fff-8fff-ffffffffffff").unwrap());
+    first_launched.created_at = launch_time;
+    first_launched.updated_at = launch_time;
+
+    let mut second_launched = test_session("proj-001", Some(parent.id));
+    second_launched.id =
+        SessionId(uuid::Uuid::parse_str("00000000-0000-4000-8000-000000000000").unwrap());
+    second_launched.created_at = launch_time;
+    second_launched.updated_at = launch_time;
+
+    db.insert_session(&first_launched)
+        .expect("insert first launched child");
+    db.insert_session(&second_launched)
+        .expect("insert second launched child");
+
+    let children: Vec<SessionId> = db
+        .list_sessions(Some("proj-001"))
+        .expect("list sessions")
+        .into_iter()
+        .filter(|session| session.parent_session_id == Some(parent.id))
+        .map(|session| session.id)
+        .collect();
+    assert_eq!(
+        children,
+        vec![first_launched.id, second_launched.id],
+        "same-second children should retain insertion/launch order"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Messages (thinking traces + token usage JSON)
 // ---------------------------------------------------------------------------
@@ -718,6 +774,41 @@ fn test_tool_call_persistence() {
     assert!(calls[1].message_id.is_none());
     assert!(calls[1].result.is_none());
     assert!(calls[1].duration_ms.is_none());
+}
+
+#[test]
+fn tool_call_list_preserves_insertion_order_for_same_turn_calls() {
+    let db = Database::open_in_memory().expect("in-memory database opens");
+    db.insert_project(&test_project()).expect("insert project");
+    let session = test_session("proj-001", None);
+    db.insert_session(&session).expect("insert session");
+
+    let created_at = Utc::now();
+    let first = ToolCallRecord {
+        id: "zz-first-inserted".to_string(),
+        session_id: session.id,
+        message_id: None,
+        tool_name: "subagent".to_string(),
+        arguments: serde_json::json!({ "task": "first" }),
+        result: None,
+        is_error: false,
+        duration_ms: None,
+        created_at,
+    };
+    let second = ToolCallRecord {
+        id: "aa-second-inserted".to_string(),
+        arguments: serde_json::json!({ "task": "second" }),
+        ..first.clone()
+    };
+    db.insert_tool_call(&first).expect("insert first tool call");
+    db.insert_tool_call(&second)
+        .expect("insert second tool call");
+
+    let calls = db
+        .list_tool_calls(&session.id)
+        .expect("list tool calls for session");
+    let ids: Vec<&str> = calls.iter().map(|call| call.id.as_str()).collect();
+    assert_eq!(ids, vec!["zz-first-inserted", "aa-second-inserted"]);
 }
 
 // ---------------------------------------------------------------------------

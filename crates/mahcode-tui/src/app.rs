@@ -396,6 +396,7 @@ mod app_session_snapshots;
 
 #[path = "app_child_restore.rs"]
 mod app_child_restore;
+pub use self::app_child_restore::ChildSummaryMetadata;
 
 // Modal and command-suggestion handling.
 #[path = "app_modal.rs"]

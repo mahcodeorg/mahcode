@@ -69,6 +69,7 @@ fn clone_subagent_views(
                     model_id: view.model_id.clone(),
                     subagent_started_at: view.subagent_started_at,
                     subagent_elapsed: view.subagent_elapsed,
+                    status_updated_at: view.status_updated_at,
                     history_loaded: view.history_loaded,
                     is_running: view.is_running,
                 },

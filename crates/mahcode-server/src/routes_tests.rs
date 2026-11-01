@@ -30,7 +30,6 @@ use crate::SessionRecord;
 
 const UNKNOWN_ID: &str = "11111111-1111-1111-1111-111111111111";
 const BODY_LIMIT: usize = 16 * 1024 * 1024;
-
 #[test]
 fn web_search_metadata_fills_source_type_and_null_consensus_is_omitted() {
     let results = vec![json!({
@@ -149,6 +148,7 @@ async fn harness_with_models(
         db: Arc::clone(&db),
         transcript_mgr: Arc::clone(&transcript_mgr),
         active_cancellations: Arc::clone(&cancellations),
+        child_controls: Default::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
         permission_service: Arc::new(crate::PermissionCoordinator::new()),
@@ -180,6 +180,7 @@ async fn session_todo_tool_is_shared_across_turn_registries() {
         db,
         transcript_mgr: Arc::new(TranscriptManager::new(temp_dir.path())),
         active_cancellations: Arc::default(),
+        child_controls: Default::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
         permission_service: Arc::new(crate::PermissionCoordinator::new()),
