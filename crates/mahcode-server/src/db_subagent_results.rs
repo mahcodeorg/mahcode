@@ -5,7 +5,7 @@ use mahcode_agent::subagent::{BackgroundSubagentResult, BackgroundSubagentResult
 use rusqlite::params;
 use uuid::Uuid;
 
-use mahcode_core::{Message, Role, Session, SessionId};
+use mahcode_core::{Message, Role, Session, SessionId, SessionStatus};
 
 use super::{Database, PendingSubagentResult, ServerError, role_to_string, timestamp_to_datetime};
 
@@ -259,6 +259,15 @@ impl BackgroundSubagentResultSink for Database {
         messages: &[Message],
     ) -> Result<(), String> {
         self.store_background_child_transcript(&child_session_id, messages)
+            .map_err(|error| error.to_string())
+    }
+
+    fn complete_child_session(
+        &self,
+        child_session_id: SessionId,
+        status: SessionStatus,
+    ) -> Result<(), String> {
+        self.update_session_status(&child_session_id, status)
             .map_err(|error| error.to_string())
     }
 

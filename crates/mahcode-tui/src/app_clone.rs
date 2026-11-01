@@ -85,6 +85,9 @@ impl Clone for App {
                 })
                 .collect(),
             pending_assistant: self.pending_assistant.clone(),
+            session_view_revision: self.session_view_revision,
+            session_live_snapshots: self.session_live_snapshots.clone(),
+            session_live_snapshot_order: self.session_live_snapshot_order.clone(),
         }
     }
 }

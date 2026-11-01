@@ -164,6 +164,131 @@ fn switching_sessions_discards_old_pending_assistant_before_new_deltas() {
 }
 
 #[test]
+fn switching_back_restores_live_parent_transcript_and_tool_cards() {
+    let mut app = App::new();
+    let first = SessionId::new();
+    let second = SessionId::new();
+    let message_id = MessageId::new();
+    let child_id = SessionId::new();
+    let sender = sender();
+    app.active_session_id = Some(first);
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: first,
+            message_id,
+            delta: "parent is delegating".into(),
+        }),
+        &sender,
+    );
+    app.is_running = true;
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::SubagentSpawned {
+            parent_session_id: first,
+            child_session_id: child_id,
+            agent: "typescript-coder".into(),
+            call_id: None,
+        }),
+        &sender,
+    );
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "running".into(),
+        Some("persist localStorage".into()),
+    );
+    let revision_a = app.session_view_revision();
+
+    prepare_session_switch(&mut app, second, "session B");
+    assert!(app.pending_assistant.is_none());
+    assert!(app.transcript.items().is_empty());
+    assert!(!app.is_running);
+
+    prepare_session_switch(&mut app, first, "session A");
+
+    assert!(app.is_running);
+    assert_eq!(
+        app.pending_assistant.as_ref().unwrap().content,
+        "parent is delegating"
+    );
+    assert_eq!(app.subagents[0].session_id, child_id);
+    assert!(app.transcript.items().iter().any(|item| matches!(
+        item,
+        crate::TranscriptItem::Assistant { tools, .. }
+            if tools.iter().any(|tool| tool.subagent_session_id == Some(child_id))
+    )));
+    assert_ne!(app.session_view_revision(), revision_a);
+    assert!(app.is_current_session_view(first, app.session_view_revision()));
+    assert!(!app.is_current_session_view(first, revision_a));
+}
+
+#[test]
+fn stale_session_history_revision_is_rejected_after_switching_away_and_back() {
+    let mut app = App::new();
+    let first = SessionId::new();
+    let second = SessionId::new();
+    prepare_session_switch(&mut app, first, "session A");
+    let old_revision = app.session_view_revision();
+    prepare_session_switch(&mut app, second, "session B");
+    prepare_session_switch(&mut app, first, "session A");
+
+    assert!(app.is_current_session_view(first, app.session_view_revision()));
+    assert!(!app.is_current_session_view(first, old_revision));
+    assert!(!app.is_current_session_view(second, app.session_view_revision()));
+}
+
+#[test]
+fn terminal_history_settles_a_restored_live_parent_view() {
+    let mut app = App::new();
+    let first = SessionId::new();
+    let second = SessionId::new();
+    let message_id = MessageId::new();
+    let sender = sender();
+    app.active_session_id = Some(first);
+    app.is_running = true;
+    app.handle_server_message(
+        crate::WsServerMessage::Event(SystemEvent::TokenDelta {
+            session_id: first,
+            message_id,
+            delta: "still streaming".into(),
+        }),
+        &sender,
+    );
+    app.awaiting_terminal_idle = true;
+    app.abort_state = crate::AbortState::Armed;
+    app.provider_retry = Some(crate::app::ProviderRetryStatus {
+        attempt: 1,
+        max_retries: 2,
+        error: "temporary failure".into(),
+        started_at: std::time::Instant::now(),
+        retry_in_seconds: 1,
+    });
+
+    prepare_session_switch(&mut app, second, "session B");
+    prepare_session_switch(&mut app, first, "session A");
+    let revision = app.session_view_revision();
+    app.transcript.clear();
+    app.transcript.push(crate::TranscriptItem::Assistant {
+        content: "Persisted final response".into(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: Some(std::time::Duration::from_secs(3)),
+    });
+
+    assert!(app.settle_session_view_from_history(first, revision));
+    assert!(!app.is_running);
+    assert!(app.pending_assistant.is_none());
+    assert!(!app.awaiting_terminal_idle);
+    assert_eq!(app.abort_state, crate::AbortState::Idle);
+    assert!(app.provider_retry.is_none());
+    assert!(matches!(
+        app.transcript.items().first(),
+        Some(crate::TranscriptItem::Assistant { content, .. })
+            if content == "Persisted final response"
+    ));
+    assert!(!app.settle_session_view_from_history(second, revision));
+}
+
+#[test]
 fn queued_messages_and_cards_survive_switching_away_and_back() {
     let mut app = App::new();
     let first = SessionId::new();

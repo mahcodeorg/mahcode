@@ -11,6 +11,158 @@ fn ws_sender() -> TuiWsSender {
 }
 
 #[test]
+fn restoring_child_summary_creates_one_custom_card_and_reconciles_status() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "running".into(),
+        Some("Add localStorage persistence".into()),
+    );
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "completed".into(),
+        Some("Add localStorage persistence".into()),
+    );
+
+    assert_eq!(app.subagents.len(), 1);
+    assert_eq!(app.subagents[0].status, "completed");
+    assert!(!app.subagent_views[&child_id].is_running);
+    let cards = app
+        .transcript
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            TranscriptItem::Assistant { tools, .. } => Some(tools),
+            _ => None,
+        })
+        .flatten()
+        .filter(|tool| tool.subagent_session_id == Some(child_id))
+        .collect::<Vec<_>>();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].subagent_name(), "typescript-coder");
+    assert_eq!(
+        cards[0].subagent_prompt(),
+        Some("Add localStorage persistence")
+    );
+    assert!(cards[0].completed);
+    assert!(!cards[0].is_error);
+}
+
+#[test]
+fn restored_summary_links_unique_persisted_foreground_call_by_prompt() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    let card = ToolCardState::subagent("typescript-coder", "Add localStorage persistence");
+    let item_index = app.transcript.push(TranscriptItem::Assistant {
+        content: "Delegating the work".into(),
+        thinking: None,
+        tools: vec![card.clone()],
+        duration: Some(std::time::Duration::from_secs(1)),
+    });
+
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "completed".into(),
+        Some("Add localStorage persistence".into()),
+    );
+
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[item_index] else {
+        panic!("original foreground tool row remains in place");
+    };
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].subagent_session_id, Some(child_id));
+    assert!(tools[0].completed);
+    assert!(!tools[0].is_error);
+    assert_eq!(app.subagents.len(), 1);
+}
+
+#[test]
+fn restored_summary_links_call_when_child_title_falls_back_to_agent_name() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    let card = ToolCardState::subagent("typescript-coder", "Add localStorage persistence");
+    let item_index = app.transcript.push(TranscriptItem::Assistant {
+        content: String::new(),
+        thinking: None,
+        tools: vec![card],
+        duration: Some(std::time::Duration::from_secs(1)),
+    });
+
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "completed".into(),
+        Some("typescript-coder".into()),
+    );
+
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[item_index] else {
+        panic!("original foreground tool row remains in place");
+    };
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].subagent_session_id, Some(child_id));
+    assert!(tools[0].completed);
+}
+
+#[test]
+fn stale_running_child_summary_does_not_regress_live_completion() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "completed".into(),
+        Some("Add localStorage persistence".into()),
+    );
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "running".into(),
+        Some("Add localStorage persistence".into()),
+    );
+
+    assert_eq!(app.subagents[0].status, "completed");
+    assert!(!app.subagent_views[&child_id].is_running);
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[0] else {
+        panic!("child card exists");
+    };
+    assert!(tools[0].completed);
+    assert!(!tools[0].is_error);
+}
+
+#[test]
+fn authoritative_running_summary_advances_unknown_child_to_animated_state() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "unknown".into(),
+        Some("Add localStorage persistence".into()),
+    );
+    app.restore_child_summary(
+        child_id,
+        "typescript-coder".into(),
+        "running".into(),
+        Some("Add localStorage persistence".into()),
+    );
+
+    assert_eq!(app.subagents[0].status, "running");
+    assert!(app.subagent_views[&child_id].is_running);
+    let TranscriptItem::Assistant { tools, .. } = &app.transcript.items()[0] else {
+        panic!("child card exists");
+    };
+    assert!(!tools[0].completed);
+    assert!(!tools[0].is_error);
+}
+
+#[test]
 fn durable_report_preserves_live_pending_assistant_and_settles_its_card() {
     let parent_id = SessionId::new();
     let child_id = SessionId::new();

@@ -263,6 +263,12 @@ pub struct App {
     /// The assistant turn currently being streamed for the active session,
     /// if any.
     pub(crate) pending_assistant: Option<PendingAssistant>,
+    /// Revision used to reject asynchronous history responses from old views.
+    session_view_revision: u64,
+    /// In-progress parent views retained while another session is selected.
+    session_live_snapshots:
+        std::collections::HashMap<SessionId, app_session_snapshots::SessionLiveSnapshot>,
+    session_live_snapshot_order: std::collections::VecDeque<SessionId>,
 }
 
 impl Default for App {
@@ -328,6 +334,9 @@ impl Default for App {
             pending_permission_answer: None,
             subagent_views: std::collections::HashMap::new(),
             pending_assistant: None,
+            session_view_revision: 0,
+            session_live_snapshots: std::collections::HashMap::new(),
+            session_live_snapshot_order: std::collections::VecDeque::new(),
         }
     }
 }
@@ -381,6 +390,12 @@ pub(crate) mod app_sessions_sidebar;
 
 #[path = "app_clone.rs"]
 mod app_clone;
+
+#[path = "app_session_snapshots.rs"]
+mod app_session_snapshots;
+
+#[path = "app_child_restore.rs"]
+mod app_child_restore;
 
 // Modal and command-suggestion handling.
 #[path = "app_modal.rs"]
@@ -878,6 +893,7 @@ impl App {
         };
         self.queued_messages
             .retain(|message| message.session_id != id);
+        self.forget_live_session_view(id);
         self.available_sessions.retain(|session| session.id != id);
         if self.sidebar_selected_session == Some(id) {
             self.sidebar_selected_session = None;

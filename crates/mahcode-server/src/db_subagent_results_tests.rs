@@ -1,5 +1,6 @@
 use chrono::Utc;
-use mahcode_core::{Message, Role, Session, TokenUsage, ToolCall};
+use mahcode_agent::subagent::BackgroundSubagentResultSink;
+use mahcode_core::{Message, Role, Session, SessionStatus, TokenUsage, ToolCall};
 use serde_json::json;
 
 use super::{Database, PendingSubagentResult, ProjectRecord};
@@ -73,6 +74,13 @@ fn background_child_metadata_and_transcript_are_durable_and_idempotent() {
     );
     assert_eq!(persisted[2].role, Role::Tool);
     assert_eq!(persisted[3].content, "Persistence is implemented.");
+
+    db.complete_child_session(child.id, SessionStatus::Completed)
+        .unwrap();
+    assert_eq!(
+        db.get_session(&child.id).unwrap().unwrap().status,
+        SessionStatus::Completed
+    );
 
     db.store_pending_subagent_result(&PendingSubagentResult {
         parent_session_id: parent.id,

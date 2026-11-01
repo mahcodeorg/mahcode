@@ -36,10 +36,45 @@ impl HistoryLoadKind {
     }
 }
 
+pub(super) struct SessionHistorySnapshot {
+    pub(super) messages: Vec<MessageRecord>,
+    pub(super) children: Vec<SessionRecord>,
+    pub(super) parent_status: Option<mahcode_core::SessionStatus>,
+}
+
+pub(super) async fn load_session_history(
+    client: &reqwest::Client,
+    base_url: &str,
+    session_id: SessionId,
+) -> Result<SessionHistorySnapshot, CliError> {
+    let messages = get_json::<Vec<MessageRecord>>(
+        client,
+        &format!("{base_url}/api/sessions/{session_id}/messages"),
+    )
+    .await?;
+    let sessions = get_json::<Vec<SessionRecord>>(client, &format!("{base_url}/api/sessions"))
+        .await
+        .unwrap_or_default();
+    let parent_status = sessions
+        .iter()
+        .find(|record| record.id == session_id)
+        .map(|record| record.status);
+    let children = sessions
+        .into_iter()
+        .filter(|record| record.parent_session_id == Some(session_id))
+        .collect();
+    Ok(SessionHistorySnapshot {
+        messages,
+        children,
+        parent_status,
+    })
+}
+
 pub(super) type HistoryLoadResult = (
     SessionId,
+    u64,
     HistoryLoadKind,
-    Result<Vec<MessageRecord>, CliError>,
+    Result<SessionHistorySnapshot, CliError>,
 );
 
 #[cfg(test)]
@@ -113,16 +148,14 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
         let _ = model_sender.send((session_id, result));
     });
     if load_history {
+        let revision = app.session_view_revision();
         let history_sender = switch_tx.clone();
         let history_client = client.clone();
         let history_url = base_url.to_string();
         tokio::spawn(async move {
-            let result = get_json::<Vec<MessageRecord>>(
-                &history_client,
-                &format!("{history_url}/api/sessions/{session_id}/messages"),
-            )
-            .await;
-            let _ = history_sender.send((session_id, HistoryLoadKind::SessionSwitch, result));
+            let result = load_session_history(&history_client, &history_url, session_id).await;
+            let _ =
+                history_sender.send((session_id, revision, HistoryLoadKind::SessionSwitch, result));
         });
     }
     skills.request(session_id);

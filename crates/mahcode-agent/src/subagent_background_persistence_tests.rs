@@ -96,6 +96,13 @@ async fn test_background_subagent_publishes_completion_notification() {
     assert!(messages.iter().any(|message| {
         message.role == Role::Assistant && message.content == "background done"
     }));
+    assert_eq!(
+        result_sink.completions.lock().unwrap().as_slice(),
+        &[(
+            mahcode_core::SessionId(child_id.parse().unwrap()),
+            mahcode_core::SessionStatus::Completed,
+        )]
+    );
 
     // The provider eventually served the child request.
     let requests = provider.requests();

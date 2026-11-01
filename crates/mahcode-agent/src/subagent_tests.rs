@@ -28,11 +28,15 @@ mod background_persistence_tests;
 #[path = "subagent_display_name_tests.rs"]
 mod display_name_tests;
 
+type RecordedChildSession = (Session, Option<String>);
+type RecordedChildTranscript = (SessionId, Vec<Message>);
+
 #[derive(Clone, Default)]
 struct RecordingSubagentResultSink {
     reports: Arc<Mutex<Vec<BackgroundSubagentResult>>>,
-    sessions: Arc<Mutex<Vec<(Session, Option<String>)>>>,
-    transcripts: Arc<Mutex<Vec<(SessionId, Vec<Message>)>>>,
+    sessions: Arc<Mutex<Vec<RecordedChildSession>>>,
+    transcripts: Arc<Mutex<Vec<RecordedChildTranscript>>>,
+    completions: Arc<Mutex<Vec<(SessionId, mahcode_core::SessionStatus)>>>,
 }
 
 impl BackgroundSubagentResultSink for RecordingSubagentResultSink {
@@ -57,6 +61,18 @@ impl BackgroundSubagentResultSink for RecordingSubagentResultSink {
             .lock()
             .map_err(|_| "recording sink lock poisoned".to_string())?
             .push((child_session_id, messages.to_vec()));
+        Ok(())
+    }
+
+    fn complete_child_session(
+        &self,
+        child_session_id: SessionId,
+        status: mahcode_core::SessionStatus,
+    ) -> Result<(), String> {
+        self.completions
+            .lock()
+            .map_err(|_| "recording sink lock poisoned".to_string())?
+            .push((child_session_id, status));
         Ok(())
     }
 
@@ -501,6 +517,8 @@ fn test_mc_agents_have_priority_over_mahcode_and_opencode() {
 async fn test_foreground_subagent_returns_completion_text() {
     let registry = build_registry();
     let (tool, provider, _bus, _dir) = build_provider_and_tool(registry);
+    let result_sink = RecordingSubagentResultSink::default();
+    let tool = tool.with_result_sink(Arc::new(result_sink.clone()));
 
     provider.queue_turn(ScriptedTurn {
         content: vec!["The child says hello.".into()],
@@ -521,6 +539,33 @@ async fn test_foreground_subagent_returns_completion_text() {
     let result = tool.execute(&test_ctx(), "call-1", params).await.unwrap();
     assert!(!result.is_error);
     assert_eq!(result.output, "The child says hello.");
+
+    let child = result_sink
+        .sessions
+        .lock()
+        .unwrap()
+        .first()
+        .expect("foreground child metadata is persisted")
+        .0
+        .clone();
+    assert_eq!(
+        result_sink.completions.lock().unwrap().as_slice(),
+        &[(child.id, mahcode_core::SessionStatus::Completed)]
+    );
+    let transcripts = result_sink.transcripts.lock().unwrap();
+    let (_, messages) = transcripts
+        .iter()
+        .find(|(session_id, _)| *session_id == child.id)
+        .expect("foreground child transcript is persisted");
+    assert!(
+        messages
+            .iter()
+            .any(|message| { message.role == Role::User && message.content == "say hello" })
+    );
+    assert!(messages.iter().any(|message| {
+        message.role == Role::Assistant && message.content == "The child says hello."
+    }));
+    assert!(result_sink.reports.lock().unwrap().is_empty());
 
     // The provider received one request with the system prompt + task. The
     // profile declares no model, so the configured parent model is inherited.

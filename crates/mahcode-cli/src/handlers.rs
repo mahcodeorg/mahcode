@@ -36,9 +36,7 @@ use crate::error::CliError;
 
 #[path = "transcript_hydration.rs"]
 mod transcript_hydration;
-use transcript_hydration::{
-    populate_transcript_from_messages as rebuild_transcript, reconcile_subagent_reports,
-};
+use transcript_hydration::populate_transcript_from_messages as rebuild_transcript;
 
 /// How long to wait for an auto-spawned daemon to become healthy.
 const DAEMON_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -56,8 +54,11 @@ mod model_discovery;
 use model_discovery::{apply_session_model, refresh_model_catalog, validate_model_override};
 #[path = "session_catalog.rs"]
 mod session_catalog;
+#[path = "session_child_restore.rs"]
+mod session_child_restore;
 #[path = "session_switch.rs"]
 mod session_switch;
+use session_child_restore::{apply_history_snapshot, restore_child_summaries};
 #[path = "skill_refresh.rs"]
 mod skill_refresh;
 #[path = "subagent_history.rs"]
@@ -332,6 +333,14 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     {
         populate_transcript_from_messages(&mut app, messages);
     }
+    // Child records are persisted before their runner starts. Discover them
+    // independently from the parent transcript so a live child stays visible
+    // even while the parent's tool-call result has not been committed yet.
+    if let Ok(sessions) =
+        get_json::<Vec<SessionRecord>>(&http_client, &format!("{base_url}/api/sessions")).await
+    {
+        restore_child_summaries(&mut app, session_id, sessions);
+    }
 
     // The session the WebSocket is currently subscribed to; diverges from
     // `app.active_session_id` when the user switches sessions in a modal.
@@ -443,17 +452,20 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     if let Some(session_id) =
                         session_switch::history_refresh_after_subscribe(&msg, app.active_session_id)
                     {
+                        let revision = app.session_view_revision();
                         let history_sender = switch_tx.clone();
                         let history_client = http_client.clone();
                         let history_url = base_url.clone();
                         tokio::spawn(async move {
-                            let result = get_json::<Vec<MessageRecord>>(
+                            let result = session_switch::load_session_history(
                                 &history_client,
-                                &format!("{history_url}/api/sessions/{session_id}/messages"),
+                                &history_url,
+                                session_id,
                             )
                             .await;
                             let _ = history_sender.send((
                                 session_id,
+                                revision,
                                 session_switch::HistoryLoadKind::PostSubscribeReconciliation,
                                 result,
                             ));
@@ -587,22 +599,14 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
-            Some((new_id, load_kind, result)) = switch_rx.recv() => {
+            Some((new_id, revision, load_kind, result)) = switch_rx.recv() => {
                 // Only apply the history load if this session is still active
                 // (the user may have switched again while the fetch flew).
-                if app.active_session_id == Some(new_id) {
+                if app.is_current_session_view(new_id, revision) {
                     app.session_history_loading = false;
                     match result {
-                        Ok(messages) => {
-                            match load_kind {
-                                session_switch::HistoryLoadKind::SessionSwitch => {
-                                    populate_transcript_from_messages(&mut app, messages);
-                                    app.restore_queued_transcript(new_id);
-                                }
-                                session_switch::HistoryLoadKind::PostSubscribeReconciliation => {
-                                    reconcile_subagent_reports(&mut app, &messages);
-                                }
-                            }
+                        Ok(snapshot) => {
+                            apply_history_snapshot(&mut app, new_id, revision, load_kind, snapshot);
                         }
                         Err(e) => {
                             app.transcript.push(TranscriptItem::System(format!(
@@ -613,6 +617,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     if load_kind.sends_subscribe_after_load() {
                         sender.send(WsCommand::Subscribe { session_id: Some(new_id) });
                     }
+                    child_history.request_visible(&app, false);
                 }
             },
             Some((new_id, skills)) = skill_refresh.results.recv() => {

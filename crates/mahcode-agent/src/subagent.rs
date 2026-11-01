@@ -19,7 +19,7 @@ use crate::system_prompts::{subagent_session_prompt, subagent_system_prompt};
 use mahcode_core::tool::{
     AsyncTool, BoxFuture, ToolContext, ToolError, ToolPermissionService, ToolRegistry,
 };
-use mahcode_core::{EventBus, Session, SystemEvent, ToolResult};
+use mahcode_core::{EventBus, Session, SessionStatus, SystemEvent, ToolResult};
 use mahcode_provider::LlmProvider;
 use serde_json::json;
 
@@ -59,6 +59,16 @@ pub trait BackgroundSubagentResultSink: Send + Sync {
         &self,
         _child_session_id: mahcode_core::SessionId,
         _messages: &[mahcode_core::Message],
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Update the durable lifecycle status after a child runner finishes.
+    /// Foreground children use this without emitting a background inbox report.
+    fn complete_child_session(
+        &self,
+        _child_session_id: mahcode_core::SessionId,
+        _status: SessionStatus,
     ) -> Result<(), String> {
         Ok(())
     }
@@ -469,6 +479,15 @@ impl SubagentTool {
             .as_deref()
             .unwrap_or(&profile.name)
             .to_string();
+        if let Some(sink) = &self.result_sink
+            && let Err(error) = sink.store_child_session(&child_session, profile.model.as_deref())
+        {
+            warn!(
+                child_session_id = %child_session_id,
+                error = %error,
+                "failed to persist foreground subagent session metadata",
+            );
+        }
         if let Some(parent_session_id) = parent_session_id {
             let _ = self.event_bus.publish(SystemEvent::SubagentSpawned {
                 parent_session_id,
@@ -484,6 +503,27 @@ impl SubagentTool {
         let result = runner.run_turn(Some(task), cancel_token).await;
 
         let success = matches!(result, Ok(crate::runner::TurnResult::Completed { .. }));
+        if let Some(sink) = &self.result_sink {
+            if let Err(error) = sink.store_child_transcript(child_session_id, runner.messages()) {
+                warn!(
+                    child_session_id = %child_session_id,
+                    error = %error,
+                    "failed to persist foreground subagent transcript",
+                );
+            }
+            let status = if success {
+                SessionStatus::Completed
+            } else {
+                SessionStatus::Faulted
+            };
+            if let Err(error) = sink.complete_child_session(child_session_id, status) {
+                warn!(
+                    child_session_id = %child_session_id,
+                    error = %error,
+                    "failed to persist foreground subagent completion status",
+                );
+            }
+        }
         if let Some(parent_session_id) = parent_session_id {
             let _ = self.event_bus.publish(SystemEvent::SubagentCompleted {
                 parent_session_id,
@@ -620,6 +660,19 @@ impl SubagentTool {
                             "A background subagent finished, but its transcript could not be saved."
                                 .to_string(),
                     });
+                }
+                let status = if matches!(result, Ok(crate::runner::TurnResult::Completed { .. })) {
+                    SessionStatus::Completed
+                } else {
+                    SessionStatus::Faulted
+                };
+                if let Err(error) = sink.complete_child_session(child_session_id, status) {
+                    warn!(
+                        parent_session_id = %parent_session_id,
+                        child_session_id = %child_session_id,
+                        error = %error,
+                        "failed to persist background subagent completion status",
+                    );
                 }
             }
 

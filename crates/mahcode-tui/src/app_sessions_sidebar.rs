@@ -74,6 +74,10 @@ impl App {
 
 /// Starts a clean view of another session before its persisted history loads.
 pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) {
+    if let Some(previous_id) = app.active_session_id.filter(|previous| *previous != id) {
+        app.save_live_session_view(previous_id);
+    }
+    app.session_view_revision = app.session_view_revision.wrapping_add(1);
     app.active_session_id = Some(id);
     app.pending_session_switch = Some(id);
     app.session_title = if title.trim().is_empty() {
@@ -91,6 +95,7 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
     app.is_running = false;
     app.abort_state = crate::AbortState::Idle;
     app.clear_provider_retry();
+    app.restore_live_session_view(id);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
