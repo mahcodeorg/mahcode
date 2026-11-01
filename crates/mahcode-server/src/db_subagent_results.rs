@@ -42,7 +42,7 @@ impl Database {
                 session.title,
                 selected_model,
                 session.created_at.timestamp_micros(),
-                session.updated_at.timestamp_millis(),
+                session.updated_at.timestamp_micros(),
             ],
         )?;
         Ok(())
@@ -212,7 +212,7 @@ impl Database {
                 result.agent,
                 if result.success { "completed" } else { "faulted" },
                 now.timestamp_micros(),
-                now.timestamp_millis(),
+                now.timestamp_micros(),
             ],
         )?;
         tx.execute(

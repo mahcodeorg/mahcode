@@ -1,6 +1,6 @@
 name = "ui-geometry-reviewer"
 description = "Thoroughly reviews terminal UI geometry, alignment, spacing, padding, borders, clipping, and visual fidelity."
-model = "gpt-6.1-sol"
+model = "gpt-6.1-terra"
 model_reasoning_effort = "high"
 
 developer_instructions = """

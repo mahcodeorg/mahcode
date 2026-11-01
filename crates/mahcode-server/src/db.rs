@@ -580,7 +580,7 @@ impl Database {
                 status_to_string(session.status),
                 opencode_session_id,
                 session.created_at.timestamp_micros(),
-                session.updated_at.timestamp_millis(),
+                session.updated_at.timestamp_micros(),
             ],
         )?;
         Ok(session.id)
@@ -641,7 +641,7 @@ impl Database {
             "UPDATE sessions SET status = ?1, updated_at = ?2 WHERE id = ?3",
             params![
                 status_to_string(status),
-                Utc::now().timestamp_millis(),
+                Utc::now().timestamp_micros(),
                 id.0
             ],
         )?;
@@ -677,7 +677,7 @@ impl Database {
         let conn = self.lock();
         let changed = conn.execute(
             "UPDATE sessions SET selected_model = ?1, updated_at = ?2 WHERE id = ?3",
-            params![selected_model, Utc::now().timestamp_millis(), id.0],
+            params![selected_model, Utc::now().timestamp_micros(), id.0],
         )?;
         if changed == 0 {
             return Err(ServerError::NotFoundSession(id.to_string()));

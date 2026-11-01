@@ -61,3 +61,27 @@ fn session_creation_timestamps_keep_microseconds_and_read_legacy_seconds() {
         legacy_datetime
     );
 }
+
+#[test]
+fn session_equal_timestamps_keep_microsecond_precision() {
+    let db = Database::open_in_memory().unwrap();
+    let project = ProjectRecord {
+        id: "equal-session-time-project".into(),
+        path: "/tmp/equal-session-time-project".into(),
+        name: "equal-session-time-project".into(),
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project).unwrap();
+    let timestamp = DateTime::parse_from_rfc3339("2025-01-01T00:00:00.123456Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    let session = Session {
+        created_at: timestamp,
+        updated_at: timestamp,
+        ..Session::new("coder", &project.id, None)
+    };
+    db.insert_session(&session).unwrap();
+    let stored = db.get_session(&session.id).unwrap().unwrap();
+    assert_eq!(stored.created_at, timestamp);
+    assert_eq!(stored.updated_at, timestamp);
+}
