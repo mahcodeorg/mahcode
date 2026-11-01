@@ -188,6 +188,7 @@ pub struct App {
     pub current_prompt_input_tokens: Option<u64>,
     /// Whether a turn is currently streaming for the active session.
     pub is_running: bool,
+    pub(crate) remote_only_running: bool,
     /// Visible notice and countdown while a provider retry is scheduled.
     pub(crate) provider_retry: Option<ProviderRetryStatus>,
     /// Render tick counter used to cycle the running animation gradient.
@@ -265,6 +266,9 @@ pub struct App {
     pub(crate) pending_assistant: Option<PendingAssistant>,
     /// Revision used to reject asynchronous history responses from old views.
     session_view_revision: u64,
+    history_input_generation: u64,
+    history_request_sequence: u64,
+    local_turn_message_id: Option<MessageId>,
     /// In-progress parent views retained while another session is selected.
     session_live_snapshots:
         std::collections::HashMap<SessionId, app_session_snapshots::SessionLiveSnapshot>,
@@ -299,6 +303,7 @@ impl Default for App {
             session_token_usage: TokenUsage::default(),
             current_prompt_input_tokens: None,
             is_running: false,
+            remote_only_running: false,
             provider_retry: None,
             animation_tick: 0,
             session_title: "Interactive Session".to_string(),
@@ -335,6 +340,9 @@ impl Default for App {
             subagent_views: std::collections::HashMap::new(),
             pending_assistant: None,
             session_view_revision: 0,
+            history_input_generation: 0,
+            history_request_sequence: 0,
+            local_turn_message_id: None,
             session_live_snapshots: std::collections::HashMap::new(),
             session_live_snapshot_order: std::collections::VecDeque::new(),
         }
@@ -396,6 +404,8 @@ mod app_session_snapshots;
 
 #[path = "app_child_restore.rs"]
 mod app_child_restore;
+#[path = "app_live_reconcile.rs"]
+mod app_live_reconcile;
 pub use self::app_child_restore::ChildSummaryMetadata;
 
 // Modal and command-suggestion handling.
@@ -713,29 +723,6 @@ impl App {
                     self.status_hint_ttl = STATUS_HINT_TTL;
                     return;
                 }
-                if key.modifiers.contains(KeyModifiers::CONTROL) && self.is_running {
-                    if let Some(content) = self.input.submit() {
-                        if let Some(session_id) = self.active_session_id {
-                            let steer_id = MessageId::new();
-                            self.transcript.push(TranscriptItem::SteeringUser {
-                                text: content.clone(),
-                                id: steer_id,
-                                accepted: false,
-                            });
-                            self.steering_messages.push(SteeringMessage {
-                                id: steer_id,
-                                content: content.clone(),
-                                session_id,
-                            });
-                            ws_sender.send(WsCommand::Steer {
-                                session_id,
-                                steer_id,
-                                content,
-                            });
-                        }
-                    }
-                    return;
-                }
                 if self.is_running && self.input.buffer.trim() == "/compact" {
                     self.status_hint = Some("Run /compact after generation finishes".to_string());
                     self.status_hint_ttl = STATUS_HINT_TTL;
@@ -765,29 +752,37 @@ impl App {
                             }
                         };
                         if self.is_running {
-                            // A turn is already active: queue the message
-                            // instead of interrupting it. It renders at
-                            // once with a `[Queued]` badge and is
-                            // dispatched when the active turn completes.
-                            let id = self.queued_next_id;
-                            self.queued_next_id = id.wrapping_add(1);
-                            self.queued_messages.push(QueuedMessage {
-                                id,
+                            // Deliver new input to the active turn at its next safe boundary.
+                            self.advance_history_input_generation();
+                            let steer_id = MessageId::new();
+                            self.transcript.scroll_to_bottom();
+                            self.transcript.push(TranscriptItem::SteeringUser {
+                                text: content.clone(),
+                                id: steer_id,
+                                accepted: false,
+                            });
+                            self.steering_messages.push(SteeringMessage {
+                                id: steer_id,
                                 content: content.clone(),
                                 session_id,
                             });
-                            self.transcript.scroll_to_bottom();
-                            self.transcript
-                                .push(TranscriptItem::QueuedUser { text: content, id });
+                            ws_sender.send(WsCommand::Steer {
+                                session_id,
+                                steer_id,
+                                content,
+                            });
                         } else {
                             self.transcript.scroll_to_bottom();
                             self.transcript.push(TranscriptItem::User(content.clone()));
+                            let message_id = MessageId::new();
+                            self.local_turn_message_id = Some(message_id);
                             ws_sender.send(WsCommand::SendMessage {
                                 session_id,
                                 content,
-                                message_id: None,
+                                message_id: Some(message_id),
                                 model: self.active_model.clone(),
                             });
+                            self.mark_local_parent_turn();
                             self.is_running = true;
                         }
                     }

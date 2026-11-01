@@ -47,6 +47,10 @@ pub(super) fn history_refresh_after_subscribe(
         WsServerMessage::Subscribed {
             session_id: Some(session_id),
         } if Some(*session_id) == active_session => Some(*session_id),
+        WsServerMessage::Event(mahcode_core::SystemEvent::SessionStatusChanged {
+            session_id,
+            status: mahcode_core::SessionStatus::Idle,
+        }) if Some(*session_id) == active_session => Some(*session_id),
         _ => None,
     }
 }
@@ -67,6 +71,7 @@ pub(super) struct SessionHistorySnapshot {
     pub(super) messages: Vec<MessageRecord>,
     pub(super) children: Vec<SessionRecord>,
     pub(super) parent_status: Option<mahcode_core::SessionStatus>,
+    pub(super) parent_status_changed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 pub(super) async fn load_session_history(
@@ -74,31 +79,99 @@ pub(super) async fn load_session_history(
     base_url: &str,
     session_id: SessionId,
 ) -> Result<SessionHistorySnapshot, CliError> {
-    let messages = get_json::<Vec<MessageRecord>>(
-        client,
-        &format!("{base_url}/api/sessions/{session_id}/messages"),
-    )
-    .await?;
-    let sessions = get_json::<Vec<SessionRecord>>(client, &format!("{base_url}/api/sessions"))
-        .await
-        .unwrap_or_default();
-    let parent_status = sessions
-        .iter()
-        .find(|record| record.id == session_id)
-        .map(|record| record.status);
-    let children = sessions
+    let messages_url = format!("{base_url}/api/sessions/{session_id}/messages");
+    let sessions_url = format!("{base_url}/api/sessions");
+    let mut last_error = None;
+    for attempt in 0..3 {
+        match load_stable_history_once(client, &sessions_url, &messages_url, session_id).await {
+            Ok(Some(snapshot)) => return Ok(snapshot),
+            Ok(None) => {
+                last_error = Some(CliError::Tui(
+                    "Session changed while loading history".into(),
+                ))
+            }
+            Err(error) => last_error = Some(error),
+        }
+        if attempt < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+    Err(last_error.expect("at least one history attempt"))
+}
+
+async fn load_stable_history_once(
+    client: &reqwest::Client,
+    sessions_url: &str,
+    messages_url: &str,
+    session_id: SessionId,
+) -> Result<Option<SessionHistorySnapshot>, CliError> {
+    let before = get_json::<Vec<SessionRecord>>(client, sessions_url).await?;
+    let messages = get_json::<Vec<MessageRecord>>(client, messages_url).await?;
+    let after = get_json::<Vec<SessionRecord>>(client, sessions_url).await?;
+    let before_parent = before.iter().find(|record| record.id == session_id);
+    let after_parent = after.iter().find(|record| record.id == session_id);
+    if !parent_status_stable(before_parent, after_parent) {
+        return Ok(None);
+    }
+    let parent_status = after_parent.map(|record| record.status);
+    let parent_status_changed_at = after_parent.and_then(|record| record.status_changed_at);
+    let children = after
         .into_iter()
         .filter(|record| record.parent_session_id == Some(session_id))
         .collect();
-    Ok(SessionHistorySnapshot {
+    Ok(Some(SessionHistorySnapshot {
         messages,
         children,
         parent_status,
-    })
+        parent_status_changed_at,
+    }))
+}
+
+fn parent_status_stable(before: Option<&SessionRecord>, after: Option<&SessionRecord>) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => {
+            before.status == after.status && before.status_changed_at == after.status_changed_at
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+pub(super) fn schedule_history_load(
+    app: &mut App,
+    sender: &UnboundedSender<HistoryLoadResult>,
+    client: &reqwest::Client,
+    base_url: &str,
+    session_id: SessionId,
+    revision: u64,
+    kind: HistoryLoadKind,
+) {
+    let input_generation = app.history_input_generation();
+    let sequence = app.next_history_request();
+    let sender = sender.clone();
+    let client = client.clone();
+    let base_url = base_url.to_owned();
+    tokio::spawn(async move {
+        let result = load_session_history(&client, &base_url, session_id).await;
+        let _ = sender.send((
+            session_id,
+            revision,
+            input_generation,
+            sequence,
+            kind,
+            result,
+        ));
+    });
+}
+
+pub(super) fn history_input_changed(app: &App, captured: u64) -> bool {
+    app.history_input_generation() != captured
 }
 
 pub(super) type HistoryLoadResult = (
     SessionId,
+    u64,
+    u64,
     u64,
     HistoryLoadKind,
     Result<SessionHistorySnapshot, CliError>,
@@ -145,6 +218,13 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
             .flatten()
     });
     let Some(session_id) = target else { return };
+    if let Some(session) = app
+        .available_sessions
+        .iter()
+        .find(|session| session.id == session_id)
+    {
+        super::project_session::remember_viewed(&session.project, session_id);
+    }
     refresh_git_branch(app);
     let load_history = explicit.is_some();
     app.session_history_loading = load_history;
@@ -177,13 +257,21 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
     });
     if load_history {
         let revision = app.session_view_revision();
+        let input_generation = app.history_input_generation();
+        let request_sequence = app.next_history_request();
         let history_sender = switch_tx.clone();
         let history_client = client.clone();
         let history_url = base_url.to_string();
         tokio::spawn(async move {
             let result = load_session_history(&history_client, &history_url, session_id).await;
-            let _ =
-                history_sender.send((session_id, revision, HistoryLoadKind::SessionSwitch, result));
+            let _ = history_sender.send((
+                session_id,
+                revision,
+                input_generation,
+                request_sequence,
+                HistoryLoadKind::SessionSwitch,
+                result,
+            ));
         });
     }
     skills.request(session_id);

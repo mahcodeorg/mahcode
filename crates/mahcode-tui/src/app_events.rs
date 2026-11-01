@@ -138,7 +138,7 @@ impl App {
                         self.transcript
                             .set_provider_retry_notice(retry.transcript_message());
                         self.provider_retry = Some(retry);
-                        self.is_running = true;
+                        self.restore_parent_running_status(true);
                     }
                     SystemEvent::ThinkingDelta {
                         message_id, delta, ..
@@ -227,8 +227,14 @@ impl App {
                         }
                     }
                     SystemEvent::SessionStatusChanged { status, .. } => {
+                        if status == SessionStatus::Running {
+                            self.restore_parent_running_status(true);
+                        }
                         if status == SessionStatus::Idle {
                             self.clear_provider_retry();
+                            if !self.awaiting_terminal_idle && !self.has_local_parent_turn() {
+                                self.restore_parent_running_status(false);
+                            }
                         }
                         if status == SessionStatus::Idle && self.awaiting_terminal_idle {
                             self.awaiting_terminal_idle = false;

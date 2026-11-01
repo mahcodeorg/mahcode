@@ -1,10 +1,8 @@
 //! Queued-message management for [`App`].
 //!
-//! While a turn is running, messages typed into the input bar are queued
-//! instead of being sent: they render immediately in the transcript with a
-//! `[Queued]` badge and can be edited or cancelled before the active turn
-//! completes. When the turn finishes, the next queued message is dispatched
-//! automatically and the app stays running until the queue is drained.
+//! Steers rejected by a runner are retained with a `[Queued]` badge and can be
+//! edited or cancelled. Once the turn finishes, queued messages are dispatched
+//! automatically to their originating session.
 
 use crate::app::app_modal::refresh_suggestions;
 use crate::app::{App, STATUS_HINT_TTL};
@@ -28,7 +26,17 @@ pub(crate) struct SteeringMessage {
 }
 
 impl App {
+    /// IDs of steers awaiting acknowledgement for this session.
+    pub fn pending_steer_ids(&self, session_id: SessionId) -> Vec<MessageId> {
+        self.steering_messages
+            .iter()
+            .filter(|steer| steer.session_id == session_id)
+            .map(|steer| steer.id)
+            .collect()
+    }
+
     pub(crate) fn handle_steer_accepted(&mut self, steer_id: MessageId) {
+        self.advance_history_input_generation();
         if self
             .steering_messages
             .iter()
@@ -162,6 +170,7 @@ impl App {
             .iter()
             .map(|message| (mahcode_core::MessageId::new(), message.content.clone()))
             .collect::<Vec<_>>();
+        self.local_turn_message_id = messages.last().map(|(id, _)| *id);
         let batch_id = mahcode_core::MessageId::new();
         for message in &queued {
             if let Some(pos) = self.transcript.items.iter().position(|item| {
@@ -176,12 +185,28 @@ impl App {
             messages,
             model: self.active_model.clone(),
         });
+        self.mark_local_parent_turn();
         self.is_running = true;
         true
     }
 
-    /// Recreate queued cards after loading a session's persisted transcript.
+    /// Recreate locally pending cards after loading a session's persisted transcript.
     pub fn restore_queued_transcript(&mut self, session_id: SessionId) {
+        for steer in self
+            .steering_messages
+            .iter()
+            .filter(|steer| steer.session_id == session_id)
+        {
+            if !self.transcript.items.iter().any(
+                |item| matches!(item, TranscriptItem::SteeringUser { id, .. } if *id == steer.id),
+            ) {
+                self.transcript.push(TranscriptItem::SteeringUser {
+                    text: steer.content.clone(),
+                    id: steer.id,
+                    accepted: false,
+                });
+            }
+        }
         for message in self
             .queued_messages
             .iter()

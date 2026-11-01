@@ -4,6 +4,15 @@ use super::*;
 use mahcode_core::{SessionId, SessionStatus, SystemEvent};
 use mahcode_tui::WsServerMessage;
 
+fn apply_refresh(
+    app: &mut App,
+    sessions: Vec<SessionSummary>,
+    snapshot: &CatalogStatusSnapshot,
+    revision: u64,
+) {
+    apply_refresh_with(app, sessions, snapshot, revision, |_, _| {});
+}
+
 fn summary(status: &str) -> SessionSummary {
     SessionSummary {
         id: SessionId::new(),
@@ -27,6 +36,17 @@ fn status_refresh_replaces_stale_running_state_with_daemon_state() {
 
     assert!(!app.is_running);
     assert_eq!(app.available_sessions, vec![previous]);
+}
+
+#[test]
+fn catalog_running_status_is_not_a_locally_started_turn() {
+    let mut app = App::new();
+    let active = summary("running");
+    app.active_session_id = Some(active.id);
+    let snapshot = status_snapshot(&app, 0);
+    apply_refresh(&mut app, vec![active], &snapshot, 0);
+    assert!(app.is_running);
+    assert!(!app.has_local_parent_turn());
 }
 
 #[test]
@@ -123,4 +143,85 @@ fn status_event_advances_revision_without_triggering_metadata_refresh() {
 
     assert_eq!(revision, 11);
     assert!(!refresh_metadata);
+}
+
+#[test]
+fn newly_created_active_session_is_selected_when_catalog_arrives() {
+    let mut app = App::new();
+    let old = summary("idle");
+    let active = summary("idle");
+    let mut other = summary("idle");
+    other.project = "/work/another-project".into();
+    app.active_session_id = Some(active.id);
+    app.sidebar_selected_session = Some(active.id);
+    app.available_sessions.push(old.clone());
+    let snapshot = status_snapshot(&app, 0);
+    let incoming = vec![old, other, active.clone()];
+
+    assert_eq!(
+        newly_cataloged_active(&app, &incoming).unwrap().id,
+        active.id
+    );
+    let mut saved = Vec::new();
+    apply_refresh_with(&mut app, incoming.clone(), &snapshot, 0, |project, id| {
+        saved.push((project.to_string(), id));
+    });
+    assert_eq!(saved, vec![(active.project.clone(), active.id)]);
+    assert_eq!(app.sidebar_selected_session, Some(active.id));
+    assert!(newly_cataloged_active(&app, &incoming).is_none());
+}
+
+#[tokio::test]
+async fn created_event_placeholder_is_resolved_and_persisted() {
+    let mut app = App::new();
+    let active = summary("idle");
+    app.active_session_id = Some(active.id);
+    app.sidebar_selected_session = Some(active.id);
+    let client = mahcode_tui::TuiWsClient::connect(mahcode_tui::WsClientConfig {
+        url: "ws://127.0.0.1:9".into(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SessionCreated {
+            session_id: active.id,
+        }),
+        &client.sender(),
+    );
+    assert_eq!(app.available_sessions[0].project, "");
+    let snapshot = status_snapshot(&app, 0);
+    let mut saved = Vec::new();
+    apply_refresh_with(
+        &mut app,
+        vec![active.clone()],
+        &snapshot,
+        0,
+        |project, id| {
+            saved.push((project.to_string(), id));
+        },
+    );
+    assert_eq!(saved, vec![(active.project.clone(), active.id)]);
+    assert_eq!(app.sidebar_selected_session, Some(active.id));
+    assert!(newly_cataloged_active(&app, &[active]).is_none());
+}
+
+#[test]
+fn first_catalog_reveals_restored_session_without_resetting_later_scroll() {
+    let mut app = App::new();
+    let mut sessions = (0..25).map(|_| summary("idle")).collect::<Vec<_>>();
+    let active = sessions.pop().unwrap();
+    app.active_session_id = Some(active.id);
+    app.sidebar_selected_session = Some(active.id);
+    sessions.push(active);
+    let snapshot = status_snapshot(&app, 0);
+    apply_refresh(&mut app, sessions.clone(), &snapshot, 0);
+    assert!(app.sidebar_scroll > 0, "restored selection must be visible");
+    app.sidebar_scroll = 0;
+    let snapshot = status_snapshot(&app, 0);
+    apply_refresh(&mut app, sessions, &snapshot, 0);
+    assert_eq!(
+        app.sidebar_scroll, 0,
+        "later refresh must preserve manual scroll"
+    );
 }

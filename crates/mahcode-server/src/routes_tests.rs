@@ -859,7 +859,6 @@ async fn models_endpoint_returns_configured_providers() {
     let list = body.as_array().expect("models response is an array");
     assert!(list.is_empty(), "no provider configured => empty list");
 }
-
 #[test]
 fn model_context_window_metadata_serializes_as_camel_case() {
     let model = ModelInfo {
@@ -873,7 +872,6 @@ fn model_context_window_metadata_serializes_as_camel_case() {
     let value = serde_json::to_value(model).unwrap();
     assert_eq!(value["contextWindowTokens"], 128_000);
 }
-
 #[tokio::test]
 async fn agents_endpoint_returns_empty_when_no_registry_is_configured() {
     let harness = harness().await;
@@ -881,7 +879,6 @@ async fn agents_endpoint_returns_empty_when_no_registry_is_configured() {
     let list = body.as_array().expect("agents response is an array");
     assert!(list.is_empty(), "no project context was requested");
 }
-
 #[tokio::test]
 async fn session_skills_endpoint_returns_metadata_from_db_resolved_project() {
     let harness = harness().await;
@@ -896,7 +893,6 @@ async fn session_skills_endpoint_returns_metadata_from_db_resolved_project() {
     let project_id =
         seed_project(&harness.router, workspace.path().to_str().unwrap(), "test").await;
     let session_id = seed_session(&harness.router, &project_id, "skills").await;
-
     let body = response_json(
         &harness.router,
         Method::GET,
@@ -915,25 +911,21 @@ async fn session_skills_endpoint_returns_metadata_from_db_resolved_project() {
     assert_eq!(skill["source_dir"], skill_dir.to_str().unwrap());
     assert!(!body.to_string().contains("private skill body"));
 }
-
 #[tokio::test]
 async fn unknown_endpoints_return_404() {
     let harness = harness().await;
     let status = request_status(&harness.router, Method::GET, "/api/no-such-route", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
-
 #[test]
 fn unknown_id_is_a_valid_uuid() {
     // Sanity check: UNKNOWN_ID must parse so the 404 tests below exercise
     // "not found" rather than "malformed id".
     assert!(SessionId::from_str(UNKNOWN_ID).is_ok());
 }
-
 // ---------------------------------------------------------------------------
 // Import/use guards
 // ---------------------------------------------------------------------------
-
 #[allow(dead_code)]
 fn _record_type_guard() {
     let _: SessionRecord = SessionRecord {
@@ -947,13 +939,13 @@ fn _record_type_guard() {
         opencode_session_id: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
+        status_changed_at: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),
         version: String::new(),
     };
 }
-
 #[tokio::test]
 async fn deleting_a_running_session_returns_conflict_and_preserves_it() {
     let harness = harness().await;
@@ -971,7 +963,6 @@ async fn deleting_a_running_session_returns_conflict_and_preserves_it() {
         .db
         .update_session_status(&parsed_id, SessionStatus::Running)
         .expect("runtime can mark session running");
-
     let patch_status = request_status(
         &harness.router,
         Method::PATCH,
@@ -980,7 +971,6 @@ async fn deleting_a_running_session_returns_conflict_and_preserves_it() {
     )
     .await;
     assert_eq!(patch_status, StatusCode::BAD_REQUEST);
-
     let status = request_status(
         &harness.router,
         Method::DELETE,

@@ -1,5 +1,7 @@
 //! Project-scoped session selection and creation for CLI handlers.
 
+use std::path::{Path, PathBuf};
+
 use mahcode_core::SessionId;
 use mahcode_server::{ProjectRecord, SessionRecord};
 use serde_json::json;
@@ -18,12 +20,12 @@ pub(super) async fn resolve_or_create_session(base_url: &str) -> Result<SessionI
 
     let sessions: Vec<SessionRecord> =
         get_json(&client, &format!("{base_url}/api/sessions")).await?;
-    if let Some(session) = sessions
-        .into_iter()
-        .rev()
-        .find(|session| session.project_id == project.id)
-    {
-        return Ok(session.id);
+    let saved = read_last_viewed(
+        &mahcode_server::default_data_dir(),
+        Path::new(&project.path),
+    );
+    if let Some(session) = select_session(&sessions, &project.id, saved) {
+        return Ok(session);
     }
 
     let session: SessionRecord = post_json(
@@ -98,3 +100,73 @@ async fn resolve_or_create_project(
     )
     .await
 }
+
+/// Select only parent sessions belonging to this project. A stale saved value
+/// must never cause a different project or a child session to be opened.
+fn select_session(
+    sessions: &[SessionRecord],
+    project_id: &str,
+    saved: Option<SessionId>,
+) -> Option<SessionId> {
+    let parents = || {
+        sessions
+            .iter()
+            .filter(|s| s.project_id == project_id && s.parent_session_id.is_none())
+    };
+    saved
+        .filter(|id| parents().any(|s| s.id == *id))
+        .or_else(|| {
+            parents()
+                .max_by_key(|s| (s.updated_at, s.created_at))
+                .map(|s| s.id)
+        })
+}
+
+fn canonical_project(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+// A stable hash keeps filenames short, while the saved path detects collisions.
+fn viewed_file(dir: &Path, project: &Path) -> PathBuf {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in project.to_string_lossy().as_bytes() {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+    }
+    dir.join("last-viewed").join(format!("{hash:016x}.json"))
+}
+
+fn read_last_viewed(dir: &Path, project: &Path) -> Option<SessionId> {
+    let project = canonical_project(project);
+    let data = std::fs::read(viewed_file(dir, &project)).ok()?;
+    let (saved_project, id): (PathBuf, SessionId) = serde_json::from_slice(&data).ok()?;
+    (saved_project == project).then_some(id)
+}
+
+pub(super) fn remember_viewed(project: &str, id: SessionId) {
+    if project.trim().is_empty() {
+        return;
+    }
+    if let Err(error) =
+        write_last_viewed(&mahcode_server::default_data_dir(), Path::new(project), id)
+    {
+        tracing::warn!(%error, "could not save last viewed session");
+    }
+}
+
+fn write_last_viewed(dir: &Path, project: &Path, id: SessionId) -> std::io::Result<()> {
+    let project = canonical_project(project);
+    let path = viewed_file(dir, &project);
+    std::fs::create_dir_all(path.parent().expect("last-viewed has a parent"))?;
+    let temp = path.with_extension(format!("{}.tmp", SessionId::new()));
+    let bytes = serde_json::to_vec(&(project, id))?;
+    std::fs::write(&temp, bytes)?;
+    if let Err(error) = std::fs::rename(&temp, &path) {
+        let _ = std::fs::remove_file(temp);
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "project_session_tests.rs"]
+mod tests;

@@ -46,7 +46,7 @@ pub(super) async fn load(
             project: project_paths
                 .get(&session.project_id)
                 .cloned()
-                .unwrap_or_else(|| session.project_id.clone()),
+                .unwrap_or_default(),
             status: format!("{:?}", session.status).to_lowercase(),
         })
         .collect())
@@ -67,10 +67,36 @@ fn status_snapshot(app: &App, status_event_revision: u64) -> CatalogStatusSnapsh
 
 pub(super) fn apply_refresh(
     app: &mut App,
-    mut sessions: Vec<SessionSummary>,
+    sessions: Vec<SessionSummary>,
     snapshot: &CatalogStatusSnapshot,
     current_status_event_revision: u64,
 ) {
+    apply_refresh_with(
+        app,
+        sessions,
+        snapshot,
+        current_status_event_revision,
+        |project, id| {
+            super::project_session::remember_viewed(project, id);
+        },
+    );
+}
+
+fn apply_refresh_with(
+    app: &mut App,
+    mut sessions: Vec<SessionSummary>,
+    snapshot: &CatalogStatusSnapshot,
+    current_status_event_revision: u64,
+    mut remember: impl FnMut(&str, mahcode_core::SessionId),
+) {
+    // The initial request may have failed; reveal the restored active session
+    // when the first successful catalog arrives, but preserve later browsing.
+    let reveal_restored = app.available_sessions.is_empty()
+        && app.active_session_id.is_some()
+        && app.sidebar_selected_session == app.active_session_id
+        && sessions
+            .iter()
+            .any(|session| Some(session.id) == app.active_session_id);
     let newer_status_event = current_status_event_revision != snapshot.status_event_revision;
     for session in &mut sessions {
         let Some(previous_status) = snapshot.statuses.get(&session.id) else {
@@ -95,10 +121,16 @@ pub(super) fn apply_refresh(
         && app.is_running == snapshot.active_is_running
         && let Some(active) = app.active_session_id
     {
-        app.is_running = sessions
+        let running = sessions
             .iter()
             .find(|session| session.id == active)
             .is_some_and(|session| session.status == "running");
+        app.restore_parent_running_status(running);
+    }
+    // A newly created active session can precede its first catalog entry.
+    // Persist it once that entry supplies the authoritative project path.
+    if let Some(active) = newly_cataloged_active(app, &sessions) {
+        remember(&active.project, active.id);
     }
     let selected_exists = app
         .sidebar_selected_session
@@ -109,6 +141,26 @@ pub(super) fn apply_refresh(
             .filter(|active| sessions.iter().any(|session| session.id == *active));
     }
     app.available_sessions = sessions;
+    if reveal_restored {
+        app.reveal_sidebar_selection();
+    }
+}
+
+fn newly_cataloged_active<'a>(
+    app: &App,
+    sessions: &'a [SessionSummary],
+) -> Option<&'a SessionSummary> {
+    let id = app.active_session_id?;
+    if app
+        .available_sessions
+        .iter()
+        .any(|session| session.id == id && !session.project.trim().is_empty())
+    {
+        return None;
+    }
+    sessions
+        .iter()
+        .find(|session| session.id == id && !session.project.trim().is_empty())
 }
 
 #[cfg(test)]

@@ -16,6 +16,8 @@ pub(super) struct SessionLiveSnapshot {
     token_usage: TokenUsage,
     current_prompt_input_tokens: Option<u64>,
     is_running: bool,
+    remote_only_running: bool,
+    local_turn_message_id: Option<mahcode_core::MessageId>,
     provider_retry: Option<ProviderRetryStatus>,
     subagents: Vec<SubagentInfo>,
     subagent_views: HashMap<SessionId, SubagentViewState>,
@@ -31,6 +33,8 @@ impl SessionLiveSnapshot {
             token_usage: app.session_token_usage,
             current_prompt_input_tokens: app.current_prompt_input_tokens,
             is_running: app.is_running,
+            remote_only_running: app.remote_only_running,
+            local_turn_message_id: app.local_turn_message_id,
             provider_retry: app.provider_retry.clone(),
             subagents: app.subagents.clone(),
             subagent_views: clone_subagent_views(&app.subagent_views),
@@ -45,6 +49,8 @@ impl SessionLiveSnapshot {
         app.session_token_usage = self.token_usage;
         app.current_prompt_input_tokens = self.current_prompt_input_tokens;
         app.is_running = self.is_running;
+        app.remote_only_running = self.remote_only_running;
+        app.local_turn_message_id = self.local_turn_message_id;
         app.provider_retry = self.provider_retry;
         app.subagents = self.subagents;
         app.subagent_views = self.subagent_views;
@@ -141,6 +147,8 @@ impl App {
         }
         self.pending_assistant = None;
         self.is_running = false;
+        self.remote_only_running = false;
+        self.local_turn_message_id = None;
         self.awaiting_terminal_idle = false;
         self.abort_state = super::AbortState::Idle;
         self.clear_provider_retry();

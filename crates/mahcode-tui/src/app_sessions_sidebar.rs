@@ -54,6 +54,31 @@ fn sidebar_list_height(area: Rect) -> usize {
 }
 
 impl App {
+    /// Bring the selected session into view, including before the first render.
+    pub fn reveal_sidebar_selection(&mut self) {
+        let Some(id) = self.sidebar_selected_session.or(self.active_session_id) else {
+            return;
+        };
+        let rows = grouped_rows(&filtered_sessions(
+            &self.available_sessions,
+            &self.sidebar_filter,
+        ));
+        let Some(index) = rows.iter().position(|row| *row == SidebarRow::Session(id)) else {
+            return;
+        };
+        let height = self
+            .sidebar_area
+            .lock()
+            .expect("sidebar area lock not poisoned")
+            .map(sidebar_list_height)
+            .unwrap_or(0);
+        if height == 0 || index < self.sidebar_scroll {
+            self.sidebar_scroll = index;
+        } else if index >= self.sidebar_scroll.saturating_add(height) {
+            self.sidebar_scroll = index.saturating_sub(height - 1);
+        }
+    }
+
     /// Clears sidebar focus when a resize makes its panel unavailable.
     pub fn handle_terminal_resize(&mut self, columns: u16) {
         let sidebar_min_width = if self.side_panel == crate::SidePanelMode::None {

@@ -38,10 +38,24 @@ fn running(session: SessionId) -> (App, SessionId) {
     (app, session)
 }
 
-/// Types `content` into the input bar and submits it with Enter.
+/// Inserts a rejected steer into the fallback queue, or sends normally while idle.
 fn queue(app: &mut App, content: &str, sender: &TuiWsSender) {
-    type_text(app, content, sender);
-    app.handle_key_event(enter(), sender);
+    if app.is_running {
+        let id = app.queued_next_id;
+        app.queued_next_id = id.wrapping_add(1);
+        app.queued_messages.push(QueuedMessage {
+            id,
+            content: content.to_string(),
+            session_id: app.active_session_id.unwrap(),
+        });
+        app.transcript.push(TranscriptItem::QueuedUser {
+            text: content.to_string(),
+            id,
+        });
+    } else {
+        type_text(app, content, sender);
+        app.handle_key_event(enter(), sender);
+    }
 }
 
 /// Asserts the channel carries exactly one `SendMessage` command and
@@ -71,48 +85,48 @@ fn assert_queued_batch_sent(
 }
 
 #[test]
-fn enter_queues_message_while_turn_is_running() {
-    let (mut app, _session) = running(SessionId::new());
+fn enter_steers_active_session_immediately() {
+    let (mut app, session_id) = running(SessionId::new());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    type_text(&mut app, "please change direction", &sender);
+    app.handle_key_event(enter(), &sender);
 
-    queue(&mut app, "queued message one", &ws_sender());
-
-    // The input buffer is cleared cleanly and nothing is sent over the wire
-    // yet — the message only sits in the queue.
+    let command = rx.try_recv().expect("steer should be sent immediately");
+    let steer_id = match command {
+        WsCommand::Steer {
+            session_id: target,
+            steer_id,
+            content,
+        } => {
+            assert_eq!(target, session_id);
+            assert_eq!(content, "please change direction");
+            steer_id
+        }
+        other => panic!("expected steer, got {other:?}"),
+    };
     assert!(app.input.is_empty());
-    assert_eq!(app.queued_messages.len(), 1);
-    assert_eq!(app.queued_messages[0].content, "queued message one");
-    assert_eq!(app.transcript.items().len(), 1);
+    assert!(app.queued_messages.is_empty());
     assert!(
-        matches!(app.transcript.items()[0], TranscriptItem::QueuedUser { ref text, .. } if text == "queued message one")
+        matches!(&app.transcript.items()[0], TranscriptItem::SteeringUser { id, text, accepted: false } if *id == steer_id && text == "please change direction")
     );
     assert!(app.is_running);
 }
 
 #[test]
-fn multiple_messages_can_be_queued_while_running() {
-    let (mut app, _session) = running(SessionId::new());
-
-    for content in ["first", "second", "third", "fourth"] {
-        queue(&mut app, content, &ws_sender());
+fn multiple_enters_send_distinct_steers_in_order() {
+    let (mut app, session_id) = running(SessionId::new());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    for text in ["first", "second"] {
+        type_text(&mut app, text, &sender);
+        app.handle_key_event(enter(), &sender);
+        assert!(
+            matches!(rx.try_recv(), Ok(WsCommand::Steer { session_id: id, content, .. }) if id == session_id && content == text)
+        );
     }
-
-    assert_eq!(app.queued_messages.len(), 4);
-    assert_eq!(
-        app.queued_messages
-            .iter()
-            .map(|m| m.content.as_str())
-            .collect::<Vec<_>>(),
-        ["first", "second", "third", "fourth"]
-    );
-    assert!(app.input.is_empty());
-    assert_eq!(app.transcript.items().len(), 4);
-    assert!(
-        app.transcript
-            .items()
-            .iter()
-            .all(|item| matches!(item, TranscriptItem::QueuedUser { .. }))
-    );
-    assert!(app.is_running);
+    assert_eq!(app.steering_messages.len(), 2);
+    assert!(app.queued_messages.is_empty());
 }
 
 #[test]
@@ -374,10 +388,7 @@ fn rejected_steer_falls_back_to_editable_queued_message() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let sender = TuiWsSender::test_new(tx);
     type_text(&mut app, "please do this", &ws_sender());
-    app.handle_key_event(
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL),
-        &sender,
-    );
+    app.handle_key_event(enter(), &sender);
     let steer_id = match app.transcript.items()[0] {
         TranscriptItem::SteeringUser {
             id,
@@ -518,4 +529,58 @@ fn char_key_types_normally_when_a_queued_message_is_focused_but_key_is_not_e_or_
 
     assert_eq!(app.input.buffer, "z");
     assert_eq!(app.queued_messages.len(), 1);
+}
+
+#[test]
+fn pending_enter_steer_survives_history_reload_and_acceptance() {
+    let (mut app, session_id) = running(SessionId::new());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    type_text(&mut app, "keep this instruction", &sender);
+    app.handle_key_event(enter(), &sender);
+    let steer_id = match rx.try_recv().unwrap() {
+        WsCommand::Steer { steer_id, .. } => steer_id,
+        other => panic!("expected steer, got {other:?}"),
+    };
+
+    app.transcript.clear();
+    app.restore_queued_transcript(SessionId::new());
+    assert!(
+        app.transcript.items().is_empty(),
+        "never restore into another session"
+    );
+    app.restore_queued_transcript(session_id);
+    app.restore_queued_transcript(session_id);
+    assert_eq!(app.transcript.items().len(), 1);
+    app.handle_server_message(WsServerMessage::SteerAccepted { steer_id }, &sender);
+    assert!(
+        matches!(&app.transcript.items()[0], TranscriptItem::SteeringUser { id, text, accepted: true } if *id == steer_id && text == "keep this instruction")
+    );
+}
+
+#[test]
+fn pending_enter_steer_survives_history_reload_and_rejection() {
+    let (mut app, session_id) = running(SessionId::new());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    type_text(&mut app, "do this next", &sender);
+    app.handle_key_event(enter(), &sender);
+    let steer_id = match rx.try_recv().unwrap() {
+        WsCommand::Steer { steer_id, .. } => steer_id,
+        other => panic!("expected steer, got {other:?}"),
+    };
+
+    app.transcript.clear();
+    app.restore_queued_transcript(session_id);
+    app.handle_server_message(
+        WsServerMessage::SteerRejected {
+            steer_id,
+            reason: "turn ended".into(),
+        },
+        &sender,
+    );
+    assert_eq!(app.queued_messages.len(), 1);
+    assert!(
+        matches!(&app.transcript.items()[0], TranscriptItem::QueuedUser { text, .. } if text == "do this next")
+    );
 }

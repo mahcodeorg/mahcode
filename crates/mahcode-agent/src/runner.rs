@@ -37,6 +37,9 @@ use mahcode_provider::{
 /// leaving the session in `thinking` forever.
 const PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Callback invoked when a message is committed to a runner's transcript.
+pub type MessageObserver = Arc<dyn Fn(&Message) + Send + Sync>;
+
 // ---------------------------------------------------------------------------
 // CancellationToken
 // ---------------------------------------------------------------------------
@@ -202,6 +205,7 @@ pub struct SessionRunner {
     messages: Vec<Message>,
     /// Optional shared live transcript for supervisors inspecting this run.
     transcript_observer: Option<Arc<RwLock<Vec<Message>>>>,
+    message_observer: Option<MessageObserver>,
 }
 
 impl SessionRunner {
@@ -224,6 +228,7 @@ impl SessionRunner {
             permission_service: None,
             messages: Vec::new(),
             transcript_observer: None,
+            message_observer: None,
         }
     }
 
@@ -244,6 +249,12 @@ impl SessionRunner {
             *snapshot = self.context_assembler.messages().to_vec();
         }
         self.transcript_observer = Some(observer);
+        self
+    }
+
+    /// Observe each committed runner message as soon as it is recorded.
+    pub fn with_message_observer(mut self, observer: MessageObserver) -> Self {
+        self.message_observer = Some(observer);
         self
     }
 
@@ -497,6 +508,9 @@ impl SessionRunner {
     /// assembler, so the next step is assembled from the full history.
     fn record_message(&mut self, message: Message) {
         self.context_assembler.push_message(message.clone());
+        if let Some(observer) = &self.message_observer {
+            observer(&message);
+        }
         self.messages.push(message);
         if let Some(observer) = &self.transcript_observer
             && let Ok(mut snapshot) = observer.write()

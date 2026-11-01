@@ -56,7 +56,7 @@ mod session_catalog;
 mod session_child_restore;
 #[path = "session_switch.rs"]
 mod session_switch;
-use session_child_restore::{apply_history_snapshot, apply_initial_session_history};
+use session_child_restore::{apply_current_history_snapshot, apply_startup_history_result};
 #[path = "skill_refresh.rs"]
 mod skill_refresh;
 #[path = "subagent_history.rs"]
@@ -240,6 +240,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let http_client = reqwest::Client::new();
     let mut app = App::new();
     app.active_session_id = Some(session_id);
+    app.sidebar_selected_session = Some(session_id);
     app.active_model = None;
     if let Ok(skills) = get_json::<Vec<SkillSuggestion>>(
         &http_client,
@@ -270,6 +271,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     // Populate the project-aware top-level session catalog for the sidebar and modal.
     if let Ok(sessions) = session_catalog::load(&http_client, &base_url).await {
         app.available_sessions = sessions;
+        app.reveal_sidebar_selection();
         if let Some((project, title)) = app
             .available_sessions
             .iter()
@@ -277,6 +279,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             .map(|session| (session.project.clone(), session.title.clone()))
         {
             if !project.trim().is_empty() {
+                project_session::remember_viewed(&project, session_id);
                 session_switch::sync_workspace(&mut app, &project);
             }
             if !title.trim().is_empty() {
@@ -324,9 +327,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         &http_client,
         &format!("{base_url}/api/sessions/{session_id}/messages"),
     )
-    .await
-    .ok();
-    apply_initial_session_history(&mut app, session_id, children, messages);
+    .await;
+    apply_startup_history_result(&mut app, session_id, children, messages);
 
     // The session the WebSocket is currently subscribed to; diverges from
     // `app.active_session_id` when the user switches sessions in a modal.
@@ -439,23 +441,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         session_switch::history_refresh_after_subscribe(&msg, app.active_session_id)
                     {
                         let revision = app.session_view_revision();
-                        let history_sender = switch_tx.clone();
-                        let history_client = http_client.clone();
-                        let history_url = base_url.clone();
-                        tokio::spawn(async move {
-                            let result = session_switch::load_session_history(
-                                &history_client,
-                                &history_url,
-                                session_id,
-                            )
-                            .await;
-                            let _ = history_sender.send((
-                                session_id,
-                                revision,
-                                session_switch::HistoryLoadKind::PostSubscribeReconciliation,
-                                result,
-                            ));
-                        });
+                        session_switch::schedule_history_load(&mut app, &switch_tx, &http_client, &base_url, session_id, revision, session_switch::HistoryLoadKind::PostSubscribeReconciliation);
                     }
                     if session_catalog::observe_message(&mut status_event_revision, &msg) {
                         session_catalog::request_refresh(&catalog_tx, http_client.clone(), base_url.clone(), &app, status_event_revision);
@@ -585,14 +571,24 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
-            Some((new_id, revision, load_kind, result)) = switch_rx.recv() => {
+            Some((new_id, revision, input_generation, request_sequence, load_kind, result)) = switch_rx.recv() => {
                 // Only apply the history load if this session is still active
                 // (the user may have switched again while the fetch flew).
                 if app.is_current_session_view(new_id, revision) {
+                    if !app.is_latest_history_request(request_sequence) {
+                        if load_kind.sends_subscribe_after_load() {
+                            sender.send(WsCommand::Subscribe { session_id: Some(new_id) });
+                        }
+                        continue;
+                    }
+                    if session_switch::history_input_changed(&app, input_generation) {
+                        session_switch::schedule_history_load(&mut app, &switch_tx, &http_client, &base_url, new_id, revision, load_kind);
+                        continue;
+                    }
                     app.session_history_loading = false;
                     match result {
                         Ok(snapshot) => {
-                            apply_history_snapshot(&mut app, new_id, revision, load_kind, snapshot);
+                            apply_current_history_snapshot(&mut app, new_id, revision, request_sequence, load_kind, snapshot);
                         }
                         Err(e) => {
                             app.transcript.push(TranscriptItem::System(format!(
@@ -629,7 +625,9 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             Some((new_id, result)) = model_rx.recv() => {
                 if app.active_session_id == Some(new_id) {
                     if let Ok(session) = result {
-                        app.is_running = session.status == mahcode_core::SessionStatus::Running;
+                        app.restore_parent_running_status(
+                            session.status == mahcode_core::SessionStatus::Running,
+                        );
                         let default_model = config
                             .selected_model()
                             .filter(|id| app.available_models.iter().any(|model| model.id == *id));
@@ -671,12 +669,10 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 /// Rebuilds parent history for unit tests, including completed child reports.
 #[cfg(test)]
 pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<MessageRecord>) {
-    use std::collections::HashSet;
-
     use self::transcript_hydration::{
         populate_transcript_from_messages_deferred_reports, reconcile_subagent_results,
     };
-
+    use std::collections::HashSet;
     let reports =
         populate_transcript_from_messages_deferred_reports(app, messages, &HashSet::new());
     reconcile_subagent_results(app, reports, &HashSet::new());

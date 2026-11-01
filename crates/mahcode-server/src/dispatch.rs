@@ -43,6 +43,9 @@ use crate::web_tools::{WebCrawlTool, WebFetchTool, WebScreenshotTool, WebSearchT
 use crate::dispatch_provider::resolve_provider;
 pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 
+#[path = "dispatch_live_persistence.rs"]
+mod live_persistence;
+
 // ---------------------------------------------------------------------------
 // dispatch_turn
 // ---------------------------------------------------------------------------
@@ -557,6 +560,8 @@ pub async fn dispatch_turn_with_messages(
     };
 
     let title_provider = Arc::clone(&provider);
+    let persistence = live_persistence::LivePersistence::new(state.db.clone(), session_id);
+    let observer = persistence.observer();
     let mut runner = SessionRunner::new(
         session,
         provider,
@@ -568,7 +573,8 @@ pub async fn dispatch_turn_with_messages(
             ..RunnerConfig::default()
         },
     )
-    .with_permission_service(state.permission_service.clone());
+    .with_permission_service(state.permission_service.clone())
+    .with_message_observer(observer);
 
     // --- 9. Run the turn -----------------------------------------------------
     let turn_start = Instant::now();
@@ -594,7 +600,7 @@ pub async fn dispatch_turn_with_messages(
         .remove(&session_id);
 
     // --- 10. Persist generated assistant messages and tool calls -------------
-    let persist_result = persist_turn_messages(&state.db, session_id, &runner);
+    let persist_result = persistence.finish(runner.messages());
 
     // --- 11. Release active controls before publishing the terminal outcome --
     state
@@ -915,55 +921,6 @@ pub(crate) fn load_session_history(
         history.extend(tool_messages);
     }
     Ok(history)
-}
-
-/// Persist every message a turn generated, skipping the user message (it was
-/// already written before the turn started), plus each assistant tool
-/// invocation and its captured output.
-fn persist_turn_messages(
-    db: &Database,
-    session_id: SessionId,
-    runner: &SessionRunner,
-) -> Result<(), ServerError> {
-    let mut tool_outputs: std::collections::HashMap<String, (String, bool)> =
-        std::collections::HashMap::new();
-    for message in runner.messages() {
-        if message.role == Role::Tool {
-            for res in &message.tool_results {
-                tool_outputs.insert(res.call_id.clone(), (res.output.clone(), res.is_error));
-            }
-        }
-    }
-
-    for message in runner.messages() {
-        match message.role {
-            Role::Assistant => {
-                db.insert_message(message)?;
-                for call in &message.tool_calls {
-                    let (result, is_error) = tool_outputs
-                        .get(&call.id)
-                        .map(|(out, err)| (Some(out.clone()), *err))
-                        .unwrap_or((None, false));
-                    db.insert_tool_call(&ToolCallRecord {
-                        id: format!("{}:{}", message.id, call.id),
-                        session_id,
-                        message_id: Some(message.id),
-                        tool_name: call.name.clone(),
-                        arguments: call.arguments.clone(),
-                        result,
-                        is_error,
-                        duration_ms: None,
-                        created_at: message.created_at,
-                    })?;
-                }
-            }
-            Role::Tool => {
-                db.insert_message(message)?;
-            }
-            Role::User | Role::System => {}
-        }
-    }
-    Ok(())
 }
 
 /// Best-effort publication of an error event for `session_id`.

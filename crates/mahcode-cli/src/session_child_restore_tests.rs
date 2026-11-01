@@ -87,6 +87,143 @@ fn parent_message(
 }
 
 #[test]
+fn startup_reconciliation_restores_parent_history_with_a_live_child() {
+    for initial_messages in [None, Some(Vec::new())] {
+        let parent = SessionId::new();
+        let child = SessionId::new();
+        let record = child_record(child, parent, "coder", "Task", "running");
+        let mut app = App::new();
+        app.active_session_id = Some(parent);
+
+        apply_initial_session_history(
+            &mut app,
+            parent,
+            Some(vec![record.clone()]),
+            initial_messages,
+        );
+        assert!(app.subagents.iter().any(|item| item.session_id == child));
+        let revision = app.session_view_revision();
+        apply_history_snapshot(
+            &mut app,
+            parent,
+            revision,
+            HistoryLoadKind::PostSubscribeReconciliation,
+            SessionHistorySnapshot {
+                messages: vec![parent_message(
+                    parent,
+                    "user",
+                    "earlier question",
+                    "2025-01-01T00:00:00Z",
+                )],
+                children: vec![record],
+                parent_status_changed_at: None,
+                parent_status: Some(SessionStatus::Running),
+            },
+        );
+
+        assert!(
+            app.transcript.items().iter().any(
+                |item| matches!(item, TranscriptItem::User(text) if text == "earlier question")
+            )
+        );
+        assert!(app.transcript.items().iter().any(|item| matches!(item, TranscriptItem::Assistant { tools, .. } if tools.iter().any(|tool| tool.subagent_session_id == Some(child)))));
+        assert_eq!(
+            app.subagents
+                .iter()
+                .filter(|item| item.session_id == child)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn startup_running_status_does_not_block_failed_history_retry() {
+    let parent = SessionId::new();
+    let child = SessionId::new();
+    let mut parent_record = child_record(parent, parent, "main", "Parent", "running");
+    parent_record.parent_session_id = None;
+    let child_record = child_record(child, parent, "coder", "Task", "running");
+    let mut app = App::new();
+    app.active_session_id = Some(parent);
+
+    apply_initial_session_history(
+        &mut app,
+        parent,
+        Some(vec![parent_record, child_record.clone()]),
+        None,
+    );
+    assert!(
+        app.is_running,
+        "composer must immediately reflect the active run"
+    );
+    assert!(!app.has_local_parent_turn());
+
+    // A second daemon metadata response can arrive before history.
+    app.restore_parent_running_status(true);
+    let revision = app.session_view_revision();
+    apply_history_snapshot(
+        &mut app,
+        parent,
+        revision,
+        HistoryLoadKind::PostSubscribeReconciliation,
+        SessionHistorySnapshot {
+            messages: vec![parent_message(
+                parent,
+                "user",
+                "earlier question",
+                "2025-01-01T00:00:00Z",
+            )],
+            children: vec![child_record],
+            parent_status_changed_at: None,
+            parent_status: Some(SessionStatus::Running),
+        },
+    );
+    assert!(app.is_running);
+    assert!(
+        app.transcript
+            .items()
+            .iter()
+            .any(|item| matches!(item, TranscriptItem::User(text) if text == "earlier question"))
+    );
+    assert!(app.transcript.items().iter().any(|item| matches!(item, TranscriptItem::Assistant { tools, .. } if tools.iter().any(|tool| tool.subagent_session_id == Some(child)))));
+}
+
+#[test]
+fn reconciliation_preserves_an_actively_streaming_parent() {
+    let parent = SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(parent);
+    app.is_running = true;
+    app.transcript
+        .push(TranscriptItem::User("local live turn".into()));
+    let revision = app.session_view_revision();
+    apply_history_snapshot(
+        &mut app,
+        parent,
+        revision,
+        HistoryLoadKind::PostSubscribeReconciliation,
+        SessionHistorySnapshot {
+            messages: vec![parent_message(
+                parent,
+                "user",
+                "older persisted turn",
+                "2025-01-01T00:00:00Z",
+            )],
+            children: Vec::new(),
+            parent_status_changed_at: None,
+            parent_status: Some(SessionStatus::Running),
+        },
+    );
+    assert!(
+        app.transcript
+            .items()
+            .iter()
+            .any(|item| matches!(item, TranscriptItem::User(text) if text == "local live turn"))
+    );
+}
+
+#[test]
 fn child_catalog_restores_live_and_finished_parent_cards_idempotently() {
     let parent_id = SessionId::new();
     let running_id = SessionId::new();
@@ -344,6 +481,7 @@ fn session_switch_places_unlinked_child_card_at_its_creation_time() {
         super::super::session_switch::SessionHistorySnapshot {
             messages: vec![before_user, before_assistant, after_assistant],
             children: vec![child],
+            parent_status_changed_at: None,
             parent_status: None,
         },
     );
@@ -409,6 +547,7 @@ fn session_switch_legacy_child_timestamp_waits_until_same_second_rows() {
         super::super::session_switch::SessionHistorySnapshot {
             messages,
             children: vec![child],
+            parent_status_changed_at: None,
             parent_status: None,
         },
     );
@@ -481,6 +620,7 @@ fn returning_to_session_keeps_resumed_child_running_despite_delivered_failure_re
         super::super::session_switch::SessionHistorySnapshot {
             messages: vec![old_report],
             children: vec![running_child],
+            parent_status_changed_at: None,
             parent_status: None,
         },
     );
@@ -571,6 +711,7 @@ fn catalog_links_same_agent_spawns_before_unordered_completion_reports() {
             // Deliberately reverse the spawn chronology; prompt matching must
             // bind IDs before report iteration order can affect the cards.
             children: vec![second_record, first_record],
+            parent_status_changed_at: None,
             parent_status: None,
         },
     );
@@ -731,6 +872,7 @@ fn terminal_parent_snapshot_settles_restored_live_run_state() {
                 "Todo persistence",
                 "completed",
             )],
+            parent_status_changed_at: None,
             parent_status: Some(SessionStatus::Idle),
         },
     );
@@ -785,4 +927,70 @@ async fn history_reload_discovers_child_record_before_parent_tool_result() {
         snapshot.children[0].title.as_deref(),
         Some("Todo persistence")
     );
+}
+
+#[test]
+fn terminal_history_requires_the_local_prompt_and_a_newer_lifecycle_update() {
+    let parent = SessionId::new();
+    let message = parent_message(parent, "user", "new work", "2026-11-01T12:00:01Z");
+    let old = message.created_at - ChronoDuration::seconds(1);
+    let later = message.created_at + ChronoDuration::seconds(1);
+    assert!(!terminal_history_contains_local_turn(
+        Some(message.id),
+        &[],
+        Some(later)
+    ));
+    assert!(!terminal_history_contains_local_turn(
+        Some(message.id),
+        std::slice::from_ref(&message),
+        Some(old)
+    ));
+    assert!(terminal_history_contains_local_turn(
+        Some(message.id),
+        &[message],
+        Some(later)
+    ));
+}
+
+#[test]
+fn older_history_result_cannot_replace_newer_complete_transcript() {
+    let session = SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(session);
+    let revision = app.session_view_revision();
+    let older = app.next_history_request();
+    let newer = app.next_history_request();
+    let snapshot = |content: &str| SessionHistorySnapshot {
+        messages: vec![parent_message(
+            session,
+            "assistant",
+            content,
+            "2026-11-01T10:00:00Z",
+        )],
+        children: vec![],
+        parent_status: Some(SessionStatus::Idle),
+        parent_status_changed_at: None,
+    };
+    assert!(apply_current_history_snapshot(
+        &mut app,
+        session,
+        revision,
+        newer,
+        HistoryLoadKind::PostSubscribeReconciliation,
+        snapshot("complete")
+    ));
+    assert!(!apply_current_history_snapshot(
+        &mut app,
+        session,
+        revision,
+        older,
+        HistoryLoadKind::PostSubscribeReconciliation,
+        snapshot("partial")
+    ));
+    assert!(app.transcript.items().iter().any(
+        |item| matches!(item, TranscriptItem::Assistant { content, .. } if content == "complete")
+    ));
+    assert!(!app.transcript.items().iter().any(
+        |item| matches!(item, TranscriptItem::Assistant { content, .. } if content == "partial")
+    ));
 }

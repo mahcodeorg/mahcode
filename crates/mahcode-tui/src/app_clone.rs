@@ -28,6 +28,7 @@ impl Clone for App {
             session_token_usage: self.session_token_usage,
             current_prompt_input_tokens: self.current_prompt_input_tokens,
             is_running: self.is_running,
+            remote_only_running: self.remote_only_running,
             provider_retry: self.provider_retry.clone(),
             animation_tick: self.animation_tick,
             session_title: self.session_title.clone(),
@@ -89,6 +90,9 @@ impl Clone for App {
                 .collect(),
             pending_assistant: self.pending_assistant.clone(),
             session_view_revision: self.session_view_revision,
+            history_input_generation: self.history_input_generation,
+            history_request_sequence: self.history_request_sequence,
+            local_turn_message_id: self.local_turn_message_id,
             session_live_snapshots: self.session_live_snapshots.clone(),
             session_live_snapshot_order: self.session_live_snapshot_order.clone(),
         }

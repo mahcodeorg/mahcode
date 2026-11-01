@@ -13,7 +13,7 @@ pub(crate) fn recover_interrupted_sessions(db: &Database) -> Result<usize, Serve
     let connection = db.conn.lock().expect("database mutex poisoned");
     connection
         .execute(
-            "UPDATE sessions SET status = 'faulted', updated_at = ?1 WHERE status = 'running'",
+            "UPDATE sessions SET status = 'faulted', updated_at = ?1, status_changed_at = ?1 WHERE status = 'running'",
             params![Utc::now().timestamp_micros()],
         )
         .map_err(Into::into)

@@ -6,6 +6,9 @@
 //! overseer execution records. Timestamps use Unix epoch integers with
 //! seconds, milliseconds, or microseconds depending on the persisted record.
 
+#[path = "db_migrations.rs"]
+mod db_migrations;
+
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -59,7 +62,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     selected_model TEXT,
     opencode_session_id TEXT,
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    status_changed_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -146,6 +150,8 @@ pub struct SessionRecord {
     pub opencode_session_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(default)]
+    pub status_changed_at: Option<DateTime<Utc>>,
 }
 
 /// A persisted message record.
@@ -304,6 +310,10 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         opencode_session_id: row.get(7)?,
         created_at: timestamp_to_datetime(row.get::<_, i64>(8)?)?,
         updated_at: timestamp_to_datetime(row.get::<_, i64>(9)?)?,
+        status_changed_at: row
+            .get::<_, Option<i64>>(10)?
+            .map(timestamp_to_datetime)
+            .transpose()?,
     })
 }
 
@@ -429,44 +439,7 @@ impl Database {
              PRAGMA busy_timeout = 5000;\n",
         )?;
         conn.execute_batch(SCHEMA)?;
-        let has_selected_model = {
-            let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
-            let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
-            columns
-                .collect::<rusqlite::Result<Vec<_>>>()?
-                .iter()
-                .any(|name| name == "selected_model")
-        };
-        if !has_selected_model {
-            conn.execute("ALTER TABLE sessions ADD COLUMN selected_model TEXT", [])?;
-        }
-        let has_opencode_session_id = {
-            let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
-            let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
-            columns
-                .collect::<rusqlite::Result<Vec<_>>>()?
-                .iter()
-                .any(|name| name == "opencode_session_id")
-        };
-        if !has_opencode_session_id {
-            conn.execute(
-                "ALTER TABLE sessions ADD COLUMN opencode_session_id TEXT",
-                [],
-            )?;
-        }
-        let missing_session_ids = {
-            let mut statement =
-                conn.prepare("SELECT id FROM sessions WHERE opencode_session_id IS NULL")?;
-            statement
-                .query_map([], |row| row.get::<_, Uuid>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        for session_id in missing_session_ids {
-            conn.execute(
-                "UPDATE sessions SET opencode_session_id = ?1 WHERE id = ?2 AND opencode_session_id IS NULL",
-                params![mahcode_core::opencode_session_id(), session_id],
-            )?;
-        }
+        db_migrations::migrate_sessions(&conn)?;
         Ok(Database {
             conn: Mutex::new(conn),
         })
@@ -590,7 +563,7 @@ impl Database {
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();
         match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at, status_changed_at
              FROM sessions WHERE id = ?1",
             params![id.0],
             session_from_row,
@@ -612,7 +585,7 @@ impl Database {
         let rows: Vec<SessionRecord> = match project_id {
             Some(pid) => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at, status_changed_at
                      FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
@@ -620,7 +593,7 @@ impl Database {
             }
             None => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at, status_changed_at
                      FROM sessions ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?
@@ -638,7 +611,7 @@ impl Database {
     ) -> Result<(), ServerError> {
         let conn = self.lock();
         let changed = conn.execute(
-            "UPDATE sessions SET status = ?1, updated_at = ?2 WHERE id = ?3",
+            "UPDATE sessions SET status = ?1, updated_at = ?2, status_changed_at = ?2 WHERE id = ?3",
             params![
                 status_to_string(status),
                 Utc::now().timestamp_micros(),
@@ -741,11 +714,16 @@ impl Database {
         message: &Message,
     ) -> Result<MessageInsertResult, ServerError> {
         let conn = self.lock();
+        let token_usage = message
+            .token_usage
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         let changed = conn.execute(
             "INSERT OR IGNORE INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![message.id.0, message.session_id.0, role_to_string(message.role), message.content,
-                message.thinking, None::<String>, message.created_at.timestamp_micros()],
+                message.thinking, token_usage, message.created_at.timestamp_micros()],
         )?;
         if changed == 1 {
             return Ok(MessageInsertResult::Inserted);

@@ -332,7 +332,13 @@ pub(super) fn insert_child_card_near_spawn(
         duration: None,
     };
     if let Some(index) = transcript_index {
+        let index = index.min(app.transcript.items().len());
         app.transcript.insert_at(index, item);
+        if let Some(pending) = app.pending_assistant.as_mut()
+            && pending.transcript_index >= index
+        {
+            pending.transcript_index += 1;
+        }
     } else {
         app.transcript.push(item);
     }

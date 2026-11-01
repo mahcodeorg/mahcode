@@ -85,3 +85,51 @@ fn session_equal_timestamps_keep_microsecond_precision() {
     assert_eq!(stored.created_at, timestamp);
     assert_eq!(stored.updated_at, timestamp);
 }
+
+#[test]
+fn status_timestamp_changes_only_for_status_updates() {
+    let db = Database::open_in_memory().unwrap();
+    let project = ProjectRecord {
+        id: "status-time-project".into(),
+        path: "/tmp/status-time-project".into(),
+        name: "status-time-project".into(),
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project).unwrap();
+    let session = Session::new("coder", &project.id, None);
+    db.insert_session(&session).unwrap();
+    assert!(
+        db.get_session(&session.id)
+            .unwrap()
+            .unwrap()
+            .status_changed_at
+            .is_none()
+    );
+    db.update_session_status(&session.id, SessionStatus::Running)
+        .unwrap();
+    let running = db
+        .get_session(&session.id)
+        .unwrap()
+        .unwrap()
+        .status_changed_at
+        .unwrap();
+    db.update_session_selected_model(&session.id, Some("model"))
+        .unwrap();
+    assert_eq!(
+        db.get_session(&session.id)
+            .unwrap()
+            .unwrap()
+            .status_changed_at,
+        Some(running)
+    );
+    db.update_session_status(&session.id, SessionStatus::Idle)
+        .unwrap();
+    assert!(
+        db.get_session(&session.id)
+            .unwrap()
+            .unwrap()
+            .status_changed_at
+            .unwrap()
+            >= running
+    );
+}

@@ -934,3 +934,56 @@ fn running_session_delete_is_disabled_in_sidebar() {
     assert!(app.active_modal.is_none());
     assert!(app.status_hint.as_deref().unwrap().contains("running"));
 }
+
+#[test]
+fn restored_selection_is_visible_in_short_sidebar_and_manual_scroll_is_respected() {
+    let mut app = App::new();
+    app.available_sessions = (0..20)
+        .map(|i| session(&format!("Session {i:02}"), "/project", "idle"))
+        .collect();
+    let target = app.available_sessions[15].id;
+    app.active_session_id = Some(target);
+    app.sidebar_selected_session = Some(target);
+    app.reveal_sidebar_selection(); // Before the first frame has established a height.
+    let area = Rect::new(0, 0, 40, 10);
+    let mut buffer = Buffer::empty(area);
+    let draw = |app: &App, buffer: &mut Buffer| {
+        render(
+            area,
+            buffer,
+            SidebarRenderState {
+                theme: &app.theme,
+                sessions: &app.available_sessions,
+                filter: &app.sidebar_filter,
+                selected: app.sidebar_selected_session,
+                active: app.active_session_id,
+                focused: false,
+                tick: 0,
+                scroll: app.sidebar_scroll,
+            },
+        )
+    };
+    draw(&app, &mut buffer);
+    let text = buffer
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>();
+    assert!(
+        text.contains("Session 15"),
+        "restored session should be visible"
+    );
+
+    app.sidebar_scroll = 0; // User deliberately browses to the beginning.
+    let mut buffer = Buffer::empty(area);
+    draw(&app, &mut buffer);
+    let text = buffer
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>();
+    assert!(
+        text.contains("Session 00"),
+        "manual scrolling should remain in place"
+    );
+}

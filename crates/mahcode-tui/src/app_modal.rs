@@ -417,6 +417,7 @@ pub(crate) fn trigger_compaction(app: &mut App, ws_sender: &crate::TuiWsSender) 
         session_id,
         model: app.active_model.clone(),
     });
+    app.mark_local_parent_turn();
     app.is_running = true;
 }
 
@@ -971,7 +972,6 @@ pub(crate) fn open_rename_modal(app: &mut App) {
     );
     app.active_modal = Some(TuiModal::Question(question));
 }
-
 /// Renames the active session (or just the displayed title when no session
 /// is active), keeps the sessions-modal list in sync, and queues the rename
 /// for persistence to the daemon store.
