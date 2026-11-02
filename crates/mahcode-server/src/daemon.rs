@@ -244,14 +244,65 @@ pub async fn start_server(
         );
     }
     let transcript_mgr = Arc::new(TranscriptManager::new(&config.transcripts_dir));
-    let discovered_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, mahcode_provider::DiscoveredModel>>> = Arc::default();
-    if let Ok(agy_models) = mahcode_provider::discover_antigravity_models().await {
-        if let Ok(mut map) = discovered_models.write() {
-            for model in agy_models {
-                map.insert(model.id.clone(), model);
+    let mut initial_discovered = std::collections::BTreeMap::new();
+    for (id, name) in mahcode_provider::KNOWN_ANTIGRAVITY_MODELS {
+        let key = format!("antigravity/{id}");
+        initial_discovered.insert(
+            key.clone(),
+            mahcode_provider::DiscoveredModel {
+                id: key,
+                name: (*name).to_string(),
+                base_url: "cli://agy".to_string(),
+                context_window_tokens: None,
+            },
+        );
+    }
+    for (id, name) in mahcode_provider::KNOWN_OPENCODE_FREE_MODELS {
+        let key = (*id).to_string();
+        initial_discovered.insert(
+            key.clone(),
+            mahcode_provider::DiscoveredModel {
+                id: key,
+                name: (*name).to_string(),
+                base_url: "cli://opencode".to_string(),
+                context_window_tokens: None,
+            },
+        );
+    }
+    let discovered_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, mahcode_provider::DiscoveredModel>>> =
+        Arc::new(std::sync::RwLock::new(initial_discovered));
+
+    let bg_discovered = Arc::clone(&discovered_models);
+    tokio::spawn(async move {
+        let (agy_res, opencode_res) = tokio::join!(
+            mahcode_provider::discover_antigravity_models(),
+            mahcode_provider::discover_opencode_free_models(),
+        );
+
+        let mut fresh = std::collections::BTreeMap::new();
+        if let Ok(models) = agy_res {
+            for model in models {
+                fresh.insert(model.id.clone(), model);
             }
         }
-    }
+        if let Ok(models) = opencode_res {
+            for model in models {
+                let key = if model.id.starts_with("opencode/") {
+                    model.id.clone()
+                } else {
+                    format!("opencode/{}", model.id)
+                };
+                fresh.insert(key, model);
+            }
+        }
+        if !fresh.is_empty() {
+            if let Ok(mut map) = bg_discovered.write() {
+                for (id, model) in fresh {
+                    map.insert(id, model);
+                }
+            }
+        }
+    });
     let state = AppState {
         db,
         transcript_mgr,

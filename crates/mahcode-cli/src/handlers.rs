@@ -160,7 +160,10 @@ pub async fn handle_web(
     runtime_config.server_port = Some(port);
 
     ensure_daemon_running(&runtime_config, DAEMON_STARTUP_TIMEOUT)?;
-    refresh_model_catalog(&format!("http://{host}:{port}")).await;
+    let bg_url = format!("http://{host}:{port}");
+    tokio::spawn(async move {
+        refresh_model_catalog(&bg_url).await;
+    });
 
     if !no_open {
         open_browser(&url)
@@ -207,7 +210,10 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
 
     let base_url = format!("http://{host}:{port}");
-    refresh_model_catalog(&base_url).await;
+    let bg_base = base_url.clone();
+    tokio::spawn(async move {
+        refresh_model_catalog(&bg_base).await;
+    });
     validate_model_override(&base_url, config.model_override.as_deref()).await?;
     let ws_url = format!("ws://{host}:{port}/api/ws");
 
@@ -240,28 +246,6 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     app.active_session_id = Some(session_id);
     app.sidebar_selected_session = Some(session_id);
     app.active_model = None;
-    if let Ok(skills) = get_json::<Vec<SkillSuggestion>>(
-        &http_client,
-        &format!("{base_url}/api/sessions/{session_id}/skills"),
-    )
-    .await
-    {
-        app.set_available_skills(skills);
-    }
-    if let Ok(statuses) = get_json::<Vec<mahcode_server::mcp_client::McpServerStatus>>(
-        &http_client,
-        &format!("{base_url}/api/sessions/{session_id}/mcp"),
-    )
-    .await
-    {
-        app.mcp_servers = statuses
-            .into_iter()
-            .map(|s| {
-                let active = s.status.to_lowercase().contains("connected");
-                mahcode_tui::McpStatusRow::new(s.name, s.status, active)
-            })
-            .collect();
-    }
 
     // Telemetry is visible by default on wide terminals (≥120 columns).
     if let Ok((cols, _rows)) = terminal_size() {
@@ -280,8 +264,42 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     }
     session_switch::refresh_git_branch(&mut app);
 
+    // Render initial frame immediately so the user sees the TUI instantly with zero black screen.
+    let _ = terminal.draw(|f| app.render(f));
+
+    let skills_url = format!("{base_url}/api/sessions/{session_id}/skills");
+    let mcp_url = format!("{base_url}/api/sessions/{session_id}/mcp");
+    let models_url = format!("{base_url}/api/models");
+    let session_url = format!("{base_url}/api/sessions/{session_id}");
+    let sessions_url = format!("{base_url}/api/sessions");
+    let messages_url = format!("{base_url}/api/sessions/{session_id}/messages");
+
+    // Fetch startup metadata concurrently.
+    let (skills_res, mcp_res, sessions_res, models_res, session_rec_res, children_res, messages_res) = tokio::join!(
+        get_json::<Vec<SkillSuggestion>>(&http_client, &skills_url),
+        get_json::<Vec<mahcode_server::mcp_client::McpServerStatus>>(&http_client, &mcp_url),
+        session_catalog::load(&http_client, &base_url),
+        get_json::<Vec<ModelApiInfo>>(&http_client, &models_url),
+        get_json::<SessionRecord>(&http_client, &session_url),
+        get_json::<Vec<SessionRecord>>(&http_client, &sessions_url),
+        get_json::<Vec<MessageRecord>>(&http_client, &messages_url),
+    );
+
+    if let Ok(skills) = skills_res {
+        app.set_available_skills(skills);
+    }
+    if let Ok(statuses) = mcp_res {
+        app.mcp_servers = statuses
+            .into_iter()
+            .map(|s| {
+                let active = s.status.to_lowercase().contains("connected");
+                mahcode_tui::McpStatusRow::new(s.name, s.status, active)
+            })
+            .collect();
+    }
+
     // Populate the project-aware top-level session catalog for the sidebar and modal.
-    if let Ok(sessions) = session_catalog::load(&http_client, &base_url).await {
+    if let Ok(sessions) = sessions_res {
         app.available_sessions = sessions;
         app.reveal_sidebar_selection();
         if let Some((project, title)) = app
@@ -300,9 +318,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         }
     }
 
-    if let Ok(models) =
-        get_json::<Vec<ModelApiInfo>>(&http_client, &format!("{base_url}/api/models")).await
-    {
+    if let Ok(models) = models_res {
         app.available_models = models
             .into_iter()
             .map(|model| ModelSummary {
@@ -315,13 +331,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         let configured_default = config
             .selected_model()
             .filter(|id| app.available_models.iter().any(|model| model.id == *id));
-        let saved_model = get_json::<SessionRecord>(
-            &http_client,
-            &format!("{base_url}/api/sessions/{session_id}"),
-        )
-        .await
-        .ok()
-        .and_then(|record| record.selected_model);
+        let saved_model = session_rec_res.ok().and_then(|record| record.selected_model);
         apply_session_model(
             &mut app,
             config.model_override.as_deref().or(saved_model.as_deref()),
@@ -331,16 +341,12 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
     // The child catalog is applied before parent reports so an earlier run's
     // delivered failure cannot overwrite a resumed child's Running status.
-    let children =
-        get_json::<Vec<SessionRecord>>(&http_client, &format!("{base_url}/api/sessions"))
-            .await
-            .ok();
-    let messages = get_json::<Vec<MessageRecord>>(
-        &http_client,
-        &format!("{base_url}/api/sessions/{session_id}/messages"),
-    )
-    .await;
-    apply_startup_history_result(&mut app, session_id, children, messages);
+    apply_startup_history_result(&mut app, session_id, children_res.ok(), messages_res);
+
+    // Redraw immediately after applying startup metadata.
+    terminal
+        .draw(|f| app.render(f))
+        .map_err(|e| CliError::Tui(e.to_string()))?;
 
     // The session the WebSocket is currently subscribed to; diverges from
     // `app.active_session_id` when the user switches sessions in a modal.
@@ -784,7 +790,6 @@ pub async fn handle_run(
     let host = config.server_host();
     let port = config.server_port();
     let base_url = format!("http://{host}:{port}");
-    refresh_model_catalog(&base_url).await;
     validate_model_override(&base_url, config.model_override.as_deref()).await?;
     let ws_url = format!("ws://{host}:{port}/api/ws");
     let session_id = match continued_session {

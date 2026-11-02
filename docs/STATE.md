@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.9 delivered.
+**Current Status:** Phase 10 complete — Unit 10.10 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.10 delivered. Optimized startup latency and eliminated black screen in `mc` / `mahcode tui` and `mahcode run`. Daemon immediately pre-populates in-memory catalogs with known static models (0ms), offloading dynamic `agy models` and `opencode models` subprocess discovery to a detached background task. TUI offloads model catalog refresh to a background worker, draws the initial frame immediately upon switching to alternate screen (eliminating black screen), and parallelizes all startup metadata fetches (`skills`, `mcp`, `sessions`, `models`, `session_record`, `messages`) using `tokio::join!`. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.9 delivered. Implemented `OpencodeFreeAdapter` and `OpencodeFreeProvider` using the generic `CliStreamProvider` subprocess streaming abstraction in `mahcode-provider`. Free OpenCode models (`opencode/*`, e.g. `big-pickle`, `deepseek-v4.1-flash-free`, `beam-free`) now execute locally through the `opencode` CLI (`opencode run --format json --thinking --auto`) via piped stdin and parsed NDJSON stdout (streaming reasoning into `StreamChunk::Thinking` and text into `StreamChunk::Content`), resolving HTTP 403 authorization failures on the public endpoint. `opencode-go/*` models remain untouched and continue routing through the standard OpenAI HTTP provider. Model refresh discovers both Antigravity and OpenCode free models. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
