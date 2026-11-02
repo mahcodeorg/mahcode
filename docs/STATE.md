@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.16 delivered.
+**Current Status:** Phase 10 complete — Unit 10.17 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.17 delivered. Fixed TUI freezing, slow typing, and buffered unfreeze burst during streaming execution. Added `TuiWsClient::try_next` to batch-drain all in-flight WebSocket chunks before triggering a redraw. In `mahcode-cli/src/handlers.rs`, added `biased;` to `tokio::select!` and prioritized terminal user events (`events.next()`) as the first branch with immediate forced redraws (`force_draw = true`), ensuring keystrokes, scrolling, and clicks are never starved or delayed during high-throughput token floods. Throttled periodic streaming redraws to ~30 FPS (`MIN_STREAM_FRAME_INTERVAL = 30ms`), eliminating PTY stdout buffer saturation and blocking `libc::write` in crossterm `stdout.flush()`. Extracted `session_server_message.rs` (79 lines) to maintain modular file boundaries under 1,000 lines. Added unit and regression tests in `client_tests.rs` and `handlers_throttle_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (529+ tests, full workspace green), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.16 delivered. Fixed empty-composer `Cmd+Backspace` session deletion, restored idle cursor blinking animation in TUI, and resolved race condition in CLI stream provider stderr drain. In `mahcode-tui/src/app_sessions_sidebar.rs`, lifted the `app.sidebar_visible && area_is_visible` requirement so pressing `Cmd+Backspace` (`KeyModifiers::SUPER`), `Ctrl+Backspace` (`KeyModifiers::CONTROL`), `Ctrl+U`, or `Ctrl+H` when the composer input is empty immediately triggers the session delete confirmation modal even when the sessions sidebar is closed. In `mahcode-cli/src/handlers.rs`, restored smooth ~2 Hz caret blinking across composer and modal search bars during idle states by dirtying the render loop when `tick % 15 == 0`. In `mahcode-provider/src/cli_stream_provider.rs`, tracked the child process stderr reader `JoinHandle` and awaited it upon child exit before inspecting `captured_stderr.lock()`, ensuring error diagnostics reliably capture complete stderr output. Added unit tests in `app_sessions_sidebar_tests.rs`, `handlers_tests.rs`, and `config_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (524+ tests in tui/cli, full workspace green), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 

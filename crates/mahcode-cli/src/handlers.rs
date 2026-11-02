@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::size as terminal_size;
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::SessionId;
 use mahcode_server::{DaemonConfig, MessageRecord, SessionRecord, default_data_dir, start_server};
 use mahcode_tui::{
     App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, TranscriptItem, TuiEvent,
@@ -41,6 +41,21 @@ const WS_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Tick rate of the TUI event loop: 33 ms ≈ 30 FPS, which keeps the
 /// gradient running animation fluid instead of stuttering at 4 FPS.
 const TUI_TICK_RATE: Duration = Duration::from_millis(33);
+/// Minimum interval between screen redraws while streaming server deltas.
+/// Prevents flooding stdout and starving the Tokio event loop.
+pub(crate) const MIN_STREAM_FRAME_INTERVAL: Duration = Duration::from_millis(30);
+
+/// Decides whether the TUI should redraw this tick. Redraws immediately
+/// when `force_draw` is true (e.g. on user typing or clicks), or when
+/// `dirty` is set and at least `min_interval` has elapsed since the last draw.
+pub(crate) fn should_render_frame(
+    dirty: bool,
+    force_draw: bool,
+    elapsed_since_last_draw: Duration,
+    min_interval: Duration,
+) -> bool {
+    dirty && (force_draw || elapsed_since_last_draw >= min_interval)
+}
 
 #[path = "project_session.rs"]
 mod project_session;
@@ -63,6 +78,9 @@ use session_child_restore::{apply_current_history_snapshot, apply_startup_histor
 mod skill_refresh;
 #[path = "subagent_history.rs"]
 mod subagent_history;
+#[path = "session_server_message.rs"]
+mod session_server_message;
+use session_server_message::{ServerMessageContext, process_server_message};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -441,62 +459,22 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         };
 
     let mut dirty = true;
+    let mut force_draw = true;
+    let mut last_draw = std::time::Instant::now();
 
     loop {
-        if dirty {
+        if should_render_frame(dirty, force_draw, last_draw.elapsed(), MIN_STREAM_FRAME_INTERVAL) {
             terminal
                 .draw(|frame| app.render(frame))
                 .map_err(|e| CliError::Tui(e.to_string()))?;
             dirty = false;
+            force_draw = false;
+            last_draw = std::time::Instant::now();
         }
 
         tokio::select! {
-            msg = client.next() => match msg {
-                Some(msg) => {
-                    let completed_child = match &msg {
-                        WsServerMessage::Event(SystemEvent::SubagentCompleted {
-                            parent_session_id,
-                            child_session_id,
-                            ..
-                        }) => Some((*parent_session_id, *child_session_id)),
-                        _ => None,
-                    };
-                    // Subscribe is the server's completion-report delivery
-                    // barrier. Refresh history after its acknowledgement so
-                    // reports committed between the first GET and subscribe
-                    // are reconciled into the transcript and drawer.
-                    if let Some(session_id) =
-                        session_switch::history_refresh_after_subscribe(&msg, app.active_session_id)
-                    {
-                        let revision = app.session_view_revision();
-                        session_switch::schedule_history_load(&mut app, &switch_tx, &http_client, &base_url, session_id, revision, session_switch::HistoryLoadKind::PostSubscribeReconciliation);
-                    }
-                    if session_catalog::observe_message(&mut status_event_revision, &msg) {
-                        session_catalog::request_refresh(&catalog_tx, http_client.clone(), base_url.clone(), &app, status_event_revision);
-                    }
-                    if let Some(session_id) =
-                        skill_refresh::completed_active_session(&msg, app.active_session_id)
-                    {
-                        skill_refresh.request(session_id);
-                        session_switch::refresh_mcp(
-                            session_id,
-                            http_client.clone(),
-                            base_url.clone(),
-                            mcp_tx.clone(),
-                        );
-                    }
-                    app.handle_server_message(msg, &sender);
-                    if let Some((parent_id, child_id)) = completed_child
-                        && app.active_session_id == Some(parent_id)
-                        && subagent_history::selected_child(&app) == Some(child_id)
-                    {
-                        child_history.request_visible(&app, true);
-                    }
-                    dirty = true;
-                }
-                None => break, // client shut down: the daemon is gone
-            },
-            _ = catalog_status_refresh.tick() => session_catalog::request_running_refresh(&app, &catalog_tx, http_client.clone(), base_url.clone(), status_event_revision),
+            biased;
+
             event = events.next() => match event {
                 Ok(TuiEvent::Key(key)) => {
                     if tui_should_quit(key, &app) {
@@ -619,6 +597,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         &mut skill_refresh,
                     );
                     child_history.request_visible(&app, false);
+                    force_draw = true;
                     dirty = true;
                 }
                 Ok(TuiEvent::Mouse(mouse)) => {
@@ -647,10 +626,12 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         &mut skill_refresh,
                     );
                     child_history.request_visible(&app, false);
+                    force_draw = true;
                     dirty = true;
                 }
                 Ok(TuiEvent::Resize(columns, _)) => {
                     app.handle_terminal_resize(columns);
+                    force_draw = true;
                     dirty = true;
                 }
                 Ok(TuiEvent::Tick) => {
@@ -665,10 +646,34 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 }
                 Ok(TuiEvent::Paste(text)) => {
                     app.handle_paste(&text);
+                    force_draw = true;
                     dirty = true;
                 }
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
+            msg = client.next() => match msg {
+                Some(msg) => {
+                    let mut ctx = ServerMessageContext {
+                        app: &mut app,
+                        sender: &sender,
+                        switch_tx: &switch_tx,
+                        http_client: &http_client,
+                        base_url: &base_url,
+                        catalog_tx: &catalog_tx,
+                        status_event_revision: &mut status_event_revision,
+                        skill_refresh: &mut skill_refresh,
+                        mcp_tx: &mcp_tx,
+                        child_history: &mut child_history,
+                    };
+                    process_server_message(&mut ctx, msg);
+                    while let Ok(next_msg) = client.try_next() {
+                        process_server_message(&mut ctx, next_msg);
+                    }
+                    dirty = true;
+                }
+                None => break, // client shut down: the daemon is gone
+            },
+            _ = catalog_status_refresh.tick() => session_catalog::request_running_refresh(&app, &catalog_tx, http_client.clone(), base_url.clone(), status_event_revision),
             Some((new_id, revision, input_generation, request_sequence, load_kind, result)) = switch_rx.recv() => {
                 // Only apply the history load if this session is still active
                 // (the user may have switched again while the fetch flew).

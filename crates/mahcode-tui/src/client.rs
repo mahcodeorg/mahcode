@@ -263,6 +263,31 @@ impl TuiWsClient {
     pub async fn next(&mut self) -> Option<WsServerMessage> {
         self.rx.recv().await
     }
+
+    /// Try to receive the next inbound server message without awaiting.
+    ///
+    /// Drains any messages buffered in the channel, allowing the caller to
+    /// batch updates before triggering expensive redraws.
+    pub fn try_next(&mut self) -> Result<WsServerMessage, tokio::sync::mpsc::error::TryRecvError> {
+        self.rx.try_recv()
+    }
+
+    /// Create an in-memory client for testing message draining and dispatching.
+    #[doc(hidden)]
+    pub fn test_channel() -> (
+        mpsc::UnboundedSender<WsServerMessage>,
+        Self,
+        mpsc::UnboundedReceiver<WsCommand>,
+    ) {
+        let (msg_tx, msg_rx) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let client = Self {
+            rx: msg_rx,
+            cmd_tx,
+            _task: tokio::spawn(async {}),
+        };
+        (msg_tx, client, cmd_rx)
+    }
 }
 
 impl Stream for TuiWsClient {

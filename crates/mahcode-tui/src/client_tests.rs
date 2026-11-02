@@ -855,3 +855,20 @@ async fn sender_clone_delivers_over_one_connection() {
         .expect("server task completes")
         .expect("server task did not panic");
 }
+
+#[tokio::test]
+async fn try_next_drains_queued_messages_without_blocking() {
+    let (tx, mut client, _cmd_rx) = TuiWsClient::test_channel();
+    tx.send(WsServerMessage::Pong).unwrap();
+    tx.send(WsServerMessage::Subscribed { session_id: None }).unwrap();
+
+    assert_eq!(client.try_next().unwrap(), WsServerMessage::Pong);
+    assert_eq!(
+        client.try_next().unwrap(),
+        WsServerMessage::Subscribed { session_id: None }
+    );
+    assert_eq!(
+        client.try_next().unwrap_err(),
+        tokio::sync::mpsc::error::TryRecvError::Empty
+    );
+}

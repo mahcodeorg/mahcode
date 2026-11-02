@@ -951,3 +951,6 @@ fn caret_blink_triggers_every_15_ticks_when_idle() {
     // In 60 ticks (~2s at 30 FPS), caret phase transitions 4 times (every ~500ms)
     assert_eq!(dirty_ticks, 4);
 }
+
+#[path = "handlers_throttle_tests.rs"]
+mod handlers_throttle_tests;
