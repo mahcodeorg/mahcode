@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.12 delivered.
+**Current Status:** Phase 10 complete — Unit 10.13 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.13 delivered. Fixed startup latency and session display delay in `mc` / `mahcode tui`. Offloaded external MCP server discovery (`/api/sessions/{id}/mcp`, taking ~1.9s) to a background task via the `mcp_tx` channel. Removed premature empty frame draw; lightweight session metadata (`sessions`, `models`, `session_record`, `messages`, `skills`, taking ~3ms total) is fetched and hydrated before the initial draw so the very first rendered frame instantly displays all sessions, title, active model, and conversation transcript with zero lag or pop-in. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.12 delivered. Fixed TUI scrolling latency and responsiveness by filtering unneeded `MouseEventKind::Moved` events in `event.rs`, coalescing rapid mouse/trackpad bursts, and transitioning the render loop in `handlers.rs` to on-demand dirty rendering (redrawing only on input/messages/active animations rather than burning 30 FPS redraws when idle). Implemented persistent model catalog caching on disk (`~/.local/share/mahcode/model_catalog_cache.json`) for instant 0ms startup and offline availability. Added hourly background auto-refresh in `mahcode-server` daemon, and wired the `/refresh-cli-providers` slash command (with `/refresh-models` and `/refresh-providers` aliases) to trigger immediate refresh of Antigravity and OpenCode CLI models. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 

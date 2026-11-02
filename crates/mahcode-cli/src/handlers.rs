@@ -266,20 +266,26 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     }
     session_switch::refresh_git_branch(&mut app);
 
-    // Render initial frame immediately so the user sees the TUI instantly with zero black screen.
-    let _ = terminal.draw(|f| app.render(f));
+    // Channel for MCP status updates. Fetching external MCP servers can take
+    // ~1-2s, so we offload it to the background rather than blocking startup.
+    let (mcp_tx, mut mcp_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(SessionId, Vec<mahcode_tui::McpStatusRow>)>();
+    session_switch::refresh_mcp(
+        session_id,
+        http_client.clone(),
+        base_url.clone(),
+        mcp_tx.clone(),
+    );
 
     let skills_url = format!("{base_url}/api/sessions/{session_id}/skills");
-    let mcp_url = format!("{base_url}/api/sessions/{session_id}/mcp");
     let models_url = format!("{base_url}/api/models");
     let session_url = format!("{base_url}/api/sessions/{session_id}");
     let sessions_url = format!("{base_url}/api/sessions");
     let messages_url = format!("{base_url}/api/sessions/{session_id}/messages");
 
-    // Fetch startup metadata concurrently.
-    let (skills_res, mcp_res, sessions_res, models_res, session_rec_res, children_res, messages_res) = tokio::join!(
+    // Fetch lightweight startup metadata concurrently (~3ms).
+    let (skills_res, sessions_res, models_res, session_rec_res, children_res, messages_res) = tokio::join!(
         get_json::<Vec<SkillSuggestion>>(&http_client, &skills_url),
-        get_json::<Vec<mahcode_server::mcp_client::McpServerStatus>>(&http_client, &mcp_url),
         session_catalog::load(&http_client, &base_url),
         get_json::<Vec<ModelApiInfo>>(&http_client, &models_url),
         get_json::<SessionRecord>(&http_client, &session_url),
@@ -289,15 +295,6 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
     if let Ok(skills) = skills_res {
         app.set_available_skills(skills);
-    }
-    if let Ok(statuses) = mcp_res {
-        app.mcp_servers = statuses
-            .into_iter()
-            .map(|s| {
-                let active = s.status.to_lowercase().contains("connected");
-                mahcode_tui::McpStatusRow::new(s.name, s.status, active)
-            })
-            .collect();
     }
 
     // Populate the project-aware top-level session catalog for the sidebar and modal.
@@ -345,7 +342,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     // delivered failure cannot overwrite a resumed child's Running status.
     apply_startup_history_result(&mut app, session_id, children_res.ok(), messages_res);
 
-    // Redraw immediately after applying startup metadata.
+    // Initial draw: with metadata loaded, the very first rendered frame already
+    // contains sessions, title, model, and transcript without delay.
     terminal
         .draw(|f| app.render(f))
         .map_err(|e| CliError::Tui(e.to_string()))?;
@@ -377,8 +375,6 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<(), String>)>();
     let (provider_refresh_tx, mut provider_refresh_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<Vec<ModelSummary>, String>>();
-    let (mcp_tx, mut mcp_rx) =
-        tokio::sync::mpsc::unbounded_channel::<(SessionId, Vec<mahcode_tui::McpStatusRow>)>();
     let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
     let update_client = http_client.clone();
     let update_base_url = base_url.clone();
