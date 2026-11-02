@@ -538,6 +538,12 @@ impl App {
 
         // ---- modal overlay ----
         if let Some(modal) = &self.active_modal {
+            let chat_modal_area = Rect::new(
+                areas.input.x,
+                areas.transcript.y,
+                areas.input.width,
+                areas.status.y.saturating_sub(areas.transcript.y),
+            );
             ModalWidget {
                 modal,
                 theme: &self.theme,
@@ -546,6 +552,7 @@ impl App {
                 available_sessions: &self.available_sessions,
                 available_models: &self.available_models,
                 tick: self.input.tick,
+                chat_area: Some(chat_modal_area),
             }
             .render(area, buf);
         }

@@ -464,25 +464,20 @@ pub(super) fn render_question(
 /// Returns a bottom-anchored sheet sized to its content, clipped to the
 /// area above the one-row status bar and its preceding gap.
 pub(super) fn question_rect(area: Rect, question: &QuestionState) -> Rect {
-    // Align the sheet rail with the transcript's one-column inset instead of
-    // centering it independently of chat cards.
-    let x = area
-        .x
-        .saturating_add(1)
-        .min(area.x.saturating_add(area.width));
-    let width = area.width.saturating_sub(2);
+    let x = area.x;
+    let width = area.width;
     let content_width = width.saturating_sub(5).max(1);
     let rows = question_lines(question, content_width)
         .iter()
         .map(|line| wrapped_rows(line, content_width))
         .sum::<u16>();
-    let available = area.height.saturating_sub(2);
+    let available = area.height.saturating_sub(1);
     let vertical_padding = if question.preview { 1 } else { 2 };
     let height = rows.saturating_add(vertical_padding).min(available);
     Rect::new(
         x,
         area.y
-            .saturating_add(area.height.saturating_sub(2).saturating_sub(height)),
+            .saturating_add(area.height.saturating_sub(1).saturating_sub(height)),
         width,
         height,
     )

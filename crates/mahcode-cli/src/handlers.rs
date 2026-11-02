@@ -44,7 +44,9 @@ const TUI_TICK_RATE: Duration = Duration::from_millis(33);
 
 #[path = "project_session.rs"]
 mod project_session;
-use project_session::{create_session_for_current_project, resolve_or_create_session};
+use project_session::{
+    create_session_for_current_project, create_session_for_project_dir, resolve_or_create_session,
+};
 #[path = "model_discovery.rs"]
 mod model_discovery;
 use model_discovery::{
@@ -506,8 +508,37 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
 
                     if app.pending_session_create {
                         app.pending_session_create = false;
-                        match create_session_for_current_project(&base_url, "Interactive Session").await {
+                        let target_dir = app
+                            .sidebar_selected_session
+                            .or(app.active_session_id)
+                            .and_then(|id| {
+                                app.available_sessions
+                                    .iter()
+                                    .find(|session| session.id == id)
+                            })
+                            .map(|session| session.project.trim())
+                            .filter(|project| !project.is_empty())
+                            .map(std::path::PathBuf::from)
+                            .or_else(|| {
+                                let trimmed = app.cwd.trim();
+                                if !trimmed.is_empty() {
+                                    Some(std::path::PathBuf::from(trimmed))
+                                } else {
+                                    None
+                                }
+                            });
+                        match create_session_for_project_dir(
+                            &base_url,
+                            "Interactive Session",
+                            target_dir.as_deref(),
+                        )
+                        .await
+                        {
                             Ok(session_id) => {
+                                if let Some(dir) = target_dir {
+                                    app.cwd = dir.to_string_lossy().to_string();
+                                    app.git_branch.clear();
+                                }
                                 app.active_session_id = Some(session_id);
                                 app.session_title = "Interactive Session".to_string();
                                 app.pending_session_switch = Some(session_id);
@@ -517,7 +548,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             }
                             Err(error) => {
                                 app.pending_session_create = true;
-                                app.status_hint = Some(format!("Could not create project session: {error}"));
+                                app.status_hint =
+                                    Some(format!("Could not create project session: {error}"));
                                 app.status_hint_ttl = 90;
                             }
                         }

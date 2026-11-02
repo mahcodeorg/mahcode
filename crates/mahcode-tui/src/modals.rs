@@ -137,6 +137,8 @@ pub struct ModalWidget<'a> {
     pub available_models: &'a [ModelSummary],
     /// Render tick used to blink the search caret.
     pub tick: u64,
+    /// Chat column area used to align bottom-sheet modals with the chat column.
+    pub chat_area: Option<Rect>,
 }
 
 impl<'a> ModalWidget<'a> {
@@ -147,8 +149,12 @@ impl<'a> ModalWidget<'a> {
     fn popup_rect(&self, area: Rect) -> Rect {
         match self.modal {
             TuiModal::ModelPicker | TuiModal::Sessions => modal_rect(area, 75, 70, 76, 86, 20, 26),
-            TuiModal::Question(question) => question_modal::question_rect(area, question),
-            TuiModal::Permission(prompt) => permission_modal::permission_rect(area, prompt),
+            TuiModal::Question(question) => {
+                question_modal::question_rect(self.chat_area.unwrap_or(area), question)
+            }
+            TuiModal::Permission(prompt) => {
+                permission_modal::permission_rect(self.chat_area.unwrap_or(area), prompt)
+            }
             _ => modal_rect(area, 80, 65, 40, area.width, 10, area.height),
         }
     }

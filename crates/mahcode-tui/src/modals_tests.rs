@@ -23,6 +23,7 @@ fn render_modal(modal: &TuiModal, area: Rect) -> Buffer {
         available_sessions: &[],
         available_models: &[],
         tick: 0,
+        chat_area: None,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -189,6 +190,7 @@ fn help_modal_clears_backdrop_around_content() {
         available_sessions: &[],
         available_models: &[],
         tick: 0,
+        chat_area: None,
     };
     Widget::render(widget, area, &mut buf);
 
@@ -342,9 +344,9 @@ fn question_modal_is_full_width_bottom_sheet_above_status_row() {
         false,
     );
     let popup = question_modal::question_rect(area, &state);
-    assert_eq!(popup.x, area.x + 1);
-    assert_eq!(popup.width, area.width - 2);
-    assert_eq!(popup.y + popup.height, area.y + area.height - 2);
+    assert_eq!(popup.x, area.x);
+    assert_eq!(popup.width, area.width);
+    assert_eq!(popup.y + popup.height, area.y + area.height - 1);
 
     let buf = render_modal(&TuiModal::Question(state), area);
     let rail = &buf[(popup.x, popup.y)];
@@ -352,7 +354,7 @@ fn question_modal_is_full_width_bottom_sheet_above_status_row() {
     assert_eq!(rail.fg, theme().border_active);
     assert!(buf_text(&buf).contains("Questions"));
     assert!(buf_text(&buf).contains("first detail"));
-    // The two bottom rows remain available for the composer gap and status.
+    // The bottom row remains available for the status row.
     let bottom = &buf[(area.x, area.y + area.height - 1)];
     assert_eq!(bottom.symbol(), " ");
 }
@@ -373,8 +375,8 @@ fn question_modal_clips_long_option_lists_to_available_bottom_viewport() {
     );
     state.focused = 7;
     let popup = question_modal::question_rect(area, &state);
-    assert!(popup.height <= area.height - 2);
-    assert_eq!(popup.y + popup.height, area.height - 2);
+    assert!(popup.height < area.height);
+    assert_eq!(popup.y + popup.height, area.height - 1);
 
     // Rendering remains clipped to the screen-sized panel and does not panic
     // even when the focused item is below the first visible options.
@@ -432,4 +434,27 @@ fn modal_title_falls_back_to_variant_name() {
 
     let buf = render_modal(&TuiModal::Overseer, Rect::new(0, 0, 60, 20));
     assert!(buf_text(&buf).contains("Overseer Recipes"));
+}
+
+#[test]
+fn modal_widget_scopes_question_and_permission_to_chat_area() {
+    let terminal_area = Rect::new(0, 0, 120, 40);
+    let chat_area = Rect::new(30, 0, 90, 39);
+    let state = QuestionState::single("Confirm", "Proceed?", vec!["Yes".into(), "No".into()]);
+    let modal = TuiModal::Question(state);
+    let widget = ModalWidget {
+        modal: &modal,
+        theme: &theme(),
+        filter: "",
+        selected: 0,
+        available_sessions: &[],
+        available_models: &[],
+        tick: 0,
+        chat_area: Some(chat_area),
+    };
+    let popup = widget.popup_rect(terminal_area);
+    assert_eq!(popup.x, chat_area.x);
+    assert_eq!(popup.width, chat_area.width);
+    assert!(popup.y >= chat_area.y);
+    assert_eq!(popup.y + popup.height, chat_area.y + chat_area.height - 1);
 }

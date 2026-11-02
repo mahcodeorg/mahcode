@@ -392,16 +392,14 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_list_focused = false;
         return true;
     }
-    // Some terminal/OS combinations report Mac Cmd+Backspace as plain
-    // Backspace (or Ctrl+H). With an empty composer those keys cannot edit
-    // anything, so let them open the selected session's confirmation even
-    // when Chat has focus. Never steal Backspace while the composer contains
-    // text or the session search owns focus.
+    // Cmd+Backspace (or Ctrl+Backspace / Ctrl+H) with an empty composer
+    // opens the selected session's confirmation even when Chat has focus.
+    // Plain Backspace or plain Delete must NEVER trigger session deletion in chat.
+    // Never steal Backspace while the composer contains text or session search has focus.
     let empty_composer_delete = app.input.buffer.is_empty()
         && !app.sidebar_search_focused
         && matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
-        && (key.modifiers.is_empty()
-            || key.modifiers.contains(KeyModifiers::SUPER)
+        && (key.modifiers.contains(KeyModifiers::SUPER)
             || key.modifiers.contains(KeyModifiers::CONTROL));
     let empty_composer_control_h = app.input.buffer.is_empty()
         && !app.sidebar_search_focused
@@ -416,12 +414,11 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         }
         return true;
     }
-    // Terminals differ in how they encode the Mac delete key: Cmd+Backspace
-    // may arrive as Delete, Backspace, or Ctrl+H. Backspace and Ctrl+H are
-    // safe here because this branch only runs while the session list owns
-    // focus.
-    let delete_shortcut = key.code == KeyCode::Delete
-        || key.code == KeyCode::Backspace
+    // In the session list, plain Backspace or plain Delete must NOT trigger deletion.
+    // Require Cmd+Backspace or Ctrl+Backspace (or Ctrl+H / Cmd+H).
+    let delete_shortcut = matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
+        && (key.modifiers.contains(KeyModifiers::SUPER)
+            || key.modifiers.contains(KeyModifiers::CONTROL))
         || (matches!(key.code, KeyCode::Char('h' | 'H'))
             && key
                 .modifiers
@@ -737,7 +734,7 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
     }
     if vertical.footer_rows >= 2 {
         lines.push(Line::from(Span::styled(
-            "del/bksp: delete selected",
+            "cmd+bksp: delete selected",
             Style::default().fg(theme.text_muted),
         )));
     }

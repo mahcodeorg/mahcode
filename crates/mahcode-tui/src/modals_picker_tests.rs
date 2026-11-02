@@ -86,6 +86,7 @@ fn render_model_picker(area: Rect, filter: &str, selected: usize) -> Buffer {
         available_sessions: &[],
         available_models: &demo_models(),
         tick: 0,
+        chat_area: None,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -106,6 +107,7 @@ fn render_sessions(
         available_sessions,
         available_models: &[],
         tick: 0,
+        chat_area: None,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -125,6 +127,7 @@ fn draw_modal_frame(terminal: &mut Terminal<TestBackend>, modal: &TuiModal) {
                 available_sessions: &sessions,
                 available_models: &models,
                 tick: 0,
+                chat_area: None,
             }
             .render(frame.area(), frame.buffer_mut());
         })
@@ -259,6 +262,7 @@ fn model_picker_search_caret_blinks_with_the_session_search_caret() {
         available_sessions: &demo_sessions(),
         available_models: &[],
         tick: 20,
+        chat_area: None,
     };
     Widget::render(widget, area, &mut buf);
 

@@ -41,14 +41,22 @@ pub(super) async fn resolve_or_create_session(base_url: &str) -> Result<SessionI
     Ok(session.id)
 }
 
-/// Create a one-shot `run` session attached to the directory where Mahcode
-/// was invoked. This avoids the daemon-global fallback project.
-pub(super) async fn create_session_for_current_project(
+/// Create a session attached to a specific project directory (or the current working directory).
+pub(super) async fn create_session_for_project_dir(
     base_url: &str,
     prompt: &str,
+    project_dir: Option<&Path>,
 ) -> Result<SessionId, CliError> {
     let client = reqwest::Client::new();
-    let project = resolve_or_create_project(&client, base_url).await?;
+    let project = match project_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => resolve_or_create_project_for_dir(&client, base_url, dir).await?,
+        None => {
+            let cwd = std::env::current_dir().map_err(|error| {
+                CliError::Daemon(format!("failed to read current directory: {error}"))
+            })?;
+            resolve_or_create_project_for_dir(&client, base_url, &cwd).await?
+        }
+    };
     let title = prompt
         .chars()
         .take(50)
@@ -68,27 +76,35 @@ pub(super) async fn create_session_for_current_project(
     Ok(session.id)
 }
 
-/// Find or register the project for the process working directory.
+/// Create a one-shot `run` session attached to the directory where Mahcode
+/// was invoked. This avoids the daemon-global fallback project.
+pub(super) async fn create_session_for_current_project(
+    base_url: &str,
+    prompt: &str,
+) -> Result<SessionId, CliError> {
+    create_session_for_project_dir(base_url, prompt, None).await
+}
+
+/// Find or register the project for a specific directory.
 ///
 /// Project identity is path-based. Canonicalizing both sides avoids creating
 /// duplicate projects when the same directory is entered through a symlink.
-async fn resolve_or_create_project(
+pub(super) async fn resolve_or_create_project_for_dir(
     client: &reqwest::Client,
     base_url: &str,
+    dir: &Path,
 ) -> Result<ProjectRecord, CliError> {
-    let cwd = std::env::current_dir()
-        .map_err(|error| CliError::Daemon(format!("failed to read current directory: {error}")))?;
-    let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    let target = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let projects: Vec<ProjectRecord> =
         get_json(client, &format!("{base_url}/api/projects")).await?;
     if let Some(project) = projects.into_iter().find(|project| {
         let path = std::path::PathBuf::from(&project.path);
-        std::fs::canonicalize(&path).unwrap_or(path) == cwd
+        std::fs::canonicalize(&path).unwrap_or(path) == target
     }) {
         return Ok(project);
     }
 
-    let name = cwd
+    let name = target
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("mahcode-project")
@@ -96,9 +112,18 @@ async fn resolve_or_create_project(
     post_json(
         client,
         &format!("{base_url}/api/projects"),
-        &json!({ "path": cwd, "name": name }),
+        &json!({ "path": target, "name": name }),
     )
     .await
+}
+
+async fn resolve_or_create_project(
+    client: &reqwest::Client,
+    base_url: &str,
+) -> Result<ProjectRecord, CliError> {
+    let cwd = std::env::current_dir()
+        .map_err(|error| CliError::Daemon(format!("failed to read current directory: {error}")))?;
+    resolve_or_create_project_for_dir(client, base_url, &cwd).await
 }
 
 /// Select only parent sessions belonging to this project. A stale saved value
