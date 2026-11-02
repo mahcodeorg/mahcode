@@ -33,6 +33,8 @@ use crate::dispatch::{
 /// history remains intact), and emits [`SystemEvent::CompactionCompleted`] with
 /// recalculated token counts.
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
+    let lock = state.db.turn_lock(session_id);
+    let _guard = lock.lock().await;
     let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
         Ok(id) => id,
         Err(error) => {

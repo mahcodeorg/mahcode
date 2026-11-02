@@ -21,6 +21,7 @@
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
 pub mod assets;
+mod background_reaction;
 pub mod child_control_tools;
 pub mod daemon;
 pub mod db;

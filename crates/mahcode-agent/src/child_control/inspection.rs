@@ -56,7 +56,60 @@ pub(super) fn bounded_message_projection(
     message: &Message,
     max_bytes: usize,
 ) -> Result<ChildInspectionMessage, String> {
-    let text_limit = (max_bytes / 16).clamp(16, 4_096);
+    // Leave enough room for a single long assistant result when the caller
+    // narrows `limit` to one. The server's final serializer still enforces the
+    // overall 64 KiB response cap and can shorten unusually large projections.
+    let text_limit = (max_bytes / 2).clamp(16, 48 * 1024);
+    let projected = full_projection(message, text_limit);
+    if serialized_len(&projected)? <= max_bytes {
+        return Ok(projected);
+    }
+
+    // Preserve the message's full shape for tighter per-message budgets by
+    // shrinking each text field together before resorting to dropping tool
+    // calls/results. This matters when inspecting many messages at once: an
+    // equal per-message share can be too small for the initial projection,
+    // even though a compact projection of all fields would fit.
+    let mut lower = 0;
+    let mut upper = text_limit;
+    let mut best_full = None;
+    while lower <= upper {
+        let candidate_limit = lower + (upper - lower) / 2;
+        let candidate = full_projection(message, candidate_limit);
+        if serialized_len(&candidate)? <= max_bytes {
+            best_full = Some(candidate);
+            lower = candidate_limit + 1;
+        } else if candidate_limit == 0 {
+            break;
+        } else {
+            upper = candidate_limit - 1;
+        }
+    }
+    if let Some(projected) = best_full {
+        return Ok(projected);
+    }
+
+    // If the envelope plus non-text structure itself exceeds the budget, use
+    // a smaller content-only projection as a last resort.
+    let mut lower = 0;
+    let mut upper = text_limit;
+    let mut best_fit = None;
+    while lower <= upper {
+        let content_limit = lower + (upper - lower) / 2;
+        let fallback = fallback_projection(message, content_limit);
+        if serialized_len(&fallback)? <= max_bytes {
+            best_fit = Some(fallback);
+            lower = content_limit + 1;
+        } else if content_limit == 0 {
+            break;
+        } else {
+            upper = content_limit - 1;
+        }
+    }
+    best_fit.ok_or_else(|| "inspection byte limit cannot fit message metadata".to_string())
+}
+
+fn full_projection(message: &Message, text_limit: usize) -> ChildInspectionMessage {
     let mut report = TruncationReport::default();
     let mut remaining_nodes = 8;
     let projected = Message {
@@ -99,15 +152,13 @@ pub(super) fn bounded_message_projection(
     report.omitted_entries += message.tool_calls.len().saturating_sub(2);
     report.omitted_entries += message.tool_results.len().saturating_sub(2);
     let truncation = report.into_metadata();
-    let projected = ChildInspectionMessage {
+    ChildInspectionMessage {
         message: projected,
         truncation,
-    };
-
-    if serialized_len(&projected)? <= max_bytes {
-        return Ok(projected);
     }
+}
 
+fn fallback_projection(message: &Message, content_limit: usize) -> ChildInspectionMessage {
     let mut report = TruncationReport::default();
     let fallback = Message {
         id: message.id,
@@ -115,7 +166,7 @@ pub(super) fn bounded_message_projection(
         role: message.role,
         content: report.text(
             &message.content,
-            bounded_text(&message.content, max_bytes / 16),
+            bounded_text(&message.content, content_limit),
         ),
         tool_calls: Vec::new(),
         tool_results: Vec::new(),
@@ -126,14 +177,9 @@ pub(super) fn bounded_message_projection(
     report.omitted_entries += message.tool_calls.len() + message.tool_results.len();
     report.omitted_fields += usize::from(message.thinking.is_some());
     report.omitted_fields += usize::from(message.token_usage.is_some());
-    let fallback = ChildInspectionMessage {
+    ChildInspectionMessage {
         message: fallback,
         truncation: report.into_metadata(),
-    };
-    if serialized_len(&fallback)? <= max_bytes {
-        Ok(fallback)
-    } else {
-        Err("inspection byte limit cannot fit message metadata".to_string())
     }
 }
 

@@ -44,7 +44,7 @@ impl AsyncTool for AgentTool {
     }
 
     fn description(&self) -> &str {
-        "List or search configured agent profiles. Provide either query or pattern, never both. Query searches names and descriptions; pattern is a glob matched only against canonical agent names. Use this before delegating to an agent named by the user or a loaded skill; pass the discovered canonical name to spawn_agent. Returns metadata only, never agent instructions."
+        "List or search configured agent profiles. Provide either query or pattern, never both. Query searches names and descriptions, including multi-word queries matched term by term; pattern is a glob matched only against canonical agent names. Use this before delegating to an agent named by the user or a loaded skill; pass the discovered canonical name to spawn_agent. Returns metadata only, never agent instructions."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -53,7 +53,7 @@ impl AsyncTool for AgentTool {
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Optional case-insensitive search over agent names and descriptions; exact, substring, and close typo matches are returned in that order. Do not combine with pattern."
+                    "description": "Optional case-insensitive search over agent names and descriptions; multi-word queries match terms independently, with exact phrases, substrings, and strong term matches preferred. Do not combine with pattern."
                 },
                 "pattern": {
                     "type": "string",
@@ -173,6 +173,38 @@ fn agent_match_rank(name: &str, description: &str, query: &str) -> Option<(u8, u
         return Some((1, 0));
     }
 
+    let query_terms = unique_terms(query);
+    if query_terms.len() > 1 {
+        let name_terms = terms(&name);
+        let description_terms = terms(&description);
+        let mut matched_terms = 0;
+        let mut name_matches = 0;
+        let mut match_cost = 0;
+
+        for query_term in &query_terms {
+            let name_cost = best_term_match(query_term, &name_terms);
+            let description_cost = best_term_match(query_term, &description_terms);
+            let best_cost = name_cost.into_iter().chain(description_cost).min();
+            if let Some(cost) = best_cost {
+                matched_terms += 1;
+                match_cost += cost;
+                if name_cost.is_some() {
+                    name_matches += 1;
+                }
+            }
+        }
+
+        // Requiring two terms and at least half the query to match keeps broad
+        // words such as "code review" from returning every configured agent.
+        if matched_terms < 2 || matched_terms * 2 < query_terms.len() {
+            return None;
+        }
+
+        let unmatched_terms = query_terms.len() - matched_terms;
+        let name_penalty = usize::from(name_matches == 0) * 3;
+        return Some((2, unmatched_terms * 100 + match_cost + name_penalty));
+    }
+
     let query_chars: Vec<_> = query.chars().collect();
     let threshold = (query_chars.len() / 3).max(1);
     let best = name
@@ -184,6 +216,52 @@ fn agent_match_rank(name: &str, description: &str, query: &str) -> Option<(u8, u
         .filter(|distance| *distance <= threshold)
         .min()?;
     Some((2, best))
+}
+
+fn unique_terms(value: &str) -> Vec<String> {
+    let mut output = Vec::new();
+    for term in terms(value) {
+        if !output.contains(&term) {
+            output.push(term);
+        }
+    }
+    output
+}
+
+fn terms(value: &str) -> Vec<String> {
+    value
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|term| !term.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Exact terms are preferred, followed by prefixes and then conservative typo
+/// correction. Very short words are never fuzzily matched to avoid noise.
+fn best_term_match(query: &str, candidates: &[String]) -> Option<usize> {
+    let query_chars: Vec<_> = query.chars().collect();
+    candidates
+        .iter()
+        .filter_map(|candidate| {
+            if candidate == query {
+                return Some(0);
+            }
+            let candidate_char_count = candidate.chars().count();
+            if query_chars.len() >= 3
+                && candidate_char_count >= 3
+                && (candidate.starts_with(query) || query.starts_with(candidate))
+            {
+                return Some(1);
+            }
+            if query_chars.len() < 4 {
+                return None;
+            }
+            let candidate_chars: Vec<_> = candidate.chars().collect();
+            let threshold = if query_chars.len() >= 8 { 2 } else { 1 };
+            let distance = levenshtein(&query_chars, &candidate_chars);
+            (distance <= threshold).then_some(distance)
+        })
+        .min()
 }
 
 fn levenshtein(left: &[char], right: &[char]) -> usize {

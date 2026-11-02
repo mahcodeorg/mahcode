@@ -55,3 +55,76 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     }
     Ok(())
 }
+
+// Existing reports predate automatic reactions and must not wake old sessions.
+pub(super) fn migrate_reaction_markers(conn: &Connection) -> Result<(), ServerError> {
+    let exists = {
+        let mut statement = conn.prepare("PRAGMA table_info(pending_subagent_results)")?;
+        let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+        columns
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "reacted_at")
+    };
+    if !exists {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
+            "ALTER TABLE pending_subagent_results ADD COLUMN reacted_at INTEGER",
+            [],
+        )?;
+        tx.execute(
+            "UPDATE pending_subagent_results SET reacted_at = ?1 WHERE delivered_at IS NOT NULL",
+            [Utc::now().timestamp()],
+        )?;
+        tx.commit()?;
+    }
+    let has_started = {
+        let mut statement = conn.prepare("PRAGMA table_info(pending_subagent_results)")?;
+        let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+        columns
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "reaction_started_at")
+    };
+    if !has_started {
+        conn.execute(
+            "ALTER TABLE pending_subagent_results ADD COLUMN reaction_started_at INTEGER",
+            [],
+        )?;
+    }
+    let has_report_id = {
+        let mut statement = conn.prepare("PRAGMA table_info(pending_subagent_results)")?;
+        let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+        columns
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "reaction_report_id")
+    };
+    if !has_report_id {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
+            "ALTER TABLE pending_subagent_results ADD COLUMN reaction_report_id TEXT",
+            [],
+        )?;
+        tx.execute(
+            "UPDATE pending_subagent_results SET reaction_report_id = lower(hex(randomblob(16)))",
+            [],
+        )?;
+        tx.commit()?;
+    }
+    let has_message_id = {
+        let mut statement = conn.prepare("PRAGMA table_info(pending_subagent_results)")?;
+        let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+        columns
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "reaction_message_id")
+    };
+    if !has_message_id {
+        conn.execute(
+            "ALTER TABLE pending_subagent_results ADD COLUMN reaction_message_id TEXT",
+            [],
+        )?;
+    }
+    Ok(())
+}

@@ -396,6 +396,7 @@ fn overseer_run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OverseerRu
 pub struct Database {
     /// `pub(crate)` so sibling tests can assert PRAGMAs directly.
     pub(crate) conn: Mutex<Connection>,
+    turn_locks: Mutex<std::collections::HashMap<SessionId, std::sync::Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Database {
@@ -440,9 +441,20 @@ impl Database {
         )?;
         conn.execute_batch(SCHEMA)?;
         db_migrations::migrate_sessions(&conn)?;
+        db_migrations::migrate_reaction_markers(&conn)?;
         Ok(Database {
             conn: Mutex::new(conn),
+            turn_locks: Mutex::new(std::collections::HashMap::new()),
         })
+    }
+
+    pub(crate) fn turn_lock(&self, id: SessionId) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+        self.turn_locks
+            .lock()
+            .expect("turn locks poisoned")
+            .entry(id)
+            .or_default()
+            .clone()
     }
 
     /// Lock the shared connection, panicking if the mutex was poisoned.

@@ -323,11 +323,31 @@ pub async fn start_server(
             )
         }),
     };
-    let router = build_router(state);
-
-    // 3. Bind and serve.
+    // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "mahcode server listening");
+    let reaction_state = state.clone();
+    let reaction_scheduler = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        let mut tasks = tokio::task::JoinSet::new();
+        loop {
+            interval.tick().await;
+            while tasks.try_join_next().is_some() {}
+            match reaction_state.db.parents_needing_reaction() {
+                Ok(parents) => {
+                    for parent in parents {
+                        let state = reaction_state.clone();
+                        tasks.spawn(async move {
+                            crate::background_reaction::dispatch_background_reaction(state, parent)
+                                .await
+                        });
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "failed to load pending subagent reactions"),
+            }
+        }
+    });
+    let router = build_router(state);
 
     // 4. Shutdown: explicit channel wins; otherwise wait for signals.
     let shutdown = async move {
@@ -338,10 +358,12 @@ pub async fn start_server(
         wait_for_shutdown_signal().await;
     };
 
-    serve(listener, router)
+    let result = serve(listener, router)
         .with_graceful_shutdown(shutdown)
         .await
-        .map_err(|e| ServerError::Io(io::Error::other(e.to_string())))?;
+        .map_err(|e| ServerError::Io(io::Error::other(e.to_string())));
+    reaction_scheduler.abort();
+    result?;
     Ok(())
 }
 

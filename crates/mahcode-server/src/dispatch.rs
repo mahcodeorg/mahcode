@@ -220,6 +220,19 @@ pub async fn dispatch_turn_with_messages(
     ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     batch_id: Option<MessageId>,
 ) {
+    let lock = state.db.turn_lock(session_id);
+    let _guard = lock.lock().await;
+    dispatch_turn_locked(state, session_id, messages, model, ack_tx, batch_id).await;
+}
+
+pub(crate) async fn dispatch_turn_locked(
+    state: AppState,
+    session_id: SessionId,
+    messages: Vec<(String, Option<MessageId>)>,
+    model: Option<String>,
+    ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    batch_id: Option<MessageId>,
+) {
     let is_question_resume = messages.is_empty();
     let user_content = messages
         .first()
@@ -312,6 +325,21 @@ pub async fn dispatch_turn_with_messages(
         }
     };
 
+    let reaction_snapshot = match state.db.reaction_snapshot(&session_id) {
+        Ok(reports) => reports
+            .into_iter()
+            .filter(|(_, message_id)| history.iter().any(|message| message.id == *message_id))
+            .map(|(report_id, _)| report_id)
+            .collect::<Vec<_>>(),
+        Err(error) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to check subagent reports: {error}"),
+            );
+            return;
+        }
+    };
     let current_title = session_record.title.as_deref().unwrap_or("").trim();
     let is_placeholder_title = current_title.eq_ignore_ascii_case("Interactive Session")
         || current_title.eq_ignore_ascii_case("New session");
@@ -606,6 +634,19 @@ pub async fn dispatch_turn_with_messages(
     }
     let persist_result = persistence.finish(runner.messages());
 
+    if turn_result.is_ok() && persist_result.is_ok() && !reaction_snapshot.is_empty() {
+        if let Err(error) = state
+            .db
+            .acknowledge_reactions(&session_id, &reaction_snapshot)
+        {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to acknowledge subagent reports: {error}"),
+            );
+        }
+    }
+
     // --- 11. Release active controls before publishing the terminal outcome --
     state
         .active_steers
@@ -772,6 +813,8 @@ pub async fn dispatch_answer_question(
     call_id: String,
     answer: String,
 ) {
+    let lock = state.db.turn_lock(session_id);
+    let _guard = lock.lock().await;
     match state
         .db
         .answer_question_call(&session_id, message_id, &call_id, &answer)
@@ -788,8 +831,7 @@ pub async fn dispatch_answer_question(
                     return;
                 }
             };
-            dispatch_turn_with_messages(state, session_id, Vec::new(), selected_model, None, None)
-                .await;
+            dispatch_turn_locked(state, session_id, Vec::new(), selected_model, None, None).await;
         }
         Ok(false) => publish_error(
             &state.event_bus,
