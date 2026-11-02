@@ -13,7 +13,7 @@ use tracing::debug;
 use crate::cli_stream_provider::{CliStreamAdapter, CliStreamProvider};
 use crate::error::ProviderError;
 use crate::model_catalog::DiscoveredModel;
-use crate::types::{CompletionRequest, StreamChunk};
+use crate::types::{CompletionRequest, StreamChunk, ToolCallDelta};
 
 /// Known free OpenCode models available for discovery and offline fallback.
 pub const KNOWN_OPENCODE_FREE_MODELS: &[(&str, &str)] = &[
@@ -256,6 +256,62 @@ pub fn parse_opencode_stdout_line(line: &str) -> Result<Vec<StreamChunk>, Provid
                 if !text.is_empty() {
                     return Ok(vec![StreamChunk::Content(text.to_string())]);
                 }
+            }
+            Ok(Vec::new())
+        }
+        "tool_use" | "tool_call" => {
+            let part = val.get("part");
+            let tool_name = part
+                .and_then(|p| p.get("tool").or_else(|| p.get("name")))
+                .and_then(|v| v.as_str())
+                .or_else(|| {
+                    val.get("tool")
+                        .or_else(|| val.get("name"))
+                        .and_then(|v| v.as_str())
+                });
+
+            let call_id = part
+                .and_then(|p| p.get("callID").or_else(|| p.get("id")))
+                .and_then(|v| v.as_str())
+                .or_else(|| {
+                    val.get("callID")
+                        .or_else(|| val.get("id"))
+                        .and_then(|v| v.as_str())
+                });
+
+            let arguments_delta = part
+                .and_then(|p| {
+                    p.get("input")
+                        .or_else(|| p.get("arguments"))
+                        .or_else(|| p.get("args"))
+                })
+                .or_else(|| {
+                    val.get("input")
+                        .or_else(|| val.get("arguments"))
+                        .or_else(|| val.get("args"))
+                })
+                .map(|args| {
+                    if let Some(s) = args.as_str() {
+                        s.to_string()
+                    } else {
+                        serde_json::to_string(args).unwrap_or_default()
+                    }
+                })
+                .unwrap_or_default();
+
+            let index = part
+                .and_then(|p| p.get("index"))
+                .or_else(|| val.get("index"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
+
+            if tool_name.is_some() || !arguments_delta.is_empty() {
+                return Ok(vec![StreamChunk::ToolCall(ToolCallDelta {
+                    index,
+                    id: call_id.map(str::to_string),
+                    name: tool_name.map(str::to_string),
+                    arguments_delta,
+                })]);
             }
             Ok(Vec::new())
         }

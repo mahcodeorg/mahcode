@@ -36,3 +36,6 @@ mod app_queued_tests;
 
 #[path = "app_retry_tests.rs"]
 mod app_retry_tests;
+
+#[path = "app_step_splitting_tests.rs"]
+mod app_step_splitting_tests;

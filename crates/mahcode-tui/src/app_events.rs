@@ -1,6 +1,6 @@
 use mahcode_core::{SessionId, SessionStatus, SystemEvent};
 
-use super::{App, OverseerRunInfo, PendingTool, STATUS_HINT_TTL, app_modal};
+use super::{App, OverseerRunInfo, PendingAssistant, PendingTool, STATUS_HINT_TTL, app_modal};
 use crate::modals::{PermissionPromptState, QuestionOption, QuestionState, TuiModal};
 use crate::widgets::{ThinkingState, ToolCardState};
 use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
@@ -144,7 +144,14 @@ impl App {
                         message_id, delta, ..
                     } => {
                         self.clear_provider_retry();
-                        let pending = self.ensure_pending(message_id);
+                        let should_split = self.pending_assistant.as_ref().is_some_and(|p| {
+                            !p.content.is_empty() || !p.tools.is_empty()
+                        });
+                        let pending = if should_split {
+                            self.split_pending_step(message_id)
+                        } else {
+                            self.ensure_pending(message_id)
+                        };
                         match &mut pending.thinking {
                             Some(thinking) => thinking.thinking.push_str(&delta),
                             None => pending.thinking = Some(ThinkingState::new(delta)),
@@ -158,7 +165,15 @@ impl App {
                         if delta.is_empty() {
                             return;
                         }
-                        let pending = self.ensure_pending(message_id);
+                        let should_split = self
+                            .pending_assistant
+                            .as_ref()
+                            .is_some_and(|p| !p.tools.is_empty());
+                        let pending = if should_split {
+                            self.split_pending_step(message_id)
+                        } else {
+                            self.ensure_pending(message_id)
+                        };
                         // As soon as content tokens stream, the thinking trace
                         // is done: freeze the `+ Thought` timer.
                         pending.thinking = match pending.thinking.take() {
@@ -417,5 +432,40 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Finalizes the current in-progress assistant card (freezing thinking timer and recording duration)
+    /// and starts a new `PendingAssistant` / `TranscriptItem::Assistant` for the subsequent step.
+    pub(crate) fn split_pending_step(
+        &mut self,
+        message_id: mahcode_core::MessageId,
+    ) -> &mut PendingAssistant {
+        if let Some(prev) = self.pending_assistant.take() {
+            let thinking = prev.thinking.map(|t| t.finish());
+            let item = TranscriptItem::Assistant {
+                content: prev.content,
+                thinking,
+                tools: prev.tools.into_iter().map(|tool| tool.card).collect(),
+                duration: Some(prev.started_at.elapsed()),
+            };
+            self.transcript.replace_at(prev.transcript_index, item);
+        }
+        let index = self.transcript.push(TranscriptItem::Assistant {
+            content: String::new(),
+            thinking: None,
+            tools: Vec::new(),
+            duration: None,
+        });
+        self.pending_assistant = Some(PendingAssistant {
+            message_id,
+            content: String::new(),
+            thinking: None,
+            tools: Vec::new(),
+            transcript_index: index,
+            started_at: std::time::Instant::now(),
+        });
+        self.pending_assistant
+            .as_mut()
+            .expect("pending assistant was just created")
     }
 }

@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.14 delivered.
+**Current Status:** Phase 10 complete — Unit 10.15 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.15 delivered. Fixed multi-step thinking block aggregation and tool-call streaming for CLI providers. In `mahcode-tui/src/app_events.rs`, `ThinkingDelta` and `TokenDelta` now detect when a prior step has already produced visible text content or tool executions, splitting into a fresh `TranscriptItem::Assistant` card (`App::split_pending_step`) rather than merging subsequent thoughts into the completed block above. In `mahcode-provider/src/opencode_free.rs`, added `"tool_use"` and `"tool_call"` NDJSON stdout parsing to `StreamChunk::ToolCall(ToolCallDelta)`, while keeping prompt compilation clean and unpolluted without injecting artificial preamble directives. Added unit tests in `opencode_free_tests.rs` and `app_step_splitting_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.14 delivered. Resolved session deletion keybindings, question modal layout alignment, and `/new` session project scoping. Plain Backspace or Delete no longer triggers delete confirmation in chat or the session sidebar list; requires `Cmd+Backspace` (`KeyModifiers::SUPER`) or `Ctrl+Backspace` (`KeyModifiers::CONTROL`), and footer hint was updated to `"cmd+bksp: delete selected"`. Bottom-sheet modals (`TuiModal::Question` and `TuiModal::Permission`) are now strictly scoped to `chat_area` (`areas.input.x`, `areas.transcript.y`, `areas.input.width`, `areas.status.y - areas.transcript.y`) rather than spanning from terminal column 0 across the sidebar, ensuring the cyan rail and question text align with chat text margins and leave the sidebar unobstructed. The `/new` slash command and session creation in `mahcode-cli` now resolves and creates projects matching the active/selected session directory or `app.cwd` (`create_session_for_project_dir`), rather than always defaulting to `std::env::current_dir()`. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 

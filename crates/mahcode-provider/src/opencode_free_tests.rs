@@ -8,6 +8,7 @@ use crate::opencode_free::{
     friendly_name_for_opencode_model, is_opencode_free_model, parse_opencode_models_output,
     parse_opencode_stdout_line, resolve_opencode_binary,
 };
+use crate::types::ToolCallDelta;
 
 #[test]
 fn test_resolve_opencode_binary_custom_override() {
@@ -32,6 +33,19 @@ fn test_compile_prompt_single_user_message() {
     );
     let prompt = compile_prompt(&req);
     assert_eq!(prompt, "Hello from mahcode");
+}
+
+#[test]
+fn test_compile_prompt_does_not_inject_artificial_directives() {
+    let session = SessionId::new();
+    let req = CompletionRequest::new(
+        "opencode/big-pickle",
+        vec![Message::user(session, "Build a subagent")],
+    );
+    let prompt = compile_prompt(&req);
+    assert_eq!(prompt, "Build a subagent");
+    assert!(!prompt.contains("CRITICAL SYSTEM DIRECTIVE"));
+    assert!(!prompt.contains("You are mahcode"));
 }
 
 #[test]
@@ -60,6 +74,7 @@ fn test_compile_prompt_multi_turn_with_system_and_tool() {
     assert!(prompt.contains("Assistant:\nRunning tool"));
     assert!(prompt.contains("Assistant [Call ls]: {}"));
     assert!(prompt.contains("Tool Output:\nfile1.txt\nfile2.txt"));
+    assert!(!prompt.contains("CRITICAL SYSTEM DIRECTIVE"));
 }
 
 #[test]
@@ -118,6 +133,33 @@ fn test_format_stdin() {
     let req = CompletionRequest::new("opencode/big-pickle", vec![Message::user(session, "test prompt")]);
     let stdin = adapter.format_stdin(&req).expect("stdin").expect("payload");
     assert_eq!(stdin, "test prompt");
+}
+
+#[test]
+fn test_parse_stdout_line_tool_use() {
+    let line = r#"{"type":"tool_use","part":{"tool":"read","callID":"call_read_1","input":{"path":"src/main.rs"}}}"#;
+    let chunks = parse_opencode_stdout_line(line).expect("parse line");
+    assert_eq!(
+        chunks,
+        vec![StreamChunk::ToolCall(ToolCallDelta {
+            index: 0,
+            id: Some("call_read_1".into()),
+            name: Some("read".into()),
+            arguments_delta: r#"{"path":"src/main.rs"}"#.into(),
+        })]
+    );
+
+    let alt_line = r#"{"type":"tool_use","part":{"name":"write","id":"call_write_2","arguments":{"content":"hi"}}}"#;
+    let alt_chunks = parse_opencode_stdout_line(alt_line).expect("parse line");
+    assert_eq!(
+        alt_chunks,
+        vec![StreamChunk::ToolCall(ToolCallDelta {
+            index: 0,
+            id: Some("call_write_2".into()),
+            name: Some("write".into()),
+            arguments_delta: r#"{"content":"hi"}"#.into(),
+        })]
+    );
 }
 
 #[test]
