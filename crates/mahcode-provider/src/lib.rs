@@ -23,6 +23,7 @@ pub mod error;
 pub mod gemini;
 pub mod model_catalog;
 pub mod openai;
+pub mod opencode_free;
 pub mod traits;
 pub mod types;
 
@@ -36,8 +37,12 @@ pub use chatgpt::ChatGptProvider;
 pub use cli_stream_provider::{CliStreamAdapter, CliStreamProvider};
 pub use error::ProviderError;
 pub use gemini::{GeminiConfig, GeminiProvider};
-pub use model_catalog::{DiscoveredModel, discover_opencode_free_models};
+pub use model_catalog::DiscoveredModel;
 pub use openai::{OpenAiConfig, OpenAiProvider};
+pub use opencode_free::{
+    KNOWN_OPENCODE_FREE_MODELS, OpencodeFreeAdapter, OpencodeFreeProvider,
+    discover_opencode_free_models, resolve_opencode_binary,
+};
 pub use traits::{BoxStreamChunk, LlmProvider};
 pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};
 
@@ -53,6 +58,8 @@ mod cli_stream_provider_tests;
 mod gemini_tests;
 #[cfg(test)]
 mod openai_tests;
+#[cfg(test)]
+mod opencode_free_tests;
 #[cfg(test)]
 mod traits_tests;
 #[cfg(test)]

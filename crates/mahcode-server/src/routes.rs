@@ -555,7 +555,12 @@ async fn refresh_models(
     match discover_opencode_free_models().await {
         Ok(models) if !models.is_empty() => {
             for model in models {
-                discovered.insert(format!("opencode/{}", model.id), model);
+                let key = if model.id.starts_with("opencode/") {
+                    model.id.clone()
+                } else {
+                    format!("opencode/{}", model.id)
+                };
+                discovered.insert(key, model);
             }
         }
         Ok(_) => {
