@@ -67,6 +67,8 @@ mod db_tests;
 #[cfg(test)]
 mod dispatch_cancellation_tests;
 #[cfg(test)]
+mod dispatch_provider_tests;
+#[cfg(test)]
 mod lib_tests;
 #[cfg(test)]
 mod mcp_tests;

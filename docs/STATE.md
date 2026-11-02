@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.7 delivered.
+**Current Status:** Phase 10 complete — Unit 10.8 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.8 delivered. Built generic CLI/subprocess streaming provider abstraction (`CliStreamProvider<A: CliStreamAdapter>`) in `mahcode-provider` with asynchronous stdin piping, line-by-line stdout framing into `StreamChunk` events, stderr buffering, non-zero exit diagnostics, and cancellation safety (`kill_on_drop(true)`). Implemented `AntigravityAdapter` / `AntigravityProvider` connecting to local `agy` via `--input-format stream-json --output-format stream-json --dangerously-skip-permissions` against user weekly subscription quota. Wired `antigravity/*` model routing in `mahcode-server` dispatch and added automatic `agy models` discovery. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.7 delivered. Turn cancellation and steering were stabilized: `Esc` immediately aborts active tool executions via cancellation tokens rather than running indefinitely; sequential runner loops check cancellation before dispatch; queue and steering buffers are flushed on `Esc` so rejected steers do not respawn as zombie turns; server transitions cancelled turns to Idle with synthesized closed tool cards. Dynamic MCP server listing replaces hardcoded telemetry sidebar rows: added `GET /api/sessions/{session_id}/mcp` in `mahcode-server`, querying workspace MCP servers and rendering active (green), blocked (yellow), or disabled (gray) statuses in the TUI sidebar. `cargo check --workspace`, `cargo test --workspace` (1,296+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 

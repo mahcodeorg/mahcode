@@ -15,8 +15,10 @@
 
 pub mod accumulator;
 pub mod anthropic;
+pub mod antigravity;
 pub mod chatgpt;
 pub mod chatgpt_auth;
+pub mod cli_stream_provider;
 pub mod error;
 pub mod gemini;
 pub mod model_catalog;
@@ -26,7 +28,12 @@ pub mod types;
 
 pub use accumulator::StreamAccumulator;
 pub use anthropic::{AnthropicConfig, AnthropicProvider};
+pub use antigravity::{
+    AntigravityAdapter, AntigravityProvider, KNOWN_ANTIGRAVITY_MODELS,
+    discover_antigravity_models,
+};
 pub use chatgpt::ChatGptProvider;
+pub use cli_stream_provider::{CliStreamAdapter, CliStreamProvider};
 pub use error::ProviderError;
 pub use gemini::{GeminiConfig, GeminiProvider};
 pub use model_catalog::{DiscoveredModel, discover_opencode_free_models};
@@ -38,6 +45,10 @@ pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};
 mod accumulator_tests;
 #[cfg(test)]
 mod anthropic_tests;
+#[cfg(test)]
+mod antigravity_tests;
+#[cfg(test)]
+mod cli_stream_provider_tests;
 #[cfg(test)]
 mod gemini_tests;
 #[cfg(test)]

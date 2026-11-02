@@ -42,6 +42,14 @@ pub enum ProviderError {
     #[error("invalid request: {0}")]
     InvalidRequest(String),
 
+    /// Remote API or external process execution failure.
+    #[error("remote API error: {0}")]
+    RemoteApi(String),
+
+    /// Underlying I/O error.
+    #[error("IO error: {0}")]
+    Io(#[from] std::io::Error),
+
     /// Catch-all for errors that do not fit any of the above.
     #[error("provider error: {0}")]
     Other(String),

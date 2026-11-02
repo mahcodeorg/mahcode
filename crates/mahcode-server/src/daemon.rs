@@ -244,6 +244,14 @@ pub async fn start_server(
         );
     }
     let transcript_mgr = Arc::new(TranscriptManager::new(&config.transcripts_dir));
+    let discovered_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, mahcode_provider::DiscoveredModel>>> = Arc::default();
+    if let Ok(agy_models) = mahcode_provider::discover_antigravity_models().await {
+        if let Ok(mut map) = discovered_models.write() {
+            for model in agy_models {
+                map.insert(model.id.clone(), model);
+            }
+        }
+    }
     let state = AppState {
         db,
         transcript_mgr,
@@ -254,7 +262,7 @@ pub async fn start_server(
         permission_service: Arc::new(crate::PermissionCoordinator::new()),
         provider: None,
         models: config.models,
-        discovered_models: Arc::default(),
+        discovered_models,
         default_model: config.default_model,
         max_provider_retries: config.max_provider_retries,
         wirellm_url,

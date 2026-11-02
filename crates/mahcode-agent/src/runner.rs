@@ -848,6 +848,8 @@ fn is_retryable_provider_error(error: &ProviderError) -> bool {
         ProviderError::Json(_)
         | ProviderError::Authentication(_)
         | ProviderError::InvalidRequest(_)
+        | ProviderError::RemoteApi(_)
+        | ProviderError::Io(_)
         | ProviderError::Other(_) => false,
     }
 }

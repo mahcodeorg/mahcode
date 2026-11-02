@@ -42,7 +42,9 @@ use crate::{
 };
 use mahcode_agent::{CancellationToken, ChildControlRegistry, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
-use mahcode_provider::{DiscoveredModel, LlmProvider, discover_opencode_free_models};
+use mahcode_provider::{
+    DiscoveredModel, LlmProvider, discover_antigravity_models, discover_opencode_free_models,
+};
 use mahcode_tools::todo::TodoTool;
 use messages::list_messages;
 
@@ -515,7 +517,10 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
             .filter(|(id, _)| !state.models.contains_key(*id))
             .map(|(id, model)| ModelInfo {
                 id: id.clone(),
-                provider: "opencode".to_string(),
+                provider: id
+                    .split_once('/')
+                    .map_or("discovered", |(provider, _)| provider)
+                    .to_string(),
                 name: model.name.clone(),
                 status: "discovered".to_string(),
                 is_active: state.default_model.as_deref() == Some(id.as_str()),
@@ -534,51 +539,62 @@ pub struct ModelRefreshResult {
     pub warning: Option<String>,
 }
 
-/// `POST /api/models/refresh` — refresh OpenCode's zero-cost chat model list.
+/// `POST /api/models/refresh` — refresh discovered chat models (OpenCode and Antigravity).
 async fn refresh_models(
     State(state): State<AppState>,
 ) -> Result<Json<ModelRefreshResult>, ServerError> {
+    let mut discovered: BTreeMap<String, DiscoveredModel> = BTreeMap::new();
+    let mut warning = None;
+
+    if let Ok(antigravity_models) = discover_antigravity_models().await {
+        for model in antigravity_models {
+            discovered.insert(model.id.clone(), model);
+        }
+    }
+
     match discover_opencode_free_models().await {
         Ok(models) if !models.is_empty() => {
-            let discovered: BTreeMap<String, DiscoveredModel> = models
-                .into_iter()
-                .map(|model| (format!("opencode/{}", model.id), model))
-                .collect();
-            let count = discovered.len();
-            *state
-                .discovered_models
-                .write()
-                .expect("discovered model catalog lock poisoned") = discovered;
-            Ok(Json(ModelRefreshResult {
-                refreshed: true,
-                model_count: count,
-                warning: None,
-            }))
+            for model in models {
+                discovered.insert(format!("opencode/{}", model.id), model);
+            }
         }
-        Ok(_) => Ok(Json(ModelRefreshResult {
+        Ok(_) => {
+            if discovered.is_empty() {
+                warning = Some(
+                    "OpenCode returned no eligible free chat models; keeping the last known catalog"
+                        .to_string(),
+                );
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "could not refresh OpenCode model catalog; keeping last-known-good models");
+            if discovered.is_empty() {
+                warning = Some(error.to_string());
+            }
+        }
+    }
+
+    if !discovered.is_empty() {
+        let count = discovered.len();
+        *state
+            .discovered_models
+            .write()
+            .expect("discovered model catalog lock poisoned") = discovered;
+        Ok(Json(ModelRefreshResult {
+            refreshed: true,
+            model_count: count,
+            warning,
+        }))
+    } else {
+        Ok(Json(ModelRefreshResult {
             refreshed: false,
             model_count: state
                 .discovered_models
                 .read()
                 .expect("discovered model catalog lock poisoned")
                 .len(),
-            warning: Some(
-                "OpenCode returned no eligible free chat models; keeping the last known catalog"
-                    .to_string(),
-            ),
-        })),
-        Err(error) => {
-            tracing::warn!(%error, "could not refresh OpenCode model catalog; keeping last-known-good models");
-            Ok(Json(ModelRefreshResult {
-                refreshed: false,
-                model_count: state
-                    .discovered_models
-                    .read()
-                    .expect("discovered model catalog lock poisoned")
-                    .len(),
-                warning: Some(error.to_string()),
-            }))
-        }
+            warning,
+        }))
     }
 }
 
