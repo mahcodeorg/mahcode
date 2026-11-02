@@ -191,6 +191,7 @@ pub(super) struct SessionSwitchContext<'a> {
     pub(super) model_tx: &'a UnboundedSender<(SessionId, Result<SessionRecord, CliError>)>,
     pub(super) switch_tx: &'a UnboundedSender<HistoryLoadResult>,
     pub(super) skills: &'a mut SkillRefreshWorker,
+    pub(super) mcp_tx: &'a UnboundedSender<(SessionId, Vec<mahcode_tui::McpStatusRow>)>,
 }
 
 pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
@@ -204,6 +205,7 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
         model_tx,
         switch_tx,
         skills,
+        mcp_tx,
     } = context;
     if app.active_session_id.is_none() {
         if subscribed_session.take().is_some() {
@@ -229,6 +231,7 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
     let load_history = explicit.is_some();
     app.session_history_loading = load_history;
     app.set_available_skills(Vec::new());
+    app.set_mcp_servers(Vec::new());
     let default_model = config
         .selected_model()
         .filter(|id| app.available_models.iter().any(|model| model.id == *id));
@@ -275,4 +278,30 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
         });
     }
     skills.request(session_id);
+    refresh_mcp(session_id, client.clone(), base_url.to_string(), mcp_tx.clone());
+}
+
+pub(super) fn refresh_mcp(
+    session_id: SessionId,
+    client: reqwest::Client,
+    base_url: String,
+    sender: UnboundedSender<(SessionId, Vec<mahcode_tui::McpStatusRow>)>,
+) {
+    tokio::spawn(async move {
+        if let Ok(statuses) = get_json::<Vec<mahcode_server::mcp_client::McpServerStatus>>(
+            &client,
+            &format!("{base_url}/api/sessions/{session_id}/mcp"),
+        )
+        .await
+        {
+            let rows = statuses
+                .into_iter()
+                .map(|s| {
+                    let active = s.status.to_lowercase().contains("connected");
+                    mahcode_tui::McpStatusRow::new(s.name, s.status, active)
+                })
+                .collect();
+            let _ = sender.send((session_id, rows));
+        }
+    });
 }

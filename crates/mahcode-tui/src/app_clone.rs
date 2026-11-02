@@ -12,6 +12,7 @@ impl Clone for App {
             command_suggestions: self.command_suggestions.clone(),
             skill_suggestions: self.skill_suggestions.clone(),
             available_skills: self.available_skills.clone(),
+            mcp_servers: self.mcp_servers.clone(),
             side_panel: self.side_panel,
             active_modal: self.active_modal.clone(),
             abort_state: self.abort_state,

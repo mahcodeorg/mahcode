@@ -39,8 +39,8 @@ fn telemetry_lines_renders_session_title() {
         "/Users/nc/work/mahcode",
         &theme,
         80,
-        None,
-        None,
+        ContextWindowInfo::default(),
+        &[],
     );
     let text = all_span_text(&lines);
 
@@ -74,8 +74,11 @@ fn telemetry_lines_renders_context_section() {
         "/tmp/proj",
         &theme,
         80,
-        Some(64_000),
-        Some(128_000),
+        ContextWindowInfo {
+            current_prompt_tokens: Some(64_000),
+            model_context_window: Some(128_000),
+        },
+        &[],
     );
     let text = all_span_text(&lines);
 
@@ -102,8 +105,11 @@ fn telemetry_lines_renders_context_section() {
         "/tmp/proj",
         &theme,
         80,
-        Some(64_000),
-        None,
+        ContextWindowInfo {
+            current_prompt_tokens: Some(64_000),
+            model_context_window: None,
+        },
+        &[],
     );
     let text_unknown = all_span_text(&lines_unknown);
     assert!(text_unknown.contains("64,000 cumulative tokens"));
@@ -119,8 +125,11 @@ fn telemetry_context_occupancy_wraps_within_a_28_column_drawer() {
         "/tmp/proj",
         &TuiTheme::dark(),
         28,
-        Some(2_141_629),
-        None,
+        ContextWindowInfo {
+            current_prompt_tokens: Some(2_141_629),
+            model_context_window: None,
+        },
+        &[],
     );
     let context_start = lines
         .iter()
@@ -164,8 +173,11 @@ fn telemetry_lines_renders_zero_usage() {
         "/tmp/proj",
         &theme,
         80,
-        Some(0),
-        None,
+        ContextWindowInfo {
+            current_prompt_tokens: Some(0),
+            model_context_window: None,
+        },
+        &[],
     );
     let text = all_span_text(&lines);
 
@@ -183,8 +195,8 @@ fn telemetry_lines_renders_overseer_and_mcp_sections() {
         "/tmp/proj",
         &theme,
         80,
-        None,
-        None,
+        ContextWindowInfo::default(),
+        &[McpStatusRow::new("wirellm-gateway", "Connected", true)],
     );
     let text = all_span_text(&lines);
 
@@ -307,8 +319,8 @@ fn telemetry_lines_shortens_home_directory() {
         &cwd,
         &theme,
         80,
-        None,
-        None,
+        ContextWindowInfo::default(),
+        &[],
     );
     let text = all_span_text(&lines);
     assert!(text.contains(&expected));
@@ -323,8 +335,8 @@ fn telemetry_lines_ends_with_project_directory() {
         "/tmp/work/mahcode",
         &theme,
         80,
-        None,
-        None,
+        ContextWindowInfo::default(),
+        &[],
     );
     assert_eq!(
         lines.last(),
@@ -332,5 +344,76 @@ fn telemetry_lines_ends_with_project_directory() {
             "/tmp/work/mahcode",
             Style::default().fg(theme.text_muted)
         )))
+    );
+}
+
+#[test]
+fn telemetry_lines_renders_empty_and_blocked_mcp_rows() {
+    let theme = TuiTheme::dark();
+
+    // When empty, renders (no servers) with None in gray.
+    let empty_lines = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        "/tmp/proj",
+        &theme,
+        80,
+        ContextWindowInfo::default(),
+        &[],
+    );
+    let empty_text = all_span_text(&empty_lines);
+    assert!(empty_text.contains("(no servers)"));
+    assert!(empty_text.contains("None"));
+    let empty_row = empty_lines
+        .iter()
+        .find(|line| line.spans.iter().any(|span| span.content.trim() == "(no servers)"))
+        .expect("(no servers) row found");
+    assert!(
+        empty_row
+            .spans
+            .iter()
+            .any(|span| span.content == "● " && span.style.fg == Some(theme.text_muted))
+    );
+
+    // Blocked server renders in warning color (yellow).
+    let blocked_lines = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        "/tmp/proj",
+        &theme,
+        80,
+        ContextWindowInfo::default(),
+        &[
+            McpStatusRow::new("untrusted-srv", "blocked until trusted", false),
+            McpStatusRow::new("disabled-srv", "disabled", false),
+        ],
+    );
+    let blocked_row = blocked_lines
+        .iter()
+        .find(|line| line.spans.iter().any(|span| span.content.trim() == "untrusted-srv"))
+        .expect("untrusted-srv row found");
+    assert!(
+        blocked_row
+            .spans
+            .iter()
+            .any(|span| span.content == "● " && span.style.fg == Some(theme.warning))
+    );
+    assert!(
+        blocked_row
+            .spans
+            .iter()
+            .any(|span| span.content == "blocked until trusted" && span.style.fg == Some(theme.warning))
+    );
+
+    // Disabled server renders in muted gray.
+    let disabled_row = blocked_lines
+        .iter()
+        .find(|line| line.spans.iter().any(|span| span.content.trim() == "disabled-srv"))
+        .expect("disabled-srv row found");
+    assert!(
+        disabled_row
+            .spans
+            .iter()
+            .any(|span| span.content == "● " && span.style.fg == Some(theme.text_muted))
     );
 }

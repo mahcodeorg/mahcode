@@ -154,6 +154,8 @@ pub struct App {
     pub skill_suggestions: SkillSuggestionState,
     /// Effective metadata catalog for the active session's workspace.
     pub available_skills: Vec<SkillSuggestion>,
+    /// Effective MCP server list discovered for the active session.
+    pub mcp_servers: Vec<crate::telemetry::McpStatusRow>,
     /// Active side panel mode.
     pub side_panel: SidePanelMode,
     /// Modal currently shown over the UI, if any.
@@ -287,6 +289,7 @@ impl Default for App {
             command_suggestions: CommandSuggestionState::default(),
             skill_suggestions: SkillSuggestionState::default(),
             available_skills: Vec::new(),
+            mcp_servers: Vec::new(),
             side_panel: SidePanelMode::None,
             active_modal: None,
             abort_state: AbortState::Idle,
@@ -460,6 +463,11 @@ impl App {
     pub fn set_available_skills(&mut self, skills: Vec<SkillSuggestion>) {
         self.available_skills = skills;
         app_modal::refresh_suggestions(self);
+    }
+
+    /// Replace the active workspace's discovered MCP server list.
+    pub fn set_mcp_servers(&mut self, servers: Vec<crate::telemetry::McpStatusRow>) {
+        self.mcp_servers = servers;
     }
 
     /// Creates a fresh app with the dark theme, no modal, and the abort
@@ -675,6 +683,9 @@ impl App {
                     }
                     self.is_running = false;
                     self.abort_state = AbortState::Idle;
+                    self.steering_messages.clear();
+                    self.queued_messages.clear();
+                    self.awaiting_terminal_idle = false;
                 } else {
                     self.abort_state = AbortState::Idle;
                 }
@@ -874,58 +885,7 @@ impl App {
 
     /// Applies the result of a confirmed session deletion.
     pub fn complete_session_delete(&mut self, id: SessionId, result: Result<(), String>) {
-        if let Err(error) = result {
-            self.status_hint = Some(format!("Could not delete session: {error}"));
-            self.status_hint_ttl = STATUS_HINT_TTL;
-            return;
-        }
-        let Some(deleted) = self
-            .available_sessions
-            .iter()
-            .find(|session| session.id == id)
-            .cloned()
-        else {
-            return;
-        };
-        self.queued_messages
-            .retain(|message| message.session_id != id);
-        self.forget_live_session_view(id);
-        self.available_sessions.retain(|session| session.id != id);
-        if self.sidebar_selected_session == Some(id) {
-            self.sidebar_selected_session = None;
-        }
-        self.status_hint = Some("Session deleted".into());
-        self.status_hint_ttl = STATUS_HINT_TTL;
-        if self.active_session_id != Some(id) {
-            return;
-        }
-        let next = self
-            .available_sessions
-            .iter()
-            .find(|session| session.project == deleted.project)
-            .cloned();
-        if let Some(session) = next {
-            app_sessions_sidebar::prepare_session_switch(self, session.id, &session.title);
-            self.sidebar_selected_session = Some(session.id);
-        } else {
-            self.active_session_id = None;
-            if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
-                self.side_panel = SidePanelMode::None;
-            }
-            self.pending_session_switch = None;
-            self.session_history_loading = false;
-            self.pending_assistant = None;
-            self.sidebar_selected_session = None;
-            self.session_title = "New session".into();
-            self.transcript = TranscriptState::default();
-            self.transcript.set_auto_scroll(true);
-            self.set_available_skills(Vec::new());
-            self.active_model = None;
-            self.input.model_label.clear();
-            self.session_token_usage = TokenUsage::default();
-            self.current_prompt_input_tokens = None;
-            self.is_running = false;
-        }
+        app_sessions_sidebar::complete_session_delete(self, id, result);
     }
 
     /// Returns the in-progress assistant turn for `message_id`, creating it
@@ -950,13 +910,12 @@ impl App {
             }
             self.refresh_pending();
         }
-        let item = TranscriptItem::Assistant {
+        let index = self.transcript.push(TranscriptItem::Assistant {
             content: String::new(),
             thinking: None,
             tools: Vec::new(),
             duration: None,
-        };
-        let index = self.transcript.push(item);
+        });
         self.pending_assistant = Some(PendingAssistant {
             message_id,
             content: String::new(),

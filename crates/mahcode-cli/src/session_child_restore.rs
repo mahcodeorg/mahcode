@@ -220,7 +220,7 @@ pub(super) fn restore_child_summaries(
     mut sessions: Vec<SessionRecord>,
     positions: Option<std::collections::HashMap<SessionId, usize>>,
 ) {
-    sessions.sort_by(|left, right| left.created_at.cmp(&right.created_at));
+    sessions.sort_by_key(|left| left.created_at);
     let mut inserted_rows = 0;
     for session in sessions
         .into_iter()

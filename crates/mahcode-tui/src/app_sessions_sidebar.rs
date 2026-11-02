@@ -1,16 +1,17 @@
 //! Persistent project/session sidebar state, rendering, and input handling.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use mahcode_core::SessionId;
+use mahcode_core::{SessionId, TokenUsage};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 
-use crate::app::App;
+use crate::app::{App, STATUS_HINT_TTL, SidePanelMode};
 use crate::modals::{QuestionState, SessionSummary, TuiModal};
 use crate::theme::TuiTheme;
+use crate::widgets::TranscriptState;
 
 const DELETE_CONFIRM_TITLE: &str = "Delete session";
 const SIDEBAR_SEARCH_ROWS: usize = 1;
@@ -773,6 +774,63 @@ fn truncate_project_label(value: &str, width: usize) -> String {
         .rev()
         .collect();
     format!("{}·{}", truncate(name, name_width), suffix_text)
+}
+
+/// Applies the result of a confirmed session deletion.
+pub(super) fn complete_session_delete(app: &mut App, id: SessionId, result: Result<(), String>) {
+    if let Err(error) = result {
+        app.status_hint = Some(format!("Could not delete session: {error}"));
+        app.status_hint_ttl = STATUS_HINT_TTL;
+        return;
+    }
+    let Some(deleted) = app
+        .available_sessions
+        .iter()
+        .find(|session| session.id == id)
+        .cloned()
+    else {
+        return;
+    };
+    app.queued_messages
+        .retain(|message| message.session_id != id);
+    app.forget_live_session_view(id);
+    app.available_sessions.retain(|session| session.id != id);
+    if app.sidebar_selected_session == Some(id) {
+        app.sidebar_selected_session = None;
+    }
+    app.status_hint = Some("Session deleted".into());
+    app.status_hint_ttl = STATUS_HINT_TTL;
+    if app.active_session_id != Some(id) {
+        return;
+    }
+    let next = app
+        .available_sessions
+        .iter()
+        .find(|session| session.project == deleted.project)
+        .cloned();
+    if let Some(session) = next {
+        prepare_session_switch(app, session.id, &session.title);
+        app.sidebar_selected_session = Some(session.id);
+    } else {
+        app.active_session_id = None;
+        if matches!(app.side_panel, SidePanelMode::Subagent(_)) {
+            app.side_panel = SidePanelMode::None;
+        }
+        app.pending_session_switch = None;
+        app.session_history_loading = false;
+        app.pending_assistant = None;
+        app.sidebar_selected_session = None;
+        app.session_title = "New session".into();
+        app.transcript = TranscriptState::default();
+        app.transcript.set_auto_scroll(true);
+        app.set_available_skills(Vec::new());
+        app.mcp_servers = Vec::new();
+        app.active_model = None;
+        app.input.model_label.clear();
+        app.session_token_usage = TokenUsage::default();
+        app.current_prompt_input_tokens = None;
+        app.is_running = false;
+    }
 }
 
 #[cfg(test)]

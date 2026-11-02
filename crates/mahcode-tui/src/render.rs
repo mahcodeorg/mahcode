@@ -273,13 +273,16 @@ impl App {
                         &shorten_cwd(&self.cwd),
                         &self.theme,
                         drawer_inner.width,
-                        self.current_prompt_input_tokens,
-                        active_model.and_then(|id| {
-                            self.available_models
-                                .iter()
-                                .find(|model| model.id == id)
-                                .and_then(|model| model.context_window_tokens)
-                        }),
+                        crate::telemetry::ContextWindowInfo {
+                            current_prompt_tokens: self.current_prompt_input_tokens,
+                            model_context_window: active_model.and_then(|id| {
+                                self.available_models
+                                    .iter()
+                                    .find(|model| model.id == id)
+                                    .and_then(|model| model.context_window_tokens)
+                            }),
+                        },
+                        &self.mcp_servers,
                     )))
                     .render(drawer_inner, buf);
                 }

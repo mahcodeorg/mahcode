@@ -404,7 +404,9 @@ fn test_registry_get_and_register() {
 
 fn discover_registry(root: &std::path::Path, global: Option<&std::path::Path>) -> AgentRegistry {
     let isolated_codex_home = TempDir::new().unwrap();
-    AgentRegistry::discover_with_codex_home(root, global, isolated_codex_home.path())
+    let empty_global = TempDir::new().unwrap();
+    let effective_global = global.unwrap_or_else(|| empty_global.path());
+    AgentRegistry::discover_with_codex_home(root, Some(effective_global), isolated_codex_home.path())
 }
 
 #[test]

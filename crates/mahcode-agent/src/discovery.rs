@@ -270,8 +270,12 @@ pub(crate) fn agent_directories(
     let global_mahcode = explicit_global
         .map(PathBuf::from)
         .unwrap_or_else(|| mahcode_config_dir().join("agents"));
-    let global_opencode = user_home().join(".config").join("opencode").join("agents");
-    let global_claude = user_home().join(".claude").join("agents");
+    let global_opencode = explicit_global
+        .map(|path| path.join("opencode").join("agents"))
+        .unwrap_or_else(|| user_home().join(".config").join("opencode").join("agents"));
+    let global_claude = explicit_global
+        .map(|path| path.join("claude").join("agents"))
+        .unwrap_or_else(|| user_home().join(".claude").join("agents"));
     vec![
         workspace_root.join(".mc").join("agents"),
         workspace_root.join(".mahcode").join("agents"),

@@ -18,6 +18,7 @@ use futures_util::StreamExt;
 use mahcode_agent::{
     AgentRegistry, AgentTool, SkillRegistry, SkillTool, SubagentTool,
     context::{ContextAssembler, ContextConfig},
+    error::AgentError,
     instruction_files,
     runner::{CancellationToken, RunnerConfig, SessionRunner},
     system_prompts::manager_system_prompt,
@@ -600,6 +601,9 @@ pub async fn dispatch_turn_with_messages(
         .remove(&session_id);
 
     // --- 10. Persist generated assistant messages and tool calls -------------
+    if matches!(turn_result, Err(AgentError::Cancelled)) {
+        runner.close_interrupted_tool_calls("turn was cancelled");
+    }
     let persist_result = persistence.finish(runner.messages());
 
     // --- 11. Release active controls before publishing the terminal outcome --
@@ -671,6 +675,22 @@ pub async fn dispatch_turn_with_messages(
     // Terminal events are published once, after persistence and active-token
     // cleanup, so clients cannot drain the queue twice or race a stale steer.
     match (turn_result, persist_result) {
+        (Err(AgentError::Cancelled), persist_res) => {
+            let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
+                session_id,
+                duration_ms: turn_start.elapsed().as_millis() as u64,
+            });
+            let _ = state
+                .db
+                .update_session_status(&session_id, SessionStatus::Idle);
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                session_id,
+                status: SessionStatus::Idle,
+            });
+            if let Err(error) = persist_res {
+                tracing::warn!(session_id = %session_id, error = %error, "failed to persist cancelled turn");
+            }
+        }
         (
             Ok(mahcode_agent::runner::TurnResult::QuestionAsked {
                 question_tool_call,

@@ -116,12 +116,23 @@ const OVERSEER_ROWS: [StatusRow; 3] = [
     },
 ];
 
-/// The MCP services & tools shown in the `▼ MCP & Tools` section.
-const MCP_ROWS: [StatusRow; 1] = [StatusRow {
-    name: "wirellm-gateway",
-    status: "Connected",
-    active: true,
-}];
+/// An MCP server status row for the telemetry panel.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct McpStatusRow {
+    pub name: String,
+    pub status: String,
+    pub active: bool,
+}
+
+impl McpStatusRow {
+    pub fn new(name: impl Into<String>, status: impl Into<String>, active: bool) -> Self {
+        Self {
+            name: name.into(),
+            status: status.into(),
+            active,
+        }
+    }
+}
 
 /// Name column width inside the telemetry status sections.
 const STATUS_NAME_WIDTH: usize = 16;
@@ -146,14 +157,21 @@ const STATUS_NAME_WIDTH: usize = 16;
 ///                              <- empty row
 /// ~/work/mahcode               <- project directory
 /// ```
+/// Context window information passed to [`telemetry_lines`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ContextWindowInfo {
+    pub(crate) current_prompt_tokens: Option<u64>,
+    pub(crate) model_context_window: Option<u64>,
+}
+
 pub(crate) fn telemetry_lines(
     session_title: &str,
     usage: &TokenUsage,
     cwd: &str,
     theme: &TuiTheme,
     width: u16,
-    current_prompt_tokens: Option<u64>,
-    model_context_window: Option<u64>,
+    context_info: ContextWindowInfo,
+    mcp_rows: &[McpStatusRow],
 ) -> Vec<Line<'static>> {
     let total = usage.total();
 
@@ -172,8 +190,9 @@ pub(crate) fn telemetry_lines(
     )));
     lines.push(Line::from(""));
 
-    if let Some(prompt_tokens) = current_prompt_tokens {
-        let context_limit = model_context_window
+    if let Some(prompt_tokens) = context_info.current_prompt_tokens {
+        let context_limit = context_info
+            .model_context_window
             .filter(|limit| *limit > 0)
             .unwrap_or(FALLBACK_CONTEXT_WINDOW);
         let percent_tenths = u64::try_from(
@@ -231,21 +250,35 @@ pub(crate) fn telemetry_lines(
     // Empty line between the two sections.
     lines.push(Line::from(""));
 
-    // ▼ MCP & Tools — wirellm-gateway (connected).
+    // ▼ MCP & Tools
     lines.push(Line::from(Span::styled(
         "▼ MCP & Tools".to_string(),
         section_style,
     )));
-    for row in MCP_ROWS {
-        let color = if row.active {
+    let empty_row = [McpStatusRow {
+        name: "(no servers)".to_string(),
+        status: "None".to_string(),
+        active: false,
+    }];
+    let display_rows = if mcp_rows.is_empty() {
+        &empty_row[..]
+    } else {
+        mcp_rows
+    };
+    for row in display_rows {
+        let is_connected = row.active || row.status.to_lowercase().contains("connected");
+        let is_blocked = row.status.to_lowercase().contains("blocked");
+        let color = if is_connected {
             theme.success
+        } else if is_blocked {
+            theme.warning
         } else {
             theme.text_muted
         };
         lines.push(Line::from(vec![
             Span::styled("● ".to_string(), Style::default().fg(color)),
             Span::styled(format!("{:<STATUS_NAME_WIDTH$}", row.name), muted),
-            Span::styled(row.status.to_string(), Style::default().fg(color)),
+            Span::styled(row.status.clone(), Style::default().fg(color)),
         ]));
     }
     lines.push(Line::from(""));

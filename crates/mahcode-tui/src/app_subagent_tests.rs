@@ -165,13 +165,15 @@ fn resumed_child_reuses_its_card_and_restarts_its_timer() {
         );
         app.transcript
             .push(crate::TranscriptItem::User("before child".into()));
-        let mut card = crate::widgets::ToolCardState::default();
-        card.tool_name = "spawn_agent".into();
-        card.subagent_session_id = Some(child);
-        card.subagent_model_id = Some("wirellm/main".into());
-        card.completed = true;
-        card.is_error = !success;
-        card.subagent_elapsed = Some(std::time::Duration::from_secs(30));
+        let card = crate::widgets::ToolCardState {
+            tool_name: "spawn_agent".into(),
+            subagent_session_id: Some(child),
+            subagent_model_id: Some("wirellm/main".into()),
+            completed: true,
+            is_error: !success,
+            subagent_elapsed: Some(std::time::Duration::from_secs(30)),
+            ..Default::default()
+        };
         app.transcript.push(crate::TranscriptItem::Assistant {
             content: String::new(),
             thinking: None,

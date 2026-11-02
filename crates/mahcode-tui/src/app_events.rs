@@ -227,20 +227,26 @@ impl App {
                         }
                     }
                     SystemEvent::SessionStatusChanged { status, .. } => {
-                        if status == SessionStatus::Running {
-                            self.restore_parent_running_status(true);
-                        }
-                        if status == SessionStatus::Idle {
-                            self.clear_provider_retry();
-                            if !self.awaiting_terminal_idle && !self.has_local_parent_turn() {
-                                self.restore_parent_running_status(false);
+                        match status {
+                            SessionStatus::Running => {
+                                self.restore_parent_running_status(true);
                             }
-                        }
-                        if status == SessionStatus::Idle && self.awaiting_terminal_idle {
-                            self.awaiting_terminal_idle = false;
-                            // Drain queued input before stopping.
-                            if !self.dispatch_next_queued(ws_sender) {
-                                self.is_running = false;
+                            SessionStatus::Idle => {
+                                self.clear_provider_retry();
+                                if self.awaiting_terminal_idle {
+                                    self.awaiting_terminal_idle = false;
+                                    // Drain queued input before stopping.
+                                    if !self.dispatch_next_queued(ws_sender) {
+                                        self.restore_parent_running_status(false);
+                                    }
+                                } else if !self.has_local_parent_turn() {
+                                    self.restore_parent_running_status(false);
+                                }
+                            }
+                            SessionStatus::Faulted | SessionStatus::Completed => {
+                                self.clear_provider_retry();
+                                self.awaiting_terminal_idle = false;
+                                self.restore_parent_running_status(false);
                             }
                         }
                     }

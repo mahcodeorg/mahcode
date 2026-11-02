@@ -113,6 +113,8 @@ pub struct RunnerConfig {
     /// Number of transient provider stream failures to retry after the first
     /// attempt. Retries wait 3, 4, ... seconds, up to 12 seconds each.
     pub max_provider_retries: usize,
+    /// Maximum number of model/tool steps allowed in a single turn before stopping.
+    pub max_steps: usize,
 }
 
 impl Default for RunnerConfig {
@@ -120,6 +122,7 @@ impl Default for RunnerConfig {
         Self {
             parallel_tool_execution: true,
             max_provider_retries: 10,
+            max_steps: 50,
         }
     }
 }
@@ -385,6 +388,22 @@ impl SessionRunner {
             if cancel_token.is_cancelled() {
                 return Err(AgentError::Cancelled);
             }
+            if step_count >= self.config.max_steps {
+                let final_message = self
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|m| m.role == mahcode_core::Role::Assistant)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        Message::assistant(self.session.id, "Maximum step limit reached.")
+                    });
+                return Ok(TurnResult::Completed {
+                    final_message,
+                    steps: step_count,
+                    total_usage,
+                });
+            }
             trace!(
                 session_id = %self.session.id,
                 step = step_count,
@@ -451,6 +470,14 @@ impl SessionRunner {
                     question_tool_call: question_call.clone(),
                     message_id: message.id,
                     steps: step_count,
+                });
+            }
+
+            if step_count >= self.config.max_steps {
+                return Ok(TurnResult::Completed {
+                    final_message: message,
+                    steps: step_count,
+                    total_usage,
                 });
             }
 
@@ -716,6 +743,10 @@ impl SessionRunner {
         assistant_message: &Message,
         cancel_token: &CancellationToken,
     ) -> Result<Vec<(ToolCall, ToolResult)>, AgentError> {
+        if cancel_token.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+
         let message_id = assistant_message.id;
         let workspace_dir = self.context_assembler.workspace_root().to_path_buf();
         let call_count = assistant_message.tool_calls.len();
@@ -750,7 +781,11 @@ impl SessionRunner {
                 permission_service: base_ctx.permission_service.as_ref().map(Arc::clone),
                 permission_prompt_session_id: base_ctx.permission_prompt_session_id,
             };
-            match self.tools.execute(&ctx, &call).await {
+            let exec_result = tokio::select! {
+                result = self.tools.execute(&ctx, &call) => result,
+                () = cancel_token.cancelled() => return Err(AgentError::Cancelled),
+            };
+            match exec_result {
                 Ok(result) => Ok((call, result)),
                 Err(ToolError::Cancelled) => Err(AgentError::Cancelled),
                 Err(error) => {
@@ -775,7 +810,11 @@ impl SessionRunner {
                 .cloned()
                 .map(execute_one)
                 .collect();
-            for outcome in join_all(futures).await {
+            let outcomes = tokio::select! {
+                outcomes = join_all(futures) => outcomes,
+                () = cancel_token.cancelled() => return Err(AgentError::Cancelled),
+            };
+            for outcome in outcomes {
                 match outcome {
                     Ok(pair) => results.push(pair),
                     Err(AgentError::Cancelled) => return Err(AgentError::Cancelled),
@@ -784,6 +823,9 @@ impl SessionRunner {
             }
         } else {
             for call in &assistant_message.tool_calls {
+                if cancel_token.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
                 results.push(execute_one(call.clone()).await?);
             }
         }

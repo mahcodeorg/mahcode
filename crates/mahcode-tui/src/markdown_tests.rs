@@ -467,7 +467,7 @@ fn markdown_table_accounts_for_blockquote_indent_when_clamping() {
     }
 
     let rendered = text.lines.iter().map(line_text).collect::<String>();
-    let normalized = rendered.replace('│', "").replace(' ', "");
+    let normalized = rendered.replace(['│', ' '], "");
     assert!(normalized.contains("Name:東京"), "rendered: {rendered:?}");
     assert!(
         normalized.contains("Description:Adeliberatelylongdescription"),
@@ -523,7 +523,7 @@ fn markdown_table_compact_fallback_includes_list_indentation() {
         );
     }
     let rendered = text.lines.iter().map(line_text).collect::<String>();
-    let normalized = rendered.replace('│', "").replace(' ', "");
+    let normalized = rendered.replace(['│', ' '], "");
     assert!(normalized.contains("Name:Tokyo"), "rendered: {rendered:?}");
     assert!(
         normalized.contains("Description:afulldescription"),

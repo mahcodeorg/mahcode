@@ -34,6 +34,7 @@ pub mod mcp;
 pub mod mcp_client;
 pub mod permissions;
 pub mod routes;
+pub(crate) mod routes_web;
 pub mod transcript;
 pub mod web_provider;
 pub(crate) mod web_tools;
@@ -64,6 +65,8 @@ mod db_child_message_order_tests;
 #[cfg(test)]
 mod db_tests;
 #[cfg(test)]
+mod dispatch_cancellation_tests;
+#[cfg(test)]
 mod lib_tests;
 #[cfg(test)]
 mod mcp_tests;
@@ -71,6 +74,8 @@ mod mcp_tests;
 mod permissions_tests;
 #[cfg(test)]
 mod routes_tests;
+#[cfg(test)]
+mod routes_web_tests;
 #[cfg(test)]
 mod transcript_tests;
 #[cfg(test)]

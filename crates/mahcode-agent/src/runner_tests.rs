@@ -25,6 +25,8 @@ use tempfile::TempDir;
 
 #[path = "runner_retry_tests.rs"]
 mod runner_retry_tests;
+#[path = "runner_cancellation_tests.rs"]
+mod runner_cancellation_tests;
 
 // ---------------------------------------------------------------------------
 // Mock provider
@@ -811,7 +813,13 @@ async fn test_cancellation_aborts_mid_stream() {
 #[tokio::test]
 async fn test_turn_completes_after_more_than_fifty_tool_cycles() {
     let dir = TempDir::new().unwrap();
-    let (mut runner, provider, _bus) = test_runner(dir.path());
+    let (mut runner, provider, _bus) = test_runner_with_config(
+        dir.path(),
+        RunnerConfig {
+            max_steps: 100,
+            ..Default::default()
+        },
+    );
     const TOOL_CYCLES: usize = 51;
 
     for index in 0..TOOL_CYCLES {

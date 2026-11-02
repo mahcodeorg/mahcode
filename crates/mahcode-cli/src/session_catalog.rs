@@ -37,7 +37,7 @@ pub(super) async fn load(
         .into_iter()
         .filter(|session| session.parent_session_id.is_none())
         .collect();
-    top_level.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    top_level.sort_by_key(|left| std::cmp::Reverse(left.updated_at));
     Ok(top_level
         .into_iter()
         .map(|session| SessionSummary {

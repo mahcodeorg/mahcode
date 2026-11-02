@@ -1,0 +1,178 @@
+//! Non-TUI CLI subcommand dispatchers and helpers.
+
+use crate::cli::{AuthAction, Commands, McpAction};
+use crate::config::MahcodeConfig;
+use crate::daemon_mgr::open_browser;
+use crate::error::CliError;
+use super::{handle_run, handle_serve, handle_tui, handle_web};
+
+/// Recognized configuration keys, in file order.
+const CONFIG_KEYS: &[&str] = &[
+    "default_model",
+    "models",
+    "default_agent",
+    "server_port",
+    "server_host",
+    "wirellm_url",
+    "max_provider_retries",
+];
+
+/// Output the resolved configuration in TOML format, or the value of a single
+/// key when `key` is given.
+pub fn handle_config(key: Option<String>, config: &MahcodeConfig) -> Result<(), CliError> {
+    match key.as_deref() {
+        None => {
+            for (key, value) in config_entries(config) {
+                println!("{key} = {value}");
+            }
+        }
+        Some(key) => {
+            if !CONFIG_KEYS.contains(&key) {
+                return Err(CliError::Config(format!(
+                    "unknown configuration key: {key}"
+                )));
+            }
+            println!("{key} = {}", config_value(key, config));
+        }
+    }
+    Ok(())
+}
+
+/// TOML literal for a configuration field: quoted strings, bare integers,
+/// empty string when unset.
+fn config_value(key: &str, config: &MahcodeConfig) -> String {
+    match key {
+        "default_model" => opt_string(config.default_model.as_deref()),
+        "models" => format!("{:?}", config.models.keys().collect::<Vec<_>>()),
+        "default_agent" => opt_string(config.default_agent.as_deref()),
+        "server_port" => config.server_port().to_string(),
+        "server_host" => format!("{:?}", config.server_host()),
+        "wirellm_url" => opt_string(config.wirellm_url.as_deref()),
+        "max_provider_retries" => config.max_provider_retries().to_string(),
+        _ => String::new(),
+    }
+}
+
+/// `Some("v")` → `"v"` (quoted, TOML-valid); `None` → `""`.
+fn opt_string(value: Option<&str>) -> String {
+    match value {
+        Some(v) => format!("{v:?}"),
+        None => "".to_string(),
+    }
+}
+
+/// All configuration fields as `(key, toml_literal)` pairs, in file order.
+fn config_entries(config: &MahcodeConfig) -> Vec<(String, String)> {
+    CONFIG_KEYS
+        .iter()
+        .map(|key| (key.to_string(), config_value(key, config)))
+        .collect()
+}
+
+/// Route a resolved [`Commands`] subcommand to its handler.
+pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), CliError> {
+    match command {
+        Commands::Run {
+            prompt,
+            continue_session,
+        } => handle_run(prompt, continue_session, config).await,
+        Commands::Serve { port, host } => handle_serve(port, host, config).await,
+        Commands::Web { port, no_open } => handle_web(port, no_open, config).await,
+        Commands::Tui { session } => handle_tui(session, config).await,
+        Commands::Config { key } => handle_config(key, config),
+        Commands::Auth { action } => handle_auth(action).await,
+        Commands::Mcp { action } => handle_mcp(action),
+    }
+}
+
+/// Persist a user-level project trust decision for project MCP configurations.
+pub fn handle_mcp(action: McpAction) -> Result<(), CliError> {
+    let project = std::env::current_dir()
+        .map_err(|error| CliError::Config(format!("cannot read current project path: {error}")))?;
+    let trusted = matches!(action, McpAction::Trust);
+    mahcode_server::mcp_client::set_project_trusted(&project, trusted).map_err(CliError::Config)?;
+    if trusted {
+        println!(
+            "Trusted project MCP configuration for {}",
+            project.display()
+        );
+    } else {
+        println!(
+            "Untrusted project MCP configuration for {}",
+            project.display()
+        );
+    }
+    Ok(())
+}
+
+/// Complete the local ChatGPT OAuth lifecycle without changing model config.
+pub async fn handle_auth(action: AuthAction) -> Result<(), CliError> {
+    let config_dir = mahcode_provider::chatgpt_auth::default_config_dir();
+    match action {
+        AuthAction::Login => {
+            let login = mahcode_provider::chatgpt_auth::begin_login(config_dir)
+                .await
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            println!(
+                "Opening ChatGPT sign-in in your browser. Subscription inference requires the direct-use permission; Business workspace eligibility depends on OpenAI's authorization."
+            );
+            if open_browser(&login.authorization_url).is_err() {
+                return Err(CliError::Daemon("Could not open the sign-in browser. The authorization URL was withheld because it may contain credential hints; rerun `mahcode auth login` after fixing the system browser.".into()));
+            }
+            login
+                .finish()
+                .await
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            println!(
+                "ChatGPT sign-in completed. Add a [models.\"chatgpt/<slug>\"] entry to config to use a model."
+            );
+            Ok(())
+        }
+        AuthAction::Status => match mahcode_provider::chatgpt_auth::credential_status(&config_dir)
+            .map_err(|error| CliError::Config(error.to_string()))?
+        {
+            Some((account, true)) => {
+                println!(
+                    "Connected to ChatGPT as {account}; direct subscription inference is authorized."
+                );
+                Ok(())
+            }
+            Some((account, false)) => Err(CliError::Config(format!(
+                "{account} is connected but direct subscription inference is not authorized; run `mahcode auth login` again and grant the permission"
+            ))),
+            None => {
+                println!("No ChatGPT account connected. Run `mahcode auth login`.");
+                Ok(())
+            }
+        },
+        AuthAction::Models => {
+            let models = mahcode_provider::chatgpt_auth::list_models(&config_dir)
+                .await
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            if models.is_empty() {
+                println!("No displayable models were returned for this account.");
+            } else {
+                println!(
+                    "Account model catalog only; add a model explicitly to config before use:"
+                );
+                for model in models {
+                    println!("  {}  {}", model.slug, model.display_name);
+                }
+            }
+            Ok(())
+        }
+        AuthAction::Logout => {
+            let removed = mahcode_provider::chatgpt_auth::logout(&config_dir)
+                .map_err(|error| CliError::Config(error.to_string()))?;
+            println!(
+                "{}",
+                if removed {
+                    "ChatGPT credentials removed."
+                } else {
+                    "No ChatGPT credentials were saved."
+                }
+            );
+            Ok(())
+        }
+    }
+}

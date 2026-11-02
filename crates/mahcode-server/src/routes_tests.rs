@@ -30,42 +30,6 @@ use crate::SessionRecord;
 
 const UNKNOWN_ID: &str = "11111111-1111-1111-1111-111111111111";
 const BODY_LIMIT: usize = 16 * 1024 * 1024;
-#[test]
-fn web_search_metadata_fills_source_type_and_null_consensus_is_omitted() {
-    let results = vec![json!({
-        "title":"Go docs",
-        "url":"https://go.dev/doc/",
-        "snippet":"Official documentation",
-        "source":null,
-        "consensus":null,
-    })];
-    let metadata = json!({"results":[{
-        "url":"https://go.dev/doc/",
-        "source_type":"official",
-    }]});
-    let normalized = crate::routes::normalized_search_results(&results, &metadata);
-    assert_eq!(normalized[0]["source_type"], "official");
-    assert!(normalized[0].get("consensus").is_none());
-}
-
-#[test]
-fn web_fetch_omits_null_continuations_and_falls_back_from_null_url() {
-    let normalized = crate::routes::normalized_web_fetch_response(
-        json!({
-            "url":null,
-            "title":"Example",
-            "markdown":"Page text",
-            "content_complete":true,
-            "read_status":"complete",
-            "next_offset":null,
-            "next_cursor":null,
-        }),
-        "https://example.com/page".into(),
-    );
-    assert_eq!(normalized["url"], "https://example.com/page");
-    assert!(normalized.get("next_offset").is_none());
-    assert!(normalized.get("next_cursor").is_none());
-}
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -84,56 +48,6 @@ struct Harness {
 
 async fn harness() -> Harness {
     harness_with_models(Default::default()).await
-}
-
-#[tokio::test]
-async fn web_api_reports_unavailable_and_validates_bounded_inputs() {
-    let harness = harness().await;
-    let status = response_json(&harness.router, Method::GET, "/api/web/status", None).await;
-    assert_eq!(status["status"], "unavailable");
-    assert!(
-        status["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("disabled in test")
-    );
-
-    let bad_query = request_status(
-        &harness.router,
-        Method::POST,
-        "/api/web/search",
-        Some(r#"{"query":"   "}"#.to_string()),
-    )
-    .await;
-    assert_eq!(bad_query, StatusCode::BAD_REQUEST);
-
-    let unsafe_url = request_status(
-        &harness.router,
-        Method::POST,
-        "/api/web/fetch",
-        Some(r#"{"url":"file:///etc/passwd"}"#.to_string()),
-    )
-    .await;
-    assert_eq!(unsafe_url, StatusCode::BAD_REQUEST);
-
-    let unavailable = request_status(
-        &harness.router,
-        Method::POST,
-        "/api/web/search",
-        Some(r#"{"query":"Go best practices","limit":5}"#.to_string()),
-    )
-    .await;
-    assert_eq!(unavailable, StatusCode::SERVICE_UNAVAILABLE);
-}
-
-#[test]
-fn web_provider_is_disabled_for_non_loopback_listeners() {
-    assert!(crate::daemon::web_tools_enabled_for_bind_host("127.0.0.1"));
-    assert!(crate::daemon::web_tools_enabled_for_bind_host("::1"));
-    assert!(!crate::daemon::web_tools_enabled_for_bind_host("0.0.0.0"));
-    assert!(!crate::daemon::web_tools_enabled_for_bind_host(
-        "192.168.1.20"
-    ));
 }
 
 async fn harness_with_models(
@@ -987,4 +901,40 @@ async fn deleting_a_running_session_returns_conflict_and_preserves_it() {
     )
     .await;
     assert_eq!(stored["status"], "running");
+}
+
+#[tokio::test]
+async fn list_session_mcp_returns_statuses_for_session_or_fallback() {
+    let harness = harness().await;
+    let project_id = seed_project(&harness.router, "/tmp/mcp-test-proj", "MCP Project").await;
+    let session = response_json(
+        &harness.router,
+        Method::POST,
+        "/api/sessions",
+        Some(json!({ "project_id": project_id, "agent": "Code" }).to_string()),
+    )
+    .await;
+    let session_id = session["id"].as_str().unwrap();
+
+    let mcp = response_json(
+        &harness.router,
+        Method::GET,
+        &format!("/api/sessions/{session_id}/mcp"),
+        None,
+    )
+    .await;
+    let statuses = mcp.as_array().expect("mcp response is an array");
+    assert!(!statuses.is_empty());
+    assert_eq!(statuses[0]["name"], "<discovery>");
+    assert_eq!(statuses[0]["source"], "test build");
+
+    let fallback = response_json(
+        &harness.router,
+        Method::GET,
+        &format!("/api/sessions/{UNKNOWN_ID}/mcp"),
+        None,
+    )
+    .await;
+    let fallback_statuses = fallback.as_array().expect("fallback response is an array");
+    assert!(!fallback_statuses.is_empty());
 }

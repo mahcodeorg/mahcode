@@ -584,3 +584,72 @@ fn pending_enter_steer_survives_history_reload_and_rejection() {
         matches!(&app.transcript.items()[0], TranscriptItem::QueuedUser { text, .. } if text == "do this next")
     );
 }
+
+#[test]
+fn esc_key_while_running_clears_steering_and_queued_messages() {
+    let (mut app, session_id) = running(SessionId::new());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+
+    app.queued_messages.push(QueuedMessage {
+        id: 1,
+        content: "queued item".into(),
+        session_id,
+    });
+    app.steering_messages.push(SteeringMessage {
+        id: mahcode_core::MessageId::new(),
+        content: "steering item".into(),
+        session_id,
+    });
+
+    let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+    app.handle_key_event(esc, &sender);
+
+    assert!(!app.is_running, "is_running should be false after Esc");
+    assert!(app.queued_messages.is_empty(), "queued_messages must be cleared on Esc");
+    assert!(app.steering_messages.is_empty(), "steering_messages must be cleared on Esc");
+    assert_eq!(app.abort_state, AbortState::Idle);
+
+    let sent = rx.try_recv().expect("cancel command sent");
+    assert!(matches!(sent, WsCommand::Cancel { session_id: id } if id == session_id));
+}
+
+#[test]
+fn session_status_changed_faulted_enforces_is_running_false() {
+    let (mut app, session_id) = running(SessionId::new());
+    let sender = ws_sender();
+
+    app.restore_parent_running_status(true);
+    assert!(app.is_running);
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Faulted,
+        }),
+        &sender,
+    );
+
+    assert!(!app.is_running, "is_running must be false when SessionStatus::Faulted");
+    assert!(!app.remote_only_running);
+}
+
+#[test]
+fn session_status_changed_completed_enforces_is_running_false() {
+    let (mut app, session_id) = running(SessionId::new());
+    let sender = ws_sender();
+
+    app.restore_parent_running_status(true);
+    assert!(app.is_running);
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Completed,
+        }),
+        &sender,
+    );
+
+    assert!(!app.is_running, "is_running must be false when SessionStatus::Completed");
+    assert!(!app.remote_only_running);
+}

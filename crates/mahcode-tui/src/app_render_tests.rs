@@ -270,6 +270,11 @@ fn telemetry_drawer_renders_open_code_readout() {
     );
     app.side_panel = SidePanelMode::Telemetry;
     app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.mcp_servers = vec![crate::telemetry::McpStatusRow::new(
+        "wirellm-gateway",
+        "Connected",
+        true,
+    )];
 
     let buf = render_app(&app, Rect::new(0, 0, 200, 60));
     let text = buf_text(&buf);
@@ -764,6 +769,11 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     let mut app = App::new();
     app.side_panel = SidePanelMode::Telemetry;
     app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.mcp_servers = vec![crate::telemetry::McpStatusRow::new(
+        "wirellm-gateway",
+        "Connected",
+        true,
+    )];
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("Interactive Session"));

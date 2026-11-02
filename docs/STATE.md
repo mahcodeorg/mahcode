@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.1 delivered.
+**Current Status:** Phase 10 complete — Unit 10.7 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.7 delivered. Turn cancellation and steering were stabilized: `Esc` immediately aborts active tool executions via cancellation tokens rather than running indefinitely; sequential runner loops check cancellation before dispatch; queue and steering buffers are flushed on `Esc` so rejected steers do not respawn as zombie turns; server transitions cancelled turns to Idle with synthesized closed tool cards. Dynamic MCP server listing replaces hardcoded telemetry sidebar rows: added `GET /api/sessions/{session_id}/mcp` in `mahcode-server`, querying workspace MCP servers and rendering active (green), blocked (yellow), or disabled (gray) statuses in the TUI sidebar. `cargo check --workspace`, `cargo test --workspace` (1,296+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-01): Reopening an active session now restores persisted parent history even while children run; completed parent steps are persisted during the turn. Session history reconciliation preserves live rows and steering, rejects stale/out-of-order snapshots, and validates parent status across history reads. A lifecycle-only status timestamp is added through a backward-compatible database migration. The last viewed parent session is remembered per project and revealed in the Sessions sidebar; new input during a running turn steers at the next safe boundary, with rejected steers retained. Regression coverage includes active-child history, status/read races, startup selection, sidebar visibility and steering. `cargo check --workspace`, `cargo test --workspace` (1,288 tests), and `cargo clippy --workspace -- -D warnings` pass; changed Rust files pass rustfmt, `git diff --check` passes, and Rust files remain at or below 1,000 lines. Content streamed before reconnect during an unfinished individual response becomes complete when that response finishes and history is reconciled.
 

@@ -62,6 +62,7 @@ pub use clipboard::ClipboardError;
 pub mod render;
 
 pub mod telemetry;
+pub use telemetry::McpStatusRow;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]
