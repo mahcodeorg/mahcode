@@ -1,6 +1,6 @@
 //! Remote model catalog discovery for providers with public model endpoints.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use url::Url;
 
@@ -10,7 +10,7 @@ const OPENCODE_MODELS_URL: &str = "https://opencode.ai/inference/v1/models";
 const OPENCODE_CHAT_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
 
 /// A zero-cost chat model exposed by OpenCode's public inference catalog.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoveredModel {
     pub id: String,
     pub name: String,

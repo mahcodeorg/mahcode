@@ -47,7 +47,9 @@ mod project_session;
 use project_session::{create_session_for_current_project, resolve_or_create_session};
 #[path = "model_discovery.rs"]
 mod model_discovery;
-use model_discovery::{apply_session_model, refresh_model_catalog, validate_model_override};
+use model_discovery::{
+    apply_session_model, dispatch_provider_refresh, refresh_model_catalog, validate_model_override,
+};
 #[path = "session_catalog.rs"]
 mod session_catalog;
 #[path = "session_child_restore.rs"]
@@ -62,12 +64,12 @@ mod subagent_history;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ModelApiInfo {
-    id: String,
-    provider: String,
-    name: String,
+pub(super) struct ModelApiInfo {
+    pub(super) id: String,
+    pub(super) provider: String,
+    pub(super) name: String,
     #[serde(default)]
-    context_window_tokens: Option<u64>,
+    pub(super) context_window_tokens: Option<u64>,
 }
 
 /// Daemon paths shared by every handler; only host/port are overridden per
@@ -373,6 +375,8 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let mut status_event_revision = 0_u64;
     let (delete_tx, mut delete_rx) =
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<(), String>)>();
+    let (provider_refresh_tx, mut provider_refresh_rx) =
+        tokio::sync::mpsc::unbounded_channel::<Result<Vec<ModelSummary>, String>>();
     let (mcp_tx, mut mcp_rx) =
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Vec<mahcode_tui::McpStatusRow>)>();
     let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
@@ -438,10 +442,15 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
             );
         };
 
+    let mut dirty = true;
+
     loop {
-        terminal
-            .draw(|frame| app.render(frame))
-            .map_err(|e| CliError::Tui(e.to_string()))?;
+        if dirty {
+            terminal
+                .draw(|frame| app.render(frame))
+                .map_err(|e| CliError::Tui(e.to_string()))?;
+            dirty = false;
+        }
 
         tokio::select! {
             msg = client.next() => match msg {
@@ -485,6 +494,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     {
                         child_history.request_visible(&app, true);
                     }
+                    dirty = true;
                 }
                 None => break, // client shut down: the daemon is gone
             },
@@ -568,6 +578,12 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             let _ = tx.send((delete_id, result));
                         });
                     }
+                    dispatch_provider_refresh(
+                        &mut app,
+                        &http_client,
+                        &base_url,
+                        &provider_refresh_tx,
+                    );
                     process_session_switch(
                         &mut app,
                         &mut subscribed_session,
@@ -575,9 +591,27 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         &mut skill_refresh,
                     );
                     child_history.request_visible(&app, false);
+                    dirty = true;
                 }
                 Ok(TuiEvent::Mouse(mouse)) => {
                     app.handle_mouse_event(mouse);
+                    while let Ok(Some(next_evt)) = events.try_next() {
+                        match next_evt {
+                            TuiEvent::Mouse(m) => {
+                                app.handle_mouse_event(m);
+                            }
+                            other => {
+                                events.unget(other);
+                                break;
+                            }
+                        }
+                    }
+                    dispatch_provider_refresh(
+                        &mut app,
+                        &http_client,
+                        &base_url,
+                        &provider_refresh_tx,
+                    );
                     process_session_switch(
                         &mut app,
                         &mut subscribed_session,
@@ -585,17 +619,23 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         &mut skill_refresh,
                     );
                     child_history.request_visible(&app, false);
+                    dirty = true;
                 }
-                Ok(TuiEvent::Resize(columns, _)) => app.handle_terminal_resize(columns),
+                Ok(TuiEvent::Resize(columns, _)) => {
+                    app.handle_terminal_resize(columns);
+                    dirty = true;
+                }
                 Ok(TuiEvent::Tick) => {
                     app.tick();
-                    if app.is_running
-                        || app.available_sessions.iter().any(|session| session.status == "running")
-                    {
+                    if app.is_running || app.has_active_animation() {
                         app.animation_tick = app.animation_tick.wrapping_add(1);
+                        dirty = true;
                     }
                 }
-                Ok(TuiEvent::Paste(text)) => app.handle_paste(&text),
+                Ok(TuiEvent::Paste(text)) => {
+                    app.handle_paste(&text);
+                    dirty = true;
+                }
                 Err(e) => return Err(CliError::Tui(e.to_string())),
             },
             Some((new_id, revision, input_generation, request_sequence, load_kind, result)) = switch_rx.recv() => {
@@ -627,24 +667,33 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                         sender.send(WsCommand::Subscribe { session_id: Some(new_id) });
                     }
                     child_history.request_visible(&app, false);
+                    dirty = true;
                 }
             },
             Some((new_id, skills)) = skill_refresh.results.recv() => {
                 if app.active_session_id == Some(new_id) {
                     app.set_available_skills(skills);
+                    dirty = true;
                 }
             },
             Some((new_id, rows)) = mcp_rx.recv() => {
                 if app.active_session_id == Some(new_id) {
                     app.set_mcp_servers(rows);
+                    dirty = true;
                 }
             },
-            Some(result) = child_history.receiver.recv() => child_history.apply_result(&mut app, result),
-            Some(catalog) = catalog_rx.recv() => session_catalog::apply_result(
-                &mut app,
-                catalog,
-                status_event_revision,
-            ),
+            Some(result) = child_history.receiver.recv() => {
+                child_history.apply_result(&mut app, result);
+                dirty = true;
+            },
+            Some(catalog) = catalog_rx.recv() => {
+                session_catalog::apply_result(
+                    &mut app,
+                    catalog,
+                    status_event_revision,
+                );
+                dirty = true;
+            },
             Some((deleted_id, result)) = delete_rx.recv() => {
                 app.complete_session_delete(deleted_id, result);
                 process_session_switch(
@@ -653,6 +702,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     &pending_model_selections,
                     &mut skill_refresh,
                 );
+                dirty = true;
             },
             Some((new_id, result)) = model_rx.recv() => {
                 if app.active_session_id == Some(new_id) {
@@ -673,13 +723,28 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                             default_model,
                         );
                     }
+                    dirty = true;
                 }
             },
             Some(result) = model_update_result_rx.recv() => {
                 if let Err(message) = result {
                     app.status_hint = Some(message);
                     app.status_hint_ttl = 90;
+                    dirty = true;
                 }
+            },
+            Some(result) = provider_refresh_rx.recv() => {
+                match result {
+                    Ok(models) => {
+                        app.complete_provider_refresh(models);
+                    }
+                    Err(message) => {
+                        app.transcript.push(TranscriptItem::System(format!(
+                            "Failed to refresh CLI models: {message}"
+                        )));
+                    }
+                }
+                dirty = true;
             },
         }
     }
@@ -712,7 +777,7 @@ pub(crate) fn populate_transcript_from_messages(app: &mut App, messages: Vec<Mes
 
 /// `GET` a JSON resource from the daemon, surfacing transport and HTTP
 /// errors as [`CliError::Daemon`].
-async fn get_json<T>(client: &reqwest::Client, url: &str) -> Result<T, CliError>
+pub(super) async fn get_json<T>(client: &reqwest::Client, url: &str) -> Result<T, CliError>
 where
     T: serde::de::DeserializeOwned,
 {

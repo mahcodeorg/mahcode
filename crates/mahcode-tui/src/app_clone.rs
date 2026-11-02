@@ -65,6 +65,7 @@ impl Clone for App {
             pending_session_create: self.pending_session_create,
             session_history_loading: self.session_history_loading,
             pending_session_rename: self.pending_session_rename.clone(),
+            pending_provider_refresh: self.pending_provider_refresh,
             pending_question_answer: self.pending_question_answer.clone(),
             active_question_request: self.active_question_request.clone(),
             pending_permission_answer: self.pending_permission_answer.clone(),

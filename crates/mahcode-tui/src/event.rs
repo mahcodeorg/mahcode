@@ -33,11 +33,18 @@ pub enum TuiEvent {
 
 impl TuiEvent {
     /// Converts a crossterm [`Event`] into a [`TuiEvent`], returning `None` for
-    /// events the TUI does not handle (focus, unknown sequences).
+    /// events the TUI does not handle (focus, unknown sequences, plain mouse move).
     fn from_crossterm(event: Event) -> Option<Self> {
         match event {
             Event::Key(key) => Some(Self::Key(key)),
-            Event::Mouse(mouse) => Some(Self::Mouse(mouse)),
+            Event::Mouse(mouse) => match mouse.kind {
+                crossterm::event::MouseEventKind::Down(_)
+                | crossterm::event::MouseEventKind::Up(_)
+                | crossterm::event::MouseEventKind::Drag(_)
+                | crossterm::event::MouseEventKind::ScrollUp
+                | crossterm::event::MouseEventKind::ScrollDown => Some(Self::Mouse(mouse)),
+                _ => None,
+            },
             Event::Resize(columns, rows) => Some(Self::Resize(columns, rows)),
             Event::Paste(text) => Some(Self::Paste(text)),
             _ => None,
@@ -55,6 +62,7 @@ impl TuiEvent {
 /// no blocked callers.
 pub struct EventHandler {
     rx: mpsc::UnboundedReceiver<TuiEvent>,
+    buffered: Option<TuiEvent>,
     _abort: AbortGuard,
 }
 
@@ -109,6 +117,7 @@ impl EventHandler {
 
         Ok(Self {
             rx,
+            buffered: None,
             _abort: AbortGuard(handle.abort_handle()),
         })
     }
@@ -118,10 +127,37 @@ impl EventHandler {
     /// Returns [`TuiError::Channel`] once the handler has been dropped and the
     /// event channel has closed.
     pub async fn next(&mut self) -> Result<TuiEvent, TuiError> {
+        if let Some(event) = self.buffered.take() {
+            return Ok(event);
+        }
         self.rx
             .recv()
             .await
             .ok_or_else(|| TuiError::Channel("event handler shut down".to_string()))
+    }
+
+    /// Attempts to read the next event synchronously without awaiting.
+    ///
+    /// Returns `Ok(Some(event))` if an event is buffered or waiting on the
+    /// channel, `Ok(None)` if no events are pending, or [`TuiError::Channel`]
+    /// if the channel has closed.
+    pub fn try_next(&mut self) -> Result<Option<TuiEvent>, TuiError> {
+        if let Some(event) = self.buffered.take() {
+            return Ok(Some(event));
+        }
+        match self.rx.try_recv() {
+            Ok(evt) => Ok(Some(evt)),
+            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::error::TryRecvError::Disconnected) => {
+                Err(TuiError::Channel("event handler shut down".to_string()))
+            }
+        }
+    }
+
+    /// Pushes an event back onto the front of the queue so the next call to
+    /// [`next`](Self::next) or [`try_next`](Self::try_next) returns it.
+    pub fn unget(&mut self, event: TuiEvent) {
+        self.buffered = Some(event);
     }
 }
 

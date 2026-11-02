@@ -386,6 +386,10 @@ pub(crate) fn handle_slash_command(
             app.transcript.clear();
             true
         }
+        "refresh-cli-providers" | "refresh-models" | "refresh-providers" => {
+            refresh_cli_providers(app);
+            true
+        }
         "compact" => {
             trigger_compaction(app, ws_sender);
             true
@@ -414,6 +418,15 @@ pub(crate) fn handle_slash_command(
             true
         }
     }
+}
+
+/// Shows a system notice in the transcript and requests an asynchronous refresh
+/// of discovered CLI providers and the model cache.
+pub(crate) fn refresh_cli_providers(app: &mut App) {
+    app.transcript.push(TranscriptItem::System(
+        "Refreshing CLI providers (Antigravity & OpenCode)...".to_string(),
+    ));
+    app.pending_provider_refresh = true;
 }
 
 /// Triggers an OpenCode-style context compaction turn on the daemon for the

@@ -255,6 +255,8 @@ pub struct App {
     pub session_history_loading: bool,
     /// Session rename queued for persistence to the daemon store.
     pub pending_session_rename: Option<(SessionId, String)>,
+    /// Request to refresh CLI providers and models dispatched from a slash command.
+    pub pending_provider_refresh: bool,
     /// Structured question answer queued for submission by the CLI event loop.
     pub pending_question_answer: Option<String>,
     /// Original session/message/tool-call identity for the active question.
@@ -337,6 +339,7 @@ impl Default for App {
             pending_session_create: false,
             session_history_loading: false,
             pending_session_rename: None,
+            pending_provider_refresh: false,
             pending_question_answer: None,
             active_question_request: None,
             pending_permission_answer: None,
@@ -501,6 +504,30 @@ impl App {
         if self.status_hint_ttl == 0 {
             self.status_hint = None;
         }
+    }
+
+    /// Returns `true` if any visual element in the TUI requires continuous
+    /// frame-by-frame animation rendering (running turn, running sessions in
+    /// sidebar/catalog, provider retry countdown, or transient status hint).
+    pub fn has_active_animation(&self) -> bool {
+        self.is_running
+            || self.remote_only_running
+            || self.provider_retry.is_some()
+            || self.status_hint.is_some()
+            || self
+                .available_sessions
+                .iter()
+                .any(|session| session.status == "running")
+    }
+
+    /// Applies newly refreshed models from the daemon, records them in the app,
+    /// and logs a system notice in the transcript.
+    pub fn complete_provider_refresh(&mut self, models: Vec<ModelSummary>) {
+        let count = models.len();
+        self.available_models = models;
+        self.transcript.push(TranscriptItem::System(format!(
+            "Refreshed {count} CLI models."
+        )));
     }
 
     pub(crate) fn clear_provider_retry(&mut self) {

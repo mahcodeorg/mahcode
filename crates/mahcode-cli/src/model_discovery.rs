@@ -2,6 +2,7 @@
 
 use crate::error::CliError;
 use mahcode_tui::App;
+use mahcode_tui::modals::ModelSummary;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -15,6 +16,53 @@ struct ModelRefreshApiResult {
 #[derive(Deserialize)]
 struct ModelInfo {
     id: String,
+}
+
+/// Dispatches a background request to the daemon to refresh CLI providers and models.
+pub(super) fn dispatch_provider_refresh(
+    app: &mut App,
+    client: &reqwest::Client,
+    base_url: &str,
+    tx: &tokio::sync::mpsc::UnboundedSender<Result<Vec<ModelSummary>, String>>,
+) {
+    if !app.pending_provider_refresh {
+        return;
+    }
+    app.pending_provider_refresh = false;
+    let client = client.clone();
+    let base_url = base_url.to_string();
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        let refresh_url = format!("{base_url}/api/models/refresh");
+        let models_url = format!("{base_url}/api/models");
+        match client.post(&refresh_url).send().await {
+            Ok(res) if res.status().is_success() => {
+                match crate::handlers::get_json::<Vec<crate::handlers::ModelApiInfo>>(&client, &models_url).await {
+                    Ok(models) => {
+                        let summaries = models
+                            .into_iter()
+                            .map(|m| ModelSummary {
+                                id: m.id,
+                                provider: m.provider,
+                                name: m.name,
+                                context_window_tokens: m.context_window_tokens,
+                            })
+                            .collect::<Vec<_>>();
+                        let _ = tx.send(Ok(summaries));
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(e.to_string()));
+                    }
+                }
+            }
+            Ok(res) => {
+                let _ = tx.send(Err(format!("daemon returned status {}", res.status())));
+            }
+            Err(e) => {
+                let _ = tx.send(Err(e.to_string()));
+            }
+        }
+    });
 }
 
 /// Apply a saved session model only when the daemon currently advertises it.
@@ -100,3 +148,7 @@ pub(super) async fn validate_model_override(
         )))
     }
 }
+
+#[cfg(test)]
+#[path = "model_discovery_tests.rs"]
+mod model_discovery_tests;

@@ -15,12 +15,13 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 8);
+    assert_eq!(app.command_suggestions.matches.len(), 9);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
     assert_eq!(app.command_suggestions.matches[2].command, "/new");
     assert_eq!(app.command_suggestions.matches[3].command, "/rename");
-    assert_eq!(app.command_suggestions.matches[7].command, "/help");
+    assert_eq!(app.command_suggestions.matches[7].command, "/refresh-cli-providers");
+    assert_eq!(app.command_suggestions.matches[8].command, "/help");
 }
 
 #[test]
@@ -436,4 +437,65 @@ fn submitting_pasted_file_path_submits_user_message() {
         crate::TranscriptItem::User(text) if text == "/Users/nc/screenshot.png here"
     ));
 }
+
+#[test]
+fn slash_refresh_cli_providers_command_and_aliases() {
+    let sender = ws_sender();
+
+    for cmd in ["/refresh-cli-providers", "/refresh-models", "/refresh-providers"] {
+        let mut app = App::new();
+        type_text(&mut app, cmd, &sender);
+        app.handle_key_event(enter(), &sender);
+
+        assert!(app.pending_provider_refresh);
+        assert!(matches!(
+            app.transcript.items().last(),
+            Some(crate::TranscriptItem::System(msg))
+                if msg == "Refreshing CLI providers (Antigravity & OpenCode)..."
+        ));
+
+        let models = vec![crate::modals::ModelSummary {
+            id: "opencode/test-model".to_string(),
+            provider: "opencode".to_string(),
+            name: "Test Model".to_string(),
+            context_window_tokens: Some(128_000),
+        }];
+        app.complete_provider_refresh(models);
+        assert_eq!(app.available_models.len(), 1);
+        assert!(matches!(
+            app.transcript.items().last(),
+            Some(crate::TranscriptItem::System(msg)) if msg == "Refreshed 1 CLI models."
+        ));
+    }
+}
+
+#[test]
+fn has_active_animation_detects_running_and_transient_states() {
+    let mut app = App::new();
+    assert!(!app.has_active_animation());
+
+    app.is_running = true;
+    assert!(app.has_active_animation());
+    app.is_running = false;
+    assert!(!app.has_active_animation());
+
+    app.remote_only_running = true;
+    assert!(app.has_active_animation());
+    app.remote_only_running = false;
+    assert!(!app.has_active_animation());
+
+    app.status_hint = Some("Transient message".to_string());
+    assert!(app.has_active_animation());
+    app.status_hint = None;
+    assert!(!app.has_active_animation());
+
+    app.available_sessions = vec![crate::modals::SessionSummary {
+        id: mahcode_core::SessionId::new(),
+        project: "".to_string(),
+        title: "Child".to_string(),
+        status: "running".to_string(),
+    }];
+    assert!(app.has_active_animation());
+}
+
 

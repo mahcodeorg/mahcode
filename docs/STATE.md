@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.11 delivered.
+**Current Status:** Phase 10 complete — Unit 10.12 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.12 delivered. Fixed TUI scrolling latency and responsiveness by filtering unneeded `MouseEventKind::Moved` events in `event.rs`, coalescing rapid mouse/trackpad bursts, and transitioning the render loop in `handlers.rs` to on-demand dirty rendering (redrawing only on input/messages/active animations rather than burning 30 FPS redraws when idle). Implemented persistent model catalog caching on disk (`~/.local/share/mahcode/model_catalog_cache.json`) for instant 0ms startup and offline availability. Added hourly background auto-refresh in `mahcode-server` daemon, and wired the `/refresh-cli-providers` slash command (with `/refresh-models` and `/refresh-providers` aliases) to trigger immediate refresh of Antigravity and OpenCode CLI models. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.11 delivered. Fixed pasted absolute file paths (e.g. `/Users/nc/...`) being misinterpreted as unknown slash commands by validating that command triggers must be single valid keyword identifiers (`[a-zA-Z0-9_-]+` without `/` or `\`). Refactored subagent event routing out of `app_modal.rs` into sibling module `app_modal_subagent.rs`, reducing `app_modal.rs` to 801 lines. Added accurate context window sizes for OpenCode Free models (`deepseek-v4.1-flash-free` -> 200k, `big-pickle` -> 200k, `glm-5.3-flash-free` -> 200k, `mimo-v2.6-flash-free` -> 200k, `flint-40b-free` -> 256k, `beam-free` -> 1M, `nemotron-3.5-super-vl-free` -> 1M) and Antigravity models (`claude-*` -> 200k, `gpt-oss-120b` -> 128k, `gemini-*` -> 1M). Added unit tests in `app_commands_tests.rs`, `opencode_free_tests.rs`, and `antigravity_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 

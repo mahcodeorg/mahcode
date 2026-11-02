@@ -23,11 +23,27 @@ fn sessions() -> CommandSuggestion {
 #[test]
 fn filter_commands_returns_entire_catalog_for_empty_query() {
     let all = filter_commands(COMMAND_CATALOG, "");
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), 9);
     assert_eq!(all[0].command, "/model");
     assert_eq!(all[2].command, "/new");
     assert_eq!(all[3].command, "/rename");
-    assert_eq!(all[7].command, "/help");
+    assert_eq!(all[7].command, "/refresh-cli-providers");
+    assert_eq!(all[8].command, "/help");
+}
+
+#[test]
+fn filter_commands_matches_refresh_cli_providers_and_aliases() {
+    let matches = filter_commands(COMMAND_CATALOG, "refresh-cli");
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].command, "/refresh-cli-providers");
+
+    let alias1 = filter_commands(COMMAND_CATALOG, "refresh-models");
+    assert_eq!(alias1.len(), 1);
+    assert_eq!(alias1[0].command, "/refresh-cli-providers");
+
+    let alias2 = filter_commands(COMMAND_CATALOG, "refresh-providers");
+    assert_eq!(alias2.len(), 1);
+    assert_eq!(alias2[0].command, "/refresh-cli-providers");
 }
 
 #[test]

@@ -584,7 +584,11 @@ async fn refresh_models(
         *state
             .discovered_models
             .write()
-            .expect("discovered model catalog lock poisoned") = discovered;
+            .expect("discovered model catalog lock poisoned") = discovered.clone();
+        let cache_path = crate::model_cache::model_catalog_cache_path();
+        if let Err(e) = crate::model_cache::persist_cached_models(&cache_path, &discovered) {
+            tracing::warn!(error = %e, "failed to persist refreshed model catalog cache");
+        }
         Ok(Json(ModelRefreshResult {
             refreshed: true,
             model_count: count,

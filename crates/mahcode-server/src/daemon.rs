@@ -244,65 +244,61 @@ pub async fn start_server(
         );
     }
     let transcript_mgr = Arc::new(TranscriptManager::new(&config.transcripts_dir));
-    let mut initial_discovered = std::collections::BTreeMap::new();
-    for (id, name) in mahcode_provider::KNOWN_ANTIGRAVITY_MODELS {
-        let key = format!("antigravity/{id}");
-        initial_discovered.insert(
-            key.clone(),
-            mahcode_provider::DiscoveredModel {
-                id: key,
-                name: (*name).to_string(),
-                base_url: "cli://agy".to_string(),
-                context_window_tokens: None,
-            },
-        );
-    }
-    for (id, name) in mahcode_provider::KNOWN_OPENCODE_FREE_MODELS {
-        let key = (*id).to_string();
-        initial_discovered.insert(
-            key.clone(),
-            mahcode_provider::DiscoveredModel {
-                id: key,
-                name: (*name).to_string(),
-                base_url: "cli://opencode".to_string(),
-                context_window_tokens: None,
-            },
-        );
-    }
+    let cache_path = crate::model_cache::model_catalog_cache_path();
+    let initial_discovered = match crate::model_cache::load_cached_models(&cache_path) {
+        Some(cached) => {
+            tracing::info!(count = cached.len(), "loaded cached model catalog");
+            cached
+        }
+        None => {
+            let mut known = std::collections::BTreeMap::new();
+            for (id, name) in mahcode_provider::KNOWN_ANTIGRAVITY_MODELS {
+                let key = format!("antigravity/{id}");
+                known.insert(
+                    key.clone(),
+                    mahcode_provider::DiscoveredModel {
+                        id: key,
+                        name: (*name).to_string(),
+                        base_url: "cli://agy".to_string(),
+                        context_window_tokens: None,
+                    },
+                );
+            }
+            for (id, name) in mahcode_provider::KNOWN_OPENCODE_FREE_MODELS {
+                let key = (*id).to_string();
+                known.insert(
+                    key.clone(),
+                    mahcode_provider::DiscoveredModel {
+                        id: key,
+                        name: (*name).to_string(),
+                        base_url: "cli://opencode".to_string(),
+                        context_window_tokens: None,
+                    },
+                );
+            }
+            known
+        }
+    };
     let discovered_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, mahcode_provider::DiscoveredModel>>> =
         Arc::new(std::sync::RwLock::new(initial_discovered));
 
     let bg_discovered = Arc::clone(&discovered_models);
+    let bg_cache_path = cache_path.clone();
     tokio::spawn(async move {
-        let (agy_res, opencode_res) = tokio::join!(
-            mahcode_provider::discover_antigravity_models(),
-            mahcode_provider::discover_opencode_free_models(),
-        );
-
-        let mut fresh = std::collections::BTreeMap::new();
-        if let Ok(models) = agy_res {
-            for model in models {
-                fresh.insert(model.id.clone(), model);
-            }
-        }
-        if let Ok(models) = opencode_res {
-            for model in models {
-                let key = if model.id.starts_with("opencode/") {
-                    model.id.clone()
-                } else {
-                    format!("opencode/{}", model.id)
-                };
-                fresh.insert(key, model);
-            }
-        }
+        let fresh = crate::model_cache::run_discovery().await;
         if !fresh.is_empty() {
             if let Ok(mut map) = bg_discovered.write() {
                 for (id, model) in fresh {
                     map.insert(id, model);
                 }
+                if let Err(e) = crate::model_cache::persist_cached_models(&bg_cache_path, &map) {
+                    tracing::warn!(error = %e, "failed to persist discovered models to cache");
+                }
             }
         }
     });
+
+    crate::model_cache::spawn_hourly_model_refresh(Arc::clone(&discovered_models), cache_path);
     let state = AppState {
         db,
         transcript_mgr,

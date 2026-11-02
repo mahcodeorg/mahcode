@@ -69,6 +69,11 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         description: "Clear terminal transcript",
     },
     CommandSuggestion {
+        command: "/refresh-cli-providers",
+        aliases: &["/refresh-models", "/refresh-providers"],
+        description: "Force refresh CLI providers and model cache",
+    },
+    CommandSuggestion {
         command: "/help",
         aliases: &[],
         description: "View keybindings cheatsheet",

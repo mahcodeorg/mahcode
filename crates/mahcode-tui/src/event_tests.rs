@@ -64,6 +64,63 @@ fn crossterm_events_map_to_tui_events() {
         TuiEvent::from_crossterm(crossterm::event::Event::FocusLost),
         None
     );
+
+    // Plain mouse movement is dropped to prevent CPU churn and lag.
+    let move_mouse = crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::Moved,
+        column: 5,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert_eq!(
+        TuiEvent::from_crossterm(crossterm::event::Event::Mouse(move_mouse)),
+        None
+    );
+
+    // Clicks, drags, and scrolls are forwarded.
+    for kind in [
+        crossterm::event::MouseEventKind::Down(MouseButton::Left),
+        crossterm::event::MouseEventKind::Up(MouseButton::Left),
+        crossterm::event::MouseEventKind::Drag(MouseButton::Left),
+        crossterm::event::MouseEventKind::ScrollUp,
+        crossterm::event::MouseEventKind::ScrollDown,
+    ] {
+        let mouse = crossterm::event::MouseEvent {
+            kind,
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert!(matches!(
+            TuiEvent::from_crossterm(crossterm::event::Event::Mouse(mouse)),
+            Some(TuiEvent::Mouse(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn event_handler_try_next_and_unget() {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut handler = EventHandler {
+        rx,
+        buffered: None,
+        _abort: AbortGuard(tokio::spawn(async {}).abort_handle()),
+    };
+
+    assert_eq!(handler.try_next().unwrap(), None);
+
+    tx.send(TuiEvent::Tick).unwrap();
+    assert_eq!(handler.try_next().unwrap(), Some(TuiEvent::Tick));
+    assert_eq!(handler.try_next().unwrap(), None);
+
+    // Unget puts the event into buffer so the next read retrieves it.
+    let key = TuiEvent::Key(press_key(KeyCode::Char('x')));
+    handler.unget(key.clone());
+    assert_eq!(handler.try_next().unwrap(), Some(key.clone()));
+    assert_eq!(handler.try_next().unwrap(), None);
+
+    handler.unget(key.clone());
+    assert_eq!(handler.next().await.unwrap(), key);
 }
 
 #[tokio::test]
@@ -101,7 +158,7 @@ async fn channel_closes_when_handler_is_dropped() {
     let Ok(handler) = EventHandler::new(Duration::from_millis(25)) else {
         return;
     };
-    let EventHandler { mut rx, _abort } = handler;
+    let EventHandler { mut rx, _abort, .. } = handler;
     drop(_abort); // AbortGuard fires → background task aborts → sender drops
 
     assert!(
