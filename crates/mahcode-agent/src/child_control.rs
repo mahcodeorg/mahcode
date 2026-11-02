@@ -22,6 +22,8 @@ pub use inspection::{ChildInspectionMessage, ChildInspectionTruncation};
 /// Maximum messages a caller can request from a live child snapshot.
 pub const MAX_CHILD_INSPECTION_MESSAGES: usize = 100;
 const MAX_RETAINED_RUN_SNAPSHOTS: usize = 64;
+const MAX_CHILD_COMPLETION_SUMMARY_CHARS: usize = 32 * 1024;
+const CHILD_COMPLETION_SUMMARY_TRUNCATION_MARKER: &str = "\n\n[Completion summary truncated at 32,768 characters; inspect the child session for the full result.]";
 
 /// Lifecycle state visible to authorized child supervisors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -713,7 +715,7 @@ async fn supervise_child(
         let (outcome, stop_result) = match result {
             Ok(TurnResult::Completed { final_message, .. }) => (
                 ChildRunOutcome::Completed {
-                    summary: final_message.content.chars().take(4_000).collect(),
+                    summary: bounded_completion_summary(&final_message.content),
                 },
                 ChildControlResult::Rejected,
             ),
@@ -801,6 +803,18 @@ async fn wait_for_parent_cancellation(token: Option<&CancellationToken>) {
     match token {
         Some(token) => token.cancelled().await,
         None => std::future::pending::<()>().await,
+    }
+}
+
+fn bounded_completion_summary(summary: &str) -> String {
+    let text_limit = MAX_CHILD_COMPLETION_SUMMARY_CHARS
+        .saturating_sub(CHILD_COMPLETION_SUMMARY_TRUNCATION_MARKER.chars().count());
+    let mut chars = summary.chars();
+    let prefix: String = chars.by_ref().take(text_limit).collect();
+    if chars.next().is_some() {
+        format!("{prefix}{CHILD_COMPLETION_SUMMARY_TRUNCATION_MARKER}")
+    } else {
+        prefix
     }
 }
 

@@ -5,7 +5,7 @@ use mahcode_agent::subagent::{BackgroundSubagentResult, BackgroundSubagentResult
 use rusqlite::params;
 use uuid::Uuid;
 
-use mahcode_core::{Message, Role, Session, SessionId, SessionStatus};
+use mahcode_core::{Message, MessageId, Role, Session, SessionId, SessionStatus};
 
 use super::{Database, PendingSubagentResult, ServerError, role_to_string, timestamp_to_datetime};
 
@@ -217,12 +217,13 @@ impl Database {
         )?;
         tx.execute(
             "INSERT INTO pending_subagent_results
-                (child_session_id, parent_session_id, agent, success, summary, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                (child_session_id, parent_session_id, agent, success, summary, created_at, reaction_report_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, lower(hex(randomblob(16))))
              ON CONFLICT(child_session_id) DO UPDATE SET
                 success = excluded.success,
                 summary = excluded.summary,
-                created_at = excluded.created_at
+                created_at = excluded.created_at,
+                reaction_report_id = excluded.reaction_report_id
              WHERE pending_subagent_results.delivered_at IS NULL",
             params![
                 result.child_session_id.0,
@@ -234,6 +235,74 @@ impl Database {
             ],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Parents with completion reports that have not yet been consumed by a turn.
+    pub(crate) fn parents_needing_reaction(&self) -> Result<Vec<SessionId>, ServerError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "SELECT DISTINCT parent_session_id FROM pending_subagent_results WHERE reacted_at IS NULL"
+        )?;
+        let ids = statement
+            .query_map([], |row| row.get::<_, Uuid>(0).map(SessionId))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+
+    /// Capture exactly the delivered report generations visible to this turn.
+    pub(crate) fn reaction_snapshot(
+        &self,
+        parent: &SessionId,
+    ) -> Result<Vec<(String, MessageId)>, ServerError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "SELECT reaction_report_id, reaction_message_id FROM pending_subagent_results WHERE parent_session_id = ?1 AND delivered_at IS NOT NULL AND reacted_at IS NULL AND reaction_message_id IS NOT NULL"
+        )?;
+        let reports = statement
+            .query_map(params![parent.0], |row| {
+                Ok((row.get::<_, String>(0)?, MessageId(row.get::<_, Uuid>(1)?)))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(reports)
+    }
+
+    pub(crate) fn acknowledge_reactions(
+        &self,
+        parent: &SessionId,
+        reports: &[String],
+    ) -> Result<(), ServerError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for report in reports {
+            tx.execute(
+                "UPDATE pending_subagent_results SET reacted_at = ?1 WHERE parent_session_id = ?2 AND reaction_report_id = ?3 AND delivered_at IS NOT NULL AND reacted_at IS NULL",
+                params![Utc::now().timestamp(), parent.0, report],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn reaction_was_interrupted(&self, parent: &SessionId) -> Result<bool, ServerError> {
+        let conn = self.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pending_subagent_results WHERE parent_session_id = ?1 AND reacted_at IS NULL AND reaction_started_at IS NOT NULL)",
+            params![parent.0], |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn mark_reaction_started(
+        &self,
+        parent: &SessionId,
+        started: bool,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let timestamp = started.then(|| Utc::now().timestamp());
+        conn.execute(
+            "UPDATE pending_subagent_results SET reaction_started_at = ?1 WHERE parent_session_id = ?2 AND reacted_at IS NULL",
+            params![timestamp, parent.0],
+        )?;
         Ok(())
     }
 
@@ -288,9 +357,9 @@ impl Database {
                 ],
             )?;
             tx.execute(
-                "UPDATE pending_subagent_results SET delivered_at = ?1
+                "UPDATE pending_subagent_results SET delivered_at = ?1, reaction_message_id = ?3
                  WHERE child_session_id = ?2 AND delivered_at IS NULL",
-                params![Utc::now().timestamp(), child_id],
+                params![Utc::now().timestamp(), child_id, message.id.0],
             )?;
         }
 

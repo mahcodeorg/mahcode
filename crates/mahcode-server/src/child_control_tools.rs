@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::Database;
 
 const DEFAULT_MESSAGE_LIMIT: usize = 20;
+const MAX_ERROR_CHILD_IDS: usize = 10;
 const MAX_INSPECTION_OUTPUT_BYTES: usize = 64 * 1024;
 const INSPECTION_TRUNCATION_MARKER: &str = "…[truncated]";
 
@@ -92,7 +93,7 @@ impl ChildControlTool {
     fn schema(&self) -> Value {
         let session = json!({
             "type": "string",
-            "description": "The child session ID returned by spawn_agent.",
+            "description": "The exact full child_session_id returned by spawn_agent or session_id from child_sessions; do not guess or combine IDs.",
         });
         let mut properties = serde_json::Map::from_iter([("session_id".into(), session)]);
         let mut required = Vec::new();
@@ -107,6 +108,7 @@ impl ChildControlTool {
                     "minimum": 1,
                     "maximum": MAX_CHILD_INSPECTION_MESSAGES,
                     "default": DEFAULT_MESSAGE_LIMIT,
+                    "description": "Number of latest messages to inspect. If any returned message has `_truncated: true` or truncation metadata, retry with limit 1 to retrieve that message with the largest available share of the 64 KiB output budget.",
                 }),
             );
         }
@@ -133,7 +135,30 @@ impl ChildControlTool {
     ) -> Result<ChildControlHandle, ToolError> {
         self.registry
             .get_authorized(caller, child_id)
-            .map_err(ToolError::ExecutionFailed)
+            .map_err(|error| {
+                let unavailable = format!("child session {child_id} is not available");
+                if error == unavailable {
+                    let available = match self.registry.list_authorized(caller) {
+                        Ok(candidates) if candidates.is_empty() => {
+                            "No live child session IDs are available to this caller.".to_string()
+                        }
+                        Ok(candidates) => {
+                            let ids = candidates
+                                .iter()
+                                .take(MAX_ERROR_CHILD_IDS)
+                                .map(|handle| handle.child_session_id().to_string())
+                                .collect::<Vec<_>>();
+                            format!("Available child session IDs: {}.", ids.join(", "))
+                        }
+                        Err(_) => "The child session list is temporarily unavailable.".to_string(),
+                    };
+                    ToolError::ExecutionFailed(format!(
+                        "{error}. {available} Call child_sessions for the full list and use an exact session_id."
+                    ))
+                } else {
+                    ToolError::ExecutionFailed(error)
+                }
+            })
     }
 
     async fn execute_inner(&self, caller: SessionId, params: Value) -> Result<String, ToolError> {
@@ -328,7 +353,10 @@ fn serialize_inspection_messages(messages: &[ChildInspectionMessage]) -> Result<
     let mut value = serde_json::to_value(messages).map_err(|error| {
         ToolError::ExecutionFailed(format!("could not serialize child messages: {error}"))
     })?;
-    let mut string_limit = 16 * 1024;
+    // A long final assistant response can be tens of KiB by itself. Start near
+    // the complete response budget; reduce this if the requested message window
+    // would exceed the 64 KiB total.
+    let mut string_limit = 48 * 1024;
     let mut collection_limit = 64;
 
     loop {
@@ -541,9 +569,11 @@ impl AsyncTool for ChildControlTool {
 
     fn description(&self) -> &str {
         match self.name {
-            "child_sessions" => "List child sessions in your authorized descendant tree.",
+            "child_sessions" => {
+                "List child sessions in your authorized descendant tree, including their exact session IDs for inspection and control."
+            }
             "inspect_latest_messages" => {
-                "Inspect the latest messages from an authorized child session."
+                "Inspect the latest messages from an authorized child session. If a returned message has `_truncated: true` or truncation metadata, retry with limit 1; the focused result may include the full long message. Check the child state before deciding whether to wait, summarize, or resume."
             }
             "steer_child" => "Queue a message for an active child at its next safe turn boundary.",
             "interrupt_child" => {

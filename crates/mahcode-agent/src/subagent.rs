@@ -104,13 +104,10 @@ struct SubagentArgs {
     /// Optional list of allowed tool names for the spawned agent.
     #[serde(default)]
     tools: Option<Vec<String>>,
-    /// Execution mode: `"foreground"` or `"background"`. Defaults to `"foreground"`.
-    #[serde(default = "default_mode")]
-    mode: String,
-}
-
-fn default_mode() -> String {
-    "foreground".to_string()
+    /// Explicit execution mode override. If omitted, the profile mode is used,
+    /// falling back to foreground when the profile does not specify one.
+    #[serde(default)]
+    mode: Option<String>,
 }
 
 /// Spawns a hierarchical child agent session (`spawn_agent` / `subagent`).
@@ -891,9 +888,8 @@ impl AsyncTool for SubagentTool {
                 },
                 "mode": {
                     "type": "string",
-                    "description": "Execution mode: \"foreground\" (default, waits and returns output) or \"background\" (async).",
+                    "description": "Optional execution mode override: \"foreground\" (waits and returns output) or \"background\" (async). If omitted, use the agent profile's mode; profiles without a mode run foreground.",
                     "enum": ["foreground", "background"],
-                    "default": "foreground",
                 },
             },
         })
@@ -924,13 +920,12 @@ impl AsyncTool for SubagentTool {
                 })?
                 .to_string();
 
-            let mode = if args.mode == "background" {
-                "background"
-            } else {
-                "foreground"
-            };
-
             let profile = self.resolve_profile(&args)?;
+            let mode = args
+                .mode
+                .as_deref()
+                .or(profile.mode.as_deref())
+                .unwrap_or("foreground");
 
             let display_name = resolve_display_name(args.display_name.as_deref(), &profile.name);
             let child_session = build_child_session(&profile, &display_name, ctx.session_id);

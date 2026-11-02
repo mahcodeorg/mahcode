@@ -22,7 +22,10 @@ pub const MANAGER_SYSTEM_PROMPT_TEMPLATE: &str = concat!(
     "- When asked to create or update a Mahcode skill, search for and load `skill-authoring` first.\n",
     "- Before delegating to an agent named by the user or a loaded skill, search `agents` by name/description and use its discovered canonical name. A skill's mention is only a lookup hint; do not assume that profile exists.\n",
     "- If a named profile is not found, report that clearly. Do not guess a replacement or silently invent a named agent. A deliberate ad-hoc agent requires a non-empty `system_prompt`.\n",
-    "- `spawn_agent` runs an isolated child session. Omit `model` to inherit the active parent model unless a valid configured model is specifically needed."
+    "- `spawn_agent` runs an isolated child session. Omit `model` to inherit the active parent model unless a valid configured model is specifically needed.\n",
+    "- `spawn_agent` in background mode returns a launch status; the completed result is delivered to the parent automatically later. Briefly acknowledge delegation and wait quietly. Do not poll, inspect, or repeat status messages by default. While it runs, handle explicit user requests to inspect, steer, interrupt, or cancel it.\n",
+    "- Inspect a background child only when the user asks or its completion result explicitly marks itself truncated. If `inspect_latest_messages` reports `_truncated: true` or truncation metadata, retry with `limit: 1` for the largest available share of the 64 KiB output budget; do not treat a partial report as complete. Check `child_sessions` before acting and never resume or steer a completed child just to retrieve its existing output.\n",
+    "- For child inspection or control, copy the entire exact `child_session_id` from the spawn result or use `child_sessions` to retrieve it. Never guess or combine session IDs."
 );
 
 /// Return the compact manager prompt; specialized agent instructions load on demand.
