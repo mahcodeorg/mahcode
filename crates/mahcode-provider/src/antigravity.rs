@@ -91,6 +91,26 @@ pub fn strip_model_prefix(model: &str) -> &str {
     model.strip_prefix("antigravity/").unwrap_or(model)
 }
 
+/// Returns the context window size in tokens for a given Antigravity model, if known.
+pub fn context_window_for_model(model_id: &str) -> Option<u64> {
+    let id = strip_model_prefix(model_id.trim());
+    if id.starts_with("claude-opus-5-5-")
+        || id.starts_with("claude-sonnet-5-5-")
+        || id.starts_with("claude-")
+    {
+        Some(200_000)
+    } else if id == "gpt-oss-120b-medium" || id.starts_with("gpt-oss-120b") {
+        Some(128_000)
+    } else if id.starts_with("gemini-3.8-flash-")
+        || id.starts_with("gemini-4-argon-")
+        || id.starts_with("gemini-")
+    {
+        Some(1_000_000)
+    } else {
+        None
+    }
+}
+
 /// Determine the `--effort` flag for `agy`, if applicable.
 pub fn resolve_effort(req: &CompletionRequest) -> Option<&'static str> {
     if let Some(thinking) = &req.thinking {
@@ -429,7 +449,7 @@ pub async fn discover_antigravity_models() -> Result<Vec<DiscoveredModel>, Provi
             id: format!("antigravity/{id}"),
             name: (*name).to_string(),
             base_url: "cli://agy".to_string(),
-            context_window_tokens: None,
+            context_window_tokens: context_window_for_model(id),
         })
         .collect())
 }
@@ -475,7 +495,7 @@ pub fn parse_agy_models_output(stdout: &str) -> Vec<DiscoveredModel> {
             id: format!("antigravity/{model_id}"),
             name: friendly_name,
             base_url: "cli://agy".to_string(),
-            context_window_tokens: None,
+            context_window_tokens: context_window_for_model(model_id),
         });
     }
 

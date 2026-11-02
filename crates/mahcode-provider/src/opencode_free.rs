@@ -354,6 +354,21 @@ pub fn friendly_name_for_opencode_model(model_id: &str) -> String {
         .join(" ")
 }
 
+/// Returns the context window size in tokens for a given OpenCode model, if known.
+pub fn context_window_for_model(model_id: &str) -> Option<u64> {
+    let id = model_id.trim();
+    let norm = id.strip_prefix("opencode/").unwrap_or(id);
+    match norm {
+        "big-pickle"
+        | "deepseek-v4.1-flash-free"
+        | "glm-5.3-flash-free"
+        | "mimo-v2.6-flash-free" => Some(200_000),
+        "flint-40b-free" | "nemotron-3.5-lightning-free" => Some(262_144),
+        "beam-free" | "nemotron-3.5-super-vl-free" => Some(1_048_576),
+        _ => None,
+    }
+}
+
 /// Parse lines from `opencode models` CLI output.
 pub fn parse_opencode_models_output(stdout: &str) -> Vec<DiscoveredModel> {
     let mut models = Vec::new();
@@ -393,7 +408,7 @@ pub fn parse_opencode_models_output(stdout: &str) -> Vec<DiscoveredModel> {
             id: model_id.to_string(),
             name: friendly_name,
             base_url: "cli://opencode".to_string(),
-            context_window_tokens: None,
+            context_window_tokens: context_window_for_model(model_id),
         });
     }
 
@@ -427,7 +442,7 @@ pub async fn discover_opencode_free_models() -> Result<Vec<DiscoveredModel>, Pro
             id: (*id).to_string(),
             name: (*name).to_string(),
             base_url: "cli://opencode".to_string(),
-            context_window_tokens: None,
+            context_window_tokens: context_window_for_model(id),
         })
         .collect())
 }

@@ -347,3 +347,93 @@ fn slash_compact_sends_compact_ws_command_streams_summary_and_preserves_session_
     assert_eq!(app.session_token_usage.input_tokens, 12_500);
     assert_eq!(app.session_token_usage.output_tokens, 3_200);
 }
+
+#[test]
+fn pasted_file_paths_are_not_misinterpreted_as_slash_commands() {
+    let mut app = App::new();
+    let sender = ws_sender();
+
+    // Absolute file paths must return false so they are submitted as regular user messages
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "/Users/nc/shot.png",
+        &sender
+    ));
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "/Users/nc/.mothership/drops/Screenshot.png here",
+        &sender
+    ));
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "/tmp/file.txt",
+        &sender
+    ));
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "/var/log/syslog",
+        &sender
+    ));
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "/etc/hosts",
+        &sender
+    ));
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "/",
+        &sender
+    ));
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "//comment",
+        &sender
+    ));
+    assert!(!super::app_modal::handle_slash_command(
+        &mut app,
+        "/\\escaped",
+        &sender
+    ));
+
+    // Ensure transcript does not have "Unknown command" messages
+    assert!(app.transcript.items().is_empty());
+}
+
+#[test]
+fn valid_and_invalid_slash_command_keywords() {
+    let mut app = App::new();
+    let sender = ws_sender();
+
+    // Valid commands return true
+    assert!(super::app_modal::handle_slash_command(&mut app, "/help", &sender));
+    assert!(super::app_modal::handle_slash_command(&mut app, "/clear", &sender));
+    assert!(super::app_modal::handle_slash_command(&mut app, "/thinking", &sender));
+    assert!(super::app_modal::handle_slash_command(&mut app, "/model", &sender));
+    assert!(super::app_modal::handle_slash_command(&mut app, "/sessions", &sender));
+
+    // Unknown single-token command keyword returns true and warns the user
+    assert!(super::app_modal::handle_slash_command(&mut app, "/unknown_cmd", &sender));
+    assert!(matches!(
+        app.transcript.items().last(),
+        Some(crate::TranscriptItem::System(msg)) if msg.contains("Unknown command '/unknown_cmd'")
+    ));
+}
+
+#[test]
+fn submitting_pasted_file_path_submits_user_message() {
+    let mut app = App::new();
+    let sender = ws_sender();
+    let sid = mahcode_core::SessionId::new();
+    app.active_session_id = Some(sid);
+
+    type_text(&mut app, "/Users/nc/screenshot.png here", &sender);
+    app.handle_key_event(enter(), &sender);
+
+    // It should NOT be rejected with unknown command; it should be added to the transcript
+    assert_eq!(app.transcript.items().len(), 1);
+    assert!(matches!(
+        &app.transcript.items()[0],
+        crate::TranscriptItem::User(text) if text == "/Users/nc/screenshot.png here"
+    ));
+}
+

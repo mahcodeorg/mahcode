@@ -7,6 +7,11 @@
 #[path = "app_modal_resume.rs"]
 mod resume;
 
+#[path = "app_modal_subagent.rs"]
+mod subagent;
+
+pub(crate) use subagent::handle_subagent_event;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{PermissionDecision, SystemEvent};
 
@@ -322,61 +327,76 @@ pub(crate) fn execute_suggestion(app: &mut App, command: &str, ws_sender: &crate
 }
 
 /// Dispatches a slash command string (e.g. `"/model"`, `"/compact"`,
-/// `"/rename My Title"`). Returns `true` if `content` started with `'/'`
-/// (whether recognized or reported as an unknown command).
+/// `"/rename My Title"`).
+///
+/// A slash command identifier must be a valid single command keyword
+/// (no slashes `/`, ASCII alphanumeric/underscore/hyphen, e.g. `/help`,
+/// `/model`, `/compact`, `/rename`, `/sessions`, `/new`, `/overseer`, `/clear`).
+/// If the first token contains `/` or `\` or is a file path (e.g. `/Users/...`,
+/// `/tmp/...`), it is NOT a slash command and returns `false` so it is submitted
+/// as a regular user message.
 pub(crate) fn handle_slash_command(
     app: &mut App,
     content: &str,
     ws_sender: &crate::TuiWsSender,
 ) -> bool {
-    let command = content
-        .split_whitespace()
-        .next()
-        .and_then(|word| word.strip_prefix('/'));
-    let is_slash = content.trim_start().starts_with('/');
-    match command {
-        Some("model") | Some("models") => {
+    let trimmed = content.trim_start();
+    let Some(first_word) = trimmed.split_whitespace().next() else {
+        return false;
+    };
+    let Some(cmd) = first_word.strip_prefix('/') else {
+        return false;
+    };
+    if cmd.is_empty()
+        || !cmd
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return false;
+    }
+
+    match cmd {
+        "model" | "models" => {
             app.active_modal = Some(TuiModal::ModelPicker);
             app.modal_selected = 0;
             app.modal_filter.clear();
             true
         }
-        Some("sessions") => {
+        "sessions" => {
             app.active_modal = Some(TuiModal::Sessions);
             app.modal_selected = 0;
             app.modal_filter.clear();
             true
         }
-        Some("new") => {
+        "new" => {
             start_new_session(app);
             true
         }
-        Some("overseer") => {
+        "overseer" => {
             app.active_modal = Some(TuiModal::Overseer);
             app.modal_selected = 0;
             app.modal_filter.clear();
             true
         }
-        Some("help") => {
+        "help" => {
             app.active_modal = Some(TuiModal::Help);
             true
         }
-        Some("clear") => {
+        "clear" => {
             app.transcript.clear();
             true
         }
-        Some("compact") => {
+        "compact" => {
             trigger_compaction(app, ws_sender);
             true
         }
-        Some("thinking") | Some("thoughts") => {
+        "thinking" | "thoughts" => {
             toggle_thinking_expanded(app);
             true
         }
-        Some("rename") => {
-            let title = content
-                .trim_start_matches('/')
-                .strip_prefix("rename")
+        "rename" => {
+            let title = trimmed
+                .strip_prefix("/rename")
                 .unwrap_or("")
                 .trim()
                 .to_string();
@@ -387,13 +407,12 @@ pub(crate) fn handle_slash_command(
             }
             true
         }
-        Some(_) if is_slash => {
+        _ => {
             app.transcript.push(TranscriptItem::System(format!(
                 "Unknown command '{content}'. Type /help for available commands."
             )));
             true
         }
-        _ => false,
     }
 }
 
@@ -711,225 +730,7 @@ pub(crate) fn record_subagent_completed(
         view.mark_status_updated_now();
         view.finalize_stream();
     }
-    finish_subagent_card(app, child_session_id, success);
-}
-
-fn finish_subagent_card(app: &mut App, child_session_id: mahcode_core::SessionId, success: bool) {
-    let updated_pending = app.pending_assistant.as_mut().is_some_and(|pending| {
-        if let Some(tool) = pending
-            .tools
-            .iter_mut()
-            .find(|tool| tool.card.subagent_session_id == Some(child_session_id))
-        {
-            tool.card.completed = true;
-            tool.card.is_error = !success;
-            tool.card.finish_subagent_timer();
-            true
-        } else {
-            false
-        }
-    });
-    if updated_pending {
-        app.refresh_pending();
-        return;
-    }
-
-    for (index, item) in app.transcript.items().iter().enumerate() {
-        let TranscriptItem::Assistant { tools, .. } = item else {
-            continue;
-        };
-        if !tools
-            .iter()
-            .any(|tool| tool.subagent_session_id == Some(child_session_id))
-        {
-            continue;
-        }
-        let mut updated = item.clone();
-        if let TranscriptItem::Assistant { tools, .. } = &mut updated {
-            for tool in tools {
-                if tool.subagent_session_id == Some(child_session_id) {
-                    tool.completed = true;
-                    tool.is_error = !success;
-                    tool.finish_subagent_timer();
-                }
-            }
-        }
-        app.transcript.replace_at(index, updated);
-        break;
-    }
-}
-
-/// Routes live streaming events (`ThinkingDelta`, `TokenDelta`, `ToolStarted`,
-/// `ToolCompleted`, `StepProgress`, `TurnCompleted`) belonging to a tracked
-/// child subagent into its [`super::SubagentViewState`]. Returns `true` when
-/// the event belonged to a child subagent and was consumed.
-pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool {
-    let Some(sid) = super::event_session_id(event) else {
-        return false;
-    };
-    if Some(sid) == app.active_session_id {
-        return false;
-    }
-    if !app.subagents.iter().any(|s| s.session_id == sid) {
-        return false;
-    }
-    let view = app.subagent_views.entry(sid).or_default();
-    let ensure_child_pending =
-        |view: &mut super::SubagentViewState, message_id: mahcode_core::MessageId| {
-            if view
-                .pending_assistant
-                .as_ref()
-                .map(|p| p.message_id != message_id)
-                .unwrap_or(true)
-            {
-                if let Some(prev) = view.pending_assistant.as_mut() {
-                    if let Some(thinking) = prev.thinking.take() {
-                        prev.thinking = Some(thinking.finish());
-                    }
-                    let item = TranscriptItem::Assistant {
-                        content: prev.content.clone(),
-                        thinking: prev.thinking.clone(),
-                        tools: prev.tools.iter().map(|t| t.card.clone()).collect(),
-                        duration: None,
-                    };
-                    view.transcript.replace_at(prev.transcript_index, item);
-                }
-                let idx = view.transcript.push(TranscriptItem::Assistant {
-                    content: String::new(),
-                    thinking: None,
-                    tools: Vec::new(),
-                    duration: None,
-                });
-                view.pending_assistant = Some(super::PendingAssistant {
-                    message_id,
-                    content: String::new(),
-                    thinking: None,
-                    tools: Vec::new(),
-                    transcript_index: idx,
-                    started_at: std::time::Instant::now(),
-                });
-            }
-        };
-    let refresh_child_pending = |view: &mut super::SubagentViewState| {
-        if let Some(pending) = &view.pending_assistant {
-            let item = TranscriptItem::Assistant {
-                content: pending.content.clone(),
-                thinking: pending.thinking.clone(),
-                tools: pending.tools.iter().map(|t| t.card.clone()).collect(),
-                duration: None,
-            };
-            view.transcript.replace_at(pending.transcript_index, item);
-        }
-    };
-
-    match event {
-        SystemEvent::ThinkingDelta {
-            message_id, delta, ..
-        } => {
-            ensure_child_pending(view, *message_id);
-            if let Some(pending) = &mut view.pending_assistant {
-                match &mut pending.thinking {
-                    Some(thinking) => thinking.thinking.push_str(delta),
-                    None => {
-                        pending.thinking = Some(crate::widgets::ThinkingState::new(delta.clone()))
-                    }
-                }
-            }
-            refresh_child_pending(view);
-        }
-        SystemEvent::TokenDelta {
-            message_id, delta, ..
-        } => {
-            if !delta.is_empty() {
-                ensure_child_pending(view, *message_id);
-                if let Some(pending) = &mut view.pending_assistant {
-                    pending.thinking = match pending.thinking.take() {
-                        Some(t) if t.is_active => Some(t.finish()),
-                        other => other,
-                    };
-                    pending.content.push_str(delta);
-                }
-                refresh_child_pending(view);
-            }
-        }
-        SystemEvent::ToolStarted {
-            message_id,
-            call_id,
-            tool_name,
-            arguments,
-            ..
-        } => {
-            ensure_child_pending(view, *message_id);
-            if let Some(pending) = &mut view.pending_assistant {
-                pending.thinking = match pending.thinking.take() {
-                    Some(t) if t.is_active => Some(t.finish()),
-                    other => other,
-                };
-                pending.tools.push(super::PendingTool {
-                    call_id: call_id.clone(),
-                    card: crate::widgets::ToolCardState {
-                        tool_name: tool_name.clone(),
-                        arguments: arguments.clone().unwrap_or(serde_json::Value::Null),
-                        ..Default::default()
-                    },
-                });
-            }
-            refresh_child_pending(view);
-        }
-        SystemEvent::ToolCompleted {
-            call_id,
-            is_error,
-            output,
-            ..
-        } => {
-            if let Some(pending) = &mut view.pending_assistant {
-                if let Some(tool) = pending.tools.iter_mut().find(|t| &t.call_id == call_id) {
-                    tool.card.is_error = *is_error;
-                    tool.card.completed = true;
-                    if let Some(out) = output {
-                        tool.card.output = Some(out.clone());
-                    }
-                }
-            }
-            refresh_child_pending(view);
-        }
-        SystemEvent::StepProgress { token_usage, .. } => {
-            view.current_prompt_input_tokens = Some(token_usage.input_tokens);
-            view.token_usage.input_tokens = view
-                .token_usage
-                .input_tokens
-                .saturating_add(token_usage.input_tokens);
-            view.token_usage.output_tokens = view
-                .token_usage
-                .output_tokens
-                .saturating_add(token_usage.output_tokens);
-            view.token_usage.reasoning_tokens = view
-                .token_usage
-                .reasoning_tokens
-                .saturating_add(token_usage.reasoning_tokens);
-        }
-        SystemEvent::TurnCompleted { .. } => {
-            view.is_running = false;
-            view.history_loaded = false;
-            if let Some(pending) = view.pending_assistant.take() {
-                let thinking = pending.thinking.map(|t| t.finish());
-                let item = TranscriptItem::Assistant {
-                    content: pending.content,
-                    thinking,
-                    tools: pending.tools.into_iter().map(|t| t.card).collect(),
-                    duration: Some(pending.started_at.elapsed()),
-                };
-                view.transcript.replace_at(pending.transcript_index, item);
-            }
-        }
-        SystemEvent::ErrorOccurred { message, .. } => {
-            view.is_running = false;
-            view.transcript
-                .push(TranscriptItem::System(format!("Error: {message}")));
-        }
-        _ => {}
-    }
-    true
+    subagent::finish_subagent_card(app, child_session_id, success);
 }
 
 /// Resets the TUI state for a brand-new session (`+ New session` or `/new`).

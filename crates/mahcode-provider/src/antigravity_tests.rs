@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use mahcode_core::{Message, SessionId, TokenUsage, ToolCall};
 
 use crate::antigravity::{
-    AntigravityAdapter, compile_prompt, parse_agy_models_output, resolve_agy_binary,
-    resolve_effort, strip_model_prefix,
+    AntigravityAdapter, compile_prompt, context_window_for_model, parse_agy_models_output,
+    resolve_agy_binary, resolve_effort, strip_model_prefix,
 };
 use crate::cli_stream_provider::CliStreamAdapter;
 use crate::error::ProviderError;
@@ -227,10 +227,46 @@ claude-opus-5-5-low	Claude Opus 5.5 (Low)
     assert_eq!(models.len(), 3);
     assert_eq!(models[0].id, "antigravity/gemini-4-argon-medium");
     assert_eq!(models[0].name, "Gemini 4 Argon (Medium)");
+    assert_eq!(models[0].context_window_tokens, Some(1_000_000));
     assert_eq!(models[1].id, "antigravity/gemini-3.8-flash-high");
     assert_eq!(models[1].name, "Gemini 3.8 Flash (High)");
+    assert_eq!(models[1].context_window_tokens, Some(1_000_000));
     assert_eq!(models[2].id, "antigravity/claude-opus-5-5-low");
     assert_eq!(models[2].name, "Claude Opus 5.5 (Low)");
+    assert_eq!(models[2].context_window_tokens, Some(200_000));
+}
+
+#[test]
+fn test_antigravity_context_windows() {
+    assert_eq!(
+        context_window_for_model("antigravity/claude-opus-5-5-medium"),
+        Some(200_000)
+    );
+    assert_eq!(
+        context_window_for_model("antigravity/claude-sonnet-5-5-high"),
+        Some(200_000)
+    );
+    assert_eq!(
+        context_window_for_model("claude-opus-5-5-low"),
+        Some(200_000)
+    );
+    assert_eq!(
+        context_window_for_model("antigravity/gpt-oss-120b-medium"),
+        Some(128_000)
+    );
+    assert_eq!(
+        context_window_for_model("gpt-oss-120b-medium"),
+        Some(128_000)
+    );
+    assert_eq!(
+        context_window_for_model("antigravity/gemini-3.8-flash-low"),
+        Some(1_000_000)
+    );
+    assert_eq!(
+        context_window_for_model("antigravity/gemini-4-argon-high"),
+        Some(1_000_000)
+    );
+    assert_eq!(context_window_for_model("unknown-model"), None);
 }
 
 #[test]
@@ -247,5 +283,10 @@ async fn test_discover_antigravity_models() {
     assert!(!models.is_empty(), "expected discovered models");
     for model in &models {
         assert!(model.id.starts_with("antigravity/"));
+        assert!(
+            model.context_window_tokens.is_some(),
+            "model {} missing context_window_tokens",
+            model.id
+        );
     }
 }

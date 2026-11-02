@@ -4,8 +4,9 @@ use mahcode_core::{Message, SessionId, ToolCall};
 
 use super::*;
 use crate::opencode_free::{
-    OpencodeFreeAdapter, compile_prompt, friendly_name_for_opencode_model, is_opencode_free_model,
-    parse_opencode_models_output, parse_opencode_stdout_line, resolve_opencode_binary,
+    OpencodeFreeAdapter, compile_prompt, context_window_for_model, discover_opencode_free_models,
+    friendly_name_for_opencode_model, is_opencode_free_model, parse_opencode_models_output,
+    parse_opencode_stdout_line, resolve_opencode_binary,
 };
 
 #[test]
@@ -247,6 +248,62 @@ unorouter/gpt-5.5
     for m in &discovered {
         assert_eq!(m.base_url, "cli://opencode");
         assert!(!m.name.is_empty());
+    }
+    assert_eq!(discovered[0].context_window_tokens, Some(1_048_576));
+    assert_eq!(discovered[1].context_window_tokens, Some(200_000));
+    assert_eq!(discovered[2].context_window_tokens, Some(200_000));
+    assert_eq!(discovered[3].context_window_tokens, Some(262_144));
+}
+
+#[test]
+fn test_opencode_free_context_windows() {
+    assert_eq!(
+        context_window_for_model("opencode/big-pickle"),
+        Some(200_000)
+    );
+    assert_eq!(
+        context_window_for_model("opencode/deepseek-v4.1-flash-free"),
+        Some(200_000)
+    );
+    assert_eq!(
+        context_window_for_model("opencode/glm-5.3-flash-free"),
+        Some(200_000)
+    );
+    assert_eq!(
+        context_window_for_model("opencode/mimo-v2.6-flash-free"),
+        Some(200_000)
+    );
+    assert_eq!(
+        context_window_for_model("opencode/flint-40b-free"),
+        Some(262_144)
+    );
+    assert_eq!(
+        context_window_for_model("opencode/nemotron-3.5-lightning-free"),
+        Some(262_144)
+    );
+    assert_eq!(
+        context_window_for_model("opencode/beam-free"),
+        Some(1_048_576)
+    );
+    assert_eq!(
+        context_window_for_model("opencode/nemotron-3.5-super-vl-free"),
+        Some(1_048_576)
+    );
+    // Stripping prefix fallback
+    assert_eq!(context_window_for_model("big-pickle"), Some(200_000));
+    assert_eq!(context_window_for_model("unknown-model"), None);
+}
+
+#[tokio::test]
+async fn test_discover_opencode_free_models_context_window() {
+    let models = discover_opencode_free_models().await.expect("discovery");
+    assert!(!models.is_empty());
+    for m in &models {
+        assert!(
+            m.context_window_tokens.is_some(),
+            "model {} missing context_window_tokens",
+            m.id
+        );
     }
 }
 
