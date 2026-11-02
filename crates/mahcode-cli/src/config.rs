@@ -101,17 +101,22 @@ impl Default for MahcodeConfig {
     }
 }
 
+fn is_discovered_catalog_id(model: &str) -> bool {
+    let Some((provider, slug)) = model.split_once('/') else {
+        return false;
+    };
+    matches!(provider, "opencode" | "antigravity" | "codex")
+        && !slug.is_empty()
+        && slug.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+        })
+}
+
 impl MahcodeConfig {
     /// Apply a one-invocation model override without changing the configured default.
     pub fn apply_model_override(&mut self, model: Option<&str>) -> Result<(), CliError> {
         if let Some(model) = model {
-            let is_discovered_catalog_id = model.strip_prefix("opencode/").is_some_and(|slug| {
-                !slug.is_empty()
-                    && slug.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-                    })
-            });
-            if !self.models.contains_key(model) && !is_discovered_catalog_id {
+            if !self.models.contains_key(model) && !is_discovered_catalog_id(model) {
                 return Err(CliError::Config(format!(
                     "model '{model}' is not present in the configured models"
                 )));
@@ -240,7 +245,7 @@ pub fn load_config(
     }
 
     if let Some(default_model) = config.default_model.as_deref() {
-        if !config.models.contains_key(default_model) {
+        if !config.models.contains_key(default_model) && !is_discovered_catalog_id(default_model) {
             return Err(CliError::Config(format!(
                 "default_model '{default_model}' is not present in the configured models"
             )));
