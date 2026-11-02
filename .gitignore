@@ -1,7 +1,7 @@
 # Rust build artifacts
 /target/
 .mc/permissions.local.toml
-.mahcode/config.toml
+.mahcode/
 
 # Dependency lockfiles are intentionally committed for reproducible builds
 # /Cargo.lock

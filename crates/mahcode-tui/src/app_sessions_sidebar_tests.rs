@@ -23,6 +23,19 @@ fn sender() -> crate::TuiWsSender {
     crate::TuiWsSender::test_new(tx)
 }
 
+fn project_headings(rows: &[SidebarRow]) -> Vec<&str> {
+    rows.iter()
+        .filter_map(|r| match r {
+            SidebarRow::Project(l) => Some(l.as_str()),
+            SidebarRow::Session(_) => None,
+        })
+        .collect()
+}
+
+fn is_delete_modal(app: &App) -> bool {
+    matches!(app.active_modal, Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE)
+}
+
 #[test]
 fn same_named_projects_are_grouped_by_full_path_and_disambiguated() {
     let left = session("left session", "/Users/nc/work/alpha", "idle");
@@ -30,24 +43,11 @@ fn same_named_projects_are_grouped_by_full_path_and_disambiguated() {
     let right = session("right session", "/Users/nc/work/beta", "idle");
     let all = [&left, &left_again, &right];
     let rows = grouped_rows(&all);
-    let headings: Vec<_> = rows
-        .iter()
-        .filter_map(|row| match row {
-            SidebarRow::Project(label) => Some(label.as_str()),
-            SidebarRow::Session(_) => None,
-        })
-        .collect();
-    assert_eq!(headings, vec!["alpha", "beta"]);
+    assert_eq!(project_headings(&rows), vec!["alpha", "beta"]);
 
     let same_basename = session("other", "/tmp/alpha", "idle");
     let rows = grouped_rows(&[&left, &same_basename]);
-    let headings: Vec<_> = rows
-        .iter()
-        .filter_map(|row| match row {
-            SidebarRow::Project(label) => Some(label.as_str()),
-            SidebarRow::Session(_) => None,
-        })
-        .collect();
+    let headings = project_headings(&rows);
     assert!(headings[0].contains("work #1"));
     assert!(headings[1].contains("tmp #2"));
     assert_ne!(
@@ -61,14 +61,7 @@ fn duplicate_project_paths_count_once_and_labels_are_terminal_safe() {
     let first = session("first", "/tmp/one/alpha", "idle");
     let second = session("second", "/tmp/one/alpha", "idle");
     let rows = grouped_rows(&[&first, &second]);
-    let headings: Vec<_> = rows
-        .iter()
-        .filter_map(|row| match row {
-            SidebarRow::Project(label) => Some(label.as_str()),
-            SidebarRow::Session(_) => None,
-        })
-        .collect();
-    assert_eq!(headings, vec!["alpha"]);
+    assert_eq!(project_headings(&rows), vec!["alpha"]);
 
     assert_eq!(project_label("/tmp/unsafe\u{1b}[31m"), "unsafe [31m");
     let unsafe_title = session("bad\u{1b}[2Jname", "/tmp/safe", "idle");
@@ -405,10 +398,7 @@ fn command_backspace_opens_delete_confirmation_without_sidebar_list_focus() {
     *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
 
-    assert!(matches!(
-        app.active_modal,
-        Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE
-    ));
+    assert!(is_delete_modal(&app));
     assert_eq!(app.pending_delete_confirmation, Some(target.id));
     assert_eq!(app.modal_selected, 0, "Yes remains the default choice");
     assert!(app.input.buffer.is_empty());
@@ -498,10 +488,7 @@ fn focused_sidebar_cmd_backspace_deletes_selected_session_even_when_queued_card_
 
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
 
-    assert!(matches!(
-        app.active_modal,
-        Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE
-    ));
+    assert!(is_delete_modal(&app));
     assert_eq!(app.pending_delete_confirmation, Some(target.id));
     assert_eq!(app.queued_messages.len(), 1);
     assert_eq!(app.transcript.items().len(), 1);
@@ -522,17 +509,51 @@ fn command_backspace_with_composer_text_keeps_line_delete_behavior() {
 }
 
 #[test]
-fn command_backspace_does_not_intercept_without_rendered_sidebar_area() {
+fn cmd_backspace_on_empty_composer_triggers_delete_when_sidebar_is_closed() {
     let mut app = App::new();
-    let target = session("selected session", "/p", "idle");
+    let target = session("active session", "/p", "idle");
+    app.active_session_id = Some(target.id);
     app.available_sessions.push(target.clone());
-    app.sidebar_selected_session = Some(target.id);
-    app.sidebar_visible = true;
-    *app.sidebar_area.lock().unwrap() = None;
+    app.sidebar_visible = false;
+    app.sidebar_list_focused = false;
+
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
-    assert!(app.active_modal.is_none());
-    assert!(app.pending_delete_confirmation.is_none());
-    assert!(app.input.buffer.is_empty());
+
+    assert!(is_delete_modal(&app));
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+}
+
+#[test]
+fn ctrl_u_on_empty_composer_triggers_delete_when_sidebar_is_closed() {
+    let mut app = App::new();
+    let target = session("active session", "/p", "idle");
+    app.active_session_id = Some(target.id);
+    app.available_sessions.push(target.clone());
+    app.sidebar_visible = false;
+    app.sidebar_list_focused = false;
+
+    app.handle_key_event(key(KeyCode::Char('u'), KeyModifiers::CONTROL), &sender());
+
+    assert!(is_delete_modal(&app));
+    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+}
+
+#[test]
+fn request_delete_falls_back_to_session_title_when_session_not_in_catalog() {
+    let mut app = App::new();
+    let target = SessionId::new();
+    app.active_session_id = Some(target);
+    app.session_title = "Active Work Session".into();
+    app.sidebar_visible = false;
+
+    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
+
+    assert_eq!(app.pending_delete_confirmation, Some(target));
+    if let Some(TuiModal::Question(question)) = &app.active_modal {
+        assert!(question.prompt.contains("Active Work Session"));
+    } else {
+        panic!("expected Question modal");
+    }
 }
 
 #[test]
@@ -594,10 +615,7 @@ fn focused_list_delete_survives_missing_cached_geometry_and_cmd_backspace() {
 
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
 
-    assert!(matches!(
-        app.active_modal,
-        Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE
-    ));
+    assert!(is_delete_modal(&app));
     assert_eq!(app.pending_delete_confirmation, Some(target.id));
     assert!(app.input.buffer.is_empty());
 }
@@ -722,9 +740,7 @@ fn list_focused_delete_requires_confirmation_with_yes_selected_by_default() {
     let sender = sender();
 
     app.handle_key_event(key(KeyCode::Delete, KeyModifiers::SUPER), &sender);
-    assert!(
-        matches!(app.active_modal, Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE)
-    );
+    assert!(is_delete_modal(&app));
     assert_eq!(app.modal_selected, 0);
     assert_eq!(app.pending_session_delete, None);
 
@@ -745,9 +761,7 @@ fn cmd_backspace_deletes_the_active_focused_session_without_raw_selection() {
 
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
 
-    assert!(
-        matches!(app.active_modal, Some(TuiModal::Question(ref state)) if state.title == DELETE_CONFIRM_TITLE)
-    );
+    assert!(is_delete_modal(&app));
     assert_eq!(app.pending_delete_confirmation, Some(target.id));
     assert_eq!(app.modal_selected, 0);
     assert!(app.input.buffer.is_empty());
@@ -953,27 +967,12 @@ fn restored_selection_is_visible_in_short_sidebar_and_manual_scroll_is_respected
             },
         )
     };
+    let text = |b: &Buffer| b.content().iter().map(|c| c.symbol()).collect::<String>();
     draw(&app, &mut buffer);
-    let text = buffer
-        .content()
-        .iter()
-        .map(|cell| cell.symbol())
-        .collect::<String>();
-    assert!(
-        text.contains("Session 15"),
-        "restored session should be visible"
-    );
+    assert!(text(&buffer).contains("Session 15"), "restored session should be visible");
 
     app.sidebar_scroll = 0; // User deliberately browses to the beginning.
     let mut buffer = Buffer::empty(area);
     draw(&app, &mut buffer);
-    let text = buffer
-        .content()
-        .iter()
-        .map(|cell| cell.symbol())
-        .collect::<String>();
-    assert!(
-        text.contains("Session 00"),
-        "manual scrolling should remain in place"
-    );
+    assert!(text(&buffer).contains("Session 00"), "manual scrolling should remain in place");
 }

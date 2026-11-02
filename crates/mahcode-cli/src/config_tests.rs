@@ -168,16 +168,25 @@ fn custom_config_path_overrides_project() {
         "custom.toml",
         "server_port = 5000\ndefault_agent = \"oversight\"\n",
     );
-    let config = load_config(Some(&custom), Some(&project)).expect("merged config loads");
-    assert_eq!(config.server_port(), 5000);
-    assert_eq!(config.default_agent.as_deref(), Some("oversight"));
+    with_home(&tmp, || {
+        let config = load_config(Some(&custom), Some(&project)).expect("merged config loads");
+        assert_eq!(config.server_port(), 5000);
+        assert_eq!(config.default_agent.as_deref(), Some("oversight"));
+    });
+    let _ = fs::remove_dir_all(&tmp);
 }
 
 #[test]
 fn missing_custom_config_path_is_error() {
-    let err = load_config(Some(Path::new("/no/such/mahcode/config.toml")), None).unwrap_err();
-    assert!(matches!(err, CliError::Config(_)));
-    assert!(err.to_string().contains("configuration file not found"));
+    let tmp = temp_dir("missing-custom");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).expect("isolated home created");
+    with_home(&tmp, || {
+        let err = load_config(Some(Path::new("/no/such/mahcode/config.toml")), None).unwrap_err();
+        assert!(matches!(err, CliError::Config(_)));
+        assert!(err.to_string().contains("configuration file not found"));
+    });
+    let _ = fs::remove_dir_all(&tmp);
 }
 
 #[test]
@@ -185,8 +194,10 @@ fn malformed_toml_is_error() {
     let tmp = temp_dir("malformed-toml");
     let _ = fs::remove_dir_all(&tmp);
     let bad = write_toml(&tmp, "bad.toml", "= not valid toml at all\n[[");
-    let err = load_config(Some(&bad), None).unwrap_err();
-    assert!(matches!(err, CliError::Toml(_)));
+    with_home(&tmp, || {
+        let err = load_config(Some(&bad), None).unwrap_err();
+        assert!(matches!(err, CliError::Toml(_)));
+    });
     let _ = fs::remove_dir_all(&tmp);
 }
 

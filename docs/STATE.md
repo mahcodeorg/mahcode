@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.15 delivered.
+**Current Status:** Phase 10 complete — Unit 10.16 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-02): Unit 10.16 delivered. Fixed empty-composer `Cmd+Backspace` session deletion, restored idle cursor blinking animation in TUI, and resolved race condition in CLI stream provider stderr drain. In `mahcode-tui/src/app_sessions_sidebar.rs`, lifted the `app.sidebar_visible && area_is_visible` requirement so pressing `Cmd+Backspace` (`KeyModifiers::SUPER`), `Ctrl+Backspace` (`KeyModifiers::CONTROL`), `Ctrl+U`, or `Ctrl+H` when the composer input is empty immediately triggers the session delete confirmation modal even when the sessions sidebar is closed. In `mahcode-cli/src/handlers.rs`, restored smooth ~2 Hz caret blinking across composer and modal search bars during idle states by dirtying the render loop when `tick % 15 == 0`. In `mahcode-provider/src/cli_stream_provider.rs`, tracked the child process stderr reader `JoinHandle` and awaited it upon child exit before inspecting `captured_stderr.lock()`, ensuring error diagnostics reliably capture complete stderr output. Added unit tests in `app_sessions_sidebar_tests.rs`, `handlers_tests.rs`, and `config_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (524+ tests in tui/cli, full workspace green), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.15 delivered. Fixed multi-step thinking block aggregation and tool-call streaming for CLI providers. In `mahcode-tui/src/app_events.rs`, `ThinkingDelta` and `TokenDelta` now detect when a prior step has already produced visible text content or tool executions, splitting into a fresh `TranscriptItem::Assistant` card (`App::split_pending_step`) rather than merging subsequent thoughts into the completed block above. In `mahcode-provider/src/opencode_free.rs`, added `"tool_use"` and `"tool_call"` NDJSON stdout parsing to `StreamChunk::ToolCall(ToolCallDelta)`, while keeping prompt compilation clean and unpolluted without injecting artificial preamble directives. Added unit tests in `opencode_free_tests.rs` and `app_step_splitting_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 

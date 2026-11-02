@@ -934,3 +934,20 @@ fn tui_tick_rate_is_30_fps() {
     // instead of stuttering at the old 4 FPS (250 ms).
     assert_eq!(TUI_TICK_RATE, Duration::from_millis(33));
 }
+
+#[test]
+fn caret_blink_triggers_every_15_ticks_when_idle() {
+    let mut app = App::new();
+    assert!(!app.is_running && !app.has_active_animation());
+
+    let mut dirty_ticks = 0;
+    for _ in 0..60 {
+        app.tick();
+        let caret_blink = app.input.tick % 15 == 0;
+        if app.is_running || app.has_active_animation() || caret_blink {
+            dirty_ticks += 1;
+        }
+    }
+    // In 60 ticks (~2s at 30 FPS), caret phase transitions 4 times (every ~500ms)
+    assert_eq!(dirty_ticks, 4);
+}

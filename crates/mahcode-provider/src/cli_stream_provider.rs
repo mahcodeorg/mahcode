@@ -112,7 +112,7 @@ impl<A: CliStreamAdapter + 'static> LlmProvider for CliStreamProvider<A> {
         let captured_stderr = Arc::new(Mutex::new(Vec::<String>::new()));
         let captured_stderr_clone = Arc::clone(&captured_stderr);
 
-        if let Some(stderr) = stderr {
+        let mut stderr_handle = stderr.map(|stderr| {
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = reader.next_line().await {
@@ -122,8 +122,8 @@ impl<A: CliStreamAdapter + 'static> LlmProvider for CliStreamProvider<A> {
                         buf.push(line);
                     }
                 }
-            });
-        }
+            })
+        });
 
         let stdout = child.stdout.take().ok_or_else(|| {
             ProviderError::Other("failed to capture stdout from child process".into())
@@ -146,6 +146,9 @@ impl<A: CliStreamAdapter + 'static> LlmProvider for CliStreamProvider<A> {
             }
 
             let status = child.wait().await?;
+            if let Some(handle) = stderr_handle.take() {
+                let _ = handle.await;
+            }
             if !status.success() && !emitted_done {
                 let err_lines = captured_stderr.lock().await;
                 let details = if err_lines.is_empty() {

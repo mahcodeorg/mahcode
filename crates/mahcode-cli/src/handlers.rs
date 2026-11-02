@@ -655,8 +655,11 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                 }
                 Ok(TuiEvent::Tick) => {
                     app.tick();
-                    if app.is_running || app.has_active_animation() {
-                        app.animation_tick = app.animation_tick.wrapping_add(1);
+                    let caret_blink = app.input.tick % 15 == 0;
+                    if app.is_running || app.has_active_animation() || caret_blink {
+                        if app.is_running || app.has_active_animation() {
+                            app.animation_tick = app.animation_tick.wrapping_add(1);
+                        }
                         dirty = true;
                     }
                 }

@@ -329,21 +329,32 @@ fn display_title(session: &SessionSummary) -> String {
 }
 
 pub(crate) fn request_delete(app: &mut App, id: SessionId) {
-    let Some(session) = app
+    let title = if let Some(session) = app
         .available_sessions
         .iter()
         .find(|session| session.id == id)
-    else {
-        return;
+    {
+        if session.status.eq_ignore_ascii_case("running") {
+            app.status_hint = Some("A running session cannot be deleted".into());
+            app.status_hint_ttl = super::STATUS_HINT_TTL;
+            return;
+        }
+        display_title(session)
+    } else {
+        if app.is_running && app.active_session_id == Some(id) {
+            app.status_hint = Some("A running session cannot be deleted".into());
+            app.status_hint_ttl = super::STATUS_HINT_TTL;
+            return;
+        }
+        if !app.session_title.trim().is_empty() {
+            sanitize_terminal_text(&app.session_title)
+        } else {
+            "Current session".to_string()
+        }
     };
-    if session.status.eq_ignore_ascii_case("running") {
-        app.status_hint = Some("A running session cannot be deleted".into());
-        app.status_hint_ttl = super::STATUS_HINT_TTL;
-        return;
-    }
     let prompt = format!(
         "Are you sure you want to delete \"{}\" and its child sessions and conversation data?",
-        display_title(session)
+        title
     );
     app.sidebar_selected_session = Some(id);
     app.pending_delete_confirmation = Some(id);
@@ -392,39 +403,31 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_list_focused = false;
         return true;
     }
-    // Cmd+Backspace (or Ctrl+Backspace / Ctrl+H) with an empty composer
-    // opens the selected session's confirmation even when Chat has focus.
-    // Plain Backspace or plain Delete must NEVER trigger session deletion in chat.
-    // Never steal Backspace while the composer contains text or session search has focus.
-    let empty_composer_delete = app.input.buffer.is_empty()
-        && !app.sidebar_search_focused
-        && matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
-        && (key.modifiers.contains(KeyModifiers::SUPER)
-            || key.modifiers.contains(KeyModifiers::CONTROL));
-    let empty_composer_control_h = app.input.buffer.is_empty()
-        && !app.sidebar_search_focused
-        && matches!(key.code, KeyCode::Char('h' | 'H'))
-        && key
-            .modifiers
-            .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL);
-    if (empty_composer_delete || empty_composer_control_h) && app.sidebar_visible && area_is_visible
-    {
-        if let Some(id) = selected_session(app) {
-            request_delete(app, id);
-        }
-        return true;
-    }
     // In the session list, plain Backspace or plain Delete must NOT trigger deletion.
-    // Require Cmd+Backspace or Ctrl+Backspace (or Ctrl+H / Cmd+H).
+    // Require Cmd+Backspace or Ctrl+Backspace (or Ctrl+H / Cmd+H / Ctrl+U).
     let delete_shortcut = matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
         && (key.modifiers.contains(KeyModifiers::SUPER)
             || key.modifiers.contains(KeyModifiers::CONTROL))
         || (matches!(key.code, KeyCode::Char('h' | 'H'))
             && key
                 .modifiers
-                .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL));
+                .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL))
+        || (matches!(key.code, KeyCode::Char('u' | 'U'))
+            && key.modifiers.contains(KeyModifiers::CONTROL));
     if delete_shortcut && visible && app.sidebar_list_focused {
         if let Some(id) = selected_session(app) {
+            request_delete(app, id);
+        }
+        return true;
+    }
+    // Cmd+Backspace (or Ctrl+Backspace / Ctrl+U / Ctrl+H / Cmd+H) with an empty composer
+    // opens the active or selected session's confirmation even when the sidebar is hidden.
+    // Plain Backspace or plain Delete must NEVER trigger session deletion in chat.
+    // Never steal Backspace while the composer contains text or session search has focus.
+    let is_empty_composer_delete =
+        app.input.buffer.is_empty() && !app.sidebar_search_focused && delete_shortcut;
+    if is_empty_composer_delete {
+        if let Some(id) = app.active_session_id.or_else(|| selected_session(app)) {
             request_delete(app, id);
         }
         return true;
