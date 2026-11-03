@@ -187,7 +187,7 @@ fn telemetry_lines_renders_zero_usage() {
 }
 
 #[test]
-fn telemetry_lines_renders_overseer_and_mcp_sections() {
+fn telemetry_lines_renders_mcp_section_without_overseer_rows() {
     let theme = TuiTheme::dark();
     let lines = telemetry_lines(
         "Interactive Session",
@@ -200,76 +200,21 @@ fn telemetry_lines_renders_overseer_and_mcp_sections() {
     );
     let text = all_span_text(&lines);
 
-    // Two distinct sections with an empty line between them.
-    assert!(text.contains("▼ Overseer"));
     assert!(text.contains("▼ MCP & Tools"));
-    assert!(!text.contains("▼ Overseer & MCP"));
-
-    let overseer_idx = lines
-        .iter()
-        .position(|line| line.spans.iter().any(|span| span.content == "▼ Overseer"))
-        .expect("▼ Overseer section header present");
-    let mcp_idx = lines
-        .iter()
-        .position(|line| {
-            line.spans
-                .iter()
-                .any(|span| span.content == "▼ MCP & Tools")
-        })
-        .expect("▼ MCP & Tools section header present");
-    assert!(overseer_idx < mcp_idx);
-    // An empty line separates the sections.
-    assert_eq!(lines[overseer_idx + 4], Line::from(""));
-
-    // Each row: colored dot, name padded to STATUS_NAME_WIDTH, colored status.
-    let find_row = |name: &str| {
-        lines
-            .iter()
-            .find(|line| line.spans.iter().any(|span| span.content.trim() == name))
-    };
-
-    // Overseer processes are idle/gray by default.
-    let watcher = find_row("watcher").expect("watcher row present");
-    assert!(
-        watcher
-            .spans
-            .iter()
-            .any(|span| { span.content == "● " && span.style.fg == Some(theme.text_muted) })
-    );
-    assert!(watcher.spans.iter().any(|span| {
-        span.content.starts_with("watcher") && span.style.fg == Some(theme.text_muted)
-    }));
-    assert!(
-        watcher
-            .spans
-            .iter()
-            .any(|span| { span.content == "Idle" && span.style.fg == Some(theme.text_muted) })
-    );
-
-    let onstop = find_row("onstop").expect("onstop row present");
-    assert!(
-        onstop
-            .spans
-            .iter()
-            .any(|span| { span.content == "Idle" && span.style.fg == Some(theme.text_muted) })
-    );
-
-    let compact = find_row("compact").expect("compact row present");
-    assert!(
-        compact
-            .spans
-            .iter()
-            .any(|span| { span.content == "● " && span.style.fg == Some(theme.text_muted) })
-    );
-    assert!(
-        compact
-            .spans
-            .iter()
-            .any(|span| { span.content == "Idle" && span.style.fg == Some(theme.text_muted) })
-    );
+    assert!(!text.contains("Overseer"));
+    assert!(!text.contains("watcher"));
+    assert!(!text.contains("onstop"));
+    assert!(!text.contains("compact"));
 
     // The gateway lives in the MCP section and is connected/green.
-    let gateway = find_row("wirellm-gateway").expect("wirellm-gateway row present");
+    let gateway = lines
+        .iter()
+        .find(|line| {
+            line.spans
+                .iter()
+                .any(|span| span.content.trim() == "wirellm-gateway")
+        })
+        .expect("wirellm-gateway row present");
     assert!(
         gateway
             .spans
@@ -282,19 +227,8 @@ fn telemetry_lines_renders_overseer_and_mcp_sections() {
             .iter()
             .any(|span| { span.content == "Connected" && span.style.fg == Some(theme.success) })
     );
-    // The gateway row sits in the MCP section, after the separator.
-    let gateway_position = lines
-        .iter()
-        .position(|line| line == gateway)
-        .expect("gateway row found");
-    assert!(gateway_position > mcp_idx);
-
-    assert!(text.contains("● watcher"));
-    assert!(text.contains("● onstop"));
-    assert!(text.contains("● compact"));
     assert!(text.contains("● wirellm-gateway"));
-    assert!(!text.contains("Active"));
-    assert!(text.contains("Idle"));
+    assert!(!text.contains("Idle"));
     assert!(text.contains("Connected"));
 }
 

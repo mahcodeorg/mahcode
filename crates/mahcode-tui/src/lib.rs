@@ -52,8 +52,7 @@ pub use modals::{
 
 pub mod app;
 pub use app::{
-    AbortState, App, ChildSummaryMetadata, OverseerRunInfo, QueuedMessage, SidePanelMode,
-    SubagentInfo,
+    AbortState, App, ChildSummaryMetadata, QueuedMessage, SidePanelMode, SubagentInfo,
 };
 
 pub mod clipboard;

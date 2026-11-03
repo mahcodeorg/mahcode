@@ -319,13 +319,9 @@ fn transcript_widget_assistant_text_has_left_margin() {
 }
 
 #[test]
-fn transcript_widget_renders_overseer_poke() {
+fn transcript_widget_renders_legacy_action_as_generic_system_text() {
     let mut state = TranscriptState::new();
-    state.push(TranscriptItem::OverseerPoke {
-        recipe: "chef".to_string(),
-        action: "taste".to_string(),
-        content: "it is delicious".to_string(),
-    });
+    state.push(TranscriptItem::System("Action taken: it is delicious".to_string()));
     let widget = TranscriptWidget {
         state: &mut state,
         theme: &theme(),
@@ -338,16 +334,9 @@ fn transcript_widget_renders_overseer_poke() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("Overseer"));
-    assert!(text.contains("chef"));
-    assert!(text.contains("taste"));
+    assert!(!text.contains("Overseer"));
+    assert!(!text.contains("chef"));
     assert!(text.contains("it is delicious"));
-    // Banner is drawn in the warning color.
-    assert!(
-        buf.content()
-            .iter()
-            .any(|cell| cell.symbol() == "⚡" && cell.style().fg == Some(theme().warning))
-    );
 }
 
 #[test]

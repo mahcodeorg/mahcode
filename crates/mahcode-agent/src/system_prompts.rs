@@ -97,14 +97,6 @@ the session should be resumed, interrupted, or left alone. Use `interrupt` to
 halt a runaway session, or `send_message` to ask the user how to proceed.
 Otherwise take no action."#;
 
-/// Default built-in post-compaction recipe prompt. User-authored recipes
-/// override it.
-pub const COMPACT_OVERSEER_PROMPT: &str = r#"# Compact Overseer
-
-You run after context compaction. Verify that the synthesized checkpoint
-preserved the task-critical facts. If information was lost, use `send_message`
-to flag it; otherwise take no action."#;
-
 /// Fallback prompt used when no built-in or user-authored overseer recipe is
 /// selected.
 pub const DEFAULT_OVERSEER_PROMPT: &str = r#"# Overseer

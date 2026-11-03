@@ -261,7 +261,7 @@ impl App {
             match self.side_panel {
                 SidePanelMode::Telemetry => {
                     // Rich telemetry readout: current prompt occupancy,
-                    // cumulative session usage, overseer/MCP processes, and
+                    // cumulative session usage, MCP processes, and
                     // the project directory.
                     let active_model = self
                         .active_model
@@ -386,23 +386,6 @@ impl App {
                         )));
                     }
                     Paragraph::new(Text::from(drawer_lines)).render(drawer_inner, buf);
-                }
-                SidePanelMode::Overseer(_) => {
-                    let body = self
-                        .overseer_runs
-                        .last()
-                        .map(|run| {
-                            format!(
-                                "{} — {} ({} ms)",
-                                run.recipe, run.action_taken, run.duration_ms
-                            )
-                        })
-                        .unwrap_or_else(|| "—".to_string());
-                    Paragraph::new(Line::from(Span::styled(
-                        body,
-                        Style::default().fg(self.theme.text_muted),
-                    )))
-                    .render(drawer_inner, buf);
                 }
                 SidePanelMode::None => {}
             }

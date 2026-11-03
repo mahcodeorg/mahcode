@@ -19,7 +19,6 @@ impl Clone for App {
             connected: self.connected,
             active_session_id: self.active_session_id,
             subagents: self.subagents.clone(),
-            overseer_runs: self.overseer_runs.clone(),
             active_model: self.active_model.clone(),
             configured_default_model: self.configured_default_model.clone(),
             pending_model_update: self.pending_model_update.clone(),

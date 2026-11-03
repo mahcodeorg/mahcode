@@ -331,7 +331,7 @@ pub(crate) fn execute_suggestion(app: &mut App, command: &str, ws_sender: &crate
 ///
 /// A slash command identifier must be a valid single command keyword
 /// (no slashes `/`, ASCII alphanumeric/underscore/hyphen, e.g. `/help`,
-/// `/model`, `/compact`, `/rename`, `/sessions`, `/new`, `/overseer`, `/clear`).
+/// `/model`, `/compact`, `/rename`, `/sessions`, `/new`, `/clear`).
 /// If the first token contains `/` or `\` or is a file path (e.g. `/Users/...`,
 /// `/tmp/...`), it is NOT a slash command and returns `false` so it is submitted
 /// as a regular user message.
@@ -370,12 +370,6 @@ pub(crate) fn handle_slash_command(
         }
         "new" => {
             start_new_session(app);
-            true
-        }
-        "overseer" => {
-            app.active_modal = Some(TuiModal::Overseer);
-            app.modal_selected = 0;
-            app.modal_filter.clear();
             true
         }
         "help" => {

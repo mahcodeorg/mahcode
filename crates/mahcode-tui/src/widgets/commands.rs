@@ -59,11 +59,6 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         description: "Delete current session",
     },
     CommandSuggestion {
-        command: "/overseer",
-        aliases: &[],
-        description: "View and configure overseer supervisor",
-    },
-    CommandSuggestion {
         command: "/compact",
         aliases: &[],
         description: "Trigger context compaction",

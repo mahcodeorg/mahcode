@@ -4,7 +4,7 @@
 
 use super::App;
 use super::app_tests::{buf_text, enter, esc, render_app, type_text, ws_sender};
-use crate::app::{OverseerRunInfo, SidePanelMode, SubagentInfo};
+use crate::app::{SidePanelMode, SubagentInfo};
 use crate::{SkillSuggestion, TranscriptItem, TuiModal, TuiTheme, WsServerMessage, modal_rect};
 use mahcode_core::{MessageId, SessionId, SystemEvent, TokenUsage};
 use ratatui::layout::Rect;
@@ -286,17 +286,13 @@ fn telemetry_drawer_renders_open_code_readout() {
     assert!(text.contains("8,000 cumulative tokens"));
     assert!(text.contains("5,000 / 1,000,000 tokens (0.5%)"));
     assert!(!text.contains("spent"));
-    // Overseer & MCP sections.
-    assert!(text.contains("▼ Overseer"));
+    // MCP telemetry remains; Overseer rows are retired.
     assert!(text.contains("▼ MCP & Tools"));
-    assert!(!text.contains("▼ Overseer & MCP"));
-    assert!(text.contains("● watcher"));
-    assert!(text.contains("● onstop"));
-    assert!(text.contains("● compact"));
+    assert!(!text.contains("Overseer"));
+    assert!(!text.contains("watcher"));
+    assert!(!text.contains("onstop"));
+    assert!(!text.contains("compact"));
     assert!(text.contains("● wirellm-gateway"));
-    // Overseer processes idle/gray by default; only the gateway is connected.
-    assert!(!text.contains("Active"));
-    assert!(text.contains("Idle"));
     assert!(text.contains("Connected"));
     // Project directory on the bottom row.
     assert!(text.contains("~/work/mahcode"));
@@ -309,11 +305,9 @@ fn telemetry_drawer_renders_open_code_readout() {
             .iter()
             .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.success))
     );
-    assert!(
-        buf.content()
-            .iter()
-            .any(|cell| cell.symbol() == "●" && cell.style().fg == Some(theme.text_muted))
-    );
+    assert!(!buf.content().iter().any(|cell| {
+        cell.symbol() == "●" && cell.style().fg == Some(theme.text_muted)
+    }));
 }
 
 #[test]
@@ -472,15 +466,6 @@ fn render_shows_side_drawer() {
     // body text inside the padding.
     assert!(buf_text(&buf).contains("rust-coder — running"));
 
-    app.overseer_runs.push(OverseerRunInfo {
-        session_id: SessionId::new(),
-        recipe: "watcher".to_string(),
-        action_taken: "poke".to_string(),
-        duration_ms: 100,
-    });
-    app.side_panel = SidePanelMode::Overseer(Some(0));
-    let buf = render_app(&app, Rect::new(0, 0, 100, 40));
-    assert!(buf_text(&buf).contains("watcher — poke (100 ms)"));
 }
 
 #[test]

@@ -1,5 +1,5 @@
-//! Auto-scrolling chat viewport for user/assistant messages, thoughts, tools,
-//! and Overseer notices. [`TranscriptState`] tracks scroll and auto-scroll.
+//! Auto-scrolling chat viewport for user/assistant messages, thoughts and
+//! tools. [`TranscriptState`] tracks scroll and auto-scroll.
 //!
 //! User messages use a dark card with a magenta rail and aligned text. Active
 //! turns show a yellow thought header; completed turns show agent, model, and
@@ -67,12 +67,6 @@ pub enum TranscriptItem {
         thinking: Option<ThinkingState>,
         tools: Vec<ToolCardState>,
         duration: Option<Duration>,
-    },
-    /// An Overseer poke banner (recipe + action + content).
-    OverseerPoke {
-        recipe: String,
-        action: String,
-        content: String,
     },
     /// A system message or hint (for example an unknown slash command
     /// suggestion).
@@ -633,25 +627,6 @@ impl<'a> TranscriptWidget<'a> {
                     lines.push(self.turn_footer(*duration));
                     lines.push(Line::from(""));
                 }
-                lines
-            }
-            TranscriptItem::OverseerPoke {
-                recipe,
-                action,
-                content,
-            } => {
-                let inner_w = transcript_text_width(width);
-                let mut lines = Vec::new();
-                lines.push(
-                    Span::styled(
-                        format!("⚡ Overseer: {} — {}", recipe, action),
-                        Style::default()
-                            .fg(self.theme.warning)
-                            .add_modifier(Modifier::BOLD),
-                    )
-                    .into(),
-                );
-                lines.extend(self.markdown_lines(content, inner_w));
                 lines
             }
             TranscriptItem::System(hint) => {

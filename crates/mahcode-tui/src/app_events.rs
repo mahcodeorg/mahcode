@@ -1,6 +1,6 @@
 use mahcode_core::{SessionId, SessionStatus, SystemEvent};
 
-use super::{App, OverseerRunInfo, PendingAssistant, PendingTool, STATUS_HINT_TTL, app_modal};
+use super::{App, PendingAssistant, PendingTool, STATUS_HINT_TTL, app_modal};
 use crate::modals::{PermissionPromptState, QuestionOption, QuestionState, TuiModal};
 use crate::widgets::{ThinkingState, ToolCardState};
 use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
@@ -373,18 +373,11 @@ impl App {
                     SystemEvent::SessionIdle { .. } => {
                         self.clear_provider_retry();
                     }
-                    SystemEvent::OverseerRunCompleted {
-                        session_id,
-                        recipe,
-                        action_taken,
-                        duration_ms,
-                    } => {
-                        self.overseer_runs.push(OverseerRunInfo {
-                            session_id,
-                            recipe,
-                            action_taken,
-                            duration_ms,
-                        });
+                    SystemEvent::OverseerActionTaken { action, .. } => {
+                        // Preserve legacy automation activity as ordinary
+                        // transcript content without a dedicated UI surface.
+                        self.transcript
+                            .push(TranscriptItem::System(format!("Action taken: {action}")));
                     }
                     SystemEvent::StepProgress {
                         session_id,

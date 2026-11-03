@@ -1,9 +1,10 @@
 //! Overseer engine: a user-programmable meta-supervisor for agent sessions.
 //!
 //! The Overseer runs above the session manager in ephemeral background
-//! tasks. User-defined recipes (`watcher.md`, `onstop.md`, `compact.md`)
-//! are parsed from markdown with YAML frontmatter and evaluated against a
-//! session transcript. Every run produces a structured
+//! tasks. User-defined recipes such as `watcher.md` and `onstop.md` are parsed
+//! from markdown with YAML frontmatter and evaluated against a session
+//! transcript. The retired `compact.md` recipe is not loaded. Every run
+//! produces a structured
 //! [`OverseerRunRecord`] and publishes [`SystemEvent`]s to the
 //! [`EventBus`](mahcode_core::EventBus) for observability.
 //!
@@ -44,8 +45,7 @@ use uuid::Uuid;
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
 use crate::system_prompts::{
-    COMPACT_OVERSEER_PROMPT, DEFAULT_OVERSEER_PROMPT, ONSTOP_OVERSEER_PROMPT,
-    WATCHER_OVERSEER_PROMPT,
+    DEFAULT_OVERSEER_PROMPT, ONSTOP_OVERSEER_PROMPT, WATCHER_OVERSEER_PROMPT,
 };
 use mahcode_core::tool::{ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{EventBus, Message, Session, SessionId, SystemEvent, ToolCall, ToolDefinition};
@@ -181,18 +181,6 @@ impl OverseerRecipe {
         }
     }
 
-    /// Default template for `compact.md`: audits post-compaction checkpoints.
-    pub fn compact_template() -> Self {
-        Self {
-            name: "compact".to_string(),
-            frequency: None,
-            context_window: 20,
-            model: None,
-            tools: vec!["send_message".to_string()],
-            prompt: COMPACT_OVERSEER_PROMPT.to_string(),
-        }
-    }
-
     /// Serialize this recipe to markdown with YAML frontmatter.
     pub fn to_markdown(&self) -> String {
         let mut out = String::from("---\n");
@@ -226,6 +214,13 @@ impl OverseerRecipe {
     ///
     /// Returns the path to the recipe file.
     pub fn ensure_scaffolded(workspace_root: &Path, recipe_name: &str) -> std::io::Result<PathBuf> {
+        if recipe_name == "compact" {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "compact is reserved for the context compactor",
+            ));
+        }
+
         let dir = workspace_root.join(".mahcode").join("overseer");
         std::fs::create_dir_all(&dir)?;
 
@@ -237,7 +232,6 @@ impl OverseerRecipe {
         let template = match recipe_name {
             "watcher" => Self::watcher_template(),
             "onstop" => Self::onstop_template(),
-            "compact" => Self::compact_template(),
             other => Self {
                 name: other.to_string(),
                 frequency: None,
@@ -436,6 +430,12 @@ impl OverseerEngine {
                 Some(name) => name.to_string(),
                 None => continue,
             };
+
+            // Older projects may still have the retired compact recipe. Leave
+            // it in place, but don't load it as an Overseer recipe.
+            if name == "compact" {
+                continue;
+            }
 
             if !self.config.active_recipes.is_empty() && !self.config.active_recipes.contains(&name)
             {

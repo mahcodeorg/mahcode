@@ -6,10 +6,7 @@
 //!
 //! - a bold session-title header,
 //! - separate current prompt occupancy and cumulative session token totals,
-//! - an `▼ Overseer` section (watcher, onstop, compact — all idle by
-//!   default),
 //! - an `▼ MCP & Tools` section (wirellm-gateway — connected),
-//! - an empty line between the two sections,
 //! - the project directory on the bottom row.
 
 use ratatui::style::{Modifier, Style};
@@ -86,36 +83,6 @@ pub(crate) fn wrap_at_width(value: &str, max_width: usize) -> Vec<String> {
     lines
 }
 
-/// One overseer/MCP status row rendered in the telemetry panel.
-struct StatusRow {
-    /// Process or service name, e.g. `watcher`.
-    name: &'static str,
-    /// Status text, e.g. `Active` or `Connected`.
-    status: &'static str,
-    /// `true` draws the dot and status text in green; `false` in gray.
-    active: bool,
-}
-
-/// The overseer processes shown in the `▼ Overseer` section — all idle by
-/// default.
-const OVERSEER_ROWS: [StatusRow; 3] = [
-    StatusRow {
-        name: "watcher",
-        status: "Idle",
-        active: false,
-    },
-    StatusRow {
-        name: "onstop",
-        status: "Idle",
-        active: false,
-    },
-    StatusRow {
-        name: "compact",
-        status: "Idle",
-        active: false,
-    },
-];
-
 /// An MCP server status row for the telemetry panel.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct McpStatusRow {
@@ -146,12 +113,6 @@ const STATUS_NAME_WIDTH: usize = 16;
 /// 64,000 / 128,000 tokens      <- latest provider input usage / model limit
 /// Session usage                <- cyan bold section header
 /// 187,932 cumulative tokens    <- cumulative provider-reported session usage
-///                              <- empty row
-/// ▼ Overseer                   <- section header
-/// ● watcher          Idle      <- gray dot / gray status (idle by default)
-/// ● onstop           Idle
-/// ● compact          Idle
-///                              <- empty row
 /// ▼ MCP & Tools                <- section header
 /// ● wirellm-gateway  Connected <- green dot / green status
 ///                              <- empty row
@@ -227,27 +188,6 @@ pub(crate) fn telemetry_lines(
         format!("{} cumulative tokens", format_tokens(total)),
         muted,
     )));
-    lines.push(Line::from(""));
-
-    // ▼ Overseer — watcher, onstop, compact (idle by default).
-    lines.push(Line::from(Span::styled(
-        "▼ Overseer".to_string(),
-        section_style,
-    )));
-    for row in OVERSEER_ROWS {
-        let color = if row.active {
-            theme.success
-        } else {
-            theme.text_muted
-        };
-        lines.push(Line::from(vec![
-            Span::styled("● ".to_string(), Style::default().fg(color)),
-            Span::styled(format!("{:<STATUS_NAME_WIDTH$}", row.name), muted),
-            Span::styled(row.status.to_string(), Style::default().fg(color)),
-        ]));
-    }
-
-    // Empty line between the two sections.
     lines.push(Line::from(""));
 
     // ▼ MCP & Tools

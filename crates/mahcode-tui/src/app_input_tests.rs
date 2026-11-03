@@ -26,7 +26,7 @@ fn slash_models_plural_opens_model_picker() {
 }
 
 #[test]
-fn slash_sessions_and_overseer_open_modals() {
+fn slash_sessions_opens_sessions_modal() {
     let mut app = App::new();
     type_text(&mut app, "/sessions", &ws_sender());
     app.handle_key_event(enter(), &ws_sender());
@@ -37,9 +37,19 @@ fn slash_sessions_and_overseer_open_modals() {
     app.handle_key_event(esc(), &ws_sender());
     assert_eq!(app.active_modal, None);
 
+}
+
+#[test]
+fn retired_overseer_command_does_not_open_a_modal() {
+    let mut app = App::new();
     type_text(&mut app, "/overseer", &ws_sender());
     app.handle_key_event(enter(), &ws_sender());
-    assert!(matches!(app.active_modal, Some(TuiModal::Overseer)));
+
+    assert_eq!(app.active_modal, None);
+    assert!(matches!(
+        app.transcript.items().last(),
+        Some(TranscriptItem::System(message)) if message.contains("Unknown command '/overseer'")
+    ));
 }
 
 #[test]

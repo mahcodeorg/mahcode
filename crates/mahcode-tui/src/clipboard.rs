@@ -134,7 +134,6 @@ pub(crate) fn item_copy_text(item: &crate::widgets::transcript::TranscriptItem) 
         crate::widgets::transcript::TranscriptItem::QueuedUser { text, .. } => text,
         crate::widgets::transcript::TranscriptItem::SteeringUser { text, .. } => text,
         crate::widgets::transcript::TranscriptItem::Assistant { content, .. } => content,
-        crate::widgets::transcript::TranscriptItem::OverseerPoke { content, .. } => content,
         crate::widgets::transcript::TranscriptItem::System(hint) => hint,
     };
     if let Some(block) = first_fenced_code_block(content) {
@@ -226,12 +225,8 @@ mod clipboard_tests {
         let system = TranscriptItem::System("Error: boom".to_string());
         assert_eq!(item_copy_text(&system), "Error: boom");
 
-        let overseer = TranscriptItem::OverseerPoke {
-            recipe: "watcher".to_string(),
-            action: "poke".to_string(),
-            content: "nudge".to_string(),
-        };
-        assert_eq!(item_copy_text(&overseer), "nudge");
+        let legacy_action = TranscriptItem::System("Action taken: nudge".to_string());
+        assert_eq!(item_copy_text(&legacy_action), "Action taken: nudge");
 
         // A fenced block that is never closed falls back to the full content.
         let unclosed = TranscriptItem::User("```\nnever ends".to_string());

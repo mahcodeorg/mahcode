@@ -78,7 +78,6 @@ fn app_new_defaults() {
     assert_eq!(app.abort_state, AbortState::Idle);
     assert!(!app.connected);
     assert!(app.subagents.is_empty());
-    assert!(app.overseer_runs.is_empty());
     assert_eq!(app.active_model, None);
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
@@ -205,7 +204,7 @@ fn server_events_track_subagents() {
 }
 
 #[test]
-fn server_events_track_overseer_runs() {
+fn overseer_action_events_remain_generic_transcript_content() {
     let mut app = App::new();
     let session = SessionId::new();
 
@@ -217,18 +216,17 @@ fn server_events_track_overseer_runs() {
     );
 
     app.handle_server_message(
-        WsServerMessage::Event(SystemEvent::OverseerRunCompleted {
+        WsServerMessage::Event(SystemEvent::OverseerActionTaken {
             session_id: session,
             recipe: "watcher".to_string(),
-            action_taken: "send_message (poke)".to_string(),
-            duration_ms: 420,
+            action: "send_message (poke)".to_string(),
         }),
         &ws_sender(),
     );
-    assert_eq!(app.overseer_runs.len(), 1);
-    assert_eq!(app.overseer_runs[0].session_id, session);
-    assert_eq!(app.overseer_runs[0].recipe, "watcher");
-    assert_eq!(app.overseer_runs[0].duration_ms, 420);
+    assert!(matches!(
+        app.transcript.items().last(),
+        Some(TranscriptItem::System(message)) if message == "Action taken: send_message (poke)"
+    ));
 }
 
 #[test]

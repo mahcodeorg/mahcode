@@ -38,15 +38,6 @@ pub struct SubagentInfo {
     pub status: String,
 }
 
-/// Information about a completed overseer recipe run.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OverseerRunInfo {
-    pub session_id: SessionId,
-    pub recipe: String,
-    pub action_taken: String,
-    pub duration_ms: u64,
-}
-
 /// Which inspection drawer is open on the right-hand side of the viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidePanelMode {
@@ -57,8 +48,6 @@ pub enum SidePanelMode {
     Telemetry,
     /// Subagent inspection (read-only) for the subagent at `index`.
     Subagent(usize),
-    /// Overseer run timeline; optional index of the run to inspect.
-    Overseer(Option<usize>),
 }
 
 /// State of the double-ESC abort workflow.
@@ -169,8 +158,6 @@ pub struct App {
     pub active_session_id: Option<SessionId>,
     /// Tracked child subagent sessions.
     pub subagents: Vec<SubagentInfo>,
-    /// Completed overseer recipe runs.
-    pub overseer_runs: Vec<OverseerRunInfo>,
     /// The active LLM model, shown in the header chip (`None` renders "—").
     pub active_model: Option<String>,
     /// Configured fallback model used when a session has no saved choice.
@@ -298,7 +285,6 @@ impl Default for App {
             connected: false,
             active_session_id: None,
             subagents: Vec::new(),
-            overseer_runs: Vec::new(),
             active_model: None,
             configured_default_model: None,
             pending_model_update: None,
@@ -369,7 +355,6 @@ impl std::fmt::Debug for App {
             .field("connected", &self.connected)
             .field("active_session_id", &self.active_session_id)
             .field("subagents", &self.subagents)
-            .field("overseer_runs", &self.overseer_runs)
             .field("active_model", &self.active_model)
             .field("modal_selected", &self.modal_selected)
             .field("modal_filter", &self.modal_filter)

@@ -243,8 +243,8 @@ tools:
 Prompt body here.
 "#;
 
-    let recipe = OverseerRecipe::parse_markdown("compact", content).unwrap();
-    assert_eq!(recipe.name, "compact");
+    let recipe = OverseerRecipe::parse_markdown("custom", content).unwrap();
+    assert_eq!(recipe.name, "custom");
     assert_eq!(recipe.context_window, 5);
     assert_eq!(recipe.tools, vec!["compact"]);
     assert_eq!(recipe.prompt, "Prompt body here.\n");
@@ -325,7 +325,7 @@ fn test_recipe_to_markdown_roundtrip() {
 fn test_ensure_scaffolded_creates_overseer_directory_and_files() {
     let root = TempDir::new().expect("temp dir");
 
-    for recipe_name in ["watcher", "onstop", "compact"] {
+    for recipe_name in ["watcher", "onstop"] {
         let path = OverseerRecipe::ensure_scaffolded(root.path(), recipe_name).unwrap();
         assert_eq!(
             path,
@@ -347,6 +347,32 @@ fn test_ensure_scaffolded_creates_overseer_directory_and_files() {
     let path = OverseerRecipe::ensure_scaffolded(root.path(), "watcher").unwrap();
     let content = std::fs::read_to_string(&path).unwrap();
     assert!(content.contains("name: watcher"));
+}
+
+#[test]
+fn test_ensure_scaffolded_rejects_reserved_compact_name() {
+    let root = TempDir::new().expect("temp dir");
+    let error = OverseerRecipe::ensure_scaffolded(root.path(), "compact").unwrap_err();
+
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(!root.path().join(".mahcode").exists());
+}
+
+#[test]
+fn test_load_recipes_skips_legacy_compact_recipe_without_modifying_it() {
+    let root = TempDir::new().expect("temp dir");
+    let compact_path = root.path().join(".mahcode/overseer/compact.md");
+    std::fs::create_dir_all(compact_path.parent().unwrap()).unwrap();
+    let legacy_content = "legacy compact recipe content\n";
+    std::fs::write(&compact_path, legacy_content).unwrap();
+    OverseerRecipe::ensure_scaffolded(root.path(), "watcher").unwrap();
+
+    let (mut engine, _, _) = test_engine(root.path(), MockProvider::new(), ToolRegistry::new());
+    engine.load_recipes().unwrap();
+
+    assert!(engine.recipe("compact").is_none());
+    assert_eq!(std::fs::read_to_string(compact_path).unwrap(), legacy_content);
+    assert!(engine.recipe("watcher").is_some());
 }
 
 #[test]

@@ -213,15 +213,6 @@ fn help_modal_clears_backdrop_around_content() {
 }
 
 #[test]
-fn overseer_modal_shows_recipe_toggles() {
-    let buf = render_modal(&TuiModal::Overseer, Rect::new(0, 0, 60, 20));
-    let text = buf_text(&buf);
-    assert!(text.contains("[x]  watcher"));
-    assert!(text.contains("[ ]  onstop"));
-    assert!(text.contains("[x]  compact"));
-}
-
-#[test]
 fn question_modal_renders_prompt_options_and_buffer() {
     let state = QuestionState::single(
         "Pick a theme",
@@ -432,8 +423,6 @@ fn modal_title_falls_back_to_variant_name() {
     );
     assert!(buf_text(&buf).contains("Question"));
 
-    let buf = render_modal(&TuiModal::Overseer, Rect::new(0, 0, 60, 20));
-    assert!(buf_text(&buf).contains("Overseer Recipes"));
 }
 
 #[test]

@@ -232,7 +232,6 @@ Aesthetics, precision padding, and visual clarity are paramount. To achieve pixe
   4. **Built-in Slash Commands:**
      - `/models` — Spawn centered model picker modal.
      - `/sessions` — Spawn centered session switcher modal (supports all projects).
-     - `/overseer` — Spawn interactive Overseer management modal (or `/overseer start|stop`).
      - `/summary` — Trigger an immediate, structured progress summary of the current session and open work items.
      - `/compact` — Manually invoke context compaction to synthesize a `<conversation-checkpoint>` and truncate message history.
      - `/clear` — Clear current chat viewport buffer.
@@ -342,7 +341,27 @@ pub enum HookDecision {
 
 ---
 
-## 6.1 The Overseer Architecture: Unopinionated Meta-Supervision (`.mahcode/overseer/`)
+## 6.1 Current Direction: Automation Compatibility and Separate Policies
+
+The user-facing **Overseer** concept and its TUI controls are retired. Keep the
+generic watcher/on-stop engine and existing serialized events, persisted run
+records, REST routes, and MCP resources compatible during this transition. Do
+not add a `/overseer` command, recipe modal, telemetry section, or run-history
+drawer to the TUI.
+
+Compaction policy is separate from session automation. A future project file
+`.mc/compact.md` may configure the compaction model, context threshold, and
+summary prompt. The compactor always has a built-in default prompt when this
+file is absent. A future `.mc/watchdog.md` may configure watchdog and on-stop
+behavior alongside the compaction policy. Legacy
+`.mahcode/overseer/compact.md` files are ignored by the recipe loader and are
+left untouched; they are not the new compaction configuration.
+
+The rest of this subsection records the **superseded Overseer proposal for
+historical context only**. Its dedicated UI, compact recipe, and configuration
+paths do not describe current direction.
+
+### Superseded Overseer Proposal (Historical)
 
 Sitting above the Manager is the **Overseer** — an unopinionated, user-programmable meta-supervisor. Instead of hardcoding ad-hoc magical actions or brittle control DSLs, **the Overseer is built entirely on standard, reusable System & Session Tools (`AsyncTool`)**.
 

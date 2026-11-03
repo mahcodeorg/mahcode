@@ -160,7 +160,6 @@ fn app_modal_and_layout_types_are_send_sync_and_static() {
     assert_send_sync_static::<AbortState>();
     assert_send_sync_static::<LayoutAreas>();
     assert_send_sync_static::<SubagentInfo>();
-    assert_send_sync_static::<OverseerRunInfo>();
 
     fn modal_widget_is_send_sync_static<'a: 'static>() {
         assert_send_sync_static::<ModalWidget<'a>>();

@@ -35,8 +35,6 @@ pub enum TuiModal {
     ModelPicker,
     /// Searchable sessions list with project tags and selection.
     Sessions,
-    /// Overseer recipe toggles (watcher, onstop, compact).
-    Overseer,
     /// Interactive single/multi-choice selection with write-in buffer.
     Question(QuestionState),
     /// Permission decision for an out-of-workspace tool request.
@@ -163,7 +161,6 @@ impl<'a> ModalWidget<'a> {
     fn title(&self) -> String {
         match self.modal {
             TuiModal::Help => "Help".to_string(),
-            TuiModal::Overseer => "Overseer Recipes".to_string(),
             TuiModal::Question(q) if !q.title.is_empty() => q.title.clone(),
             TuiModal::Question(_) => "Question".to_string(),
             TuiModal::Permission(_) => "Permission request".to_string(),
@@ -248,7 +245,6 @@ impl<'a> Widget for ModalWidget<'a> {
                     },
                 );
             }
-            TuiModal::Overseer => render_overseer(inner, buf, self.theme),
             TuiModal::Question(q) => question_modal::render_question(inner, buf, self.theme, q),
             TuiModal::Permission(q) => {
                 permission_modal::render_permission(inner, buf, self.theme, q)
@@ -274,7 +270,7 @@ fn render_help(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
         key_line("Tab", "toggle side panel", theme),
         Line::from(""),
         Line::from(Span::styled(
-            "Slash commands: /help /models /sessions /overseer",
+            "Slash commands: /help /models /sessions",
             Style::default().fg(theme.text_muted),
         )),
     ];
@@ -725,7 +721,7 @@ pub fn modal_rows(
             .flat_map(|section| section.rows)
             .collect(),
         TuiModal::Sessions => sessions_modal_rows(available_sessions, filter),
-        TuiModal::Help | TuiModal::Overseer | TuiModal::Question(_) | TuiModal::Permission(_) => {
+        TuiModal::Help | TuiModal::Question(_) | TuiModal::Permission(_) => {
             Vec::new()
         }
     }
@@ -740,25 +736,6 @@ pub fn modal_row_count(
     available_models: &[ModelSummary],
 ) -> usize {
     modal_rows(modal, filter, available_sessions, available_models).len()
-}
-
-/// Render overseer recipe toggle checkboxes.
-fn render_overseer(inner: Rect, buf: &mut Buffer, theme: &TuiTheme) {
-    let recipes = [("watcher", true), ("onstop", false), ("compact", true)];
-    let lines: Vec<Line> = recipes
-        .iter()
-        .map(|(recipe, enabled)| {
-            let toggle = if *enabled { "[x]" } else { "[ ]" };
-            Line::from(vec![
-                Span::styled(toggle, Style::default().fg(theme.success)),
-                Span::styled(
-                    format!("  {recipe}"),
-                    Style::default().fg(theme.text_primary),
-                ),
-            ])
-        })
-        .collect();
-    Paragraph::new(Text::from(lines)).render(inner, buf);
 }
 
 #[cfg(test)]

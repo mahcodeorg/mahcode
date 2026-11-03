@@ -1,7 +1,7 @@
 //! Tests for centralized built-in system prompts.
 
 use super::system_prompts::{
-    ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, COMPACT_OVERSEER_PROMPT, DEFAULT_COMPACTION_PROMPT,
+    ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, DEFAULT_COMPACTION_PROMPT,
     DEFAULT_OVERSEER_PROMPT, MANAGER_SYSTEM_PROMPT_TEMPLATE, MANUAL_COMPACTION_SYSTEM_PROMPT,
     ONSTOP_OVERSEER_PROMPT, SUBAGENT_RETURN_PROTOCOL, WATCHER_OVERSEER_PROMPT,
     manager_system_prompt, subagent_session_prompt, subagent_system_prompt,
@@ -82,7 +82,7 @@ fn subagent_final_response_is_the_parent_return_value() {
 }
 
 #[test]
-fn built_in_prompt_catalog_contains_both_compaction_modes_and_overseers() {
+fn built_in_prompt_catalog_contains_compaction_modes_and_generic_overseers() {
     for prompt in [DEFAULT_COMPACTION_PROMPT, MANUAL_COMPACTION_SYSTEM_PROMPT] {
         assert!(prompt.contains("### Objective & Current Goal"));
     }
@@ -90,7 +90,6 @@ fn built_in_prompt_catalog_contains_both_compaction_modes_and_overseers() {
     for prompt in [
         WATCHER_OVERSEER_PROMPT,
         ONSTOP_OVERSEER_PROMPT,
-        COMPACT_OVERSEER_PROMPT,
         DEFAULT_OVERSEER_PROMPT,
     ] {
         assert!(!prompt.trim().is_empty());

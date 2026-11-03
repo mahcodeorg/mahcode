@@ -15,14 +15,19 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 10);
+    assert_eq!(app.command_suggestions.matches.len(), 9);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
     assert_eq!(app.command_suggestions.matches[2].command, "/new");
     assert_eq!(app.command_suggestions.matches[3].command, "/rename");
     assert_eq!(app.command_suggestions.matches[4].command, "/delete");
-    assert_eq!(app.command_suggestions.matches[8].command, "/refresh-cli-providers");
-    assert_eq!(app.command_suggestions.matches[9].command, "/help");
+    assert_eq!(app.command_suggestions.matches[7].command, "/refresh-cli-providers");
+    assert_eq!(app.command_suggestions.matches[8].command, "/help");
+    assert!(app
+        .command_suggestions
+        .matches
+        .iter()
+        .all(|command| command.command != "/overseer"));
 }
 
 #[test]
