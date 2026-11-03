@@ -910,3 +910,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Keep card model/timer metadata through parent transcript reconstruction and session navigation. Restore it from child session records after reconnect, preferring authoritative completed duration over a stale running timer while retaining a frozen in-memory result.
 - Added backward-compatible optional model metadata to subagent spawn events and regression coverage for rendering, event serialization, child catalog restoration, session switching, and stale timer reconciliation.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all passed; TUI 485/485), `cargo clippy --workspace -- -D warnings`, changed-file Rust formatting, `git diff --check`, source Rust line-cap check (all files at or below 1,000 lines), and independent UI/lifecycle review passed. Full workspace rustfmt check was not used because it reports unrelated pre-existing formatting differences.
+
+## 2026-11-03 — Make manager prompt unopinionated (Phase 10 Unit 19)
+
+- Cleaned up `crates/mahcode-agent/src/system_prompts.rs` by removing opinionated orchestration instructions from `MANAGER_SYSTEM_PROMPT_TEMPLATE`. Behavioral preferences like `AGENTS.md` rules remain defined by project or steering context without hardcoded built-in runtime constraints.
+- Updated `crates/mahcode-agent/src/system_prompts_tests.rs` to keep tests aligned with the clean template.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all 1,300+ tests passed), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), source line-cap check (all files < 1,000 lines).
