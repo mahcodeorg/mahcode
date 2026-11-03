@@ -404,10 +404,11 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         return true;
     }
     // In the session list, plain Backspace or plain Delete must NOT trigger deletion.
-    // Require Cmd+Backspace or Ctrl+Backspace (or Ctrl+H / Cmd+H / Ctrl+U).
+    // Require Cmd+Backspace or Ctrl+Backspace or Alt+Backspace (or Ctrl+H / Cmd+H / Ctrl+U).
     let delete_shortcut = matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
         && (key.modifiers.contains(KeyModifiers::SUPER)
-            || key.modifiers.contains(KeyModifiers::CONTROL))
+            || key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.modifiers.contains(KeyModifiers::ALT))
         || (matches!(key.code, KeyCode::Char('h' | 'H'))
             && key
                 .modifiers

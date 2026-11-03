@@ -421,6 +421,8 @@ pub fn context_window_for_model(model_id: &str) -> Option<u64> {
         | "mimo-v2.6-flash-free" => Some(200_000),
         "flint-40b-free" | "nemotron-3.5-lightning-free" => Some(262_144),
         "beam-free" | "nemotron-3.5-super-vl-free" => Some(1_048_576),
+        "pulse-alpha-free" => Some(200_000),
+        _ if norm.ends_with("-free") => Some(200_000),
         _ => None,
     }
 }

@@ -28,6 +28,9 @@ fn manager_prompt_guides_on_demand_skill_and_agent_discovery() {
     assert!(prompt.contains("non-empty `system_prompt`"));
     assert!(prompt.contains("Omit `model` to inherit"));
     assert!(!prompt.contains("Always pass your current model"));
+    assert!(prompt.contains("Orchestration & Delegation: You are the orchestrator."));
+    assert!(prompt.contains("delegate implementation to specialized subagents"));
+    assert!(!prompt.contains("Never call `spawn_agent`"));
     assert!(MANAGER_SYSTEM_PROMPT_TEMPLATE.contains("spawn_agent"));
 }
 

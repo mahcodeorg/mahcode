@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.17 delivered.
+**Current Status:** Phase 10 complete — Unit 10.18 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -12,6 +12,8 @@
 - Phase 8: CLI Integration, Daemon Auto-Spawn & Packaging (`mahcode-cli`) (100%)
 - Phase 9: TUI OpenCode Polish & End-to-End Live Harness (100%)
 - Phase 10: Live Testing Defects & Context Limit Auto-Detection (100%)
+
+Latest Update (2026-11-03): Unit 10.18 delivered. Delivered instant steering preemption, enhanced terminal keyboard disambiguation for Cmd+Backspace, and aligned the manager orchestration prompt. In `mahcode-agent/src/runner.rs`, implemented tool preemption: if a steer arrives while an assistant step produces tool calls, tool execution is completely skipped or in-flight tool tasks are cancelled (`execute_tool_calls_tracked`), recording clean error tool results with `"tool execution skipped due to user steering"` or `"interrupted by user steering"` to preserve OpenAI/Anthropic tool protocol integrity while immediately proceeding to the steered step without 50+ second latency. In `mahcode-agent/src/system_prompts.rs`, replaced the negative `- Never call spawn_agent / subagent...` constraint with explicit Orchestration & Delegation instructions aligned with `AGENTS.md`. In `mahcode-tui/src/terminal.rs`, enabled `PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)` on construction and popped on restore, enabling macOS terminals (Ghostty, Kitty, Wezterm, iTerm2) to disambiguate `Cmd+Backspace` (`KeyModifiers::SUPER`), while adding `KeyModifiers::ALT` fallback to `app_sessions_sidebar.rs` for terminals mapping Option+Backspace. Added unit tests in `runner_steer_tests.rs` (204 lines) and `system_prompts_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 
 Latest Update (2026-11-02): Unit 10.17 delivered. Fixed TUI freezing, slow typing, and buffered unfreeze burst during streaming execution. Added `TuiWsClient::try_next` to batch-drain all in-flight WebSocket chunks before triggering a redraw. In `mahcode-cli/src/handlers.rs`, added `biased;` to `tokio::select!` and prioritized terminal user events (`events.next()`) as the first branch with immediate forced redraws (`force_draw = true`), ensuring keystrokes, scrolling, and clicks are never starved or delayed during high-throughput token floods. Throttled periodic streaming redraws to ~30 FPS (`MIN_STREAM_FRAME_INTERVAL = 30ms`), eliminating PTY stdout buffer saturation and blocking `libc::write` in crossterm `stdout.flush()`. Extracted `session_server_message.rs` (79 lines) to maintain modular file boundaries under 1,000 lines. Added unit and regression tests in `client_tests.rs` and `handlers_throttle_tests.rs`. `cargo check --workspace`, `cargo test --workspace` (529+ tests, full workspace green), and `cargo clippy --workspace --all-targets -- -D warnings` pass cleanly with zero warnings; all Rust source files remain strictly below 1,000 lines.
 

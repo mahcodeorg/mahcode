@@ -8,6 +8,7 @@
 use crate::TuiError;
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -24,6 +25,7 @@ use std::io;
 /// `restore` calls and [`Drop`] after an explicit `restore` are no-ops.
 pub struct TerminalGuard {
     active: bool,
+    enhanced_keyboard: bool,
 }
 
 impl TerminalGuard {
@@ -44,7 +46,19 @@ impl TerminalGuard {
             let _ = disable_raw_mode();
             TuiError::Crossterm(e.to_string())
         })?;
-        Ok(Self { active: true })
+        let enhanced_keyboard = if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
+            execute!(
+                stdout,
+                PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+            )
+            .is_ok()
+        } else {
+            false
+        };
+        Ok(Self {
+            active: true,
+            enhanced_keyboard,
+        })
     }
 
     /// Explicitly leaves the alternate screen, disables mouse capture and
@@ -56,6 +70,10 @@ impl TerminalGuard {
             return Ok(());
         }
         let mut stdout = io::stdout();
+        if self.enhanced_keyboard {
+            let _ = execute!(stdout, PopKeyboardEnhancementFlags);
+            self.enhanced_keyboard = false;
+        }
         execute!(
             stdout,
             LeaveAlternateScreen,

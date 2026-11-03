@@ -963,3 +963,7 @@ async fn test_event_bus_receives_streaming_and_tool_lifecycle_events() {
             .any(|m| matches!(m.role, Role::Tool))
     );
 }
+
+#[path = "runner_steer_tests.rs"]
+mod runner_steer_tests;
+
