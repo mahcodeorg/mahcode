@@ -411,6 +411,15 @@ pub(crate) fn handle_slash_command(
             }
             true
         }
+        "delete" | "delete-session" => {
+            if let Some(id) = app
+                .active_session_id
+                .or_else(|| super::app_sessions_sidebar::selected_session(app))
+            {
+                super::app_sessions_sidebar::request_delete(app, id);
+            }
+            true
+        }
         _ => {
             app.transcript.push(TranscriptItem::System(format!(
                 "Unknown command '{content}'. Type /help for available commands."

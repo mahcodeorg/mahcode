@@ -16,9 +16,11 @@ fn guard_is_active_after_construction() {
         return;
     };
     assert!(guard.is_active());
+    assert!(guard.enhanced_keyboard);
 
     guard.restore().expect("restore should succeed");
     assert!(!guard.is_active());
+    assert!(!guard.enhanced_keyboard);
 }
 
 #[test]

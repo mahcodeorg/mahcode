@@ -46,15 +46,11 @@ impl TerminalGuard {
             let _ = disable_raw_mode();
             TuiError::Crossterm(e.to_string())
         })?;
-        let enhanced_keyboard = if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
-            execute!(
-                stdout,
-                PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-            )
-            .is_ok()
-        } else {
-            false
-        };
+        let _ = execute!(
+            stdout,
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        );
+        let enhanced_keyboard = true;
         Ok(Self {
             active: true,
             enhanced_keyboard,

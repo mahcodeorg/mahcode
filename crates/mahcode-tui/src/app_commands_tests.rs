@@ -15,13 +15,14 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 9);
+    assert_eq!(app.command_suggestions.matches.len(), 10);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
     assert_eq!(app.command_suggestions.matches[2].command, "/new");
     assert_eq!(app.command_suggestions.matches[3].command, "/rename");
-    assert_eq!(app.command_suggestions.matches[7].command, "/refresh-cli-providers");
-    assert_eq!(app.command_suggestions.matches[8].command, "/help");
+    assert_eq!(app.command_suggestions.matches[4].command, "/delete");
+    assert_eq!(app.command_suggestions.matches[8].command, "/refresh-cli-providers");
+    assert_eq!(app.command_suggestions.matches[9].command, "/help");
 }
 
 #[test]
@@ -53,6 +54,33 @@ fn slash_new_and_rename_execute_session_commands() {
     assert_eq!(app.active_session_id, None);
     assert_eq!(app.session_title, "New session");
     assert!(app.transcript.items().is_empty());
+}
+
+#[test]
+fn slash_delete_and_delete_session_open_confirmation() {
+    let mut app = App::new();
+    let sid = mahcode_core::SessionId::new();
+    app.active_session_id = Some(sid);
+    app.session_title = "Active session".into();
+
+    type_text(&mut app, "/delete", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref q)) if q.title == "Delete session"
+    ));
+    assert_eq!(app.pending_delete_confirmation, Some(sid));
+
+    app.active_modal = None;
+    app.pending_delete_confirmation = None;
+
+    type_text(&mut app, "/delete-session", &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    assert!(matches!(
+        app.active_modal,
+        Some(TuiModal::Question(ref q)) if q.title == "Delete session"
+    ));
+    assert_eq!(app.pending_delete_confirmation, Some(sid));
 }
 
 #[test]
@@ -411,6 +439,8 @@ fn valid_and_invalid_slash_command_keywords() {
     assert!(super::app_modal::handle_slash_command(&mut app, "/thinking", &sender));
     assert!(super::app_modal::handle_slash_command(&mut app, "/model", &sender));
     assert!(super::app_modal::handle_slash_command(&mut app, "/sessions", &sender));
+    assert!(super::app_modal::handle_slash_command(&mut app, "/delete", &sender));
+    assert!(super::app_modal::handle_slash_command(&mut app, "/delete-session", &sender));
 
     // Unknown single-token command keyword returns true and warns the user
     assert!(super::app_modal::handle_slash_command(&mut app, "/unknown_cmd", &sender));

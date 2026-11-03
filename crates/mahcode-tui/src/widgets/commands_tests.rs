@@ -23,12 +23,24 @@ fn sessions() -> CommandSuggestion {
 #[test]
 fn filter_commands_returns_entire_catalog_for_empty_query() {
     let all = filter_commands(COMMAND_CATALOG, "");
-    assert_eq!(all.len(), 9);
+    assert_eq!(all.len(), 10);
     assert_eq!(all[0].command, "/model");
     assert_eq!(all[2].command, "/new");
     assert_eq!(all[3].command, "/rename");
-    assert_eq!(all[7].command, "/refresh-cli-providers");
-    assert_eq!(all[8].command, "/help");
+    assert_eq!(all[4].command, "/delete");
+    assert_eq!(all[8].command, "/refresh-cli-providers");
+    assert_eq!(all[9].command, "/help");
+}
+
+#[test]
+fn filter_commands_matches_delete_and_aliases() {
+    let matches = filter_commands(COMMAND_CATALOG, "del");
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].command, "/delete");
+
+    let alias = filter_commands(COMMAND_CATALOG, "delete-session");
+    assert_eq!(alias.len(), 1);
+    assert_eq!(alias[0].command, "/delete");
 }
 
 #[test]

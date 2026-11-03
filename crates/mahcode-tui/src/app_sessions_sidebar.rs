@@ -237,7 +237,7 @@ fn grouped_rows(sessions: &[&SessionSummary]) -> Vec<SidebarRow> {
     rows
 }
 
-fn selected_session(app: &App) -> Option<SessionId> {
+pub(crate) fn selected_session(app: &App) -> Option<SessionId> {
     let filtered = filtered_sessions(&app.available_sessions, &app.sidebar_filter);
     if let Some(id) = app.sidebar_selected_session
         && filtered.iter().any(|session| session.id == id)
@@ -403,30 +403,36 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.sidebar_list_focused = false;
         return true;
     }
-    // In the session list, plain Backspace or plain Delete must NOT trigger deletion.
-    // Require Cmd+Backspace or Ctrl+Backspace or Alt+Backspace (or Ctrl+H / Cmd+H / Ctrl+U).
-    let delete_shortcut = matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
-        && (key.modifiers.contains(KeyModifiers::SUPER)
-            || key.modifiers.contains(KeyModifiers::CONTROL)
-            || key.modifiers.contains(KeyModifiers::ALT))
-        || (matches!(key.code, KeyCode::Char('h' | 'H'))
-            && key
-                .modifiers
-                .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL))
-        || (matches!(key.code, KeyCode::Char('u' | 'U'))
-            && key.modifiers.contains(KeyModifiers::CONTROL));
-    if delete_shortcut && visible && app.sidebar_list_focused {
+    // In the session list, Cmd+Backspace (SUPER), Ctrl+Backspace, Alt+Backspace, Ctrl+U,
+    // plain Delete, plain Backspace, KeyCode::Char('d' | 'D'), or KeyCode::Char('x' | 'X') triggers deletion.
+    let list_delete_shortcut = visible
+        && app.sidebar_list_focused
+        && (matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
+            || (matches!(key.code, KeyCode::Char('u' | 'U'))
+                && key.modifiers.contains(KeyModifiers::CONTROL))
+            || (matches!(key.code, KeyCode::Char('h' | 'H'))
+                && key
+                    .modifiers
+                    .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL))
+            || matches!(key.code, KeyCode::Char('d' | 'D' | 'x' | 'X')));
+    if list_delete_shortcut {
         if let Some(id) = selected_session(app) {
             request_delete(app, id);
         }
         return true;
     }
-    // Cmd+Backspace (or Ctrl+Backspace / Ctrl+U / Ctrl+H / Cmd+H) with an empty composer
-    // opens the active or selected session's confirmation even when the sidebar is hidden.
-    // Plain Backspace or plain Delete must NEVER trigger session deletion in chat.
+    // When composer is empty, any Backspace or Delete (with SUPER, CONTROL, ALT, or plain Backspace/Delete),
+    // Ctrl+U, or Cmd+H / Ctrl+H triggers session deletion prompt on the active or selected session.
     // Never steal Backspace while the composer contains text or session search has focus.
-    let is_empty_composer_delete =
-        app.input.buffer.is_empty() && !app.sidebar_search_focused && delete_shortcut;
+    let is_empty_composer_delete = app.input.buffer.is_empty()
+        && !app.sidebar_search_focused
+        && (matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
+            || (matches!(key.code, KeyCode::Char('u' | 'U'))
+                && key.modifiers.contains(KeyModifiers::CONTROL))
+            || (matches!(key.code, KeyCode::Char('h' | 'H'))
+                && key
+                    .modifiers
+                    .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL)));
     if is_empty_composer_delete {
         if let Some(id) = app.active_session_id.or_else(|| selected_session(app)) {
             request_delete(app, id);

@@ -54,6 +54,11 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         description: "Rename current session",
     },
     CommandSuggestion {
+        command: "/delete",
+        aliases: &["/delete-session"],
+        description: "Delete current session",
+    },
+    CommandSuggestion {
         command: "/overseer",
         aliases: &[],
         description: "View and configure overseer supervisor",

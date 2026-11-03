@@ -916,3 +916,12 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Cleaned up `crates/mahcode-agent/src/system_prompts.rs` by removing opinionated orchestration instructions from `MANAGER_SYSTEM_PROMPT_TEMPLATE`. Behavioral preferences like `AGENTS.md` rules remain defined by project or steering context without hardcoded built-in runtime constraints.
 - Updated `crates/mahcode-agent/src/system_prompts_tests.rs` to keep tests aligned with the clean template.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all 1,300+ tests passed), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), source line-cap check (all files < 1,000 lines).
+
+## 2026-11-03 — Comprehensive Cmd+Backspace session deletion (Phase 10 Unit 20)
+
+- Unconditionally pushed `PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)` in `TerminalGuard::new()` without blocking or failing on `supports_keyboard_enhancement()`, enabling Kitty keyboard protocol disambiguation (Super modifier) across Ghostty, WezTerm, Kitty, Foot, and modern iTerm2.
+- Updated `crates/mahcode-tui/src/app_sessions_sidebar.rs`:
+  - When composer is empty (`app.input.buffer.is_empty()` and search not focused): `Cmd+Backspace` (`SUPER`), `Ctrl+Backspace`, `Alt+Backspace`, `Ctrl+U` (`0x15`), `Cmd+H` / `Ctrl+H`, or Backspace / Delete immediately triggers the session delete confirmation dialog on the active or selected session.
+  - When session list is focused (`Ctrl+B` or `/sessions`): `Cmd+Backspace`, `Ctrl+Backspace`, `Alt+Backspace`, `Ctrl+U`, `Delete`, `Backspace`, `d`, or `x` triggers the session delete confirmation dialog.
+- Added `/delete` (alias `["/delete-session"]`) slash command in `COMMAND_CATALOG` and wired execution in `app_modal::handle_slash_command`.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all 1,300+ tests passed; TUI 525 passed), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), line count check (all files < 1,000 lines).
