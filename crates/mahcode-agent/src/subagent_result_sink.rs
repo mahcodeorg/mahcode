@@ -51,6 +51,16 @@ pub trait BackgroundSubagentResultSink: Send + Sync {
         Ok(())
     }
 
+    /// Persist checkpoint anchors before a compacted child resumes. The default
+    /// implementation delegates to transcript persistence for legacy sinks.
+    fn store_child_checkpoint(
+        &self,
+        child_session_id: SessionId,
+        messages: &[Message],
+    ) -> Result<(), String> {
+        self.store_child_transcript(child_session_id, messages)
+    }
+
     /// Update the durable lifecycle status after a child runner finishes.
     fn complete_child_session(
         &self,

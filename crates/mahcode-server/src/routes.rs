@@ -136,6 +136,32 @@ impl AppState {
             .get(id)
             .cloned()
     }
+
+    /// Return context-window metadata only when the selected model catalog reports it.
+    pub fn model_context_window(&self, id: &str) -> Option<usize> {
+        self.models
+            .get(id)
+            .and_then(|model| model.context_window_tokens)
+            .and_then(|tokens| usize::try_from(tokens).ok())
+            .or_else(|| {
+                self.discovered_model(id)
+                    .and_then(|model| model.context_window_tokens)
+                    .and_then(|tokens| usize::try_from(tokens).ok())
+                    .or_else(|| {
+                        static_context_window_for_model(id)
+                            .and_then(|tokens| usize::try_from(tokens).ok())
+                    })
+            })
+    }
+}
+
+fn static_context_window_for_model(id: &str) -> Option<u64> {
+    let (provider, _) = id.split_once('/')?;
+    match provider {
+        "antigravity" => mahcode_provider::antigravity::context_window_for_model(id),
+        "opencode" => mahcode_provider::opencode_free::context_window_for_model(id),
+        _ => None,
+    }
 }
 /// Live input channel and skill catalog for one running session.
 #[derive(Clone)]
@@ -493,6 +519,11 @@ async fn list_overseer_runs(
 
 /// `GET /api/models` — configured and discovered models.
 async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo>>, ServerError> {
+    let discovered_models = state
+        .discovered_models
+        .read()
+        .expect("discovered model catalog lock poisoned")
+        .clone();
     let mut models: Vec<ModelInfo> = state
         .models
         .iter()
@@ -505,14 +536,13 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
             name: model.name.clone().unwrap_or_else(|| id.clone()),
             status: "configured".to_string(),
             is_active: state.default_model.as_deref() == Some(id.as_str()),
-            context_window_tokens: None,
+            context_window_tokens: state
+                .model_context_window(id)
+                .and_then(|tokens| u64::try_from(tokens).ok()),
         })
         .collect();
     models.extend(
-        state
-            .discovered_models
-            .read()
-            .expect("discovered model catalog lock poisoned")
+        discovered_models
             .iter()
             .filter(|(id, _)| !state.models.contains_key(*id))
             .map(|(id, model)| ModelInfo {
@@ -524,7 +554,9 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
                 name: model.name.clone(),
                 status: "discovered".to_string(),
                 is_active: state.default_model.as_deref() == Some(id.as_str()),
-                context_window_tokens: model.context_window_tokens,
+                context_window_tokens: state
+                    .model_context_window(id)
+                    .and_then(|tokens| u64::try_from(tokens).ok()),
             }),
     );
     models.sort_by(|left, right| left.id.cmp(&right.id));
@@ -610,6 +642,8 @@ async fn refresh_models(
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct ConfiguredModel {
     pub name: Option<String>,
+    #[serde(default)]
+    pub context_window_tokens: Option<u64>,
 }
 
 #[derive(Serialize)]

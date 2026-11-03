@@ -23,10 +23,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
-#[path = "runner_retry_tests.rs"]
-mod runner_retry_tests;
 #[path = "runner_cancellation_tests.rs"]
 mod runner_cancellation_tests;
+#[path = "runner_compaction_tests.rs"]
+mod runner_compaction_tests;
+#[path = "runner_retry_tests.rs"]
+mod runner_retry_tests;
 
 // ---------------------------------------------------------------------------
 // Mock provider
@@ -966,4 +968,3 @@ async fn test_event_bus_receives_streaming_and_tool_lifecycle_events() {
 
 #[path = "runner_steer_tests.rs"]
 mod runner_steer_tests;
-

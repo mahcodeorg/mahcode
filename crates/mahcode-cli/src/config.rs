@@ -51,6 +51,9 @@ pub struct MahcodeConfig {
 pub struct ConfiguredModel {
     /// Display name. When omitted, the stable model ID is displayed.
     pub name: Option<String>,
+    /// Total context window in tokens, when known for an explicitly configured model.
+    #[serde(default)]
+    pub context_window_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

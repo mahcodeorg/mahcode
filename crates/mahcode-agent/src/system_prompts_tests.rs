@@ -1,10 +1,10 @@
 //! Tests for centralized built-in system prompts.
 
 use super::system_prompts::{
-    ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, DEFAULT_COMPACTION_PROMPT,
-    DEFAULT_OVERSEER_PROMPT, MANAGER_SYSTEM_PROMPT_TEMPLATE, MANUAL_COMPACTION_SYSTEM_PROMPT,
-    ONSTOP_OVERSEER_PROMPT, SUBAGENT_RETURN_PROTOCOL, WATCHER_OVERSEER_PROMPT,
-    manager_system_prompt, subagent_session_prompt, subagent_system_prompt,
+    ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, DEFAULT_COMPACTION_PROMPT, DEFAULT_OVERSEER_PROMPT,
+    MANAGER_SYSTEM_PROMPT_TEMPLATE, MANUAL_COMPACTION_SYSTEM_PROMPT, ONSTOP_OVERSEER_PROMPT,
+    SUBAGENT_RETURN_PROTOCOL, WATCHER_OVERSEER_PROMPT, manager_system_prompt,
+    subagent_session_prompt, subagent_system_prompt,
 };
 
 #[test]
@@ -60,6 +60,16 @@ fn agent_authoring_skill_separates_profile_creation_from_running_its_task() {
 }
 
 #[test]
+fn compact_authoring_skill_documents_project_settings_and_token_semantics() {
+    let skill = include_str!("../skills/compact-authoring/SKILL.md");
+    assert!(skill.contains("name: compact-authoring"));
+    assert!(skill.contains(".mc/compact.md"));
+    assert!(skill.contains("80%"));
+    assert!(skill.contains("absolute positive token estimate"));
+    assert!(skill.contains("does not run compaction"));
+}
+
+#[test]
 fn subagent_fallback_prompts_cover_named_and_anonymous_agents() {
     assert_eq!(
         subagent_system_prompt(Some("reviewer")),
@@ -85,6 +95,8 @@ fn subagent_final_response_is_the_parent_return_value() {
 fn built_in_prompt_catalog_contains_compaction_modes_and_generic_overseers() {
     for prompt in [DEFAULT_COMPACTION_PROMPT, MANUAL_COMPACTION_SYSTEM_PROMPT] {
         assert!(prompt.contains("### Objective & Current Goal"));
+        assert!(prompt.contains("### Recent Changes & Observations"));
+        assert!(prompt.contains("### Concrete Next Steps"));
     }
 
     for prompt in [

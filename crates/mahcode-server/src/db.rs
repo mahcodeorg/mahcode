@@ -19,6 +19,8 @@ use tracing::debug;
 use uuid::Uuid;
 
 use crate::error::ServerError;
+#[path = "db_checkpoints.rs"]
+mod checkpoints;
 #[cfg(test)]
 #[path = "db_session_timestamp_tests.rs"]
 mod session_timestamp_tests;

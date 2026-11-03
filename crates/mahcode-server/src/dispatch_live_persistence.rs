@@ -7,6 +7,8 @@ use mahcode_core::{Message, MessageId, Role, SessionId};
 use crate::db::{Database, ToolCallRecord};
 use crate::error::ServerError;
 
+type CheckpointPersister = Arc<dyn Fn(&[Message]) -> Result<(), String> + Send + Sync>;
+
 #[derive(Default)]
 struct State {
     messages: Vec<Message>,
@@ -42,6 +44,16 @@ impl LivePersistence {
             if let Err(error) = persist(&db, session_id, &mut state) {
                 tracing::error!(%error, %session_id, "failed to persist live turn; will retry");
             }
+        })
+    }
+
+    pub(super) fn checkpoint_persister(
+        &self,
+    ) -> CheckpointPersister {
+        let db = Arc::clone(&self.db);
+        Arc::new(move |messages| {
+            db.insert_checkpoint_messages(messages)
+                .map_err(|error| error.to_string())
         })
     }
 

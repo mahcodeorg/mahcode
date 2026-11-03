@@ -45,6 +45,7 @@ async fn cancelled_turn_sets_status_to_idle_and_publishes_idle_status() {
             "wirellm/main".to_string(),
             crate::routes::ConfiguredModel {
                 name: Some("Main".to_string()),
+                context_window_tokens: None,
             },
         )]
         .into_iter()

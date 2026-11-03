@@ -94,20 +94,15 @@ pub fn strip_model_prefix(model: &str) -> &str {
 /// Returns the context window size in tokens for a given Antigravity model, if known.
 pub fn context_window_for_model(model_id: &str) -> Option<u64> {
     let id = strip_model_prefix(model_id.trim());
-    if id.starts_with("claude-opus-5-5-")
-        || id.starts_with("claude-sonnet-5-5-")
-        || id.starts_with("claude-")
-    {
-        Some(200_000)
-    } else if id == "gpt-oss-120b-medium" || id.starts_with("gpt-oss-120b") {
-        Some(128_000)
-    } else if id.starts_with("gemini-3.8-flash-")
-        || id.starts_with("gemini-4-argon-")
-        || id.starts_with("gemini-")
-    {
-        Some(1_000_000)
-    } else {
-        None
+    let model = ["-low", "-medium", "-high", "-max", "-xhigh"]
+        .iter()
+        .find_map(|suffix| id.strip_suffix(suffix))
+        .unwrap_or(id);
+    match model {
+        "claude-opus-5-5" | "claude-sonnet-5-5" => Some(200_000),
+        "gpt-oss-120b" => Some(128_000),
+        "gemini-3.8-flash" | "gemini-4-argon" => Some(1_000_000),
+        _ => None,
     }
 }
 
@@ -234,10 +229,7 @@ impl CliStreamAdapter for AntigravityAdapter {
         "antigravity"
     }
 
-    fn build_command(
-        &self,
-        req: &CompletionRequest,
-    ) -> Result<Command, ProviderError> {
+    fn build_command(&self, req: &CompletionRequest) -> Result<Command, ProviderError> {
         let mut cmd = Command::new(&self.binary_path);
         let model = strip_model_prefix(&req.model);
 
@@ -470,7 +462,10 @@ pub fn parse_agy_models_output(stdout: &str) -> Vec<DiscoveredModel> {
 
         // Output lines may be tab-separated or whitespace-separated
         let parts: Vec<&str> = if line.contains('\t') {
-            line.split('\t').map(str::trim).filter(|s| !s.is_empty()).collect()
+            line.split('\t')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect()
         } else {
             line.split_whitespace().collect()
         };

@@ -16,7 +16,7 @@ use futures_util::stream::StreamExt;
 use tracing::{debug, info};
 
 use crate::error::AgentError;
-use crate::runner::CancellationToken;
+use crate::runner::{CancellationToken, PROVIDER_STREAM_IDLE_TIMEOUT};
 pub use crate::system_prompts::DEFAULT_COMPACTION_PROMPT;
 use mahcode_core::{EventBus, Message, Session, SystemEvent};
 use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
@@ -67,6 +67,22 @@ pub struct CompactionResult {
     pub tokens_before: usize,
     /// Estimated token count of the history after compaction.
     pub tokens_after: usize,
+}
+
+/// Why the checkpoint is being synthesized.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompactionTrigger {
+    Manual,
+    Automatic,
+}
+
+impl std::fmt::Display for CompactionTrigger {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Manual => "manual",
+            Self::Automatic => "automatic",
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -156,6 +172,40 @@ impl ContextCompactor {
         config: &CompactorConfig,
         cancel_token: CancellationToken,
     ) -> Result<CompactionResult, AgentError> {
+        self.compact_with_trigger(
+            session,
+            provider,
+            config,
+            cancel_token,
+            CompactionTrigger::Manual,
+        )
+        .await
+    }
+
+    /// Compact history while telling the auxiliary compaction model how it
+    /// was triggered. This request is intentionally tool-free.
+    pub async fn compact_with_trigger(
+        &self,
+        session: &mut Session,
+        provider: Arc<dyn LlmProvider>,
+        config: &CompactorConfig,
+        cancel_token: CancellationToken,
+        trigger: CompactionTrigger,
+    ) -> Result<CompactionResult, AgentError> {
+        self.compact_with_trigger_and_model(session, provider, config, cancel_token, trigger, None)
+            .await
+    }
+
+    /// Variant allowing the caller to route compaction through an override model.
+    pub async fn compact_with_trigger_and_model(
+        &self,
+        session: &mut Session,
+        provider: Arc<dyn LlmProvider>,
+        config: &CompactorConfig,
+        cancel_token: CancellationToken,
+        trigger: CompactionTrigger,
+        model: Option<&str>,
+    ) -> Result<CompactionResult, AgentError> {
         if cancel_token.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
@@ -188,17 +238,46 @@ impl ContextCompactor {
             .as_deref()
             .unwrap_or(DEFAULT_COMPACTION_PROMPT);
 
-        let mut request_messages = vec![Message::system(session.id, prompt)];
+        let trigger_instruction = format!(
+            "{prompt}\n\nThis compaction was triggered {trigger}. Return only the checkpoint content. Do not call tools."
+        );
+        let mut request_messages = vec![Message::system(session.id, trigger_instruction)];
         request_messages.extend(prefix);
 
-        let request = CompletionRequest::new("mahcode-compactor", request_messages);
+        let request =
+            CompletionRequest::new(model.unwrap_or("mahcode-compactor"), request_messages);
 
         // Stream the synthesis, polling cancellation between chunks. The
         // session is not mutated until the full summary has been received, so
         // a cancelled compaction leaves the history untouched.
-        let mut stream = provider.stream(&request).await.map_err(AgentError::from)?;
+        let stream_result = tokio::select! {
+            result = tokio::time::timeout(PROVIDER_STREAM_IDLE_TIMEOUT, provider.stream(&request)) => {
+                match result {
+                    Ok(result) => result,
+                    Err(_) => return Err(AgentError::from(mahcode_provider::ProviderError::Stream(format!(
+                        "compaction provider did not open a response stream within {} seconds",
+                        PROVIDER_STREAM_IDLE_TIMEOUT.as_secs(),
+                    )))),
+                }
+            },
+            () = cancel_token.cancelled() => return Err(AgentError::Cancelled),
+        };
+        let mut stream = stream_result.map_err(AgentError::from)?;
         let mut summary = String::new();
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let next = tokio::select! {
+                item = tokio::time::timeout(PROVIDER_STREAM_IDLE_TIMEOUT, stream.next()) => {
+                    match item {
+                        Ok(item) => item,
+                        Err(_) => return Err(AgentError::from(mahcode_provider::ProviderError::Stream(format!(
+                            "compaction provider stream sent no event for {} seconds",
+                            PROVIDER_STREAM_IDLE_TIMEOUT.as_secs(),
+                        )))),
+                    }
+                },
+                () = cancel_token.cancelled() => return Err(AgentError::Cancelled),
+            };
+            let Some(chunk) = next else { break };
             let chunk = chunk.map_err(AgentError::from)?;
             if cancel_token.is_cancelled() {
                 debug!(session_id = %session.id, "compaction cancelled mid-stream");
@@ -207,6 +286,12 @@ impl ContextCompactor {
             if let StreamChunk::Content(delta) = chunk {
                 summary.push_str(&delta);
             }
+        }
+
+        if summary.trim().is_empty() {
+            return Err(AgentError::CompactionFailed(
+                "provider returned an empty checkpoint".into(),
+            ));
         }
 
         let checkpoint =

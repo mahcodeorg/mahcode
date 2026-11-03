@@ -12,7 +12,6 @@
 //! question, or the caller cancels.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -20,6 +19,7 @@ use futures_util::{StreamExt, future::join_all};
 use tokio::sync::mpsc;
 use tracing::trace;
 
+use crate::compaction_config::CompactionSettings;
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
 use mahcode_core::{
@@ -32,73 +32,25 @@ use mahcode_provider::{
     CompletionRequest, LlmProvider, ProviderError, StreamAccumulator, StreamChunk,
 };
 
+#[path = "runner_compaction.rs"]
+mod compaction;
+#[path = "runner_token.rs"]
+mod token;
+pub use token::CancellationToken;
+
 /// Maximum time to wait for the provider to open a stream or send its next
 /// event. A stalled stream becomes a retryable provider error instead of
 /// leaving the session in `thinking` forever.
-const PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Callback invoked when a message is committed to a runner's transcript.
 pub type MessageObserver = Arc<dyn Fn(&Message) + Send + Sync>;
 
-// ---------------------------------------------------------------------------
-// CancellationToken
-// ---------------------------------------------------------------------------
-
-/// A shared cancellation flag for one agent turn.
-///
-/// The token is created by the caller (typically the UI or daemon loop) and
-/// handed to [`SessionRunner::run_turn`]. The runner polls
-/// [`CancellationToken::is_cancelled`] before each step and between every
-/// streamed chunk, so cancelling aborts a running turn as soon as the next
-/// checkpoint is reached. The same flag is shared with every
-/// [`ToolContext`](mahcode_core::tool::ToolContext) handed to tool
-/// executions via [`CancellationToken::flag`], so in-flight tools observe
-/// cancellation too.
-#[derive(Clone, Debug, Default)]
-pub struct CancellationToken {
-    flag: Arc<AtomicBool>,
-}
-
-impl CancellationToken {
-    /// Create a token with cancellation not requested.
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
-        Self {
-            flag: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    /// Returns `true` when [`cancel`](Self::cancel) has been called.
-    pub fn is_cancelled(&self) -> bool {
-        self.flag.load(Ordering::Relaxed)
-    }
-
-    /// Request cancellation of the in-flight turn.
-    pub fn cancel(&self) {
-        self.flag.store(true, Ordering::Relaxed);
-    }
-
-    /// Returns a handle to the underlying flag, for sharing with
-    /// [`ToolContext`](mahcode_core::tool::ToolContext).
-    pub fn flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.flag)
-    }
-
-    /// Wait until this token is cancelled. CancellationToken deliberately
-    /// keeps its existing atomic representation for tool compatibility; this
-    /// future polls it at a short interval for supervisor select loops.
-    pub async fn cancelled(&self) {
-        while !self.is_cancelled() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
-
-    /// Create a token that shares `flag` with another token, so cancelling
-    /// one cancels both.
-    pub fn shared(flag: Arc<AtomicBool>) -> Self {
-        Self { flag }
-    }
-}
+/// Persists a compacted checkpoint transactionally before it becomes active history.
+pub type CheckpointPersister = Arc<dyn Fn(&[Message]) -> Result<(), String> + Send + Sync>;
+/// Resolves a project-configured compaction model to its provider.
+pub type CompactionProviderResolver =
+    Arc<dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync>;
 
 // ---------------------------------------------------------------------------
 // RunnerConfig
@@ -209,6 +161,13 @@ pub struct SessionRunner {
     /// Optional shared live transcript for supervisors inspecting this run.
     transcript_observer: Option<Arc<RwLock<Vec<Message>>>>,
     message_observer: Option<MessageObserver>,
+    checkpoint_persister: Option<CheckpointPersister>,
+    compaction_provider_resolver: Option<CompactionProviderResolver>,
+    model_context_window_tokens: Option<usize>,
+    compaction_settings: Option<CompactionSettings>,
+    compaction_settings_error: Option<String>,
+    compaction_diagnostic_reported: bool,
+    compaction_attempted_for_context: bool,
 }
 
 impl SessionRunner {
@@ -221,6 +180,11 @@ impl SessionRunner {
         context_assembler: ContextAssembler,
         config: RunnerConfig,
     ) -> Self {
+        let (compaction_settings, compaction_settings_error) =
+            match CompactionSettings::load(context_assembler.workspace_root()) {
+                Ok(settings) => (Some(settings), None),
+                Err(error) => (None, Some(error.to_string())),
+            };
         Self {
             session,
             provider,
@@ -232,6 +196,13 @@ impl SessionRunner {
             messages: Vec::new(),
             transcript_observer: None,
             message_observer: None,
+            checkpoint_persister: None,
+            compaction_provider_resolver: None,
+            model_context_window_tokens: None,
+            compaction_settings,
+            compaction_settings_error,
+            compaction_diagnostic_reported: false,
+            compaction_attempted_for_context: false,
         }
     }
 
@@ -258,6 +229,27 @@ impl SessionRunner {
     /// Observe each committed runner message as soon as it is recorded.
     pub fn with_message_observer(mut self, observer: MessageObserver) -> Self {
         self.message_observer = Some(observer);
+        self
+    }
+
+    /// Persist automatic checkpoints before replacing the active history.
+    pub fn with_checkpoint_persister(mut self, persister: CheckpointPersister) -> Self {
+        self.checkpoint_persister = Some(persister);
+        self
+    }
+
+    /// Resolve an optional model override used only for compaction synthesis.
+    pub fn with_compaction_provider_resolver(
+        mut self,
+        resolver: CompactionProviderResolver,
+    ) -> Self {
+        self.compaction_provider_resolver = Some(resolver);
+        self
+    }
+
+    /// Supply model metadata used to derive the default 80% context threshold.
+    pub fn with_model_context_window(mut self, context_window_tokens: Option<usize>) -> Self {
+        self.model_context_window_tokens = context_window_tokens;
         self
     }
 
@@ -412,9 +404,7 @@ impl SessionRunner {
 
             self.drain_steers(steer_rx, &mut seen_steers).await;
 
-            let request = self
-                .context_assembler
-                .assemble(&self.session, &self.tool_definitions())?;
+            let request = self.assemble_request_with_compaction(&cancel_token).await?;
 
             let message = self.run_step(&request, &cancel_token).await?;
 
@@ -602,11 +592,7 @@ impl SessionRunner {
         }
     }
 
-    async fn apply_steer(
-        &mut self,
-        input: SteerInput,
-        seen: &mut HashSet<MessageId>,
-    ) -> bool {
+    async fn apply_steer(&mut self, input: SteerInput, seen: &mut HashSet<MessageId>) -> bool {
         let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
         if input.persistence_request.send(persisted_tx).is_err()
             || !matches!(persisted_rx.await, Ok(true))
@@ -644,6 +630,7 @@ impl SessionRunner {
     /// Record `message` in both the runner transcript and the context
     /// assembler, so the next step is assembled from the full history.
     fn record_message(&mut self, message: Message) {
+        self.compaction_attempted_for_context = false;
         self.context_assembler.push_message(message.clone());
         if let Some(observer) = &self.message_observer {
             observer(&message);

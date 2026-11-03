@@ -63,22 +63,20 @@ pub fn subagent_system_prompt(name: Option<&str>) -> String {
 }
 
 /// Default checkpoint prompt used by [`crate::compactor::ContextCompactor`].
-pub const DEFAULT_COMPACTION_PROMPT: &str = "You are a context compaction engine. Summarize the preceding conversation into a structured checkpoint:\n<conversation-checkpoint>\n### Objective & Current Goal\nBrief summary of the primary task.\n### Constraints & Technical Decisions\nKey architectural decisions, rules, and constraints established.\n### Completed Work & Verified Gates\nUnits completed and verified test gates.\n### Active State & Blockers\nCurrent in-flight unit, remaining tasks, or unresolved questions.\n</conversation-checkpoint>\nBe concise, highly accurate, and preserve critical paths and file references.";
+pub const DEFAULT_COMPACTION_PROMPT: &str = concat!(
+    "You are a context compacter. Read the conversation and produce a concise, accurate ",
+    "continuation checkpoint so another model call can continue the active task. Include:\n",
+    "### Objective & Current Goal\nThe user's goal and the current work unit.\n",
+    "### Constraints & Decisions\nUser requirements, scope boundaries, and decisions that must be preserved.\n",
+    "### Completed Work\nChanges made and verified outcomes; distinguish verified from unverified.\n",
+    "### Recent Changes & Observations\nThe latest edits, files, commands, findings, and relevant recent conversation details.\n",
+    "### Active State & Blockers\nWhat is in progress, unresolved, or waiting on input.\n",
+    "### Concrete Next Steps\nThe next actions needed to continue. Preserve useful paths, names, and identifiers.\n",
+    "Be concise without dropping operational details. Do not invent facts or call tools."
+);
 
 /// Prompt used by the server's interactive `/compact` operation.
-pub const MANUAL_COMPACTION_SYSTEM_PROMPT: &str = concat!(
-    "You are a context compaction engine for mahcode.\n",
-    "Summarize the preceding conversation into a structured Markdown checkpoint with these sections:\n",
-    "### Objective & Current Goal\n",
-    "Brief summary of the user's primary goal and current request.\n",
-    "### Constraints & Technical Decisions\n",
-    "Key architectural decisions, user preferences, and constraints established.\n",
-    "### Completed Work & Key Files\n",
-    "Files inspected or modified, commands run, and verified outcomes.\n",
-    "### Active State & Next Steps\n",
-    "Current in-flight state, remaining work, or open questions.\n\n",
-    "Do NOT call any tools. Output clean Markdown directly (do not wrap in XML tags)."
-);
+pub const MANUAL_COMPACTION_SYSTEM_PROMPT: &str = DEFAULT_COMPACTION_PROMPT;
 
 /// Default built-in watcher recipe prompt. User-authored recipes override it.
 pub const WATCHER_OVERSEER_PROMPT: &str = r#"# Watcher Overseer

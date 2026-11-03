@@ -23,6 +23,8 @@ use super::routes::{CreateProjectRequest, CreateSessionRequest, HealthResponse, 
 
 #[path = "routes_subagent_tests.rs"]
 mod subagent_tests;
+#[path = "routes_model_metadata_tests.rs"]
+mod model_metadata_tests;
 use super::{
     AppState, Database, OverseerRunRecord, TranscriptEntry, TranscriptManager, build_router,
 };
@@ -40,6 +42,7 @@ const BODY_LIMIT: usize = 16 * 1024 * 1024;
 /// cancellation map).
 struct Harness {
     router: Router,
+    state: AppState,
     db: Arc<Database>,
     transcript_mgr: Arc<TranscriptManager>,
     _temp_dir: TempDir, // keeps the transcript base directory alive
@@ -78,7 +81,8 @@ async fn harness_with_models(
     };
 
     Harness {
-        router: build_router(state),
+        router: build_router(state.clone()),
+        state,
         db,
         transcript_mgr,
         _temp_dir: temp_dir,
@@ -419,6 +423,7 @@ async fn session_model_patch_persists_only_explicitly_configured_models() {
         "openai/gpt-4o".to_string(),
         crate::routes::ConfiguredModel {
             name: Some("GPT-4o".to_string()),
+            context_window_tokens: None,
         },
     );
     let harness = harness_with_models(models).await;
@@ -773,19 +778,7 @@ async fn models_endpoint_returns_configured_providers() {
     let list = body.as_array().expect("models response is an array");
     assert!(list.is_empty(), "no provider configured => empty list");
 }
-#[test]
-fn model_context_window_metadata_serializes_as_camel_case() {
-    let model = ModelInfo {
-        id: "opencode/example".into(),
-        provider: "opencode".into(),
-        name: "Example".into(),
-        status: "discovered".into(),
-        is_active: false,
-        context_window_tokens: Some(128_000),
-    };
-    let value = serde_json::to_value(model).unwrap();
-    assert_eq!(value["contextWindowTokens"], 128_000);
-}
+
 #[tokio::test]
 async fn agents_endpoint_returns_empty_when_no_registry_is_configured() {
     let harness = harness().await;

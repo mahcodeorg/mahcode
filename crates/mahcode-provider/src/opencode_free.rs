@@ -18,13 +18,22 @@ use crate::types::{CompletionRequest, StreamChunk, ToolCallDelta};
 /// Known free OpenCode models available for discovery and offline fallback.
 pub const KNOWN_OPENCODE_FREE_MODELS: &[(&str, &str)] = &[
     ("opencode/big-pickle", "Big Pickle (Free)"),
-    ("opencode/deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash Free"),
+    (
+        "opencode/deepseek-v4.1-flash-free",
+        "DeepSeek V4.1 Flash Free",
+    ),
     ("opencode/beam-free", "Beam Free"),
     ("opencode/flint-40b-free", "Flint 40B Free"),
     ("opencode/glm-5.3-flash-free", "GLM 5.3 Flash Free"),
     ("opencode/mimo-v2.6-flash-free", "MIMO V2.6 Flash Free"),
-    ("opencode/nemotron-3.5-lightning-free", "Nemotron 3.5 Lightning Free"),
-    ("opencode/nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL Free"),
+    (
+        "opencode/nemotron-3.5-lightning-free",
+        "Nemotron 3.5 Lightning Free",
+    ),
+    (
+        "opencode/nemotron-3.5-super-vl-free",
+        "Nemotron 3.5 Super VL Free",
+    ),
 ];
 
 /// Resolve the `opencode` executable path.
@@ -334,7 +343,10 @@ pub fn parse_opencode_stdout_line(line: &str) -> Result<Vec<StreamChunk>, Provid
                     .or_else(|| tokens.get("completion_tokens"))
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
-                let reasoning = tokens.get("reasoning").and_then(|v| v.as_u64()).unwrap_or(0);
+                let reasoning = tokens
+                    .get("reasoning")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
                 let cached = tokens
                     .get("cache")
                     .and_then(|v| v.get("read"))
@@ -385,7 +397,9 @@ pub fn is_opencode_free_model(model_id: &str) -> bool {
 
     id == "opencode/big-pickle"
         || id.ends_with("-free")
-        || KNOWN_OPENCODE_FREE_MODELS.iter().any(|(known, _)| *known == id)
+        || KNOWN_OPENCODE_FREE_MODELS
+            .iter()
+            .any(|(known, _)| *known == id)
 }
 
 /// Derive a human-readable display name for an OpenCode model.
@@ -422,7 +436,6 @@ pub fn context_window_for_model(model_id: &str) -> Option<u64> {
         "flint-40b-free" | "nemotron-3.5-lightning-free" => Some(262_144),
         "beam-free" | "nemotron-3.5-super-vl-free" => Some(1_048_576),
         "pulse-alpha-free" => Some(200_000),
-        _ if norm.ends_with("-free") => Some(200_000),
         _ => None,
     }
 }
@@ -442,7 +455,10 @@ pub fn parse_opencode_models_output(stdout: &str) -> Vec<DiscoveredModel> {
         }
 
         let parts: Vec<&str> = if line.contains('\t') {
-            line.split('\t').map(str::trim).filter(|s| !s.is_empty()).collect()
+            line.split('\t')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect()
         } else {
             line.split_whitespace().collect()
         };

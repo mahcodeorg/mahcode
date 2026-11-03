@@ -12,6 +12,7 @@
 pub mod agent_registry;
 pub mod agent_tool;
 pub mod child_control;
+pub mod compaction_config;
 pub mod compactor;
 pub mod context;
 pub mod discovery;
@@ -28,7 +29,8 @@ pub use child_control::{
     ChildControlHandle, ChildControlRegistry, ChildControlResult, ChildRunOutcome,
     ChildRunSnapshot, ChildRunState, MAX_CHILD_INSPECTION_MESSAGES,
 };
-pub use compactor::{CompactionResult, CompactorConfig, ContextCompactor};
+pub use compaction_config::{CompactionSettings, CompactionSettingsError};
+pub use compactor::{CompactionResult, CompactionTrigger, CompactorConfig, ContextCompactor};
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};

@@ -52,6 +52,7 @@ fn test_state() -> (AppState, EventBus) {
             "test/test-model".to_string(),
             crate::routes::ConfiguredModel {
                 name: Some("Test Model".to_string()),
+                context_window_tokens: None,
             },
         )]
         .into_iter()

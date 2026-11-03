@@ -1,10 +1,10 @@
 //! Non-TUI CLI subcommand dispatchers and helpers.
 
+use super::{handle_run, handle_serve, handle_tui, handle_web};
 use crate::cli::{AuthAction, Commands, McpAction};
 use crate::config::MahcodeConfig;
 use crate::daemon_mgr::open_browser;
 use crate::error::CliError;
-use super::{handle_run, handle_serve, handle_tui, handle_web};
 
 /// Recognized configuration keys, in file order.
 const CONFIG_KEYS: &[&str] = &[

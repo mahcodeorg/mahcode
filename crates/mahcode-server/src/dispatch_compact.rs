@@ -8,12 +8,14 @@
 //! checkpoint while the user's visual scrollback history remains intact), and
 //! emits [`SystemEvent::CompactionCompleted`] with recalculated token counts.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use mahcode_agent::{
-    compactor::ContextCompactor, runner::CancellationToken,
-    system_prompts::MANUAL_COMPACTION_SYSTEM_PROMPT,
+    compaction_config::CompactionSettings,
+    compactor::{CompactionTrigger, ContextCompactor},
+    runner::CancellationToken,
+    system_prompts::DEFAULT_COMPACTION_PROMPT,
 };
 use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage};
 use mahcode_provider::{CompletionRequest, StreamChunk};
@@ -23,6 +25,8 @@ use crate::dispatch::{
     load_or_create_session, load_session_history, publish_error, resolve_configured_model,
     resolve_provider_for_model,
 };
+
+const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Execute an OpenCode-style context compaction turn triggered by `/compact`.
 ///
@@ -35,13 +39,6 @@ use crate::dispatch::{
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
-    let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
-        Ok(id) => id,
-        Err(error) => {
-            publish_error(&state.event_bus, session_id, error.to_string());
-            return;
-        }
-    };
     let session_record = match load_or_create_session(&state, session_id, "Compacted Session") {
         Ok((record, _)) => record,
         Err(error) => {
@@ -54,7 +51,39 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         }
     };
 
-    let history = match load_session_history(&state.db, &session_id) {
+    let project = match state.db.get_project_by_id(&session_record.project_id) {
+        Ok(Some(project)) => project,
+        Ok(None) => {
+            publish_error(&state.event_bus, session_id, "project not found".into());
+            return;
+        }
+        Err(error) => {
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to load project: {error}"),
+            );
+            return;
+        }
+    };
+    let workspace_root = std::path::PathBuf::from(project.path);
+    let settings = match CompactionSettings::load(&workspace_root) {
+        Ok(settings) => settings,
+        Err(error) => {
+            publish_error(&state.event_bus, session_id, error.to_string());
+            return;
+        }
+    };
+    let selected_model_id =
+        match resolve_configured_model(&state, settings.model.as_deref().or(model.as_deref())) {
+            Ok(id) => id,
+            Err(error) => {
+                publish_error(&state.event_bus, session_id, error.to_string());
+                return;
+            }
+        };
+
+    let mut history = match load_session_history(&state.db, &session_id) {
         Ok(messages) => messages,
         Err(error) => {
             publish_error(
@@ -65,6 +94,9 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
             return;
         }
     };
+    // Use the same normalized, bounded tool-output history as automatic
+    // compaction so large outputs cannot dominate or overflow synthesis.
+    mahcode_agent::context::ContextAssembler::bound_tool_history(&mut history);
 
     let _ = state
         .db
@@ -117,7 +149,14 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         .to_string();
 
     let mut request_messages = Vec::with_capacity(history.len() + 2);
-    request_messages.push(Message::system(session_id, MANUAL_COMPACTION_SYSTEM_PROMPT));
+    let prompt = settings
+        .prompt
+        .as_deref()
+        .unwrap_or(DEFAULT_COMPACTION_PROMPT);
+    request_messages.push(Message::system(
+        session_id,
+        format!("{prompt}\n\nThis compaction was triggered {}. Do not call tools; return only the checkpoint content.", CompactionTrigger::Manual),
+    ));
     request_messages.extend(history);
     request_messages.push(Message::user(
         session_id,
@@ -132,46 +171,78 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
     let mut stream_err: Option<String> = None;
     let mut cancelled = false;
 
-    match provider.stream(&request).await {
-        Ok(mut stream) => {
-            while let Some(chunk) = stream.next().await {
-                if cancel_token.is_cancelled() {
+    let stream_result = tokio::select! {
+        result = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, provider.stream(&request)) => {
+            Some(match result {
+                Ok(Ok(stream)) => Ok(stream),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Err(format!(
+                    "compaction provider did not open a response stream within {} seconds",
+                    COMPACTION_STREAM_IDLE_TIMEOUT.as_secs(),
+                )),
+            })
+        },
+        () = cancel_token.cancelled() => {
+            cancelled = true;
+            None
+        }
+    };
+    match stream_result {
+        Some(Ok(mut stream)) => loop {
+            let next = tokio::select! {
+                item = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, stream.next()) => {
+                    match item {
+                        Ok(item) => item,
+                        Err(_) => {
+                            stream_err = Some(format!(
+                                "compaction provider stream sent no event for {} seconds",
+                                COMPACTION_STREAM_IDLE_TIMEOUT.as_secs(),
+                            ));
+                            break;
+                        }
+                    }
+                },
+                () = cancel_token.cancelled() => {
                     cancelled = true;
                     break;
                 }
-                match chunk {
-                    Ok(StreamChunk::Thinking(delta)) => {
-                        if !delta.is_empty() {
-                            thinking_buf.push_str(&delta);
-                            let _ = state.event_bus.publish(SystemEvent::ThinkingDelta {
-                                session_id,
-                                message_id,
-                                delta,
-                            });
-                        }
-                    }
-                    Ok(StreamChunk::Content(delta)) => {
-                        if !delta.is_empty() {
-                            summary_buf.push_str(&delta);
-                            let _ = state.event_bus.publish(SystemEvent::TokenDelta {
-                                session_id,
-                                message_id,
-                                delta,
-                            });
-                        }
-                    }
-                    Ok(StreamChunk::Done(_)) => break,
-                    Ok(_) => {}
-                    Err(err) => {
-                        stream_err = Some(err.to_string());
-                        break;
+            };
+            let Some(chunk) = next else { break };
+            if cancel_token.is_cancelled() {
+                cancelled = true;
+                break;
+            }
+            match chunk {
+                Ok(StreamChunk::Thinking(delta)) => {
+                    if !delta.is_empty() {
+                        thinking_buf.push_str(&delta);
+                        let _ = state.event_bus.publish(SystemEvent::ThinkingDelta {
+                            session_id,
+                            message_id,
+                            delta,
+                        });
                     }
                 }
+                Ok(StreamChunk::Content(delta)) => {
+                    if !delta.is_empty() {
+                        summary_buf.push_str(&delta);
+                        let _ = state.event_bus.publish(SystemEvent::TokenDelta {
+                            session_id,
+                            message_id,
+                            delta,
+                        });
+                    }
+                }
+                Ok(StreamChunk::Done(_)) => break,
+                Ok(_) => {}
+                Err(err) => {
+                    stream_err = Some(err.to_string());
+                    break;
+                }
             }
-        }
-        Err(err) => {
-            stream_err = Some(err.to_string());
-        }
+        },
+        Some(Err(error)) => stream_err = Some(error),
+        None => {}
     }
 
     {
@@ -198,6 +269,7 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         return;
     }
 
+    let mut continue_after_compaction = false;
     if !cancelled && !summary_buf.trim().is_empty() {
         let clean_summary = summary_buf
             .trim()
@@ -220,8 +292,6 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         if !thinking_buf.trim().is_empty() {
             visual_msg.thinking = Some(thinking_buf);
         }
-        let _ = state.db.insert_message(&visual_msg);
-
         // 2. Persist the System `<conversation-checkpoint>` anchor immediately after
         //    so `load_session_history` starts from this checkpoint on subsequent turns
         //    and `populate_transcript_from_messages` resets `session_token_usage`.
@@ -233,7 +303,31 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
             cache_read_tokens: 0,
             cache_write_tokens: 0,
         });
-        let _ = state.db.insert_message(&sys_msg);
+        let continuation = Message::system(
+            session_id,
+            "Manual context compaction just completed. Rehydrate relevant details from the checkpoint and recent messages, then continue the active task from its current state. This is an additive runtime instruction; preserve your existing profile and system instructions.",
+        );
+        if let Err(error) = state.db.insert_message_once(&visual_msg) {
+            mark_compaction_faulted(&state, session_id);
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to persist compacted summary: {error}"),
+            );
+            return;
+        }
+        if let Err(error) = state
+            .db
+            .insert_checkpoint_messages(&[sys_msg, continuation])
+        {
+            mark_compaction_faulted(&state, session_id);
+            publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to persist compacted checkpoint: {error}"),
+            );
+            return;
+        }
 
         let _ = state.event_bus.publish(SystemEvent::CompactionCompleted {
             session_id,
@@ -242,6 +336,20 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
             tokens_before,
             tokens_after,
         });
+        continue_after_compaction = true;
+    }
+
+    if continue_after_compaction {
+        crate::dispatch::dispatch_turn_locked(
+            state.clone(),
+            session_id,
+            Vec::new(),
+            model,
+            None,
+            None,
+        )
+        .await;
+        return;
     }
 
     let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
@@ -254,5 +362,15 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
         status: SessionStatus::Idle,
+    });
+}
+
+fn mark_compaction_faulted(state: &AppState, session_id: SessionId) {
+    let _ = state
+        .db
+        .update_session_status(&session_id, SessionStatus::Faulted);
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id,
+        status: SessionStatus::Faulted,
     });
 }

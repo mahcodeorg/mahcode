@@ -59,6 +59,7 @@ pub struct ContextConfig {
 /// metadata but no history) via [`with_messages`](Self::with_messages) /
 /// [`push_message`](Self::push_message) so the assembler can be rebuilt
 /// as the conversation grows.
+#[derive(Clone)]
 pub struct ContextAssembler {
     config: ContextConfig,
     messages: Vec<Message>,
@@ -89,6 +90,11 @@ impl ContextAssembler {
         self.messages.push(message);
     }
 
+    /// Insert a runtime-only message at its position in the conversation.
+    pub(crate) fn insert_message(&mut self, index: usize, message: Message) {
+        self.messages.insert(index, message);
+    }
+
     /// Append runtime-resolved instructions to the base system prompt.
     pub fn append_system_context(&mut self, context: &str) {
         if context.trim().is_empty() {
@@ -106,6 +112,11 @@ impl ContextAssembler {
     /// Returns the configured workspace root.
     pub fn workspace_root(&self) -> &Path {
         &self.config.workspace_root
+    }
+
+    /// Return the active provider-facing model name, when configured.
+    pub(crate) fn model(&self) -> Option<&str> {
+        self.config.model.as_deref()
     }
 
     /// Returns the configured max context token budget.
@@ -167,7 +178,7 @@ impl ContextAssembler {
     }
 
     /// Estimate the token count of an entire [`CompletionRequest`].
-    pub(super) fn estimate_request_tokens(request: &CompletionRequest) -> usize {
+    pub(crate) fn estimate_request_tokens(request: &CompletionRequest) -> usize {
         let mut total = 0;
         total += Self::estimate_tokens(&request.model);
         for message in &request.messages {
@@ -205,7 +216,7 @@ impl ContextAssembler {
     /// newest output first. A single result is capped as well as the total
     /// history so minified files and broad searches cannot dominate every
     /// later request. This intentionally does not edit `self.messages`.
-    fn bound_tool_history(messages: &mut [Message]) {
+    pub fn bound_tool_history(messages: &mut [Message]) {
         // Reserve enough room for one explicit marker when the total budget
         // is exhausted by older results.
         let mut remaining = MAX_TOOL_HISTORY_BYTES - TOOL_OUTPUT_OMISSION_MARKER.len();
@@ -259,6 +270,22 @@ impl ContextAssembler {
         }
     }
 
+    /// Remove the persisted compaction handoff after it has been copied into
+    /// the first provider request. The transcript keeps the marker so a
+    /// restarted session can replay it if no assistant response was persisted.
+    pub(crate) fn consume_compaction_continuation(&mut self) {
+        if let Some(index) = self.messages.iter().position(|message| {
+            message
+                .content
+                .starts_with("Automatic context compaction occurred.")
+                || message
+                    .content
+                    .starts_with("Manual context compaction just completed.")
+        }) {
+            self.messages.remove(index);
+        }
+    }
+
     /// Translate one session [`Message`] into a provider message.
     ///
     /// The provider reuses [`mahcode_core::Message`] directly, so this is a
@@ -290,6 +317,18 @@ impl ContextAssembler {
         session: &Session,
         tools: &[ToolDefinition],
     ) -> Result<CompletionRequest, AgentError> {
+        let request = self.assemble_unchecked(session, tools)?;
+        self.validate_request(&request)?;
+        Ok(request)
+    }
+
+    /// Assemble the complete request without enforcing its configured budget.
+    /// The shared runner uses this to try compaction before rejecting a request.
+    pub(crate) fn assemble_unchecked(
+        &self,
+        session: &Session,
+        tools: &[ToolDefinition],
+    ) -> Result<CompletionRequest, AgentError> {
         let system_instruction = self.build_system_instruction()?;
 
         let mut messages: Vec<Message> = Vec::new();
@@ -305,7 +344,12 @@ impl ContextAssembler {
         let mut request = CompletionRequest::new(model, messages).with_tools(tools.to_vec());
         request.opencode_session_id = self.config.opencode_session_id.clone();
 
-        let estimated = Self::estimate_request_tokens(&request);
+        Ok(request)
+    }
+
+    /// Enforce this assembler's configured context budget on an assembled request.
+    pub(crate) fn validate_request(&self, request: &CompletionRequest) -> Result<(), AgentError> {
+        let estimated = Self::estimate_request_tokens(request);
         if estimated > self.config.max_context_tokens {
             return Err(AgentError::ContextTooLarge {
                 current_tokens: estimated,
@@ -313,7 +357,7 @@ impl ContextAssembler {
             });
         }
 
-        Ok(request)
+        Ok(())
     }
 }
 

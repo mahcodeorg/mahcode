@@ -26,6 +26,7 @@ fn spawned_daemon_receives_resolved_model_catalog_in_environment() {
             "wirellm/selected".to_string(),
             ConfiguredModel {
                 name: Some("Selected".to_string()),
+                context_window_tokens: Some(180_000),
             },
         )]
         .into(),
@@ -55,6 +56,10 @@ fn spawned_daemon_receives_resolved_model_catalog_in_environment() {
     assert_eq!(
         model_config["models"]["wirellm/selected"]["name"],
         "Selected"
+    );
+    assert_eq!(
+        model_config["models"]["wirellm/selected"]["context_window_tokens"],
+        180_000
     );
     assert!(
         command

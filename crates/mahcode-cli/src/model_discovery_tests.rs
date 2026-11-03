@@ -1,8 +1,8 @@
 //! Unit tests for model discovery and provider refresh in the CLI.
 
 use super::*;
-use std::time::Duration;
 use mahcode_tui::modals::ModelSummary;
+use std::time::Duration;
 
 #[test]
 fn apply_session_model_selects_matching_saved_or_default() {
@@ -26,7 +26,11 @@ fn apply_session_model_selects_matching_saved_or_default() {
     assert_eq!(app.active_model.as_deref(), Some("opencode/test-1"));
 
     // Stale saved model falls back to default
-    apply_session_model(&mut app, Some("opencode/nonexistent"), Some("opencode/test-2"));
+    apply_session_model(
+        &mut app,
+        Some("opencode/nonexistent"),
+        Some("opencode/test-2"),
+    );
     assert_eq!(app.active_model.as_deref(), Some("opencode/test-2"));
 
     // Stale default leaves active model empty

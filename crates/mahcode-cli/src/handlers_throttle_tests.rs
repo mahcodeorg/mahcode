@@ -6,10 +6,10 @@ use mahcode_core::SystemEvent;
 use mahcode_tui::{App, TuiWsClient, WsServerMessage};
 use tokio::sync::mpsc;
 
-use super::{MIN_STREAM_FRAME_INTERVAL, should_render_frame};
 use super::session_server_message::{ServerMessageContext, process_server_message};
 use super::skill_refresh::SkillRefreshWorker;
 use super::subagent_history::ChildHistoryWorker;
+use super::{MIN_STREAM_FRAME_INTERVAL, should_render_frame};
 
 #[test]
 fn min_stream_frame_interval_is_30_millis() {
@@ -131,15 +131,9 @@ async fn try_next_drains_all_buffered_messages() {
     }
 
     assert_eq!(drained.len(), 3);
-    assert_eq!(
-        drained[0],
-        WsServerMessage::Subscribed { session_id: None }
-    );
+    assert_eq!(drained[0], WsServerMessage::Subscribed { session_id: None });
     assert_eq!(drained[1], WsServerMessage::Pong);
-    assert_eq!(
-        drained[2],
-        WsServerMessage::Subscribed { session_id: None }
-    );
+    assert_eq!(drained[2], WsServerMessage::Subscribed { session_id: None });
 
     // Channel is now empty
     assert_eq!(

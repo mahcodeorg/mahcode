@@ -24,7 +24,7 @@ use mahcode_agent::{
     system_prompts::manager_system_prompt,
 };
 use mahcode_core::{
-    EventBus, Message, MessageId, QuestionOption as EventQuestionOption, Role, Session, SessionId,
+    EventBus, Message, MessageId, QuestionOption as EventQuestionOption, Session, SessionId,
     SessionStatus, SystemEvent, ToolCall, tool::ToolRegistry,
 };
 use mahcode_provider::{CompletionRequest, StreamChunk};
@@ -44,8 +44,11 @@ use crate::web_tools::{WebCrawlTool, WebFetchTool, WebScreenshotTool, WebSearchT
 use crate::dispatch_provider::resolve_provider;
 pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 
+#[path = "dispatch_history.rs"]
+mod history;
 #[path = "dispatch_live_persistence.rs"]
 mod live_persistence;
+pub(crate) use history::load_session_history;
 
 // ---------------------------------------------------------------------------
 // dispatch_turn
@@ -538,6 +541,10 @@ pub(crate) async fn dispatch_turn_locked(
                 .model_is_available(model_id)
                 .then(|| resolve_provider_for_model(&state, model_id))
         }
+    })
+    .with_model_context_window_resolver({
+        let state = state.clone();
+        move |model_id| state.model_context_window(model_id)
     });
     tools.register(Arc::new(spawn_agent_tool));
 
@@ -552,7 +559,7 @@ pub(crate) async fn dispatch_turn_locked(
     .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
-    .with_default_model(selected_model_id)
+    .with_default_model(selected_model_id.clone())
     .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state;
@@ -561,16 +568,21 @@ pub(crate) async fn dispatch_turn_locked(
                 .model_is_available(model_id)
                 .then(|| resolve_provider_for_model(&state, model_id))
         }
+    })
+    .with_model_context_window_resolver({
+        let state = state.clone();
+        move |model_id| state.model_context_window(model_id)
     });
     tools.register(Arc::new(subagent_tool));
 
     let system_instructions = manager_system_prompt();
     let selected_skills = skills.selected_context(&skill_selection_input);
+    let model_context_window = state.model_context_window(&selected_model_id);
     let config = ContextConfig {
         system_prompt: Some(format!("{system_instructions}{selected_skills}")),
         instruction_files: instruction_files(&workspace_root, false),
         workspace_root,
-        max_context_tokens: usize::MAX,
+        max_context_tokens: model_context_window.unwrap_or(usize::MAX),
         model: Some(normalized_model.clone()),
         opencode_session_id,
     };
@@ -603,7 +615,17 @@ pub(crate) async fn dispatch_turn_locked(
         },
     )
     .with_permission_service(state.permission_service.clone())
-    .with_message_observer(observer);
+    .with_message_observer(observer)
+    .with_checkpoint_persister(persistence.checkpoint_persister())
+    .with_model_context_window(model_context_window)
+    .with_compaction_provider_resolver({
+        let state = state.clone();
+        Arc::new(move |model_id| {
+            state
+                .model_is_available(model_id)
+                .then(|| resolve_provider_for_model(&state, model_id))
+        })
+    });
 
     // --- 9. Run the turn -----------------------------------------------------
     let turn_start = Instant::now();
@@ -907,82 +929,6 @@ pub(crate) fn event_from_pending_question(
             arguments: record.arguments,
         },
     )
-}
-
-/// Reconstructs the full domain [`Message`] history for `session_id`,
-/// pairing persisted [`Role::Assistant`] messages with their [`ToolCall`]s
-/// and emitting matching [`Role::Tool`] result messages with valid `call_id`s
-/// so multi-turn provider requests retain complete tool context.
-///
-/// When the session has been compacted via `/compact`, only messages starting
-/// from the most recent `<conversation-checkpoint>` system message are included
-/// in the returned LLM context, while earlier rows remain in SQLite so the
-/// user's visual transcript stays intact.
-pub(crate) fn load_session_history(
-    db: &Database,
-    session_id: &SessionId,
-) -> Result<Vec<Message>, ServerError> {
-    let all_records = db.list_messages(session_id)?;
-    let tool_records = db.list_tool_calls(session_id)?;
-
-    let start_idx = all_records
-        .iter()
-        .rposition(|r| r.role == Role::System && r.content.starts_with("<conversation-checkpoint>"))
-        .unwrap_or(0);
-    let records = &all_records[start_idx..];
-
-    let mut calls_by_message: std::collections::HashMap<MessageId, Vec<ToolCallRecord>> =
-        std::collections::HashMap::new();
-    for tc in tool_records {
-        if let Some(msg_id) = tc.message_id {
-            calls_by_message.entry(msg_id).or_default().push(tc);
-        }
-    }
-
-    let mut history = Vec::with_capacity(records.len());
-    for record in records {
-        if record.role == Role::Tool {
-            // Reconstructed directly from `calls_by_message` below so every
-            // tool result carries its exact `call_id`.
-            continue;
-        }
-        let msg_tool_records = calls_by_message.remove(&record.id).unwrap_or_default();
-        let mut tool_calls = Vec::with_capacity(msg_tool_records.len());
-        let mut tool_messages = Vec::with_capacity(msg_tool_records.len());
-
-        let prefix = format!("{}:", record.id);
-        for tc in msg_tool_records {
-            let raw_call_id = tc.id.strip_prefix(&prefix).unwrap_or(&tc.id).to_string();
-            tool_calls.push(ToolCall {
-                id: raw_call_id.clone(),
-                name: tc.tool_name,
-                arguments: tc.arguments,
-            });
-            let output = tc
-                .result
-                .unwrap_or_else(|| "Interactive prompt presented to user.".to_string());
-            tool_messages.push(Message::tool(
-                record.session_id,
-                &raw_call_id,
-                &output,
-                tc.is_error,
-            ));
-        }
-
-        history.push(Message {
-            id: record.id,
-            session_id: record.session_id,
-            role: record.role,
-            content: record.content.clone(),
-            tool_calls,
-            tool_results: Vec::new(),
-            thinking: record.thinking.clone(),
-            token_usage: record.token_usage,
-            created_at: record.created_at,
-        });
-        history.extend(tool_messages);
-    }
-    Ok(history)
 }
 
 /// Best-effort publication of an error event for `session_id`.

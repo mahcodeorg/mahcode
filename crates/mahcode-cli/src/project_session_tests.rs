@@ -89,13 +89,10 @@ async fn create_session_for_project_dir_scopes_to_provided_dir_and_falls_back_to
     let custom_dir = test_dir.join("custom_workspace");
     std::fs::create_dir_all(&custom_dir).unwrap();
 
-    let session_a = create_session_for_project_dir(
-        &base_url,
-        "Custom Project Session",
-        Some(&custom_dir),
-    )
-    .await
-    .expect("creates session for custom dir");
+    let session_a =
+        create_session_for_project_dir(&base_url, "Custom Project Session", Some(&custom_dir))
+            .await
+            .expect("creates session for custom dir");
 
     let session_b = create_session_for_project_dir(&base_url, "Cwd Session", None)
         .await
@@ -112,7 +109,10 @@ async fn create_session_for_project_dir_scopes_to_provided_dir_and_falls_back_to
     let rec_a = sessions.iter().find(|s| s.id == session_a).unwrap();
     let proj_a = projects.iter().find(|p| p.id == rec_a.project_id).unwrap();
     let canonical_custom = std::fs::canonicalize(&custom_dir).unwrap();
-    assert_eq!(std::fs::canonicalize(&proj_a.path).unwrap(), canonical_custom);
+    assert_eq!(
+        std::fs::canonicalize(&proj_a.path).unwrap(),
+        canonical_custom
+    );
 
     let rec_b = sessions.iter().find(|s| s.id == session_b).unwrap();
     let proj_b = projects.iter().find(|p| p.id == rec_b.project_id).unwrap();

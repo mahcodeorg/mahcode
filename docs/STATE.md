@@ -933,3 +933,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - When session list is focused (`Ctrl+B` or `/sessions`): `Cmd+Backspace`, `Ctrl+Backspace`, `Alt+Backspace`, `Ctrl+U`, `Delete`, `Backspace`, `d`, or `x` triggers the session delete confirmation dialog.
 - Added `/delete` (alias `["/delete-session"]`) slash command in `COMMAND_CATALOG` and wired execution in `app_modal::handle_slash_command`.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all 1,300+ tests passed; TUI 525 passed), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), line count check (all files < 1,000 lines).
+
+## 2026-11-03 — Configurable automatic and manual compaction (Phase 10 Unit 22)
+
+- Added optional `.mc/compact.md` frontmatter for a compaction model and token threshold, with an optional custom synthesis prompt. Missing/empty settings use the built-in prompt and an 80% threshold from active-model context metadata; custom configured models can provide `context_window_tokens`, and genuinely unknown windows skip automatic compaction without repeated error events.
+- Wired bounded, cancellation-aware automatic compaction into the shared runner used by manager and subagents. Checkpoint persistence is transactional and activated only after success. Failed attempts are guarded, and a one-shot additive continuation handoff survives restart without replacing core/profile prompts or polluting transcript history.
+- Updated manual `/compact` to use the same settings, trigger-aware synthesis, bounded history, configured model, and continuation path. Added the bundled `compact-authoring` skill. Kept watcher/onstop compatibility and left `frontend/` untouched.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (1,390 passed across 16 suites), `cargo clippy --workspace -- -D warnings`, Rust source line-cap check (all files at or below 1,000 lines), `git diff --check`, and independent code/architecture review passed. Whole-workspace rustfmt check reports pre-existing formatting drift, so it was not used as a release gate.

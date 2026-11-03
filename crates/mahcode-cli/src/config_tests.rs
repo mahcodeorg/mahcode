@@ -69,6 +69,18 @@ fn defaults_when_no_config_files_exist() {
 }
 
 #[test]
+fn older_model_config_without_context_window_remains_valid() {
+    let config: MahcodeConfig =
+        toml::from_str("[models.\"custom/model\"]\nname = \"Custom model\"\n")
+            .expect("model config without optional metadata remains valid");
+    assert_eq!(
+        config.models["custom/model"].name.as_deref(),
+        Some("Custom model")
+    );
+    assert_eq!(config.models["custom/model"].context_window_tokens, None);
+}
+
+#[test]
 fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
     let source = MahcodeConfig {
         default_model: Some("wirellm/main".to_string()),
@@ -76,6 +88,7 @@ fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
             "wirellm/main".to_string(),
             ConfiguredModel {
                 name: Some("Main".to_string()),
+                context_window_tokens: Some(250_000),
             },
         )]
         .into(),
@@ -90,13 +103,24 @@ fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
 
     let mut child = MahcodeConfig {
         default_model: Some("stale/model".to_string()),
-        models: [("stale/model".to_string(), ConfiguredModel { name: None })].into(),
+        models: [(
+            "stale/model".to_string(),
+            ConfiguredModel {
+                name: None,
+                context_window_tokens: None,
+            },
+        )]
+        .into(),
         ..Default::default()
     };
     apply_spawned_model_config(&mut child, &serialized).expect("model config applies");
 
     assert_eq!(child.default_model.as_deref(), Some("wirellm/main"));
     assert_eq!(child.models, source.models);
+    assert_eq!(
+        child.models["wirellm/main"].context_window_tokens,
+        Some(250_000)
+    );
     assert_eq!(child.max_provider_retries(), 3);
     assert!(child.wirellm_key.is_none());
 }
@@ -108,7 +132,7 @@ fn global_config_overrides_defaults() {
     write_toml(
         &tmp.join(".config/mahcode"),
         "config.toml",
-        "default_model = \"anthropic/claude-3-sonnet\"\nserver_port = 9090\nmax_provider_retries = 0\n[models.\"anthropic/claude-3-sonnet\"]\nname = \"Claude 3 Sonnet\"\n",
+        "default_model = \"anthropic/claude-3-sonnet\"\nserver_port = 9090\nmax_provider_retries = 0\n[models.\"anthropic/claude-3-sonnet\"]\nname = \"Claude 3 Sonnet\"\ncontext_window_tokens = 250000\n",
     );
     with_home(&tmp, || {
         let config = load_config(None, None).expect("global config loads");
@@ -118,6 +142,10 @@ fn global_config_overrides_defaults() {
         );
         assert_eq!(config.server_port(), 9090);
         assert_eq!(config.max_provider_retries(), 0, "zero disables retries");
+        assert_eq!(
+            config.models["anthropic/claude-3-sonnet"].context_window_tokens,
+            Some(250_000)
+        );
         // Fields absent from the global file fall through to defaults.
         assert_eq!(config.server_host(), "127.0.0.1");
         assert_eq!(config.wirellm_url.as_deref(), None);
@@ -208,7 +236,10 @@ fn merge_from_keeps_unset_fields_from_earlier_layers() {
         default_model: Some("gemini/gemini-2.5".to_string()),
         models: [(
             "gemini/gemini-2.5".to_string(),
-            ConfiguredModel { name: None },
+            ConfiguredModel {
+                name: None,
+                context_window_tokens: None,
+            },
         )]
         .into_iter()
         .collect(),
@@ -241,6 +272,7 @@ fn model_override_is_one_invocation_and_supports_discovered_opencode_ids() {
         "openai/gpt-5".to_string(),
         ConfiguredModel {
             name: Some("GPT-5".to_string()),
+            context_window_tokens: None,
         },
     );
     config.apply_model_override(Some("openai/gpt-5")).unwrap();

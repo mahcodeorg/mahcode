@@ -278,7 +278,12 @@ pub(super) fn process(app: &mut App, context: SessionSwitchContext<'_>) {
         });
     }
     skills.request(session_id);
-    refresh_mcp(session_id, client.clone(), base_url.to_string(), mcp_tx.clone());
+    refresh_mcp(
+        session_id,
+        client.clone(),
+        base_url.to_string(),
+        mcp_tx.clone(),
+    );
 }
 
 pub(super) fn refresh_mcp(

@@ -47,32 +47,28 @@ fn test_resolve_effort() {
     let req_suffix_max = test_request("antigravity/custom-model-max", vec![]);
     assert_eq!(resolve_effort(&req_suffix_max), Some("max"));
 
-    let req_thinking_low = test_request("antigravity/gemini", vec![]).with_thinking(
-        ThinkingConfig {
+    let req_thinking_low =
+        test_request("antigravity/gemini", vec![]).with_thinking(ThinkingConfig {
             budget_tokens: Some(1024),
-        },
-    );
+        });
     assert_eq!(resolve_effort(&req_thinking_low), Some("low"));
 
-    let req_thinking_med = test_request("antigravity/gemini", vec![]).with_thinking(
-        ThinkingConfig {
+    let req_thinking_med =
+        test_request("antigravity/gemini", vec![]).with_thinking(ThinkingConfig {
             budget_tokens: Some(4096),
-        },
-    );
+        });
     assert_eq!(resolve_effort(&req_thinking_med), Some("medium"));
 
-    let req_thinking_high = test_request("antigravity/gemini", vec![]).with_thinking(
-        ThinkingConfig {
+    let req_thinking_high =
+        test_request("antigravity/gemini", vec![]).with_thinking(ThinkingConfig {
             budget_tokens: Some(16384),
-        },
-    );
+        });
     assert_eq!(resolve_effort(&req_thinking_high), Some("high"));
 
-    let req_thinking_max = test_request("antigravity/gemini", vec![]).with_thinking(
-        ThinkingConfig {
+    let req_thinking_max =
+        test_request("antigravity/gemini", vec![]).with_thinking(ThinkingConfig {
             budget_tokens: Some(65536),
-        },
-    );
+        });
     assert_eq!(resolve_effort(&req_thinking_max), Some("max"));
 }
 
@@ -139,7 +135,10 @@ fn test_build_command_and_format_stdin() {
     assert!(args.contains(&"--effort".to_string()));
     assert!(args.contains(&"high".to_string()));
 
-    let stdin = adapter.format_stdin(&req).expect("stdin formatted").unwrap();
+    let stdin = adapter
+        .format_stdin(&req)
+        .expect("stdin formatted")
+        .unwrap();
     assert!(stdin.ends_with('\n'));
     let parsed: serde_json::Value = serde_json::from_str(&stdin).unwrap();
     assert_eq!(parsed["event"], "user");
@@ -200,7 +199,9 @@ fn test_parse_stdout_line_result_and_error() {
 
     // Error result
     let line_error = r#"{"event":"result","result":{"conversation_id":"abc","status":"ERROR","error":"rate limit exceeded"}}"#;
-    let err = adapter.parse_stdout_line(line_error).expect_err("should return error");
+    let err = adapter
+        .parse_stdout_line(line_error)
+        .expect_err("should return error");
     match err {
         ProviderError::RemoteApi(msg) => {
             assert!(msg.contains("rate limit exceeded"));
@@ -212,7 +213,10 @@ fn test_parse_stdout_line_result_and_error() {
     let line_init = r#"{"event":"init","init":{"tools":["a"]}}"#;
     assert_eq!(adapter.parse_stdout_line(line_init).unwrap(), vec![]);
     assert_eq!(adapter.parse_stdout_line("").unwrap(), vec![]);
-    assert_eq!(adapter.parse_stdout_line("Fetching models...").unwrap(), vec![]);
+    assert_eq!(
+        adapter.parse_stdout_line("Fetching models...").unwrap(),
+        vec![]
+    );
 }
 
 #[test]
@@ -267,6 +271,7 @@ fn test_antigravity_context_windows() {
         Some(1_000_000)
     );
     assert_eq!(context_window_for_model("unknown-model"), None);
+    assert_eq!(context_window_for_model("antigravity/claude-unknown"), None);
 }
 
 #[test]
@@ -279,7 +284,9 @@ fn test_resolve_agy_binary_precedence() {
 
 #[tokio::test]
 async fn test_discover_antigravity_models() {
-    let models = crate::antigravity::discover_antigravity_models().await.expect("discovery succeeds");
+    let models = crate::antigravity::discover_antigravity_models()
+        .await
+        .expect("discovery succeeds");
     assert!(!models.is_empty(), "expected discovered models");
     for model in &models {
         assert!(model.id.starts_with("antigravity/"));

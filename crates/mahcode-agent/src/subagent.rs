@@ -126,6 +126,7 @@ pub struct SubagentTool {
     /// Optional model-aware provider router supplied by the server. When set,
     /// child sessions use the provider for their configured model ID.
     provider_resolver: Option<Arc<ProviderResolver>>,
+    model_context_window_resolver: Option<Arc<ModelContextWindowResolver>>,
     /// Parent tool registry used to build filtered child registries.
     tools: ToolRegistry,
     /// Broadcast bus for lifecycle notifications.
@@ -148,6 +149,7 @@ pub struct SubagentTool {
 }
 
 type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
+type ModelContextWindowResolver = dyn Fn(&str) -> Option<usize> + Send + Sync;
 
 impl SubagentTool {
     /// Create a new [`SubagentTool`] named `"subagent"`.
@@ -163,6 +165,7 @@ impl SubagentTool {
             registry,
             provider,
             provider_resolver: None,
+            model_context_window_resolver: None,
             tools,
             event_bus,
             workspace_root,
@@ -208,6 +211,15 @@ impl SubagentTool {
         resolver: impl Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync + 'static,
     ) -> Self {
         self.provider_resolver = Some(Arc::new(resolver));
+        self
+    }
+
+    /// Resolve context-window metadata for the active child model.
+    pub fn with_model_context_window_resolver(
+        mut self,
+        resolver: impl Fn(&str) -> Option<usize> + Send + Sync + 'static,
+    ) -> Self {
+        self.model_context_window_resolver = Some(Arc::new(resolver));
         self
     }
 
@@ -394,17 +406,24 @@ impl SubagentTool {
         child_tools: ToolRegistry,
         provider: Arc<dyn LlmProvider>,
     ) -> SessionRunner {
+        let child_session_id = child_session.id;
+        let selected_model = profile.model.as_deref().or(self.default_model.as_deref());
+        let context_window = selected_model.and_then(|model| {
+            self.model_context_window_resolver
+                .as_ref()
+                .and_then(|resolve| resolve(model))
+        });
         let context_config = ContextConfig {
             system_prompt: Some(subagent_session_prompt(&profile.system_prompt)),
             instruction_files: instruction_files(&self.workspace_root, true),
             workspace_root: self.workspace_root.clone(),
-            max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
+            max_context_tokens: context_window.unwrap_or(UNLIMITED_CONTEXT_TOKENS),
             model: provider_model_name(profile.model.as_deref()),
             opencode_session_id: Some(mahcode_core::opencode_session_id()),
         };
         let context_assembler = ContextAssembler::new(context_config);
 
-        let runner = SessionRunner::new(
+        let mut runner = SessionRunner::new(
             child_session,
             provider,
             child_tools,
@@ -415,6 +434,18 @@ impl SubagentTool {
                 ..RunnerConfig::default()
             },
         );
+        if let Some(resolver) = &self.provider_resolver {
+            let resolver = Arc::clone(resolver);
+            runner = runner
+                .with_compaction_provider_resolver(Arc::new(move |model_id| resolver(model_id)));
+        }
+        if let Some(sink) = &self.result_sink {
+            let sink = Arc::clone(sink);
+            runner = runner.with_checkpoint_persister(Arc::new(move |messages| {
+                sink.store_child_checkpoint(child_session_id, messages)
+            }));
+        }
+        runner = runner.with_model_context_window(context_window);
         match &self.permission_service {
             Some(service) => runner.with_permission_service(Arc::clone(service)),
             None => runner,
@@ -544,10 +575,6 @@ impl SubagentTool {
         let provider = self.provider_for_profile(profile)?;
         let event_bus = self.event_bus.clone();
         let result_sink = self.result_sink.clone();
-        let workspace_root = self.workspace_root.clone();
-        let system_prompt = subagent_session_prompt(&profile.system_prompt);
-        let model = provider_model_name(profile.model.as_deref());
-        let opencode_session_id = Some(mahcode_core::opencode_session_id());
         let agent_name = profile.name.clone();
         let selected_model = profile.model.clone();
         let display_name = child_session
@@ -555,9 +582,6 @@ impl SubagentTool {
             .as_deref()
             .unwrap_or(&profile.name)
             .to_string();
-        let max_provider_retries = self.max_provider_retries;
-        let child_instruction_files = instruction_files(&workspace_root, true);
-        let permission_service = self.permission_service.clone();
         let child_session_metadata = child_session.clone();
 
         if let Some(registry) = &self.child_controls {
@@ -606,32 +630,9 @@ impl SubagentTool {
             model_id: selected_model.clone(),
         });
 
+        let mut runner =
+            self.build_child_runner(profile, child_session.clone(), child_tools, provider);
         tokio::spawn(async move {
-            let context_config = ContextConfig {
-                system_prompt: Some(system_prompt),
-                instruction_files: child_instruction_files,
-                workspace_root,
-                max_context_tokens: UNLIMITED_CONTEXT_TOKENS,
-                model,
-                opencode_session_id,
-            };
-            let context_assembler = ContextAssembler::new(context_config);
-            let runner = SessionRunner::new(
-                child_session,
-                provider,
-                child_tools,
-                event_bus.clone(),
-                context_assembler,
-                RunnerConfig {
-                    max_provider_retries,
-                    ..RunnerConfig::default()
-                },
-            );
-            let mut runner = match permission_service {
-                Some(service) => runner.with_permission_service(service),
-                None => runner,
-            };
-
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;
 
             if let Some(sink) = &result_sink {

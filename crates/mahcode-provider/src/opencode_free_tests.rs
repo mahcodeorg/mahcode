@@ -130,7 +130,10 @@ fn test_build_command_adds_opencode_prefix_if_bare() {
 fn test_format_stdin() {
     let adapter = OpencodeFreeAdapter::new();
     let session = SessionId::new();
-    let req = CompletionRequest::new("opencode/big-pickle", vec![Message::user(session, "test prompt")]);
+    let req = CompletionRequest::new(
+        "opencode/big-pickle",
+        vec![Message::user(session, "test prompt")],
+    );
     let stdin = adapter.format_stdin(&req).expect("stdin").expect("payload");
     assert_eq!(stdin, "test prompt");
 }
@@ -230,9 +233,7 @@ fn test_parse_stdout_line_error() {
 #[test]
 fn test_is_opencode_free_model() {
     assert!(is_opencode_free_model("opencode/big-pickle"));
-    assert!(is_opencode_free_model(
-        "opencode/deepseek-v4.1-flash-free"
-    ));
+    assert!(is_opencode_free_model("opencode/deepseek-v4.1-flash-free"));
     assert!(is_opencode_free_model("opencode/beam-free"));
     assert!(is_opencode_free_model("opencode/custom-free"));
 
@@ -334,6 +335,7 @@ fn test_opencode_free_context_windows() {
     // Stripping prefix fallback
     assert_eq!(context_window_for_model("big-pickle"), Some(200_000));
     assert_eq!(context_window_for_model("unknown-model"), None);
+    assert_eq!(context_window_for_model("opencode/new-unknown-free"), None);
 }
 
 #[tokio::test]

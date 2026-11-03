@@ -397,6 +397,15 @@ impl BackgroundSubagentResultSink for Database {
             .map_err(|error| error.to_string())
     }
 
+    fn store_child_checkpoint(
+        &self,
+        _child_session_id: SessionId,
+        messages: &[Message],
+    ) -> Result<(), String> {
+        self.insert_checkpoint_messages(messages)
+            .map_err(|error| error.to_string())
+    }
+
     fn complete_child_session(
         &self,
         child_session_id: SessionId,

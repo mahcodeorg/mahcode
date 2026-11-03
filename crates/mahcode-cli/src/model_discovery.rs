@@ -37,7 +37,12 @@ pub(super) fn dispatch_provider_refresh(
         let models_url = format!("{base_url}/api/models");
         match client.post(&refresh_url).send().await {
             Ok(res) if res.status().is_success() => {
-                match crate::handlers::get_json::<Vec<crate::handlers::ModelApiInfo>>(&client, &models_url).await {
+                match crate::handlers::get_json::<Vec<crate::handlers::ModelApiInfo>>(
+                    &client,
+                    &models_url,
+                )
+                .await
+                {
                     Ok(models) => {
                         let summaries = models
                             .into_iter()

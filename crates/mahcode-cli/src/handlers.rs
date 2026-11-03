@@ -122,6 +122,7 @@ fn daemon_config(host: &str, port: u16, config: &MahcodeConfig) -> DaemonConfig 
                     id.clone(),
                     mahcode_server::routes::ConfiguredModel {
                         name: model.name.clone(),
+                        context_window_tokens: model.context_window_tokens,
                     },
                 )
             })

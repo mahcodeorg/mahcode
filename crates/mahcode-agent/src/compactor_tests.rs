@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::time::timeout;
 
 use super::compactor::DEFAULT_COMPACTION_PROMPT;
-use super::{CompactorConfig, ContextCompactor};
+use super::{CompactionTrigger, CompactorConfig, ContextCompactor};
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
 use mahcode_core::{Message, Role, Session, SystemEvent};
@@ -199,7 +199,12 @@ async fn compact_replaces_prefix_and_preserves_tail() {
     assert_eq!(requests.len(), 1);
     let request = &requests[0];
     assert_eq!(request.messages[0].role, Role::System);
-    assert_eq!(request.messages[0].content, DEFAULT_COMPACTION_PROMPT);
+    assert!(
+        request.messages[0]
+            .content
+            .starts_with(DEFAULT_COMPACTION_PROMPT)
+    );
+    assert!(request.messages[0].content.contains("triggered manual"));
     assert_eq!(&request.messages[1..], &prefix);
 }
 
@@ -228,15 +233,51 @@ async fn compact_uses_custom_prompt() {
 
     let requests = mock.requests();
     assert_eq!(requests.len(), 1);
-    assert_eq!(
-        requests[0].messages[0].content,
-        "Summarize the conversation above in one sentence."
+    assert!(
+        requests[0].messages[0]
+            .content
+            .starts_with("Summarize the conversation above in one sentence.")
     );
+    assert!(requests[0].messages[0].content.contains("triggered manual"));
     assert_ne!(requests[0].messages[0].content, DEFAULT_COMPACTION_PROMPT);
 
     assert_eq!(result.original_message_count, 8);
     assert_eq!(result.compacted_message_count, 4); // checkpoint + 3 tail
     assert!(session.messages.len() == 4);
+}
+
+#[tokio::test]
+async fn trigger_kind_and_model_override_reach_tool_free_auxiliary_request() {
+    let config = CompactorConfig {
+        token_threshold: 1,
+        keep_recent_messages: 2,
+        ..Default::default()
+    };
+    let mut session = test_session(5);
+    let mock = ScriptedProvider::new();
+    mock.queue("automatic checkpoint");
+    let provider: Arc<dyn LlmProvider> = Arc::new(mock.clone());
+
+    ContextCompactor::new()
+        .compact_with_trigger_and_model(
+            &mut session,
+            provider,
+            &config,
+            CancellationToken::new(),
+            CompactionTrigger::Automatic,
+            Some("compact-model"),
+        )
+        .await
+        .unwrap();
+
+    let requests = mock.requests();
+    assert_eq!(requests[0].model, "compact-model");
+    assert!(requests[0].tools.is_empty());
+    assert!(
+        requests[0].messages[0]
+            .content
+            .contains("triggered automatic")
+    );
 }
 
 #[tokio::test]
