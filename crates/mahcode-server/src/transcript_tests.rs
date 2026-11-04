@@ -53,30 +53,16 @@ fn test_append_creates_base_directory() {
 }
 
 #[test]
-fn test_overseer_append_creates_base_directory() {
+fn test_session_deletion_cleans_legacy_overseer_sidecar() {
     let (_dir, manager, session) = transcript_dir();
-    let base = manager.overseer_path(&session);
-    let session_dir = base.parent().expect("session directory");
-    assert!(!session_dir.exists());
+    let transcript_path = manager.session_path(&session);
+    let parent = transcript_path.parent().expect("transcript parent");
+    std::fs::create_dir_all(parent).expect("create transcript directory");
+    let legacy_path = parent.join(format!("{session}.overseer.jsonl"));
+    std::fs::write(&legacy_path, "legacy history remains inert\n").expect("create legacy sidecar");
 
-    let record = crate::OverseerRunRecord {
-        id: "run-001".to_string(),
-        session_id: session,
-        recipe: "watcher".to_string(),
-        trigger: "turn_complete".to_string(),
-        messages_digested: 2,
-        thinking: Some("all good".to_string()),
-        action_taken: "none".to_string(),
-        tool_calls: Vec::new(),
-        duration_ms: 7,
-        created_at: Utc::now(),
-    };
-    manager
-        .append_overseer_run(&session, &record)
-        .expect("first overseer append creates directory and file");
-
-    assert!(base.parent().expect("overseer parent exists").is_dir());
-    assert!(base.is_file());
+    manager.delete_sessions(&[session]).expect("delete session files");
+    assert!(!legacy_path.exists());
 }
 
 // ---------------------------------------------------------------------------
@@ -181,90 +167,6 @@ fn test_optional_fields_survive_jsonl_round_trip() {
 }
 
 // ---------------------------------------------------------------------------
-// Overseer runs
-// ---------------------------------------------------------------------------
-
-#[test]
-fn test_overseer_runs_append_and_read() {
-    let (_dir, manager, session) = transcript_dir();
-    assert!(
-        manager
-            .read_overseer_runs(&session, None)
-            .expect("read missing overseer log")
-            .is_empty()
-    );
-
-    let record = crate::OverseerRunRecord {
-        id: "run-001".to_string(),
-        session_id: session,
-        recipe: "watcher".to_string(),
-        trigger: "turn_complete".to_string(),
-        messages_digested: 2,
-        thinking: Some("all good".to_string()),
-        action_taken: "none".to_string(),
-        tool_calls: Vec::new(),
-        duration_ms: 7,
-        created_at: Utc::now(),
-    };
-    manager
-        .append_overseer_run(&session, &record)
-        .expect("append overseer run");
-
-    let records = manager
-        .read_overseer_runs(&session, None)
-        .expect("read overseer");
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].id, "run-001");
-    assert_eq!(records[0].session_id, session);
-    assert_eq!(records[0].recipe, "watcher");
-    assert_eq!(records[0].trigger, "turn_complete");
-    assert_eq!(records[0].messages_digested, 2);
-    assert_eq!(records[0].thinking.as_deref(), Some("all good"));
-    assert_eq!(records[0].action_taken, "none");
-    assert!(records[0].tool_calls.is_empty());
-    assert_eq!(records[0].duration_ms, 7);
-
-    // Step and overseer logs are separate files; steps stay empty.
-    assert!(
-        manager
-            .read_steps(&session, None)
-            .expect("read steps")
-            .is_empty()
-    );
-}
-
-#[test]
-fn test_overseer_limit_returns_last_n_records() {
-    let (_dir, manager, session) = transcript_dir();
-    let base = |i: usize| crate::OverseerRunRecord {
-        id: format!("run-{i:03}"),
-        session_id: session,
-        recipe: "watcher".to_string(),
-        trigger: "turn_complete".to_string(),
-        messages_digested: i,
-        thinking: None,
-        action_taken: "none".to_string(),
-        tool_calls: Vec::new(),
-        duration_ms: i as u64,
-        created_at: Utc::now(),
-    };
-    for i in 0..4 {
-        manager
-            .append_overseer_run(&session, &base(i))
-            .expect("append overseer run");
-    }
-
-    let records = manager
-        .read_overseer_runs(&session, Some(2))
-        .expect("read limited");
-    assert_eq!(records.len(), 2);
-    assert_eq!(
-        records.iter().map(|r| r.id.as_str()).collect::<Vec<&str>>(),
-        vec!["run-002", "run-003"]
-    );
-}
-
-// ---------------------------------------------------------------------------
 // Corruption tolerance
 // ---------------------------------------------------------------------------
 
@@ -294,72 +196,4 @@ fn test_corrupted_jsonl_line_is_skipped() {
     assert_eq!(steps[0].content, "first");
     assert_eq!(steps[1].content, "third");
     assert_eq!(steps[1].step_index, 2);
-}
-
-#[test]
-fn test_corrupted_overseer_jsonl_line_is_skipped() {
-    let (_dir, manager, session) = transcript_dir();
-    let record = crate::OverseerRunRecord {
-        id: "run-001".to_string(),
-        session_id: session,
-        recipe: "watcher".to_string(),
-        trigger: "turn_complete".to_string(),
-        messages_digested: 1,
-        thinking: None,
-        action_taken: "none".to_string(),
-        tool_calls: Vec::new(),
-        duration_ms: 1,
-        created_at: Utc::now(),
-    };
-    manager
-        .append_overseer_run(&session, &record)
-        .expect("append first overseer run");
-
-    OpenOptions::new()
-        .append(true)
-        .open(manager.overseer_path(&session))
-        .expect("open overseer log for corruption")
-        .write_all(b"{not json\n")
-        .expect("write corrupted line");
-
-    let records = manager
-        .read_overseer_runs(&session, None)
-        .expect("read skips corruption");
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].id, "run-001");
-}
-
-// ---------------------------------------------------------------------------
-// Path helpers
-// ---------------------------------------------------------------------------
-
-#[test]
-fn test_session_and_overseer_paths_are_distinct() {
-    let (_dir, manager, session) = transcript_dir();
-    assert_ne!(
-        manager.session_path(&session),
-        manager.overseer_path(&session)
-    );
-    assert_eq!(
-        manager
-            .session_path(&session)
-            .extension()
-            .and_then(|ext| ext.to_str()),
-        Some("jsonl")
-    );
-    assert!(
-        manager
-            .overseer_path(&session)
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .ends_with(".overseer.jsonl")
-    );
-    // Paths embed the session id so different sessions collide nowhere.
-    let other = SessionId::new();
-    assert_ne!(manager.session_path(&session), manager.session_path(&other));
-    assert_ne!(
-        manager.overseer_path(&session),
-        manager.overseer_path(&other)
-    );
 }

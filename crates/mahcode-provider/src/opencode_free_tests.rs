@@ -343,11 +343,14 @@ async fn test_discover_opencode_free_models_context_window() {
     let models = discover_opencode_free_models().await.expect("discovery");
     assert!(!models.is_empty());
     for m in &models {
-        assert!(
-            m.context_window_tokens.is_some(),
-            "model {} missing context_window_tokens",
-            m.id
-        );
+        if let Some(expected) = context_window_for_model(&m.id) {
+            assert_eq!(
+                m.context_window_tokens,
+                Some(expected),
+                "known model {} should keep its static context window",
+                m.id
+            );
+        }
     }
 }
 

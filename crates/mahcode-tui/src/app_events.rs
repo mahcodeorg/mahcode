@@ -11,14 +11,14 @@ use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
 pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
+        | SystemEvent::WatchdogStatus { session_id, .. }
+        | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ProviderRetry { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
         | SystemEvent::ToolCompleted { session_id, .. }
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }
         | SystemEvent::CompactionCompleted { session_id, .. }
-        | SystemEvent::OverseerRunCompleted { session_id, .. }
-        | SystemEvent::OverseerActionTaken { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
         | SystemEvent::QuestionRequested { session_id, .. }
         | SystemEvent::SessionIdle { session_id }
@@ -373,12 +373,6 @@ impl App {
                     SystemEvent::SessionIdle { .. } => {
                         self.clear_provider_retry();
                     }
-                    SystemEvent::OverseerActionTaken { action, .. } => {
-                        // Preserve legacy automation activity as ordinary
-                        // transcript content without a dedicated UI surface.
-                        self.transcript
-                            .push(TranscriptItem::System(format!("Action taken: {action}")));
-                    }
                     SystemEvent::StepProgress {
                         session_id,
                         token_usage,
@@ -420,6 +414,21 @@ impl App {
                     }
                     SystemEvent::SessionRenamed { title, .. } => {
                         self.session_title = title;
+                    }
+                    SystemEvent::WatchdogStatus {
+                        enabled,
+                        frequency_seconds,
+                        running,
+                        ..
+                    } => {
+                        self.watchdog_enabled = enabled;
+                        self.watchdog_frequency_seconds = frequency_seconds;
+                        self.watchdog_running = running;
+                    }
+                    SystemEvent::WatchdogMessage { kind, content, .. } => {
+                        self.transcript.push(TranscriptItem::System(format!(
+                            "[Watchdog {kind}] {content}"
+                        )));
                     }
                     _ => {}
                 }

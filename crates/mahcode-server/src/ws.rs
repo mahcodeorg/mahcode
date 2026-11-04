@@ -343,14 +343,14 @@ async fn connection_task(socket: WebSocket, state: AppState) {
 fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
+        | SystemEvent::WatchdogStatus { session_id, .. }
+        | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
         | SystemEvent::ToolCompleted { session_id, .. }
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }
         | SystemEvent::ProviderRetry { session_id, .. }
         | SystemEvent::CompactionCompleted { session_id, .. }
-        | SystemEvent::OverseerRunCompleted { session_id, .. }
-        | SystemEvent::OverseerActionTaken { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
         | SystemEvent::QuestionRequested { session_id, .. }
         | SystemEvent::SessionIdle { session_id }
@@ -442,8 +442,28 @@ fn process_command(
                     session_id: *subscribed_session,
                 },
             );
+            if let Some(session_id) = subscribed_session {
+                send_json(
+                    out_tx,
+                    ServerMessage::Event(crate::watchdog_runtime::watchdog_status_event(
+                        state,
+                        *session_id,
+                    )),
+                );
+            }
         }
         ClientCommand::Cancel { session_id } => {
+            if state.db.get_session(&session_id).ok().flatten().is_none() {
+                debug!(%session_id, "ignored cancellation for unknown session");
+                return Ok(());
+            }
+            if let Err(error) = state
+                .db
+                .set_stop_latch(&session_id, crate::db::SessionStopSource::ManualUser)
+            {
+                debug!(%session_id, %error, "failed to persist user interrupt latch");
+                return Ok(());
+            }
             let token = {
                 let map = state
                     .active_cancellations
@@ -454,6 +474,8 @@ fn process_command(
             if let Some(token) = token {
                 token.cancel();
                 debug!(%session_id, "cancellation requested via websocket");
+            } else {
+                debug!(%session_id, "manual stop latch recorded without active root cancellation token");
             }
         }
         ClientCommand::SendMessage {
@@ -598,6 +620,7 @@ fn process_command(
                             Err(_) => false,
                         };
                         if persisted {
+                            let _ = state.db.clear_stop_latch(&session_id);
                             // Persistence happened before runner consumption.
                             // Await its post-record acknowledgement before
                             // releasing the client outbox; never reject a

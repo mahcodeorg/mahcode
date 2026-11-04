@@ -1,5 +1,6 @@
 use super::{
     CompletedSubagentReport, populate_child_view_from_messages, reconcile_subagent_results,
+    populate_transcript_from_messages_deferred_reports,
 };
 use mahcode_core::{MessageId, Role, SessionId, TokenUsage};
 use mahcode_server::MessageRecord;
@@ -23,6 +24,32 @@ fn message(
         "tool_calls": extra.get("tool_calls").cloned().unwrap_or(json!([]))
     }))
     .expect("message record deserializes")
+}
+
+#[test]
+fn transcript_reload_restores_watchdog_follow_up_and_steer_notes() {
+    let session_id = SessionId::new();
+    let mut app = App::new();
+    let messages = vec![
+        message(session_id, Role::System, "[Watchdog follow-up]\nContinue the latest change.", json!({})),
+        message(session_id, Role::System, "[Watchdog steer]\nFocus on the test failure.", json!({})),
+        message(session_id, Role::System, "ordinary runtime system note", json!({})),
+    ];
+
+    populate_transcript_from_messages_deferred_reports(
+        &mut app,
+        messages,
+        &std::collections::HashSet::new(),
+    );
+
+    let restored = app.transcript.items().iter().filter_map(|item| match item {
+        TranscriptItem::System(content) => Some(content.as_str()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(restored, vec![
+        "[Watchdog follow-up]\nContinue the latest change.",
+        "[Watchdog steer]\nFocus on the test failure.",
+    ]);
 }
 
 #[test]

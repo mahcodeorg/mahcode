@@ -22,11 +22,16 @@ pub(super) fn build_status_report(
 ) -> Result<SessionStatusReport, ServerError> {
     let tree = session_tree(state, session.id)?;
     let main_dispatching = state.db.turn_lock(session.id).try_lock().is_err();
-    let pending_reaction = state
-        .db
-        .has_pending_reaction_for_tree(&tree.iter().map(|item| item.id).collect::<Vec<_>>())?;
+    let manually_stopped = state.db.stop_latch_source(&session.id)?
+        == Some(crate::db::SessionStopSource::ManualUser);
+    let pending_reaction = !manually_stopped
+        && state.db.has_pending_reaction_for_tree(
+            &tree.iter().map(|item| item.id).collect::<Vec<_>>(),
+        )?;
+    let watchdog_processing = state.db.watchdog_processing(&session.id)?;
     let processing = main_dispatching
         || pending_reaction
+        || watchdog_processing
         || tree
             .iter()
             .any(|item| item.status == SessionStatus::Running);
@@ -36,12 +41,12 @@ pub(super) fn build_status_report(
         .pending_question_call(&session.id)?
         .map(|call| question_from_pending_call(session.id, call))
         .transpose()?;
-    let status = if processing {
-        "running"
-    } else if pending_question.is_some()
+    let status = if pending_question.is_some()
         || session.last_outcome.as_deref() == Some("input_required")
     {
         "input_required"
+    } else if processing {
+        "running"
     } else if !activity.has_user_message && tree.len() == 1 {
         "idle"
     } else {
@@ -103,10 +108,10 @@ fn agent_status(
     main_dispatching: bool,
     input_required: bool,
 ) -> &'static str {
-    if session.status == SessionStatus::Running || is_root && main_dispatching {
-        "running"
-    } else if is_root && input_required {
+    if is_root && input_required {
         "input_required"
+    } else if session.status == SessionStatus::Running || is_root && main_dispatching {
+        "running"
     } else if session.last_outcome.as_deref() == Some("cancelled") {
         "cancelled"
     } else if session.status == SessionStatus::Faulted

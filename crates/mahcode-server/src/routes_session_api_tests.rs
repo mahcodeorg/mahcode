@@ -139,6 +139,72 @@ async fn create_session_is_idle_and_scoped_to_the_requested_directory() {
 }
 
 #[tokio::test]
+async fn wait_counts_watchdog_evaluation_as_processing() {
+    let harness = harness();
+    let (status, created) = request_json(
+        &harness.router,
+        Method::POST,
+        "/api/v1/sessions",
+        json!({"directory": harness._directory.path()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = created["session"]["id"].as_str().unwrap();
+    let session_id = id.parse::<mahcode_core::SessionId>().unwrap();
+    assert!(harness.state.db.begin_watchdog_processing(&session_id).unwrap());
+
+    let (status, report) = get_json(
+        &harness.router,
+        &format!("/api/v1/sessions/{id}/wait?timeout_ms=20"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(report["timed_out"], true);
+    assert_eq!(report["processing"], true);
+    assert_eq!(report["status"], "running");
+
+    harness.state.db.finish_watchdog_processing(&session_id).unwrap();
+    let (_, finished) = get_json(
+        &harness.router,
+        &format!("/api/v1/sessions/{id}/wait?timeout_ms=20"),
+    )
+    .await;
+    assert_eq!(finished["processing"], false);
+    assert_eq!(finished["status"], "idle");
+}
+
+#[tokio::test]
+async fn manual_interrupt_latch_blocks_late_background_child_reaction() {
+    let harness = harness();
+    let (status, created) = request_json(
+        &harness.router,
+        Method::POST,
+        "/api/v1/sessions",
+        json!({"directory": harness._directory.path()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let parent_id = created["session"]["id"].as_str().unwrap().parse::<mahcode_core::SessionId>().unwrap();
+    let parent = harness.state.db.get_session(&parent_id).unwrap().unwrap();
+    let child = Session::new("Worker", parent.project_id.clone(), Some(parent_id));
+    let child_id = child.id;
+    harness.state.db.insert_session(&child).unwrap();
+    harness.state.db.store_pending_subagent_result(&crate::db::PendingSubagentResult {
+        parent_session_id: parent_id,
+        child_session_id: child_id,
+        agent: "Worker".into(),
+        success: true,
+        summary: "late child report".into(),
+    }).unwrap();
+    harness.state.db.set_stop_latch(&parent_id, crate::db::SessionStopSource::ManualUser).unwrap();
+
+    crate::background_reaction::dispatch_background_reaction(harness.state.clone(), parent_id).await;
+
+    assert_eq!(harness.state.db.get_session(&parent_id).unwrap().unwrap().status, SessionStatus::Idle);
+    assert!(harness.state.db.parents_needing_reaction().unwrap().contains(&parent_id));
+}
+
+#[tokio::test]
 async fn send_message_acknowledges_runner_start_and_waits_for_full_completion() {
     let harness = harness();
     let (status, created) = request_json(
@@ -793,6 +859,9 @@ async fn delete_removes_parent_descendant_messages_and_transcript_files() {
             .exists()
     );
 }
+
+#[path = "routes_session_api_watchdog_tests.rs"]
+mod watchdog_tests;
 
 #[tokio::test]
 async fn child_sessions_are_view_only_and_deletion_waits_for_every_tree_lock() {

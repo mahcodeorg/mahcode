@@ -3,6 +3,9 @@ use mahcode_core::{SessionId, SessionStatus};
 
 /// Resume an idle parent for persisted child reports without creating a user message.
 pub(crate) async fn dispatch_background_reaction(state: AppState, session_id: SessionId) {
+    if state.db.has_stop_latch(&session_id).unwrap_or(true) {
+        return;
+    }
     let lock = state.db.turn_lock(session_id);
     let Ok(_guard) = lock.try_lock() else { return };
     match state.db.pending_question_call(&session_id) {

@@ -1,8 +1,8 @@
 //! Embedded Model Context Protocol (MCP) debugger server.
 //!
 //! Exposes standard MCP resources (`mahcode://sessions`,
-//! `mahcode://transcript/{session_id}`, `mahcode://overseer/runs`) and
-//! debugging tools (`debug_inspect_session`, `debug_inspect_overseer`,
+//! `mahcode://transcript/{session_id}`) and debugging tools
+//! (`debug_inspect_session`,
 //! `debug_inject_message`, `debug_cancel_subagent`) over JSON-RPC 2.0 at
 //! `POST /api/mcp`.
 //!
@@ -193,10 +193,6 @@ fn handle_resources_list() -> Value {
                 "uri": "mahcode://transcript/{session_id}",
                 "mimeType": "application/x-jsonlines",
             },
-            {
-                "uri": "mahcode://overseer/runs",
-                "mimeType": "application/json",
-            },
         ],
     })
 }
@@ -238,17 +234,6 @@ fn handle_resources_read(state: &AppState, params: &Value) -> Result<Value, Meth
             let lines = lines.map_err(serialization_error)?;
             Ok(Value::String(lines.join("\n")))
         }
-        "mahcode://overseer/runs" => {
-            let runs = state
-                .db
-                .list_overseer_runs(None, None)
-                .map_err(sqlite_error)?;
-            let values = runs
-                .into_iter()
-                .map(|run| serde_json::to_value(&run).map_err(serialization_error))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(Value::Array(values))
-        }
         other => Err((
             ERR_INVALID_PARAMS,
             format!("unknown resource uri: {other}"),
@@ -274,18 +259,6 @@ fn handle_tools_list() -> Value {
                         "limit": { "type": "number" },
                     },
                     "required": ["session_id"],
-                },
-            },
-            {
-                "name": "debug_inspect_overseer",
-                "description": "Inspect overseer run history for a session.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "session_id": { "type": "string" },
-                        "limit": { "type": "number" },
-                    },
-                    "required": [],
                 },
             },
             {
@@ -333,7 +306,6 @@ fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, MethodEr
 
     match name {
         "debug_inspect_session" => handle_tool_inspect_session(state, &arguments),
-        "debug_inspect_overseer" => handle_tool_inspect_overseer(state, &arguments),
         "debug_inject_message" => handle_tool_inject_message(state, &arguments),
         "debug_cancel_subagent" => handle_tool_cancel_subagent(state, &arguments),
         other => Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
@@ -412,47 +384,6 @@ fn handle_tool_inspect_session(
         "session": session,
         "messages": messages,
     }))
-}
-
-fn handle_tool_inspect_overseer(
-    state: &AppState,
-    arguments: &serde_json::Map<String, Value>,
-) -> Result<Value, MethodError> {
-    let limit = arguments
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map(|n| n as usize);
-    let runs = if let Some(session_id_str) = arguments.get("session_id").and_then(Value::as_str) {
-        let session_id = SessionId::from_str(session_id_str).map_err(|_| {
-            (
-                ERR_INVALID_PARAMS,
-                format!("invalid session_id: {session_id_str}"),
-                None,
-            )
-        })?;
-        if state
-            .db
-            .get_session(&session_id)
-            .map_err(sqlite_error)?
-            .is_none()
-        {
-            return Err((
-                ERR_INVALID_PARAMS,
-                format!("session not found: {session_id}"),
-                None,
-            ));
-        }
-        state
-            .db
-            .list_overseer_runs(Some(&session_id), limit)
-            .map_err(sqlite_error)?
-    } else {
-        state
-            .db
-            .list_overseer_runs(None, limit)
-            .map_err(sqlite_error)?
-    };
-    Ok(serde_json::json!({ "runs": runs }))
 }
 
 fn handle_tool_inject_message(

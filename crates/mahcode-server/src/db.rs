@@ -2,8 +2,8 @@
 //!
 //! [`Database`] wraps a `rusqlite::Connection` in a `std::sync::Mutex` and
 //! provides durable WAL-mode storage for projects, sessions, transcripts
-//! (messages + thinking traces + token usage), tool invocations, and
-//! overseer execution records. Timestamps use Unix epoch integers with
+//! (messages + thinking traces + token usage) and tool invocations.
+//! Timestamps use Unix epoch integers with
 //! seconds, milliseconds, or microseconds depending on the persisted record.
 
 #[path = "db_migrations.rs"]
@@ -31,12 +31,18 @@ mod migration_tests;
 mod session_timestamp_tests;
 #[path = "db_subagent_results.rs"]
 mod subagent_results;
+#[path = "db_watchdog.rs"]
+mod watchdog;
+#[cfg(test)]
+#[path = "db_watchdog_tests.rs"]
+mod watchdog_tests;
+pub(crate) use watchdog::SessionStopSource;
 #[cfg(test)]
 #[path = "db_subagent_results_tests.rs"]
 mod subagent_results_tests;
 
 use mahcode_core::{
-    Message, MessageId, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall,
+    Message, MessageId, Role, Session, SessionId, SessionStatus, TokenUsage,
 };
 
 // ---------------------------------------------------------------------------
@@ -48,7 +54,7 @@ use mahcode_core::{
 /// Every session-owned table references `sessions(id)` with
 /// `ON DELETE CASCADE`, and `sessions` references `projects(id)` with
 /// `ON DELETE CASCADE`, so deleting a project recursively deletes its
-/// sessions, messages, tool calls, and overseer runs. `PRAGMA foreign_keys
+/// sessions, messages, and tool calls. Legacy Overseer data remains inert. `PRAGMA foreign_keys
 /// = ON` must be set on every connection (see [`Database::initialize`]) for
 /// SQLite to enforce them.
 const SCHEMA: &str = "
@@ -125,6 +131,22 @@ CREATE TABLE IF NOT EXISTS api_message_requests (
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     content TEXT NOT NULL,
     created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session_stop_latches (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS watchdog_processing (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS watchdog_stop_reservations (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    reserved_at INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id);
@@ -218,21 +240,6 @@ pub struct ToolCallRecord {
     pub result: Option<String>,
     pub is_error: bool,
     pub duration_ms: Option<u64>,
-    pub created_at: DateTime<Utc>,
-}
-
-/// A persisted overseer run record.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct OverseerRunRecord {
-    pub id: String,
-    pub session_id: SessionId,
-    pub recipe: String,
-    pub trigger: String,
-    pub messages_digested: usize,
-    pub thinking: Option<String>,
-    pub action_taken: String,
-    pub tool_calls: Vec<ToolCall>,
-    pub duration_ms: u64,
     pub created_at: DateTime<Utc>,
 }
 
@@ -396,30 +403,6 @@ fn tool_call_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ToolCallRecor
     })
 }
 
-fn overseer_run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OverseerRunRecord> {
-    // Columns: id(0), session_id(1), recipe(2), trigger(3),
-    // messages_digested(4), thinking(5), action_taken(6), tool_calls(7),
-    // duration_ms(8), created_at(9).
-    let tool_calls: Option<String> = row.get(7)?;
-    let tool_calls = match tool_calls {
-        Some(text) => serde_json::from_str(&text)
-            .map_err(|_| Error::InvalidColumnType(0, "tool_calls".to_string(), Type::Text))?,
-        None => Vec::new(),
-    };
-    Ok(OverseerRunRecord {
-        id: row.get(0)?,
-        session_id: SessionId(row.get(1)?),
-        recipe: row.get(2)?,
-        trigger: row.get(3)?,
-        messages_digested: row.get::<_, i64>(4)? as usize,
-        thinking: row.get(5)?,
-        action_taken: row.get(6)?,
-        tool_calls,
-        duration_ms: row.get::<_, i64>(8)? as u64,
-        created_at: timestamp_to_datetime(row.get::<_, i64>(9)?)?,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // Database
 // ---------------------------------------------------------------------------
@@ -495,7 +478,7 @@ impl Database {
     }
 
     /// Lock the shared connection, panicking if the mutex was poisoned.
-    /// Mirrors the `"overseer lock poisoned"` convention in `mahcode-agent`.
+    /// Mirrors the `"context lock poisoned"` convention in the agent layer.
     fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().expect("database mutex poisoned")
     }
@@ -559,7 +542,7 @@ impl Database {
     }
 
     /// Delete a project and every session owned by it (which recursively
-    /// deletes their messages, tool calls, and overseer runs via
+    /// deletes their messages, tool calls, and inert legacy records via
     /// `ON DELETE CASCADE`).
     pub fn delete_project(&self, id: &str) -> Result<(), ServerError> {
         let conn = self.lock();
@@ -909,77 +892,4 @@ impl Database {
         Ok(changed == 1)
     }
 
-    // ------------------------------------------------------------------
-    // Overseer runs
-    // ------------------------------------------------------------------
-
-    /// Insert an overseer run record.
-    pub fn insert_overseer_run(&self, run: &OverseerRunRecord) -> Result<(), ServerError> {
-        let conn = self.lock();
-        let tool_calls = serde_json::to_string(&run.tool_calls)?;
-        conn.execute(
-            "INSERT INTO overseer_runs (id, session_id, recipe, trigger, messages_digested, thinking, action_taken, tool_calls, duration_ms, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                run.id,
-                run.session_id.0,
-                run.recipe,
-                run.trigger,
-                run.messages_digested as i64,
-                run.thinking,
-                run.action_taken,
-                tool_calls,
-                run.duration_ms as i64,
-                run.created_at.timestamp(),
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// List overseer run records, newest first.
-    ///
-    /// When `session_id` is `Some`, only runs for that session are returned.
-    /// When `limit` is `Some`, at most that many records are returned.
-    pub fn list_overseer_runs(
-        &self,
-        session_id: Option<&SessionId>,
-        limit: Option<usize>,
-    ) -> Result<Vec<OverseerRunRecord>, ServerError> {
-        let conn = self.lock();
-        let rows = match (session_id, limit) {
-            (Some(id), Some(limit)) => {
-                let mut stmt = conn.prepare(
-                    "SELECT id, session_id, recipe, trigger, messages_digested, thinking, action_taken, tool_calls, duration_ms, created_at
-                     FROM overseer_runs WHERE session_id = ?1 ORDER BY created_at DESC LIMIT ?2",
-                )?;
-                stmt.query_map(params![id.0, limit as i64], overseer_run_from_row)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            }
-            (Some(id), None) => {
-                let mut stmt = conn.prepare(
-                    "SELECT id, session_id, recipe, trigger, messages_digested, thinking, action_taken, tool_calls, duration_ms, created_at
-                     FROM overseer_runs WHERE session_id = ?1 ORDER BY created_at DESC",
-                )?;
-                stmt.query_map(params![id.0], overseer_run_from_row)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            }
-            (None, Some(limit)) => {
-                let mut stmt = conn.prepare(
-                    "SELECT id, session_id, recipe, trigger, messages_digested, thinking, action_taken, tool_calls, duration_ms, created_at
-                     FROM overseer_runs ORDER BY created_at DESC LIMIT ?1",
-                )?;
-                stmt.query_map(params![limit as i64], overseer_run_from_row)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            }
-            (None, None) => {
-                let mut stmt = conn.prepare(
-                    "SELECT id, session_id, recipe, trigger, messages_digested, thinking, action_taken, tool_calls, duration_ms, created_at
-                     FROM overseer_runs ORDER BY created_at DESC",
-                )?;
-                stmt.query_map(params![], overseer_run_from_row)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            }
-        };
-        Ok(rows)
-    }
 }

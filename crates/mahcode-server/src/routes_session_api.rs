@@ -320,9 +320,12 @@ pub async fn send_message(
     };
     let report = status_snapshot(&state, session_id)?;
     let tree = session_tree(&state, session_id)?;
-    let pending_reaction = state
-        .db
-        .has_pending_reaction_for_tree(&tree.iter().map(|item| item.id).collect::<Vec<_>>())?;
+    let manually_stopped = state.db.stop_latch_source(&session_id)?
+        == Some(crate::db::SessionStopSource::ManualUser);
+    let pending_reaction = !manually_stopped
+        && state.db.has_pending_reaction_for_tree(
+            &tree.iter().map(|item| item.id).collect::<Vec<_>>(),
+        )?;
     if session.status == SessionStatus::Running
         || report.agents.active_subagents > 0
         || pending_reaction

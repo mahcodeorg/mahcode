@@ -1,6 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.24 delivered.
+**Current Status:** Phase 10 complete — Unit 10.25 delivered.
+
+**Latest Update (2026-11-04):** Unit 10.25 adds project-scoped `.mc/watchdog.md` with optional periodic `frequency`, bounded recent-message context, optional model override, and a built-in policy fallback. The server runs distinct `watching` and `reacting_to_stop` evaluations, strips stored thinking from bounded transcript snapshots, and exposes watchdog-only `send_message` (deferred), `steer_message` (interrupting), `stop_session`, and safe-boundary `compact` actions. Durable manual-stop suppression prevents watchdog and late-child resumption until a new user message; stop handoff and action processing are included in `/wait`. The TUI shows Watchdog status on subscribe and in the header, and reloads watchdog-attributed notes. Retired the Overseer runtime, prompts, REST/MCP history surfaces, and TUI event presentation while retaining legacy database rows and cleaning old sidecars on session deletion. `.mc/compact.md` remains independent; frontend untouched. Adjusted provider discovery coverage to permit unknown context-window metadata while checking known static entries. Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `git diff --check`, and the Rust line-cap scan pass.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)

@@ -401,6 +401,16 @@ pub(crate) async fn dispatch_turn_locked(
     if accepted_inputs.is_empty() && !is_question_resume {
         return;
     }
+    if !is_question_resume
+        && let Err(error) = state.db.clear_stop_latch(&session_id)
+    {
+        publish_error(
+            &state.event_bus,
+            session_id,
+            format!("failed to clear stopped-session latch: {error}"),
+        );
+        return;
+    }
 
     // Keep the user's input in the transcript even when model configuration
     // is invalid. A later send then sees this unanswered message as part of
@@ -446,6 +456,16 @@ pub(crate) async fn dispatch_turn_locked(
             .expect("cancellation map lock poisoned");
         map.insert(session_id, cancel_token.clone());
     }
+    let watchdog_finished = CancellationToken::new();
+    crate::watchdog_runtime::start_for_turn(
+        state.clone(),
+        session_record.parent_session_id.is_none(),
+        session_id,
+        workspace_root.clone(),
+        selected_model_id.clone(),
+        cancel_token.clone(),
+        watchdog_finished.clone(),
+    );
 
     // --- 7. Tool registry ---------------------------------------------------
     let mut tools = ToolRegistry::new();
@@ -581,7 +601,7 @@ pub(crate) async fn dispatch_turn_locked(
     let config = ContextConfig {
         system_prompt: Some(format!("{system_instructions}{selected_skills}")),
         instruction_files: instruction_files(&workspace_root, false),
-        workspace_root,
+        workspace_root: workspace_root.clone(),
         max_context_tokens: model_context_window.unwrap_or(usize::MAX),
         model: Some(normalized_model.clone()),
         opencode_session_id,
@@ -644,6 +664,7 @@ pub(crate) async fn dispatch_turn_locked(
     let turn_result = runner
         .run_turn_with_inputs(accepted_inputs, cancel_token, steer_rx)
         .await;
+    watchdog_finished.cancel();
     state
         .active_steers
         .write()
@@ -815,6 +836,14 @@ pub(crate) async fn dispatch_turn_locked(
             publish_error(&state.event_bus, session_id, errors.join("; "));
         }
     }
+
+    crate::watchdog_runtime::finish_root_turn(
+        state.clone(),
+        session_record.parent_session_id.is_none(),
+        session_record.id,
+        workspace_root.clone(),
+        selected_model_id,
+    );
 }
 
 fn register_web_tools(

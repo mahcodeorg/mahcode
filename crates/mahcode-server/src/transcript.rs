@@ -1,9 +1,8 @@
 //! Structured JSONL transcript engine.
 //!
 //! [`TranscriptManager`] records full step trajectories (prompts, thinking
-//! traces, tool executions, token metrics) and overseer evaluation histories
-//! as append-only JSON Lines files: `<session_id>.jsonl` for steps and
-//! `<session_id>.overseer.jsonl` for overseer runs. Every record is a single
+//! traces, tool executions, token metrics) as append-only JSON Lines files:
+//! `<session_id>.jsonl` for steps. Every record is a single
 //! serialized JSON object terminated by `\n`, so the files are resilient to
 //! concurrent appends and can be read back incrementally. The base directory
 //! is created lazily on the first append.
@@ -54,9 +53,8 @@ pub struct TranscriptEntry {
 
 /// Append-only JSONL transcript store for a single session namespace.
 ///
-/// All step records for a session live in `<base_dir>/<session_id>.jsonl`;
-/// overseer evaluation runs live alongside in
-/// `<base_dir>/<session_id>.overseer.jsonl`. The base directory is created
+/// All step records for a session live in `<base_dir>/<session_id>.jsonl`.
+/// The base directory is created
 /// lazily on the first append.
 #[derive(Clone, Debug)]
 pub struct TranscriptManager {
@@ -76,8 +74,8 @@ impl TranscriptManager {
         self.base_dir.join(format!("{session_id}.jsonl"))
     }
 
-    /// Path of the overseer run log for `session_id`.
-    pub fn overseer_path(&self, session_id: &SessionId) -> PathBuf {
+    /// Legacy sidecar path retained solely for full session deletion cleanup.
+    fn legacy_overseer_path(&self, session_id: &SessionId) -> PathBuf {
         self.base_dir.join(format!("{session_id}.overseer.jsonl"))
     }
 
@@ -121,44 +119,12 @@ impl TranscriptManager {
         Ok(entries)
     }
 
-    /// Append a single overseer run record to
-    /// `<session_id>.overseer.jsonl`.
-    ///
-    /// Creates the base directory on first use. The record is serialized to
-    /// one JSON line terminated by `\n`.
-    pub fn append_overseer_run(
-        &self,
-        session_id: &SessionId,
-        record: &crate::OverseerRunRecord,
-    ) -> Result<(), ServerError> {
-        self.ensure_dir()?;
-        append_json_line(&self.overseer_path(session_id), record)
-    }
-
-    /// Read every overseer run record of
-    /// `<session_id>.overseer.jsonl` in append order (oldest first).
-    ///
-    /// Returns an empty vector when the log file does not yet exist. When
-    /// `limit` is `Some(n)`, only the last `n` records are returned.
-    pub fn read_overseer_runs(
-        &self,
-        session_id: &SessionId,
-        limit: Option<usize>,
-    ) -> Result<Vec<crate::OverseerRunRecord>, ServerError> {
-        let mut records = read_jsonl(&self.overseer_path(session_id))?;
-        if let Some(limit) = limit {
-            let skip = records.len().saturating_sub(limit);
-            records.drain(..skip);
-        }
-        Ok(records)
-    }
-
     /// Remove persisted transcript files for a session tree before deleting its rows.
     pub fn delete_sessions(&self, session_ids: &[SessionId]) -> Result<(), ServerError> {
         for session_id in session_ids {
             for path in [
                 self.session_path(session_id),
-                self.overseer_path(session_id),
+                self.legacy_overseer_path(session_id),
             ] {
                 match fs::remove_file(&path) {
                     Ok(()) => {}

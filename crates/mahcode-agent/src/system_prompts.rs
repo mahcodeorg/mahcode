@@ -1,7 +1,7 @@
 //! Built-in system prompts used by the agent runtime.
 //!
 //! Keep application-authored prompts here so they can be reviewed together.
-//! Prompts loaded from user-authored agent profiles and overseer recipes stay
+//! Prompts loaded from user-authored agent profiles stay
 //! external and are intentionally not represented by these constants.
 
 /// Main manager prompt. Specialized profile details stay out of this prompt and
@@ -77,28 +77,3 @@ pub const DEFAULT_COMPACTION_PROMPT: &str = concat!(
 
 /// Prompt used by the server's interactive `/compact` operation.
 pub const MANUAL_COMPACTION_SYSTEM_PROMPT: &str = DEFAULT_COMPACTION_PROMPT;
-
-/// Default built-in watcher recipe prompt. User-authored recipes override it.
-pub const WATCHER_OVERSEER_PROMPT: &str = r#"# Watcher Overseer
-
-You monitor a coding session for drift and stalls. You are shown the most
-recent conversation messages. If the assistant is making progress toward the
-user's goal, take no action. If the session appears stalled or off-track, use
-the `send_message` tool to poke the user with a brief, tentative nudge. When
-in doubt, take no action."#;
-
-/// Default built-in onstop recipe prompt. User-authored recipes override it.
-pub const ONSTOP_OVERSEER_PROMPT: &str = r#"# Onstop Overseer
-
-You run when a session stops: idle, errored, or just compacted. Decide whether
-the session should be resumed, interrupted, or left alone. Use `interrupt` to
-halt a runaway session, or `send_message` to ask the user how to proceed.
-Otherwise take no action."#;
-
-/// Fallback prompt used when no built-in or user-authored overseer recipe is
-/// selected.
-pub const DEFAULT_OVERSEER_PROMPT: &str = r#"# Overseer
-
-You are an unopinionated meta-supervisor for this session. Review the recent
-conversation messages and decide whether any action is needed. When in doubt,
-take no action."#;

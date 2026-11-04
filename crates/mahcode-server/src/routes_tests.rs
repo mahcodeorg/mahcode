@@ -26,7 +26,7 @@ mod model_metadata_tests;
 #[path = "routes_subagent_tests.rs"]
 mod subagent_tests;
 use super::{
-    AppState, Database, OverseerRunRecord, TranscriptEntry, TranscriptManager, build_router,
+    AppState, Database, TranscriptEntry, TranscriptManager, build_router,
 };
 use crate::SessionRecord;
 
@@ -681,86 +681,25 @@ async fn cancel_endpoint_triggers_registered_cancellation() {
     );
     assert!(token.is_cancelled(), "registered token is cancelled");
 
-    // Cancelling a session with no registered token is 404.
+    let idle_session = seed_session(&harness.router, &project_id, "idle-cancellable").await;
+    let idle_session = SessionId::from_str(&idle_session).expect("session id is a uuid");
+    let body = response_json(
+        &harness.router,
+        Method::POST,
+        &format!("/api/sessions/{idle_session}/cancel"),
+        None,
+    ).await;
+    assert_eq!(body.get("cancelled").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        harness.state.db.stop_latch_source(&idle_session).unwrap(),
+        Some(crate::db::SessionStopSource::ManualUser),
+    );
+
+    // Unknown sessions remain a not-found error.
     let status = request_status(
         &harness.router,
         Method::POST,
         &format!("/api/sessions/{UNKNOWN_ID}/cancel"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-// ---------------------------------------------------------------------------
-// Overseer runs
-// ---------------------------------------------------------------------------
-
-#[tokio::test]
-async fn overseer_run_endpoint_returns_persisted_records() {
-    let harness = harness().await;
-    let project_id = seed_project(&harness.router, "/tmp/proj", "Proj").await;
-    let session_id = seed_session(&harness.router, &project_id, "overseer").await;
-    let session_id = SessionId::from_str(&session_id).expect("session id is a uuid");
-
-    let run = OverseerRunRecord {
-        id: "run-001".to_string(),
-        session_id,
-        recipe: "watcher".to_string(),
-        trigger: "turn_completed".to_string(),
-        messages_digested: 12,
-        thinking: Some("weighing options".to_string()),
-        action_taken: "none".to_string(),
-        tool_calls: Vec::new(),
-        duration_ms: 42,
-        created_at: Utc::now(),
-    };
-    harness
-        .db
-        .insert_overseer_run(&run)
-        .expect("run is inserted");
-
-    let body = response_json(
-        &harness.router,
-        Method::GET,
-        &format!("/api/sessions/{session_id}/overseer/runs"),
-        None,
-    )
-    .await;
-    let list = body.as_array().expect("overseer runs response is an array");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].get("id").and_then(Value::as_str), Some("run-001"));
-    assert_eq!(
-        list[0].get("recipe").and_then(Value::as_str),
-        Some("watcher")
-    );
-    assert_eq!(
-        list[0].get("trigger").and_then(Value::as_str),
-        Some("turn_completed")
-    );
-    assert_eq!(
-        list[0].get("messages_digested").and_then(Value::as_u64),
-        Some(12)
-    );
-
-    // The `limit` query param caps the result set.
-    let body = response_json(
-        &harness.router,
-        Method::GET,
-        &format!("/api/sessions/{session_id}/overseer/runs?limit=0"),
-        None,
-    )
-    .await;
-    assert!(
-        body.as_array().expect("array").is_empty(),
-        "limit 0 is empty"
-    );
-
-    // Overseer runs of an unknown session are 404.
-    let status = request_status(
-        &harness.router,
-        Method::GET,
-        &format!("/api/sessions/{UNKNOWN_ID}/overseer/runs"),
         None,
     )
     .await;

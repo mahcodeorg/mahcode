@@ -18,6 +18,11 @@ pub(crate) fn recover_interrupted_sessions(db: &Database) -> Result<usize, Serve
         "UPDATE pending_subagent_results SET reaction_started_at = ?1 WHERE reacted_at IS NULL AND parent_session_id IN (SELECT id FROM sessions WHERE status = 'running')",
         params![Utc::now().timestamp()],
     )?;
+    // Watchdog jobs are process-local. Drop stale in-flight markers instead
+    // of replaying a tool/action after restart; user-visible notes already
+    // persisted in the transcript remain inert until a new turn is requested.
+    tx.execute("DELETE FROM watchdog_processing", params![])?;
+    tx.execute("DELETE FROM watchdog_stop_reservations", params![])?;
     let count = tx.execute(
         "UPDATE sessions SET status = 'faulted', updated_at = ?1, status_changed_at = ?1 WHERE status = 'running'",
         params![Utc::now().timestamp_micros()],

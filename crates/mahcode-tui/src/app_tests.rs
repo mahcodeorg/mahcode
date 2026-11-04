@@ -204,32 +204,6 @@ fn server_events_track_subagents() {
 }
 
 #[test]
-fn overseer_action_events_remain_generic_transcript_content() {
-    let mut app = App::new();
-    let session = SessionId::new();
-
-    app.handle_server_message(
-        WsServerMessage::Subscribed {
-            session_id: Some(session),
-        },
-        &ws_sender(),
-    );
-
-    app.handle_server_message(
-        WsServerMessage::Event(SystemEvent::OverseerActionTaken {
-            session_id: session,
-            recipe: "watcher".to_string(),
-            action: "send_message (poke)".to_string(),
-        }),
-        &ws_sender(),
-    );
-    assert!(matches!(
-        app.transcript.items().last(),
-        Some(TranscriptItem::System(message)) if message == "Action taken: send_message (poke)"
-    ));
-}
-
-#[test]
 fn unknown_server_messages_are_no_ops() {
     let mut app = App::new();
     app.handle_server_message(
@@ -978,3 +952,6 @@ fn input_navigation_keys_move_cursor_and_delete_words() {
     );
     assert_eq!(app.input.buffer, "");
 }
+
+#[path = "app_watchdog_tests.rs"]
+mod watchdog_tests;

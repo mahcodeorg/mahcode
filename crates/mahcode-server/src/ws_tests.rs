@@ -240,6 +240,19 @@ async fn subscribe_acknowledges_and_filters_events() {
         matches!(ack_b, ServerMessage::Subscribed { session_id } if session_id == Some(session_b)),
         "unexpected: {ack_b:?}"
     );
+    for (reader, session_id) in [(&mut read_a, session_a), (&mut read_b, session_b)] {
+        let initial_status: ServerMessage =
+            serde_json::from_str(&read_text(reader).await).expect("watchdog status is JSON");
+        assert!(matches!(
+            initial_status,
+            ServerMessage::Event(SystemEvent::WatchdogStatus {
+                session_id: actual,
+                enabled: false,
+                frequency_seconds: None,
+                running: false,
+            }) if actual == session_id
+        ));
+    }
 
     // Publish an event for session A.
     bus.publish(SystemEvent::ThinkingDelta {
@@ -363,6 +376,10 @@ async fn subscribe_restores_persisted_child_event_routing_and_clears_old_childre
         serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
         ServerMessage::Subscribed { session_id: Some(id) } if id == parent.id
     ));
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Event(SystemEvent::WatchdogStatus { session_id, .. }) if session_id == parent.id
+    ));
 
     bus.publish(SystemEvent::ThinkingDelta {
         session_id: child.id,
@@ -388,6 +405,10 @@ async fn subscribe_restores_persisted_child_event_routing_and_clears_old_childre
     assert!(matches!(
         serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
         ServerMessage::Subscribed { session_id: Some(id) } if id == other_parent.id
+    ));
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Event(SystemEvent::WatchdogStatus { session_id, .. }) if session_id == other_parent.id
     ));
     bus.publish(SystemEvent::ThinkingDelta {
         session_id: child.id,
@@ -424,7 +445,16 @@ async fn unfiltered_client_receives_all_events() {
 #[tokio::test]
 async fn cancel_command_cancels_session_token() {
     let (state, _bus) = test_state();
-    let session_id = SessionId::new();
+    let project_id = "project-ws-cancel";
+    state.db.insert_project(&ProjectRecord {
+        id: project_id.into(),
+        path: "/tmp/ws-cancel".into(),
+        name: "ws cancel".into(),
+        created_at: Utc::now(),
+    }).unwrap();
+    let session = Session::new("Code", project_id, None);
+    let session_id = session.id;
+    state.db.insert_session(&session).unwrap();
     let token = CancellationToken::new();
     state
         .active_cancellations
@@ -449,6 +479,36 @@ async fn cancel_command_cancels_session_token() {
     .await
     .is_ok();
     assert!(cancelled, "cancellation token must be cancelled");
+}
+
+#[tokio::test]
+async fn cancel_command_records_latch_without_active_token() {
+    let (state, _bus) = test_state();
+    let db = Arc::clone(&state.db);
+    let project_id = "project-ws-idle-cancel";
+    db.insert_project(&ProjectRecord {
+        id: project_id.into(),
+        path: "/tmp/ws-idle-cancel".into(),
+        name: "ws idle cancel".into(),
+        created_at: Utc::now(),
+    }).unwrap();
+    let session = Session::new("Code", project_id, None);
+    let session_id = session.id;
+    db.insert_session(&session).unwrap();
+
+    let url = serve(state).await;
+    let (mut write, _read) = connect(&url).await.split();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Cancel { session_id }).expect("cancel serializes"),
+    ).await;
+
+    let latched = tokio::time::timeout(Duration::from_secs(5), async {
+        while db.stop_latch_source(&session_id).unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.is_ok();
+    assert!(latched, "manual interruption is retained without a registered token");
 }
 
 #[tokio::test]

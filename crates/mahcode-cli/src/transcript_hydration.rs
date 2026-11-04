@@ -69,6 +69,10 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
             // estimated size is not provider-reported session usage.
             continue;
         }
+        if message.role == Role::System && is_visible_watchdog_note(&message.content) {
+            app.transcript.push(TranscriptItem::System(message.content));
+            continue;
+        }
         if message.role == Role::Assistant
             && let Some(usage) = message.token_usage.as_ref()
         {
@@ -208,6 +212,10 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
     }
     app.transcript.scroll_to_bottom();
     completed_children.into_iter().collect()
+}
+
+fn is_visible_watchdog_note(content: &str) -> bool {
+    content.starts_with("[Watchdog follow-up]") || content.starts_with("[Watchdog steer]")
 }
 
 pub(crate) fn reconcile_subagent_results(

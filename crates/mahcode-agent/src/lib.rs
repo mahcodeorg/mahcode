@@ -5,8 +5,8 @@
 //!
 //! This crate turns a [`Session`](mahcode_core::Session) and its message
 //! history into provider [`CompletionRequest`](mahcode_provider::CompletionRequest)s,
-//! drives the step loop, manages child subagents, and coordinates the
-//! overseer. It depends only on [`mahcode-core`], [`mahcode-tools`], and
+//! drives the step loop, manages child subagents, and coordinates context
+//! compaction. It depends only on [`mahcode-core`], [`mahcode-tools`], and
 //! [`mahcode-provider`] — never on a vendor SDK.
 
 pub mod agent_registry;
@@ -17,11 +17,12 @@ pub mod compactor;
 pub mod context;
 pub mod discovery;
 pub mod error;
-pub mod overseer;
 pub mod runner;
 pub mod skill_tool;
 pub mod subagent;
 pub mod system_prompts;
+pub mod watchdog;
+pub mod watchdog_config;
 
 pub use agent_registry::{AgentInfo, AgentProfile, AgentRegistry};
 pub use agent_tool::AgentTool;
@@ -33,12 +34,13 @@ pub use compaction_config::{CompactionSettings, CompactionSettingsError};
 pub use compactor::{CompactionResult, CompactionTrigger, CompactorConfig, ContextCompactor};
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
-pub use overseer::{OverseerConfig, OverseerEngine, OverseerRecipe, OverseerRunRecord};
 pub use runner::{
     CancellationToken, PreparedSteerInput, RunnerConfig, SessionRunner, SteerInput, TurnResult,
 };
 pub use skill_tool::SkillTool;
 pub use subagent::SubagentTool;
+pub use watchdog::{WatchdogEvaluation, WatchdogEvaluationRequest, WatchdogEvaluator};
+pub use watchdog_config::{WatchdogMode, WatchdogSettings, WatchdogSettingsError};
 
 pub use mahcode_core::{Message, MessageId, Role, Session, SessionId, TokenUsage, ToolDefinition};
 
@@ -48,8 +50,6 @@ mod compactor_tests;
 mod context_tests;
 #[cfg(test)]
 mod lib_tests;
-#[cfg(test)]
-mod overseer_tests;
 #[cfg(test)]
 mod runner_tests;
 #[cfg(test)]

@@ -163,6 +163,28 @@ pub enum SystemEvent {
         /// The new status.
         status: SessionStatus,
     },
+    /// Current project watchdog enablement and processing state.
+    WatchdogStatus {
+        /// Root session whose watchdog is reported.
+        session_id: SessionId,
+        /// Whether `.mc/watchdog.md` exists and parses successfully.
+        enabled: bool,
+        /// Periodic interval in seconds; `None` means stop-only.
+        frequency_seconds: Option<u64>,
+        /// Whether an evaluation or its follow-up is processing.
+        running: bool,
+    },
+    /// A watchdog-authored continuation note persisted to the transcript.
+    WatchdogMessage {
+        /// Session receiving the note.
+        session_id: SessionId,
+        /// Persisted message identifier.
+        message_id: MessageId,
+        /// Note kind such as `follow-up` or `steer`.
+        kind: String,
+        /// Watchdog-authored content.
+        content: String,
+    },
     /// A recoverable or fatal error was observed.
     ErrorOccurred {
         /// Session the error is associated with, if any.
@@ -205,36 +227,14 @@ pub enum SystemEvent {
         /// Estimated token count after compaction.
         tokens_after: usize,
     },
-    /// An overseer recipe evaluation finished for a session.
-    OverseerRunCompleted {
-        /// Session the recipe ran against.
-        session_id: SessionId,
-        /// Recipe name, e.g. `"watcher"`, `"onstop"`, `"compact"`.
-        recipe: String,
-        /// Human-readable description of the action taken.
-        action_taken: String,
-        /// Wall-clock duration of the run in milliseconds.
-        duration_ms: u64,
-    },
-    /// An overseer recipe took a concrete action (invoked a tool).
-    OverseerActionTaken {
-        /// Session the action is associated with.
-        session_id: SessionId,
-        /// Recipe that produced the action.
-        recipe: String,
-        /// Action description, e.g. `"send_message (poke)"` or `"interrupt"`.
-        action: String,
-    },
-    /// A runner turn completed for a session: consumed by the overseer's
-    /// background listener and the TUI to finalize the running animation.
+    /// A runner turn completed for a session; the TUI finalizes its animation.
     TurnCompleted {
         /// Session whose turn completed.
         session_id: SessionId,
         /// Wall-clock duration of the turn in milliseconds.
         duration_ms: u64,
     },
-    /// A session has been idle with no activity: consumed by the overseer's
-    /// background listener to trigger `onstop.md` recovery.
+    /// A session has been idle with no activity.
     SessionIdle {
         /// Idle session.
         session_id: SessionId,

@@ -91,22 +91,6 @@ fn harness() -> Harness {
     }
 }
 
-fn seed_overseer_run(db: &Database, session_id: &SessionId) {
-    db.insert_overseer_run(&crate::OverseerRunRecord {
-        id: "run-mcp-001".to_string(),
-        session_id: *session_id,
-        recipe: "review".to_string(),
-        trigger: "manual".to_string(),
-        messages_digested: 3,
-        thinking: None,
-        action_taken: "nothing".to_string(),
-        tool_calls: Vec::new(),
-        duration_ms: 42,
-        created_at: Utc::now(),
-    })
-    .expect("seed overseer run");
-}
-
 // ---------------------------------------------------------------------------
 // Request helper
 // ---------------------------------------------------------------------------
@@ -188,7 +172,7 @@ fn resources_list() {
         .collect();
     assert!(uris.contains(&"mahcode://sessions"));
     assert!(uris.contains(&"mahcode://transcript/{session_id}"));
-    assert!(uris.contains(&"mahcode://overseer/runs"));
+    assert!(!uris.contains(&"mahcode://overseer/runs"));
     let mime_types: Vec<&str> = resources
         .iter()
         .filter_map(|r| r.get("mimeType").and_then(Value::as_str))
@@ -217,26 +201,6 @@ fn resources_read_sessions() {
     assert_eq!(
         sessions[0].get("agent").and_then(Value::as_str),
         Some("claude")
-    );
-}
-
-#[test]
-fn resources_read_overseer_runs() {
-    let harness = harness();
-    seed_overseer_run(&harness.state.db, &test_session_id());
-    let resp = mcp(
-        &harness.state,
-        "resources/read",
-        Some(serde_json::json!({ "uri": "mahcode://overseer/runs" })),
-    );
-
-    let runs = result_of(&resp)
-        .as_array()
-        .expect("overseer runs response is a JSON array");
-    assert_eq!(runs.len(), 1);
-    assert_eq!(
-        runs[0].get("id").and_then(Value::as_str),
-        Some("run-mcp-001")
     );
 }
 
@@ -291,14 +255,13 @@ fn tools_list() {
         .get("tools")
         .and_then(Value::as_array)
         .expect("tools is an array");
-    assert_eq!(tools.len(), 4);
+    assert_eq!(tools.len(), 3);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|t| t.get("name").and_then(Value::as_str))
         .collect();
     for expected in [
         "debug_inspect_session",
-        "debug_inspect_overseer",
         "debug_inject_message",
         "debug_cancel_subagent",
     ] {
@@ -404,43 +367,6 @@ fn tools_call_debug_inspect_session_limits_messages() {
         messages[0].get("content").and_then(Value::as_str),
         Some("two")
     );
-}
-
-#[test]
-fn tools_call_debug_inspect_overseer() {
-    let harness = harness();
-    let session_id = test_session_id();
-    seed_overseer_run(&harness.state.db, &session_id);
-
-    // scoped to a session.
-    let resp = mcp(
-        &harness.state,
-        "tools/call",
-        Some(serde_json::json!({
-            "name": "debug_inspect_overseer",
-            "arguments": { "session_id": TEST_SESSION_ID_STR, "limit": 1 },
-        })),
-    );
-    let runs = result_of(&resp)
-        .get("runs")
-        .and_then(Value::as_array)
-        .expect("inspect returns runs list");
-    assert_eq!(runs.len(), 1);
-
-    // unscoped: all runs across sessions.
-    let resp = mcp(
-        &harness.state,
-        "tools/call",
-        Some(serde_json::json!({
-            "name": "debug_inspect_overseer",
-            "arguments": {},
-        })),
-    );
-    let runs = result_of(&resp)
-        .get("runs")
-        .and_then(Value::as_array)
-        .expect("inspect returns runs list");
-    assert_eq!(runs.len(), 1);
 }
 
 #[test]

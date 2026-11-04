@@ -1,7 +1,7 @@
 //! Agent-layer errors.
 //!
 //! Every failure raised by the agent layer (session runner, context
-//! assembler, compaction, subagents, overseer) funnels through this enum
+//! assembler, compaction, subagents, watchdog evaluation) funnels through this enum
 //! so callers can match on structured variants instead of string-matching
 //! error messages.
 
@@ -49,9 +49,6 @@ pub enum AgentError {
     #[error("subagent error: {0}")]
     SubagentError(String),
 
-    /// The overseer (plan/step reviewer) failed.
-    #[error("overseer error: {0}")]
-    OverseerError(String),
 
     /// An I/O failure (reading instruction files, writing session state).
     #[error("I/O error: {0}")]

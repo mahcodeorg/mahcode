@@ -2,7 +2,7 @@
 //!
 //! [`build_router`] assembles an [`axum::Router`] from [`AppState`] and
 //! registers every REST endpoint: health, projects, sessions, messages,
-//! JSONL transcripts, session cancellation, overseer runs, and the
+//! JSONL transcripts, session cancellation, and the
 //! model/agent registry.
 //!
 //! Every handler returns `Result<T, ServerError>`; [`ServerError`]s are
@@ -37,7 +37,7 @@ pub use crate::routes_web::{normalized_search_results, normalized_web_fetch_resp
 use crate::web_provider::WebProvider;
 use crate::ws::ws_handler;
 use crate::{
-    Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, TranscriptEntry,
+    Database, MessageRecord, ProjectRecord, SessionRecord, TranscriptEntry,
     TranscriptManager, assets::static_handler, permissions::PermissionCoordinator,
 };
 use mahcode_agent::{CancellationToken, ChildControlRegistry, SkillRegistry, SteerInput};
@@ -221,7 +221,6 @@ fn build_unprotected_router(state: AppState) -> Router {
         )
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
-        .route("/api/sessions/{id}/overseer/runs", get(list_overseer_runs))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
         .route("/api/models", get(list_models))
@@ -498,6 +497,12 @@ async fn cancel_session(
     Path(id): Path<String>,
 ) -> Result<Json<CancelResponse>, ServerError> {
     let session_id = parse_session_id(&id)?;
+    if state.db.get_session(&session_id)?.is_none() {
+        return Err(ServerError::NotFoundSession(id));
+    }
+    state
+        .db
+        .set_stop_latch(&session_id, crate::db::SessionStopSource::ManualUser)?;
     let token = {
         let map = state
             .active_cancellations
@@ -505,50 +510,19 @@ async fn cancel_session(
             .expect("cancellation lock poisoned");
         map.get(&session_id).cloned()
     };
-    match token {
-        Some(token) => {
-            token.cancel();
-            Ok(Json(CancelResponse {
-                cancelled: true,
-                session_id: id,
-            }))
-        }
-        None => Err(ServerError::NotFoundSession(id)),
+    if let Some(token) = token {
+        token.cancel();
     }
+    Ok(Json(CancelResponse {
+        cancelled: true,
+        session_id: id,
+    }))
 }
 
 #[derive(Serialize)]
 pub struct CancelResponse {
     pub cancelled: bool,
     pub session_id: String,
-}
-
-// ---------------------------------------------------------------------------
-// Overseer runs
-// ---------------------------------------------------------------------------
-
-/// Query parameters for `GET /api/sessions/:id/overseer/runs`.
-#[derive(Deserialize, Default)]
-pub struct OverseerRunsQuery {
-    #[serde(default)]
-    pub limit: Option<usize>,
-}
-
-/// `GET /api/sessions/:id/overseer/runs` — query overseer run history,
-/// newest first, optionally capped by `limit`.
-async fn list_overseer_runs(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Query(query): Query<OverseerRunsQuery>,
-) -> Result<Json<Vec<OverseerRunRecord>>, ServerError> {
-    let session_id = parse_session_id(&id)?;
-    if state.db.get_session(&session_id)?.is_none() {
-        return Err(ServerError::NotFoundSession(id));
-    }
-    let runs = state
-        .db
-        .list_overseer_runs(Some(&session_id), query.limit)?;
-    Ok(Json(runs))
 }
 
 // ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@ use tempfile::tempdir;
 use super::*;
 use crate::db::{MessageInsertResult, PendingSubagentResult};
 use mahcode_core::{
-    Message, MessageId, Role, Session, SessionId, SessionStatus, TokenUsage, ToolCall,
+    Message, MessageId, Role, Session, SessionId, SessionStatus, TokenUsage,
 };
 
 const PROJECT_PATH: &str = "/tmp/mahcode-demo";
@@ -743,85 +743,6 @@ fn tool_call_list_preserves_insertion_order_for_same_turn_calls() {
 }
 
 // ---------------------------------------------------------------------------
-// Overseer runs
-// ---------------------------------------------------------------------------
-
-#[test]
-fn test_overseer_run_persistence() {
-    let db = Database::open_in_memory().expect("in-memory database opens");
-    db.insert_project(&test_project()).expect("insert project");
-    let session = test_session("proj-001", None);
-    db.insert_session(&session).expect("insert session");
-
-    let run = OverseerRunRecord {
-        id: "or-001".to_string(),
-        session_id: session.id,
-        recipe: "watcher".to_string(),
-        trigger: "message_count:30".to_string(),
-        messages_digested: 30,
-        thinking: Some("The session looks stalled on the edit step.".to_string()),
-        action_taken: "send_message (poke)".to_string(),
-        tool_calls: vec![ToolCall {
-            id: "tc-watch".to_string(),
-            name: "send_message".to_string(),
-            arguments: serde_json::json!({ "message": "are you stuck?" }),
-        }],
-        duration_ms: 1_250,
-        created_at: Utc::now(),
-    };
-    db.insert_overseer_run(&run).expect("insert overseer run");
-
-    // Filter by session.
-    let by_session = db
-        .list_overseer_runs(Some(&session.id), None)
-        .expect("list overseer runs by session");
-    assert_eq!(by_session.len(), 1);
-    let got = &by_session[0];
-    assert_eq!(got.id, "or-001");
-    assert_eq!(got.session_id, session.id);
-    assert_eq!(got.recipe, "watcher");
-    assert_eq!(got.trigger, "message_count:30");
-    assert_eq!(got.messages_digested, 30);
-    assert_eq!(got.action_taken, "send_message (poke)");
-    assert_eq!(
-        got.tool_calls,
-        vec![ToolCall {
-            id: "tc-watch".to_string(),
-            name: "send_message".to_string(),
-            arguments: serde_json::json!({ "message": "are you stuck?" }),
-        }]
-    );
-    assert_eq!(got.duration_ms, 1_250);
-
-    // Other session returns nothing.
-    let other = SessionId::new();
-    let empty = db
-        .list_overseer_runs(Some(&other), None)
-        .expect("list overseer runs for other session");
-    assert!(empty.is_empty());
-
-    // No session filter returns everything.
-    let all = db
-        .list_overseer_runs(None, None)
-        .expect("list all overseer runs");
-    assert_eq!(all.len(), 1);
-
-    // Limit truncates newest first.
-    let run2 = OverseerRunRecord {
-        id: "or-002".to_string(),
-        created_at: run.created_at + Duration::seconds(1),
-        ..run.clone()
-    };
-    db.insert_overseer_run(&run2)
-        .expect("insert second overseer run");
-    let limited = db
-        .list_overseer_runs(None, Some(1))
-        .expect("list overseer runs limited");
-    assert_eq!(limited.len(), 1);
-    assert_eq!(limited[0].id, "or-002"); // newest first
-}
-
-// ---------------------------------------------------------------------------
 // Foreign key cascade: project deletion deletes sessions and everything
 // owned by them
 // ---------------------------------------------------------------------------
@@ -859,20 +780,6 @@ fn test_foreign_key_cascade_deletes_project_tree() {
     };
     db.insert_tool_call(&call).expect("insert tool call");
 
-    let run = OverseerRunRecord {
-        id: "or-001".to_string(),
-        session_id,
-        recipe: "compact".to_string(),
-        trigger: "post_compaction".to_string(),
-        messages_digested: 5,
-        thinking: None,
-        action_taken: "none (on track)".to_string(),
-        tool_calls: vec![],
-        duration_ms: 100,
-        created_at: Utc::now(),
-    };
-    db.insert_overseer_run(&run).expect("insert overseer run");
-
     // Sanity: the whole tree exists before deletion.
     assert!(db.get_session(&session_id).expect("get session").is_some());
     assert_eq!(
@@ -885,15 +792,7 @@ fn test_foreign_key_cascade_deletes_project_tree() {
             .len(),
         1
     );
-    assert_eq!(
-        db.list_overseer_runs(Some(&session_id), None)
-            .expect("list overseer runs")
-            .len(),
-        1
-    );
-
-    // Delete the project: sessions, messages, tool calls, and overseer
-    // runs cascade away (ON DELETE CASCADE on every session-owned table).
+    // Delete the project: sessions, messages, and tool calls cascade away.
     db.delete_project(&project.id).expect("delete project");
     assert!(
         db.get_project_by_id(&project.id)
@@ -909,11 +808,6 @@ fn test_foreign_key_cascade_deletes_project_tree() {
     assert!(
         db.list_tool_calls(&session_id)
             .expect("list tool calls")
-            .is_empty()
-    );
-    assert!(
-        db.list_overseer_runs(Some(&session_id), None)
-            .expect("list overseer runs")
             .is_empty()
     );
 

@@ -127,7 +127,12 @@ impl App {
         } else {
             HEADER_DISCONNECTED_DOT
         };
-        let left_width = (2usize.saturating_add(self.session_title.len()))
+        let watchdog_label = if self.watchdog_enabled {
+            if self.watchdog_running { "  · Watchdog ◌".to_string() }
+            else if let Some(seconds) = self.watchdog_frequency_seconds { format!("  · Watchdog {}s", seconds) }
+            else { "  · Watchdog on stop".to_string() }
+        } else { String::new() };
+        let left_width = (2usize.saturating_add(self.session_title.len()).saturating_add(watchdog_label.len()))
             .min(areas.header.width as usize) as u16;
         Paragraph::new(Line::from(vec![
             Span::styled("●", Style::default().fg(dot_color)),
@@ -138,6 +143,7 @@ impl App {
                     .fg(HEADER_TITLE_FG)
                     .add_modifier(Modifier::BOLD),
             ),
+            Span::styled(watchdog_label, Style::default().fg(self.theme.text_muted)),
         ]))
         .render(
             Rect::new(areas.header.x, areas.header.y, left_width, 1),

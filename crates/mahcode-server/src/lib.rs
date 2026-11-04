@@ -5,13 +5,13 @@
 //! This crate delivers the centralized SQLite persistence engine
 //! ([`Database`]) — durable WAL-mode storage for projects, sessions,
 //! transcripts (messages + thinking traces + token usage), tool
-//! invocations, and overseer execution records — plus the structured
+//! invocations — plus the structured
 //! [`ServerError`] type every server-layer failure funnels through.
 //!
 //! On top of persistence, this crate exposes:
 //! - an Axum HTTP router ([`build_router`]) serving REST endpoints for
 //!   projects, sessions, messages, JSONL transcripts, session
-//!   cancellation, overseer runs, and the model/agent registry, driven by
+//!   cancellation, and the model/agent registry, driven by
 //!   shared [`AppState`];
 //! - a WebSocket event multiplexer ([`ws::ws_handler`]) streaming daemon
 //!   events to connected clients;
@@ -45,11 +45,14 @@ pub(crate) mod routes_web;
 pub mod transcript;
 pub mod web_provider;
 pub(crate) mod web_tools;
+mod watchdog_context;
+mod watchdog_tools;
+mod watchdog_runtime;
 pub mod ws;
 
 pub use daemon::{DaemonConfig, PidFile, default_data_dir, start_server};
 pub use db::{
-    Database, MessageRecord, OverseerRunRecord, ProjectRecord, SessionRecord, ToolCallRecord,
+    Database, MessageRecord, ProjectRecord, SessionRecord, ToolCallRecord,
 };
 pub(crate) use db_recovery::recover_interrupted_sessions;
 pub use dispatch::dispatch_turn;

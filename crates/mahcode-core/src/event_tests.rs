@@ -103,16 +103,17 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             tokens_before: 42_000,
             tokens_after: 12_000,
         },
-        SystemEvent::OverseerRunCompleted {
+        SystemEvent::WatchdogStatus {
             session_id,
-            recipe: "watcher".to_string(),
-            action_taken: "none (on track)".to_string(),
-            duration_ms: 42,
+            enabled: true,
+            frequency_seconds: Some(600),
+            running: true,
         },
-        SystemEvent::OverseerActionTaken {
+        SystemEvent::WatchdogMessage {
             session_id,
-            recipe: "onstop".to_string(),
-            action: "interrupt".to_string(),
+            message_id,
+            kind: "follow-up".to_string(),
+            content: "Continue the recent work.".to_string(),
         },
         SystemEvent::TurnCompleted {
             session_id,

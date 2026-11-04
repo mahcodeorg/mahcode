@@ -39,6 +39,32 @@ const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
+    dispatch_compact_locked(state, session_id, model, None).await;
+}
+
+/// Run a watchdog queued compaction only if its evaluation epoch is still current.
+pub(crate) async fn dispatch_watchdog_compact(
+    state: AppState,
+    session_id: SessionId,
+    model: Option<String>,
+    epoch: u64,
+    expected_settings: mahcode_agent::WatchdogSettings,
+) {
+    let lock = state.db.turn_lock(session_id);
+    let _guard = lock.lock().await;
+    let validation = WatchdogCompactValidation { epoch, expected_settings };
+    if !watchdog_compact_is_current(&state, session_id, &validation) {
+        return;
+    }
+    dispatch_compact_locked(state, session_id, model, Some(validation)).await;
+}
+
+async fn dispatch_compact_locked(
+    state: AppState,
+    session_id: SessionId,
+    model: Option<String>,
+    watchdog_validation: Option<WatchdogCompactValidation>,
+) {
     let session_record = match load_or_create_session(&state, session_id, "Compacted Session") {
         Ok((record, _)) => record,
         Err(error) => {
@@ -340,6 +366,20 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
     }
 
     if continue_after_compaction {
+        if watchdog_validation.as_ref().is_some_and(|validation| {
+            !watchdog_compact_is_current(&state, session_id, validation)
+        }) {
+            let _ = state.db.finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
+            let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
+                session_id,
+                duration_ms: turn_start.elapsed().as_millis() as u64,
+            });
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                session_id,
+                status: SessionStatus::Idle,
+            });
+            return;
+        }
         crate::dispatch::dispatch_turn_locked(
             state.clone(),
             session_id,
@@ -367,6 +407,36 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
     });
 }
 
+struct WatchdogCompactValidation {
+    epoch: u64,
+    expected_settings: mahcode_agent::WatchdogSettings,
+}
+
+fn watchdog_compact_is_current(
+    state: &AppState,
+    session_id: SessionId,
+    validation: &WatchdogCompactValidation,
+) -> bool {
+    use mahcode_core::Role;
+
+    if state.db.stop_latch_source(&session_id).ok().flatten()
+        == Some(crate::db::SessionStopSource::ManualUser)
+    {
+        return false;
+    }
+    let Ok(Some(session)) = state.db.get_session(&session_id) else { return false };
+    let Ok(Some(project)) = state.db.get_project_by_id(&session.project_id) else { return false };
+    let root = std::path::PathBuf::from(project.path);
+    if mahcode_agent::WatchdogSettings::load(&root).ok().flatten().as_ref()
+        != Some(&validation.expected_settings)
+    {
+        return false;
+    }
+    let Ok(messages) = state.db.list_messages(&session_id) else { return false };
+    u64::try_from(messages.iter().filter(|message| message.role == Role::User).count()).ok()
+        == Some(validation.epoch)
+}
+
 fn mark_compaction_faulted(state: &AppState, session_id: SessionId) {
     let _ = state
         .db
@@ -376,3 +446,7 @@ fn mark_compaction_faulted(state: &AppState, session_id: SessionId) {
         status: SessionStatus::Faulted,
     });
 }
+
+#[cfg(test)]
+#[path = "dispatch_compact_tests.rs"]
+mod tests;

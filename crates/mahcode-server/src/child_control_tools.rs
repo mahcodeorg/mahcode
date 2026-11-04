@@ -1,7 +1,6 @@
 //! Manager-facing tools for inspecting and controlling descendant sessions.
 //!
-//! This factory is also intended for Overseer registries so both callers use
-//! the same identity checks, live-control registry, and transcript storage.
+//! The registry enforces child identity checks and shares live-control state.
 
 use std::sync::Arc;
 
@@ -22,7 +21,7 @@ const MAX_ERROR_CHILD_IDS: usize = 10;
 const MAX_INSPECTION_OUTPUT_BYTES: usize = 64 * 1024;
 const INSPECTION_TRUNCATION_MARKER: &str = "…[truncated]";
 
-/// Build the same child-control tool surface for a manager or Overseer.
+/// Build the child-control tool surface for a session manager.
 pub fn child_control_tools(
     registry: ChildControlRegistry,
     db: Arc<Database>,

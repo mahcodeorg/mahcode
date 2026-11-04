@@ -45,10 +45,6 @@ fn test_agent_error_display_strings() {
         "subagent error: child crashed"
     );
     assert_eq!(
-        AgentError::OverseerError("plan rejected".to_string()).to_string(),
-        "overseer error: plan rejected"
-    );
-    assert_eq!(
         AgentError::ContextTooLarge {
             current_tokens: 12_000,
             max_tokens: 8_192,
