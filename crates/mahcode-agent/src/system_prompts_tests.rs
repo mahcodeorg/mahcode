@@ -60,6 +60,62 @@ fn agent_authoring_skill_separates_profile_creation_from_running_its_task() {
 }
 
 #[test]
+fn skill_authoring_requires_research_and_source_handling() {
+    let skill = include_str!("../skills/skill-authoring/SKILL.md");
+    let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    assert!(skill.contains("Research until the important subtopics, workflows"));
+    assert!(skill.contains("important subtopics, workflows, risks, and user constraints"));
+    assert!(skill.contains("do not rely on search snippets or isolated statements"));
+    assert!(skill.contains("primary and authoritative sources"));
+    assert!(skill.contains("use Mahcode's `web_search` to find relevant sources"));
+    assert!(skill.contains("`web_fetch` to read the full pages"));
+    assert!(skill.contains("Use bounded `web_crawl` only when"));
+    assert!(skill.contains(
+        "Local code, project instructions, and other supplied material do not require web research"
+    ));
+    assert!(skill.contains("If a needed research tool is unavailable or denied"));
+    assert!(skill.contains("Cross-reference core claims across independent authoritative sources"));
+    assert!(skill.contains("When sources conflict"));
+    assert!(skill.contains("If useful evidence is unavailable"));
+    assert!(skill.contains("concise, actionable steps"));
+    assert!(skill.contains("source titles and stable links"));
+    assert!(skill.contains("check the complete skill against the research and the user's request"));
+}
+
+#[test]
+fn agent_authoring_requires_research_tailored_to_requested_work() {
+    let skill = include_str!("../skills/agent-authoring/SKILL.md");
+    let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    assert!(skill.contains("Research until the important subtopics, workflows"));
+    assert!(skill.contains("important subtopics, workflows, risks, and user constraints"));
+    assert!(skill.contains("Closely study material relevant to that scope"));
+    assert!(skill.contains("do not rely on search snippets or isolated statements"));
+    assert!(skill.contains("use Mahcode's `web_search` to find sources"));
+    assert!(skill.contains("`web_fetch` to read relevant full pages"));
+    assert!(skill.contains("Use bounded `web_crawl` only when"));
+    assert!(skill.contains("does not require web access"));
+    assert!(skill.contains(
+        "When the agent's `tools` allowlist is explicit and research is part of its role"
+    ));
+    assert!(skill.contains("include available web tool IDs such as `web_search` and `web_fetch`"));
+    assert!(
+        skill.contains("Do not imply the agent can access tools that are unavailable or denied")
+    );
+    assert!(skill.contains("Cross-reference core claims across independent authoritative sources"));
+    assert!(skill.contains("If a conflict remains"));
+    assert!(skill.contains("If relevant evidence is unavailable"));
+    assert!(skill.contains("thorough but focused profile tailored to the requested work"));
+    assert!(skill.contains("source titles and stable links"));
+    assert!(
+        skill
+            .contains("compare the complete profile with both the research and the user's request")
+    );
+    assert!(skill.contains("Agent authoring and agent execution are separate tasks"));
+}
+
+#[test]
 fn compact_authoring_skill_documents_project_settings_and_token_semantics() {
     let skill = include_str!("../skills/compact-authoring/SKILL.md");
     assert!(skill.contains("name: compact-authoring"));

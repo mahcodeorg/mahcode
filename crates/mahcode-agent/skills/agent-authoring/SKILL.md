@@ -10,6 +10,46 @@ agent runtime and profile format must match the user's request. If the user
 means an agent for Mahcode, use Mahcode's format. Do not write a profile into a
 different harness merely because its format looks similar.
 
+## Research the requested work before drafting
+
+- Establish the agent's intended users, subject, responsibilities, boundaries,
+  and expected outputs. Research until the important subtopics, workflows,
+  risks, and user constraints are covered; do not use an arbitrary source-count
+  as a stopping rule. A profile should reflect the actual work, not just echo
+  the requested role name.
+- Closely study material relevant to that scope. Prefer primary and
+  authoritative sources, including official documentation, standards,
+  specifications, and the target project's own code and instructions. Check
+  current or version-specific sources when behavior may change. Read enough
+  surrounding context to understand source scope and conditions; do not rely
+  on search snippets or isolated statements.
+- For external or current research, use Mahcode's `web_search` to find sources,
+  then `web_fetch` to read relevant full pages. Use bounded `web_crawl` only
+  when following a site's relevant pages is useful. Researching local code,
+  project instructions, or supplied material does not require web access.
+- When the agent's `tools` allowlist is explicit and research is part of its
+  role, include available web tool IDs such as `web_search` and `web_fetch`,
+  with `web_crawl` when useful, subject to the parent's available tools. Do not
+  imply the agent can access tools that are unavailable or denied. Disclose
+  those limits and direct the agent to narrow or qualify its claims.
+- Cross-reference core claims across independent authoritative sources, or
+  verify them against primary sources such as specifications, source code, or
+  direct behavior where available. Separate sourced facts from interpretation
+  and recommendations, and never cite a source you have not read.
+- Resolve conflicting sources by checking date, version, scope, and authority.
+  If a conflict remains, make the uncertainty explicit in the profile or
+  handoff instead of encoding one unsupported answer as fact.
+- If relevant evidence is unavailable, state the limit, keep instructions
+  within what is known, and identify what the agent should verify during its
+  future task. Do not invent capabilities or domain rules.
+- Use the research to write a thorough but focused profile tailored to the
+  requested work: clear responsibilities, boundaries, workflow, evidence
+  standards, and useful output format. Include source titles and stable links
+  when they materially support the profile; avoid turning it into a general
+  reference manual. Before finishing, compare the complete profile with both
+  the research and the user's request. Confirm that important findings and
+  constraints are represented without adding unsupported or unrelated rules.
+
 ## Choose the right scope and inspect configuration
 
 - Project-local is the default. Confirm the active project root and create the
