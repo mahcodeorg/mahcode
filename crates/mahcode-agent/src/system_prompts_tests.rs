@@ -26,6 +26,15 @@ fn manager_prompt_guides_on_demand_skill_and_agent_discovery() {
     assert!(prompt.contains("search `agents`"));
     assert!(prompt.contains("discovered canonical name"));
     assert!(prompt.contains("non-empty `system_prompt`"));
+    assert!(prompt.contains("skills and agents can be discovered"));
+    for skill in [
+        "agent-authoring",
+        "skill-authoring",
+        "compact-authoring",
+        "watchdog-authoring",
+    ] {
+        assert!(prompt.contains(skill));
+    }
     assert!(prompt.contains("Omit `model` to inherit"));
     assert!(!prompt.contains("Always pass your current model"));
     assert!(!prompt.contains("Never call `spawn_agent`"));

@@ -200,6 +200,58 @@ async fn ping_receives_pong() {
 }
 
 #[tokio::test]
+async fn watchdog_toggle_updates_project_file_and_status_event() {
+    let (state, _bus) = test_state();
+    let workspace = tempfile::tempdir().unwrap();
+    let project_id = "project-watchdog-toggle";
+    state.db.insert_project(&ProjectRecord {
+        id: project_id.into(),
+        path: workspace.path().to_string_lossy().into_owned(),
+        name: "watchdog toggle".into(),
+        created_at: Utc::now(),
+    }).unwrap();
+    let session = Session::new("Code", project_id, None);
+    let session_id = session.id;
+    state.db.insert_session(&session).unwrap();
+
+    let url = serve(state).await;
+    let (mut write, mut read) = connect(&url).await.split();
+    send_frame(&mut write, &serde_json::to_string(&ClientCommand::Subscribe {
+        session_id: Some(session_id),
+    }).unwrap()).await;
+    let _: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    let _: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+
+    send_frame(&mut write, &serde_json::to_string(&ClientCommand::SetWatchdogEnabled {
+        session_id,
+        enabled: true,
+    }).unwrap()).await;
+    let enabled: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(enabled, ServerMessage::Event(SystemEvent::WatchdogStatus {
+        session_id: id, enabled: true, ..
+    }) if id == session_id));
+    let file = workspace.path().join(".mc/watchdog.md");
+    let created = std::fs::read_to_string(&file).unwrap();
+    assert!(created.contains("enabled: true"));
+    assert!(created.contains("# frequency: 600"));
+
+    std::fs::write(&file, "---\nenabled: true\ncontext_messages: 7\n# frequency: 600\n---\nKeep this policy body.\n").unwrap();
+    send_frame(&mut write, &serde_json::to_string(&ClientCommand::SetWatchdogEnabled {
+        session_id,
+        enabled: false,
+    }).unwrap()).await;
+    let disabled: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(disabled, ServerMessage::Event(SystemEvent::WatchdogStatus {
+        session_id: id, enabled: false, ..
+    }) if id == session_id));
+    let preserved = std::fs::read_to_string(file).unwrap();
+    assert!(preserved.contains("enabled: false"));
+    assert!(preserved.contains("context_messages: 7"));
+    assert!(preserved.contains("# frequency: 600"));
+    assert!(preserved.contains("Keep this policy body."));
+}
+
+#[tokio::test]
 async fn subscribe_acknowledges_and_filters_events() {
     let (state, bus) = test_state();
     let url = serve(state).await;

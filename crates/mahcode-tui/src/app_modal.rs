@@ -388,6 +388,31 @@ pub(crate) fn handle_slash_command(
             trigger_compaction(app, ws_sender);
             true
         }
+        "watchdog" => {
+            let option = trimmed.strip_prefix("/watchdog").unwrap_or("").trim();
+            let enabled = match option {
+                "on" => true,
+                "off" => false,
+                _ => {
+                    app.transcript.push(TranscriptItem::System(
+                        "Usage: /watchdog on|off".to_string(),
+                    ));
+                    return true;
+                }
+            };
+            let Some(session_id) = app.active_session_id else {
+                app.transcript.push(TranscriptItem::System(
+                    "Select or create a session before changing watchdog settings.".to_string(),
+                ));
+                return true;
+            };
+            ws_sender.send(crate::WsCommand::SetWatchdogEnabled { session_id, enabled });
+            app.transcript.push(TranscriptItem::System(format!(
+                "Watchdog {} requested.",
+                if enabled { "enable" } else { "disable" },
+            )));
+            true
+        }
         "thinking" | "thoughts" => {
             toggle_thinking_expanded(app);
             true

@@ -64,6 +64,11 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         description: "Trigger context compaction",
     },
     CommandSuggestion {
+        command: "/watchdog",
+        aliases: &[],
+        description: "Enable or disable the project watchdog",
+    },
+    CommandSuggestion {
         command: "/clear",
         aliases: &[],
         description: "Clear terminal transcript",

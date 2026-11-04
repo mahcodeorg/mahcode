@@ -73,6 +73,22 @@ fn skill_registry_prefers_mc_and_loads_only_recognized_deduped_mentions() {
     );
 }
 
+#[test]
+fn watchdog_authoring_is_available_as_a_built_in_skill() {
+    let workspace = tempdir().unwrap();
+    let registry = SkillRegistry::discover(workspace.path());
+    let info = registry
+        .list()
+        .into_iter()
+        .find(|skill| skill.name == "watchdog-authoring")
+        .expect("built-in watchdog skill should be listed");
+    assert!(info.source_dir.to_string_lossy().starts_with("bundled://"));
+    let loaded = registry.load("watchdog-authoring").unwrap().unwrap();
+    assert!(loaded.instructions.contains(".mc/watchdog.md"));
+    assert!(loaded.instructions.contains("/watchdog on"));
+    assert!(loaded.instructions.contains("/watchdog off"));
+}
+
 fn write_skill(root: &std::path::Path, relative: &str, description: &str) {
     let dir = root.join(relative);
     fs::create_dir_all(&dir).unwrap();

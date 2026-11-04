@@ -946,3 +946,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Wired bounded, cancellation-aware automatic compaction into the shared runner used by manager and subagents. Checkpoint persistence is transactional and activated only after success. Failed attempts are guarded, and a one-shot additive continuation handoff survives restart without replacing core/profile prompts or polluting transcript history.
 - Updated manual `/compact` to use the same settings, trigger-aware synthesis, bounded history, configured model, and continuation path. Added the bundled `compact-authoring` skill. Kept watcher/onstop compatibility and left `frontend/` untouched.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (1,390 passed across 16 suites), `cargo clippy --workspace -- -D warnings`, Rust source line-cap check (all files at or below 1,000 lines), `git diff --check`, and independent code/architecture review passed. Whole-workspace rustfmt check reports pre-existing formatting drift, so it was not used as a release gate.
+
+## 2026-11-04 — Add configurable project watchdog controls (Phase 10 Unit 26)
+
+- Added backward-compatible `enabled` configuration and `/watchdog on|off`; enabling creates `.mc/watchdog.md` with starter instructions and commented periodic frequency, while toggling preserves existing policy text and settings.
+- Added the embedded `watchdog-authoring` skill and a concise system-prompt reference to all bundled internal authoring skills.
+- Made watchdog updates project-wide and responsive during active root turns, including direct config edits. Added generation fencing and cancellation for watchdog follow-ups and compact operations; stop handoffs now preserve `/wait` processing across overlapping turn cleanup and manual disable/interruption.
+- Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, Rust source line-cap check (all files at or below 1,000 lines), `git diff --check`, and independent code review passed.

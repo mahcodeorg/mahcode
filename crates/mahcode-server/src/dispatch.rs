@@ -457,14 +457,23 @@ pub(crate) async fn dispatch_turn_locked(
         map.insert(session_id, cancel_token.clone());
     }
     let watchdog_finished = CancellationToken::new();
+    let watchdog_updates = if session_record.parent_session_id.is_none() {
+        Some(crate::watchdog_runtime::register_turn_updates(session_id, &workspace_root))
+    } else {
+        None
+    };
+    let watchdog_owner = watchdog_updates.as_ref().map(|updates| updates.owner);
     crate::watchdog_runtime::start_for_turn(
-        state.clone(),
         session_record.parent_session_id.is_none(),
-        session_id,
-        workspace_root.clone(),
-        selected_model_id.clone(),
-        cancel_token.clone(),
-        watchdog_finished.clone(),
+        crate::watchdog_runtime::RootTurnWatchdog {
+            state: state.clone(),
+            session_id,
+            workspace_root: workspace_root.clone(),
+            model_id: selected_model_id.clone(),
+            runner_cancellation: cancel_token.clone(),
+            turn_finished: watchdog_finished.clone(),
+            updates: watchdog_updates,
+        },
     );
 
     // --- 7. Tool registry ---------------------------------------------------
@@ -843,6 +852,7 @@ pub(crate) async fn dispatch_turn_locked(
         session_record.id,
         workspace_root.clone(),
         selected_model_id,
+        watchdog_owner,
     );
 }
 

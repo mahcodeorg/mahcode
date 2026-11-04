@@ -99,6 +99,11 @@ pub enum ClientCommand {
         #[serde(default)]
         model: Option<String>,
     },
+    /// Enable or disable the project watchdog configuration for a session.
+    SetWatchdogEnabled {
+        session_id: SessionId,
+        enabled: bool,
+    },
 }
 
 /// Server-to-client message, sent as a JSON text frame.
@@ -666,6 +671,38 @@ fn process_command(
             tokio::spawn(async move {
                 crate::dispatch_compact::dispatch_compact(state, session_id, model).await;
             });
+        }
+        ClientCommand::SetWatchdogEnabled { session_id, enabled } => {
+            let result = state
+                .db
+                .get_session(&session_id)
+                .map_err(|error| error.to_string())
+                .and_then(|session| session.ok_or_else(|| "unknown session".to_string()))
+                .and_then(|session| {
+                    state.db.get_project_by_id(&session.project_id)
+                        .map_err(|error| error.to_string())?
+                        .ok_or_else(|| "session project was not found".to_string())
+                })
+                .and_then(|project| {
+                    mahcode_agent::WatchdogSettings::set_enabled(
+                        std::path::Path::new(&project.path), enabled,
+                    ).map_err(|error| error.to_string())?;
+                    Ok(project.path)
+                });
+            match result {
+                Ok(project_path) => {
+                    crate::watchdog_runtime::notify_config_changed(std::path::Path::new(&project_path));
+                    if subscribed_session.is_some() {
+                        *subscribed_session = Some(session_id);
+                    }
+                    let _ = state.event_bus.publish(
+                        crate::watchdog_runtime::watchdog_status_event(state, session_id),
+                    );
+                }
+                Err(message) => {
+                    send_json(out_tx, ServerMessage::Error { message });
+                }
+            }
         }
     }
 

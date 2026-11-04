@@ -15,19 +15,44 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 9);
+    assert_eq!(app.command_suggestions.matches.len(), 10);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
     assert_eq!(app.command_suggestions.matches[2].command, "/new");
     assert_eq!(app.command_suggestions.matches[3].command, "/rename");
     assert_eq!(app.command_suggestions.matches[4].command, "/delete");
-    assert_eq!(app.command_suggestions.matches[7].command, "/refresh-cli-providers");
-    assert_eq!(app.command_suggestions.matches[8].command, "/help");
+    assert_eq!(app.command_suggestions.matches[6].command, "/watchdog");
+    assert_eq!(app.command_suggestions.matches[7].command, "/clear");
+    assert_eq!(app.command_suggestions.matches[8].command, "/refresh-cli-providers");
+    assert_eq!(app.command_suggestions.matches[9].command, "/help");
     assert!(app
         .command_suggestions
         .matches
         .iter()
         .all(|command| command.command != "/overseer"));
+}
+
+#[test]
+fn watchdog_slash_command_dispatches_property_toggle_and_reports_usage() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = crate::TuiWsSender::test_new(tx);
+    let session_id = mahcode_core::SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(session_id);
+
+    type_text(&mut app, "/watchdog on", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(matches!(rx.try_recv(), Ok(crate::WsCommand::SetWatchdogEnabled { session_id: id, enabled: true }) if id == session_id));
+    assert!(matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Watchdog enable requested."));
+
+    type_text(&mut app, "/watchdog off", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(matches!(rx.try_recv(), Ok(crate::WsCommand::SetWatchdogEnabled { session_id: id, enabled: false }) if id == session_id));
+
+    type_text(&mut app, "/watchdog maybe", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(rx.try_recv().is_err());
+    assert!(matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Usage: /watchdog on|off"));
 }
 
 #[test]

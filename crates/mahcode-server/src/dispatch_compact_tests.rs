@@ -1,15 +1,33 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use chrono::Utc;
+use futures_util::stream;
 use mahcode_agent::WatchdogSettings;
 use mahcode_core::{Message, Session};
+use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk};
 
 use crate::db::{ProjectRecord, SessionStopSource};
 use crate::routes::AppState;
 use crate::{Database, TranscriptManager};
 
-use super::{WatchdogCompactValidation, watchdog_compact_is_current};
+use super::{WatchdogCompactValidation, watchdog_compact_is_current, dispatch_watchdog_compact};
+
+struct StalledCompactProvider(Arc<tokio::sync::Notify>);
+
+#[async_trait]
+impl LlmProvider for StalledCompactProvider {
+    fn provider_name(&self) -> &'static str { "stalled-watchdog-compact-test" }
+
+    async fn stream(&self, _: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+        self.0.notify_one();
+        Ok(Box::pin(stream::unfold((), |_| async {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            Some((Ok::<_, ProviderError>(StreamChunk::Content("continuing ".into())), ()))
+        })))
+    }
+}
 
 #[test]
 fn queued_watchdog_compact_rejects_stale_epoch_config_and_manual_stop() {
@@ -30,7 +48,11 @@ fn queued_watchdog_compact_rejects_stale_epoch_config_and_manual_stop() {
     db.insert_session(&session).unwrap();
     db.insert_message(&Message::user(session_id, "original work")).unwrap();
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
-    let validation = WatchdogCompactValidation { epoch: 1, expected_settings: settings };
+    let validation = WatchdogCompactValidation {
+        epoch: 1,
+        expected_settings: settings,
+        expected_config_generation: crate::watchdog_runtime::project_config_generation(&project_root),
+    };
     let state = AppState {
         db: Arc::clone(&db),
         transcript_mgr: Arc::new(TranscriptManager::new(directory.path().join("transcripts"))),
@@ -59,4 +81,72 @@ fn queued_watchdog_compact_rejects_stale_epoch_config_and_manual_stop() {
     std::fs::write(project_root.join(".mc/watchdog.md"), "watch for drift").unwrap();
     db.insert_message(&Message::user(session_id, "new explicit user activity")).unwrap();
     assert!(!watchdog_compact_is_current(&state, session_id, &validation));
+    mahcode_agent::WatchdogSettings::set_enabled(&project_root, false).unwrap();
+    crate::watchdog_runtime::notify_config_changed(&project_root);
+    mahcode_agent::WatchdogSettings::set_enabled(&project_root, true).unwrap();
+    crate::watchdog_runtime::notify_config_changed(&project_root);
+    assert!(!watchdog_compact_is_current(&state, session_id, &validation));
+}
+
+#[tokio::test]
+async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoint_persist() {
+    let directory = tempfile::tempdir().unwrap();
+    let project_root = directory.path().join("stalled-compact");
+    std::fs::create_dir_all(project_root.join(".mc")).unwrap();
+    std::fs::write(project_root.join(".mc/watchdog.md"), "---\nenabled: true\n---\nCompact if needed.\n").unwrap();
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let project = ProjectRecord {
+        id: "stalled-compact-project".into(),
+        path: project_root.to_string_lossy().into_owned(),
+        name: "stalled compact".into(),
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project).unwrap();
+    let session = Session::new("Code", &project.id, None);
+    let session_id = session.id;
+    db.insert_session(&session).unwrap();
+    db.insert_message(&Message::user(session_id, "work to preserve")).unwrap();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let state = AppState {
+        db: Arc::clone(&db),
+        transcript_mgr: Arc::new(TranscriptManager::new(directory.path().join("transcripts"))),
+        active_cancellations: Arc::default(),
+        child_controls: Default::default(),
+        todo_tools: Arc::default(),
+        active_steers: Arc::default(),
+        permission_service: Arc::new(crate::PermissionCoordinator::new()),
+        provider: Some(Arc::new(StalledCompactProvider(started.clone()))),
+        wirellm_url: None,
+        wirellm_key: None,
+        models: [(
+            "test/test-model".to_string(),
+            crate::routes::ConfiguredModel {
+                name: Some("Test Model".into()),
+                context_window_tokens: None,
+            },
+        )].into_iter().collect(),
+        discovered_models: Arc::default(),
+        default_model: Some("test/test-model".into()),
+        max_provider_retries: 0,
+        event_bus: Default::default(),
+        web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+    };
+    let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
+    let generation = crate::watchdog_runtime::project_config_generation(&project_root);
+    let root_for_task = project_root.clone();
+    let compact = tokio::spawn(dispatch_watchdog_compact(
+        state.clone(), session_id, Some("test/test-model".into()), 1,
+        settings, generation, root_for_task,
+    ));
+
+    tokio::time::timeout(std::time::Duration::from_secs(1), started.notified())
+        .await.expect("watchdog compaction enters its provider stream");
+    mahcode_agent::WatchdogSettings::set_enabled(&project_root, false).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(1), compact)
+        .await.expect("disable cancels stalled compact stream").unwrap();
+
+    let messages = db.list_messages(&session_id).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].content, "work to preserve");
+    assert_eq!(db.get_session(&session_id).unwrap().unwrap().status, mahcode_core::SessionStatus::Idle);
 }

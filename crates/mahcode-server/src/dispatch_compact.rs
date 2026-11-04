@@ -28,6 +28,29 @@ use crate::dispatch::{
 
 const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
+async fn wait_for_project_update(updates: &mut Option<tokio::sync::watch::Receiver<u64>>) {
+    match updates {
+        Some(updates) => { let _ = updates.changed().await; }
+        None => std::future::pending().await,
+    }
+}
+
+async fn wait_for_watchdog_compact_change(
+    state: &AppState,
+    session_id: SessionId,
+    validation: Option<&WatchdogCompactValidation>,
+) {
+    let Some(validation) = validation else {
+        return std::future::pending().await;
+    };
+    loop {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if !watchdog_compact_is_current(state, session_id, validation) {
+            return;
+        }
+    }
+}
+
 /// Execute an OpenCode-style context compaction turn triggered by `/compact`.
 ///
 /// Streams reasoning (`ThinkingDelta`) and the synthesized compaction summary
@@ -39,7 +62,7 @@ const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
-    dispatch_compact_locked(state, session_id, model, None).await;
+    dispatch_compact_locked(state, session_id, model, None, None).await;
 }
 
 /// Run a watchdog queued compaction only if its evaluation epoch is still current.
@@ -49,14 +72,21 @@ pub(crate) async fn dispatch_watchdog_compact(
     model: Option<String>,
     epoch: u64,
     expected_settings: mahcode_agent::WatchdogSettings,
+    expected_config_generation: u64,
+    workspace_root: std::path::PathBuf,
 ) {
+    let mut config_updates = crate::watchdog_runtime::subscribe_project_updates(&workspace_root);
+    let validation = WatchdogCompactValidation { epoch, expected_settings, expected_config_generation };
     let lock = state.db.turn_lock(session_id);
-    let _guard = lock.lock().await;
-    let validation = WatchdogCompactValidation { epoch, expected_settings };
+    let _guard = tokio::select! {
+        _ = config_updates.changed() => return,
+        _ = wait_for_watchdog_compact_change(&state, session_id, Some(&validation)) => return,
+        guard = lock.lock() => guard,
+    };
     if !watchdog_compact_is_current(&state, session_id, &validation) {
         return;
     }
-    dispatch_compact_locked(state, session_id, model, Some(validation)).await;
+    dispatch_compact_locked(state, session_id, model, Some(validation), Some(config_updates)).await;
 }
 
 async fn dispatch_compact_locked(
@@ -64,6 +94,7 @@ async fn dispatch_compact_locked(
     session_id: SessionId,
     model: Option<String>,
     watchdog_validation: Option<WatchdogCompactValidation>,
+    mut config_updates: Option<tokio::sync::watch::Receiver<u64>>,
 ) {
     let session_record = match load_or_create_session(&state, session_id, "Compacted Session") {
         Ok((record, _)) => record,
@@ -196,6 +227,10 @@ async fn dispatch_compact_locked(
     let mut thinking_buf = String::new();
     let mut stream_err: Option<String> = None;
     let mut cancelled = false;
+    let config_change = wait_for_watchdog_compact_change(
+        &state, session_id, watchdog_validation.as_ref(),
+    );
+    tokio::pin!(config_change);
 
     let stream_result = tokio::select! {
         result = tokio::time::timeout(COMPACTION_STREAM_IDLE_TIMEOUT, provider.stream(&request)) => {
@@ -211,7 +246,17 @@ async fn dispatch_compact_locked(
         () = cancel_token.cancelled() => {
             cancelled = true;
             None
-        }
+        },
+        () = wait_for_project_update(&mut config_updates) => {
+            cancelled = true;
+            cancel_token.cancel();
+            None
+        },
+        () = &mut config_change => {
+            cancelled = true;
+            cancel_token.cancel();
+            None
+        },
     };
     match stream_result {
         Some(Ok(mut stream)) => loop {
@@ -231,7 +276,17 @@ async fn dispatch_compact_locked(
                 () = cancel_token.cancelled() => {
                     cancelled = true;
                     break;
-                }
+                },
+                () = wait_for_project_update(&mut config_updates) => {
+                    cancelled = true;
+                    cancel_token.cancel();
+                    break;
+                },
+                () = &mut config_change => {
+                    cancelled = true;
+                    cancel_token.cancel();
+                    break;
+                },
             };
             let Some(chunk) = next else { break };
             if cancel_token.is_cancelled() {
@@ -295,6 +350,11 @@ async fn dispatch_compact_locked(
         return;
     }
 
+    if watchdog_validation.as_ref().is_some_and(|validation| {
+        !watchdog_compact_is_current(&state, session_id, validation)
+    }) {
+        cancelled = true;
+    }
     let mut continue_after_compaction = false;
     if !cancelled && !summary_buf.trim().is_empty() {
         let clean_summary = summary_buf
@@ -410,6 +470,7 @@ async fn dispatch_compact_locked(
 struct WatchdogCompactValidation {
     epoch: u64,
     expected_settings: mahcode_agent::WatchdogSettings,
+    expected_config_generation: u64,
 }
 
 fn watchdog_compact_is_current(
@@ -429,6 +490,8 @@ fn watchdog_compact_is_current(
     let root = std::path::PathBuf::from(project.path);
     if mahcode_agent::WatchdogSettings::load(&root).ok().flatten().as_ref()
         != Some(&validation.expected_settings)
+        || crate::watchdog_runtime::project_config_generation(&root)
+            != validation.expected_config_generation
     {
         return false;
     }

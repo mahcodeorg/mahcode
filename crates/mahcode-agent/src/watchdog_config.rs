@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use thiserror::Error;
 
-/// Watchdog policy. Presence of the file enables the stop-mode evaluation.
+/// Watchdog policy. Presence enables it by default; `enabled: false` pauses it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WatchdogSettings {
+    /// Whether the project watchdog is active. Defaults to `true` for existing files.
+    pub enabled: bool,
     /// Periodic watching interval in seconds. `None` means stop-only.
     pub frequency: Option<u64>,
     /// Number of latest transcript messages included in each evaluation.
@@ -21,6 +23,7 @@ pub struct WatchdogSettings {
 impl Default for WatchdogSettings {
     fn default() -> Self {
         Self {
+            enabled: true,
             frequency: None,
             context_messages: 20,
             model: None,
@@ -69,6 +72,8 @@ pub enum WatchdogSettingsError {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Frontmatter {
+    #[serde(default = "default_enabled")]
+    enabled: bool,
     #[serde(default, deserialize_with = "deserialize_frequency")]
     frequency: Option<u64>,
     #[serde(default = "default_context_messages")]
@@ -80,6 +85,7 @@ struct Frontmatter {
 impl Default for Frontmatter {
     fn default() -> Self {
         Self {
+            enabled: true,
             frequency: None,
             context_messages: default_context_messages(),
             model: None,
@@ -89,6 +95,10 @@ impl Default for Frontmatter {
 
 fn default_context_messages() -> usize {
     20
+}
+
+fn default_enabled() -> bool {
+    true
 }
 
 fn deserialize_frequency<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
@@ -153,6 +163,7 @@ impl WatchdogSettings {
             ));
         }
         Ok(Self {
+            enabled: frontmatter.enabled,
             frequency: frontmatter.frequency,
             context_messages: frontmatter.context_messages,
             model,
@@ -163,6 +174,66 @@ impl WatchdogSettings {
             },
         })
     }
+
+    /// Create the starter file when enabling a missing watchdog, or update only
+    /// the `enabled` frontmatter property while preserving the project's policy.
+    pub fn set_enabled(
+        workspace_root: &Path,
+        enabled: bool,
+    ) -> Result<(), WatchdogSettingsError> {
+        let directory = workspace_root.join(".mc");
+        let path = directory.join("watchdog.md");
+        let content = match std::fs::read_to_string(&path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !enabled => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(&directory).map_err(|source| WatchdogSettingsError::Io {
+                    path: directory,
+                    source,
+                })?;
+                let template = starter_template();
+                std::fs::write(&path, template).map_err(|source| WatchdogSettingsError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                return Ok(());
+            }
+            Err(source) => return Err(WatchdogSettingsError::Io { path, source }),
+        };
+
+        let has_frontmatter = content.starts_with("---\n");
+        let (frontmatter, body) = split_frontmatter(&content)?;
+        let value = if enabled { "true" } else { "false" };
+        let mut lines = frontmatter.lines().map(str::to_string).collect::<Vec<_>>();
+        let existing = lines
+            .iter_mut()
+            .find(|line| line.trim_start().starts_with("enabled:"));
+        if let Some(line) = existing {
+            let indentation = line.len() - line.trim_start().len();
+            let prefix = " ".repeat(indentation);
+            let inline_comment = line
+                .find('#')
+                .map(|index| format!(" # {}", line[index + 1..].trim()))
+                .unwrap_or_default();
+            *line = format!("{prefix}enabled: {value}{inline_comment}");
+        } else {
+            lines.insert(0, format!("enabled: {value}"));
+        }
+        let updated = if has_frontmatter {
+            format!("---\n{}\n---\n{body}", lines.join("\n"))
+        } else {
+            format!("---\nenabled: {value}\n---\n{content}")
+        };
+        Self::parse(&updated)?;
+        std::fs::write(&path, updated).map_err(|source| WatchdogSettingsError::Io { path, source })
+    }
+}
+
+/// Starter file created by `/watchdog on` when the project has no config yet.
+pub fn starter_template() -> String {
+    format!(
+        "---\nenabled: true\ncontext_messages: 20\n# model: provider/model-id\n# frequency: 600\n---\n\n# Watchdog instructions\n\n{DEFAULT_WATCHDOG_PROMPT}\n"
+    )
 }
 
 fn split_frontmatter(content: &str) -> Result<(&str, &str), WatchdogSettingsError> {
