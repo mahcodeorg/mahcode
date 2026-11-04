@@ -168,11 +168,34 @@ async fn daemon_start_rejects_non_loopback_chatgpt_configuration_before_storage(
         models: configured_chatgpt_model(),
         default_model: Some("chatgpt/account-model".into()),
         max_provider_retries: 10,
+        api_token: None,
     };
     let error = super::daemon::start_server(config, None, None, None)
         .await
         .unwrap_err();
     assert!(error.to_string().contains("loopback IP"));
+    assert!(!dir.path().join("daemon.pid").exists());
+    assert!(!dir.path().join("daemon.db").exists());
+}
+
+#[tokio::test]
+async fn daemon_start_rejects_remote_bind_without_api_token_before_storage() {
+    let dir = TempDir::new().expect("temp directory is created");
+    let config = super::daemon::DaemonConfig {
+        host: "0.0.0.0".into(),
+        port: 4040,
+        pid_file: dir.path().join("daemon.pid"),
+        db_path: dir.path().join("daemon.db"),
+        transcripts_dir: dir.path().join("transcripts"),
+        models: BTreeMap::new(),
+        default_model: None,
+        max_provider_retries: 10,
+        api_token: None,
+    };
+    let error = super::daemon::start_server(config, None, None, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("MAHCODE_API_TOKEN"));
     assert!(!dir.path().join("daemon.pid").exists());
     assert!(!dir.path().join("daemon.db").exists());
 }

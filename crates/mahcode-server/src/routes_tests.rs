@@ -21,10 +21,10 @@ use tower::ServiceExt;
 
 use super::routes::{CreateProjectRequest, CreateSessionRequest, HealthResponse, ModelInfo};
 
-#[path = "routes_subagent_tests.rs"]
-mod subagent_tests;
 #[path = "routes_model_metadata_tests.rs"]
 mod model_metadata_tests;
+#[path = "routes_subagent_tests.rs"]
+mod subagent_tests;
 use super::{
     AppState, Database, OverseerRunRecord, TranscriptEntry, TranscriptManager, build_router,
 };
@@ -843,6 +843,8 @@ fn _record_type_guard() {
         title: None,
         status: SessionStatus::Idle,
         selected_model: None,
+        model_selected_at: None,
+        last_outcome: None,
         opencode_session_id: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),

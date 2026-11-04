@@ -121,7 +121,7 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         });
         let _ = state
             .db
-            .update_session_status(&session_id, SessionStatus::Idle);
+            .finish_session_run(&session_id, SessionStatus::Idle, "completed");
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
             session_id,
             status: SessionStatus::Idle,
@@ -356,9 +356,11 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
         session_id,
         duration_ms: turn_start.elapsed().as_millis() as u64,
     });
-    let _ = state
-        .db
-        .update_session_status(&session_id, SessionStatus::Idle);
+    let _ = state.db.finish_session_run(
+        &session_id,
+        SessionStatus::Idle,
+        if cancelled { "cancelled" } else { "completed" },
+    );
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
         status: SessionStatus::Idle,
@@ -368,7 +370,7 @@ pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Opt
 fn mark_compaction_faulted(state: &AppState, session_id: SessionId) {
     let _ = state
         .db
-        .update_session_status(&session_id, SessionStatus::Faulted);
+        .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
         status: SessionStatus::Faulted,

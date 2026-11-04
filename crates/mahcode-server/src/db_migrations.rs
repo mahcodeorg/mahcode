@@ -26,6 +26,36 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     if !has_selected_model {
         conn.execute("ALTER TABLE sessions ADD COLUMN selected_model TEXT", [])?;
     }
+    let has_model_selected_at = {
+        let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
+        let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+        columns
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "model_selected_at")
+    };
+    if !has_model_selected_at {
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN model_selected_at INTEGER",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE sessions SET model_selected_at = updated_at
+             WHERE parent_session_id IS NULL AND selected_model IS NOT NULL",
+            [],
+        )?;
+    }
+    let has_last_outcome = {
+        let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
+        let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+        columns
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "last_outcome")
+    };
+    if !has_last_outcome {
+        conn.execute("ALTER TABLE sessions ADD COLUMN last_outcome TEXT", [])?;
+    }
     let has_opencode_session_id = {
         let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
         let columns = statement.query_map([], |row| row.get::<_, String>(1))?;

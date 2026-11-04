@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.18 delivered.
+**Current Status:** Phase 10 complete — Unit 10.23 delivered.
 - Phase 0: Ground Rules & Architecture (100%)
 - Phase 1: Workspace & Core Contracts (`mahcode-core`) (100%)
 - Phase 2: OpenCode Tooling Suite (`mahcode-tools`) (100%)
@@ -63,7 +63,9 @@ Latest Update (2026-10-30): Grep/read tool output is bounded and paged: grep ret
 
 Latest Update (2026-10-30): Provider streams now time out after 60 seconds without opening or yielding an event, allowing stalled connections to enter the configured retry path. Retry countdowns are transient orange transcript items at the end of the conversation; they update while waiting and are removed when the provider resumes. Question modals now navigate to the custom-answer row, focus it while typing, show a roughly 2 Hz blinking caret at the cursor, and align with the transcript margins. Regression coverage was added. OpenCode's current inference documentation states that free-tier chat models return HTTP 403 to clients outside OpenCode, so retries cannot make those models work through Mahcode.
 
-**Latest Delivery:** TUI interaction fixes, transcript geometry, custom subagent cards, and visual review profile (2026-10-31).
+**Latest Update (2026-11-04):** Unit 10.23 delivered: added a protected session API for external applications. Clients can create an empty session, submit a message with a 90-second start acknowledgement window, long-poll until the complete session tree is quiescent, inspect/search status and agent details, answer interactive questions, and delete a session tree including transcript files. Sessions reopen for later messages without public run IDs; message IDs support idempotent retries. Model selection falls back to the latest explicit root-session selection, and the API reports running, input-required, completed, failed, and cancelled states while accounting for automatic compaction, retries, subagents, and queued background reports. Added bearer authentication for `/api/v1/*`; non-loopback daemon binds require a token and protect all API routes, while loopback browser requests are guarded against cross-origin/DNS-rebinding access. Added [session API documentation](session-api.md). No frontend files changed. Independent security review found no actionable findings. `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, and `cargo test -p mahcode-server` (221 passed) succeeded. `cargo test --workspace` remains blocked by the existing provider test `opencode_free_tests::test_discover_opencode_free_models_context_window`, which reports missing `context_window_tokens` for `opencode/crouton-alpha-free`; agent and CLI suites passed before the workspace run stopped. `git diff --check` passed, and no Rust file exceeds 1,000 lines.
+
+**Latest Delivery:** Protected session API and absolute completion wait semantics (2026-11-04).
 
 Latest Unit 10.1 verification: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace -- -D warnings` pass. Changed Rust files pass targeted `rustfmt --edition 2024 --check`; `git diff --check` passes; all Rust files remain at or below 1,000 lines. The independent GPT-6.1 Sol high-effort UI geometry review reported no actionable findings.
 

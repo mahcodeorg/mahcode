@@ -19,12 +19,12 @@ use axum::{
     Router,
     extract::{Path, Query, State},
     http::StatusCode,
+    middleware::from_fn_with_state,
     response::{IntoResponse, Json, Response},
     routing::{get, post},
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
 use crate::error::ServerError;
@@ -32,8 +32,8 @@ use crate::error::ServerError;
 #[path = "routes_messages.rs"]
 mod messages;
 use crate::mcp::mcp_handler;
-pub use crate::routes_web::{normalized_search_results, normalized_web_fetch_response};
 use crate::routes_web;
+pub use crate::routes_web::{normalized_search_results, normalized_web_fetch_response};
 use crate::web_provider::WebProvider;
 use crate::ws::ws_handler;
 use crate::{
@@ -181,6 +181,10 @@ pub struct ActiveSteerSession {
 /// (or the built-in status page when no bundle is embedded). Unknown
 /// `/api/*` paths keep returning `404 Not Found`.
 pub fn build_router(state: AppState) -> Router {
+    build_router_with_api_security(state, std::env::var("MAHCODE_API_TOKEN").ok(), false)
+}
+
+fn build_unprotected_router(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/api/projects", get(list_projects).post(create_project))
@@ -193,6 +197,28 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(delete_session),
         )
         .route("/api/sessions/{id}/messages", get(list_messages))
+        .route(
+            "/api/v1/sessions",
+            get(crate::routes_session_api::list_sessions)
+                .post(crate::routes_session_api::create_session),
+        )
+        .route(
+            "/api/v1/sessions/{id}",
+            get(crate::routes_session_api::get_session)
+                .delete(crate::routes_session_api::delete_session),
+        )
+        .route(
+            "/api/v1/sessions/{id}/messages",
+            post(crate::routes_session_api::send_message),
+        )
+        .route(
+            "/api/v1/sessions/{id}/answer",
+            post(crate::routes_session_api::answer_question),
+        )
+        .route(
+            "/api/v1/sessions/{id}/wait",
+            get(crate::routes_session_api::wait_for_session),
+        )
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
         .route("/api/sessions/{id}/overseer/runs", get(list_overseer_runs))
@@ -211,8 +237,20 @@ pub fn build_router(state: AppState) -> Router {
         // Non-API requests (e.g. the Web UI's client-router paths such as
         // `/sessions/123`) are served by the static asset handler.
         .fallback(static_handler)
-        .layer(CorsLayer::permissive())
         .with_state(state)
+}
+
+/// Build the application router with bearer authentication for `/api/v1/*`.
+/// When `protect_all_api` is true, legacy API endpoints are protected too.
+pub(crate) fn build_router_with_api_security(
+    state: AppState,
+    token: Option<String>,
+    protect_all_api: bool,
+) -> Router {
+    build_unprotected_router(state).layer(from_fn_with_state(
+        crate::api_auth::ApiAuth::new(token, protect_all_api),
+        crate::api_auth::require_bearer,
+    ))
 }
 
 // Web endpoint handlers are implemented in `crate::routes_web`.
@@ -725,8 +763,14 @@ impl IntoResponse for ServerError {
             ServerError::NotFoundSession(_) | ServerError::NotFoundProject(_) => {
                 (StatusCode::NOT_FOUND, self.to_string())
             }
-            ServerError::DuplicatePath(_) | ServerError::RunningSession(_) => {
-                (StatusCode::CONFLICT, self.to_string())
+            ServerError::DuplicatePath(_)
+            | ServerError::RunningSession(_)
+            | ServerError::SessionBusy(_)
+            | ServerError::PendingQuestion(_)
+            | ServerError::IdempotencyConflict(_)
+            | ServerError::ChildSessionViewOnly(_) => (StatusCode::CONFLICT, self.to_string()),
+            ServerError::SessionStartFailed(_) => {
+                (StatusCode::SERVICE_UNAVAILABLE, self.to_string())
             }
             ServerError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
             ServerError::AlreadyRunning(_) => (StatusCode::CONFLICT, self.to_string()),
@@ -743,7 +787,7 @@ struct ApiError {
 
 /// Parse a path segment into a [`SessionId`], yielding `400 Bad Request`
 /// for anything that is not a valid UUID.
-fn parse_session_id(id: &str) -> Result<SessionId, ServerError> {
+pub(crate) fn parse_session_id(id: &str) -> Result<SessionId, ServerError> {
     SessionId::from_str(id)
         .map_err(|_| ServerError::BadRequest(format!("invalid session id: {id}")))
 }

@@ -39,6 +39,7 @@ struct RecordingSubagentResultSink {
     sessions: Arc<Mutex<Vec<RecordedChildSession>>>,
     transcripts: Arc<Mutex<Vec<RecordedChildTranscript>>>,
     completions: Arc<Mutex<Vec<(SessionId, mahcode_core::SessionStatus)>>>,
+    persistence_order: Arc<Mutex<Vec<&'static str>>>,
 }
 
 impl BackgroundSubagentResultSink for RecordingSubagentResultSink {
@@ -71,6 +72,10 @@ impl BackgroundSubagentResultSink for RecordingSubagentResultSink {
         child_session_id: SessionId,
         status: mahcode_core::SessionStatus,
     ) -> Result<(), String> {
+        self.persistence_order
+            .lock()
+            .map_err(|_| "recording sink lock poisoned".to_string())?
+            .push("terminal_status");
         self.completions
             .lock()
             .map_err(|_| "recording sink lock poisoned".to_string())?
@@ -79,6 +84,10 @@ impl BackgroundSubagentResultSink for RecordingSubagentResultSink {
     }
 
     fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
+        self.persistence_order
+            .lock()
+            .map_err(|_| "recording sink lock poisoned".to_string())?
+            .push("report");
         self.reports
             .lock()
             .map_err(|_| "recording sink lock poisoned".to_string())?
@@ -406,7 +415,11 @@ fn discover_registry(root: &std::path::Path, global: Option<&std::path::Path>) -
     let isolated_codex_home = TempDir::new().unwrap();
     let empty_global = TempDir::new().unwrap();
     let effective_global = global.unwrap_or_else(|| empty_global.path());
-    AgentRegistry::discover_with_codex_home(root, Some(effective_global), isolated_codex_home.path())
+    AgentRegistry::discover_with_codex_home(
+        root,
+        Some(effective_global),
+        isolated_codex_home.path(),
+    )
 }
 
 #[test]

@@ -33,6 +33,26 @@ pub enum ServerError {
     #[error("session is running and cannot be deleted: {0}")]
     RunningSession(String),
 
+    /// A session already has active processing and cannot accept another API message.
+    #[error("session is already processing: {0}")]
+    SessionBusy(String),
+
+    /// The accepted message could not start an agent turn.
+    #[error("session failed before processing started: {0}")]
+    SessionStartFailed(String),
+
+    /// An agent is waiting for an explicit answer to its structured question.
+    #[error("session is waiting for a question answer: {0}")]
+    PendingQuestion(String),
+
+    /// An idempotency key or stable message ID was reused with different input.
+    #[error("idempotency key conflicts with an existing request: {0}")]
+    IdempotencyConflict(String),
+
+    /// Child sessions are inspectable but do not accept user messages directly.
+    #[error("child session is view-only: {0}")]
+    ChildSessionViewOnly(String),
+
     /// A project with the given id does not exist.
     #[error("project not found: {0}")]
     NotFoundProject(String),

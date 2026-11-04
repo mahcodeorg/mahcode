@@ -202,15 +202,16 @@ impl Database {
         let now = Utc::now();
         tx.execute(
             "INSERT INTO sessions
-                (id, project_id, parent_session_id, agent, title, status, opencode_session_id, created_at, updated_at, status_changed_at)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?5, NULL, ?6, ?7, ?7)
-             ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, status_changed_at = excluded.status_changed_at",
+                (id, project_id, parent_session_id, agent, title, status, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, NULL, ?7, ?8, ?8)
+             ON CONFLICT(id) DO UPDATE SET status = excluded.status, last_outcome = excluded.last_outcome, updated_at = excluded.updated_at, status_changed_at = excluded.status_changed_at",
             params![
                 result.child_session_id.0,
                 project_id,
                 result.parent_session_id.0,
                 result.agent,
                 if result.success { "completed" } else { "faulted" },
+                if result.success { "completed" } else { "failed" },
                 now.timestamp_micros(),
                 now.timestamp_micros(),
             ],
@@ -248,6 +249,33 @@ impl Database {
             .query_map([], |row| row.get::<_, Uuid>(0).map(SessionId))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(ids)
+    }
+
+    pub(crate) fn has_pending_reaction_for_tree(
+        &self,
+        session_ids: &[SessionId],
+    ) -> Result<bool, ServerError> {
+        let conn = self.lock();
+        for session_id in session_ids {
+            let pending: bool = conn.query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM pending_subagent_results r
+                    JOIN sessions p ON p.id = r.parent_session_id
+                    WHERE r.parent_session_id = ?1 AND r.reacted_at IS NULL
+                      AND (p.status != 'faulted' OR r.reaction_started_at IS NOT NULL)
+                      AND NOT EXISTS (
+                        SELECT 1 FROM tool_calls q
+                        WHERE q.session_id = p.id AND q.tool_name = 'question' AND q.result IS NULL
+                      )
+                )",
+                params![session_id.0],
+                |row| row.get(0),
+            )?;
+            if pending {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Capture exactly the delivered report generations visible to this turn.

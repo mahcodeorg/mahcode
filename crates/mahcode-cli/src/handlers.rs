@@ -129,6 +129,7 @@ fn daemon_config(host: &str, port: u16, config: &MahcodeConfig) -> DaemonConfig 
             .collect(),
         default_model: config.default_model.clone(),
         max_provider_retries: config.max_provider_retries(),
+        api_token: std::env::var("MAHCODE_API_TOKEN").ok(),
     }
 }
 

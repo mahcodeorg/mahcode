@@ -19,7 +19,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::protocol::Message as TungsteniteMessage;
-use tokio_tungstenite::{MaybeTlsStream, connect_async};
+use tokio_tungstenite::{MaybeTlsStream, connect_async, tungstenite::client::IntoClientRequest};
 
 use super::{AppState, ClientCommand, Database, ServerMessage, TranscriptManager, build_router};
 use crate::db::{PendingSubagentResult, ProjectRecord};
@@ -142,6 +142,41 @@ async fn websocket_upgrade_returns_101() {
             .is_some_and(|value| value.contains("websocket")),
         "upgrade header advertises websocket"
     );
+}
+
+#[tokio::test]
+async fn websocket_rejects_cross_origin_browser_handshakes() {
+    let (state, _bus) = test_state();
+    let url = serve(state).await;
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", "http://attacker.invalid".parse().unwrap());
+    match connect_async(request).await.unwrap_err() {
+        tokio_tungstenite::tungstenite::Error::Http(response) => {
+            assert_eq!(response.status(), 403);
+        }
+        error => panic!("expected HTTP rejection, got {error}"),
+    }
+}
+
+#[tokio::test]
+async fn websocket_accepts_same_origin_browser_handshake() {
+    let (state, _bus) = test_state();
+    let url = serve(state).await;
+    let origin = url
+        .replacen("ws://", "http://", 1)
+        .strip_suffix(WS_PATH)
+        .expect("websocket URL ends with its route")
+        .to_string();
+    let mut request = url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", origin.parse().unwrap());
+    let (_socket, response) = connect_async(request)
+        .await
+        .expect("same-origin WebSocket connects");
+    assert_eq!(response.status(), 101);
 }
 
 // ---------------------------------------------------------------------------

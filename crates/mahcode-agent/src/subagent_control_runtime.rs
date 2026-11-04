@@ -274,8 +274,35 @@ pub(super) fn monitor_child(
                 ChildRunState::Stopped | ChildRunState::Failed => Some(SessionStatus::Faulted),
                 ChildRunState::Starting | ChildRunState::Retired => None,
             };
-            if let Some(status) = status
+            let terminal = matches!(
+                snapshot.state,
+                ChildRunState::Completed | ChildRunState::Stopped | ChildRunState::Failed
+            );
+            let reportable_outcome = matches!(
+                snapshot.outcome,
+                Some(
+                    ChildRunOutcome::Completed { .. }
+                        | ChildRunOutcome::QuestionAsked
+                        | ChildRunOutcome::Failed { .. }
+                )
+            );
+            // For reportable terminal outcomes, the durable report write also
+            // stores the child terminal status atomically. Keeping the child
+            // `running` until that write succeeds prevents parent waiters from
+            // observing a quiescent tree before its reaction is durable.
+            let report_persists_terminal = terminal && report_completion && reportable_outcome;
+            let report_success =
+                matches!(snapshot.outcome, Some(ChildRunOutcome::Completed { .. }));
+            let persisted_terminal_status = status.map(|status| {
+                if report_persists_terminal && !report_success {
+                    SessionStatus::Faulted
+                } else {
+                    status
+                }
+            });
+            if let Some(status) = persisted_terminal_status
                 && persisted_status != Some((snapshot.run_generation, status))
+                && (!report_persists_terminal || reported_generation >= snapshot.run_generation)
             {
                 let saved = match &sink {
                     Some(sink) => sink
@@ -299,10 +326,6 @@ pub(super) fn monitor_child(
                     }
                 }
             }
-            let terminal = matches!(
-                snapshot.state,
-                ChildRunState::Completed | ChildRunState::Stopped | ChildRunState::Failed
-            );
             if terminal && snapshot.run_generation > persisted_generation {
                 let success = matches!(snapshot.outcome, Some(ChildRunOutcome::Completed { .. }));
                 if publish_completion || snapshot.run_generation > 1 {
@@ -330,14 +353,6 @@ pub(super) fn monitor_child(
                     Some(ChildRunOutcome::Failed { error }) => error.clone(),
                     None => "The subagent stopped without a final result.".to_string(),
                 };
-                let reportable_outcome = matches!(
-                    snapshot.outcome,
-                    Some(
-                        ChildRunOutcome::Completed { .. }
-                            | ChildRunOutcome::QuestionAsked
-                            | ChildRunOutcome::Failed { .. }
-                    )
-                );
                 if reportable_outcome {
                     match &sink {
                         Some(sink) => match sink.store(BackgroundSubagentResult {
@@ -347,7 +362,9 @@ pub(super) fn monitor_child(
                             success,
                             summary,
                         }) {
-                            Ok(()) => reported_generation = snapshot.run_generation,
+                            Ok(()) => {
+                                reported_generation = snapshot.run_generation;
+                            }
                             Err(error) => tracing::warn!(
                                 child_session_id = %handle.child_session_id(),
                                 %error,

@@ -20,6 +20,10 @@
 //! - the daemon lifecycle ([`start_server`]) that binds the router,
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
+mod api_auth;
+#[cfg(test)]
+#[path = "api_auth_tests.rs"]
+mod api_auth_tests;
 pub mod assets;
 mod background_reaction;
 pub mod child_control_tools;
@@ -36,6 +40,7 @@ pub mod mcp_client;
 pub mod model_cache;
 pub mod permissions;
 pub mod routes;
+pub(crate) mod routes_session_api;
 pub(crate) mod routes_web;
 pub mod transcript;
 pub mod web_provider;

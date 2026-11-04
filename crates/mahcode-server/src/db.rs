@@ -8,6 +8,8 @@
 
 #[path = "db_migrations.rs"]
 mod db_migrations;
+#[path = "db_session_api.rs"]
+mod session_api;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -21,6 +23,9 @@ use uuid::Uuid;
 use crate::error::ServerError;
 #[path = "db_checkpoints.rs"]
 mod checkpoints;
+#[cfg(test)]
+#[path = "db_migration_tests.rs"]
+mod migration_tests;
 #[cfg(test)]
 #[path = "db_session_timestamp_tests.rs"]
 mod session_timestamp_tests;
@@ -62,6 +67,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     title TEXT,
     status TEXT NOT NULL,
     selected_model TEXT,
+    model_selected_at INTEGER,
+    last_outcome TEXT,
     opencode_session_id TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -113,10 +120,19 @@ CREATE TABLE IF NOT EXISTS pending_subagent_results (
     delivered_at INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS api_message_requests (
+    message_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_messages_session_role_latest ON messages(session_id, role, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tool_calls_session ON tool_calls(session_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_tool_calls_pending_question ON tool_calls(session_id, tool_name, created_at DESC) WHERE result IS NULL;
 CREATE INDEX IF NOT EXISTS idx_overseer_runs_session ON overseer_runs(session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_pending_subagent_parent ON pending_subagent_results(parent_session_id, delivered_at, created_at);
 ";
@@ -146,6 +162,11 @@ pub struct SessionRecord {
     pub status: SessionStatus,
     #[serde(default)]
     pub selected_model: Option<String>,
+    #[serde(default)]
+    pub model_selected_at: Option<DateTime<Utc>>,
+    /// Outcome of the most recent completed main-agent run.
+    #[serde(default)]
+    pub last_outcome: Option<String>,
     /// OpenCode-native inference identity persisted for this conversation.
     /// It is internal routing metadata and is not serialized to API clients.
     #[serde(default, skip_serializing)]
@@ -168,6 +189,15 @@ pub struct MessageRecord {
     pub created_at: DateTime<Utc>,
     #[serde(default)]
     pub tool_calls: Vec<ToolCallRecord>,
+}
+
+/// Small activity projection for API status polling; avoids loading tool and
+/// message histories when callers only need the latest result and run time.
+#[derive(Clone, Debug)]
+pub struct SessionActivitySummary {
+    pub has_user_message: bool,
+    pub last_user_at: Option<DateTime<Utc>>,
+    pub latest_result: Option<String>,
 }
 
 /// Result of inserting a message whose identifier came from a reconnecting client.
@@ -309,11 +339,16 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         title: row.get(4)?,
         status: status_from_string(&row.get::<_, String>(5)?)?,
         selected_model: row.get(6)?,
-        opencode_session_id: row.get(7)?,
-        created_at: timestamp_to_datetime(row.get::<_, i64>(8)?)?,
-        updated_at: timestamp_to_datetime(row.get::<_, i64>(9)?)?,
+        model_selected_at: row
+            .get::<_, Option<i64>>(7)?
+            .map(timestamp_to_datetime)
+            .transpose()?,
+        last_outcome: row.get(8)?,
+        opencode_session_id: row.get(9)?,
+        created_at: timestamp_to_datetime(row.get::<_, i64>(10)?)?,
+        updated_at: timestamp_to_datetime(row.get::<_, i64>(11)?)?,
         status_changed_at: row
-            .get::<_, Option<i64>>(10)?
+            .get::<_, Option<i64>>(12)?
             .map(timestamp_to_datetime)
             .transpose()?,
     })
@@ -573,50 +608,6 @@ impl Database {
         Ok(session.id)
     }
 
-    /// Look up a session by its id.
-    pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
-        let conn = self.lock();
-        match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at, status_changed_at
-             FROM sessions WHERE id = ?1",
-            params![id.0],
-            session_from_row,
-        ) {
-            Ok(session) => Ok(Some(session)),
-            Err(Error::QueryReturnedNoRows) => Ok(None),
-            Err(err) => Err(err.into()),
-        }
-    }
-
-    /// List sessions, oldest first. Sessions created in the same second keep
-    /// their insertion order. When `project_id` is `Some`, only sessions
-    /// belonging to that project are returned.
-    pub fn list_sessions(
-        &self,
-        project_id: Option<&str>,
-    ) -> Result<Vec<SessionRecord>, ServerError> {
-        let conn = self.lock();
-        let rows: Vec<SessionRecord> = match project_id {
-            Some(pid) => {
-                let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at, status_changed_at
-                     FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
-                )?;
-                stmt.query_map(params![pid], session_from_row)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            }
-            None => {
-                let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at, status_changed_at
-                     FROM sessions ORDER BY created_at ASC, rowid ASC",
-                )?;
-                stmt.query_map(params![], session_from_row)?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            }
-        };
-        Ok(rows)
-    }
-
     /// Update a session's status (and refresh `updated_at`).
     pub fn update_session_status(
         &self,
@@ -625,7 +616,9 @@ impl Database {
     ) -> Result<(), ServerError> {
         let conn = self.lock();
         let changed = conn.execute(
-            "UPDATE sessions SET status = ?1, updated_at = ?2, status_changed_at = ?2 WHERE id = ?3",
+            "UPDATE sessions SET status = ?1, updated_at = ?2, status_changed_at = ?2,
+                last_outcome = CASE WHEN ?1 = 'running' THEN NULL ELSE last_outcome END
+             WHERE id = ?3",
             params![
                 status_to_string(status),
                 Utc::now().timestamp_micros(),
@@ -663,7 +656,7 @@ impl Database {
     ) -> Result<(), ServerError> {
         let conn = self.lock();
         let changed = conn.execute(
-            "UPDATE sessions SET selected_model = ?1, updated_at = ?2 WHERE id = ?3",
+            "UPDATE sessions SET selected_model = ?1, model_selected_at = ?2, updated_at = ?2 WHERE id = ?3",
             params![selected_model, Utc::now().timestamp_micros(), id.0],
         )?;
         if changed == 0 {
@@ -885,11 +878,16 @@ impl Database {
         &self,
         session_id: &SessionId,
     ) -> Result<Option<ToolCallRecord>, ServerError> {
-        Ok(self
-            .list_tool_calls(session_id)?
-            .into_iter()
-            .rev()
-            .find(|call| call.tool_name == "question" && call.result.is_none()))
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at
+             FROM tool_calls WHERE session_id = ?1 AND tool_name = 'question' AND result IS NULL
+             ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            params![session_id.0],
+            tool_call_from_row,
+        )
+        .optional()
+        .map_err(Into::into)
     }
 
     /// Attach an answer to the original question call exactly once.

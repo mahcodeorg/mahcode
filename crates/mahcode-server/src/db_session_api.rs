@@ -1,0 +1,239 @@
+//! Session queries and API-specific persistence helpers.
+
+use super::*;
+
+impl Database {
+    /// Look up a session by its id.
+    pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
+        let conn = self.lock();
+        match conn.query_row(
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at
+             FROM sessions WHERE id = ?1",
+            params![id.0],
+            session_from_row,
+        ) {
+            Ok(session) => Ok(Some(session)),
+            Err(Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// List sessions, oldest first. Sessions created in the same second keep
+    /// their insertion order. When `project_id` is `Some`, only sessions
+    /// belonging to that project are returned.
+    pub fn list_sessions(
+        &self,
+        project_id: Option<&str>,
+    ) -> Result<Vec<SessionRecord>, ServerError> {
+        let conn = self.lock();
+        let rows: Vec<SessionRecord> = match project_id {
+            Some(pid) => {
+                let mut stmt = conn.prepare(
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at
+                     FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
+                )?;
+                stmt.query_map(params![pid], session_from_row)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            }
+            None => {
+                let mut stmt = conn.prepare(
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at
+                     FROM sessions ORDER BY created_at ASC, rowid ASC",
+                )?;
+                stmt.query_map(params![], session_from_row)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            }
+        };
+        Ok(rows)
+    }
+
+    pub fn search_sessions(
+        &self,
+        search: Option<&str>,
+        directory: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<SessionRecord>, ServerError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
+                    s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
+                    s.created_at, s.updated_at, s.status_changed_at
+             FROM sessions s JOIN projects p ON p.id = s.project_id
+             WHERE (?1 IS NULL OR instr(lower(s.id), ?1) > 0 OR instr(lower(coalesce(s.title, '')), ?1) > 0 OR instr(lower(p.path), ?1) > 0)
+               AND (?2 IS NULL OR instr(lower(p.path), ?2) > 0)
+             ORDER BY s.created_at ASC, s.rowid ASC LIMIT ?3 OFFSET ?4",
+        )?;
+        let rows = statement.query_map(
+            params![search, directory, limit as i64, offset as i64],
+            session_from_row,
+        )?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    pub(crate) fn list_session_tree(
+        &self,
+        root: &SessionId,
+    ) -> Result<Vec<SessionRecord>, ServerError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "WITH RECURSIVE tree(id, depth, path) AS (
+                SELECT id, 0, ',' || id || ',' FROM sessions WHERE id = ?1
+                UNION ALL
+                SELECT child.id, parent.depth + 1, parent.path || child.id || ','
+                FROM sessions child JOIN tree parent ON child.parent_session_id = parent.id
+                WHERE instr(parent.path, ',' || child.id || ',') = 0
+             )
+             SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
+                    s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
+                    s.created_at, s.updated_at, s.status_changed_at
+             FROM sessions s JOIN tree ON tree.id = s.id ORDER BY tree.depth, s.id",
+        )?;
+        let rows = statement.query_map(params![root.0], session_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn session_activity_summary(
+        &self,
+        id: &SessionId,
+    ) -> Result<SessionActivitySummary, ServerError> {
+        let conn = self.lock();
+        let (has_user_message, last_user_at, latest_result): (bool, Option<i64>, Option<String>) =
+            conn.query_row(
+                "SELECT
+                    EXISTS(SELECT 1 FROM messages WHERE session_id = ?1 AND role = 'user'),
+                    (SELECT created_at FROM messages WHERE session_id = ?1 AND role = 'user' ORDER BY created_at DESC, rowid DESC LIMIT 1),
+                    (SELECT content FROM messages WHERE session_id = ?1 AND role = 'assistant'
+                     AND trim(content) != ''
+                     AND EXISTS(SELECT 1 FROM messages WHERE session_id = ?1 AND role = 'user')
+                     AND rowid > COALESCE((SELECT rowid FROM messages WHERE session_id = ?1 AND role = 'user' ORDER BY created_at DESC, rowid DESC LIMIT 1), 0)
+                     ORDER BY created_at DESC, rowid DESC LIMIT 1)",
+                params![id.0],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+        Ok(SessionActivitySummary {
+            has_user_message,
+            last_user_at: last_user_at.map(timestamp_to_datetime).transpose()?,
+            latest_result,
+        })
+    }
+
+    pub(crate) fn check_api_message_request(
+        &self,
+        session_id: &SessionId,
+        message_id: MessageId,
+        content: &str,
+    ) -> Result<bool, ServerError> {
+        let conn = self.lock();
+        let request: Option<(Vec<u8>, String, String)> = conn
+            .query_row(
+                "SELECT session_id, 'user', content FROM api_message_requests WHERE message_id = ?1",
+                params![message_id.0],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let request = match request {
+            Some(request) => Some(request),
+            None => conn
+                .query_row(
+                    "SELECT session_id, role, content FROM messages WHERE id = ?1",
+                    params![message_id.0],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?,
+        };
+        let Some((owner, role, existing_content)) = request else {
+            return Ok(false);
+        };
+        if owner.as_slice() == session_id.0.as_bytes()
+            && role == "user"
+            && existing_content == content
+        {
+            Ok(true)
+        } else {
+            Err(ServerError::IdempotencyConflict(message_id.to_string()))
+        }
+    }
+
+    pub(crate) fn reserve_api_message_request(
+        &self,
+        session_id: &SessionId,
+        message_id: MessageId,
+        content: &str,
+    ) -> Result<bool, ServerError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let existing_message: Option<(Vec<u8>, String, String)> = tx
+            .query_row(
+                "SELECT session_id, role, content FROM messages WHERE id = ?1",
+                params![message_id.0],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        if let Some((owner, role, existing_content)) = existing_message {
+            if owner.as_slice() == session_id.0.as_bytes()
+                && role == "user"
+                && existing_content == content
+            {
+                tx.commit()?;
+                return Ok(false);
+            }
+            return Err(ServerError::IdempotencyConflict(message_id.to_string()));
+        }
+        let changed = tx.execute(
+            "INSERT OR IGNORE INTO api_message_requests(message_id, session_id, content, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![message_id.0, session_id.0, content, Utc::now().timestamp_micros()],
+        )?;
+        if changed == 1 {
+            tx.commit()?;
+            return Ok(true);
+        }
+        let (owner, existing_content): (Vec<u8>, String) = tx.query_row(
+            "SELECT session_id, content FROM api_message_requests WHERE message_id = ?1",
+            params![message_id.0],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if owner.as_slice() == session_id.0.as_bytes() && existing_content == content {
+            tx.commit()?;
+            Ok(false)
+        } else {
+            Err(ServerError::IdempotencyConflict(message_id.to_string()))
+        }
+    }
+
+    /// Store an inherited/default model without marking it as a user selection.
+    pub(crate) fn update_session_inherited_model(
+        &self,
+        id: &SessionId,
+        model: &str,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET selected_model = ?1, updated_at = ?2 WHERE id = ?3",
+            params![model, Utc::now().timestamp_micros(), id.0],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+
+    pub fn finish_session_run(
+        &self,
+        id: &SessionId,
+        status: SessionStatus,
+        outcome: &str,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET status = ?1, last_outcome = ?2, updated_at = ?3, status_changed_at = ?3 WHERE id = ?4",
+            params![status_to_string(status), outcome, Utc::now().timestamp_micros(), id.0],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+}

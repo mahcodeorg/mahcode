@@ -103,6 +103,11 @@ async fn test_background_subagent_publishes_completion_notification() {
             mahcode_core::SessionStatus::Completed,
         )]
     );
+    assert_eq!(
+        result_sink.persistence_order.lock().unwrap().as_slice(),
+        &["report", "terminal_status"],
+        "the child must not appear terminal before its parent report is durable"
+    );
 
     // The provider eventually served the child request.
     let requests = provider.requests();

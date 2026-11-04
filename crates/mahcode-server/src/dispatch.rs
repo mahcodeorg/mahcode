@@ -410,7 +410,7 @@ pub(crate) async fn dispatch_turn_locked(
         Err(error) => {
             let _ = state
                 .db
-                .update_session_status(&session_id, SessionStatus::Faulted);
+                .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
             let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                 session_id,
                 status: SessionStatus::Faulted,
@@ -745,7 +745,7 @@ pub(crate) async fn dispatch_turn_locked(
             });
             let _ = state
                 .db
-                .update_session_status(&session_id, SessionStatus::Idle);
+                .finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
             let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                 session_id,
                 status: SessionStatus::Idle,
@@ -764,9 +764,10 @@ pub(crate) async fn dispatch_turn_locked(
         ) => match question_requested_event(session_id, message_id, question_tool_call) {
             Ok(event) => {
                 let _ = state.event_bus.publish(event);
-                let _ = state
-                    .db
-                    .update_session_status(&session_id, SessionStatus::Idle);
+                let _ =
+                    state
+                        .db
+                        .finish_session_run(&session_id, SessionStatus::Idle, "input_required");
                 let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                     session_id,
                     status: SessionStatus::Idle,
@@ -775,7 +776,7 @@ pub(crate) async fn dispatch_turn_locked(
             Err(error) => {
                 let _ = state
                     .db
-                    .update_session_status(&session_id, SessionStatus::Faulted);
+                    .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
                 let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                     session_id,
                     status: SessionStatus::Faulted,
@@ -790,7 +791,7 @@ pub(crate) async fn dispatch_turn_locked(
             });
             let _ = state
                 .db
-                .update_session_status(&session_id, SessionStatus::Idle);
+                .finish_session_run(&session_id, SessionStatus::Idle, "completed");
             let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                 session_id,
                 status: SessionStatus::Idle,
@@ -799,7 +800,7 @@ pub(crate) async fn dispatch_turn_locked(
         (turn_result, persist_result) => {
             let _ = state
                 .db
-                .update_session_status(&session_id, SessionStatus::Faulted);
+                .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
             let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                 session_id,
                 status: SessionStatus::Faulted,
@@ -837,6 +838,16 @@ pub async fn dispatch_answer_question(
 ) {
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
+    dispatch_answer_question_locked(state, session_id, message_id, call_id, answer).await;
+}
+
+pub(crate) async fn dispatch_answer_question_locked(
+    state: AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    call_id: String,
+    answer: String,
+) {
     match state
         .db
         .answer_question_call(&session_id, message_id, &call_id, &answer)

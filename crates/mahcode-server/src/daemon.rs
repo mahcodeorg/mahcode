@@ -16,7 +16,7 @@ use tokio::net::TcpListener;
 
 use crate::{
     Database, ServerError, TranscriptManager,
-    routes::{AppState, build_router},
+    routes::{AppState, build_router_with_api_security},
     web_provider::WebProvider,
 };
 
@@ -121,6 +121,8 @@ pub struct DaemonConfig {
     pub default_model: Option<String>,
     /// Maximum retries after the initial transient provider failure.
     pub max_provider_retries: usize,
+    /// Bearer token required when the HTTP API is exposed beyond loopback.
+    pub api_token: Option<String>,
 }
 
 /// Require a loopback-only listener when ChatGPT subscription models are
@@ -154,6 +156,13 @@ pub(crate) fn web_tools_enabled_for_bind_host(host: &str) -> bool {
         .is_ok_and(|address| address.is_loopback())
 }
 
+/// Whether all API endpoints need bearer authentication for this listener.
+pub(crate) fn requires_api_token(host: &str) -> bool {
+    !host
+        .parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback())
+}
+
 /// Returns the persistent data directory (`~/.local/share/mahcode`), falling
 /// back to `std::env::temp_dir()` only when `HOME` is unset.
 pub fn default_data_dir() -> PathBuf {
@@ -181,6 +190,7 @@ impl Default for DaemonConfig {
             models: std::collections::BTreeMap::new(),
             default_model: None,
             max_provider_retries: 10,
+            api_token: None,
         }
     }
 }
@@ -230,6 +240,16 @@ pub async fn start_server(
         ))
     })?;
     validate_chatgpt_bind_host(&config.host, &config.models)?;
+    let remote_api = requires_api_token(&config.host);
+    let api_token = config
+        .api_token
+        .as_deref()
+        .filter(|token| !token.trim().is_empty());
+    if remote_api && api_token.is_none() {
+        return Err(ServerError::BadRequest(
+            "non-loopback binds require MAHCODE_API_TOKEN to protect all HTTP API routes".into(),
+        ));
+    }
 
     // 1. PID file: held for the entire lifetime of this call.
     let _pid_file = PidFile::acquire(&config.pid_file)?;
@@ -347,7 +367,7 @@ pub async fn start_server(
             }
         }
     });
-    let router = build_router(state);
+    let router = build_router_with_api_security(state, config.api_token, remote_api);
 
     // 4. Shutdown: explicit channel wins; otherwise wait for signals.
     let shutdown = async move {

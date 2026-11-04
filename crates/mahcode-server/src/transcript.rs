@@ -152,6 +152,23 @@ impl TranscriptManager {
         }
         Ok(records)
     }
+
+    /// Remove persisted transcript files for a session tree before deleting its rows.
+    pub fn delete_sessions(&self, session_ids: &[SessionId]) -> Result<(), ServerError> {
+        for session_id in session_ids {
+            for path in [
+                self.session_path(session_id),
+                self.overseer_path(session_id),
+            ] {
+                match fs::remove_file(&path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------

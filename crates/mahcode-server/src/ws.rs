@@ -22,7 +22,8 @@
 use axum::extract::ws::{Message, WebSocket};
 use axum::{
     extract::{State, WebSocketUpgrade},
-    response::IntoResponse,
+    http::{HeaderMap, Uri, header::HOST, header::ORIGIN, uri::Authority},
+    response::{IntoResponse, Response},
 };
 use futures_util::{SinkExt, StreamExt};
 use mahcode_core::tool::{PermissionCapability, PermissionDecision};
@@ -145,8 +146,70 @@ pub enum ServerMessage {
 /// Every accepted connection runs [`connection_task`]: one logical direction
 /// forwards bus events to the socket, the other interprets client frames as
 /// commands.
-pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
+pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
     ws.on_upgrade(move |socket| connection_task(socket, state))
+        .into_response()
+}
+
+pub(crate) fn origin_matches_request(
+    headers: &HeaderMap,
+    request_uri: &Uri,
+    allow_non_loopback_host: bool,
+) -> bool {
+    let Some(origin) = headers.get(ORIGIN) else {
+        return true;
+    };
+    let Ok(origin) = origin.to_str().map(str::trim) else {
+        return false;
+    };
+    let Ok(origin_uri) = origin.parse::<Uri>() else {
+        return false;
+    };
+    let Some(origin_scheme) = origin_uri.scheme_str() else {
+        return false;
+    };
+    let Some(origin_authority) = origin_uri.authority() else {
+        return false;
+    };
+    if !matches!(origin_scheme, "http" | "https")
+        || !matches!(origin_uri.path(), "" | "/")
+        || origin_uri.query().is_some()
+        || origin_authority.as_str().contains('@')
+    {
+        return false;
+    }
+    let Some(request_host) = headers.get(HOST).and_then(|host| host.to_str().ok()) else {
+        return false;
+    };
+    let Ok(request_authority) = request_host.parse::<Authority>() else {
+        return false;
+    };
+    let expected_scheme = request_uri.scheme_str().or(if allow_non_loopback_host {
+        None
+    } else {
+        Some("http")
+    });
+    if expected_scheme.is_some_and(|scheme| origin_scheme != scheme)
+        || !allow_non_loopback_host && !is_loopback_host(request_authority.host())
+    {
+        return false;
+    }
+    authorities_match(origin_authority, &request_authority, origin_scheme)
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.trim_matches(['[', ']'])
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|address| address.is_loopback())
+}
+
+fn authorities_match(origin: &Authority, request: &Authority, scheme: &str) -> bool {
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    origin.host().eq_ignore_ascii_case(request.host())
+        && origin.port_u16().unwrap_or(default_port) == request.port_u16().unwrap_or(default_port)
 }
 
 /// One live WebSocket connection.

@@ -12,6 +12,8 @@ fn session(project: &str, parent: Option<SessionId>, minutes_ago: i64) -> Sessio
         title: None,
         status: SessionStatus::Idle,
         selected_model: None,
+        model_selected_at: None,
+        last_outcome: None,
         opencode_session_id: None,
         created_at: time,
         updated_at: time,
@@ -70,6 +72,7 @@ async fn create_session_for_project_dir_scopes_to_provided_dir_and_falls_back_to
         models: Default::default(),
         default_model: None,
         max_provider_retries: 10,
+        api_token: None,
     };
     tokio::spawn(async move {
         let _ = start_server(config, Some(rx), None, None).await;

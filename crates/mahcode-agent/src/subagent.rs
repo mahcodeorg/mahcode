@@ -17,6 +17,8 @@ use crate::context::{ContextAssembler, ContextConfig};
 use crate::discovery::instruction_files;
 use crate::runner::{CancellationToken, RunnerConfig, SessionRunner};
 use crate::system_prompts::{subagent_session_prompt, subagent_system_prompt};
+#[path = "subagent_background_report.rs"]
+mod background_report;
 #[path = "subagent_control_runtime.rs"]
 mod control_runtime;
 #[path = "subagent_result_sink.rs"]
@@ -665,19 +667,6 @@ impl SubagentTool {
                                 .to_string(),
                     });
                 }
-                let status = if matches!(result, Ok(crate::runner::TurnResult::Completed { .. })) {
-                    SessionStatus::Completed
-                } else {
-                    SessionStatus::Faulted
-                };
-                if let Err(error) = sink.complete_child_session(child_session_id, status) {
-                    warn!(
-                        parent_session_id = %parent_session_id,
-                        child_session_id = %child_session_id,
-                        error = %error,
-                        "failed to persist background subagent completion status",
-                    );
-                }
             }
 
             let (success, summary) = match &result {
@@ -696,25 +685,16 @@ impl SubagentTool {
             };
 
             if let Some(sink) = result_sink {
-                let report = BackgroundSubagentResult {
+                background_report::persist_background_completion(
+                    sink,
+                    event_bus.clone(),
                     parent_session_id,
                     child_session_id,
-                    agent: agent_name.clone(),
+                    agent_name.clone(),
                     success,
-                    summary: summary.clone(),
-                };
-                if let Err(error) = sink.store(report) {
-                    warn!(
-                        parent_session_id = %parent_session_id,
-                        child_session_id = %child_session_id,
-                        error = %error,
-                        "failed to persist background subagent report",
-                    );
-                    let _ = event_bus.publish(SystemEvent::ErrorOccurred {
-                        session_id: Some(parent_session_id),
-                        message: "A background subagent finished, but its report could not be saved for later delivery.".to_string(),
-                    });
-                }
+                    summary,
+                )
+                .await;
             }
 
             let _ = event_bus.publish(SystemEvent::SubagentCompleted {
