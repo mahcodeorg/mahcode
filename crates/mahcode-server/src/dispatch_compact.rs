@@ -30,7 +30,9 @@ const COMPACTION_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 async fn wait_for_project_update(updates: &mut Option<tokio::sync::watch::Receiver<u64>>) {
     match updates {
-        Some(updates) => { let _ = updates.changed().await; }
+        Some(updates) => {
+            let _ = updates.changed().await;
+        }
         None => std::future::pending().await,
     }
 }
@@ -76,7 +78,11 @@ pub(crate) async fn dispatch_watchdog_compact(
     workspace_root: std::path::PathBuf,
 ) {
     let mut config_updates = crate::watchdog_runtime::subscribe_project_updates(&workspace_root);
-    let validation = WatchdogCompactValidation { epoch, expected_settings, expected_config_generation };
+    let validation = WatchdogCompactValidation {
+        epoch,
+        expected_settings,
+        expected_config_generation,
+    };
     let lock = state.db.turn_lock(session_id);
     let _guard = tokio::select! {
         _ = config_updates.changed() => return,
@@ -86,7 +92,14 @@ pub(crate) async fn dispatch_watchdog_compact(
     if !watchdog_compact_is_current(&state, session_id, &validation) {
         return;
     }
-    dispatch_compact_locked(state, session_id, model, Some(validation), Some(config_updates)).await;
+    dispatch_compact_locked(
+        state,
+        session_id,
+        model,
+        Some(validation),
+        Some(config_updates),
+    )
+    .await;
 }
 
 async fn dispatch_compact_locked(
@@ -210,9 +223,14 @@ async fn dispatch_compact_locked(
         .prompt
         .as_deref()
         .unwrap_or(DEFAULT_COMPACTION_PROMPT);
+    let trigger = if watchdog_validation.is_some() {
+        CompactionTrigger::Automatic
+    } else {
+        CompactionTrigger::Manual
+    };
     request_messages.push(Message::system(
         session_id,
-        format!("{prompt}\n\nThis compaction was triggered {}. Do not call tools; return only the checkpoint content.", CompactionTrigger::Manual),
+        format!("{prompt}\n\nThis compaction was triggered {trigger}. Do not call tools; return only the checkpoint content."),
     ));
     request_messages.extend(history);
     request_messages.push(Message::user(
@@ -227,9 +245,8 @@ async fn dispatch_compact_locked(
     let mut thinking_buf = String::new();
     let mut stream_err: Option<String> = None;
     let mut cancelled = false;
-    let config_change = wait_for_watchdog_compact_change(
-        &state, session_id, watchdog_validation.as_ref(),
-    );
+    let config_change =
+        wait_for_watchdog_compact_change(&state, session_id, watchdog_validation.as_ref());
     tokio::pin!(config_change);
 
     let stream_result = tokio::select! {
@@ -350,9 +367,10 @@ async fn dispatch_compact_locked(
         return;
     }
 
-    if watchdog_validation.as_ref().is_some_and(|validation| {
-        !watchdog_compact_is_current(&state, session_id, validation)
-    }) {
+    if watchdog_validation
+        .as_ref()
+        .is_some_and(|validation| !watchdog_compact_is_current(&state, session_id, validation))
+    {
         cancelled = true;
     }
     let mut continue_after_compaction = false;
@@ -389,10 +407,12 @@ async fn dispatch_compact_locked(
             cache_read_tokens: 0,
             cache_write_tokens: 0,
         });
-        let continuation = Message::system(
-            session_id,
-            "Manual context compaction just completed. Rehydrate relevant details from the checkpoint and recent messages, then continue the active task from its current state. This is an additive runtime instruction; preserve your existing profile and system instructions.",
-        );
+        let continuation = watchdog_validation.as_ref().map(|_| {
+            Message::system(
+                session_id,
+                "Automatic context compaction occurred. Rehydrate relevant details from the checkpoint and recent messages, then continue the active task from its current state. This is an additive runtime instruction; preserve your existing profile and system instructions.",
+            )
+        });
         if let Err(error) = state.db.insert_message_once(&visual_msg) {
             mark_compaction_faulted(&state, session_id);
             publish_error(
@@ -402,10 +422,11 @@ async fn dispatch_compact_locked(
             );
             return;
         }
-        if let Err(error) = state
-            .db
-            .insert_checkpoint_messages(&[sys_msg, continuation])
-        {
+        let mut checkpoint_messages = vec![sys_msg];
+        if let Some(continuation) = continuation {
+            checkpoint_messages.push(continuation);
+        }
+        if let Err(error) = state.db.insert_checkpoint_messages(&checkpoint_messages) {
             mark_compaction_faulted(&state, session_id);
             publish_error(
                 &state.event_bus,
@@ -422,14 +443,17 @@ async fn dispatch_compact_locked(
             tokens_before,
             tokens_after,
         });
-        continue_after_compaction = true;
+        continue_after_compaction = watchdog_validation.is_some();
     }
 
     if continue_after_compaction {
-        if watchdog_validation.as_ref().is_some_and(|validation| {
-            !watchdog_compact_is_current(&state, session_id, validation)
-        }) {
-            let _ = state.db.finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
+        if watchdog_validation
+            .as_ref()
+            .is_some_and(|validation| !watchdog_compact_is_current(&state, session_id, validation))
+        {
+            let _ = state
+                .db
+                .finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
             let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
                 session_id,
                 duration_ms: turn_start.elapsed().as_millis() as u64,
@@ -485,18 +509,33 @@ fn watchdog_compact_is_current(
     {
         return false;
     }
-    let Ok(Some(session)) = state.db.get_session(&session_id) else { return false };
-    let Ok(Some(project)) = state.db.get_project_by_id(&session.project_id) else { return false };
+    let Ok(Some(session)) = state.db.get_session(&session_id) else {
+        return false;
+    };
+    let Ok(Some(project)) = state.db.get_project_by_id(&session.project_id) else {
+        return false;
+    };
     let root = std::path::PathBuf::from(project.path);
-    if mahcode_agent::WatchdogSettings::load(&root).ok().flatten().as_ref()
+    if mahcode_agent::WatchdogSettings::load(&root)
+        .ok()
+        .flatten()
+        .as_ref()
         != Some(&validation.expected_settings)
         || crate::watchdog_runtime::project_config_generation(&root)
             != validation.expected_config_generation
     {
         return false;
     }
-    let Ok(messages) = state.db.list_messages(&session_id) else { return false };
-    u64::try_from(messages.iter().filter(|message| message.role == Role::User).count()).ok()
+    let Ok(messages) = state.db.list_messages(&session_id) else {
+        return false;
+    };
+    u64::try_from(
+        messages
+            .iter()
+            .filter(|message| message.role == Role::User)
+            .count(),
+    )
+    .ok()
         == Some(validation.epoch)
 }
 

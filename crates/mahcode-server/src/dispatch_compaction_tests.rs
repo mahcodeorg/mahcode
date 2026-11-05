@@ -52,8 +52,7 @@ fn compaction_continuation_is_replayed_until_assistant_reply_then_omitted() {
 }
 
 #[tokio::test]
-async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_next_turn_context()
-{
+async fn manual_dispatch_compact_persists_summary_and_stops_without_resuming_generation() {
     let Fixture {
         mut state,
         bus,
@@ -72,10 +71,6 @@ async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_
             StreamChunk::Content(
                 "### Objective & Current Goal\nArchitecture established.".to_string(),
             ),
-            StreamChunk::Done(None),
-        ],
-        vec![
-            StreamChunk::Content("Continuing from checkpoint.".to_string()),
             StreamChunk::Done(None),
         ],
     ]));
@@ -111,7 +106,7 @@ async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_
     )));
 
     let db_messages = state.db.list_messages(&session_id).expect("messages load");
-    assert_eq!(db_messages.len(), 6);
+    assert_eq!(db_messages.len(), 4);
     assert_eq!(db_messages[0].role, Role::User);
     assert_eq!(db_messages[0].content, "explain the architecture");
     assert_eq!(db_messages[1].role, Role::Assistant);
@@ -123,39 +118,24 @@ async fn dispatch_compact_streams_summary_preserves_visual_history_and_compacts_
             .content
             .starts_with("<conversation-checkpoint>")
     );
-    assert!(
-        db_messages[4]
-            .content
-            .contains("Manual context compaction just completed")
-    );
-    assert_eq!(db_messages[5].role, Role::Assistant);
-    assert!(
-        db_messages[5]
-            .content
-            .contains("Continuing from checkpoint")
-    );
-
-    let requests = provider.requests();
-    assert_eq!(requests.len(), 3);
-    let post_compact_msgs = &requests[2].messages;
-    assert!(post_compact_msgs.iter().any(|message| {
-        message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
-    }));
-    assert!(
-        !post_compact_msgs
-            .iter()
-            .any(|message| message.content == "explain the architecture")
-    );
-    assert!(post_compact_msgs.iter().any(|message| {
+    assert!(!db_messages.iter().any(|message| {
         message
             .content
-            .contains("Manual context compaction just completed")
+            .contains("context compaction just completed")
     }));
-    assert!(
-        post_compact_msgs
-            .iter()
-            .any(|message| message.role == Role::User)
+
+    let requests = provider.requests();
+    assert_eq!(
+        requests.len(),
+        2,
+        "manual compaction must not request a follow-up turn"
     );
+    assert!(requests[1].messages.iter().any(|message| {
+        message.role == Role::System
+            && message
+                .content
+                .contains("This compaction was triggered manual")
+    }));
 }
 
 #[tokio::test]
@@ -184,16 +164,10 @@ async fn manual_compaction_bounds_and_normalizes_tool_history_before_synthesis()
         })
         .unwrap();
 
-    let provider = Arc::new(ScriptedProvider::new(vec![
-        vec![
-            StreamChunk::Content("A concise checkpoint.".into()),
-            StreamChunk::Done(None),
-        ],
-        vec![
-            StreamChunk::Content("Continuing from checkpoint.".into()),
-            StreamChunk::Done(None),
-        ],
-    ]));
+    let provider = Arc::new(ScriptedProvider::new(vec![vec![
+        StreamChunk::Content("A concise checkpoint.".into()),
+        StreamChunk::Done(None),
+    ]]));
     state.provider = Some(provider.clone());
 
     crate::dispatch_compact::dispatch_compact(state, session_id, None).await;

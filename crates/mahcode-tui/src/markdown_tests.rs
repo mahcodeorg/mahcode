@@ -445,9 +445,18 @@ fn markdown_table_clamps_to_available_width() {
         );
     }
     let rendered = text.lines.iter().map(line_text).collect::<String>();
-    assert!(rendered.contains("Long entry one: value"));
-    assert!(rendered.contains("Type: bar"));
+    let normalized = rendered
+        .replace(['│', '┌', '┐', '└', '┘', '─'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(normalized.contains("Long entry one: value"));
+    assert!(normalized.contains("Type: bar"));
     assert!(!rendered.contains('┼'), "narrow tables use compact rows");
+    assert!(
+        rendered.contains('┌'),
+        "compact rows remain visibly grouped"
+    );
 }
 
 #[test]
@@ -467,15 +476,15 @@ fn markdown_table_accounts_for_blockquote_indent_when_clamping() {
     }
 
     let rendered = text.lines.iter().map(line_text).collect::<String>();
-    let normalized = rendered.replace(['│', ' '], "");
+    let normalized = rendered.replace(['│', '┌', '┐', '└', '┘', '─', ' '], "");
     assert!(normalized.contains("Name:東京"), "rendered: {rendered:?}");
     assert!(
         normalized.contains("Description:Adeliberatelylongdescription"),
         "rendered: {rendered:?}"
     );
     assert!(
-        !rendered.contains('┌'),
-        "too-narrow quoted tables stack fields"
+        rendered.contains('┌'),
+        "fallback rows remain visibly grouped"
     );
 }
 
@@ -493,13 +502,14 @@ fn markdown_table_stacks_without_losing_content_at_narrow_boundaries() {
             );
         }
         let rendered = text.lines.iter().map(line_text).collect::<String>();
+        let normalized = rendered.replace(['│', '┌', '┐', '└', '┘', '─', ' '], "");
         for value in ["A: one", "B: two", "C: three"] {
             assert!(
-                rendered.contains(value),
-                "{value:?} retained at width {width}"
+                normalized.contains(&value.replace(' ', "")),
+                "{value:?} retained at width {width}: {normalized:?}"
             );
         }
-        assert!(!rendered.contains('┌'));
+        assert!(rendered.contains('┌'));
     }
 
     // At the exact natural width, the bordered layout fits and remains a
@@ -523,12 +533,55 @@ fn markdown_table_compact_fallback_includes_list_indentation() {
         );
     }
     let rendered = text.lines.iter().map(line_text).collect::<String>();
-    let normalized = rendered.replace(['│', ' '], "");
+    let normalized = rendered.replace(['│', '┌', '┐', '└', '┘', '─', ' '], "");
     assert!(normalized.contains("Name:Tokyo"), "rendered: {rendered:?}");
     assert!(
         normalized.contains("Description:afulldescription"),
         "rendered: {rendered:?}"
     );
+}
+
+#[test]
+fn wide_checkpoint_table_uses_bordered_vertical_rows_when_it_cannot_fit() {
+    let markdown = concat!(
+        "| Task | File(s) | Status | Details |\n",
+        "|------|---------|--------|---------|\n",
+        "| TypeScript code review | `src/types.ts`, `src/demo.ts`, `src/eventService.ts`, `src/profileService.ts`, `src/server.ts`, `src/todoService.ts`, `tsconfig.json`, `package.json` | Verified (agent report received) | Full findings grouped by severity: Critical (none), Major (8 findings incl. immutability violations, no body limit, no timeout, no CORS), Minor (7 findings), Info (5 findings). |\n",
+        "| Create test file | `helloworld.txt` | Verified (238 bytes written) | Test file to confirm harness write capability. |",
+    );
+    let text = render_at_width(markdown, 80);
+    let lines: Vec<String> = text.lines.iter().map(line_text).collect();
+
+    assert!(lines.iter().all(|line| Span::raw(line).width() <= 80));
+    assert_eq!(lines.iter().filter(|line| line.starts_with('┌')).count(), 2);
+    assert_eq!(lines.iter().filter(|line| line.starts_with('└')).count(), 2);
+    for line in &text.lines {
+        if line_text(line).starts_with('│') {
+            assert_eq!(line.width(), 80, "vertical card rail must align: {line:?}");
+        }
+    }
+
+    let content = lines
+        .join(" ")
+        .replace(['│', '┌', '┐', '└', '┘', '─'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for expected in [
+        "Task: TypeScript code review",
+        "File(s): src/types.ts",
+        "Status: Verified (agent report received)",
+        "Details: Full findings grouped by severity:",
+        "no body limit, no timeout, no CORS",
+        "Info (5 findings).",
+        "Task: Create test file",
+        "Details: Test file to confirm harness write capability.",
+    ] {
+        assert!(
+            content.contains(expected),
+            "missing {expected:?}: {content:?}"
+        );
+    }
 }
 
 #[test]
