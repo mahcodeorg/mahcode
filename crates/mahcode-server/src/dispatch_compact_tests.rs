@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use futures_util::stream;
 use mahcode_agent::WatchdogSettings;
-use mahcode_core::{Message, Session};
+use mahcode_core::{EventBus, Message, Session, SystemEvent};
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
 };
@@ -244,6 +244,8 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
             StreamChunk::Done(None),
         ],
     ])));
+    let event_bus = EventBus::default();
+    let mut events = event_bus.subscribe();
     let state = AppState {
         db: Arc::clone(&db),
         transcript_mgr: Arc::new(TranscriptManager::new(directory.path().join("transcripts"))),
@@ -267,7 +269,7 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
         discovered_models: Arc::default(),
         default_model: Some("test/test-model".into()),
         max_provider_retries: 0,
-        event_bus: Default::default(),
+        event_bus,
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
@@ -283,6 +285,20 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
         project_root,
     )
     .await;
+
+    let mut compact_events = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        compact_events.push(event);
+    }
+    let started = compact_events
+        .iter()
+        .position(|event| matches!(event, SystemEvent::CompactionStarted { .. }))
+        .expect("watchdog compaction start event");
+    let completed = compact_events
+        .iter()
+        .position(|event| matches!(event, SystemEvent::CompactionCompleted { .. }))
+        .expect("watchdog compaction completion event");
+    assert!(started < completed);
 
     let messages = db.list_messages(&session_id).unwrap();
     assert!(messages.iter().any(|message| {

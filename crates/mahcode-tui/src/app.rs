@@ -258,6 +258,8 @@ pub struct App {
     pub pending_permission_answer: Option<(SessionId, String, PermissionDecision)>,
     /// Live transcript and token usage per spawned child subagent session.
     pub subagent_views: std::collections::HashMap<SessionId, SubagentViewState>,
+    /// Transcript-only compaction markers retained across durable history refreshes.
+    pub(crate) compaction_dividers: std::collections::HashMap<SessionId, Vec<(usize, String)>>,
     /// The assistant turn currently being streamed for the active session,
     /// if any.
     pub(crate) pending_assistant: Option<PendingAssistant>,
@@ -339,6 +341,7 @@ impl Default for App {
             active_question_request: None,
             pending_permission_answer: None,
             subagent_views: std::collections::HashMap::new(),
+            compaction_dividers: std::collections::HashMap::new(),
             pending_assistant: None,
             session_view_revision: 0,
             history_input_generation: 0,
@@ -967,3 +970,6 @@ impl App {
 
 #[cfg(test)]
 include!("app_test_modules.rs");
+
+#[path = "app_compaction_dividers.rs"]
+mod compaction_dividers;

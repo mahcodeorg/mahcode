@@ -117,7 +117,10 @@ fn switching_sessions_discards_old_pending_assistant_before_new_deltas() {
         })
     };
 
-    app.handle_server_message(token_event(first, first_message, "partial response from A"), &sender);
+    app.handle_server_message(
+        token_event(first, first_message, "partial response from A"),
+        &sender,
+    );
     assert!(app.pending_assistant.is_some());
     assert!(!app.transcript.items().is_empty());
 
@@ -127,8 +130,14 @@ fn switching_sessions_discards_old_pending_assistant_before_new_deltas() {
 
     // A late event is filtered by the active-session guard, and B starts with
     // a fresh pending assistant instead of refreshing A's transcript row.
-    app.handle_server_message(token_event(first, first_message, "late response from A"), &sender);
-    app.handle_server_message(token_event(second, second_message, "response from B"), &sender);
+    app.handle_server_message(
+        token_event(first, first_message, "late response from A"),
+        &sender,
+    );
+    app.handle_server_message(
+        token_event(second, second_message, "response from B"),
+        &sender,
+    );
 
     let pending = app
         .pending_assistant
@@ -964,10 +973,16 @@ fn restored_selection_is_visible_in_short_sidebar_and_manual_scroll_is_respected
     };
     let text = |b: &Buffer| b.content().iter().map(|c| c.symbol()).collect::<String>();
     draw(&app, &mut buffer);
-    assert!(text(&buffer).contains("Session 15"), "restored session should be visible");
+    assert!(
+        text(&buffer).contains("Session 15"),
+        "restored session should be visible"
+    );
 
     app.sidebar_scroll = 0; // User deliberately browses to the beginning.
     let mut buffer = Buffer::empty(area);
     draw(&app, &mut buffer);
-    assert!(text(&buffer).contains("Session 00"), "manual scrolling should remain in place");
+    assert!(
+        text(&buffer).contains("Session 00"),
+        "manual scrolling should remain in place"
+    );
 }

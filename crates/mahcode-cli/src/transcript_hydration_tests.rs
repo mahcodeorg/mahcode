@@ -1,6 +1,6 @@
 use super::{
-    CompletedSubagentReport, populate_child_view_from_messages, reconcile_subagent_results,
-    populate_transcript_from_messages_deferred_reports,
+    CompletedSubagentReport, populate_child_view_from_messages,
+    populate_transcript_from_messages_deferred_reports, reconcile_subagent_results,
 };
 use mahcode_core::{MessageId, Role, SessionId, TokenUsage};
 use mahcode_server::MessageRecord;
@@ -31,9 +31,24 @@ fn transcript_reload_restores_watchdog_follow_up_and_steer_notes() {
     let session_id = SessionId::new();
     let mut app = App::new();
     let messages = vec![
-        message(session_id, Role::System, "[Watchdog follow-up]\nContinue the latest change.", json!({})),
-        message(session_id, Role::System, "[Watchdog steer]\nFocus on the test failure.", json!({})),
-        message(session_id, Role::System, "ordinary runtime system note", json!({})),
+        message(
+            session_id,
+            Role::System,
+            "[Watchdog follow-up]\nContinue the latest change.",
+            json!({}),
+        ),
+        message(
+            session_id,
+            Role::System,
+            "[Watchdog steer]\nFocus on the test failure.",
+            json!({}),
+        ),
+        message(
+            session_id,
+            Role::System,
+            "ordinary runtime system note",
+            json!({}),
+        ),
     ];
 
     populate_transcript_from_messages_deferred_reports(
@@ -42,14 +57,196 @@ fn transcript_reload_restores_watchdog_follow_up_and_steer_notes() {
         &std::collections::HashSet::new(),
     );
 
-    let restored = app.transcript.items().iter().filter_map(|item| match item {
-        TranscriptItem::System(content) => Some(content.as_str()),
-        _ => None,
-    }).collect::<Vec<_>>();
-    assert_eq!(restored, vec![
-        "[Watchdog follow-up]\nContinue the latest change.",
-        "[Watchdog steer]\nFocus on the test failure.",
-    ]);
+    let restored = app
+        .transcript
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            TranscriptItem::System(content) => Some(content.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        restored,
+        vec![
+            "[Watchdog follow-up]\nContinue the latest change.",
+            "[Watchdog steer]\nFocus on the test failure.",
+        ]
+    );
+}
+
+#[test]
+fn cold_transcript_hydration_reconstructs_manual_compaction_dividers() {
+    let session_id = SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(session_id);
+    let messages = vec![
+        message(session_id, Role::User, "question", json!({})),
+        message(session_id, Role::Assistant, "condensed summary", json!({})),
+        message(
+            session_id,
+            Role::System,
+            "<conversation-checkpoint>\ncondensed summary\n</conversation-checkpoint>",
+            json!({}),
+        ),
+    ];
+
+    populate_transcript_from_messages_deferred_reports(
+        &mut app,
+        messages,
+        &std::collections::HashSet::new(),
+    );
+
+    let transcript = app.transcript.items();
+    assert!(matches!(&transcript[0], TranscriptItem::User(text) if text == "question"));
+    assert!(
+        matches!(&transcript[1], TranscriptItem::System(text) if text == "--- Compaction Started ---")
+    );
+    assert!(
+        matches!(&transcript[2], TranscriptItem::Assistant { content, .. } if content == "condensed summary")
+    );
+    assert!(
+        matches!(&transcript[3], TranscriptItem::System(text) if text == "--- Compaction Completed ---")
+    );
+}
+
+#[test]
+fn cold_child_hydration_reconstructs_compaction_dividers() {
+    let child_id = SessionId::new();
+    let mut app = App::new();
+    let messages = vec![
+        message(child_id, Role::Assistant, "child summary", json!({})),
+        message(
+            child_id,
+            Role::System,
+            "<conversation-checkpoint>\nchild summary\n</conversation-checkpoint>",
+            json!({}),
+        ),
+    ];
+
+    assert!(populate_child_view_from_messages(
+        &mut app, child_id, messages, None,
+    ));
+    let transcript = app.subagent_views[&child_id].transcript.items();
+    assert!(
+        matches!(&transcript[0], TranscriptItem::System(text) if text == "--- Compaction Started ---")
+    );
+    assert!(
+        matches!(&transcript[1], TranscriptItem::Assistant { content, .. } if content == "child summary")
+    );
+    assert!(
+        matches!(&transcript[2], TranscriptItem::System(text) if text == "--- Compaction Completed ---")
+    );
+}
+
+#[test]
+fn cold_transcript_hydration_marks_automatic_checkpoint_boundary() {
+    let session_id = SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(session_id);
+    let messages = vec![
+        message(session_id, Role::User, "preserved tail", json!({})),
+        message(
+            session_id,
+            Role::System,
+            "<conversation-checkpoint>\nautomatic summary\n</conversation-checkpoint>",
+            json!({}),
+        ),
+    ];
+
+    populate_transcript_from_messages_deferred_reports(
+        &mut app,
+        messages,
+        &std::collections::HashSet::new(),
+    );
+
+    let transcript = app.transcript.items();
+    assert!(matches!(&transcript[0], TranscriptItem::User(text) if text == "preserved tail"));
+    assert!(
+        matches!(&transcript[1], TranscriptItem::System(text) if text == "--- Compaction Started ---")
+    );
+    assert!(
+        matches!(&transcript[2], TranscriptItem::System(text) if text == "--- Compaction Completed ---")
+    );
+}
+
+#[test]
+fn cold_checkpoint_markers_stay_normalized_after_live_compaction_and_reload() {
+    let session_id = SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(session_id);
+    populate_transcript_from_messages_deferred_reports(
+        &mut app,
+        vec![
+            message(session_id, Role::User, "first request", json!({})),
+            message(session_id, Role::Assistant, "first summary", json!({})),
+            message(
+                session_id,
+                Role::System,
+                "<conversation-checkpoint>\nfirst summary\n</conversation-checkpoint>",
+                json!({}),
+            ),
+        ],
+        &std::collections::HashSet::new(),
+    );
+
+    app.transcript
+        .push(TranscriptItem::User("second request".to_string()));
+    app.append_compaction_divider(session_id, "--- Compaction Started ---");
+    app.transcript.push(TranscriptItem::Assistant {
+        content: "second summary".to_string(),
+        thinking: None,
+        tools: Vec::new(),
+        duration: None,
+    });
+    app.append_compaction_divider(session_id, "--- Compaction Completed ---");
+
+    populate_transcript_from_messages_deferred_reports(
+        &mut app,
+        vec![
+            message(session_id, Role::User, "first request", json!({})),
+            message(session_id, Role::Assistant, "first summary", json!({})),
+            message(
+                session_id,
+                Role::System,
+                "<conversation-checkpoint>\nfirst summary\n</conversation-checkpoint>",
+                json!({}),
+            ),
+            message(session_id, Role::User, "second request", json!({})),
+            message(session_id, Role::Assistant, "second summary", json!({})),
+            message(
+                session_id,
+                Role::System,
+                "<conversation-checkpoint>\nsecond summary\n</conversation-checkpoint>",
+                json!({}),
+            ),
+        ],
+        &std::collections::HashSet::new(),
+    );
+
+    let transcript = app.transcript.items();
+    let rows = transcript
+        .iter()
+        .map(|item| match item {
+            TranscriptItem::User(text) => text.as_str(),
+            TranscriptItem::Assistant { content, .. } => content.as_str(),
+            TranscriptItem::System(text) => text.as_str(),
+            _ => "other",
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        [
+            "first request",
+            "--- Compaction Started ---",
+            "first summary",
+            "--- Compaction Completed ---",
+            "second request",
+            "--- Compaction Started ---",
+            "second summary",
+            "--- Compaction Completed ---",
+        ]
+    );
 }
 
 #[test]

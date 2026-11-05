@@ -136,6 +136,7 @@ impl App {
         }
         view.transcript.scroll_to_bottom();
         view.history_loaded = true;
+        self.restore_compaction_dividers(child_id);
         true
     }
 }

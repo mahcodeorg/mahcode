@@ -212,6 +212,11 @@ pub enum SystemEvent {
         /// Wall-clock duration of the step in milliseconds.
         duration_ms: u64,
     },
+    /// Context compaction began for a session.
+    CompactionStarted {
+        /// Session whose context is being compacted.
+        session_id: SessionId,
+    },
     /// Context compaction completed for a session: older turns were
     /// synthesized into a `<conversation-checkpoint>` while the recent
     /// tail was preserved verbatim.

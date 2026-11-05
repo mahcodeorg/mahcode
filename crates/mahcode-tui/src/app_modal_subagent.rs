@@ -64,43 +64,55 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
     if !app.subagents.iter().any(|s| s.session_id == sid) {
         return false;
     }
+    match event {
+        SystemEvent::CompactionStarted { .. } => {
+            app.subagent_views.entry(sid).or_default();
+            app.append_compaction_divider(sid, "--- Compaction Started ---");
+            return true;
+        }
+        SystemEvent::CompactionCompleted { .. } => {
+            app.subagent_views.entry(sid).or_default();
+            app.append_compaction_divider(sid, "--- Compaction Completed ---");
+            return true;
+        }
+        _ => {}
+    }
     let view = app.subagent_views.entry(sid).or_default();
-    let ensure_child_pending =
-        |view: &mut crate::app::SubagentViewState, message_id: MessageId| {
-            if view
-                .pending_assistant
-                .as_ref()
-                .map(|p| p.message_id != message_id)
-                .unwrap_or(true)
-            {
-                if let Some(prev) = view.pending_assistant.as_mut() {
-                    if let Some(thinking) = prev.thinking.take() {
-                        prev.thinking = Some(thinking.finish());
-                    }
-                    let item = TranscriptItem::Assistant {
-                        content: prev.content.clone(),
-                        thinking: prev.thinking.clone(),
-                        tools: prev.tools.iter().map(|t| t.card.clone()).collect(),
-                        duration: None,
-                    };
-                    view.transcript.replace_at(prev.transcript_index, item);
+    let ensure_child_pending = |view: &mut crate::app::SubagentViewState, message_id: MessageId| {
+        if view
+            .pending_assistant
+            .as_ref()
+            .map(|p| p.message_id != message_id)
+            .unwrap_or(true)
+        {
+            if let Some(prev) = view.pending_assistant.as_mut() {
+                if let Some(thinking) = prev.thinking.take() {
+                    prev.thinking = Some(thinking.finish());
                 }
-                let idx = view.transcript.push(TranscriptItem::Assistant {
-                    content: String::new(),
-                    thinking: None,
-                    tools: Vec::new(),
+                let item = TranscriptItem::Assistant {
+                    content: prev.content.clone(),
+                    thinking: prev.thinking.clone(),
+                    tools: prev.tools.iter().map(|t| t.card.clone()).collect(),
                     duration: None,
-                });
-                view.pending_assistant = Some(crate::app::PendingAssistant {
-                    message_id,
-                    content: String::new(),
-                    thinking: None,
-                    tools: Vec::new(),
-                    transcript_index: idx,
-                    started_at: std::time::Instant::now(),
-                });
+                };
+                view.transcript.replace_at(prev.transcript_index, item);
             }
-        };
+            let idx = view.transcript.push(TranscriptItem::Assistant {
+                content: String::new(),
+                thinking: None,
+                tools: Vec::new(),
+                duration: None,
+            });
+            view.pending_assistant = Some(crate::app::PendingAssistant {
+                message_id,
+                content: String::new(),
+                thinking: None,
+                tools: Vec::new(),
+                transcript_index: idx,
+                started_at: std::time::Instant::now(),
+            });
+        }
+    };
     let refresh_child_pending = |view: &mut crate::app::SubagentViewState| {
         if let Some(pending) = &view.pending_assistant {
             let item = TranscriptItem::Assistant {

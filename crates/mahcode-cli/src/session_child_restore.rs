@@ -179,6 +179,9 @@ pub(super) fn apply_history_snapshot(
             }
         }
     }
+    if apply_durable_history {
+        app.restore_compaction_dividers(session_id);
+    }
     if snapshot.parent_status == Some(SessionStatus::Running) && apply_durable_history {
         app.restore_parent_running_status(true);
     }
@@ -319,6 +322,9 @@ fn child_transcript_positions(
         .collect()
 }
 
+#[cfg(test)]
+#[path = "session_compaction_divider_tests.rs"]
+mod compaction_divider_tests;
 #[cfg(test)]
 #[path = "session_child_restore_tests.rs"]
 mod tests;

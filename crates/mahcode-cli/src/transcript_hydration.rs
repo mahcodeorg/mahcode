@@ -13,6 +13,14 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
     messages: Vec<MessageRecord>,
     catalog_running_children: &std::collections::HashSet<SessionId>,
 ) -> Vec<(SessionId, CompletedSubagentReport)> {
+    let session_id = messages
+        .first()
+        .map(|message| message.session_id)
+        .or(app.active_session_id);
+    let durable_dividers = checkpoint_divider_positions(&messages);
+    if let Some(session_id) = session_id {
+        app.merge_compaction_dividers(session_id, durable_dividers);
+    }
     let mut child_metadata = HashMap::new();
     for item in app.transcript.items() {
         if let TranscriptItem::Assistant { tools, .. } = item {
@@ -210,6 +218,9 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
             Role::System | Role::Tool => {}
         }
     }
+    if let Some(session_id) = session_id {
+        app.restore_compaction_dividers(session_id);
+    }
     app.transcript.scroll_to_bottom();
     completed_children.into_iter().collect()
 }
@@ -264,6 +275,8 @@ pub(crate) fn populate_child_view_from_messages(
     messages: Vec<MessageRecord>,
     model_id: Option<String>,
 ) -> bool {
+    let durable_dividers = checkpoint_divider_positions(&messages);
+    app.merge_compaction_dividers(child_id, durable_dividers);
     let mut items = Vec::new();
     let mut usage = TokenUsage::default();
     let mut current_prompt_input_tokens = None;
@@ -330,6 +343,67 @@ pub(crate) fn populate_child_view_from_messages(
         current_prompt_input_tokens,
         model_id,
     )
+}
+
+fn checkpoint_divider_positions(messages: &[MessageRecord]) -> Vec<(usize, &'static str)> {
+    let mut positions = Vec::new();
+    let mut visible_count = 0_usize;
+    let mut previous_role = None;
+    let mut previous_assistant = None;
+    let mut previous_assistant_index = None;
+
+    for message in messages {
+        if message.role == Role::System
+            && let Some(summary) = message
+                .content
+                .strip_prefix("<conversation-checkpoint>")
+                .and_then(|text| text.strip_suffix("</conversation-checkpoint>"))
+        {
+            let has_visual_summary = previous_role == Some(Role::Assistant)
+                && previous_assistant.is_some_and(|content: &str| content.trim() == summary.trim())
+                && previous_assistant_index == visible_count.checked_sub(1);
+            let marker_index = if has_visual_summary {
+                previous_assistant_index.expect("checked above")
+            } else {
+                visible_count
+            };
+            positions.push((marker_index, "--- Compaction Started ---"));
+            positions.push((
+                marker_index + usize::from(has_visual_summary),
+                "--- Compaction Completed ---",
+            ));
+            previous_role = Some(Role::System);
+            previous_assistant = None;
+            previous_assistant_index = None;
+            continue;
+        }
+
+        let visible = match message.role {
+            Role::User => true,
+            Role::Assistant => {
+                !message.content.trim().is_empty()
+                    || message
+                        .thinking
+                        .as_deref()
+                        .is_some_and(|text| !text.trim().is_empty())
+                    || !message.tool_calls.is_empty()
+            }
+            Role::System => is_visible_watchdog_note(&message.content),
+            Role::Tool => false,
+        };
+        if message.role == Role::Assistant && visible {
+            previous_assistant = Some(message.content.as_str());
+            previous_assistant_index = Some(visible_count);
+        } else {
+            previous_assistant = None;
+            previous_assistant_index = None;
+        }
+        if visible {
+            visible_count += 1;
+        }
+        previous_role = Some(message.role);
+    }
+    positions
 }
 
 /// Extract the child ID from a persisted background subagent spawn result.

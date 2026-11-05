@@ -406,7 +406,10 @@ pub(crate) fn handle_slash_command(
                 ));
                 return true;
             };
-            ws_sender.send(crate::WsCommand::SetWatchdogEnabled { session_id, enabled });
+            ws_sender.send(crate::WsCommand::SetWatchdogEnabled {
+                session_id,
+                enabled,
+            });
             app.transcript.push(TranscriptItem::System(format!(
                 "Watchdog {} requested.",
                 if enabled { "enable" } else { "disable" },

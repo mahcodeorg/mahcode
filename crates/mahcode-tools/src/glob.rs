@@ -1,10 +1,10 @@
 //! OpenCode-equivalent `glob` tool.
 //!
 //! Finds files matching a glob pattern inside the workspace, respecting
-//! `.gitignore`, and returns the matching relative paths sorted
-//! alphabetically.
+//! `.gitignore` while keeping `.mc` configuration discoverable, and returns
+//! the matching relative paths sorted alphabetically.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use glob::Pattern;
 use ignore::WalkBuilder;
@@ -41,8 +41,8 @@ const CANCEL_POLL_INTERVAL: usize = 64;
 
 /// OpenCode-equivalent `glob` tool.
 ///
-/// Walks the workspace directory (respecting `.gitignore`) and returns the
-/// relative paths of files matching `pattern`, sorted alphabetically.
+/// Walks the workspace directory (respecting `.gitignore` outside `.mc`) and
+/// returns matching file paths sorted alphabetically.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct GlobTool;
 
@@ -52,7 +52,7 @@ impl AsyncTool for GlobTool {
     }
 
     fn description(&self) -> &str {
-        "Find files matching a glob pattern. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Use the `skill` tool's list/load actions for installed skills. Returns matching paths alphabetically and respects .gitignore."
+        "Find files matching a glob pattern. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Use the `skill` tool's list/load actions for installed skills. Returns matching paths alphabetically and respects .gitignore except for the .mc configuration directory."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -118,37 +118,63 @@ impl AsyncTool for GlobTool {
             let mut matches = Vec::new();
             let mut walked = 0usize;
 
-            for entry in WalkBuilder::new(&search_root)
-                .require_git(false)
-                .git_ignore(true)
-                .build()
-            {
-                walked += 1;
-                if walked % CANCEL_POLL_INTERVAL == 0 && ctx.is_cancelled() {
-                    return Err(ToolError::Cancelled);
+            let mut walk_roots = vec![(search_root.clone(), true)];
+            if let Some(mc_root) = workspace_mc_root(&workspace_root) {
+                let mc_search_root =
+                    if search_root == workspace_root || mc_root.starts_with(&search_root) {
+                        Some(mc_root)
+                    } else if search_root.starts_with(&mc_root) {
+                        Some(search_root.clone())
+                    } else {
+                        None
+                    };
+                if let Some(mc_search_root) = mc_search_root {
+                    walk_roots.push((mc_search_root, false));
+                }
+            }
+
+            for (walk_root, respect_standard_filters) in walk_roots {
+                let mut builder = WalkBuilder::new(&walk_root);
+                builder.require_git(false);
+                if respect_standard_filters {
+                    builder.git_ignore(true);
+                } else {
+                    // `.mc` is an application configuration directory: it
+                    // must remain discoverable even though it is hidden or
+                    // matched by a project ignore rule. Keep the normal walk
+                    // filtered so other hidden/ignored files stay out.
+                    builder.standard_filters(false);
                 }
 
-                let entry = match entry {
-                    Ok(entry) => entry,
-                    Err(_) => continue,
-                };
-                if !entry.file_type().is_some_and(|ft| ft.is_file()) {
-                    continue;
-                }
+                for entry in builder.build() {
+                    walked += 1;
+                    if walked % CANCEL_POLL_INTERVAL == 0 && ctx.is_cancelled() {
+                        return Err(ToolError::Cancelled);
+                    }
 
-                let workspace_relative = entry.path().strip_prefix(&workspace_root).ok();
-                let match_path = workspace_relative.unwrap_or_else(|| {
-                    entry
-                        .path()
-                        .strip_prefix(&search_root)
-                        .unwrap_or(entry.path())
-                });
-                if pattern.matches_path(match_path) {
-                    matches.push(workspace_relative.unwrap_or(entry.path()).to_path_buf());
+                    let entry = match entry {
+                        Ok(entry) => entry,
+                        Err(_) => continue,
+                    };
+                    if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+                        continue;
+                    }
+
+                    let workspace_relative = entry.path().strip_prefix(&workspace_root).ok();
+                    let match_path = workspace_relative.unwrap_or_else(|| {
+                        entry
+                            .path()
+                            .strip_prefix(&walk_root)
+                            .unwrap_or(entry.path())
+                    });
+                    if pattern.matches_path(match_path) {
+                        matches.push(workspace_relative.unwrap_or(entry.path()).to_path_buf());
+                    }
                 }
             }
 
             matches.sort();
+            matches.dedup();
             let total = matches.len();
             let limited: Vec<PathBuf> = matches.into_iter().take(MAX_RESULTS).collect();
             let text = limited
@@ -172,6 +198,16 @@ impl AsyncTool for GlobTool {
             })
         })
     }
+}
+
+/// Returns the workspace `.mc` directory only when it is a real directory,
+/// not a symlink that could escape the workspace during the special walk.
+fn workspace_mc_root(workspace_root: &Path) -> Option<PathBuf> {
+    let mc_root = workspace_root.join(".mc");
+    std::fs::symlink_metadata(&mc_root)
+        .ok()
+        .filter(|metadata| metadata.file_type().is_dir())
+        .map(|_| mc_root)
 }
 
 #[cfg(test)]

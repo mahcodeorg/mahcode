@@ -92,6 +92,9 @@ impl SessionRunner {
             .as_deref()
             .map(|model| model.split_once('/').map_or(model, |(_, name)| name))
             .or_else(|| self.context_assembler.model());
+        let _ = self.event_bus.publish(SystemEvent::CompactionStarted {
+            session_id: self.session.id,
+        });
         let result = match compactor
             .compact_with_trigger_and_model(
                 &mut candidate_session,

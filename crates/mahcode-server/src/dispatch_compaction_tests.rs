@@ -87,6 +87,24 @@ async fn manual_dispatch_compact_persists_summary_and_stops_without_resuming_gen
 
     crate::dispatch_compact::dispatch_compact(state.clone(), session_id, None).await;
     let compact_events = collect_events(&mut rx).await;
+    let started = compact_events
+        .iter()
+        .position(|event| matches!(event, SystemEvent::CompactionStarted { .. }))
+        .expect("manual compaction start event");
+    let first_summary_delta = compact_events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                SystemEvent::ThinkingDelta { .. } | SystemEvent::TokenDelta { .. }
+            )
+        })
+        .expect("summary stream event");
+    let completed = compact_events
+        .iter()
+        .position(|event| matches!(event, SystemEvent::CompactionCompleted { .. }))
+        .expect("manual compaction completion event");
+    assert!(started < first_summary_delta && first_summary_delta < completed);
     assert!(compact_events.iter().any(|event| matches!(
         event,
         SystemEvent::ThinkingDelta { delta, .. } if delta.contains("Summarizing key decisions")

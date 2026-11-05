@@ -163,6 +163,10 @@ async fn automatic_compaction_persists_checkpoint_and_injects_continuation() {
     drop(requests);
     assert!(matches!(
         events.try_recv(),
+        Ok(SystemEvent::CompactionStarted { session_id }) if session_id == session.id
+    ));
+    assert!(matches!(
+        events.try_recv(),
         Ok(SystemEvent::CompactionCompleted { .. })
     ));
 }

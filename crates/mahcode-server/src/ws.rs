@@ -355,6 +355,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }
         | SystemEvent::ProviderRetry { session_id, .. }
+        | SystemEvent::CompactionStarted { session_id }
         | SystemEvent::CompactionCompleted { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
         | SystemEvent::QuestionRequested { session_id, .. }
@@ -672,32 +673,44 @@ fn process_command(
                 crate::dispatch_compact::dispatch_compact(state, session_id, model).await;
             });
         }
-        ClientCommand::SetWatchdogEnabled { session_id, enabled } => {
+        ClientCommand::SetWatchdogEnabled {
+            session_id,
+            enabled,
+        } => {
             let result = state
                 .db
                 .get_session(&session_id)
                 .map_err(|error| error.to_string())
                 .and_then(|session| session.ok_or_else(|| "unknown session".to_string()))
                 .and_then(|session| {
-                    state.db.get_project_by_id(&session.project_id)
+                    state
+                        .db
+                        .get_project_by_id(&session.project_id)
                         .map_err(|error| error.to_string())?
                         .ok_or_else(|| "session project was not found".to_string())
                 })
                 .and_then(|project| {
                     mahcode_agent::WatchdogSettings::set_enabled(
-                        std::path::Path::new(&project.path), enabled,
-                    ).map_err(|error| error.to_string())?;
+                        std::path::Path::new(&project.path),
+                        enabled,
+                    )
+                    .map_err(|error| error.to_string())?;
                     Ok(project.path)
                 });
             match result {
                 Ok(project_path) => {
-                    crate::watchdog_runtime::notify_config_changed(std::path::Path::new(&project_path));
+                    crate::watchdog_runtime::notify_config_changed(std::path::Path::new(
+                        &project_path,
+                    ));
                     if subscribed_session.is_some() {
                         *subscribed_session = Some(session_id);
                     }
-                    let _ = state.event_bus.publish(
-                        crate::watchdog_runtime::watchdog_status_event(state, session_id),
-                    );
+                    let _ =
+                        state
+                            .event_bus
+                            .publish(crate::watchdog_runtime::watchdog_status_event(
+                                state, session_id,
+                            ));
                 }
                 Err(message) => {
                     send_json(out_tx, ServerMessage::Error { message });

@@ -18,6 +18,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ToolCompleted { session_id, .. }
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }
+        | SystemEvent::CompactionStarted { session_id }
         | SystemEvent::CompactionCompleted { session_id, .. }
         | SystemEvent::TurnCompleted { session_id, .. }
         | SystemEvent::QuestionRequested { session_id, .. }
@@ -144,9 +145,10 @@ impl App {
                         message_id, delta, ..
                     } => {
                         self.clear_provider_retry();
-                        let should_split = self.pending_assistant.as_ref().is_some_and(|p| {
-                            !p.content.is_empty() || !p.tools.is_empty()
-                        });
+                        let should_split = self
+                            .pending_assistant
+                            .as_ref()
+                            .is_some_and(|p| !p.content.is_empty() || !p.tools.is_empty());
                         let pending = if should_split {
                             self.split_pending_step(message_id)
                         } else {
@@ -402,11 +404,16 @@ impl App {
                             .cache_write_tokens
                             .saturating_add(token_usage.cache_write_tokens);
                     }
+                    SystemEvent::CompactionStarted { session_id } => {
+                        self.append_compaction_divider(session_id, "--- Compaction Started ---");
+                    }
                     SystemEvent::CompactionCompleted {
+                        session_id,
                         tokens_before,
                         tokens_after,
                         ..
                     } => {
+                        self.append_compaction_divider(session_id, "--- Compaction Completed ---");
                         self.status_hint = Some(format!(
                             "✓ Context compacted ({tokens_before} → {tokens_after} tokens)"
                         ));

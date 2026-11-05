@@ -5,7 +5,7 @@
 use super::App;
 use super::app_tests::{buf_text, char_key, enter, esc, render_app, tab, type_text, up, ws_sender};
 use crate::WsServerMessage;
-use crate::{SidePanelMode, SubagentInfo};
+use crate::{SidePanelMode, SubagentInfo, TranscriptItem};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{MessageId, SessionId, SystemEvent};
 use ratatui::layout::Rect;
@@ -27,6 +27,45 @@ fn subagent_inspection_renders_view_only_input() {
     let buf = render_app(&app, Rect::new(0, 0, 80, 24));
     let text = buf_text(&buf);
     assert!(text.contains("[Subagent session: view-only]"));
+}
+
+#[test]
+fn child_compaction_events_append_lifecycle_dividers_to_child_transcript() {
+    let mut app = subagent_app();
+    let child_id = app.subagents[0].session_id;
+    app.active_session_id = Some(SessionId::new());
+    let sender = ws_sender();
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::CompactionStarted {
+            session_id: child_id,
+        }),
+        &sender,
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::CompactionCompleted {
+            session_id: child_id,
+            original_message_count: 4,
+            compacted_message_count: 1,
+            tokens_before: 1_000,
+            tokens_after: 200,
+        }),
+        &sender,
+    );
+
+    let rows = app.subagent_views[&child_id]
+        .transcript
+        .items()
+        .iter()
+        .map(|item| match item {
+            TranscriptItem::System(text) => text.as_str(),
+            _ => "other",
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        ["--- Compaction Started ---", "--- Compaction Completed ---"]
+    );
 }
 
 #[test]

@@ -6,7 +6,7 @@
 //! persists the visual assistant message and a `<conversation-checkpoint>`
 //! system anchor to SQLite (so future LLM turns start from the compacted
 //! checkpoint while the user's visual scrollback history remains intact), and
-//! emits [`SystemEvent::CompactionCompleted`] with recalculated token counts.
+//! emits start and completion events for the TUI.
 
 use std::time::{Duration, Instant};
 
@@ -59,8 +59,7 @@ async fn wait_for_watchdog_compact_change(
 /// (`TokenDelta`) live to the TUI, persists the visual assistant summary and
 /// a `<conversation-checkpoint>` system anchor to SQLite (so future LLM turns
 /// start from the compacted checkpoint while the user's visual scrollback
-/// history remains intact), and emits [`SystemEvent::CompactionCompleted`] with
-/// recalculated token counts.
+/// history remains intact), and emits compaction start and completion events.
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
@@ -240,6 +239,10 @@ async fn dispatch_compact_locked(
 
     let mut request = CompletionRequest::new(normalized_model, request_messages);
     request.opencode_session_id = session_record.opencode_session_id;
+
+    let _ = state
+        .event_bus
+        .publish(SystemEvent::CompactionStarted { session_id });
 
     let mut summary_buf = String::new();
     let mut thinking_buf = String::new();

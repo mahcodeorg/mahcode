@@ -96,6 +96,7 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             },
             duration_ms: 1500,
         },
+        SystemEvent::CompactionStarted { session_id },
         SystemEvent::CompactionCompleted {
             session_id,
             original_message_count: 25,

@@ -43,7 +43,7 @@ fn glob_tool_name_description_and_schema() {
     assert_eq!(tool.name(), "glob");
     assert_eq!(
         tool.description(),
-        "Find files matching a glob pattern. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Use the `skill` tool's list/load actions for installed skills. Returns matching paths alphabetically and respects .gitignore."
+        "Find files matching a glob pattern. Relative `path` values start at the active workspace; `~` expands to the current user's home. Access outside the workspace pauses for read permission. Omit `path` to search the workspace root. Use the `skill` tool's list/load actions for installed skills. Returns matching paths alphabetically and respects .gitignore except for the .mc configuration directory."
     );
     assert_eq!(
         tool.parameters_schema(),
@@ -153,6 +153,49 @@ async fn glob_respects_gitignore() {
         !lines.iter().any(|line| line.ends_with("ignored.log")),
         "ignored.log must be excluded by .gitignore: {lines:?}"
     );
+}
+
+#[tokio::test]
+async fn glob_includes_mc_configuration_but_keeps_other_hidden_and_ignored_files_out() {
+    let workspace = fresh_workspace("mc-hidden-ignored");
+    write_file(&workspace, ".mc/compact.md", "compaction config\n");
+    write_file(&workspace, ".mc/skills/review.md", "skill config\n");
+    write_file(&workspace, ".secret/token", "private\n");
+    write_file(&workspace, "ignored.log", "junk\n");
+    write_file(&workspace, "kept.rs", "fn main() {}\n");
+    std::fs::write(workspace.join(".gitignore"), "/.mc/\n*.log\n").expect("write .gitignore");
+
+    let tool = GlobTool;
+    let ctx = test_ctx(&workspace);
+    let exact = tool
+        .execute(&ctx, "call-exact", json!({ "pattern": ".mc/compact.md" }))
+        .await
+        .expect("glob should find .mc files");
+    assert_eq!(exact.output, ".mc/compact.md");
+
+    let broad = tool
+        .execute(&ctx, "call-broad", json!({ "pattern": "**/*" }))
+        .await
+        .expect("broad glob should succeed");
+    let lines: Vec<&str> = broad.output.lines().collect();
+    assert!(lines.contains(&".mc/compact.md"), "matches: {lines:?}");
+    assert!(
+        lines.contains(&".mc/skills/review.md"),
+        "matches: {lines:?}"
+    );
+    assert!(lines.contains(&"kept.rs"), "matches: {lines:?}");
+    assert!(!lines.contains(&".secret/token"), "matches: {lines:?}");
+    assert!(!lines.contains(&"ignored.log"), "matches: {lines:?}");
+
+    let scoped = tool
+        .execute(
+            &ctx,
+            "call-scoped",
+            json!({ "pattern": "**/*", "path": ".mc/skills" }),
+        )
+        .await
+        .expect("scoped glob should succeed");
+    assert_eq!(scoped.output, ".mc/skills/review.md");
 }
 
 // ---------------------------------------------------------------------------

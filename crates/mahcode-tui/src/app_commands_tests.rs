@@ -23,13 +23,17 @@ fn typing_slash_activates_suggestions() {
     assert_eq!(app.command_suggestions.matches[4].command, "/delete");
     assert_eq!(app.command_suggestions.matches[6].command, "/watchdog");
     assert_eq!(app.command_suggestions.matches[7].command, "/clear");
-    assert_eq!(app.command_suggestions.matches[8].command, "/refresh-cli-providers");
+    assert_eq!(
+        app.command_suggestions.matches[8].command,
+        "/refresh-cli-providers"
+    );
     assert_eq!(app.command_suggestions.matches[9].command, "/help");
-    assert!(app
-        .command_suggestions
-        .matches
-        .iter()
-        .all(|command| command.command != "/overseer"));
+    assert!(
+        app.command_suggestions
+            .matches
+            .iter()
+            .all(|command| command.command != "/overseer")
+    );
 }
 
 #[test]
@@ -42,17 +46,25 @@ fn watchdog_slash_command_dispatches_property_toggle_and_reports_usage() {
 
     type_text(&mut app, "/watchdog on", &sender);
     app.handle_key_event(enter(), &sender);
-    assert!(matches!(rx.try_recv(), Ok(crate::WsCommand::SetWatchdogEnabled { session_id: id, enabled: true }) if id == session_id));
-    assert!(matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Watchdog enable requested."));
+    assert!(
+        matches!(rx.try_recv(), Ok(crate::WsCommand::SetWatchdogEnabled { session_id: id, enabled: true }) if id == session_id)
+    );
+    assert!(
+        matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Watchdog enable requested.")
+    );
 
     type_text(&mut app, "/watchdog off", &sender);
     app.handle_key_event(enter(), &sender);
-    assert!(matches!(rx.try_recv(), Ok(crate::WsCommand::SetWatchdogEnabled { session_id: id, enabled: false }) if id == session_id));
+    assert!(
+        matches!(rx.try_recv(), Ok(crate::WsCommand::SetWatchdogEnabled { session_id: id, enabled: false }) if id == session_id)
+    );
 
     type_text(&mut app, "/watchdog maybe", &sender);
     app.handle_key_event(enter(), &sender);
     assert!(rx.try_recv().is_err());
-    assert!(matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Usage: /watchdog on|off"));
+    assert!(
+        matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Usage: /watchdog on|off")
+    );
 }
 
 #[test]
@@ -346,8 +358,14 @@ fn slash_compact_sends_compact_ws_command_streams_summary_and_preserves_session_
         }
     );
 
-    // 2. Server streams ThinkingDelta + TokenDelta + CompactionCompleted + TurnCompleted.
+    // 2. Server streams start, summary, completion, and terminal events.
     let msg_id = mahcode_core::MessageId::new();
+    app.handle_server_message(
+        crate::WsServerMessage::Event(mahcode_core::SystemEvent::CompactionStarted {
+            session_id: sid,
+        }),
+        &sender,
+    );
     app.handle_server_message(
         crate::WsServerMessage::Event(mahcode_core::SystemEvent::ThinkingDelta {
             session_id: sid,
@@ -391,15 +409,23 @@ fn slash_compact_sends_compact_ws_command_streams_summary_and_preserves_session_
 
     // 3. Visual history remains intact AND the streamed compaction result is appended.
     assert!(!app.is_running);
-    assert_eq!(app.transcript.items().len(), 2);
+    assert_eq!(app.transcript.items().len(), 4);
     assert!(matches!(
         &app.transcript.items()[0],
         crate::TranscriptItem::User(t) if t == "initial question"
     ));
     assert!(matches!(
         &app.transcript.items()[1],
+        crate::TranscriptItem::System(text) if text == "--- Compaction Started ---"
+    ));
+    assert!(matches!(
+        &app.transcript.items()[2],
         crate::TranscriptItem::Assistant { content, thinking: Some(_), .. }
             if content.contains("Compacted summary.")
+    ));
+    assert!(matches!(
+        &app.transcript.items()[3],
+        crate::TranscriptItem::System(text) if text == "--- Compaction Completed ---"
     ));
 
     // 4. Compaction estimates do not replace cumulative provider-reported usage.
@@ -439,9 +465,7 @@ fn pasted_file_paths_are_not_misinterpreted_as_slash_commands() {
         &sender
     ));
     assert!(!super::app_modal::handle_slash_command(
-        &mut app,
-        "/",
-        &sender
+        &mut app, "/", &sender
     ));
     assert!(!super::app_modal::handle_slash_command(
         &mut app,
@@ -464,16 +488,40 @@ fn valid_and_invalid_slash_command_keywords() {
     let sender = ws_sender();
 
     // Valid commands return true
-    assert!(super::app_modal::handle_slash_command(&mut app, "/help", &sender));
-    assert!(super::app_modal::handle_slash_command(&mut app, "/clear", &sender));
-    assert!(super::app_modal::handle_slash_command(&mut app, "/thinking", &sender));
-    assert!(super::app_modal::handle_slash_command(&mut app, "/model", &sender));
-    assert!(super::app_modal::handle_slash_command(&mut app, "/sessions", &sender));
-    assert!(super::app_modal::handle_slash_command(&mut app, "/delete", &sender));
-    assert!(super::app_modal::handle_slash_command(&mut app, "/delete-session", &sender));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app, "/help", &sender
+    ));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app, "/clear", &sender
+    ));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app,
+        "/thinking",
+        &sender
+    ));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app, "/model", &sender
+    ));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app,
+        "/sessions",
+        &sender
+    ));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app, "/delete", &sender
+    ));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app,
+        "/delete-session",
+        &sender
+    ));
 
     // Unknown single-token command keyword returns true and warns the user
-    assert!(super::app_modal::handle_slash_command(&mut app, "/unknown_cmd", &sender));
+    assert!(super::app_modal::handle_slash_command(
+        &mut app,
+        "/unknown_cmd",
+        &sender
+    ));
     assert!(matches!(
         app.transcript.items().last(),
         Some(crate::TranscriptItem::System(msg)) if msg.contains("Unknown command '/unknown_cmd'")
@@ -502,7 +550,11 @@ fn submitting_pasted_file_path_submits_user_message() {
 fn slash_refresh_cli_providers_command_and_aliases() {
     let sender = ws_sender();
 
-    for cmd in ["/refresh-cli-providers", "/refresh-models", "/refresh-providers"] {
+    for cmd in [
+        "/refresh-cli-providers",
+        "/refresh-models",
+        "/refresh-providers",
+    ] {
         let mut app = App::new();
         type_text(&mut app, cmd, &sender);
         app.handle_key_event(enter(), &sender);
@@ -557,5 +609,3 @@ fn has_active_animation_detects_running_and_transient_states() {
     }];
     assert!(app.has_active_animation());
 }
-
-

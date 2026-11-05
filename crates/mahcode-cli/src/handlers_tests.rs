@@ -135,13 +135,21 @@ fn transcript_hydration_sums_provider_usage_across_hidden_compaction_checkpoints
     assert_eq!(app.session_token_usage.input_tokens, 170);
     assert_eq!(app.session_token_usage.output_tokens, 65);
     assert_eq!(app.current_prompt_input_tokens, Some(70));
-    assert_eq!(app.transcript.items().len(), 2);
+    assert_eq!(app.transcript.items().len(), 4);
     assert!(matches!(
         &app.transcript.items()[0],
         TranscriptItem::Assistant { content, .. } if content == "before compaction"
     ));
     assert!(matches!(
         &app.transcript.items()[1],
+        TranscriptItem::System(content) if content == "--- Compaction Started ---"
+    ));
+    assert!(matches!(
+        &app.transcript.items()[2],
+        TranscriptItem::System(content) if content == "--- Compaction Completed ---"
+    ));
+    assert!(matches!(
+        &app.transcript.items()[3],
         TranscriptItem::Assistant { content, .. } if content == "after compaction"
     ));
 

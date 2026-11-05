@@ -107,8 +107,8 @@ impl ContextCompactor {
         Self::default()
     }
 
-    /// Attach `event_bus` so [`SystemEvent::CompactionCompleted`] is
-    /// broadcast after every successful compaction.
+    /// Attach `event_bus` so compaction start and completion events are
+    /// broadcast around a successful synthesis.
     pub fn with_event_bus(mut self, event_bus: EventBus) -> Self {
         self.event_bus = Some(event_bus);
         self
@@ -163,8 +163,9 @@ impl ContextCompactor {
     ///   preserved tail.
     /// - Cancellation is polled between streamed chunks; an abort leaves the
     ///   session history unchanged.
-    /// - When an event bus is attached, a [`SystemEvent::CompactionCompleted`]
-    ///   is published (best effort).
+    /// - When an event bus is attached, [`SystemEvent::CompactionStarted`] is
+    ///   published before synthesis and [`SystemEvent::CompactionCompleted`]
+    ///   after success (best effort).
     pub async fn compact(
         &self,
         session: &mut Session,
@@ -246,6 +247,12 @@ impl ContextCompactor {
 
         let request =
             CompletionRequest::new(model.unwrap_or("mahcode-compactor"), request_messages);
+
+        if let Some(bus) = &self.event_bus {
+            let _ = bus.publish(SystemEvent::CompactionStarted {
+                session_id: session.id,
+            });
+        }
 
         // Stream the synthesis, polling cancellation between chunks. The
         // session is not mutated until the full summary has been received, so
