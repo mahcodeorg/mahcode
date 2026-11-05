@@ -959,3 +959,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Edit/patch cards now render their complete custom file diff immediately, with split panes at wider widths and a unified layout for narrow cards. Write cards show the target path and numbered new contents in the same file-shaped panel. Both views preserve source whitespace and wrap by terminal-cell width; split diff tabs retain source-column alignment, including at narrow widths.
 - Added buffer/rendering regressions for immediate display, long-line wrapping, indentation, tabs, CJK/combining glyphs, and very narrow card widths. Kept helper and test modules separate so every changed Rust file remains below 1,000 lines.
 - Verification: `cargo check --workspace`, `cargo test --workspace` (all passed; TUI 533 passed), `cargo clippy --workspace -- -D warnings`, targeted Rust formatting checks, `git diff --check`, repository Rust line-cap check, and independent UI geometry review passed.
+
+## 2026-11-05 — Install each iteration into the local `mc` command
+
+- Updated `AGENTS.md` so every completed work unit installs and verifies the local CLI after its commit is pushed. The required `./scripts/daemon.sh build` refreshes release/debug builds and the installed `mahcode` executable used by the `mc` symlink; the instruction distinguishes this local install from publishing a crate and notes that running processes need a restart to load changes.
+- Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, and `git diff --check` passed. The required local install follows the commit push per the updated workflow.

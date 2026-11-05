@@ -96,7 +96,7 @@ Use the Codex agents available in the current environment. The role names below 
 Every unit of work must follow this discipline:
 
 ```text
-[Plan Unit] -> [Dispatch Subagent (<400 lines/file)] -> [Separate Test File] -> [Run Gates] -> [Update STATE.md] -> [Commit & Push]
+[Plan Unit] -> [Dispatch Subagent (<400 lines/file)] -> [Separate Test File] -> [Run Gates] -> [Update STATE.md] -> [Commit & Push] -> [Install local mc]
 ```
 
 ### Mandatory Gates
@@ -106,6 +106,11 @@ Before marking any work unit complete or committing:
 3. `cargo clippy --workspace -- -D warnings` (Zero lints or warnings)
 4. Line count check: `find . -name "*.rs" -exec wc -l {} +` (No file > 1,000 lines)
 
+### Required Local `mc` Install After Every Iteration
+- After committing and pushing each completed work unit, install the workspace build used by the local `mc` command by running `./scripts/daemon.sh build` from the repository root. This builds release and debug binaries and force-installs `mahcode` into `$HOME/.cargo/bin/mahcode`, which `$HOME/.bin/mc` may link to.
+- Verify the active command path with `command -v mc` and verify the installed executable with `mc --version`. If the shell cannot resolve `mc`, inspect `$HOME/.bin/mc` and `$HOME/.cargo/bin/mahcode` directly.
+- This is a local binary install, not `cargo publish` to a package registry. Installing does not update an already-running TUI or daemon process; restart the affected process when needed to load the new build. Do not restart a user's active process unless the task requires it.
+
 ### Commit & Push Discipline (Strict Rule)
 - **Commit and push after EVERY single work unit / iteration.** An iteration is not done until it is committed and pushed to GitHub.
 - **Workflow:**
@@ -113,4 +118,5 @@ Before marking any work unit complete or committing:
   2. Stage only the files touched by the unit: `git add <files> docs/STATE.md`.
   3. Commit with conventional commit format: `feat(<crate>): <description> (Phase N Unit M)`.
   4. Push immediately: `git push origin main`.
+  5. Install and verify the local command as described in **Required Local `mc` Install After Every Iteration**.
 - **Never accumulate uncommitted reviewed work.** Local uncommitted progress is considered unstable until committed and pushed to GitHub.
