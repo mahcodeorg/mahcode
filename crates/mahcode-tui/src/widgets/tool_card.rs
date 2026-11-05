@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use crate::markdown::MarkdownRenderer;
 use crate::theme::TuiTheme;
 use crate::widgets::single_line;
+use tool_card_wrap::{SplitStyles, wrap_source_line, wrap_split_entry};
 
 const UNKNOWN_SUBAGENT_STATUS: &str = "__mahcode_subagent_status_unknown__";
 
@@ -31,6 +32,9 @@ mod tool_card_file;
 
 #[path = "tool_card_diagnostic.rs"]
 mod tool_card_diagnostic;
+
+#[path = "tool_card_wrap.rs"]
+mod tool_card_wrap;
 
 #[path = "tool_card_skill.rs"]
 mod tool_card_skill;
@@ -280,6 +284,38 @@ impl<'a> ToolCardWidget<'a> {
         if matches!(self.state.tool_name.as_str(), "subagent" | "spawn_agent") {
             return tool_card_subagent::render(self.state, self.theme, width);
         }
+        if matches!(self.state.tool_name.as_str(), "edit" | "patch") {
+            let has_diff = self.state.arguments.get("old_string").is_some()
+                || self.state.arguments.get("new_string").is_some()
+                || self
+                    .state
+                    .arguments
+                    .get("patch")
+                    .and_then(Value::as_str)
+                    .is_some_and(|patch| !patch.is_empty());
+            if self.state.is_error && !has_diff {
+                let mut lines = vec![self.title_line(width)];
+                self.render_call_arguments(&mut lines, width);
+                self.render_call_output(&mut lines, width);
+                return lines;
+            }
+            let mut lines = Vec::new();
+            self.render_opencode_edit_block(&mut lines, width);
+            if self.state.is_error {
+                self.render_call_arguments(&mut lines, width);
+                self.render_call_output(&mut lines, width);
+            }
+            return lines;
+        }
+        if self.state.tool_name == "write" {
+            let mut lines = if self.state.is_error {
+                vec![self.title_line(width)]
+            } else {
+                Vec::new()
+            };
+            self.render_file(&mut lines, width);
+            return lines;
+        }
         let mut lines = vec![self.title_line(width)];
         // Keep the transcript quiet by default: every tool, including edits
         // and delegated agents, occupies exactly one compact summary row.
@@ -292,15 +328,6 @@ impl<'a> ToolCardWidget<'a> {
             "todo" => self.render_todo(&mut lines),
             "skill" => self.render_skill(&mut lines, width),
             "agents" | "glob" | "question" => self.render_compact_details(&mut lines, width),
-            "edit" | "patch" => {
-                self.render_call_arguments(&mut lines, width);
-                if width >= 84 {
-                    self.render_opencode_edit_block(&mut lines, width);
-                } else {
-                    self.render_diff(&mut lines, width);
-                }
-                self.render_call_output(&mut lines, width);
-            }
             _ => self.render_generic(&mut lines),
         }
         lines
@@ -347,9 +374,8 @@ impl<'a> ToolCardWidget<'a> {
             _ => name.to_string(),
         };
         let available = usize::from(width).saturating_sub(2);
-        let label = if label.chars().count() > available && available > 0 {
-            let mut shortened = truncate_to(&label, available);
-            shortened.pop();
+        let label = if usize::from(label.cell_width()) > available && available > 0 {
+            let mut shortened = truncate_to(&label, available.saturating_sub(1));
             shortened.push('…');
             shortened
         } else {
@@ -499,7 +525,7 @@ impl<'a> ToolCardWidget<'a> {
             self.theme.text_muted
         };
         let header_piece = truncate_to(&tool_title, w);
-        let header_pad = w.saturating_sub(header_piece.chars().count());
+        let header_pad = w.saturating_sub(usize::from(header_piece.cell_width()));
         lines.push(Line::from(vec![
             Span::styled(header_piece, Style::default().fg(header_fg).bg(panel_bg)),
             Span::styled(" ".repeat(header_pad), panel_style),
@@ -508,13 +534,15 @@ impl<'a> ToolCardWidget<'a> {
         // 1-row gap below header before diff rows
         lines.push(blank_panel_line());
 
+        if w < 84 {
+            self.render_diff(lines, width);
+            lines.push(blank_panel_line());
+            return;
+        }
+
         let (mut old_line, mut new_line, entries) = self.collect_diff_entries();
         let split_rows = build_split_diff_rows(&entries, &mut old_line, &mut new_line);
-        let max_rows = if self.state.is_expanded {
-            usize::MAX
-        } else {
-            5
-        };
+        let max_rows = usize::MAX;
         let total = split_rows.len();
 
         let left_w = w / 2;
@@ -534,74 +562,35 @@ impl<'a> ToolCardWidget<'a> {
         let add_text_style = Style::default()
             .fg(Color::Rgb(220, 255, 225))
             .bg(Color::Rgb(20, 50, 20));
+        let split_styles = SplitStyles {
+            panel: panel_style,
+            context_number: ctx_num_style,
+            context_text: ctx_text_style,
+            removed_number: rem_num_style,
+            removed_text: rem_text_style,
+            added_number: add_num_style,
+            added_text: add_text_style,
+        };
 
         for (left, right) in split_rows.into_iter().take(max_rows) {
-            let mut row_spans: Vec<Span<'static>> = Vec::with_capacity(4);
-            // Left half (`left_w` columns)
-            match left {
-                Some((ln, '-', text)) => {
-                    let gutter = format!("  {ln:>2} ");
-                    let g_len = gutter.chars().count();
-                    let body_avail = left_w.saturating_sub(g_len);
-                    let body = format!("- {text}");
-                    let piece = truncate_to(&body, body_avail);
-                    let pad = body_avail.saturating_sub(piece.chars().count());
-                    row_spans.push(Span::styled(gutter, rem_num_style));
-                    row_spans.push(Span::styled(
-                        format!("{piece}{}", " ".repeat(pad)),
-                        rem_text_style,
-                    ));
-                }
-                Some((ln, _, text)) => {
-                    let gutter = format!("  {ln:>2}   ");
-                    let g_len = gutter.chars().count();
-                    let body_avail = left_w.saturating_sub(g_len);
-                    let piece = truncate_to(&text, body_avail);
-                    let pad = body_avail.saturating_sub(piece.chars().count());
-                    row_spans.push(Span::styled(gutter, ctx_num_style));
-                    row_spans.push(Span::styled(
-                        format!("{piece}{}", " ".repeat(pad)),
-                        ctx_text_style,
-                    ));
-                }
-                None => {
-                    row_spans.push(Span::styled(" ".repeat(left_w), panel_style));
-                }
+            let left_rows = wrap_split_entry(left.as_ref(), left_w, false, split_styles);
+            let right_rows = wrap_split_entry(right.as_ref(), right_w, true, split_styles);
+            for row in 0..left_rows.len().max(right_rows.len()) {
+                let mut spans = Vec::with_capacity(4);
+                spans.extend(
+                    left_rows
+                        .get(row)
+                        .cloned()
+                        .unwrap_or_else(|| vec![Span::styled(" ".repeat(left_w), panel_style)]),
+                );
+                spans.extend(
+                    right_rows
+                        .get(row)
+                        .cloned()
+                        .unwrap_or_else(|| vec![Span::styled(" ".repeat(right_w), panel_style)]),
+                );
+                lines.push(Line::from(spans));
             }
-
-            // Right half (`right_w` columns)
-            match right {
-                Some((ln, '+', text)) => {
-                    let gutter = format!(" {ln:>2} ");
-                    let g_len = gutter.chars().count();
-                    let body_avail = right_w.saturating_sub(g_len);
-                    let body = format!("+ {text}");
-                    let piece = truncate_to(&body, body_avail);
-                    let pad = body_avail.saturating_sub(piece.chars().count());
-                    row_spans.push(Span::styled(gutter, add_num_style));
-                    row_spans.push(Span::styled(
-                        format!("{piece}{}", " ".repeat(pad)),
-                        add_text_style,
-                    ));
-                }
-                Some((ln, _, text)) => {
-                    let gutter = format!(" {ln:>2}   ");
-                    let g_len = gutter.chars().count();
-                    let body_avail = right_w.saturating_sub(g_len);
-                    let piece = truncate_to(&text, body_avail);
-                    let pad = body_avail.saturating_sub(piece.chars().count());
-                    row_spans.push(Span::styled(gutter, ctx_num_style));
-                    row_spans.push(Span::styled(
-                        format!("{piece}{}", " ".repeat(pad)),
-                        ctx_text_style,
-                    ));
-                }
-                None => {
-                    row_spans.push(Span::styled(" ".repeat(right_w), panel_style));
-                }
-            }
-
-            lines.push(Line::from(row_spans));
         }
 
         if total > max_rows {
@@ -609,16 +598,11 @@ impl<'a> ToolCardWidget<'a> {
             let unit = if remaining == 1 { "line" } else { "lines" };
             let more = format!("  ... (+{remaining} more {unit}; click to expand)");
             let piece = truncate_to(&more, w);
-            let pad = w.saturating_sub(piece.chars().count());
+            let pad = w.saturating_sub(usize::from(piece.cell_width()));
             lines.push(Line::from(vec![
                 Span::styled(piece, ctx_num_style),
                 Span::styled(" ".repeat(pad), panel_style),
             ]));
-        } else if self.state.is_expanded && total > 5 {
-            lines.push(Line::from(vec![Span::styled(
-                "  ... (click to collapse)",
-                ctx_num_style,
-            )]));
         }
 
         // 1-row bottom padding
@@ -632,11 +616,7 @@ impl<'a> ToolCardWidget<'a> {
     fn render_diff(&self, lines: &mut Vec<Line<'static>>, width: u16) {
         let (mut old_line, mut new_line, patch_lines) = self.collect_diff_entries();
         let total = patch_lines.len();
-        let max_rows = if self.state.is_expanded {
-            usize::MAX
-        } else {
-            5
-        };
+        let max_rows = usize::MAX;
         let added_bg = Style::default()
             .bg(Color::Rgb(20, 50, 20))
             .fg(Color::Rgb(0, 255, 0));
@@ -652,7 +632,7 @@ impl<'a> ToolCardWidget<'a> {
                 break;
             }
 
-            let (gutter, style) = match *kind {
+            let (mut gutter, style) = match *kind {
                 '+' => {
                     let gutter = format!("{new_line:>4} +");
                     new_line += 1;
@@ -676,14 +656,27 @@ impl<'a> ToolCardWidget<'a> {
                 _ => unreachable!(),
             };
 
-            let gutter_len = gutter.chars().count();
-            let avail = width.saturating_sub(gutter_len as u16) as usize;
-            let piece = truncate_to(text, avail);
-            let padded = format!("{piece:<avail$}", avail = avail.saturating_sub(piece.len()));
-            lines.push(Line::from(vec![
-                Span::styled(gutter, dim),
-                Span::styled(padded, style),
-            ]));
+            if width == 0 {
+                continue;
+            }
+            if usize::from(gutter.cell_width()) >= usize::from(width) {
+                gutter = truncate_to(&gutter, usize::from(width).saturating_sub(1));
+            }
+            let gutter_width = usize::from(gutter.cell_width());
+            let available = usize::from(width).saturating_sub(gutter_width);
+            let chunks = wrap_source_line(text, available);
+            for (index, chunk) in chunks.into_iter().enumerate() {
+                let line_gutter = if index == 0 {
+                    gutter.clone()
+                } else {
+                    " ".repeat(gutter_width)
+                };
+                let padding = available.saturating_sub(usize::from(chunk.cell_width()));
+                lines.push(Line::from(vec![
+                    Span::styled(line_gutter, dim),
+                    Span::styled(format!("{chunk}{}", " ".repeat(padding)), style),
+                ]));
+            }
         }
 
         if total > max_rows {
@@ -693,8 +686,6 @@ impl<'a> ToolCardWidget<'a> {
                 format!("... (+{remaining} more {unit}; click to expand)"),
                 dim,
             )));
-        } else if self.state.is_expanded && total > 5 {
-            lines.push(Line::from(Span::styled("... (click to collapse)", dim)));
         }
     }
 
@@ -767,13 +758,22 @@ fn append_output_lines<I>(
     }
 }
 
-/// Truncates `text` to at most `width` columns, always cutting on a character
-/// boundary so multi-byte characters are never split.
+/// Truncates text at grapheme boundaries to at most `width` display cells.
 fn truncate_to(text: &str, width: usize) -> String {
-    text.char_indices().nth(width).map_or_else(
-        || text.to_string(),
-        |(byte_idx, _)| text[..byte_idx].to_string(),
-    )
+    if usize::from(text.cell_width()) <= width {
+        return text.to_string();
+    }
+    let mut output = String::new();
+    let mut used = 0;
+    for grapheme in Line::from(text.to_string()).styled_graphemes(Style::default()) {
+        let cell_width = usize::from(grapheme.symbol.cell_width());
+        if used + cell_width > width {
+            break;
+        }
+        output.push_str(grapheme.symbol);
+        used += cell_width;
+    }
+    output
 }
 
 /// Computes a context-aware diff from `old_str` and `new_str`, identifying

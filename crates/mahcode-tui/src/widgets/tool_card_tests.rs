@@ -12,6 +12,9 @@ use ratatui::text::Text;
 use ratatui::widgets::Widget;
 use serde_json::json;
 
+#[path = "tool_card_source_tests.rs"]
+mod source_tests;
+
 fn theme() -> TuiTheme {
     TuiTheme::dark()
 }
@@ -184,18 +187,20 @@ fn tool_card_title_shows_status_icon_and_argument() {
     assert!(!text.contains("Read "));
     assert!(!text.contains("content"));
 
-    // Completed write card.
-    let write = ToolCardState::write("out.txt").with_output("bytes".to_string());
+    // Write cards use their dedicated file presentation immediately.
+    let write = ToolCardState {
+        arguments: json!({ "path": "out.txt", "content": "written" }),
+        ..ToolCardState::write("out.txt")
+    };
     let widget = ToolCardWidget {
         state: &write,
         theme: &theme(),
         renderer: &renderer(),
     };
-    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 3));
+    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
     let text = all_text(&buf);
-    assert!(text.contains("● write out.txt"));
-    assert!(!text.contains("Write "));
-    assert!(!text.contains("bytes"));
+    assert!(text.contains("← Write out.txt"));
+    assert!(text.contains("written"));
 
     // Running read card shows the path in the title row too.
     let running = ToolCardState::read("src/main.rs");
@@ -467,27 +472,6 @@ fn failed_edit_output_is_not_misrendered_as_a_patch() {
 }
 
 #[test]
-fn write_card_never_shows_written_contents_even_when_expanded() {
-    let mut state = ToolCardState {
-        tool_name: "write".into(),
-        arguments: json!({ "path": "secret.txt", "content": "private contents" }),
-        output: Some("private contents".into()),
-        ..Default::default()
-    };
-    state.toggle_expand();
-    let widget = ToolCardWidget {
-        state: &state,
-        theme: &theme(),
-        renderer: &renderer(),
-    };
-    let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 6));
-    let text = all_text(&buf);
-    assert!(text.contains("● write secret.txt"));
-    assert!(text.contains("content: [redacted]"));
-    assert!(!text.contains("private contents"));
-}
-
-#[test]
 fn ordinary_tool_kinds_collapse_while_subagents_keep_their_card() {
     let states = [
         ToolCardState::bash("grep -R pattern src"),
@@ -515,6 +499,10 @@ fn ordinary_tool_kinds_collapse_while_subagents_keep_their_card() {
         let lines = widget.render_lines(80);
         let expected_rows = if matches!(state.tool_name.as_str(), "subagent" | "spawn_agent") {
             4
+        } else if state.tool_name == "write" && state.arguments.get("content").is_some() {
+            4
+        } else if state.tool_name == "write" {
+            2
         } else {
             1
         };
@@ -695,7 +683,7 @@ fn tool_card_diff_truncates_after_five_lines() {
     let buf = render_to_buffer(widget, Rect::new(0, 0, 80, 40));
     let text = all_text(&buf);
 
-    assert!(text.contains("● edit a.txt"));
+    assert!(text.contains("← Edit a.txt"));
     assert!(text.contains("line 0"));
     assert!(text.contains("line 4"));
     assert!(text.contains("line 5"));
@@ -926,7 +914,7 @@ fn tool_card_widget_renders_diff_from_old_and_new_string_arguments() {
     let buf = render_to_buffer(widget, area);
 
     let text = all_text(&buf);
-    assert!(text.contains("● edit hello.txt"));
+    assert!(text.contains("← Edit hello.txt"));
     assert!(text.contains("-hello world"));
     assert!(text.contains("+hello beautiful world"));
     // Verify colors

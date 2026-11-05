@@ -953,3 +953,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Added the embedded `watchdog-authoring` skill and a concise system-prompt reference to all bundled internal authoring skills.
 - Made watchdog updates project-wide and responsive during active root turns, including direct config edits. Added generation fencing and cancellation for watchdog follow-ups and compact operations; stop handoffs now preserve `/wait` processing across overlapping turn cleanup and manual disable/interruption.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, Rust source line-cap check (all files at or below 1,000 lines), `git diff --check`, and independent code review passed.
+
+## 2026-11-05 — Show edit and write tool cards inline
+
+- Edit/patch cards now render their complete custom file diff immediately, with split panes at wider widths and a unified layout for narrow cards. Write cards show the target path and numbered new contents in the same file-shaped panel. Both views preserve source whitespace and wrap by terminal-cell width; split diff tabs retain source-column alignment, including at narrow widths.
+- Added buffer/rendering regressions for immediate display, long-line wrapping, indentation, tabs, CJK/combining glyphs, and very narrow card widths. Kept helper and test modules separate so every changed Rust file remains below 1,000 lines.
+- Verification: `cargo check --workspace`, `cargo test --workspace` (all passed; TUI 533 passed), `cargo clippy --workspace -- -D warnings`, targeted Rust formatting checks, `git diff --check`, repository Rust line-cap check, and independent UI geometry review passed.
