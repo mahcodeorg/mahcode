@@ -78,7 +78,13 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
             continue;
         }
         if message.role == Role::System && is_visible_watchdog_note(&message.content) {
-            app.transcript.push(TranscriptItem::System(message.content));
+            let (kind, body) = parse_watchdog_note(&message.content);
+            app.transcript.push(TranscriptItem::Watchdog {
+                thinking: None,
+                message: Some(body),
+                kind: Some(kind),
+                duration: None,
+            });
             continue;
         }
         if message.role == Role::Assistant
@@ -227,6 +233,17 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
 
 fn is_visible_watchdog_note(content: &str) -> bool {
     content.starts_with("[Watchdog follow-up]") || content.starts_with("[Watchdog steer]")
+}
+
+pub(crate) fn parse_watchdog_note(content: &str) -> (String, String) {
+    let trimmed = content.trim();
+    if let Some(rest) = trimmed.strip_prefix("[Watchdog ") {
+        if let Some((kind, body)) = rest.split_once(']') {
+            let body = body.trim_start_matches('\n').trim();
+            return (kind.to_string(), body.to_string());
+        }
+    }
+    ("follow-up".to_string(), trimmed.to_string())
 }
 
 pub(crate) fn reconcile_subagent_results(

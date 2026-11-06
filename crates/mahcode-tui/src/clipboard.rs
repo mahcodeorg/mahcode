@@ -129,17 +129,26 @@ fn copy_via_command(command: &str, args: &[&str], text: &str) -> Result<(), Clip
 /// The text to copy for a transcript item: the body of the first fenced code
 /// block when the message contains one, otherwise the full message content.
 pub(crate) fn item_copy_text(item: &crate::widgets::transcript::TranscriptItem) -> String {
-    let content = match item {
-        crate::widgets::transcript::TranscriptItem::User(content) => content,
-        crate::widgets::transcript::TranscriptItem::QueuedUser { text, .. } => text,
-        crate::widgets::transcript::TranscriptItem::SteeringUser { text, .. } => text,
-        crate::widgets::transcript::TranscriptItem::Assistant { content, .. } => content,
-        crate::widgets::transcript::TranscriptItem::System(hint) => hint,
+    let content: &str = match item {
+        crate::widgets::transcript::TranscriptItem::User(content) => content.as_str(),
+        crate::widgets::transcript::TranscriptItem::QueuedUser { text, .. } => text.as_str(),
+        crate::widgets::transcript::TranscriptItem::SteeringUser { text, .. } => text.as_str(),
+        crate::widgets::transcript::TranscriptItem::Assistant { content, .. } => content.as_str(),
+        crate::widgets::transcript::TranscriptItem::System(hint) => hint.as_str(),
+        crate::widgets::transcript::TranscriptItem::Watchdog { message, thinking, .. } => {
+            if let Some(msg) = message.as_deref().filter(|m| !m.is_empty()) {
+                msg
+            } else if let Some(t) = thinking {
+                t.thinking.as_str()
+            } else {
+                ""
+            }
+        }
     };
     if let Some(block) = first_fenced_code_block(content) {
         return block;
     }
-    content.clone()
+    content.to_string()
 }
 
 /// Returns the body of the first fenced code block in `text`, if one is

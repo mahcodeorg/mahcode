@@ -527,6 +527,13 @@ async fn evaluate_once(state: AppState, job: EvaluationJob) -> Result<(), String
             .insert(session_id, eval_cancellation.clone());
         Some(ActiveCancellationGuard { state: state.clone(), session_id, token: eval_cancellation.clone() })
     } else { None };
+    let bus = state.event_bus.clone();
+    let on_thinking = Arc::new(move |delta: &str| {
+        let _ = bus.publish(SystemEvent::WatchdogThinkingDelta {
+            session_id,
+            delta: delta.to_string(),
+        });
+    });
     let evaluation = evaluator.evaluate(WatchdogEvaluationRequest {
         session_id,
         model: provider_model,
@@ -535,6 +542,7 @@ async fn evaluate_once(state: AppState, job: EvaluationJob) -> Result<(), String
         activity: &activity,
         transcript_snapshot: snapshot,
         cancel_token: eval_cancellation.clone(),
+        on_thinking: Some(on_thinking),
     });
     let result = if let (Some(runner_cancel), Some(finished)) = (runner_cancellation.as_ref(), turn_finished.as_ref()) {
         tokio::select! {

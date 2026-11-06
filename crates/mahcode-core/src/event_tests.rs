@@ -110,6 +110,10 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             frequency_seconds: Some(600),
             running: true,
         },
+        SystemEvent::WatchdogThinkingDelta {
+            session_id,
+            delta: "evaluating changes".to_string(),
+        },
         SystemEvent::WatchdogMessage {
             session_id,
             message_id,

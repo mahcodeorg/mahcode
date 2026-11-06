@@ -174,6 +174,13 @@ pub enum SystemEvent {
         /// Whether an evaluation or its follow-up is processing.
         running: bool,
     },
+    /// A streaming fragment of a watchdog evaluation reasoning trace.
+    WatchdogThinkingDelta {
+        /// Session being evaluated by the watchdog.
+        session_id: SessionId,
+        /// Incremental chunk of reasoning text produced by the model.
+        delta: String,
+    },
     /// A watchdog-authored continuation note persisted to the transcript.
     WatchdogMessage {
         /// Session receiving the note.

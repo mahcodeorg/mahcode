@@ -69,6 +69,36 @@ impl<'a> TranscriptWidget<'a> {
                 let mut clicked_subagent = None;
                 let mut clicked_tool = None;
 
+                if let TranscriptItem::Watchdog { thinking, .. } = &self.state.items[index] {
+                    if let Some(t) = thinking
+                        .as_ref()
+                        .filter(|t| t.is_active || !t.thinking.trim().is_empty())
+                    {
+                        let thinking_rows =
+                            if t.transcript_expanded && !t.thinking.trim().is_empty() {
+                                let bw = inner_w.saturating_sub(5).max(12) as usize;
+                                let body_rows: usize = t
+                                    .thinking
+                                    .trim()
+                                    .split('\n')
+                                    .map(|l| {
+                                        if l.trim().is_empty() {
+                                            1
+                                        } else {
+                                            wrap_plain_line(l, bw).len()
+                                        }
+                                    })
+                                    .sum();
+                                2 + body_rows
+                            } else {
+                                1
+                            };
+                        if rel_line < thinking_rows {
+                            toggle_thinking = true;
+                        }
+                    }
+                }
+
                 if let TranscriptItem::Assistant {
                     content,
                     thinking,
@@ -151,13 +181,19 @@ impl<'a> TranscriptWidget<'a> {
                 }
 
                 if toggle_thinking {
-                    if let TranscriptItem::Assistant {
-                        thinking: Some(thinking),
-                        ..
-                    } = &mut self.state.items[index]
-                    {
-                        thinking.toggle_expand();
-                        return Some(TranscriptClick::ThinkingToggled(index));
+                    match &mut self.state.items[index] {
+                        TranscriptItem::Assistant {
+                            thinking: Some(thinking),
+                            ..
+                        }
+                        | TranscriptItem::Watchdog {
+                            thinking: Some(thinking),
+                            ..
+                        } => {
+                            thinking.toggle_expand();
+                            return Some(TranscriptClick::ThinkingToggled(index));
+                        }
+                        _ => {}
                     }
                 }
                 if let Some(tool_index) = clicked_tool {

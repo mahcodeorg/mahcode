@@ -71,6 +71,14 @@ pub enum TranscriptItem {
     /// A system message or hint (for example an unknown slash command
     /// suggestion).
     System(String),
+    /// A watchdog evaluation card, with an optional thinking trace and
+    /// optional follow-up or steer message sent to the session.
+    Watchdog {
+        thinking: Option<ThinkingState>,
+        message: Option<String>,
+        kind: Option<String>,
+        duration: Option<Duration>,
+    },
 }
 
 /// Outcome of a mouse left-click inside the [`TranscriptWidget`].
@@ -421,6 +429,8 @@ const USER_CARD_BG: Color = Color::Rgb(18, 18, 20);
 const QUEUED_CARD_BG: Color = Color::Rgb(18, 25, 31);
 /// Yellow thinking indicator (`rgb(234, 179, 8)`).
 const THINKING_INDICATOR: Color = Color::Rgb(234, 179, 8);
+/// Cyan watchdog indicator (`rgb(6, 182, 212)`).
+const WATCHDOG_INDICATOR: Color = Color::Rgb(6, 182, 212);
 
 /// One rendered group of lines: either one transcript item's lines or a
 /// blank separator row between items.
@@ -678,6 +688,98 @@ impl<'a> TranscriptWidget<'a> {
                         )
                     })
                     .collect()
+            }
+            TranscriptItem::Watchdog {
+                thinking,
+                message,
+                kind,
+                duration: _,
+            } => {
+                let mut lines = Vec::new();
+                let inner_w = transcript_text_width(width);
+
+                if let Some(thinking) = thinking
+                    .as_ref()
+                    .filter(|t| t.is_active || !t.thinking.trim().is_empty())
+                {
+                    let elapsed = thinking.opencode_duration_text();
+                    let prefix = if thinking.is_active {
+                        "*"
+                    } else if thinking.transcript_expanded {
+                        "-"
+                    } else {
+                        "+"
+                    };
+                    let status_text = if thinking.is_active {
+                        format!("{prefix} Watchdog analyzing... · {elapsed}")
+                    } else {
+                        format!("{prefix} Watchdog · {elapsed}")
+                    };
+                    let mut header_spans = vec![Span::styled(
+                        status_text.clone(),
+                        Style::default()
+                            .fg(WATCHDOG_INDICATOR)
+                            .add_modifier(Modifier::BOLD),
+                    )];
+                    if !thinking.transcript_expanded {
+                        if let Some(preview_span) = self.thinking_preview_span(
+                            &thinking.thinking,
+                            status_text.chars().count(),
+                            inner_w,
+                        ) {
+                            header_spans.push(preview_span);
+                        }
+                    }
+                    lines.push(Line::from(header_spans));
+                    if thinking.transcript_expanded && !thinking.thinking.trim().is_empty() {
+                        lines.push(Line::from(""));
+                        let border_style = Style::default().fg(Color::Rgb(22, 78, 99));
+                        let thought_text_style = Style::default().fg(Color::Rgb(165, 243, 252));
+                        for raw_line in thinking.thinking.trim().split('\n') {
+                            if raw_line.trim().is_empty() {
+                                lines.push(Line::from(vec![Span::styled(
+                                    " │  ".to_string(),
+                                    border_style,
+                                )]));
+                            } else {
+                                lines.push(Line::from(vec![
+                                    Span::styled(" │  ".to_string(), border_style),
+                                    Span::styled(raw_line.to_string(), thought_text_style),
+                                ]));
+                            }
+                        }
+                    }
+                }
+
+                if let Some(msg) = message.as_ref().filter(|m| !m.trim().is_empty()) {
+                    if !lines.is_empty() {
+                        lines.push(Line::from(""));
+                    }
+                    let badge = format!(
+                        "Watchdog ({})",
+                        kind.as_deref().unwrap_or("follow-up")
+                    );
+                    lines.push(Line::from(vec![
+                        Span::styled(
+                            format!("┃ {badge}"),
+                            Style::default()
+                                .fg(WATCHDOG_INDICATOR)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                    ]));
+                    let text_lines = self.markdown_lines(msg, inner_w.saturating_sub(2).max(1));
+                    for mut line in text_lines {
+                        line.spans.insert(
+                            0,
+                            Span::styled(
+                                "┃ ".to_string(),
+                                Style::default().fg(WATCHDOG_INDICATOR),
+                            ),
+                        );
+                        lines.push(line);
+                    }
+                }
+                lines
             }
         }
     }

@@ -13,6 +13,7 @@ const MAX_CACHED_LIVE_SESSIONS: usize = 8;
 pub(super) struct SessionLiveSnapshot {
     transcript: TranscriptState,
     pending_assistant: Option<PendingAssistant>,
+    pending_watchdog: Option<super::PendingWatchdog>,
     token_usage: TokenUsage,
     current_prompt_input_tokens: Option<u64>,
     is_running: bool,
@@ -30,6 +31,7 @@ impl SessionLiveSnapshot {
         Self {
             transcript: app.transcript.clone_without_selection(),
             pending_assistant: app.pending_assistant.clone(),
+            pending_watchdog: app.pending_watchdog.clone(),
             token_usage: app.session_token_usage,
             current_prompt_input_tokens: app.current_prompt_input_tokens,
             is_running: app.is_running,
@@ -46,6 +48,7 @@ impl SessionLiveSnapshot {
     fn restore(self, app: &mut App) {
         app.transcript = self.transcript;
         app.pending_assistant = self.pending_assistant;
+        app.pending_watchdog = self.pending_watchdog;
         app.session_token_usage = self.token_usage;
         app.current_prompt_input_tokens = self.current_prompt_input_tokens;
         app.is_running = self.is_running;
@@ -98,6 +101,7 @@ impl App {
     pub(crate) fn save_live_session_view(&mut self, session_id: SessionId) {
         let has_live_state = self.is_running
             || self.pending_assistant.is_some()
+            || self.pending_watchdog.is_some()
             || self.subagents.iter().any(|agent| agent.status == "running");
         if !has_live_state {
             self.session_live_snapshots.remove(&session_id);
@@ -146,6 +150,7 @@ impl App {
             return false;
         }
         self.pending_assistant = None;
+        self.pending_watchdog = None;
         self.is_running = false;
         self.remote_only_running = false;
         self.local_turn_message_id = None;

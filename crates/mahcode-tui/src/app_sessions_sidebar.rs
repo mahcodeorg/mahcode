@@ -132,6 +132,7 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
     app.input.model_label.clear();
     app.session_history_loading = true;
     app.pending_assistant = None;
+    app.pending_watchdog = None;
     app.transcript.clear();
     app.session_token_usage = mahcode_core::TokenUsage::default();
     app.current_prompt_input_tokens = None;
@@ -831,6 +832,7 @@ pub(super) fn complete_session_delete(app: &mut App, id: SessionId, result: Resu
         app.pending_session_switch = None;
         app.session_history_loading = false;
         app.pending_assistant = None;
+        app.pending_watchdog = None;
         app.sidebar_selected_session = None;
         app.session_title = "New session".into();
         app.transcript = TranscriptState::default();

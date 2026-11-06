@@ -6,7 +6,7 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use mahcode_core::tool::{ToolContext, ToolError, ToolRegistry};
 use mahcode_core::{Message, SessionId};
-use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator};
+use mahcode_provider::{CompletionRequest, LlmProvider, StreamAccumulator, StreamChunk};
 
 use crate::error::AgentError;
 use crate::runner::CancellationToken;
@@ -28,6 +28,8 @@ pub struct WatchdogEvaluationRequest<'a> {
     pub transcript_snapshot: Message,
     /// Cancellation token owned by the coordinator.
     pub cancel_token: CancellationToken,
+    /// Optional streaming callback for reasoning deltas.
+    pub on_thinking: Option<Arc<dyn Fn(&str) + Send + Sync>>,
 }
 
 /// Outcome of one watchdog model evaluation.
@@ -81,6 +83,7 @@ impl WatchdogEvaluator {
             activity,
             transcript_snapshot,
             cancel_token,
+            on_thinking,
         } = request;
         if cancel_token.is_cancelled() {
             return Err(AgentError::Cancelled);
@@ -112,7 +115,13 @@ impl WatchdogEvaluator {
                     chunk = stream.next() => chunk,
                 };
                 let Some(chunk) = chunk else { break };
-                accumulator.process_chunk(chunk?)?;
+                let chunk = chunk?;
+                if let StreamChunk::Thinking(delta) = &chunk {
+                    if let Some(cb) = on_thinking.as_ref() {
+                        cb(delta);
+                    }
+                }
+                accumulator.process_chunk(chunk)?;
                 if cancel_token.is_cancelled() {
                     return Err(AgentError::Cancelled);
                 }

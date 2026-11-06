@@ -80,6 +80,21 @@ pub(crate) struct PendingAssistant {
     pub(crate) started_at: Instant,
 }
 
+/// Accumulates an active watchdog evaluation in the transcript.
+#[derive(Clone, Debug)]
+pub(crate) struct PendingWatchdog {
+    /// Position of the watchdog card inside [`TranscriptState::items`].
+    pub(crate) transcript_index: usize,
+    /// When the evaluation started.
+    pub(crate) started_at: Instant,
+    /// Active thinking state.
+    pub(crate) thinking: ThinkingState,
+    /// Follow-up or steer message sent by the watchdog, if any.
+    pub(crate) message: Option<String>,
+    /// Note kind (`follow-up`, `steer`), if any.
+    pub(crate) kind: Option<String>,
+}
+
 /// Retry notice for a provider request that will be attempted again shortly.
 #[derive(Clone, Debug)]
 pub(crate) struct ProviderRetryStatus {
@@ -271,6 +286,8 @@ pub struct App {
     /// The assistant turn currently being streamed for the active session,
     /// if any.
     pub(crate) pending_assistant: Option<PendingAssistant>,
+    /// The watchdog evaluation currently active for the active session, if any.
+    pub(crate) pending_watchdog: Option<PendingWatchdog>,
     /// Revision used to reject asynchronous history responses from old views.
     session_view_revision: u64,
     history_input_generation: u64,
@@ -358,6 +375,7 @@ impl Default for App {
             subagent_views: std::collections::HashMap::new(),
             compaction_dividers: std::collections::HashMap::new(),
             pending_assistant: None,
+            pending_watchdog: None,
             session_view_revision: 0,
             history_input_generation: 0,
             history_request_sequence: 0,

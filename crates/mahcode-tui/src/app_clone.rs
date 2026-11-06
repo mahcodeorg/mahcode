@@ -97,6 +97,7 @@ impl Clone for App {
                 .collect(),
             compaction_dividers: self.compaction_dividers.clone(),
             pending_assistant: self.pending_assistant.clone(),
+            pending_watchdog: self.pending_watchdog.clone(),
             session_view_revision: self.session_view_revision,
             history_input_generation: self.history_input_generation,
             history_request_sequence: self.history_request_sequence,

@@ -34,6 +34,7 @@ async fn cancellation_aborts_stalled_provider_stream_creation() {
             activity: "root idle",
             transcript_snapshot: mahcode_core::Message::user(session_id, "recent transcript"),
             cancel_token: task_token,
+            on_thinking: None,
         }).await
     });
     tokio::time::timeout(std::time::Duration::from_secs(1), async {

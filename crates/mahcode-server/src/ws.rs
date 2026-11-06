@@ -350,6 +350,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
         | SystemEvent::WatchdogStatus { session_id, .. }
+        | SystemEvent::WatchdogThinkingDelta { session_id, .. }
         | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
         | SystemEvent::ToolCompleted { session_id, .. }

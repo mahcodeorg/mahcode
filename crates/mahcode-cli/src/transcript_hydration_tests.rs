@@ -62,15 +62,17 @@ fn transcript_reload_restores_watchdog_follow_up_and_steer_notes() {
         .items()
         .iter()
         .filter_map(|item| match item {
-            TranscriptItem::System(content) => Some(content.as_str()),
+            TranscriptItem::Watchdog { message, kind, .. } => {
+                Some((kind.as_deref().unwrap_or(""), message.as_deref().unwrap_or("")))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(
         restored,
         vec![
-            "[Watchdog follow-up]\nContinue the latest change.",
-            "[Watchdog steer]\nFocus on the test failure.",
+            ("follow-up", "Continue the latest change."),
+            ("steer", "Focus on the test failure."),
         ]
     );
 }

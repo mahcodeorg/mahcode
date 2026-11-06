@@ -12,6 +12,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
         | SystemEvent::WatchdogStatus { session_id, .. }
+        | SystemEvent::WatchdogThinkingDelta { session_id, .. }
         | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ProviderRetry { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
@@ -433,11 +434,84 @@ impl App {
                         self.watchdog_enabled = enabled;
                         self.watchdog_frequency_seconds = frequency_seconds;
                         self.watchdog_running = running;
+                        if running {
+                            if self.pending_watchdog.is_none() {
+                                let thinking = ThinkingState::new(
+                                    "analyzing session state and progress...".to_string(),
+                                );
+                                let index = self.transcript.push(TranscriptItem::Watchdog {
+                                    thinking: Some(thinking.clone()),
+                                    message: None,
+                                    kind: None,
+                                    duration: None,
+                                });
+                                self.pending_watchdog = Some(crate::app::PendingWatchdog {
+                                    transcript_index: index,
+                                    started_at: std::time::Instant::now(),
+                                    thinking,
+                                    message: None,
+                                    kind: None,
+                                });
+                            }
+                        } else if let Some(pending) = self.pending_watchdog.take() {
+                            let duration = pending.started_at.elapsed();
+                            let mut thinking = pending.thinking.finish();
+                            if thinking.thinking == "analyzing session state and progress..." {
+                                thinking.thinking =
+                                    "session consistent; no intervention needed".to_string();
+                            }
+                            self.transcript.replace_at(
+                                pending.transcript_index,
+                                TranscriptItem::Watchdog {
+                                    thinking: Some(thinking),
+                                    message: pending.message,
+                                    kind: pending.kind,
+                                    duration: Some(duration),
+                                },
+                            );
+                        }
+                    }
+                    SystemEvent::WatchdogThinkingDelta { delta, .. } => {
+                        if delta.is_empty() {
+                            return;
+                        }
+                        if let Some(pending) = &mut self.pending_watchdog {
+                            if pending.thinking.thinking
+                                == "analyzing session state and progress..."
+                            {
+                                pending.thinking.thinking.clear();
+                            }
+                            pending.thinking.thinking.push_str(&delta);
+                            let item = TranscriptItem::Watchdog {
+                                thinking: Some(pending.thinking.clone()),
+                                message: pending.message.clone(),
+                                kind: pending.kind.clone(),
+                                duration: None,
+                            };
+                            self.transcript.replace_at(pending.transcript_index, item);
+                        }
                     }
                     SystemEvent::WatchdogMessage { kind, content, .. } => {
-                        self.transcript.push(TranscriptItem::System(format!(
-                            "[Watchdog {kind}] {content}"
-                        )));
+                        if let Some(pending) = self.pending_watchdog.take() {
+                            let duration = pending.started_at.elapsed();
+                            let thinking = pending.thinking.finish();
+                            self.transcript.replace_at(
+                                pending.transcript_index,
+                                TranscriptItem::Watchdog {
+                                    thinking: Some(thinking),
+                                    message: Some(content),
+                                    kind: Some(kind),
+                                    duration: Some(duration),
+                                },
+                            );
+                        } else {
+                            self.transcript.push(TranscriptItem::Watchdog {
+                                thinking: None,
+                                message: Some(content),
+                                kind: Some(kind),
+                                duration: None,
+                            });
+                        }
                     }
                     _ => {}
                 }
