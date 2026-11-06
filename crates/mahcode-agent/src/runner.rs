@@ -518,32 +518,62 @@ impl SessionRunner {
                 Arc::clone(&completed_results),
             );
 
-            let steer_interrupted = tokio::select! {
-                biased;
-                () = wait_until_cancelled(&cancel_token) => {
-                    tool_cancel.cancel();
-                    link_task.abort();
-                    return Err(AgentError::Cancelled);
-                }
-                steer_opt = steer_rx.recv() => {
-                    tool_cancel.cancel();
-                    link_task.abort();
-                    if let Some(input) = steer_opt {
-                        Some(input)
-                    } else {
+            let has_subagent = message
+                .tool_calls
+                .iter()
+                .any(|call| matches!(call.name.as_str(), "subagent" | "spawn_agent"));
+
+            let steer_interrupted = if has_subagent {
+                // When a subagent is running, do not cancel the in-flight subagent tool.
+                // Allow the subagent to complete; user steer inputs remain queued in
+                // `steer_rx` and are drained immediately after tool execution finishes.
+                tokio::select! {
+                    biased;
+                    () = wait_until_cancelled(&cancel_token) => {
+                        tool_cancel.cancel();
+                        link_task.abort();
                         return Err(AgentError::Cancelled);
                     }
+                    exec_res = exec_future => {
+                        link_task.abort();
+                        if let Err(AgentError::Cancelled) = exec_res {
+                            if cancel_token.is_cancelled() {
+                                return Err(AgentError::Cancelled);
+                            }
+                        } else {
+                            exec_res?;
+                        }
+                        None
+                    }
                 }
-                exec_res = exec_future => {
-                    link_task.abort();
-                    if let Err(AgentError::Cancelled) = exec_res {
-                        if cancel_token.is_cancelled() {
+            } else {
+                tokio::select! {
+                    biased;
+                    () = wait_until_cancelled(&cancel_token) => {
+                        tool_cancel.cancel();
+                        link_task.abort();
+                        return Err(AgentError::Cancelled);
+                    }
+                    steer_opt = steer_rx.recv() => {
+                        tool_cancel.cancel();
+                        link_task.abort();
+                        if let Some(input) = steer_opt {
+                            Some(input)
+                        } else {
                             return Err(AgentError::Cancelled);
                         }
-                    } else {
-                        exec_res?;
                     }
-                    None
+                    exec_res = exec_future => {
+                        link_task.abort();
+                        if let Err(AgentError::Cancelled) = exec_res {
+                            if cancel_token.is_cancelled() {
+                                return Err(AgentError::Cancelled);
+                            }
+                        } else {
+                            exec_res?;
+                        }
+                        None
+                    }
                 }
             };
 
