@@ -24,6 +24,8 @@ fn render_modal(modal: &TuiModal, area: Rect) -> Buffer {
         available_models: &[],
         tick: 0,
         chat_area: None,
+        cwd: "",
+        show_current_project_only: false,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -191,6 +193,8 @@ fn help_modal_clears_backdrop_around_content() {
         available_models: &[],
         tick: 0,
         chat_area: None,
+        cwd: "",
+        show_current_project_only: false,
     };
     Widget::render(widget, area, &mut buf);
 
@@ -422,7 +426,6 @@ fn modal_title_falls_back_to_variant_name() {
         Rect::new(0, 0, 60, 20),
     );
     assert!(buf_text(&buf).contains("Question"));
-
 }
 
 #[test]
@@ -440,6 +443,8 @@ fn modal_widget_scopes_question_and_permission_to_chat_area() {
         available_models: &[],
         tick: 0,
         chat_area: Some(chat_area),
+        cwd: "",
+        show_current_project_only: false,
     };
     let popup = widget.popup_rect(terminal_area);
     assert_eq!(popup.x, chat_area.x);

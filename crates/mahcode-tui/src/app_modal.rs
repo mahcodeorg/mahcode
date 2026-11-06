@@ -48,6 +48,13 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
             app.modal_selected = 0;
             app.modal_filter.clear();
         }
+        KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if matches!(app.active_modal, Some(TuiModal::Sessions)) {
+                app.sessions_modal_show_current_project_only =
+                    !app.sessions_modal_show_current_project_only;
+                app.modal_selected = 0;
+            }
+        }
         KeyCode::Up => {
             let len = modal_row_count(
                 app.active_modal
@@ -56,6 +63,8 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                 &app.modal_filter,
                 &app.available_sessions,
                 &app.available_models,
+                &app.cwd,
+                app.sessions_modal_show_current_project_only,
             );
             let max = len.saturating_sub(1);
             app.modal_selected = app.modal_selected.saturating_sub(1).min(max);
@@ -68,6 +77,8 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                 &app.modal_filter,
                 &app.available_sessions,
                 &app.available_models,
+                &app.cwd,
+                app.sessions_modal_show_current_project_only,
             );
             let max = len.saturating_sub(1);
             app.modal_selected = (app.modal_selected + 1).min(max);
@@ -80,6 +91,8 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                         &app.modal_filter,
                         &app.available_sessions,
                         &app.available_models,
+                        &app.cwd,
+                        app.sessions_modal_show_current_project_only,
                     );
                     if let Some(row) = rows.get(app.modal_selected) {
                         app.active_model = row.id.clone();
@@ -109,6 +122,8 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                         &app.modal_filter,
                         &app.available_sessions,
                         &app.available_models,
+                        &app.cwd,
+                        app.sessions_modal_show_current_project_only,
                     );
                     if let Some(row) = rows.get(app.modal_selected) {
                         if row.label == NEW_SESSION_LABEL {
@@ -116,10 +131,14 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                         } else {
                             // Existing session: the sentinel occupies row 0,
                             // so offset into the real session list by one.
-                            if let Some(summary) =
-                                sessions_rows(&app.available_sessions, &app.modal_filter)
-                                    .get(app.modal_selected.saturating_sub(1))
-                                    .cloned()
+                            if let Some(summary) = sessions_rows(
+                                &app.available_sessions,
+                                &app.modal_filter,
+                                &app.cwd,
+                                app.sessions_modal_show_current_project_only,
+                            )
+                            .get(app.modal_selected.saturating_sub(1))
+                            .cloned()
                             {
                                 super::app_sessions_sidebar::prepare_session_switch(
                                     app,

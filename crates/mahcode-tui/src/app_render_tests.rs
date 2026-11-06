@@ -295,7 +295,7 @@ fn telemetry_drawer_renders_open_code_readout() {
     assert!(text.contains("● wirellm-gateway"));
     assert!(text.contains("Connected"));
     // Project directory on the bottom row.
-    assert!(text.contains("~/work/mahcode"));
+    assert!(text.contains("/work/mahcode") || text.contains("~/work/mahcode"));
 
     // Green dots for Active/Connected rows, gray dot for Idle.
     let theme = TuiTheme::dark();

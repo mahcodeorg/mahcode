@@ -137,6 +137,10 @@ pub struct ModalWidget<'a> {
     pub tick: u64,
     /// Chat column area used to align bottom-sheet modals with the chat column.
     pub chat_area: Option<Rect>,
+    /// Current working directory (project path) for filtering sessions modal.
+    pub cwd: &'a str,
+    /// Whether to show only sessions from the current project in sessions modal.
+    pub show_current_project_only: bool,
 }
 
 impl<'a> ModalWidget<'a> {
@@ -226,10 +230,20 @@ impl<'a> Widget for ModalWidget<'a> {
                 },
             ),
             TuiModal::Sessions => {
-                let rows = sessions_modal_rows(self.available_sessions, self.filter);
+                let rows = sessions_modal_rows(
+                    self.available_sessions,
+                    self.filter,
+                    self.cwd,
+                    self.show_current_project_only,
+                );
                 let section = ModalSection {
                     heading: String::new(),
                     rows,
+                };
+                let project_hint = if self.show_current_project_only {
+                    "All projects ctrl+a"
+                } else {
+                    "Current project ctrl+a"
                 };
                 render_list_modal(
                     inner,
@@ -240,7 +254,7 @@ impl<'a> Widget for ModalWidget<'a> {
                         filter: self.filter,
                         selected: self.selected,
                         header_title: "Select session",
-                        bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
+                        bottom_hint: &format!("{}    Rename ctrl+r    Delete ctrl+d", project_hint),
                         tick: self.tick,
                     },
                 );
@@ -625,7 +639,12 @@ const NEW_SESSION_DETAIL: &str = "Create a new interactive session";
 /// Builds the sessions-modal rows in display order: the `+ New session`
 /// sentinel first (when the filter admits it), then the real sessions
 /// matched by `filter`. This is the order [`modal_selected`] indexes into.
-fn sessions_modal_rows(available_sessions: &[SessionSummary], filter: &str) -> Vec<ModalRow> {
+fn sessions_modal_rows(
+    available_sessions: &[SessionSummary],
+    filter: &str,
+    cwd: &str,
+    show_current_project_only: bool,
+) -> Vec<ModalRow> {
     let mut rows: Vec<ModalRow> = Vec::new();
     // The sentinel is always the top row when the filter is empty or refers
     // to "new"/"session"; otherwise it is hidden so filtering can narrow to
@@ -635,7 +654,8 @@ fn sessions_modal_rows(available_sessions: &[SessionSummary], filter: &str) -> V
     if show_sentinel {
         rows.push(ModalRow::new(NEW_SESSION_LABEL, NEW_SESSION_DETAIL));
     }
-    for item in filter_session_summaries(available_sessions, filter) {
+    for item in filter_session_summaries(available_sessions, filter, cwd, show_current_project_only)
+    {
         let is_raw_uuid = item.project.len() == 36
             && item.project.chars().filter(|c| *c == '-').count() == 4
             && item
@@ -658,8 +678,13 @@ fn sessions_modal_rows(available_sessions: &[SessionSummary], filter: &str) -> V
 /// Session summaries for the sessions modal in display order, filtered by
 /// `filter`. Real sessions only — the `+ New session` sentinel is prepended
 /// by [`sessions_modal_rows`].
-pub fn sessions_rows(available_sessions: &[SessionSummary], filter: &str) -> Vec<SessionSummary> {
-    filter_session_summaries(available_sessions, filter)
+pub fn sessions_rows(
+    available_sessions: &[SessionSummary],
+    filter: &str,
+    cwd: &str,
+    show_current_project_only: bool,
+) -> Vec<SessionSummary> {
+    filter_session_summaries(available_sessions, filter, cwd, show_current_project_only)
 }
 
 /// Returns `sections` filtered to rows whose label or detail contains
@@ -691,12 +716,20 @@ fn filter_sections(sections: &[ModalSection], filter: &str) -> Vec<ModalSection>
 }
 
 /// Filter session summaries by title or project (case-insensitive
-/// substring), preserving order.
-fn filter_session_summaries(items: &[SessionSummary], filter: &str) -> Vec<SessionSummary> {
+/// substring), preserving order. Optionally filters to current project only.
+fn filter_session_summaries(
+    items: &[SessionSummary],
+    filter: &str,
+    cwd: &str,
+    show_current_project_only: bool,
+) -> Vec<SessionSummary> {
     let needle = filter.to_lowercase();
     items
         .iter()
         .filter(|item| {
+            if show_current_project_only && !cwd.is_empty() && item.project != cwd {
+                return false;
+            }
             item.title.to_lowercase().contains(&needle)
                 || item.project.to_lowercase().contains(&needle)
         })
@@ -714,16 +747,18 @@ pub fn modal_rows(
     filter: &str,
     available_sessions: &[SessionSummary],
     available_models: &[ModelSummary],
+    cwd: &str,
+    show_current_project_only: bool,
 ) -> Vec<ModalRow> {
     match modal {
         TuiModal::ModelPicker => filter_sections(&model_picker_sections(available_models), filter)
             .into_iter()
             .flat_map(|section| section.rows)
             .collect(),
-        TuiModal::Sessions => sessions_modal_rows(available_sessions, filter),
-        TuiModal::Help | TuiModal::Question(_) | TuiModal::Permission(_) => {
-            Vec::new()
+        TuiModal::Sessions => {
+            sessions_modal_rows(available_sessions, filter, cwd, show_current_project_only)
         }
+        TuiModal::Help | TuiModal::Question(_) | TuiModal::Permission(_) => Vec::new(),
     }
 }
 
@@ -734,8 +769,18 @@ pub fn modal_row_count(
     filter: &str,
     available_sessions: &[SessionSummary],
     available_models: &[ModelSummary],
+    cwd: &str,
+    show_current_project_only: bool,
 ) -> usize {
-    modal_rows(modal, filter, available_sessions, available_models).len()
+    modal_rows(
+        modal,
+        filter,
+        available_sessions,
+        available_models,
+        cwd,
+        show_current_project_only,
+    )
+    .len()
 }
 
 #[cfg(test)]

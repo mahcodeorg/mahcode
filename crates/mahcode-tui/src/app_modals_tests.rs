@@ -146,7 +146,7 @@ fn modal_down_is_capped_at_items_length() {
     app.available_models = test_models();
     app.active_modal = Some(TuiModal::ModelPicker);
 
-    let total = modal_row_count(&TuiModal::ModelPicker, "", &[], &app.available_models);
+    let total = modal_row_count(&TuiModal::ModelPicker, "", &[], &app.available_models, "", false);
 
     // Well past the bottom: selected stops at the last valid row index,
     // never at `total` (out of range).

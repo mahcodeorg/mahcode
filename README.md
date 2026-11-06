@@ -1,0 +1,435 @@
+# mahcode
+
+**A terminal-native coding agent harness** — pure Rust, OpenCode-compatible tool contracts, hierarchical subagents, and a beautiful TUI.
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Rust-2024%20edition-orange.svg" />
+  <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" />
+  <img src="https://img.shields.io/badge/architecture-clean%20modular-brightgreen.svg" />
+</p>
+
+---
+
+## What is mahcode?
+
+`mahcode` is a coding agent harness built from scratch in Rust 2024 edition. It replicates **OpenCode**'s battle-tested session model and tool contracts while adopting **J-Code**'s polished TUI and markdown rendering — without J-Code's micro-crate explosion or monolithic files.
+
+### Core Principles
+
+| Principle | Detail |
+|-----------|--------|
+| **Pure Rust** | Zero `unsafe`, 2024 edition, async Tokio |
+| **OpenCode parity** | Same tool names, schemas, and subagent hierarchy |
+| **Hierarchical subagents** | Parent spawns isolated children (foreground/background) |
+| **TUI-first polish** | Ratatui + Syntect syntax highlighting, collapsible thinking drawer |
+| **Daemon architecture** | Local HTTP/WebSocket server, multi-client (TUI, Web UI, CLI) |
+| **No swarms** | No gossip graphs, no peer-to-peer agents — just clean parent→child |
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **Rust 1.85+** (2024 edition)
+- **Node.js 20+** (for Web UI development only)
+- **macOS/Linux** (Windows untested)
+
+### Build & Install
+
+```bash
+# Clone
+git clone https://github.com/your-org/mahcode.git
+cd mahcode
+
+# Build release + debug, install to ~/.cargo/bin/mahcode
+./scripts/daemon.sh build
+
+# Verify
+mahcode --version
+# or via the mac symlink
+mac --version
+```
+
+The install script creates `~/.cargo/bin/mahcode`. If you have `~/.bin` in PATH, you can also link a short alias (avoid `mc` — conflicts with MinIO Client):
+
+```bash
+ln -sf ~/.cargo/bin/mahcode ~/.bin/mac
+# or
+ln -sf ~/.cargo/bin/mahcode ~/.bin/mahc
+```
+
+---
+
+## Running the Daemon
+
+The daemon serves the REST API, WebSocket events, embedded Web UI, and MCP endpoints.
+
+```bash
+# Start daemon (default: http://127.0.0.1:4040)
+./scripts/daemon.sh start
+
+# Or directly
+mahcode serve --port 4040
+
+# Check status
+./scripts/daemon.sh status
+
+# Stop
+./scripts/daemon.sh stop
+```
+
+**Data directory**: `~/.local/share/mahcode/` (SQLite DB, transcripts, PID, logs)
+**Config directory**: `~/.config/mahcode/` (agents, MCP trust, model cache)
+
+---
+
+## CLI Usage
+
+```bash
+# Run a prompt (auto-spawns daemon if needed)
+mahcode run "add a README to this project"
+
+# Continue an existing session
+mahcode run --continue-session <session-id> "now add tests"
+
+# Launch TUI (attaches to daemon)
+mahcode tui
+
+# Launch TUI with specific session
+mahcode tui --session <session-id>
+
+# Launch Web UI (opens browser)
+mahcode web
+
+# Start daemon only
+mahcode serve --port 4040
+
+# Config inspection
+mahcode config            # show all
+mahcode config model      # show specific key
+
+# Authentication (for ChatGPT subscription models)
+mahcode auth login
+mahcode auth status
+mahcode auth models
+
+# MCP trust for current project
+mahcode mcp trust
+mahcode mcp untrust
+```
+
+### Global Options
+
+| Flag | Description |
+|------|-------------|
+| `--model <provider/model>` | Override default model (e.g. `anthropic/claude-3.7-sonnet`) |
+| `--agent <name>` | Use specific agent profile |
+| `--project <path>` | Project root for config discovery |
+| `--config <path>` | Explicit TOML config file |
+
+---
+
+## TUI — Terminal UI
+
+The TUI is the primary interface. Launch with `mahcode tui`.
+
+### Keybindings
+
+| Key | Action |
+|-----|--------|
+| `Esc` | Abort current turn (press again to confirm) |
+| `Cmd+Backspace` / `Ctrl+Backspace` | Delete session (from sidebar or empty composer) |
+| `Ctrl+C` | Quit TUI |
+| `Ctrl+Shift+C` | Copy selection to clipboard |
+| `Ctrl+V` | Paste from clipboard |
+| `Tab` | Focus next panel (composer → sidebar → transcript) |
+| `↑/↓` | Navigate sessions sidebar / transcript |
+| `Enter` | Send message / confirm modal |
+| `/` | Open command palette |
+
+### Slash Commands (in composer)
+
+| Command | Description |
+|---------|-------------|
+| `/models` | Model picker modal |
+| `/sessions` | Session switcher modal |
+| `/summary` | Generate session summary |
+| `/compact` | Force context compaction |
+| `/clear` | Clear transcript view |
+| `/help` | Show help |
+| `/rename` | Rename current session |
+| `/refresh-cli-providers` | Refresh Antigravity/OpenCode CLI models |
+
+### Visual Features
+
+- **Collapsible Thinking Drawer** — live animated spinner with elapsed time
+- **Syntect Syntax Highlighting** — code blocks in transcript and tool cards
+- **Tool Cards** — arguments, diffs, streaming terminal output, collapsible
+- **Subagent Drawers** — view-only inspection of child sessions
+- **Telemetry Sidebar** — context usage, MCP status, active subagents
+- **Markdown Tables** — wrapped key/value fallback on narrow terminals
+
+---
+
+## Web UI
+
+Embedded React + TypeScript + Tailwind SPA served at `http://localhost:4040`.
+
+```bash
+mahcode web          # starts daemon + opens browser
+mahcode web --no-open  # starts daemon only
+```
+
+Features:
+- Inline chat stream with tool calls, thinking accordion
+- Right sidebar: telemetry, MCP servers, subagent panel
+- Model picker & session switcher modals
+- Double-ESC abort with resume
+- Full keyboard accessibility
+
+---
+
+## Agent System
+
+### Agent Profiles
+
+Agents are Markdown files with YAML frontmatter:
+
+```markdown
+---
+name: "rust-reviewer"
+description: "Independent Rust code reviewer for phase sign-off"
+model: "anthropic/claude-3.7-sonnet"
+tools: ["read", "write", "edit", "grep", "glob", "shell"]
+---
+# System prompt content...
+```
+
+**Discovery paths** (in order):
+1. `.mahcode/agents/*.md` (project-local)
+2. `~/.config/mahcode/agents/*.md` (user global)
+3. `~/.opencode/agent/*.md` (OpenCode compatibility)
+
+### Subagent Modes
+
+| Mode | Behavior |
+|------|----------|
+| `foreground` | Blocks parent, returns child's final output |
+| `background` | Returns immediately, pushes completion event to parent inbox |
+
+---
+
+## Provider Support
+
+| Provider | Models | Notes |
+|----------|--------|-------|
+| **Anthropic** | Claude 3.7/3.5 Sonnet, Haiku, Opus | Thinking mode, tool use, streaming |
+| **OpenAI / WireLLM** | GPT-4o, o1, o3-mini | Reasoning content, tool calls |
+| **Gemini** | Flash Thinking, Pro | Function calling, usage metadata |
+| **Antigravity (CLI)** | `antigravity/*` | Local `agy` subprocess, subscription quota |
+| **OpenCode Free (CLI)** | `opencode/*` | Local `opencode run --format json`, NDJSON streaming |
+
+### Model Discovery
+
+- Built-in static catalog (instant startup, offline)
+- Background refresh: `agy models`, `opencode models`
+- Cache: `~/.local/share/mahcode/model_catalog_cache.json`
+- Manual refresh: `/refresh-cli-providers` slash command
+
+---
+
+## MCP (Model Context Protocol)
+
+Mahcode discovers MCP servers from:
+- **Codex**: `.codex/config.toml`, `~/.codex/config.toml`
+- **OpenCode**: `opencode.json`, `.opencode/opencode.json`
+- **Claude Code**: `.mcp.json`, `~/.claude.json`
+
+**Project-local MCP requires trust:**
+
+```bash
+mahcode mcp trust      # allow project MCP servers
+mahcode mcp untrust    # revoke
+```
+
+Trust decisions stored in `~/.config/mahcode/trusted-mcp-projects.json`.
+
+Tools exposed as namespaced: `mcp__codex__server__tool`, `mcp__opencode__server__tool`, etc.
+
+---
+
+## Protected Session API (v1)
+
+For external integrations. Requires `MAHCODE_API_TOKEN` in daemon env.
+
+```bash
+export MAHCODE_API_TOKEN="your-secret-token"
+mahcode serve
+```
+
+| Endpoint | Description |
+|----------|-------------|
+| `POST /api/v1/sessions` | Create idle session |
+| `GET /api/v1/sessions` | List/filter sessions |
+| `GET /api/v1/sessions/{id}` | Full session status |
+| `POST /api/v1/sessions/{id}/messages` | Submit message, wait for start |
+| `POST /api/v1/sessions/{id}/answer` | Answer structured question |
+| `GET /api/v1/sessions/{id}/wait` | Long-poll until idle |
+| `DELETE /api/v1/sessions/{id}` | Delete session tree |
+
+All requests: `Authorization: Bearer <token>`
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      mahcode-cli (binary)                   │
+│  run │ serve │ web │ tui │ config │ auth │ mcp             │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+        ┌──────────────────┼──────────────────┐
+        ▼                  ▼                  ▼
+┌───────────────┐  ┌───────────────┐  ┌───────────────┐
+│  mahcode-tui  │  │  Web UI (React)│  │  External API │
+│  (Ratatui)    │  │  (Vite+TS)     │  │  (REST/WS)    │
+└───────┬───────┘  └───────┬───────┘  └───────┬───────┘
+        │                  │                  │
+        └──────────────────┼──────────────────┘
+                           ▼
+              ┌─────────────────────────┐
+              │      mahcode-server     │
+              │  (Axum + SQLite + WS)   │
+              │  - Session persistence  │
+              │  - JSONL transcripts    │
+              │  - MCP debugger         │
+              │  - Static asset serving │
+              └───────────┬─────────────┘
+                          │
+        ┌─────────────────┼─────────────────┐
+        ▼                 ▼                 ▼
+┌───────────────┐ ┌───────────────┐ ┌───────────────┐
+│mahcode-agent  │ │mahcode-provider│ │mahcode-tools  │
+│- Runner loop  │ │- Anthropic    │ │- read/write   │
+│- Subagents    │ │- OpenAI       │ │- edit/patch   │
+│- Compactor    │ │- Gemini       │ │- shell/grep   │
+│- Watchdog     │ │- Antigravity  │ │- glob/todo    │
+│- Overseer†    │ │- OpenCode CLI │ │- question     │
+└───────────────┘ └───────────────┘ └───────────────┘
+                          ▲
+                          │
+                 ┌───────────────┐
+                 │mahcode-core   │
+                 │- Session/Msg  │
+                 │- Event Bus    │
+                 │- Tool Trait   │
+                 │- Hooks        │
+                 └───────────────┘
+
+† Overseer runtime retired; watchdog/on-stop config via .mc/watchdog.md
+```
+
+### Crates
+
+| Crate | Purpose |
+|-------|---------|
+| `mahcode-core` | Shared models, event bus, `AsyncTool` trait, hooks |
+| `mahcode-tools` | OpenCode-equivalent tools (read, write, edit, patch, shell, grep, glob, todo, question) |
+| `mahcode-provider` | Unified LLM client (Anthropic, OpenAI, Gemini, Antigravity, OpenCode CLI) |
+| `mahcode-agent` | Session runner, subagent engine, compactor, watchdog |
+| `mahcode-server` | SQLite persistence, Axum REST/WS, MCP debugger, asset serving |
+| `mahcode-tui` | Ratatui terminal client, markdown+Syntect, WebSocket client |
+| `mahcode-cli` | Binary entry, config discovery, daemon auto-spawn, handlers |
+
+---
+
+## Configuration
+
+### Layered Config Discovery
+
+1. Explicit `--config <path>`
+2. Project: `.mahcode/config.toml`
+3. User: `~/.config/mahcode/config.toml`
+4. Built-in defaults
+
+### Example `config.toml`
+
+```toml
+[server]
+port = 4040
+host = "127.0.0.1"
+
+[model]
+default = "anthropic/claude-3.7-sonnet"
+# or wirellm virtual model
+# default = "wirellm/main"
+
+[agent]
+default = "coder"
+
+[daemon]
+auto_spawn = true
+
+[tui]
+theme = "dark"  # or "light"
+```
+
+---
+
+## Development
+
+### Workspace Commands
+
+```bash
+# Check
+cargo check --workspace
+
+# Test (all crates)
+cargo test --workspace
+
+# Clippy (strict)
+cargo clippy --workspace -- -D warnings
+
+# Format
+cargo fmt --all -- --check
+
+# Line count audit (must stay < 1000)
+find . -name "*.rs" -exec wc -l {} + | sort -n
+```
+
+### Run Tests for Specific Crate
+
+```bash
+cargo test -p mahcode-core
+cargo test -p mahcode-tools
+cargo test -p mahcode-provider
+cargo test -p mahcode-agent
+cargo test -p mahcode-server
+cargo test -p mahcode-tui
+cargo test -p mahcode-cli
+```
+
+### Frontend Development
+
+```bash
+cd frontend
+npm install
+npm run dev      # Vite dev server (proxies to daemon)
+npm run build    # Production build (embedded by server via rust-embed)
+```
+
+---
+
+## Project State
+
+See [docs/STATE.md](docs/STATE.md) for detailed delivery history, phase completion, and verification records.
+
+**Current**: Phase 10 complete — all core features delivered, live testing defects resolved.
+
+---
+
+## License
+
+MIT OR Apache-2.0

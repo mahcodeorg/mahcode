@@ -8,6 +8,7 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$PROJECT_ROOT/target/release/mahcode"
 DEBUG_BIN="$PROJECT_ROOT/target/debug/mahcode"
 CARGO_BIN="$HOME/.cargo/bin/mahcode"
+ALIAS_BIN="$HOME/.bin/mac"
 PORT="${PORT:-4040}"
 HOST="${HOST:-127.0.0.1}"
 DATA_DIR="${MAHCODE_DATA_DIR:-$HOME/.local/share/mahcode}"
@@ -22,6 +23,9 @@ build() {
     cargo build -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
     echo "==> Installing to $CARGO_BIN..."
     cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force
+    echo "==> Creating alias $ALIAS_BIN -> $CARGO_BIN..."
+    mkdir -p "$(dirname "$ALIAS_BIN")"
+    ln -sf "$CARGO_BIN" "$ALIAS_BIN"
     echo "==> Built and installed."
 }
 
@@ -34,8 +38,8 @@ get_pid() {
             return 0
         fi
     fi
-    # The installed binary may be exposed through the `mc` symlink.
-    pgrep -f "(^|/)(mahcode|mc) serve --port $PORT([[:space:]]|$)" | head -n 1 || true
+    # The installed binary may be exposed through the `mac` symlink.
+    pgrep -f "(^|/)(mahcode|mac) serve --port $PORT([[:space:]]|$)" | head -n 1 || true
 }
 
 stop() {

@@ -222,6 +222,8 @@ pub struct App {
     pub status_hint_ttl: u64,
     /// Messages queued while a turn is running; rendered with a `[Queued]` badge.
     pub queued_messages: Vec<QueuedMessage>,
+    /// Whether the sessions modal should show only sessions from the current project.
+    pub sessions_modal_show_current_project_only: bool,
     /// Monotonically increasing id handed to newly queued messages.
     pub queued_next_id: usize,
     /// Steers awaiting server acceptance or rejection.
@@ -349,6 +351,7 @@ impl Default for App {
             local_turn_message_id: None,
             session_live_snapshots: std::collections::HashMap::new(),
             session_live_snapshot_order: std::collections::VecDeque::new(),
+            sessions_modal_show_current_project_only: false,
         }
     }
 }

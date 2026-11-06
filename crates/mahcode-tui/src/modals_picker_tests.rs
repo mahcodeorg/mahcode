@@ -87,6 +87,8 @@ fn render_model_picker(area: Rect, filter: &str, selected: usize) -> Buffer {
         available_models: &demo_models(),
         tick: 0,
         chat_area: None,
+        cwd: "",
+        show_current_project_only: false,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -108,6 +110,8 @@ fn render_sessions(
         available_models: &[],
         tick: 0,
         chat_area: None,
+        cwd: "",
+        show_current_project_only: false,
     };
     Widget::render(widget, area, &mut buf);
     buf
@@ -128,6 +132,8 @@ fn draw_modal_frame(terminal: &mut Terminal<TestBackend>, modal: &TuiModal) {
                 available_models: &models,
                 tick: 0,
                 chat_area: None,
+                cwd: "",
+                show_current_project_only: false,
             }
             .render(frame.area(), frame.buffer_mut());
         })
@@ -263,6 +269,8 @@ fn model_picker_search_caret_blinks_with_the_session_search_caret() {
         available_models: &[],
         tick: 20,
         chat_area: None,
+        cwd: "",
+        show_current_project_only: false,
     };
     Widget::render(widget, area, &mut buf);
 
@@ -358,35 +366,47 @@ fn model_picker_filter_hides_nonmatching_sections() {
 #[test]
 fn modal_row_count_values() {
     let models = demo_models();
-    assert_eq!(modal_row_count(&TuiModal::ModelPicker, "", &[], &models), 2);
     assert_eq!(
-        modal_row_count(&TuiModal::ModelPicker, "claude", &[], &models),
+        modal_row_count(&TuiModal::ModelPicker, "", &[], &models, "", false),
+        2
+    );
+    assert_eq!(
+        modal_row_count(&TuiModal::ModelPicker, "claude", &[], &models, "", false),
         1
     );
     assert_eq!(
-        modal_row_count(&TuiModal::ModelPicker, "nope", &[], &models),
+        modal_row_count(&TuiModal::ModelPicker, "nope", &[], &models, "", false),
         0
     );
     // No real sessions: only the `+ New session` sentinel shows.
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &[], &[]), 1);
+    assert_eq!(
+        modal_row_count(&TuiModal::Sessions, "", &[], &[], "", false),
+        1
+    );
     // A non-"new"/"session" filter hides the sentinel too when nothing matches.
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "web", &[], &[]), 0);
+    assert_eq!(
+        modal_row_count(&TuiModal::Sessions, "web", &[], &[], "", false),
+        0
+    );
     // With real sessions, the sentinel adds one on top of the matches.
     let sessions = demo_sessions();
-    assert_eq!(modal_row_count(&TuiModal::Sessions, "", &sessions, &[]), 4);
+    assert_eq!(
+        modal_row_count(&TuiModal::Sessions, "", &sessions, &[], "", false),
+        4
+    );
     // The "web" filter hides the sentinel (not "new"/"session") and matches
     // only "web app".
     assert_eq!(
-        modal_row_count(&TuiModal::Sessions, "web", &sessions, &[]),
+        modal_row_count(&TuiModal::Sessions, "web", &sessions, &[], "", false),
         1
     );
-    assert_eq!(modal_row_count(&TuiModal::Help, "", &[], &[]), 0);
+    assert_eq!(modal_row_count(&TuiModal::Help, "", &[], &[], "", false), 0);
 }
 
 #[test]
 fn modal_rows_indexes_selectable_rows_in_display_order() {
     let models = demo_models();
-    let rows = modal_rows(&TuiModal::ModelPicker, "", &[], &models);
+    let rows = modal_rows(&TuiModal::ModelPicker, "", &[], &models, "", false);
     assert_eq!(
         rows.iter()
             .map(|row| row.label.as_str())
@@ -394,7 +414,7 @@ fn modal_rows_indexes_selectable_rows_in_display_order() {
         vec!["GPT 5", "Claude Sonnet"]
     );
     assert_eq!(rows[0].id.as_deref(), Some("openai/gpt-5"));
-    assert!(modal_rows(&TuiModal::ModelPicker, "", &[], &[]).is_empty());
+    assert!(modal_rows(&TuiModal::ModelPicker, "", &[], &[], "", false).is_empty());
 }
 
 #[test]
@@ -514,7 +534,10 @@ fn sessions_modal_bottom_action_bar() {
         .iter()
         .map(|cell| cell.symbol().to_string())
         .collect();
-    assert!(row.contains("Connect an integration ctrl+a    Favorite ctrl"));
+    // Should show "Current project ctrl+a    Rename ctrl+r    Delete ctrl+d"
+    assert!(row.contains("Current project ctrl+a"));
+    assert!(row.contains("Rename ctrl+r"));
+    assert!(row.contains("Delete ctrl+d"));
 }
 
 #[test]

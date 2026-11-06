@@ -128,12 +128,20 @@ impl App {
             HEADER_DISCONNECTED_DOT
         };
         let watchdog_label = if self.watchdog_enabled {
-            if self.watchdog_running { "  · Watchdog ◌".to_string() }
-            else if let Some(seconds) = self.watchdog_frequency_seconds { format!("  · Watchdog {}s", seconds) }
-            else { "  · Watchdog on stop".to_string() }
-        } else { String::new() };
-        let left_width = (2usize.saturating_add(self.session_title.len()).saturating_add(watchdog_label.len()))
-            .min(areas.header.width as usize) as u16;
+            if self.watchdog_running {
+                "  · Watchdog ◌".to_string()
+            } else if let Some(seconds) = self.watchdog_frequency_seconds {
+                format!("  · Watchdog {}s", seconds)
+            } else {
+                "  · Watchdog on stop".to_string()
+            }
+        } else {
+            String::new()
+        };
+        let left_width = (2usize
+            .saturating_add(self.session_title.len())
+            .saturating_add(watchdog_label.len()))
+        .min(areas.header.width as usize) as u16;
         Paragraph::new(Line::from(vec![
             Span::styled("●", Style::default().fg(dot_color)),
             Span::styled(" ", Style::default()),
@@ -542,6 +550,8 @@ impl App {
                 available_models: &self.available_models,
                 tick: self.input.tick,
                 chat_area: Some(chat_modal_area),
+                cwd: &self.cwd,
+                show_current_project_only: self.sessions_modal_show_current_project_only,
             }
             .render(area, buf);
         }
