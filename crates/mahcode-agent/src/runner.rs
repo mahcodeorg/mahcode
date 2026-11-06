@@ -74,7 +74,7 @@ impl Default for RunnerConfig {
         Self {
             parallel_tool_execution: true,
             max_provider_retries: 10,
-            max_steps: 50,
+            max_steps: usize::MAX,
         }
     }
 }
