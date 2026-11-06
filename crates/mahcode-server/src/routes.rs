@@ -42,9 +42,7 @@ use crate::{
 };
 use mahcode_agent::{CancellationToken, ChildControlRegistry, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
-use mahcode_provider::{
-    DiscoveredModel, LlmProvider, discover_antigravity_models, discover_opencode_free_models,
-};
+use mahcode_provider::{DiscoveredModel, LlmProvider};
 use mahcode_tools::todo::TodoTool;
 use messages::list_messages;
 
@@ -158,8 +156,7 @@ impl AppState {
 fn static_context_window_for_model(id: &str) -> Option<u64> {
     let (provider, _) = id.split_once('/')?;
     match provider {
-        "antigravity" => mahcode_provider::antigravity::context_window_for_model(id),
-        "opencode" => mahcode_provider::opencode_free::context_window_for_model(id),
+        "opencode-free" => mahcode_provider::context_window_for_model(id),
         _ => None,
     }
 }
@@ -583,72 +580,26 @@ pub struct ModelRefreshResult {
     pub warning: Option<String>,
 }
 
-/// `POST /api/models/refresh` — refresh discovered chat models (OpenCode and Antigravity).
+/// `POST /api/models/refresh` — refresh discovered chat models from configured gateway providers.
 async fn refresh_models(
     State(state): State<AppState>,
 ) -> Result<Json<ModelRefreshResult>, ServerError> {
-    let mut discovered: BTreeMap<String, DiscoveredModel> = BTreeMap::new();
-    let mut warning = None;
-
-    if let Ok(antigravity_models) = discover_antigravity_models().await {
-        for model in antigravity_models {
-            discovered.insert(model.id.clone(), model);
-        }
+    let discovered: BTreeMap<String, DiscoveredModel> =
+        crate::model_cache::discover_configured_gateway_models().await;
+    let count = discovered.len();
+    *state
+        .discovered_models
+        .write()
+        .expect("discovered model catalog lock poisoned") = discovered.clone();
+    let cache_path = crate::model_cache::model_catalog_cache_path();
+    if let Err(e) = crate::model_cache::persist_cached_models(&cache_path, &discovered) {
+        tracing::warn!(error = %e, "failed to persist refreshed model catalog cache");
     }
-
-    match discover_opencode_free_models().await {
-        Ok(models) if !models.is_empty() => {
-            for model in models {
-                let key = if model.id.starts_with("opencode/") {
-                    model.id.clone()
-                } else {
-                    format!("opencode/{}", model.id)
-                };
-                discovered.insert(key, model);
-            }
-        }
-        Ok(_) => {
-            if discovered.is_empty() {
-                warning = Some(
-                    "OpenCode returned no eligible free chat models; keeping the last known catalog"
-                        .to_string(),
-                );
-            }
-        }
-        Err(error) => {
-            tracing::warn!(%error, "could not refresh OpenCode model catalog; keeping last-known-good models");
-            if discovered.is_empty() {
-                warning = Some(error.to_string());
-            }
-        }
-    }
-
-    if !discovered.is_empty() {
-        let count = discovered.len();
-        *state
-            .discovered_models
-            .write()
-            .expect("discovered model catalog lock poisoned") = discovered.clone();
-        let cache_path = crate::model_cache::model_catalog_cache_path();
-        if let Err(e) = crate::model_cache::persist_cached_models(&cache_path, &discovered) {
-            tracing::warn!(error = %e, "failed to persist refreshed model catalog cache");
-        }
-        Ok(Json(ModelRefreshResult {
-            refreshed: true,
-            model_count: count,
-            warning,
-        }))
-    } else {
-        Ok(Json(ModelRefreshResult {
-            refreshed: false,
-            model_count: state
-                .discovered_models
-                .read()
-                .expect("discovered model catalog lock poisoned")
-                .len(),
-            warning,
-        }))
-    }
+    Ok(Json(ModelRefreshResult {
+        refreshed: true,
+        model_count: count,
+        warning: None,
+    }))
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

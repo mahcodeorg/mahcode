@@ -6,8 +6,7 @@ use async_trait::async_trait;
 use futures_util::stream::iter;
 use mahcode_core::Role;
 use mahcode_provider::{
-    AntigravityProvider, BoxStreamChunk, ChatGptProvider, CompletionRequest, LlmProvider,
-    OpencodeFreeProvider, ProviderError, StreamChunk,
+    BoxStreamChunk, ChatGptProvider, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
     openai::{OpenAiConfig, OpenAiProvider},
 };
 use tracing::debug;
@@ -169,12 +168,6 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 /// identifier. ChatGPT subscription inference is opt-in through the
 /// `chatgpt/` provider prefix and never changes the configured model list.
 pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Arc<dyn LlmProvider> {
-    if model_id.starts_with("antigravity/") {
-        return Arc::new(AntigravityProvider::new());
-    }
-    if model_id.starts_with("opencode/") {
-        return Arc::new(OpencodeFreeProvider::new());
-    }
     if let Some(model) = state.discovered_model(model_id) {
         // The endpoint and model IDs come from the validated public catalog;
         // identity headers are Mahcode-owned and never read from that feed.

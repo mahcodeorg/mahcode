@@ -279,12 +279,52 @@ fn model_override_is_one_invocation_and_supports_discovered_opencode_ids() {
     assert_eq!(config.default_model, None);
     assert_eq!(config.selected_model(), Some("openai/gpt-5"));
 
+    assert!(
+        config
+            .apply_model_override(Some("opencode/deepseek-v4.1-flash-free"))
+            .is_err()
+    );
+    assert!(
+        config
+            .apply_model_override(Some("antigravity/gemini-4-argon-low"))
+            .is_err()
+    );
+
     config
-        .apply_model_override(Some("opencode/deepseek-v4.1-flash-free"))
+        .apply_model_override(Some("opencode-free/deepseek-v4.1-flash-free"))
         .unwrap();
-    assert_eq!(config.default_model, None);
     assert_eq!(
         config.selected_model(),
-        Some("opencode/deepseek-v4.1-flash-free")
+        Some("opencode-free/deepseek-v4.1-flash-free")
     );
+}
+
+#[test]
+fn configured_autodiscover_provider_allows_provider_model_ids() {
+    let tmp = temp_dir("configured-providers");
+    let _ = fs::remove_dir_all(&tmp);
+    let custom = write_toml(
+        &tmp,
+        "custom.toml",
+        r#"
+wirellm_url = "http://127.0.0.1:8765/v1"
+default_model = "opencode-free/deepseek-v4.1-flash-free"
+
+[providers.opencode-free]
+base_url = "http://127.0.0.1:8765/v1"
+autoDiscover = true
+
+[providers.wirellm]
+autodiscover = true
+"#,
+    );
+    with_home(&tmp, || {
+        let mut config = load_config(Some(&custom), None).expect("config with providers loads");
+        assert!(config.providers.contains_key("opencode-free"));
+        assert!(config.providers["opencode-free"].autodiscover);
+        config
+            .apply_model_override(Some("wirellm/deepseek-v4.1-flash-free"))
+            .expect("autodiscovered wirellm model override is accepted");
+    });
+    let _ = fs::remove_dir_all(&tmp);
 }

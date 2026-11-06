@@ -31,17 +31,26 @@ fn test_state() -> (AppState, EventBus) {
 }
 
 #[test]
-fn antigravity_model_resolves_to_antigravity_provider() {
+fn discovered_gateway_model_resolves_to_openai_provider() {
     let (state, _bus) = test_state();
-    let provider = resolve_provider_for_model(&state, "antigravity/gemini-4-argon-low");
-    assert_eq!(provider.provider_name(), "antigravity");
+    let discovered = mahcode_provider::DiscoveredModel {
+        id: "opencode-free/deepseek-v4.1-flash-free".to_string(),
+        name: "DeepSeek V4.1 Flash Free".to_string(),
+        base_url: "http://127.0.0.1:8765/v1".to_string(),
+        context_window_tokens: Some(200_000),
+    };
+    state
+        .discovered_models
+        .write()
+        .unwrap()
+        .insert(discovered.id.clone(), discovered);
 
-    let provider2 = resolve_provider_for_model(&state, "antigravity/claude-sonnet-5-5-high");
-    assert_eq!(provider2.provider_name(), "antigravity");
+    let provider = resolve_provider_for_model(&state, "opencode-free/deepseek-v4.1-flash-free");
+    assert_eq!(provider.provider_name(), "openai");
 }
 
 #[test]
-fn antigravity_prefix_precedes_state_injected_provider() {
+fn discovered_model_precedes_state_injected_provider() {
     let (mut state, _bus) = test_state();
     struct DummyProvider;
     #[async_trait::async_trait]
@@ -58,49 +67,27 @@ fn antigravity_prefix_precedes_state_injected_provider() {
     }
 
     state.provider = Some(Arc::new(DummyProvider));
+    let discovered = mahcode_provider::DiscoveredModel {
+        id: "opencode-free/beam-free".to_string(),
+        name: "Beam Free".to_string(),
+        base_url: "http://127.0.0.1:8765/v1".to_string(),
+        context_window_tokens: Some(1_048_576),
+    };
+    state
+        .discovered_models
+        .write()
+        .unwrap()
+        .insert(discovered.id.clone(), discovered);
 
-    let provider = resolve_provider_for_model(&state, "antigravity/claude-opus-5-5-medium");
-    assert_eq!(provider.provider_name(), "antigravity");
+    let provider = resolve_provider_for_model(&state, "opencode-free/beam-free");
+    assert_eq!(provider.provider_name(), "openai");
 
     let dummy_provider = resolve_provider_for_model(&state, "some-other-model");
     assert_eq!(dummy_provider.provider_name(), "dummy");
 }
 
 #[test]
-fn opencode_free_model_resolves_to_opencode_free_provider() {
-    let (state, _bus) = test_state();
-    let provider = resolve_provider_for_model(&state, "opencode/big-pickle");
-    assert_eq!(provider.provider_name(), "opencode-free");
-
-    let provider2 = resolve_provider_for_model(&state, "opencode/deepseek-v4.1-flash-free");
-    assert_eq!(provider2.provider_name(), "opencode-free");
-}
-
-#[test]
-fn opencode_free_prefix_precedes_state_injected_provider() {
-    let (mut state, _bus) = test_state();
-    struct DummyProvider;
-    #[async_trait::async_trait]
-    impl mahcode_provider::LlmProvider for DummyProvider {
-        fn provider_name(&self) -> &'static str {
-            "dummy"
-        }
-        async fn stream(
-            &self,
-            _req: &mahcode_provider::CompletionRequest,
-        ) -> Result<mahcode_provider::BoxStreamChunk, mahcode_provider::ProviderError> {
-            Err(mahcode_provider::ProviderError::Other("dummy".into()))
-        }
-    }
-
-    state.provider = Some(Arc::new(DummyProvider));
-
-    let provider = resolve_provider_for_model(&state, "opencode/beam-free");
-    assert_eq!(provider.provider_name(), "opencode-free");
-}
-
-#[test]
-fn opencode_go_does_not_resolve_to_opencode_free_provider() {
+fn opencode_go_resolves_to_openai_provider_when_discovered() {
     let (state, _bus) = test_state();
     let discovered = mahcode_provider::DiscoveredModel {
         id: "opencode-go/beam-free".to_string(),

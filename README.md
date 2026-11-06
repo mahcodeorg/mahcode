@@ -224,18 +224,17 @@ tools: ["read", "write", "edit", "grep", "glob", "shell"]
 
 | Provider | Models | Notes |
 |----------|--------|-------|
+| **WireLLM Gateway** | `wirellm/*` | Multi-provider routing ladder, SSE streaming, tool calls |
+| **OpenCode Free (via WireLLM)** | `opencode-free/*` | Native HTTP autodiscovery (`autoDiscover = true`), full tool calling |
 | **Anthropic** | Claude 3.7/3.5 Sonnet, Haiku, Opus | Thinking mode, tool use, streaming |
-| **OpenAI / WireLLM** | GPT-4o, o1, o3-mini | Reasoning content, tool calls |
+| **OpenAI** | GPT-4o, o1, o3-mini | Reasoning content, tool calls |
 | **Gemini** | Flash Thinking, Pro | Function calling, usage metadata |
-| **Antigravity (CLI)** | `antigravity/*` | Local `agy` subprocess, subscription quota |
-| **OpenCode Free (CLI)** | `opencode/*` | Local `opencode run --format json`, NDJSON streaming |
 
 ### Model Discovery
 
-- Built-in static catalog (instant startup, offline)
-- Background refresh: `agy models`, `opencode models`
+- Configured gateway providers with `autoDiscover = true` in `~/.config/mahcode/config.toml`
 - Cache: `~/.local/share/mahcode/model_catalog_cache.json`
-- Manual refresh: `/refresh-cli-providers` slash command
+- Manual refresh: `/refresh-models` (or `/refresh-providers`) slash command
 
 ---
 
@@ -345,36 +344,62 @@ All requests: `Authorization: Bearer <token>`
 
 ---
 
-## Configuration
+## Configuration (`config.toml`)
 
 ### Layered Config Discovery
 
-1. Explicit `--config <path>`
-2. Project: `.mahcode/config.toml`
-3. User: `~/.config/mahcode/config.toml`
-4. Built-in defaults
+Mahcode loads and merges configuration layers in priority order (lowest to highest):
 
-### Example `config.toml`
+1. **Built-in defaults** (`server_host = "127.0.0.1"`, `server_port = 4040`, `max_provider_retries = 10`)
+2. **Global user config:** `~/.config/mahcode/config.toml`
+3. **Project-local config:** `<project_root>/.mahcode/config.toml`
+4. **Explicit CLI flag:** `mahcode --config /path/to/config.toml`
+
+### Example `~/.config/mahcode/config.toml`
 
 ```toml
-[server]
-port = 4040
-host = "127.0.0.1"
+wirellm_url = "http://127.0.0.1:8765/v1"
+default_model = "wirellm/main"
 
-[model]
-default = "anthropic/claude-3.7-sonnet"
-# or wirellm virtual model
-# default = "wirellm/main"
+# Autodiscover models from a specific WireLLM provider (e.g. built-in opencode-free)
+[providers.opencode-free]
+base_url = "http://127.0.0.1:8765/v1"
+autoDiscover = true
 
-[agent]
-default = "coder"
+# Optional: autodiscover all models exposed by WireLLM's /v1/models endpoint
+# [providers.wirellm]
+# base_url = "http://127.0.0.1:8765/v1"
+# autoDiscover = true
 
-[daemon]
-auto_spawn = true
+# Explicitly configured static models
+[models."wirellm/main"]
+name = "WireLLM Main"
 
-[tui]
-theme = "dark"  # or "light"
+[models."LocalPC/qwen"]
+name = "Local PC Qwen"
+context_window_tokens = 262144
 ```
+
+### Provider Model Autodiscovery (`autoDiscover`)
+
+You can configure any WireLLM provider or OpenAI-compatible gateway under `[providers.<provider-name>]` in `config.toml` so its models are automatically discovered on daemon startup, hourly background refresh, and manual refresh (`/refresh-models` in the TUI or `POST /api/models/refresh`).
+
+#### Supported Fields under `[providers.<name>]`
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `autoDiscover` (or `autodiscover` / `auto_discover`) | `bool` | `true` | Automatically discover models from this provider and register them as `<name>/<model-id>`. |
+| `base_url` (or `baseUrl`) | `string` | Falls back to `wirellm_url` | OpenAI-compatible `/v1` base URL for model discovery and chat completions (e.g. `"http://127.0.0.1:8765/v1"`). |
+| `api_key` (or `apiKey`) | `string` | Falls back to `wirellm_key` | Optional bearer token for the gateway/provider. |
+
+#### How `autoDiscover` Works
+
+1. **WireLLM Provider-Scoped Discovery (`[providers.opencode-free]`):**
+   When `base_url` points to a WireLLM instance (`http://127.0.0.1:8765/v1`) and `<name>` matches an enabled provider in WireLLM (`/api/providers`, such as `opencode-free`), Mahcode queries `/api/providers` and registers only that provider's models under `<name>/<model-id>` (for example, `opencode-free/deepseek-v4.1-flash-free`, `opencode-free/glm-5.3-flash-free`, `opencode-free/nemotron-3.5-super-vl-free`, `opencode-free/beam-free`, etc.).
+2. **OpenAI `/v1/models` Gateway Discovery (`[providers.wirellm]` or custom gateways):**
+   When `<name>` is `"wirellm"` or points to any standard OpenAI-compatible server, Mahcode queries `GET {base_url}/models` and registers the returned models under `<name>/<model-id>`.
+3. **Native Harness Execution:**
+   All models discovered via `[providers.<name>]` execute through Mahcode's native `OpenAiProvider` SSE streaming and tool-calling loop (`bash`, `read`, `write`, `edit`, `patch`, `grep`, `glob`, `subagent`, `question`, `todowrite`, `skill`). When routed through WireLLM's `opencode-free` provider, WireLLM transparently handles the upstream OpenCode protocol requirements over HTTP without needing the `opencode` CLI binary.
 
 ---
 

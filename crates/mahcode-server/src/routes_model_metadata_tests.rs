@@ -38,21 +38,14 @@ async fn models_endpoint_uses_only_known_provider_context_fallbacks() {
             },
         ),
         (
-            "antigravity/gemini-4-argon-high".to_string(),
+            "opencode-free/beam-free".to_string(),
             crate::routes::ConfiguredModel {
                 name: None,
                 context_window_tokens: None,
             },
         ),
         (
-            "opencode/new-unknown-free".to_string(),
-            crate::routes::ConfiguredModel {
-                name: None,
-                context_window_tokens: None,
-            },
-        ),
-        (
-            "antigravity/claude-unknown".to_string(),
+            "opencode-free/new-unknown-free".to_string(),
             crate::routes::ConfiguredModel {
                 name: None,
                 context_window_tokens: None,
@@ -72,11 +65,10 @@ async fn models_endpoint_uses_only_known_provider_context_fallbacks() {
 
     assert!(find_model("custom/another-free-model")["contextWindowTokens"].is_null());
     assert_eq!(
-        find_model("antigravity/gemini-4-argon-high")["contextWindowTokens"],
-        1_000_000
+        find_model("opencode-free/beam-free")["contextWindowTokens"],
+        1_048_576
     );
-    assert!(find_model("opencode/new-unknown-free")["contextWindowTokens"].is_null());
-    assert!(find_model("antigravity/claude-unknown")["contextWindowTokens"].is_null());
+    assert!(find_model("opencode-free/new-unknown-free")["contextWindowTokens"].is_null());
     assert_eq!(
         harness
             .state

@@ -270,34 +270,7 @@ pub async fn start_server(
             tracing::info!(count = cached.len(), "loaded cached model catalog");
             cached
         }
-        None => {
-            let mut known = std::collections::BTreeMap::new();
-            for (id, name) in mahcode_provider::KNOWN_ANTIGRAVITY_MODELS {
-                let key = format!("antigravity/{id}");
-                known.insert(
-                    key.clone(),
-                    mahcode_provider::DiscoveredModel {
-                        id: key,
-                        name: (*name).to_string(),
-                        base_url: "cli://agy".to_string(),
-                        context_window_tokens: None,
-                    },
-                );
-            }
-            for (id, name) in mahcode_provider::KNOWN_OPENCODE_FREE_MODELS {
-                let key = (*id).to_string();
-                known.insert(
-                    key.clone(),
-                    mahcode_provider::DiscoveredModel {
-                        id: key,
-                        name: (*name).to_string(),
-                        base_url: "cli://opencode".to_string(),
-                        context_window_tokens: None,
-                    },
-                );
-            }
-            known
-        }
+        None => std::collections::BTreeMap::new(),
     };
     let discovered_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, mahcode_provider::DiscoveredModel>>> =
         Arc::new(std::sync::RwLock::new(initial_discovered));

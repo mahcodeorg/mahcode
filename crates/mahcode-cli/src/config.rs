@@ -27,6 +27,9 @@ pub struct MahcodeConfig {
     /// Explicit model catalog keyed by stable `provider/model-id` identifiers.
     #[serde(default)]
     pub models: BTreeMap<String, ConfiguredModel>,
+    /// Configured gateway/remote providers that support model autodiscovery.
+    #[serde(default)]
+    pub providers: BTreeMap<String, ConfiguredProvider>,
     /// Default agent name used when `--agent` is not supplied on the command line.
     pub default_agent: Option<String>,
     /// TCP port the daemon binds to (default 4040).
@@ -56,11 +59,35 @@ pub struct ConfiguredModel {
     pub context_window_tokens: Option<u64>,
 }
 
+/// Configuration for one remote/gateway provider with optional model autodiscovery.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ConfiguredProvider {
+    /// Base URL of the provider's OpenAI-compatible `/v1` endpoint.
+    #[serde(alias = "baseUrl")]
+    pub base_url: Option<String>,
+    /// Optional API key for the provider.
+    #[serde(alias = "apiKey")]
+    pub api_key: Option<String>,
+    /// Whether to autodiscover models from this provider (defaults to `true`).
+    #[serde(
+        default = "default_autodiscover",
+        alias = "autoDiscover",
+        alias = "auto_discover"
+    )]
+    pub autodiscover: bool,
+}
+
+fn default_autodiscover() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct SpawnedModelConfig {
     default_model: Option<String>,
     #[serde(default)]
     models: BTreeMap<String, ConfiguredModel>,
+    #[serde(default)]
+    providers: BTreeMap<String, ConfiguredProvider>,
     max_provider_retries: Option<usize>,
 }
 
@@ -69,6 +96,7 @@ pub(crate) fn serialize_spawned_model_config(config: &MahcodeConfig) -> Result<S
     serde_json::to_string(&SpawnedModelConfig {
         default_model: config.default_model.clone(),
         models: config.models.clone(),
+        providers: config.providers.clone(),
         max_provider_retries: config.max_provider_retries,
     })
     .map_err(|error| CliError::Config(format!("failed to encode daemon model config: {error}")))
@@ -83,6 +111,7 @@ fn apply_spawned_model_config(
     })?;
     config.default_model = model_config.default_model;
     config.models = model_config.models;
+    config.providers = model_config.providers;
     config.max_provider_retries = model_config.max_provider_retries;
     Ok(())
 }
@@ -92,6 +121,7 @@ impl Default for MahcodeConfig {
         Self {
             default_model: None,
             models: BTreeMap::new(),
+            providers: BTreeMap::new(),
             default_agent: None,
             server_port: Some(4040),
             server_host: Some("127.0.0.1".to_string()),
@@ -104,14 +134,18 @@ impl Default for MahcodeConfig {
     }
 }
 
-fn is_discovered_catalog_id(model: &str) -> bool {
+fn is_discovered_catalog_id(model: &str, configured_providers: &BTreeMap<String, ConfiguredProvider>) -> bool {
     let Some((provider, slug)) = model.split_once('/') else {
         return false;
     };
-    matches!(provider, "opencode" | "antigravity" | "codex")
+    let known_or_configured = matches!(provider, "opencode-free" | "codex")
+        || configured_providers
+            .get(provider)
+            .is_some_and(|cfg| cfg.autodiscover);
+    known_or_configured
         && !slug.is_empty()
         && slug.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':')
         })
 }
 
@@ -119,7 +153,9 @@ impl MahcodeConfig {
     /// Apply a one-invocation model override without changing the configured default.
     pub fn apply_model_override(&mut self, model: Option<&str>) -> Result<(), CliError> {
         if let Some(model) = model {
-            if !self.models.contains_key(model) && !is_discovered_catalog_id(model) {
+            if !self.models.contains_key(model)
+                && !is_discovered_catalog_id(model, &self.providers)
+            {
                 return Err(CliError::Config(format!(
                     "model '{model}' is not present in the configured models"
                 )));
@@ -159,6 +195,7 @@ impl MahcodeConfig {
             self.default_model = other.default_model.clone();
         }
         self.models.extend(other.models.clone());
+        self.providers.extend(other.providers.clone());
         if other.default_agent.is_some() {
             self.default_agent = other.default_agent.clone();
         }
@@ -248,7 +285,9 @@ pub fn load_config(
     }
 
     if let Some(default_model) = config.default_model.as_deref() {
-        if !config.models.contains_key(default_model) && !is_discovered_catalog_id(default_model) {
+        if !config.models.contains_key(default_model)
+            && !is_discovered_catalog_id(default_model, &config.providers)
+        {
             return Err(CliError::Config(format!(
                 "default_model '{default_model}' is not present in the configured models"
             )));

@@ -149,6 +149,157 @@ fn valid_model_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
+#[derive(Deserialize)]
+struct WirellmProviderEntry {
+    name: String,
+    #[serde(default = "default_enabled")]
+    enabled: bool,
+    #[serde(default)]
+    models: Vec<String>,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+struct OpenAiModelList {
+    data: Vec<OpenAiModelEntry>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiModelEntry {
+    id: String,
+}
+
+/// Derive a human-readable display name for a model slug.
+pub fn friendly_name_for_model(model_id: &str) -> String {
+    let suffix = model_id
+        .split_once('/')
+        .map_or(model_id, |(_, slug)| slug)
+        .trim();
+    match suffix {
+        "big-pickle" => "Big Pickle (Free)".to_string(),
+        "deepseek-v4.1-flash-free" => "DeepSeek V4.1 Flash Free".to_string(),
+        "beam-free" => "Beam Free".to_string(),
+        "flint-40b-free" => "Flint 40B Free".to_string(),
+        "glm-5.3-flash-free" => "GLM 5.3 Flash Free".to_string(),
+        "mimo-v2.6-flash-free" => "MIMO V2.6 Flash Free".to_string(),
+        "nemotron-3.5-lightning-free" => "Nemotron 3.5 Lightning Free".to_string(),
+        "nemotron-3.5-super-vl-free" => "Nemotron 3.5 Super VL Free".to_string(),
+        "pulse-alpha-free" => "Pulse Alpha Free".to_string(),
+        _ => suffix
+            .split('-')
+            .map(|segment| {
+                let mut c = segment.chars();
+                match c.next() {
+                    None => String::new(),
+                    Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// Returns the known context window size in tokens for a model identifier, if known.
+pub fn context_window_for_model(model_id: &str) -> Option<u64> {
+    let norm = model_id
+        .trim()
+        .split_once('/')
+        .map_or(model_id.trim(), |(_, slug)| slug);
+    match norm {
+        "big-pickle"
+        | "deepseek-v4.1-flash-free"
+        | "glm-5.3-flash-free"
+        | "mimo-v2.6-flash-free"
+        | "pulse-alpha-free" => Some(200_000),
+        "flint-40b-free" | "nemotron-3.5-lightning-free" => Some(262_144),
+        "beam-free" | "nemotron-3.5-super-vl-free" => Some(1_048_576),
+        _ => None,
+    }
+}
+
+/// Autodiscover models from a configured gateway/provider endpoint.
+///
+/// When `base_url` points at a WireLLM gateway (e.g. `http://127.0.0.1:8765/v1`)
+/// and `provider_name` names a specific WireLLM provider (such as `opencode-free`),
+/// this queries `{root}/api/providers` first to return that provider's exact model
+/// list. Otherwise it falls back to standard OpenAI `GET {base_url}/models`.
+pub async fn discover_gateway_provider_models(
+    provider_name: &str,
+    base_url: &str,
+    api_key: Option<&str>,
+) -> Result<Vec<DiscoveredModel>, ProviderError> {
+    let provider_name = provider_name.trim();
+    let normalized_base = base_url.trim().trim_end_matches('/');
+    if provider_name.is_empty() || normalized_base.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+
+    let root = normalized_base
+        .strip_suffix("/v1")
+        .unwrap_or(normalized_base);
+    if provider_name != "wirellm" {
+        let providers_url = format!("{root}/api/providers");
+        let mut req = client.get(&providers_url);
+        if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
+            req = req.bearer_auth(key);
+        }
+        if let Ok(resp) = req.send().await {
+            if resp.status().is_success() {
+                if let Ok(entries) = resp.json::<Vec<WirellmProviderEntry>>().await {
+                    if let Some(found) = entries
+                        .into_iter()
+                        .find(|entry| entry.enabled && entry.name == provider_name)
+                    {
+                        let discovered: Vec<DiscoveredModel> = found
+                            .models
+                            .into_iter()
+                            .filter(|m| !m.trim().is_empty())
+                            .map(|model_id| DiscoveredModel {
+                                id: format!("{provider_name}/{model_id}"),
+                                name: friendly_name_for_model(&model_id),
+                                base_url: normalized_base.to_string(),
+                                context_window_tokens: context_window_for_model(&model_id),
+                            })
+                            .collect();
+                        if !discovered.is_empty() {
+                            return Ok(discovered);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let models_url = format!("{normalized_base}/models");
+    let mut req = client.get(&models_url);
+    if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
+        req = req.bearer_auth(key);
+    }
+    let resp = req.send().await?.error_for_status()?;
+    let list: OpenAiModelList = resp.json().await?;
+    Ok(list
+        .data
+        .into_iter()
+        .filter(|entry| !entry.id.trim().is_empty())
+        .map(|entry| {
+            let model_id = entry.id;
+            DiscoveredModel {
+                id: format!("{provider_name}/{model_id}"),
+                name: friendly_name_for_model(&model_id),
+                base_url: normalized_base.to_string(),
+                context_window_tokens: context_window_for_model(&model_id),
+            }
+        })
+        .collect())
+}
+
 #[cfg(test)]
 #[path = "model_catalog_tests.rs"]
 mod tests;

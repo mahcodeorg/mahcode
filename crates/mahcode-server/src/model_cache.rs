@@ -12,6 +12,79 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use mahcode_provider::DiscoveredModel;
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct ConfiguredGatewayProvider {
+    #[serde(alias = "baseUrl")]
+    pub base_url: Option<String>,
+    #[serde(alias = "apiKey")]
+    pub api_key: Option<String>,
+    #[serde(
+        default = "default_autodiscover",
+        alias = "autoDiscover",
+        alias = "auto_discover"
+    )]
+    pub autodiscover: bool,
+}
+
+fn default_autodiscover() -> bool {
+    true
+}
+
+#[derive(Default, Deserialize)]
+struct GatewayConfigFile {
+    wirellm_url: Option<String>,
+    wirellm_key: Option<String>,
+    #[serde(default)]
+    providers: BTreeMap<String, ConfiguredGatewayProvider>,
+}
+
+/// Discovers models from `[providers.<name>]` entries configured in `~/.config/mahcode/config.toml`.
+pub async fn discover_configured_gateway_models() -> BTreeMap<String, DiscoveredModel> {
+    let Some(home) = std::env::home_dir() else {
+        return BTreeMap::new();
+    };
+    discover_configured_gateway_models_from_path(&home.join(".config/mahcode/config.toml")).await
+}
+
+/// Discovers models from `[providers.<name>]` entries in a specific TOML config file.
+pub async fn discover_configured_gateway_models_from_path(
+    config_path: &Path,
+) -> BTreeMap<String, DiscoveredModel> {
+    let Ok(text) = fs::read_to_string(config_path) else {
+        return BTreeMap::new();
+    };
+    let Ok(parsed) = toml::from_str::<GatewayConfigFile>(&text) else {
+        return BTreeMap::new();
+    };
+
+    let mut discovered = BTreeMap::new();
+    for (provider_name, cfg) in parsed.providers {
+        if !cfg.autodiscover {
+            continue;
+        }
+        let Some(base_url) = cfg
+            .base_url
+            .as_deref()
+            .or(parsed.wirellm_url.as_deref())
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+        else {
+            continue;
+        };
+        let api_key = cfg.api_key.as_deref().or(parsed.wirellm_key.as_deref());
+        if let Ok(models) =
+            mahcode_provider::discover_gateway_provider_models(&provider_name, base_url, api_key)
+                .await
+        {
+            for model in models {
+                discovered.insert(model.id.clone(), model);
+            }
+        }
+    }
+    discovered
+}
 
 /// Returns the default path for the persistent model catalog cache.
 pub fn model_catalog_cache_path() -> PathBuf {
@@ -29,8 +102,18 @@ pub fn load_cached_models(path: &Path) -> Option<BTreeMap<String, DiscoveredMode
     };
 
     match serde_json::from_str::<BTreeMap<String, DiscoveredModel>>(&content) {
-        Ok(models) if !models.is_empty() => Some(models),
-        Ok(_) => None,
+        Ok(mut models) => {
+            models.retain(|id, model| {
+                !model.base_url.starts_with("cli://")
+                    && !id.starts_with("opencode/")
+                    && !id.starts_with("antigravity/")
+            });
+            if models.is_empty() {
+                None
+            } else {
+                Some(models)
+            }
+        }
         Err(e) => {
             tracing::warn!(error = %e, path = %path.display(), "corrupted model catalog cache; ignoring");
             None
@@ -55,30 +138,9 @@ pub fn persist_cached_models(
     Ok(())
 }
 
-/// Discovers chat models from both Antigravity and OpenCode providers concurrently.
+/// Discovers chat models from configured gateway providers.
 pub async fn run_discovery() -> BTreeMap<String, DiscoveredModel> {
-    let (agy_res, opencode_res) = tokio::join!(
-        mahcode_provider::discover_antigravity_models(),
-        mahcode_provider::discover_opencode_free_models(),
-    );
-
-    let mut discovered = BTreeMap::new();
-    if let Ok(models) = agy_res {
-        for model in models {
-            discovered.insert(model.id.clone(), model);
-        }
-    }
-    if let Ok(models) = opencode_res {
-        for model in models {
-            let key = if model.id.starts_with("opencode/") {
-                model.id.clone()
-            } else {
-                format!("opencode/{}", model.id)
-            };
-            discovered.insert(key, model);
-        }
-    }
-    discovered
+    discover_configured_gateway_models().await
 }
 
 /// Spawns an hourly background task that refreshes discovered models and persists them.

@@ -51,8 +51,7 @@ impl<'a> ToolCardWidget<'a> {
             return;
         };
         let number_width = content.lines().count().max(1).to_string().len();
-        let mut number = 1usize;
-        for raw_line in content.split('\n') {
+        for (number, raw_line) in (1usize..).zip(content.split('\n')) {
             let numbered_prefix = format!("  {number:>number_width$} + ");
             let numbered_width = usize::from(numbered_prefix.cell_width());
             let prefix = if width < numbered_width.saturating_add(2) {
@@ -92,7 +91,6 @@ impl<'a> ToolCardWidget<'a> {
                 ]));
                 first = false;
             }
-            number += 1;
         }
         lines.push(Line::from(Span::styled(" ".repeat(width), panel)));
     }

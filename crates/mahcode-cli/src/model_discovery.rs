@@ -129,7 +129,7 @@ pub(super) async fn validate_model_override(
     base_url: &str,
     model_override: Option<&str>,
 ) -> Result<(), CliError> {
-    let Some(model_id) = model_override.filter(|id| id.starts_with("opencode/")) else {
+    let Some(model_id) = model_override.filter(|id| id.starts_with("opencode-free/")) else {
         return Ok(());
     };
     let url = format!("{base_url}/api/models");
