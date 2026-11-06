@@ -12,20 +12,23 @@ impl App {
         session_id: SessionId,
         durable: Vec<(usize, &'static str)>,
     ) {
-        let dividers = self.compaction_dividers.entry(session_id).or_default();
-        let mut seen = std::collections::HashMap::<(usize, &'static str), usize>::new();
-        for (index, text) in durable {
-            let occurrence = seen.entry((index, text)).or_default();
-            *occurrence += 1;
-            let represented = dividers
-                .iter()
-                .filter(|(known_index, known_text)| *known_index == index && known_text == text)
-                .count();
-            if *occurrence > represented {
-                dividers.push((index, text.to_string()));
-            }
+        if durable.is_empty() {
+            return;
         }
+        let dividers = self.compaction_dividers.entry(session_id).or_default();
+        let max_durable_index = durable.iter().map(|(idx, _)| *idx).max().unwrap_or(0);
+        // Only an unfinished in-flight Started divider that has no Completed marker
+        // and appears strictly after the durable set should be retained.
+        let in_flight: Vec<(usize, String)> = dividers
+            .drain(..)
+            .filter(|(idx, text)| {
+                *idx > max_durable_index && text.as_str() == "--- Compaction Started ---"
+            })
+            .collect();
+        dividers.extend(durable.into_iter().map(|(idx, text)| (idx, text.to_string())));
+        dividers.extend(in_flight);
         dividers.sort_by_key(|(index, _)| *index);
+        dividers.dedup();
     }
 
     /// Appends a transcript-only compaction marker and remembers its position
@@ -33,19 +36,29 @@ impl App {
     /// provider-visible message.
     #[doc(hidden)]
     pub fn append_compaction_divider(&mut self, session_id: SessionId, text: &str) {
-        let item = TranscriptItem::System(text.to_string());
-        let index = if self.active_session_id == Some(session_id) {
-            Some(self.transcript.push(item.clone()))
+        let transcript = if self.active_session_id == Some(session_id) {
+            Some(&mut self.transcript)
         } else {
             self.subagent_views
                 .get_mut(&session_id)
-                .map(|view| view.transcript.push(item.clone()))
+                .map(|view| &mut view.transcript)
         };
-        if let Some(index) = index {
-            let dividers = self.compaction_dividers.entry(session_id).or_default();
-            let history_index = index.saturating_sub(dividers.len());
-            dividers.push((history_index, text.to_string()));
+        let Some(transcript) = transcript else {
+            return;
+        };
+
+        // Deduplication: don't append if the last item is already this exact divider
+        if let Some(TranscriptItem::System(existing)) = transcript.items().last() {
+            if existing == text {
+                return;
+            }
         }
+
+        let item = TranscriptItem::System(text.to_string());
+        let index = transcript.push(item);
+        let dividers = self.compaction_dividers.entry(session_id).or_default();
+        let history_index = index.saturating_sub(dividers.len());
+        dividers.push((history_index, text.to_string()));
     }
 
     /// Reapplies this session's in-memory markers after persisted history
@@ -57,32 +70,118 @@ impl App {
         };
         let active_session = self.active_session_id == Some(session_id)
             || (self.active_session_id.is_none() && !self.subagent_views.contains_key(&session_id));
-        for (offset, (index, text)) in dividers.into_iter().enumerate() {
-            if active_session {
-                let target_index = index + offset;
-                if self.transcript.items().get(target_index).is_some_and(
-                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
-                ) {
+
+        let total_started = dividers
+            .iter()
+            .filter(|(_, text)| text == "--- Compaction Started ---")
+            .count();
+        let total_completed = dividers
+            .iter()
+            .filter(|(_, text)| text == "--- Compaction Completed ---")
+            .count();
+
+        if active_session {
+            let mut existing_started = self
+                .transcript
+                .items()
+                .iter()
+                .filter(|item| {
+                    matches!(item, TranscriptItem::System(text) if text == "--- Compaction Started ---")
+                })
+                .count();
+            let mut existing_completed = self
+                .transcript
+                .items()
+                .iter()
+                .filter(|item| {
+                    matches!(item, TranscriptItem::System(text) if text == "--- Compaction Completed ---")
+                })
+                .count();
+
+            let mut inserted_count = 0;
+            for (index, text) in dividers {
+                if text == "--- Compaction Started ---" && existing_started >= total_started {
                     continue;
                 }
-                let inserted_at = self
-                    .transcript
-                    .insert_at(target_index, TranscriptItem::System(text));
+                if text == "--- Compaction Completed ---" && existing_completed >= total_completed {
+                    continue;
+                }
+
+                let target_index = index + inserted_count;
+                let already_present = self.transcript.items().get(target_index).is_some_and(
+                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
+                ) || self.transcript.items().get(target_index + 1).is_some_and(
+                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
+                ) || (target_index > 0 && self.transcript.items().get(target_index - 1).is_some_and(
+                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
+                ));
+                if already_present {
+                    continue;
+                }
+
+                let is_started = text == "--- Compaction Started ---";
+                let inserted_at = self.transcript.insert_at(target_index, TranscriptItem::System(text));
+                inserted_count += 1;
+                if is_started {
+                    existing_started += 1;
+                } else {
+                    existing_completed += 1;
+                }
+
                 if let Some(pending) = self.pending_assistant.as_mut()
                     && pending.transcript_index >= inserted_at
                 {
                     pending.transcript_index += 1;
                 }
-            } else if let Some(view) = self.subagent_views.get_mut(&session_id) {
-                let target_index = index + offset;
-                if view.transcript.items().get(target_index).is_some_and(
-                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
-                ) {
+            }
+        } else if let Some(view) = self.subagent_views.get_mut(&session_id) {
+            let mut existing_started = view
+                .transcript
+                .items()
+                .iter()
+                .filter(|item| {
+                    matches!(item, TranscriptItem::System(text) if text == "--- Compaction Started ---")
+                })
+                .count();
+            let mut existing_completed = view
+                .transcript
+                .items()
+                .iter()
+                .filter(|item| {
+                    matches!(item, TranscriptItem::System(text) if text == "--- Compaction Completed ---")
+                })
+                .count();
+
+            let mut inserted_count = 0;
+            for (index, text) in dividers {
+                if text == "--- Compaction Started ---" && existing_started >= total_started {
                     continue;
                 }
-                let inserted_at = view
-                    .transcript
-                    .insert_at(target_index, TranscriptItem::System(text));
+                if text == "--- Compaction Completed ---" && existing_completed >= total_completed {
+                    continue;
+                }
+
+                let target_index = index + inserted_count;
+                let already_present = view.transcript.items().get(target_index).is_some_and(
+                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
+                ) || view.transcript.items().get(target_index + 1).is_some_and(
+                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
+                ) || (target_index > 0 && view.transcript.items().get(target_index - 1).is_some_and(
+                    |item| matches!(item, TranscriptItem::System(existing) if existing == &text),
+                ));
+                if already_present {
+                    continue;
+                }
+
+                let is_started = text == "--- Compaction Started ---";
+                let inserted_at = view.transcript.insert_at(target_index, TranscriptItem::System(text));
+                inserted_count += 1;
+                if is_started {
+                    existing_started += 1;
+                } else {
+                    existing_completed += 1;
+                }
+
                 if let Some(pending) = view.pending_assistant.as_mut()
                     && pending.transcript_index >= inserted_at
                 {
