@@ -89,6 +89,26 @@ fn watchdog_authoring_is_available_as_a_built_in_skill() {
     assert!(loaded.instructions.contains("/watchdog off"));
 }
 
+#[test]
+fn large_skill_body_exceeding_previous_budget_is_not_truncated() {
+    let workspace = tempfile::tempdir().unwrap();
+    let skill_dir = workspace.path().join(".mc").join("skills").join("large-skill");
+    fs::create_dir_all(&skill_dir).unwrap();
+
+    let long_body = "x".repeat(128 * 1024); // 128 KiB
+    let content = format!("---\nname: large-skill\ndescription: large test skill\n---\n{long_body}");
+    fs::write(skill_dir.join("SKILL.md"), content).unwrap();
+
+    let registry = SkillRegistry::discover(workspace.path());
+    let loaded = registry.load("large-skill").unwrap().unwrap();
+    assert_eq!(loaded.instructions.len(), 128 * 1024);
+    assert_eq!(loaded.instructions, long_body);
+
+    let context = registry.selected_context("@large-skill please help");
+    assert!(context.contains("--- selected skill: large-skill ---"));
+    assert!(context.contains(&long_body));
+}
+
 fn write_skill(root: &std::path::Path, relative: &str, description: &str) {
     let dir = root.join(relative);
     fs::create_dir_all(&dir).unwrap();

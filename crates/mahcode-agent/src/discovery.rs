@@ -9,8 +9,7 @@ use tracing::warn;
 
 use mahcode_core::{active_skill_mention, skill_name_is_safe};
 
-const MAX_FRONTMATTER_BYTES: u64 = 16 * 1024;
-const MAX_SKILL_BODY_BYTES: usize = 32 * 1024;
+const MAX_FRONTMATTER_BYTES: u64 = 64 * 1024;
 
 /// Metadata returned to clients for a discovered skill. The file body remains
 /// server-side and is read only when a recognized mention is submitted.
@@ -172,7 +171,7 @@ impl SkillRegistry {
         skills
     }
 
-    /// Load one skill's instructions by exact name, with a fixed body limit.
+    /// Load one skill's instructions by exact name.
     /// The caller cannot provide a path, so this cannot escape discovered
     /// skill roots.
     pub fn load(&self, name: &str) -> std::io::Result<Option<LoadedSkill>> {
@@ -180,22 +179,20 @@ impl SkillRegistry {
             return Ok(None);
         };
         let body = match (&skill.file, &skill.embedded_body) {
-            (Some(path), _) => read_skill_body(path, MAX_SKILL_BODY_BYTES)?,
+            (Some(path), _) => read_skill_body(path)?,
             (None, Some(body)) => body.clone(),
             (None, None) => return Ok(None),
         };
-        let end = utf8_boundary_at_or_before(&body, MAX_SKILL_BODY_BYTES);
         Ok(Some(LoadedSkill {
             info: skill.info.clone(),
-            instructions: body[..end].to_string(),
+            instructions: body,
         }))
     }
 
-    /// Build bounded system-context text for exact skill mentions in a new user
+    /// Build system-context text for exact skill mentions in a new user
     /// message. Repeated names are included once; unknown mentions are ignored.
     pub fn selected_context(&self, message: &str) -> String {
-        const MAX_SKILLS: usize = 4;
-        const MAX_TOTAL_BYTES: usize = 64 * 1024;
+        const MAX_SKILLS: usize = 8;
 
         let mut selected = Vec::new();
         let mut seen = HashSet::new();
@@ -226,36 +223,21 @@ impl SkillRegistry {
             }
         }
 
-        let mut remaining = MAX_TOTAL_BYTES;
         let mut sections = Vec::new();
         for skill in selected {
-            if remaining == 0 {
-                break;
-            }
             let Ok(Some(loaded)) = self.load(&skill.info.name) else {
                 continue;
             };
-            let end = utf8_boundary_at_or_before(&loaded.instructions, remaining);
-            if end == 0 {
+            if loaded.instructions.trim().is_empty() {
                 continue;
             }
-            let content = &loaded.instructions[..end];
-            remaining -= content.len();
             sections.push(format!(
                 "\n\n--- selected skill: {} ---\n{}",
-                skill.info.name, content
+                skill.info.name, loaded.instructions
             ));
         }
         sections.join("")
     }
-}
-
-fn utf8_boundary_at_or_before(text: &str, limit: usize) -> usize {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    end
 }
 
 /// Select the manager instruction file, or the child-specific file with a
@@ -348,12 +330,8 @@ fn read_frontmatter(path: &Path) -> std::io::Result<String> {
         })
 }
 
-fn read_skill_body(path: &Path, body_limit: usize) -> std::io::Result<String> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(MAX_FRONTMATTER_BYTES + body_limit as u64 + 5)
-        .read_to_end(&mut bytes)?;
-    let content = String::from_utf8_lossy(&bytes);
+fn read_skill_body(path: &Path) -> std::io::Result<String> {
+    let content = std::fs::read_to_string(path)?;
     split_frontmatter(&content)
         .map(|(_, body)| body.to_owned())
         .map_err(|()| {
