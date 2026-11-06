@@ -146,7 +146,7 @@ fn modal_down_is_capped_at_items_length() {
     app.available_models = test_models();
     app.active_modal = Some(TuiModal::ModelPicker);
 
-    let total = modal_row_count(&TuiModal::ModelPicker, "", &[], &app.available_models, "", false);
+    let total = modal_row_count(&TuiModal::ModelPicker, "", &[], &app.available_models, "", false, &[]);
 
     // Well past the bottom: selected stops at the last valid row index,
     // never at `total` (out of range).
@@ -266,4 +266,59 @@ fn modal_esc_closes_and_resets_selection_and_filter() {
     assert_eq!(app.active_modal, None);
     assert_eq!(app.modal_selected, 0);
     assert!(app.modal_filter.is_empty());
+}
+
+#[test]
+fn model_picker_ctrl_a_opens_connect_integration_modal() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::ModelPicker);
+    app.available_models = test_models();
+
+    // Ctrl+A opens ConnectIntegration modal
+    app.handle_key_event(
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('a'),
+            crossterm::event::KeyModifiers::CONTROL,
+        ),
+        &sender,
+    );
+    assert_eq!(app.active_modal, Some(TuiModal::ConnectIntegration));
+
+    // Esc inside ConnectIntegration returns to ModelPicker
+    app.handle_key_event(esc(), &sender);
+    assert_eq!(app.active_modal, Some(TuiModal::ModelPicker));
+}
+
+#[test]
+fn model_picker_ctrl_f_toggles_favorite_on_selected_model() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::ModelPicker);
+    app.available_models = test_models();
+    assert!(app.favorite_models.is_empty());
+
+    // Row 0 is "wirellm/main"
+    app.handle_key_event(
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('f'),
+            crossterm::event::KeyModifiers::CONTROL,
+        ),
+        &sender,
+    );
+    assert_eq!(app.favorite_models, vec!["wirellm/main".to_string()]);
+    assert!(app.status_hint.as_deref().unwrap().contains("Added"));
+
+    // Toggling again removes it
+    app.handle_key_event(
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('f'),
+            crossterm::event::KeyModifiers::CONTROL,
+        ),
+        &sender,
+    );
+    assert!(app.favorite_models.is_empty());
+    assert!(app.status_hint.as_deref().unwrap().contains("Removed"));
 }

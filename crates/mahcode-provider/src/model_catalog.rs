@@ -1,6 +1,7 @@
 //! Remote model catalog discovery for providers with public model endpoints.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::Duration;
 use url::Url;
 
@@ -15,6 +16,10 @@ pub struct DiscoveredModel {
     pub id: String,
     pub name: String,
     pub base_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
     /// Context window reported by the provider catalog, when available.
     pub context_window_tokens: Option<u64>,
 }
@@ -110,6 +115,8 @@ fn discovered_models(catalog: ModelCatalog) -> Vec<DiscoveredModel> {
                 id,
                 name,
                 base_url: OPENCODE_CHAT_BASE_URL.to_string(),
+                api_key: None,
+                headers: BTreeMap::new(),
                 context_window_tokens: model.limit.and_then(|limit| limit.context),
             })
         })
@@ -230,6 +237,7 @@ pub async fn discover_gateway_provider_models(
     provider_name: &str,
     base_url: &str,
     api_key: Option<&str>,
+    headers: Option<&BTreeMap<String, String>>,
 ) -> Result<Vec<DiscoveredModel>, ProviderError> {
     let provider_name = provider_name.trim();
     let normalized_base = base_url.trim().trim_end_matches('/');
@@ -250,6 +258,11 @@ pub async fn discover_gateway_provider_models(
         if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
             req = req.bearer_auth(key);
         }
+        if let Some(hdrs) = headers {
+            for (k, v) in hdrs {
+                req = req.header(k, v);
+            }
+        }
         if let Ok(resp) = req.send().await {
             if resp.status().is_success() {
                 if let Ok(entries) = resp.json::<Vec<WirellmProviderEntry>>().await {
@@ -265,6 +278,8 @@ pub async fn discover_gateway_provider_models(
                                 id: format!("{provider_name}/{model_id}"),
                                 name: friendly_name_for_model(&model_id),
                                 base_url: normalized_base.to_string(),
+                                api_key: api_key.map(str::to_string),
+                                headers: headers.cloned().unwrap_or_default(),
                                 context_window_tokens: context_window_for_model(&model_id),
                             })
                             .collect();
@@ -282,6 +297,11 @@ pub async fn discover_gateway_provider_models(
     if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
         req = req.bearer_auth(key);
     }
+    if let Some(hdrs) = headers {
+        for (k, v) in hdrs {
+            req = req.header(k, v);
+        }
+    }
     let resp = req.send().await?.error_for_status()?;
     let list: OpenAiModelList = resp.json().await?;
     Ok(list
@@ -294,6 +314,8 @@ pub async fn discover_gateway_provider_models(
                 id: format!("{provider_name}/{model_id}"),
                 name: friendly_name_for_model(&model_id),
                 base_url: normalized_base.to_string(),
+                api_key: api_key.map(str::to_string),
+                headers: headers.cloned().unwrap_or_default(),
                 context_window_tokens: context_window_for_model(&model_id),
             }
         })

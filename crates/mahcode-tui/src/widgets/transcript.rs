@@ -462,6 +462,17 @@ impl<'a> TranscriptWidget<'a> {
                 let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
                 // Match the card's visible top/bottom padding to `content_height`.
                 let mut lines = vec![Line::from("")];
+
+                // If content references verified existing image files on disk,
+                // render a small thumbnail preview card above the user message text.
+                let images = super::image_preview::extract_existing_image_files(content);
+                for img_path in images {
+                    if let Some(thumb_lines) = super::image_preview::get_cached_image_thumbnail(&img_path, text_width) {
+                        lines.extend(thumb_lines);
+                        lines.push(Line::from(""));
+                    }
+                }
+
                 lines.extend(
                     self.markdown_lines(content, text_width)
                         .into_iter()
@@ -490,6 +501,13 @@ impl<'a> TranscriptWidget<'a> {
                 // Reserve the rail, compact shared text inset, and right breathing room.
                 let text_width = width.saturating_sub(USER_CARD_TEXT_INSET + USER_CARD_RIGHT_PAD);
                 let mut lines = vec![Line::from("")];
+                let images = super::image_preview::extract_existing_image_files(text);
+                for img_path in images {
+                    if let Some(thumb_lines) = super::image_preview::get_cached_image_thumbnail(&img_path, text_width) {
+                        lines.extend(thumb_lines);
+                        lines.push(Line::from(""));
+                    }
+                }
                 lines.extend(
                     self.markdown_lines_with_prefix(
                         text,

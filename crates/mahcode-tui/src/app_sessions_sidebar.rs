@@ -145,6 +145,7 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
 enum SidebarRow {
     Project(String),
     Session(SessionId),
+    Blank,
 }
 
 /// Sessions matching the sidebar search, preserving the catalog's recency order.
@@ -210,6 +211,9 @@ fn grouped_rows(sessions: &[&SessionSummary]) -> Vec<SidebarRow> {
     let mut previous = None;
     for session in ordered {
         if previous.as_deref() != Some(session.project.as_str()) {
+            if previous.is_some() {
+                rows.push(SidebarRow::Blank);
+            }
             let name = project_label(&session.project);
             let duplicates = basename_counts.get(&name).copied().unwrap_or_default() > 1;
             let label = if duplicates && !session.project.is_empty() {
@@ -263,7 +267,7 @@ fn ordered_session_ids(sessions: &[&SessionSummary]) -> Vec<SessionId> {
         .into_iter()
         .filter_map(|row| match row {
             SidebarRow::Session(id) => Some(id),
-            SidebarRow::Project(_) => None,
+            SidebarRow::Project(_) | SidebarRow::Blank => None,
         })
         .collect()
 }
@@ -550,7 +554,7 @@ pub(crate) fn handle_mouse(app: &mut App, column: u16, row: u16) -> bool {
         let index = row.saturating_sub(list_y) as usize + offset;
         match rows.get(index) {
             Some(SidebarRow::Session(id)) => select_session(app, *id),
-            Some(SidebarRow::Project(_)) | None => {}
+            Some(SidebarRow::Project(_)) | Some(SidebarRow::Blank) | None => {}
         }
     }
     true
@@ -687,6 +691,7 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
             continue;
         };
         match row {
+            SidebarRow::Blank => lines.push(Line::default()),
             SidebarRow::Project(label) => lines.push(Line::from(Span::styled(
                 truncate_project_label(label, inner.width.saturating_sub(2) as usize),
                 Style::default()
@@ -699,16 +704,24 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
                 };
                 let active_row = active == Some(*id);
                 let selected_row = selected == Some(*id);
-                let spinner = if session.status.eq_ignore_ascii_case("running") {
-                    ["◐", "◓", "◑", "◒"][tick as usize % 4]
-                } else {
-                    "·"
-                };
                 let title = truncate(
                     &display_title(session),
-                    inner.width.saturating_sub(5) as usize,
+                    inner.width.saturating_sub(6) as usize,
                 );
-                let style = if selected_row {
+
+                let is_running = session.status.eq_ignore_ascii_case("running");
+                let (prefix, prefix_style): (std::borrow::Cow<'static, str>, Style) = if is_running {
+                    let spinner = ["◐", "◓", "◑", "◒"][tick as usize % 4];
+                    (format!("  {spinner} ").into(), Style::default().fg(theme.warning))
+                } else if selected_row {
+                    ("  › ".into(), Style::default().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD))
+                } else if active_row {
+                    ("  › ".into(), Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))
+                } else {
+                    ("  · ".into(), Style::default().fg(theme.text_muted))
+                };
+
+                let text_style = if selected_row {
                     Style::default().fg(theme.bg).bg(theme.accent)
                 } else if active_row {
                     Style::default()
@@ -717,18 +730,10 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
                 } else {
                     Style::default().fg(theme.text_muted)
                 };
+
                 lines.push(Line::from(vec![
-                    Span::styled(if active_row { "›" } else { " " }, style),
-                    Span::styled(
-                        spinner,
-                        Style::default().fg(if session.status.eq_ignore_ascii_case("running") {
-                            theme.warning
-                        } else {
-                            theme.text_muted
-                        }),
-                    ),
-                    Span::styled(" ", style),
-                    Span::styled(title, style),
+                    Span::styled(prefix, prefix_style),
+                    Span::styled(title, text_style),
                 ]));
             }
         }

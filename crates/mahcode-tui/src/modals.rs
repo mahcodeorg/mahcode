@@ -35,6 +35,8 @@ pub enum TuiModal {
     ModelPicker,
     /// Searchable sessions list with project tags and selection.
     Sessions,
+    /// Menu to connect local/cloud provider integrations.
+    ConnectIntegration,
     /// Interactive single/multi-choice selection with write-in buffer.
     Question(QuestionState),
     /// Permission decision for an out-of-workspace tool request.
@@ -133,6 +135,8 @@ pub struct ModalWidget<'a> {
     pub available_sessions: &'a [SessionSummary],
     /// Models explicitly configured in the daemon.
     pub available_models: &'a [ModelSummary],
+    /// Favorited model IDs.
+    pub favorite_models: &'a [String],
     /// Render tick used to blink the search caret.
     pub tick: u64,
     /// Chat column area used to align bottom-sheet modals with the chat column.
@@ -150,7 +154,9 @@ impl<'a> ModalWidget<'a> {
     /// sizing.
     fn popup_rect(&self, area: Rect) -> Rect {
         match self.modal {
-            TuiModal::ModelPicker | TuiModal::Sessions => modal_rect(area, 75, 70, 76, 86, 20, 26),
+            TuiModal::ModelPicker | TuiModal::Sessions | TuiModal::ConnectIntegration => {
+                modal_rect(area, 75, 70, 76, 86, 20, 26)
+            }
             TuiModal::Question(question) => {
                 question_modal::question_rect(self.chat_area.unwrap_or(area), question)
             }
@@ -165,6 +171,7 @@ impl<'a> ModalWidget<'a> {
     fn title(&self) -> String {
         match self.modal {
             TuiModal::Help => "Help".to_string(),
+            TuiModal::ConnectIntegration => "Connect an integration".to_string(),
             TuiModal::Question(q) if !q.title.is_empty() => q.title.clone(),
             TuiModal::Question(_) => "Question".to_string(),
             TuiModal::Permission(_) => "Permission request".to_string(),
@@ -205,7 +212,10 @@ impl<'a> Widget for ModalWidget<'a> {
             .padding(Padding::new(2, 2, 1, 1));
         // List-based modals draw their own header line (title left, `esc`
         // right); the remaining variants use the block title.
-        if !matches!(self.modal, TuiModal::ModelPicker | TuiModal::Sessions) {
+        if !matches!(
+            self.modal,
+            TuiModal::ModelPicker | TuiModal::Sessions | TuiModal::ConnectIntegration
+        ) {
             block = block.title(self.title()).title_alignment(Alignment::Center);
         }
         let inner = block.inner(popup);
@@ -213,22 +223,56 @@ impl<'a> Widget for ModalWidget<'a> {
 
         match self.modal {
             TuiModal::Help => render_help(inner, buf, self.theme),
-            TuiModal::ModelPicker => render_list_modal(
-                inner,
-                buf,
-                self.theme,
-                ListModalContent {
-                    sections: &filter_sections(
-                        &model_picker_sections(self.available_models),
-                        self.filter,
-                    ),
-                    filter: self.filter,
-                    selected: self.selected,
-                    header_title: "Select model",
-                    bottom_hint: "Connect an integration ctrl+a    Favorite ctrl+f",
-                    tick: self.tick,
-                },
-            ),
+            TuiModal::ModelPicker => {
+                let sections = filter_sections(
+                    &model_picker_sections(self.available_models, self.favorite_models),
+                    self.filter,
+                );
+                let rows: Vec<ModalRow> = sections.iter().flat_map(|s| s.rows.clone()).collect();
+                let is_selected_fav = rows
+                    .get(self.selected)
+                    .and_then(|r| r.id.as_deref())
+                    .map(|id| self.favorite_models.iter().any(|fav| fav == id))
+                    .unwrap_or(false);
+                let fav_hint = if is_selected_fav {
+                    "Unfavorite ctrl+f"
+                } else {
+                    "Favorite ctrl+f"
+                };
+                let bottom_hint = format!("Connect an integration ctrl+a    {}", fav_hint);
+                render_list_modal(
+                    inner,
+                    buf,
+                    self.theme,
+                    ListModalContent {
+                        sections: &sections,
+                        filter: self.filter,
+                        selected: self.selected,
+                        header_title: "Select model",
+                        bottom_hint: &bottom_hint,
+                        tick: self.tick,
+                    },
+                );
+            }
+            TuiModal::ConnectIntegration => {
+                let sections = filter_sections(
+                    &connect_integration_sections(),
+                    self.filter,
+                );
+                render_list_modal(
+                    inner,
+                    buf,
+                    self.theme,
+                    ListModalContent {
+                        sections: &sections,
+                        filter: self.filter,
+                        selected: self.selected,
+                        header_title: "Connect an integration",
+                        bottom_hint: "Connect Enter    Back esc",
+                        tick: self.tick,
+                    },
+                );
+            }
             TuiModal::Sessions => {
                 let rows = sessions_modal_rows(
                     self.available_sessions,
@@ -608,14 +652,115 @@ fn write_right_aligned(buf: &mut Buffer, inner: Rect, y: u16, text: &str, style:
     write_text(buf, x, y, max_x, text, style);
 }
 
-/// Configured models offered by the model picker, grouped by provider.
-pub fn model_picker_sections(models: &[ModelSummary]) -> Vec<ModalSection> {
+/// Path to the favorite models JSON file (`~/.config/mahcode/favorites.json`).
+pub fn favorites_file_path() -> Option<std::path::PathBuf> {
+    std::env::home_dir().map(|h| h.join(".config/mahcode/favorites.json"))
+}
+
+/// Loads favorited model IDs from `~/.config/mahcode/favorites.json`.
+pub fn load_favorite_models() -> Vec<String> {
+    let Some(path) = favorites_file_path() else {
+        return Vec::new();
+    };
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        if let Ok(favs) = serde_json::from_str::<Vec<String>>(&text) {
+            return favs;
+        }
+    }
+    Vec::new()
+}
+
+/// Saves favorited model IDs to `~/.config/mahcode/favorites.json`.
+pub fn save_favorite_models(favorites: &[String]) {
+    let Some(path) = favorites_file_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(favorites) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+/// Available integrations and providers offered in the connect integration modal.
+pub fn connect_integration_sections() -> Vec<ModalSection> {
+    vec![
+        ModalSection {
+            heading: "Gateways".to_string(),
+            rows: vec![
+                ModalRow::new(
+                    "WireLLM",
+                    "Local / Remote Gateway (http://127.0.0.1:8765/v1)",
+                )
+                .with_id("wirellm")
+                .with_badge("Recommended"),
+                ModalRow::new(
+                    "OpenCode Zen / Go",
+                    "Free coding models (https://opencode.ai/zen/go/v1)",
+                )
+                .with_id("opencode-go")
+                .with_badge("Free"),
+            ],
+        },
+        ModalSection {
+            heading: "Providers".to_string(),
+            rows: vec![
+                ModalRow::new("Anthropic", "Claude 3.7 Sonnet, Claude 3.5 Haiku")
+                    .with_id("anthropic"),
+                ModalRow::new("OpenAI", "GPT-4o, o3-mini").with_id("openai"),
+                ModalRow::new(
+                    "Google Gemini",
+                    "Gemini 2.5 Flash, Gemini 2.5 Pro",
+                )
+                .with_id("gemini"),
+                ModalRow::new("Groq", "Fast Llama & DeepSeek inference")
+                    .with_id("groq"),
+                ModalRow::new("OpenRouter", "Aggregated open models")
+                    .with_id("openrouter"),
+                ModalRow::new("Custom", "Custom OpenAI-compatible baseUrl")
+                    .with_id("custom"),
+            ],
+        },
+    ]
+}
+
+/// Configured models offered by the model picker, grouped by provider with
+/// an optional top `Favorites` section.
+pub fn model_picker_sections(
+    models: &[ModelSummary],
+    favorites: &[String],
+) -> Vec<ModalSection> {
     let mut sections = Vec::<ModalSection>::new();
+
+    // 1. Favorites section at the top
+    let mut favorite_rows = Vec::new();
+    for fav_id in favorites {
+        if let Some(model) = models.iter().find(|m| &m.id == fav_id) {
+            favorite_rows.push(
+                ModalRow::new(&model.name, &model.id)
+                    .with_id(&model.id)
+                    .with_badge("★ Favorite"),
+            );
+        }
+    }
+    if !favorite_rows.is_empty() {
+        sections.push(ModalSection {
+            heading: "Favorites".to_string(),
+            rows: favorite_rows,
+        });
+    }
+
+    // 2. Providers sections
     for model in models {
+        let is_fav = favorites.iter().any(|fav| fav == &model.id);
         let section = sections
             .iter_mut()
             .find(|section| section.heading == model.provider);
-        let row = ModalRow::new(&model.name, &model.id).with_id(&model.id);
+        let mut row = ModalRow::new(&model.name, &model.id).with_id(&model.id);
+        if is_fav {
+            row.badge = "★".to_string();
+        }
         if let Some(section) = section {
             section.rows.push(row);
         } else {
@@ -749,12 +894,21 @@ pub fn modal_rows(
     available_models: &[ModelSummary],
     cwd: &str,
     show_current_project_only: bool,
+    favorite_models: &[String],
 ) -> Vec<ModalRow> {
     match modal {
-        TuiModal::ModelPicker => filter_sections(&model_picker_sections(available_models), filter)
-            .into_iter()
-            .flat_map(|section| section.rows)
-            .collect(),
+        TuiModal::ModelPicker => {
+            filter_sections(&model_picker_sections(available_models, favorite_models), filter)
+                .into_iter()
+                .flat_map(|section| section.rows)
+                .collect()
+        }
+        TuiModal::ConnectIntegration => {
+            filter_sections(&connect_integration_sections(), filter)
+                .into_iter()
+                .flat_map(|section| section.rows)
+                .collect()
+        }
         TuiModal::Sessions => {
             sessions_modal_rows(available_sessions, filter, cwd, show_current_project_only)
         }
@@ -771,6 +925,7 @@ pub fn modal_row_count(
     available_models: &[ModelSummary],
     cwd: &str,
     show_current_project_only: bool,
+    favorite_models: &[String],
 ) -> usize {
     modal_rows(
         modal,
@@ -779,6 +934,7 @@ pub fn modal_row_count(
         available_models,
         cwd,
         show_current_project_only,
+        favorite_models,
     )
     .len()
 }

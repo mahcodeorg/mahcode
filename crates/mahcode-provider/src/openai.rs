@@ -133,7 +133,19 @@ impl OpenAiProvider {
 
     /// Build the OpenAI chat-completions request body from a [`CompletionRequest`].
     pub(crate) fn build_request_body(&self, req: &CompletionRequest) -> serde_json::Value {
-        let messages: Vec<ChatMessage> = req.messages.iter().map(ChatMessage::from_core).collect();
+        // Prune raw base64 image payloads from historical user turns where the assistant
+        // has already completed its response, reserving heavy image_url data only for
+        // the active/latest user turn to save context window tokens and bandwidth.
+        let last_user_idx = req.messages.iter().rposition(|m| m.role == Role::User);
+        let messages: Vec<ChatMessage> = req
+            .messages
+            .iter()
+            .enumerate()
+            .map(|(idx, m)| {
+                let include_images = Some(idx) == last_user_idx;
+                ChatMessage::from_core_with_image_policy(m, include_images)
+            })
+            .collect();
 
         let tools: Vec<ChatTool> = req
             .tools
@@ -196,7 +208,6 @@ impl LlmProvider for OpenAiProvider {
         let request_headers = self.config.request_headers.clone();
         let session_id_headers = self.config.session_id_headers.clone();
         let opencode_session_id_headers = self.config.opencode_session_id_headers.clone();
-        let opencode_session_id = req.opencode_session_id.clone();
 
         let mut request = self
             .client
@@ -217,10 +228,12 @@ impl LlmProvider for OpenAiProvider {
                 request = request.header(name, session_id.to_string());
             }
         }
-        if let Some(opencode_session_id) = opencode_session_id {
-            for name in opencode_session_id_headers {
-                request = request.header(name, &opencode_session_id);
-            }
+        let opencode_session_id = req
+            .opencode_session_id
+            .clone()
+            .unwrap_or_else(mahcode_core::opencode_session_id);
+        for name in opencode_session_id_headers {
+            request = request.header(name, &opencode_session_id);
         }
 
         let response = request.send().await.map_err(ProviderError::Http)?;
@@ -279,15 +292,97 @@ struct StreamOptions {
 #[derive(Serialize)]
 struct ChatMessage {
     role: String,
-    content: String,
+    content: ChatContent,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_call_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_calls: Option<Vec<OpenAiToolCallPayload>>,
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ChatContent {
+    Text(String),
+    Parts(Vec<ChatContentPart>),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type")]
+enum ChatContentPart {
+    #[serde(rename = "text")]
+    Text { text: String },
+    #[serde(rename = "image_url")]
+    ImageUrl { image_url: ImageUrlObject },
+}
+
+#[derive(Serialize)]
+struct ImageUrlObject {
+    url: String,
+}
+
+pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let exts = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+    let lower = text.to_lowercase();
+
+    for ext in &exts {
+        let mut search_from = 0;
+        while let Some(pos) = lower[search_from..].find(ext) {
+            let ext_end = search_from + pos + ext.len();
+            let prefix = &text[..ext_end];
+
+            let mut candidates = Vec::new();
+            if let Some(q) = prefix.rfind(|c| c == '\'' || c == '"') {
+                candidates.push(&prefix[q + 1..]);
+            }
+            if let Some(s) = prefix.rfind(" /") {
+                candidates.push(&prefix[s + 1..]);
+            }
+            if prefix.starts_with('/') || prefix.starts_with('~') {
+                candidates.push(prefix);
+            }
+            let mut cur = prefix;
+            for _ in 0..10 {
+                candidates.push(cur);
+                if let Some(space_idx) = cur.rfind(' ') {
+                    cur = &cur[..space_idx];
+                } else {
+                    break;
+                }
+            }
+
+            for cand in candidates {
+                let clean = cand.trim_matches(|c| {
+                    c == '\'' || c == '"' || c == '(' || c == ')' || c == '<' || c == '>' || c == '`'
+                });
+                let path = if clean.starts_with("~/") {
+                    std::env::home_dir()
+                        .map(|h| h.join(&clean[2..]))
+                        .unwrap_or_else(|| std::path::PathBuf::from(clean))
+                } else {
+                    std::path::PathBuf::from(clean)
+                };
+                if path.is_file() {
+                    if !found.contains(&path) {
+                        found.push(path);
+                    }
+                    break;
+                }
+            }
+
+            search_from = ext_end;
+        }
+    }
+    found
+}
+
 impl ChatMessage {
+    #[allow(dead_code)]
     fn from_core(message: &Message) -> Self {
+        Self::from_core_with_image_policy(message, true)
+    }
+
+    fn from_core_with_image_policy(message: &Message, include_images: bool) -> Self {
         let role = match message.role {
             Role::System => "system",
             Role::User => "user",
@@ -319,9 +414,46 @@ impl ChatMessage {
         } else {
             None
         };
+
+        let content = if message.role == Role::User && include_images {
+            let mut parts = Vec::new();
+            let mut has_image = false;
+            let image_files = find_image_files_in_text(&message.content);
+            for p in &image_files {
+                if let Some(ext) = p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()) {
+                    if let Ok(bytes) = std::fs::read(p) {
+                        if bytes.len() <= 10 * 1024 * 1024 {
+                            use base64::Engine;
+                            let mime = match ext.as_str() {
+                                "jpg" | "jpeg" => "image/jpeg",
+                                "png" => "image/png",
+                                "webp" => "image/webp",
+                                "gif" => "image/gif",
+                                _ => "application/octet-stream",
+                            };
+                            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                            let data_url = format!("data:{};base64,{}", mime, b64);
+                            parts.push(ChatContentPart::ImageUrl {
+                                image_url: ImageUrlObject { url: data_url },
+                            });
+                            has_image = true;
+                        }
+                    }
+                }
+            }
+            if has_image {
+                parts.insert(0, ChatContentPart::Text { text: message.content.clone() });
+                ChatContent::Parts(parts)
+            } else {
+                ChatContent::Text(message.content.clone())
+            }
+        } else {
+            ChatContent::Text(message.content.clone())
+        };
+
         Self {
             role,
-            content: message.content.clone(),
+            content,
             tool_call_id,
             tool_calls,
         }

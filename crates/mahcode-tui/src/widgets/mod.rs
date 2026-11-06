@@ -15,6 +15,7 @@
 //! [`crate::theme::TuiTheme`] palette.
 
 pub mod commands;
+pub mod image_preview;
 pub mod input;
 pub mod skills;
 mod terminal_text;

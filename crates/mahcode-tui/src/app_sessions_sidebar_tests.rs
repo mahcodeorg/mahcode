@@ -27,7 +27,7 @@ fn project_headings(rows: &[SidebarRow]) -> Vec<&str> {
     rows.iter()
         .filter_map(|r| match r {
             SidebarRow::Project(l) => Some(l.as_str()),
-            SidebarRow::Session(_) => None,
+            SidebarRow::Session(_) | SidebarRow::Blank => None,
         })
         .collect()
 }

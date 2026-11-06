@@ -26,6 +26,8 @@ pub struct ConfiguredGatewayProvider {
         alias = "auto_discover"
     )]
     pub autodiscover: bool,
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
 }
 
 fn default_autodiscover() -> bool {
@@ -60,7 +62,7 @@ pub async fn discover_configured_gateway_models_from_path(
     };
 
     let mut discovered = BTreeMap::new();
-    for (provider_name, cfg) in parsed.providers {
+    for (provider_name, cfg) in &parsed.providers {
         if !cfg.autodiscover {
             continue;
         }
@@ -73,9 +75,35 @@ pub async fn discover_configured_gateway_models_from_path(
         else {
             continue;
         };
-        let api_key = cfg.api_key.as_deref().or(parsed.wirellm_key.as_deref());
+        let mut api_key = cfg
+            .api_key
+            .as_deref()
+            .or(parsed.wirellm_key.as_deref())
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .map(|k| {
+                if let Some(var) = k.strip_prefix('$') {
+                    std::env::var(var).unwrap_or_default()
+                } else if let Some(var) = k.strip_prefix("env:") {
+                    std::env::var(var).unwrap_or_default()
+                } else {
+                    k.to_string()
+                }
+            })
+            .filter(|k| !k.is_empty());
+
+        if api_key.is_none() {
+            // Check generic environment variable conventions:
+            // e.g. <PROVIDER>_API_KEY or <PROVIDER>_KEY
+            let env_prefix = provider_name.replace('-', "_").to_ascii_uppercase();
+            api_key = std::env::var(format!("{env_prefix}_API_KEY"))
+                .or_else(|_| std::env::var(format!("{env_prefix}_KEY")))
+                .ok()
+                .map(|k| k.trim().to_string())
+                .filter(|k| !k.is_empty());
+        }
         if let Ok(models) =
-            mahcode_provider::discover_gateway_provider_models(&provider_name, base_url, api_key)
+            mahcode_provider::discover_gateway_provider_models(provider_name, base_url, api_key.as_deref(), Some(&cfg.headers))
                 .await
         {
             for model in models {
@@ -83,6 +111,23 @@ pub async fn discover_configured_gateway_models_from_path(
             }
         }
     }
+
+    if !parsed.providers.contains_key("wirellm") {
+        let wire_url = parsed.wirellm_url.as_deref().unwrap_or("http://127.0.0.1:8765/v1");
+        if let Ok(models) = mahcode_provider::discover_gateway_provider_models(
+            "wirellm",
+            wire_url,
+            parsed.wirellm_key.as_deref(),
+            None,
+        )
+        .await
+        {
+            for model in models {
+                discovered.insert(model.id.clone(), model);
+            }
+        }
+    }
+
     discovered
 }
 

@@ -75,6 +75,9 @@ pub struct ConfiguredProvider {
         alias = "auto_discover"
     )]
     pub autodiscover: bool,
+    /// Optional custom HTTP headers to pass with every request to this provider.
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
 }
 
 fn default_autodiscover() -> bool {
@@ -284,6 +287,10 @@ pub fn load_config(
         apply_spawned_model_config(&mut config, serialized)?;
     }
 
+    if !cfg!(test) || std::env::var_os("MAHCODE_TEST_AUTODETECT").is_some() {
+        auto_detect_wirellm_and_configure(&mut config);
+    }
+
     if let Some(default_model) = config.default_model.as_deref() {
         if !config.models.contains_key(default_model)
             && !is_discovered_catalog_id(default_model, &config.providers)
@@ -307,6 +314,48 @@ pub fn load_config(
     }
 
     Ok(config)
+}
+
+/// Auto-detects whether a local WireLLM gateway is running at `http://127.0.0.1:8765`,
+/// and if so, configures `wirellm_url` and `[providers.wirellm]` in memory and in
+/// `~/.config/mahcode/config.toml` if not already set up.
+pub fn auto_detect_wirellm_and_configure(config: &mut MahcodeConfig) {
+    if !mahcode_tui::integration_config::probe_local_wirellm() {
+        return;
+    }
+    let needs_wirellm_url = config.wirellm_url.is_none();
+    let needs_wirellm_provider = !config.providers.contains_key("wirellm");
+
+    if needs_wirellm_url || needs_wirellm_provider {
+        if needs_wirellm_url {
+            config.wirellm_url = Some("http://127.0.0.1:8765/v1".to_string());
+        }
+        if needs_wirellm_provider {
+            config.providers.insert(
+                "wirellm".to_string(),
+                ConfiguredProvider {
+                    base_url: Some("http://127.0.0.1:8765/v1".to_string()),
+                    api_key: None,
+                    autodiscover: true,
+                    headers: BTreeMap::new(),
+                },
+            );
+        }
+        if config.default_model.is_none() {
+            config.default_model = Some("wirellm/main".to_string());
+        }
+        config
+            .models
+            .entry("wirellm/main".to_string())
+            .or_insert_with(|| ConfiguredModel {
+                name: Some("WireLLM Main".to_string()),
+                context_window_tokens: None,
+            });
+
+        let _ = mahcode_tui::integration_config::configure_wirellm_in_config(
+            "http://127.0.0.1:8765/v1",
+        );
+    }
 }
 
 #[cfg(test)]

@@ -85,6 +85,7 @@ fn render_model_picker(area: Rect, filter: &str, selected: usize) -> Buffer {
         selected,
         available_sessions: &[],
         available_models: &demo_models(),
+        favorite_models: &[],
         tick: 0,
         chat_area: None,
         cwd: "",
@@ -108,6 +109,7 @@ fn render_sessions(
         selected,
         available_sessions,
         available_models: &[],
+        favorite_models: &[],
         tick: 0,
         chat_area: None,
         cwd: "",
@@ -130,6 +132,7 @@ fn draw_modal_frame(terminal: &mut Terminal<TestBackend>, modal: &TuiModal) {
                 selected: 0,
                 available_sessions: &sessions,
                 available_models: &models,
+                favorite_models: &[],
                 tick: 0,
                 chat_area: None,
                 cwd: "",
@@ -205,12 +208,12 @@ fn picker_panel_stays_aligned_across_wide_frames_and_terminal_resizes() {
 #[test]
 fn model_picker_sections_only_contain_configured_models_and_preserve_ids() {
     let models = demo_models();
-    let sections = model_picker_sections(&models);
+    let sections = model_picker_sections(&models, &[]);
     let headings: Vec<&str> = sections.iter().map(|s| s.heading.as_str()).collect();
     assert_eq!(headings, vec!["openai", "anthropic"]);
     assert_eq!(sections[0].rows[0].label, "GPT 5");
     assert_eq!(sections[0].rows[0].id.as_deref(), Some("openai/gpt-5"));
-    assert!(model_picker_sections(&[]).is_empty());
+    assert!(model_picker_sections(&[], &[]).is_empty());
 }
 
 #[test]
@@ -267,6 +270,7 @@ fn model_picker_search_caret_blinks_with_the_session_search_caret() {
         selected: 0,
         available_sessions: &demo_sessions(),
         available_models: &[],
+        favorite_models: &[],
         tick: 20,
         chat_area: None,
         cwd: "",
@@ -367,46 +371,46 @@ fn model_picker_filter_hides_nonmatching_sections() {
 fn modal_row_count_values() {
     let models = demo_models();
     assert_eq!(
-        modal_row_count(&TuiModal::ModelPicker, "", &[], &models, "", false),
+        modal_row_count(&TuiModal::ModelPicker, "", &[], &models, "", false, &[]),
         2
     );
     assert_eq!(
-        modal_row_count(&TuiModal::ModelPicker, "claude", &[], &models, "", false),
+        modal_row_count(&TuiModal::ModelPicker, "claude", &[], &models, "", false, &[]),
         1
     );
     assert_eq!(
-        modal_row_count(&TuiModal::ModelPicker, "nope", &[], &models, "", false),
+        modal_row_count(&TuiModal::ModelPicker, "nope", &[], &models, "", false, &[]),
         0
     );
     // No real sessions: only the `+ New session` sentinel shows.
     assert_eq!(
-        modal_row_count(&TuiModal::Sessions, "", &[], &[], "", false),
+        modal_row_count(&TuiModal::Sessions, "", &[], &[], "", false, &[]),
         1
     );
     // A non-"new"/"session" filter hides the sentinel too when nothing matches.
     assert_eq!(
-        modal_row_count(&TuiModal::Sessions, "web", &[], &[], "", false),
+        modal_row_count(&TuiModal::Sessions, "web", &[], &[], "", false, &[]),
         0
     );
     // With real sessions, the sentinel adds one on top of the matches.
     let sessions = demo_sessions();
     assert_eq!(
-        modal_row_count(&TuiModal::Sessions, "", &sessions, &[], "", false),
+        modal_row_count(&TuiModal::Sessions, "", &sessions, &[], "", false, &[]),
         4
     );
     // The "web" filter hides the sentinel (not "new"/"session") and matches
     // only "web app".
     assert_eq!(
-        modal_row_count(&TuiModal::Sessions, "web", &sessions, &[], "", false),
+        modal_row_count(&TuiModal::Sessions, "web", &sessions, &[], "", false, &[]),
         1
     );
-    assert_eq!(modal_row_count(&TuiModal::Help, "", &[], &[], "", false), 0);
+    assert_eq!(modal_row_count(&TuiModal::Help, "", &[], &[], "", false, &[]), 0);
 }
 
 #[test]
 fn modal_rows_indexes_selectable_rows_in_display_order() {
     let models = demo_models();
-    let rows = modal_rows(&TuiModal::ModelPicker, "", &[], &models, "", false);
+    let rows = modal_rows(&TuiModal::ModelPicker, "", &[], &models, "", false, &[]);
     assert_eq!(
         rows.iter()
             .map(|row| row.label.as_str())
@@ -414,7 +418,7 @@ fn modal_rows_indexes_selectable_rows_in_display_order() {
         vec!["GPT 5", "Claude Sonnet"]
     );
     assert_eq!(rows[0].id.as_deref(), Some("openai/gpt-5"));
-    assert!(modal_rows(&TuiModal::ModelPicker, "", &[], &[], "", false).is_empty());
+    assert!(modal_rows(&TuiModal::ModelPicker, "", &[], &[], "", false, &[]).is_empty());
 }
 
 #[test]

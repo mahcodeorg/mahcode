@@ -37,6 +37,8 @@ fn discovered_gateway_model_resolves_to_openai_provider() {
         id: "opencode-free/deepseek-v4.1-flash-free".to_string(),
         name: "DeepSeek V4.1 Flash Free".to_string(),
         base_url: "http://127.0.0.1:8765/v1".to_string(),
+        api_key: None,
+        headers: std::collections::BTreeMap::new(),
         context_window_tokens: Some(200_000),
     };
     state
@@ -71,6 +73,8 @@ fn discovered_model_precedes_state_injected_provider() {
         id: "opencode-free/beam-free".to_string(),
         name: "Beam Free".to_string(),
         base_url: "http://127.0.0.1:8765/v1".to_string(),
+        api_key: None,
+        headers: std::collections::BTreeMap::new(),
         context_window_tokens: Some(1_048_576),
     };
     state
@@ -93,6 +97,8 @@ fn opencode_go_resolves_to_openai_provider_when_discovered() {
         id: "opencode-go/beam-free".to_string(),
         name: "Beam Free (Go)".to_string(),
         base_url: "https://opencode.ai/inference/openai/v1".to_string(),
+        api_key: None,
+        headers: std::collections::BTreeMap::new(),
         context_window_tokens: None,
     };
     state

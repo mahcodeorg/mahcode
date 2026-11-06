@@ -15,7 +15,7 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 10);
+    assert_eq!(app.command_suggestions.matches.len(), 11);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
     assert_eq!(app.command_suggestions.matches[2].command, "/new");
@@ -28,6 +28,7 @@ fn typing_slash_activates_suggestions() {
         "/refresh-cli-providers"
     );
     assert_eq!(app.command_suggestions.matches[9].command, "/help");
+    assert_eq!(app.command_suggestions.matches[10].command, "/exit");
     assert!(
         app.command_suggestions
             .matches
@@ -608,4 +609,21 @@ fn has_active_animation_detects_running_and_transient_states() {
         status: "running".to_string(),
     }];
     assert!(app.has_active_animation());
+}
+
+#[test]
+fn slash_exit_command_sets_should_quit() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = crate::TuiWsSender::test_new(tx);
+    let mut app = App::new();
+    assert!(!app.should_quit);
+
+    type_text(&mut app, "/exit", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(app.should_quit);
+
+    app.should_quit = false;
+    type_text(&mut app, "/quit", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(app.should_quit);
 }

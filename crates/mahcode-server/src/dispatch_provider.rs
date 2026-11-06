@@ -169,15 +169,22 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
 /// `chatgpt/` provider prefix and never changes the configured model list.
 pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Arc<dyn LlmProvider> {
     if let Some(model) = state.discovered_model(model_id) {
-        // The endpoint and model IDs come from the validated public catalog;
-        // identity headers are Mahcode-owned and never read from that feed.
-        let config = OpenAiConfig::new("public")
-            .with_base_url(model.base_url)
+        let key = model.api_key.as_deref().unwrap_or("public");
+        let mut config = OpenAiConfig::new(key)
+            .with_base_url(model.base_url.clone())
             .with_request_header(
                 "User-Agent",
                 format!("mahcode/{}", env!("CARGO_PKG_VERSION")),
-            )
-            .with_opencode_compatibility();
+            );
+        for (header_name, header_value) in &model.headers {
+            config = config.with_request_header(header_name, header_value);
+        }
+        if model.base_url.contains("opencode.ai")
+            || model_id.starts_with("opencode")
+            || model.headers.contains_key("x-opencode-session")
+        {
+            config = config.with_opencode_compatibility();
+        }
         return Arc::new(OpenAiProvider::new(config));
     }
     if model_id

@@ -18,8 +18,8 @@ use mahcode_core::{PermissionDecision, SystemEvent};
 use super::app_skills::refresh_skill_suggestions;
 use crate::app::App;
 use crate::modals::{
-    NEW_SESSION_LABEL, QuestionMode, SessionSummary, TuiModal, modal_row_count, modal_rows,
-    sessions_rows,
+    NEW_SESSION_LABEL, QuestionMode, QuestionState, SessionSummary, TuiModal, modal_row_count,
+    modal_rows, sessions_rows,
 };
 use crate::{
     COMMAND_CATALOG, CommandSuggestionState, SidePanelMode, TranscriptItem, filter_commands,
@@ -44,16 +44,39 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
 
     match key.code {
         KeyCode::Esc => {
+            if matches!(app.active_modal, Some(TuiModal::ConnectIntegration)) {
+                app.active_modal = Some(TuiModal::ModelPicker);
+                app.modal_selected = 0;
+                app.modal_filter.clear();
+                return;
+            }
             app.active_modal = None;
             app.modal_selected = 0;
             app.modal_filter.clear();
         }
-        KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            if matches!(app.active_modal, Some(TuiModal::Sessions)) {
-                app.sessions_modal_show_current_project_only =
-                    !app.sessions_modal_show_current_project_only;
-                app.modal_selected = 0;
+        KeyCode::Char('a') | KeyCode::Char('A')
+            if key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            handle_ctrl_a(app);
+            return;
+        }
+        KeyCode::Char('\u{1}') => {
+            handle_ctrl_a(app);
+            return;
+        }
+        KeyCode::Char('f') | KeyCode::Char('F')
+            if key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            if matches!(app.active_modal, Some(TuiModal::ModelPicker)) {
+                toggle_favorite_selected_model(app);
             }
+            return;
+        }
+        KeyCode::Char('\u{6}') => {
+            if matches!(app.active_modal, Some(TuiModal::ModelPicker)) {
+                toggle_favorite_selected_model(app);
+            }
+            return;
         }
         KeyCode::Up => {
             let len = modal_row_count(
@@ -65,6 +88,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                 &app.available_models,
                 &app.cwd,
                 app.sessions_modal_show_current_project_only,
+                &app.favorite_models,
             );
             let max = len.saturating_sub(1);
             app.modal_selected = app.modal_selected.saturating_sub(1).min(max);
@@ -79,6 +103,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                 &app.available_models,
                 &app.cwd,
                 app.sessions_modal_show_current_project_only,
+                &app.favorite_models,
             );
             let max = len.saturating_sub(1);
             app.modal_selected = (app.modal_selected + 1).min(max);
@@ -93,6 +118,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                         &app.available_models,
                         &app.cwd,
                         app.sessions_modal_show_current_project_only,
+                        &app.favorite_models,
                     );
                     if let Some(row) = rows.get(app.modal_selected) {
                         app.active_model = row.id.clone();
@@ -116,6 +142,22 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                         }
                     }
                 }
+                Some(TuiModal::ConnectIntegration) => {
+                    let rows = modal_rows(
+                        &TuiModal::ConnectIntegration,
+                        &app.modal_filter,
+                        &app.available_sessions,
+                        &app.available_models,
+                        &app.cwd,
+                        app.sessions_modal_show_current_project_only,
+                        &app.favorite_models,
+                    );
+                    if let Some(row) = rows.get(app.modal_selected) {
+                        let id = row.id.clone().unwrap_or_else(|| row.label.clone());
+                        handle_connect_integration_select(app, &id);
+                        return;
+                    }
+                }
                 Some(TuiModal::Sessions) => {
                     let rows = modal_rows(
                         &TuiModal::Sessions,
@@ -124,6 +166,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                         &app.available_models,
                         &app.cwd,
                         app.sessions_modal_show_current_project_only,
+                        &app.favorite_models,
                     );
                     if let Some(row) = rows.get(app.modal_selected) {
                         if row.label == NEW_SESSION_LABEL {
@@ -180,7 +223,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
                 app.modal_selected = 0;
             }
         }
-        KeyCode::Char(c) => {
+        KeyCode::Char(c) if !c.is_control() => {
             if let Some(TuiModal::Question(question)) = app.active_modal.as_mut() {
                 question.insert_char(c);
             } else {
@@ -190,6 +233,151 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
         }
         _ => {}
     }
+}
+
+/// Toggles whether `app.sessions_modal_show_current_project_only` is active (in Sessions modal),
+/// or opens the Connect Integration modal (in ModelPicker).
+fn handle_ctrl_a(app: &mut App) {
+    if matches!(app.active_modal, Some(TuiModal::Sessions)) {
+        app.sessions_modal_show_current_project_only =
+            !app.sessions_modal_show_current_project_only;
+        app.modal_selected = 0;
+    } else if matches!(app.active_modal, Some(TuiModal::ModelPicker)) {
+        app.active_modal = Some(TuiModal::ConnectIntegration);
+        app.modal_selected = 0;
+        app.modal_filter.clear();
+    }
+}
+
+/// Toggles the favorite status of the currently highlighted model in the Model Picker.
+pub(crate) fn toggle_favorite_selected_model(app: &mut App) {
+    let rows = modal_rows(
+        &TuiModal::ModelPicker,
+        &app.modal_filter,
+        &app.available_sessions,
+        &app.available_models,
+        &app.cwd,
+        app.sessions_modal_show_current_project_only,
+        &app.favorite_models,
+    );
+    if let Some(row) = rows.get(app.modal_selected) {
+        if let Some(model_id) = row.id.clone() {
+            if let Some(pos) = app.favorite_models.iter().position(|id| id == &model_id) {
+                app.favorite_models.remove(pos);
+                app.status_hint = Some(format!("Removed {} from favorites", model_id));
+            } else {
+                app.favorite_models.push(model_id.clone());
+                app.status_hint = Some(format!("★ Added {} to favorites", model_id));
+            }
+            crate::modals::save_favorite_models(&app.favorite_models);
+        }
+    }
+}
+
+/// Dispatches selection in the Connect Integration modal.
+fn handle_connect_integration_select(app: &mut App, id: &str) {
+    match id {
+        "wirellm" => {
+            if crate::integration_config::probe_local_wirellm() {
+                let _ = crate::integration_config::configure_wirellm_in_config(
+                    "http://127.0.0.1:8765/v1",
+                );
+                app.status_hint =
+                    Some("Connected WireLLM at http://127.0.0.1:8765/v1".to_string());
+                app.pending_provider_refresh = true;
+                app.active_modal = Some(TuiModal::ModelPicker);
+                app.modal_selected = 0;
+                app.modal_filter.clear();
+            } else {
+                let mut state = QuestionState::single(
+                    "Enter WireLLM Base URL",
+                    "Base URL of the WireLLM gateway",
+                    Vec::new(),
+                );
+                state.buffer = "http://127.0.0.1:8765/v1".to_string();
+                app.pending_integration_provider = Some("wirellm".to_string());
+                app.active_modal = Some(TuiModal::Question(state));
+            }
+        }
+        "opencode-go" => {
+            let _ = crate::integration_config::append_provider_to_config(
+                "opencode-go",
+                "https://opencode.ai/zen/go/v1",
+                None,
+            );
+            app.status_hint = Some("Connected OpenCode Go".to_string());
+            app.pending_provider_refresh = true;
+            app.active_modal = Some(TuiModal::ModelPicker);
+            app.modal_selected = 0;
+            app.modal_filter.clear();
+        }
+        "custom" => {
+            let mut state = QuestionState::single(
+                "Enter Custom OpenAI Base URL",
+                "OpenAI-compatible /v1 endpoint URL",
+                Vec::new(),
+            );
+            state.buffer = "http://localhost:8000/v1".to_string();
+            app.pending_integration_provider = Some("custom".to_string());
+            app.active_modal = Some(TuiModal::Question(state));
+        }
+        provider @ ("anthropic" | "openai" | "gemini" | "groq" | "openrouter") => {
+            app.pending_integration_provider = Some(provider.to_string());
+            let title = match provider {
+                "anthropic" => "Enter Anthropic API Key (sk-ant-...)",
+                "openai" => "Enter OpenAI API Key (sk-...)",
+                "gemini" => "Enter Google Gemini API Key (AIza...)",
+                "groq" => "Enter Groq API Key (gsk_...)",
+                "openrouter" => "Enter OpenRouter API Key (sk-or-...)",
+                _ => "Enter API Key",
+            };
+            app.active_modal = Some(TuiModal::Question(QuestionState::single(
+                title,
+                "API key (kept private in ~/.config/mahcode/config.toml)",
+                Vec::new(),
+            )));
+        }
+        _ => {}
+    }
+}
+
+/// Saves a configured integration and requests an immediate provider refresh.
+fn save_provider_integration(app: &mut App, provider: &str, value: &str) {
+    match provider {
+        "wirellm" => {
+            let _ = crate::integration_config::configure_wirellm_in_config(value);
+            app.status_hint = Some(format!("Connected WireLLM at {value}"));
+        }
+        "custom" => {
+            let _ = crate::integration_config::append_provider_to_config("custom", value, None);
+            app.status_hint = Some(format!("Connected Custom provider at {value}"));
+        }
+        "opencode-go" => {
+            let _ = crate::integration_config::append_provider_to_config(
+                "opencode-go",
+                "https://opencode.ai/zen/go/v1",
+                Some(value),
+            );
+            app.status_hint = Some("Connected OpenCode Go".to_string());
+        }
+        _ => {
+            let base_url = match provider {
+                "anthropic" => "https://api.anthropic.com/v1",
+                "openai" => "https://api.openai.com/v1",
+                "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai",
+                "groq" => "https://api.groq.com/openai/v1",
+                "openrouter" => "https://openrouter.ai/api/v1",
+                _ => "https://api.openai.com/v1",
+            };
+            let _ = crate::integration_config::append_provider_to_config(
+                provider,
+                base_url,
+                Some(value),
+            );
+            app.status_hint = Some(format!("Connected {provider}"));
+        }
+    }
+    app.pending_provider_refresh = true;
 }
 
 /// Handles the structured question modal independently of list-modal
@@ -202,6 +390,13 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
 
     match key.code {
         KeyCode::Esc => {
+            if app.pending_integration_provider.is_some() {
+                app.pending_integration_provider = None;
+                app.active_modal = Some(TuiModal::ConnectIntegration);
+                app.modal_selected = 0;
+                app.modal_filter.clear();
+                return;
+            }
             if question.mode == QuestionMode::Interactive && question.preview {
                 question.preview = false;
             } else {
@@ -219,6 +414,16 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Down if question.mode == QuestionMode::Interactive && !question.preview => {
             question.move_focus(1);
+        }
+        KeyCode::Enter if app.pending_integration_provider.is_some() => {
+            let provider = app.pending_integration_provider.take().unwrap();
+            let answer = question.buffer.trim().to_string();
+            app.active_modal = Some(TuiModal::ModelPicker);
+            app.modal_filter.clear();
+            app.modal_selected = 0;
+            if !answer.is_empty() {
+                save_provider_integration(app, &provider, &answer);
+            }
         }
         KeyCode::Enter if question.mode == QuestionMode::Rename => {
             let answer = question.buffer.trim().to_string();
@@ -397,6 +602,10 @@ pub(crate) fn handle_slash_command(
         }
         "clear" => {
             app.transcript.clear();
+            true
+        }
+        "exit" | "quit" => {
+            app.should_quit = true;
             true
         }
         "refresh-cli-providers" | "refresh-models" | "refresh-providers" => {

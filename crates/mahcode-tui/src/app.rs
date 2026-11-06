@@ -212,8 +212,14 @@ pub struct App {
     pub pending_session_delete: Option<SessionId>,
     /// Models explicitly configured on the connected daemon.
     pub available_models: Vec<ModelSummary>,
+    /// Favorited model IDs.
+    pub favorite_models: Vec<String>,
+    /// Provider awaiting API key or URL entry in a question modal.
+    pub pending_integration_provider: Option<String>,
     /// Current working directory for the bottom status line.
     pub cwd: String,
+    /// Flag requesting the harness/TUI event loop to cleanly exit.
+    pub should_quit: bool,
     /// Current git branch for the bottom status line.
     pub git_branch: String,
     /// Transient status hint shown in the status line, cleared after [`STATUS_HINT_TTL`] ticks.
@@ -322,7 +328,14 @@ impl Default for App {
             sidebar_area: Mutex::new(None),
             pending_session_delete: None,
             available_models: Vec::new(),
+            favorite_models: if cfg!(test) {
+                Vec::new()
+            } else {
+                crate::modals::load_favorite_models()
+            },
+            pending_integration_provider: None,
             cwd: String::new(),
+            should_quit: false,
             git_branch: String::new(),
             status_hint: None,
             status_hint_ttl: 0,

@@ -50,6 +50,9 @@ pub use modals::{
     ModalWidget, PermissionPromptState, QuestionMode, QuestionOption, QuestionState, TuiModal,
 };
 
+pub mod integration_config;
+pub use integration_config::*;
+
 pub mod app;
 pub use app::{
     AbortState, App, ChildSummaryMetadata, QueuedMessage, SidePanelMode, SubagentInfo,

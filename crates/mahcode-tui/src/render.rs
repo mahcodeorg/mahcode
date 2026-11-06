@@ -548,6 +548,7 @@ impl App {
                 selected: self.modal_selected,
                 available_sessions: &self.available_sessions,
                 available_models: &self.available_models,
+                favorite_models: &self.favorite_models,
                 tick: self.input.tick,
                 chat_area: Some(chat_modal_area),
                 cwd: &self.cwd,

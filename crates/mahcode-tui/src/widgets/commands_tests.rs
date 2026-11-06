@@ -23,7 +23,7 @@ fn sessions() -> CommandSuggestion {
 #[test]
 fn filter_commands_returns_entire_catalog_for_empty_query() {
     let all = filter_commands(COMMAND_CATALOG, "");
-    assert_eq!(all.len(), 10);
+    assert_eq!(all.len(), 11);
     assert_eq!(all[0].command, "/model");
     assert_eq!(all[2].command, "/new");
     assert_eq!(all[3].command, "/rename");
@@ -32,6 +32,7 @@ fn filter_commands_returns_entire_catalog_for_empty_query() {
     assert_eq!(all[7].command, "/clear");
     assert_eq!(all[8].command, "/refresh-cli-providers");
     assert_eq!(all[9].command, "/help");
+    assert_eq!(all[10].command, "/exit");
     assert!(all.iter().all(|command| command.command != "/overseer"));
 }
 

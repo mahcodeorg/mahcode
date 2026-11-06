@@ -23,6 +23,8 @@ fn persist_and_load_cached_models() {
             id: "opencode-free/deepseek-v4.1-flash-free".to_string(),
             name: "DeepSeek V4.1 Flash Free".to_string(),
             base_url: "http://127.0.0.1:8765/v1".to_string(),
+            api_key: None,
+            headers: std::collections::BTreeMap::new(),
             context_window_tokens: Some(200_000),
         },
     );
@@ -32,6 +34,8 @@ fn persist_and_load_cached_models() {
             id: "wirellm/main".to_string(),
             name: "Main".to_string(),
             base_url: "http://127.0.0.1:8765/v1".to_string(),
+            api_key: None,
+            headers: std::collections::BTreeMap::new(),
             context_window_tokens: Some(1_000_000),
         },
     );
@@ -42,6 +46,8 @@ fn persist_and_load_cached_models() {
             id: "opencode/legacy-cli".to_string(),
             name: "Legacy CLI".to_string(),
             base_url: "cli://opencode".to_string(),
+            api_key: None,
+            headers: std::collections::BTreeMap::new(),
             context_window_tokens: None,
         },
     );

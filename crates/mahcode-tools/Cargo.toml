@@ -18,3 +18,4 @@ schemars = { workspace = true }
 regex = { workspace = true }
 ignore = { workspace = true }
 glob = { workspace = true }
+base64 = { workspace = true }

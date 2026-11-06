@@ -115,12 +115,16 @@ impl AsyncTool for ReadTool {
                     list_directory(&resolved).map_err(ToolError::ExecutionFailed)?
                 }
                 Ok(metadata) if metadata.is_file() => {
-                    let offset = args.offset.unwrap_or(1).max(1);
-                    let limit = args
-                        .limit
-                        .unwrap_or(DEFAULT_READ_LINES)
-                        .clamp(1, MAX_READ_LINES);
-                    read_file_lines(&resolved, offset, limit, ctx)?
+                    if is_image_path(&resolved) {
+                        read_image_file(&resolved)?
+                    } else {
+                        let offset = args.offset.unwrap_or(1).max(1);
+                        let limit = args
+                            .limit
+                            .unwrap_or(DEFAULT_READ_LINES)
+                            .clamp(1, MAX_READ_LINES);
+                        read_file_lines(&resolved, offset, limit, ctx)?
+                    }
                 }
                 Ok(_) => {
                     return Ok(ToolResult {
@@ -326,6 +330,144 @@ fn list_directory(path: &Path) -> Result<String, String> {
         .collect();
     entries.sort();
     Ok(entries.join("\n") + "\n")
+}
+
+// ---------------------------------------------------------------------------
+// Image inspection and OCR
+// ---------------------------------------------------------------------------
+
+fn is_image_path(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" | "tiff"
+    )
+}
+
+fn read_image_file(path: &Path) -> Result<String, ToolError> {
+    let metadata = fs::metadata(path).map_err(|e| {
+        ToolError::ExecutionFailed(format!("failed to read image file '{}': {e}", path.display()))
+    })?;
+    let size_bytes = metadata.len();
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("image")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "tiff" => "image/tiff",
+        _ => "application/octet-stream",
+    };
+
+    let dimensions = get_image_dimensions(path);
+    let ocr_text = run_ocr_if_available(path);
+
+    let mut out = format!(
+        "[Image: {} ({}, {} bytes{})]\n",
+        path.display(),
+        mime,
+        size_bytes,
+        dimensions
+            .map(|(w, h)| format!(", {}x{}px", w, h))
+            .unwrap_or_default()
+    );
+
+    if let Some(text) = ocr_text {
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            out.push_str("\n--- Extracted Text (OCR) ---\n");
+            out.push_str(trimmed);
+            out.push_str("\n----------------------------\n");
+        } else {
+            out.push_str("\n[OCR: No text detected in this image]\n");
+        }
+    }
+
+    // Embed data URI if under 512KB
+    if size_bytes <= 512 * 1024 {
+        if let Ok(bytes) = fs::read(path) {
+            use base64::Engine;
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            out.push_str(&format!("\n[Data URL: data:{};base64,{}]\n", mime, b64));
+        }
+    }
+
+    Ok(out)
+}
+
+fn get_image_dimensions(path: &Path) -> Option<(u32, u32)> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        let output = Command::new("sips")
+            .arg("-g")
+            .arg("pixelWidth")
+            .arg("-g")
+            .arg("pixelHeight")
+            .arg(path)
+            .output()
+            .ok()?;
+        if output.status.success() {
+            let s = String::from_utf8_lossy(&output.stdout);
+            let mut width = None;
+            let mut height = None;
+            for line in s.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("pixelWidth:") {
+                    width = rest.trim().parse::<u32>().ok();
+                } else if let Some(rest) = trimmed.strip_prefix("pixelHeight:") {
+                    height = rest.trim().parse::<u32>().ok();
+                }
+            }
+            if let (Some(w), Some(h)) = (width, height) {
+                return Some((w, h));
+            }
+        }
+    }
+    None
+}
+
+fn run_ocr_if_available(path: &Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        let script = format!(
+            r#"
+import Vision
+import Foundation
+
+let imageURL = URL(fileURLWithPath: "{}")
+let request = VNRecognizeTextRequest {{ (request, error) in
+    guard let observations = request.results as? [VNRecognizedTextObservation] else {{ return }}
+    for o in observations {{
+        if let top = o.topCandidates(1).first {{ print(top.string) }}
+    }}
+}}
+request.recognitionLevel = .accurate
+let handler = VNImageRequestHandler(url: imageURL, options: [:])
+try? handler.perform([request])
+"#,
+            path.display()
+        );
+        let output = Command::new("swift")
+            .arg("-e")
+            .arg(&script)
+            .output()
+            .ok()?;
+        if output.status.success() {
+            let text = String::from_utf8_lossy(&output.stdout).to_string();
+            return Some(text);
+        }
+    }
+    None
 }
 
 #[cfg(test)]

@@ -83,6 +83,11 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         aliases: &[],
         description: "View keybindings cheatsheet",
     },
+    CommandSuggestion {
+        command: "/exit",
+        aliases: &["/quit"],
+        description: "Exit the harness",
+    },
 ];
 
 /// Live state of the floating suggestions popup.

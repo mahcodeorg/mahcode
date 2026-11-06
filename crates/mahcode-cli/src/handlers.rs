@@ -485,6 +485,9 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                                // (raw mode, alternate screen) via RAII.
                     }
                     app.handle_key_event(key, &sender);
+                    if app.should_quit {
+                        break;
+                    }
 
                     if app.pending_session_create {
                         app.pending_session_create = false;

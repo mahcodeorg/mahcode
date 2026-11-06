@@ -147,6 +147,8 @@ impl InputState {
     /// Inserts original pasted content and marks large payloads for a compact
     /// visual token. Submitted text always comes from `buffer`, never the token.
     pub fn insert_paste(&mut self, text: &str) {
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = normalized.as_str();
         let line_count = text.lines().count().max(1);
         let should_compact = line_count >= 5 || text.chars().count() >= 240;
         let kind = if is_image_reference(text) {
@@ -761,6 +763,19 @@ impl WrappedInput {
     }
 
     fn append_char(&mut self, ch: char, style: Style) {
+        if ch == '\r' {
+            return;
+        }
+        if ch == '\n' {
+            self.next_row();
+            return;
+        }
+        if ch == '\t' {
+            for _ in 0..4 {
+                self.append_char(' ', style);
+            }
+            return;
+        }
         let glyph = ch.to_string();
         let glyph_width = Span::raw(glyph.as_str()).width().max(1) as u16;
         if self.col > 0 && self.col.saturating_add(glyph_width) > self.width {
@@ -789,6 +804,9 @@ impl WrappedInput {
 fn write_line(buf: &mut Buffer, mut x: u16, y: u16, max_x: u16, line: &Line<'_>) {
     for span in line.spans.iter() {
         for ch in span.content.chars() {
+            if ch.is_control() {
+                continue;
+            }
             let s = ch.to_string();
             let ch_w = (Span::raw(s.as_str()).width() as u16).max(1);
             if x.saturating_add(ch_w) > max_x {

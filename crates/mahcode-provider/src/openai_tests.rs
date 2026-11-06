@@ -134,6 +134,42 @@ async fn request_emits_opencode_headers_only_when_compatibility_is_enabled() {
     assert!(!ordinary_request.contains("x-opencode-session:"));
 }
 
+#[test]
+fn test_find_image_files_with_spaces() {
+    let text = "/Users/nc/.mothership/drops/Screenshot 2026-11-06 at 15.15.13.png can you tell me what's int he imahe";
+    let found = crate::openai::find_image_files_in_text(text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].to_str().unwrap(),
+        "/Users/nc/.mothership/drops/Screenshot 2026-11-06 at 15.15.13.png"
+    );
+}
+
+#[test]
+fn historical_images_are_pruned_on_follow_up_turns() {
+    let p = std::env::temp_dir().join(format!("test_history_img_{}.png", std::process::id()));
+    let _ = std::fs::write(&p, b"fake png");
+    let provider = test_provider();
+
+    let session_id = SessionId::new();
+    let msg1 = Message::user(session_id, format!("Look at {}", p.display()));
+    let msg2 = Message::assistant(session_id, "I see the image.");
+    let msg3 = Message::user(session_id, "What color is it?");
+
+    let req = CompletionRequest::new("test-model", vec![msg1, msg2, msg3]);
+    let body = provider.build_request_body(&req);
+    let messages = body.get("messages").and_then(|m| m.as_array()).unwrap();
+
+    // msg1 (historical user turn) must be simple text, NOT an array of parts with image_url!
+    assert!(messages[0].get("content").unwrap().is_string());
+    assert_eq!(
+        messages[0].get("content").unwrap().as_str().unwrap(),
+        &format!("Look at {}", p.display())
+    );
+
+    let _ = std::fs::remove_file(&p);
+}
+
 // ---------------------------------------------------------------------------
 // Request serialization
 // ---------------------------------------------------------------------------
