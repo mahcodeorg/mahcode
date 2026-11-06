@@ -69,7 +69,9 @@ impl App {
                 capability,
             } => {
                 self.connected = true;
-                if self.active_session_id == Some(prompt_session_id) {
+                if self.active_session_id == Some(prompt_session_id)
+                    || self.active_session_id == Some(session_id)
+                {
                     self.active_modal = Some(TuiModal::Permission(PermissionPromptState::new(
                         session_id,
                         prompt_session_id,

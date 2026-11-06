@@ -231,12 +231,13 @@ async fn deny_resolves_waiter_as_deny_and_cleans_pending_prompt() {
 }
 
 #[tokio::test]
-async fn child_prompt_is_routed_to_parent_and_only_parent_can_answer() {
+async fn child_prompt_can_be_answered_by_parent_or_child_session() {
     let workspace = tempdir().unwrap();
     let outside = tempdir().unwrap();
     let target = outside.path().join("secret.txt");
     let child_id = SessionId::new();
     let parent_id = SessionId::new();
+    let other_id = SessionId::new();
     let coordinator = Arc::new(PermissionCoordinator::new());
     let mut prompts = coordinator.subscribe();
     let service = Arc::clone(&coordinator);
@@ -254,15 +255,19 @@ async fn child_prompt_is_routed_to_parent_and_only_parent_can_answer() {
 
     assert_eq!(prompt.session_id, child_id);
     assert_eq!(prompt.prompt_session_id, parent_id);
-    assert_eq!(coordinator.pending_for_session(child_id).len(), 0);
+    assert_eq!(coordinator.pending_for_session(child_id).len(), 1);
     assert_eq!(coordinator.pending_for_session(parent_id).len(), 1);
+    assert_eq!(coordinator.pending_for_session(other_id).len(), 0);
+    assert!(coordinator.is_session_authorized(child_id, &prompt.request_id));
+    assert!(coordinator.is_session_authorized(parent_id, &prompt.request_id));
+    assert!(!coordinator.is_session_authorized(other_id, &prompt.request_id));
     assert!(
         coordinator
-            .resolve(child_id, &prompt.request_id, PermissionDecision::AllowOnce)
+            .resolve(other_id, &prompt.request_id, PermissionDecision::AllowOnce)
             .is_err()
     );
     coordinator
-        .resolve(parent_id, &prompt.request_id, PermissionDecision::AllowOnce)
+        .resolve(child_id, &prompt.request_id, PermissionDecision::AllowOnce)
         .unwrap();
     assert_eq!(
         waiting.await.unwrap().unwrap(),

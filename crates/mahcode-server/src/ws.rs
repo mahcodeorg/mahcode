@@ -295,7 +295,8 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                 permission = permission_rx.recv() => {
                     match permission {
                         Ok(prompt) => {
-                            let is_subscribed = subscribed_session == Some(prompt.prompt_session_id);
+                            let is_subscribed = subscribed_session == Some(prompt.prompt_session_id)
+                                || subscribed_session == Some(prompt.session_id);
                             if !is_subscribed {
                                 continue;
                             }
@@ -558,8 +559,16 @@ fn process_command(
             request_id,
             decision,
         } => {
-            let is_subscribed = *subscribed_session == Some(session_id);
-            if !is_subscribed {
+            let is_authorized = match *subscribed_session {
+                Some(sub_id) => {
+                    sub_id == session_id
+                        || state
+                            .permission_service
+                            .is_session_authorized(sub_id, &request_id)
+                }
+                None => false,
+            };
+            if !is_authorized {
                 send_json(
                     out_tx,
                     ServerMessage::Error {

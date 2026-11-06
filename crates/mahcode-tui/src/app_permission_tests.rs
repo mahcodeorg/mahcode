@@ -58,6 +58,22 @@ fn permission_prompt_ignores_requests_for_another_parent_session() {
 }
 
 #[test]
+fn permission_prompt_opens_when_active_session_is_child() {
+    let mut app = App::new();
+    let parent = SessionId::new();
+    let child = SessionId::new();
+    app.active_session_id = Some(child);
+
+    app.handle_server_message(permission_request(child, parent), &ws_sender());
+
+    let Some(TuiModal::Permission(prompt)) = &app.active_modal else {
+        panic!("permission modal should open when active session is the child");
+    };
+    assert_eq!(prompt.session_id, child);
+    assert_eq!(prompt.prompt_session_id, parent);
+}
+
+#[test]
 fn permission_prompt_submits_selected_scope_with_child_session_id() {
     let mut app = App::new();
     let parent = SessionId::new();

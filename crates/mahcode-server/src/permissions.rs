@@ -80,6 +80,22 @@ impl PermissionCoordinator {
         self.prompt_tx.subscribe()
     }
 
+    /// Checks whether `session_id` is authorized to answer or view `request_id`
+    /// (either as the prompt session or as the subagent session executing the tool).
+    pub fn is_session_authorized(
+        &self,
+        session_id: mahcode_core::SessionId,
+        request_id: &str,
+    ) -> bool {
+        let pending = self.pending.lock().expect("permission lock poisoned");
+        if let Some(req) = pending.get(request_id) {
+            req.request.prompt_session_id == session_id
+                || req.request.session_id == session_id
+        } else {
+            false
+        }
+    }
+
     /// Returns prompts still awaiting a decision for a reconnecting client.
     pub fn pending_for_session(
         &self,
@@ -88,7 +104,10 @@ impl PermissionCoordinator {
         let pending = self.pending.lock().expect("permission lock poisoned");
         let mut prompts = pending
             .iter()
-            .filter(|(_, request)| request.request.prompt_session_id == session_id)
+            .filter(|(_, request)| {
+                request.request.prompt_session_id == session_id
+                    || request.request.session_id == session_id
+            })
             .map(|(request_id, pending)| {
                 PermissionPrompt::from_request(request_id.clone(), &pending.request)
             })
@@ -110,7 +129,9 @@ impl PermissionCoordinator {
             let request = pending
                 .get(request_id)
                 .ok_or_else(|| "permission request is no longer pending".to_string())?;
-            if request.request.prompt_session_id != session_id {
+            if request.request.prompt_session_id != session_id
+                && request.request.session_id != session_id
+            {
                 return Err("permission request belongs to a different session".to_string());
             }
             request.request.clone()
@@ -126,7 +147,9 @@ impl PermissionCoordinator {
         let Some(request) = pending.get(request_id) else {
             return Err("permission request was already resolved".to_string());
         };
-        if request.request.prompt_session_id != session_id {
+        if request.request.prompt_session_id != session_id
+            && request.request.session_id != session_id
+        {
             return Err("permission request belongs to a different session".to_string());
         }
         let request = pending.remove(request_id).expect("pending request checked");
