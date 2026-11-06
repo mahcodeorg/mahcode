@@ -654,7 +654,11 @@ fn write_right_aligned(buf: &mut Buffer, inner: Rect, y: u16, text: &str, style:
 
 /// Path to the favorite models JSON file (`~/.config/mahcode/favorites.json`).
 pub fn favorites_file_path() -> Option<std::path::PathBuf> {
-    std::env::home_dir().map(|h| h.join(".config/mahcode/favorites.json"))
+    std::env::var("HOME")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .or_else(std::env::home_dir)
+        .map(|h| h.join(".config/mahcode/favorites.json"))
 }
 
 /// Loads favorited model IDs from `~/.config/mahcode/favorites.json`.
@@ -672,6 +676,9 @@ pub fn load_favorite_models() -> Vec<String> {
 
 /// Saves favorited model IDs to `~/.config/mahcode/favorites.json`.
 pub fn save_favorite_models(favorites: &[String]) {
+    if cfg!(test) {
+        return;
+    }
     let Some(path) = favorites_file_path() else {
         return;
     };

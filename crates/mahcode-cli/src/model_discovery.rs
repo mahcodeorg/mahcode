@@ -74,8 +74,14 @@ pub(super) fn dispatch_provider_refresh(
 /// The configured default is used when the saved choice is absent or stale.
 pub(super) fn apply_session_model(app: &mut App, saved: Option<&str>, default: Option<&str>) {
     app.configured_default_model = default.map(str::to_string);
+    let favorite = app
+        .favorite_models
+        .first()
+        .map(String::as_str)
+        .filter(|id| app.available_models.iter().any(|model| model.id == *id));
     let selected = saved
         .filter(|id| app.available_models.iter().any(|model| model.id == *id))
+        .or(favorite)
         .or_else(|| default.filter(|id| app.available_models.iter().any(|model| model.id == *id)));
     app.active_model = selected.map(str::to_string);
     app.input.model_label = selected

@@ -45,6 +45,7 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
             if matches!(app.active_modal, Some(TuiModal::ConnectIntegration)) {
+                app.favorite_models = crate::modals::load_favorite_models();
                 app.active_modal = Some(TuiModal::ModelPicker);
                 app.modal_selected = 0;
                 app.modal_filter.clear();
@@ -285,6 +286,7 @@ fn handle_connect_integration_select(app: &mut App, id: &str) {
                 app.status_hint =
                     Some("Connected WireLLM at http://127.0.0.1:8765/v1".to_string());
                 app.pending_provider_refresh = true;
+                app.favorite_models = crate::modals::load_favorite_models();
                 app.active_modal = Some(TuiModal::ModelPicker);
                 app.modal_selected = 0;
                 app.modal_filter.clear();
@@ -307,6 +309,7 @@ fn handle_connect_integration_select(app: &mut App, id: &str) {
             );
             app.status_hint = Some("Connected OpenCode Go".to_string());
             app.pending_provider_refresh = true;
+            app.favorite_models = crate::modals::load_favorite_models();
             app.active_modal = Some(TuiModal::ModelPicker);
             app.modal_selected = 0;
             app.modal_filter.clear();
@@ -418,6 +421,7 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter if app.pending_integration_provider.is_some() => {
             let provider = app.pending_integration_provider.take().unwrap();
             let answer = question.buffer.trim().to_string();
+            app.favorite_models = crate::modals::load_favorite_models();
             app.active_modal = Some(TuiModal::ModelPicker);
             app.modal_filter.clear();
             app.modal_selected = 0;
@@ -581,6 +585,7 @@ pub(crate) fn handle_slash_command(
 
     match cmd {
         "model" | "models" => {
+            app.favorite_models = crate::modals::load_favorite_models();
             app.active_modal = Some(TuiModal::ModelPicker);
             app.modal_selected = 0;
             app.modal_filter.clear();
@@ -1014,6 +1019,12 @@ pub(crate) fn start_new_session(app: &mut App) {
         .active_model
         .clone()
         .or_else(|| app.pending_new_session_model.clone())
+        .or_else(|| {
+            app.favorite_models
+                .first()
+                .cloned()
+                .filter(|id| app.available_models.iter().any(|m| &m.id == id))
+        })
         .or_else(|| app.configured_default_model.clone());
     app.active_model = selected_model.clone();
     app.pending_new_session_model = selected_model;
