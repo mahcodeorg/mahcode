@@ -231,7 +231,7 @@ async fn discovered_remote_tools_are_wrapped_as_agent_tools() {
     let (connection, definitions) = McpConnection::connect(&config).await.unwrap();
     assert_eq!(definitions[0]["name"], "echo");
     let tool = super::McpRemoteTool {
-        name: "mcp__test__fixture__echo".into(),
+        name: "mcp__fixture__echo".into(),
         description: "fixture".into(),
         parameters: definitions[0]["inputSchema"].clone(),
         connection: Arc::new(tokio::sync::Mutex::new(connection)),

@@ -1,6 +1,14 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.35 delivered.
+**Current Status:** Phase 10 complete — Unit 10.36 delivered.
+
+**Latest Update (2026-11-07):** Unit 10.36 fixes MCP discovery and tool naming:
+- **Project Discovery (`.mc/mcp.json`)**: Added `.mc/mcp.json` and `.mc/mcp.jsonc` as native, first-class project-level MCP configurations with `"mahcode project"` source origin, evaluated before vendor fallbacks.
+- **Unmangled & Unprefixed Tool Identifiers**:
+  - Removed internal source family prefixes (`claude__`, `codex__`, `opencode__`) so exposed MCP tools are cleanly named `mcp__{server}__{tool}` (e.g. `mcp__okxbox__okx_stage_trade_intent`).
+  - Preserved ASCII alphanumeric characters, underscores (`_`), and hyphens (`-`) in `tool_name_segment` to avoid unnecessary hex escaping (such as `_5f` for `_` or `_2d` for `-`).
+- **Global & Precedence Preservation**: Continued full support for global Codex, OpenCode, and Claude configurations while preventing naming collisions across servers.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (1,000+ tests passing), `cargo clippy --workspace -- -D warnings`, and file line caps verified.
 
 **Latest Update (2026-11-07):** Unit 10.35 automates and documents local daemon + TUI deployment with customizable command aliases:
 - Created `./deploy.sh` and `./scripts/deploy.sh` turnkey installer script supporting custom shortcut alias names (`mc`, `mac`, `mahc`, `none`) and custom install directories (auto-detecting `~/.local/bin` and `~/.bin` in `$PATH`).

@@ -53,8 +53,7 @@ pub async fn discover_tools(workspace: &Path) -> (Vec<Arc<dyn AsyncTool>>, Vec<M
                         continue;
                     };
                     let exposed_name = format!(
-                        "mcp__{}__{}__{}",
-                        tool_name_segment(&config.family),
+                        "mcp__{}__{}",
                         tool_name_segment(&config.name),
                         tool_name_segment(remote_name)
                     );
@@ -204,7 +203,7 @@ impl AsyncTool for McpRemoteTool {
 fn tool_name_segment(value: &str) -> String {
     let mut escaped = String::new();
     for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() {
+        if byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-' {
             escaped.push(byte as char);
         } else {
             escaped.push_str(&format!("_{byte:02x}"));
@@ -256,7 +255,10 @@ mod helper_tests {
     #[test]
     fn tool_name_segments_escape_delimiters_without_collisions() {
         assert_eq!(tool_name_segment("filesystem"), "filesystem");
-        assert_ne!(tool_name_segment("a-b"), tool_name_segment("a_2db"));
+        assert_eq!(tool_name_segment("a-b"), "a-b");
+        assert_eq!(tool_name_segment("okx_stage_trade"), "okx_stage_trade");
+        assert_eq!(tool_name_segment("a/b"), "a_2fb");
+        assert_eq!(tool_name_segment("a.b"), "a_2eb");
     }
 
     #[test]

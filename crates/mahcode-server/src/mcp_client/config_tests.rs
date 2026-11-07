@@ -27,6 +27,40 @@ fn read_fixture(
 }
 
 #[test]
+fn parses_mahcode_project_json_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let mc_dir = dir.path().join(".mc");
+    std::fs::create_dir(&mc_dir).unwrap();
+    let path = mc_dir.join("mcp.json");
+    std::fs::write(
+        &path,
+        r#"
+{
+  // comment in jsonc
+  "mcpServers": {
+    "okxbox": {
+      "command": "python3",
+      "args": ["-m", "okxbox_mcp"],
+      "env": { "PORT": "8080" }
+    }
+  }
+}
+"#,
+    )
+    .unwrap();
+    let configs = read_fixture(&path, "mahcode", |p, c, s, seen| {
+        read_json_source(p, "mahcode project", None, &[], c, s, seen)
+    });
+    assert_eq!(configs.len(), 1);
+    assert_eq!(configs[0].name, "okxbox");
+    assert_eq!(configs[0].family, "mahcode");
+    assert!(configs[0].project_local);
+    assert!(
+        matches!(&configs[0].transport, ServerTransport::Stdio { command, args, env, .. } if command == "python3" && args == &["-m", "okxbox_mcp"] && env.get("PORT").is_some_and(|v| v == "8080"))
+    );
+}
+
+#[test]
 fn parses_codex_project_toml_stdio_server() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
@@ -167,7 +201,7 @@ fn same_vendor_project_server_wins_over_global_name_collision() {
 }
 
 #[test]
-fn same_name_across_vendors_is_not_shadowed() {
+fn same_name_across_sources_is_shadowed_by_higher_precedence() {
     let dir = tempfile::tempdir().unwrap();
     let codex = dir.path().join("config.toml");
     let claude = dir.path().join(".mcp.json");
@@ -196,9 +230,12 @@ fn same_name_across_vendors_is_not_shadowed() {
         &mut statuses,
         &mut seen,
     );
-    assert_eq!(configs.iter().filter(|c| c.name == "github").count(), 2);
-    assert_ne!(configs[0].family, configs[1].family);
-    assert!(statuses.is_empty());
+    assert_eq!(configs.len(), 1);
+    assert_eq!(configs[0].name, "github");
+    assert!(
+        matches!(&configs[0].transport, ServerTransport::Stdio { command, .. } if command == "codex-github")
+    );
+    assert!(statuses.iter().any(|s| s.status.contains("shadowed")));
 }
 
 #[test]

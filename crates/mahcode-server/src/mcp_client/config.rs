@@ -21,6 +21,7 @@ pub(super) enum ServerTransport {
 
 #[derive(Clone)]
 pub(super) struct McpServerConfig {
+    #[allow(dead_code)]
     pub family: String,
     pub name: String,
     pub source: String,
@@ -182,6 +183,21 @@ fn discover_configs_from_sources(workspace: &Path) -> (Vec<McpServerConfig>, Vec
     let mut statuses = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let project_trusted = project_is_trusted(workspace);
+
+    // mahcode native project MCP config in .mc/mcp.json or .mc/mcp.jsonc
+    let mc_project_json = workspace.join(".mc/mcp.json");
+    let mc_project_jsonc = workspace.join(".mc/mcp.jsonc");
+    for path in [mc_project_json, mc_project_jsonc] {
+        read_project_config(
+            project_trusted,
+            &mut configs,
+            &mut statuses,
+            &mut seen,
+            |c, s, h| {
+                read_json_source(&path, "mahcode project", None, &[], c, s, h);
+            },
+        );
+    }
 
     let mut codex_files = vec![(workspace.join(".codex/config.toml"), "codex project")];
     let codex_home = std::env::var_os("CODEX_HOME")
@@ -417,8 +433,10 @@ fn read_json_source(
     let Ok(contents) = std::fs::read_to_string(path) else {
         return;
     };
-    match serde_json::from_str::<Value>(&contents) {
-        Ok(value) => {
+    let parsed = serde_json::from_str::<Value>(&contents).ok()
+        .or_else(|| strip_jsonc(&contents).and_then(|clean| serde_json::from_str::<Value>(&clean).ok()));
+    match parsed {
+        Some(value) => {
             if value.get("mcpServers").is_some_and(|raw| !raw.is_object()) {
                 statuses.push(McpServerStatus {
                     name: "<config>".into(),
@@ -450,7 +468,7 @@ fn read_json_source(
                 }
             }
         }
-        Err(_) => statuses.push(McpServerStatus {
+        None => statuses.push(McpServerStatus {
             name: "<config>".into(),
             source: source.into(),
             status: "invalid JSON configuration".into(),
@@ -533,7 +551,7 @@ fn insert_server(
         .next()
         .unwrap_or("unknown")
         .to_ascii_lowercase();
-    let identity = format!("{family}:{name}");
+    let identity = name.to_string();
     if !seen.insert(identity) {
         statuses.push(McpServerStatus {
             name: name.into(),
@@ -554,7 +572,7 @@ fn insert_server(
         source: source.into(),
         project_local: matches!(
             source,
-            "codex project" | "opencode project" | "claude project"
+            "mahcode project" | "codex project" | "opencode project" | "claude project"
         ),
         enabled,
         transport,
