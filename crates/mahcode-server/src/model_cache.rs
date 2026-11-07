@@ -3,7 +3,7 @@
 //! On startup, the daemon immediately restores cached models from
 //! `model_catalog_cache.json` if present, ensuring instant startup and offline
 //! availability. When discovery succeeds (startup background run, hourly
-//! interval, or manual `/refresh-cli-providers`), the cache is updated.
+//! interval, or manual `/refresh-models`), the cache is updated.
 
 use std::collections::BTreeMap;
 use std::fs;

@@ -159,7 +159,7 @@ The TUI is the primary interface. Launch with `mahcode tui`.
 | `/clear` | Clear transcript view |
 | `/help` | Show help |
 | `/rename` | Rename current session |
-| `/refresh-cli-providers` | Refresh Antigravity/OpenCode CLI models |
+| `/refresh-models` | Force refresh model providers and cache |
 
 ### Visual Features
 

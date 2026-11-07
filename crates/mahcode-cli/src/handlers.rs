@@ -782,7 +782,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                     }
                     Err(message) => {
                         app.transcript.push(TranscriptItem::System(format!(
-                            "Failed to refresh CLI models: {message}"
+                            "Failed to refresh models: {message}"
                         )));
                     }
                 }

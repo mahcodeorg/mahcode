@@ -74,9 +74,9 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         description: "Clear terminal transcript",
     },
     CommandSuggestion {
-        command: "/refresh-cli-providers",
-        aliases: &["/refresh-models", "/refresh-providers"],
-        description: "Force refresh CLI providers and model cache",
+        command: "/refresh-models",
+        aliases: &["/refresh-providers"],
+        description: "Force refresh remote model providers and model cache",
     },
     CommandSuggestion {
         command: "/help",
@@ -266,3 +266,7 @@ fn write_text(buf: &mut Buffer, mut x: u16, y: u16, max_x: u16, text: &str, styl
     }
     x
 }
+
+#[cfg(test)]
+#[path = "commands_tests.rs"]
+mod commands_tests;

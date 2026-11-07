@@ -25,7 +25,7 @@ fn typing_slash_activates_suggestions() {
     assert_eq!(app.command_suggestions.matches[7].command, "/clear");
     assert_eq!(
         app.command_suggestions.matches[8].command,
-        "/refresh-cli-providers"
+        "/refresh-models"
     );
     assert_eq!(app.command_suggestions.matches[9].command, "/help");
     assert_eq!(app.command_suggestions.matches[10].command, "/exit");
@@ -548,14 +548,10 @@ fn submitting_pasted_file_path_submits_user_message() {
 }
 
 #[test]
-fn slash_refresh_cli_providers_command_and_aliases() {
+fn slash_refresh_models_command_and_aliases() {
     let sender = ws_sender();
 
-    for cmd in [
-        "/refresh-cli-providers",
-        "/refresh-models",
-        "/refresh-providers",
-    ] {
+    for cmd in ["/refresh-models", "/refresh-providers"] {
         let mut app = App::new();
         type_text(&mut app, cmd, &sender);
         app.handle_key_event(enter(), &sender);
@@ -564,12 +560,12 @@ fn slash_refresh_cli_providers_command_and_aliases() {
         assert!(matches!(
             app.transcript.items().last(),
             Some(crate::TranscriptItem::System(msg))
-                if msg == "Refreshing CLI providers (Antigravity & OpenCode)..."
+                if msg == "Refreshing model providers..."
         ));
 
         let models = vec![crate::modals::ModelSummary {
-            id: "opencode/test-model".to_string(),
-            provider: "opencode".to_string(),
+            id: "opencode-go/test-model".to_string(),
+            provider: "opencode-go".to_string(),
             name: "Test Model".to_string(),
             context_window_tokens: Some(128_000),
         }];
@@ -577,7 +573,7 @@ fn slash_refresh_cli_providers_command_and_aliases() {
         assert_eq!(app.available_models.len(), 1);
         assert!(matches!(
             app.transcript.items().last(),
-            Some(crate::TranscriptItem::System(msg)) if msg == "Refreshed 1 CLI models."
+            Some(crate::TranscriptItem::System(msg)) if msg == "Refreshed 1 models."
         ));
     }
 }

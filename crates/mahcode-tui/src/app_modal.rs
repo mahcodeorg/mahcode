@@ -609,8 +609,8 @@ pub(crate) fn handle_slash_command(
             app.should_quit = true;
             true
         }
-        "refresh-cli-providers" | "refresh-models" | "refresh-providers" => {
-            refresh_cli_providers(app);
+        "refresh-models" | "refresh-providers" => {
+            refresh_models(app);
             true
         }
         "compact" => {
@@ -681,10 +681,10 @@ pub(crate) fn handle_slash_command(
 }
 
 /// Shows a system notice in the transcript and requests an asynchronous refresh
-/// of discovered CLI providers and the model cache.
-pub(crate) fn refresh_cli_providers(app: &mut App) {
+/// of configured model providers and the model cache.
+pub(crate) fn refresh_models(app: &mut App) {
     app.transcript.push(TranscriptItem::System(
-        "Refreshing CLI providers (Antigravity & OpenCode)...".to_string(),
+        "Refreshing model providers...".to_string(),
     ));
     app.pending_provider_refresh = true;
 }

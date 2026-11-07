@@ -2,8 +2,6 @@
 
 use super::*;
 
-use ratatui::style::Style;
-
 fn model() -> CommandSuggestion {
     CommandSuggestion {
         command: "/model",
@@ -30,7 +28,7 @@ fn filter_commands_returns_entire_catalog_for_empty_query() {
     assert_eq!(all[4].command, "/delete");
     assert_eq!(all[6].command, "/watchdog");
     assert_eq!(all[7].command, "/clear");
-    assert_eq!(all[8].command, "/refresh-cli-providers");
+    assert_eq!(all[8].command, "/refresh-models");
     assert_eq!(all[9].command, "/help");
     assert_eq!(all[10].command, "/exit");
     assert!(all.iter().all(|command| command.command != "/overseer"));
@@ -48,18 +46,14 @@ fn filter_commands_matches_delete_and_aliases() {
 }
 
 #[test]
-fn filter_commands_matches_refresh_cli_providers_and_aliases() {
-    let matches = filter_commands(COMMAND_CATALOG, "refresh-cli");
+fn filter_commands_matches_refresh_models_and_aliases() {
+    let matches = filter_commands(COMMAND_CATALOG, "refresh-mod");
     assert_eq!(matches.len(), 1);
-    assert_eq!(matches[0].command, "/refresh-cli-providers");
+    assert_eq!(matches[0].command, "/refresh-models");
 
-    let alias1 = filter_commands(COMMAND_CATALOG, "refresh-models");
-    assert_eq!(alias1.len(), 1);
-    assert_eq!(alias1[0].command, "/refresh-cli-providers");
-
-    let alias2 = filter_commands(COMMAND_CATALOG, "refresh-providers");
-    assert_eq!(alias2.len(), 1);
-    assert_eq!(alias2[0].command, "/refresh-cli-providers");
+    let alias = filter_commands(COMMAND_CATALOG, "refresh-providers");
+    assert_eq!(alias.len(), 1);
+    assert_eq!(alias[0].command, "/refresh-models");
 }
 
 #[test]
@@ -87,9 +81,10 @@ fn filter_commands_unknown_returns_empty() {
 
 #[test]
 fn filter_commands_substring_fallback() {
-    // No command starts with "on"; "/sessions" contains it.
-    let matches = filter_commands(COMMAND_CATALOG, "on");
-    assert_eq!(matches, vec![sessions()]);
+    // No command starts with "tch"; "/watchdog" contains it.
+    let matches = filter_commands(COMMAND_CATALOG, "tch");
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].command, "/watchdog");
 }
 
 #[test]
@@ -118,7 +113,11 @@ fn suggestions_widget_renders_all_commands_with_top_selected() {
     state.matches = filter_commands(COMMAND_CATALOG, "");
     state.selected = 0;
 
-    CommandSuggestionsWidget { state: &state, theme }.render(area, &mut buf);
+    CommandSuggestionsWidget {
+        state: &state,
+        theme: &theme,
+    }
+    .render(area, &mut buf);
 
     let text = buf_text(&buf);
     assert!(text.contains("▶ /model"));
@@ -156,7 +155,11 @@ fn suggestions_widget_highlights_selected_row() {
     state.matches = vec![model(), sessions()];
     state.selected = 1;
 
-    CommandSuggestionsWidget { state: &state, theme }.render(area, &mut buf);
+    CommandSuggestionsWidget {
+        state: &state,
+        theme: &theme,
+    }
+    .render(area, &mut buf);
 
     let text = buf_text(&buf);
     assert!(text.contains("  /model"));
@@ -195,7 +198,11 @@ fn suggestions_widget_truncates_long_descriptions() {
     }];
     state.selected = 0;
 
-    CommandSuggestionsWidget { state: &state, theme }.render(area, &mut buf);
+    CommandSuggestionsWidget {
+        state: &state,
+        theme: &theme,
+    }
+    .render(area, &mut buf);
 
     // Row 1 inside the borders holds "▶ /model ..." truncated to the row width.
     let text = buf_text(&buf);

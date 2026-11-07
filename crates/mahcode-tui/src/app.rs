@@ -557,7 +557,7 @@ impl App {
         let count = models.len();
         self.available_models = models;
         self.transcript.push(TranscriptItem::System(format!(
-            "Refreshed {count} CLI models."
+            "Refreshed {count} models."
         )));
     }
 

@@ -2,6 +2,11 @@
 
 **Current Status:** Phase 10 complete — Unit 10.31 delivered.
 
+**Latest Update (2026-11-07):** Unit 10.32 updates the model refresh command and retires legacy CLI-proxy branding:
+- Replaced `/refresh-cli-providers` with `/refresh-models` (aliases `/refresh-providers`), updating the autocomplete catalog, help text, and documentation.
+- Streamlined transcript status notices to "Refreshing model providers..." and "Refreshed N models." without legacy CLI-proxy references.
+- Verified all workspace unit and integration tests pass cleanly with zero warnings (`cargo test --workspace`, `cargo clippy --workspace -- -D warnings`).
+
 **Latest Update (2026-11-07):** Unit 10.31 fixes four backlog issues across composer badge handling, destructive keybindings, `/new` session selection, and Option+Backspace word deletion:
 1. **BUG-001**: Added surrounding space padding when badges (image or compact text) are inserted in the composer (`insert_paste`), preventing immediately-typed text from fusing into the badge token. Extended `extract_existing_image_files` and `find_image_files_in_text` to detect valid image paths even when directly enclosed in brackets or adjacent to text without spaces.
 2. **BUG-002**: Removed plain Backspace / Delete session deletion triggers from the empty chat composer. Session deletion is now strictly bound to the `/delete-session` command or explicit session list deletion keys, preventing accidental chat deletion.
