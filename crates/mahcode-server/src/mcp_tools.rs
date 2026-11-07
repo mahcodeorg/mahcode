@@ -15,13 +15,16 @@ pub fn tools_catalog() -> Vec<Value> {
     vec![
         serde_json::json!({
             "name": "search_sessions",
-            "description": "Search and filter mahcode sessions with fuzzy query, directory filter, sorting, and pagination.",
+            "description": "Search and filter mahcode sessions with fuzzy query, directory filter, sorting, subagent filtering, and pagination.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "Fuzzy text search matching title, session ID, or project path." },
                     "directory": { "type": "string", "description": "Filter by workspace directory path." },
                     "status": { "type": "string", "description": "Filter by status: idle, running, completed, or failed." },
+                    "subagents_only": { "type": "boolean", "description": "Filter strictly to child subagent sessions (defaults to false)." },
+                    "parent_only": { "type": "boolean", "description": "Filter strictly to top-level/main chat sessions without parent_session_id (defaults to false)." },
+                    "parent_session_id": { "type": "string", "description": "Filter to subagents belonging to a specific parent session UUID." },
                     "order_by": { "type": "string", "enum": ["created_at", "updated_at", "title"], "description": "Sort field (defaults to created_at)." },
                     "ascending": { "type": "boolean", "description": "Sort ascending (true) or descending (false, defaults to false)." },
                     "limit": { "type": "number", "description": "Maximum number of sessions to return (defaults to 20, max 100)." },
@@ -32,14 +35,15 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "get_session_logs",
-            "description": "Read paginated transcript logs, messages, and tool call executions for a session.",
+            "description": "Read paginated transcript logs, messages, and tool call executions for a session. Thinking blocks are excluded by default to save tokens; pass include_thinking: true to inspect reasoning.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "session_id": { "type": "string", "description": "Session UUID to inspect." },
                     "limit": { "type": "number", "description": "Maximum number of messages/steps to return (defaults to 50)." },
                     "offset": { "type": "number", "description": "Offset from the beginning of logs (defaults to 0)." },
-                    "ascending": { "type": "boolean", "description": "Chronological order (true, oldest first) or reverse chronological (false, newest first, defaults to true)." }
+                    "ascending": { "type": "boolean", "description": "Chronological order (true, oldest first) or reverse chronological (false, newest first, defaults to true)." },
+                    "include_thinking": { "type": "boolean", "description": "Whether to include verbose internal reasoning/thinking blocks (defaults to false to conserve tokens)." }
                 },
                 "required": ["session_id"]
             }
@@ -122,6 +126,15 @@ pub fn handle_search_sessions(
     let query = arguments.get("query").and_then(Value::as_str);
     let directory = arguments.get("directory").and_then(Value::as_str);
     let status_filter = arguments.get("status").and_then(Value::as_str);
+    let subagents_only = arguments
+        .get("subagents_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let parent_only = arguments
+        .get("parent_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let parent_session_id = arguments.get("parent_session_id").and_then(Value::as_str);
     let order_by = arguments.get("order_by").and_then(Value::as_str);
     let ascending = arguments.get("ascending").and_then(Value::as_bool).unwrap_or(false);
     let limit = arguments
@@ -136,12 +149,27 @@ pub fn handle_search_sessions(
 
     let sessions = state
         .db
-        .search_sessions_ordered(query, directory, limit * 2 + offset, 0, order_by, ascending)
+        .search_sessions_ordered(query, directory, (limit + offset) * 4 + 20, 0, order_by, ascending)
         .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?;
 
     let mut results = Vec::new();
     let mut skipped = 0;
     for s in sessions {
+        if parent_only && s.parent_session_id.is_some() {
+            continue;
+        }
+        if subagents_only && s.parent_session_id.is_none() {
+            continue;
+        }
+        if let Some(target_parent) = parent_session_id {
+            let matches_parent = s
+                .parent_session_id
+                .as_ref()
+                .is_some_and(|pid| pid.to_string() == target_parent);
+            if !matches_parent {
+                continue;
+            }
+        }
         if let Some(expected_status) = status_filter {
             let matches_status = match expected_status {
                 "idle" => s.status == SessionStatus::Idle,
@@ -210,6 +238,10 @@ pub fn handle_get_session_logs(
         .get("ascending")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let include_thinking = arguments
+        .get("include_thinking")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     let mut messages = state
         .db
@@ -226,6 +258,12 @@ pub fn handle_get_session_logs(
         .into_iter()
         .skip(offset)
         .take(limit)
+        .map(|mut m| {
+            if !include_thinking {
+                m.thinking = None;
+            }
+            m
+        })
         .collect();
 
     Ok(serde_json::json!({

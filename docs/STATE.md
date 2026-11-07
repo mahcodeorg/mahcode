@@ -1005,3 +1005,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Removed the legacy CLI subprocess providers (`antigravity.rs`, `opencode_free.rs`, `cli_stream_provider.rs` and their tests) that spawned external `agy` / `opencode` binaries with flattened context, and filtered out legacy `cli://` / `opencode/` / `antigravity/` entries from `model_catalog_cache.json`.
 - Wired gateway provider autodiscovery into startup discovery (`model_cache::run_discovery`), hourly refresh, and `POST /api/models/refresh` (`routes::refresh_models`), and documented configuration and `autoDiscover` in `README.md`.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, and line-cap check (< 1,000 lines per `.rs` file) passed.
+
+## 2026-11-07 — First-Class MCP Server & Session Discovery Enhancements (Phase 10 Unit 34)
+
+- Enhanced `search_sessions` MCP tool with dedicated subagent filtering options: `parent_only: bool` (to list only root chats), `subagents_only: bool` (to list only spawned subagents), and `parent_session_id: string` (to list subagents belonging to a specific parent).
+- Optimized `get_session_logs` to omit verbose `thinking` blocks by default, drastically reducing token usage during session browsing, while allowing full inspection via `include_thinking: true`.
+- Built and installed local binary via `./scripts/daemon.sh build` and restarted daemon on port 4040.
+- Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, line-cap check (< 1,000 lines per `.rs` file) passed.
+
