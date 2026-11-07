@@ -276,7 +276,7 @@ Add to `.mcp.json`:
 }
 ```
 
-Or query `POST http://127.0.0.1:4040/api/mcp` directly. See [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md) for tool schemas (`search_sessions`, `get_session_logs`, `create_session`, `send_message`, `get_session_status`, `get_models`, `register_model`).
+Or query `POST http://127.0.0.1:4040/api/mcp` directly. See [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md) for tool schemas (`search_sessions`, `get_session_logs`, `create_session`, `send_message`, `wait_for_session`, `wait_idle`, `get_session_status`, `get_models`, `register_model`).
 
 ---
 
@@ -296,7 +296,7 @@ mahcode serve
 | `GET /api/v1/sessions/{id}` | Full session status |
 | `POST /api/v1/sessions/{id}/messages` | Submit message, wait for start |
 | `POST /api/v1/sessions/{id}/answer` | Answer structured question |
-| `GET /api/v1/sessions/{id}/wait` | Long-poll until idle |
+| `GET /api/v1/sessions/{id}/wait` / `wait_idle` | Non-blocking event-driven wait until idle (up to 600s) |
 | `DELETE /api/v1/sessions/{id}` | Delete session tree |
 
 All requests: `Authorization: Bearer <token>`
