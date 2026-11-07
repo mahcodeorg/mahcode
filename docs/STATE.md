@@ -1010,6 +1010,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 
 - Enhanced `search_sessions` MCP tool with dedicated subagent filtering options: `parent_only: bool` (to list only root chats), `subagents_only: bool` (to list only spawned subagents), and `parent_session_id: string` (to list subagents belonging to a specific parent).
 - Optimized `get_session_logs` to omit verbose `thinking` blocks by default, drastically reducing token usage during session browsing, while allowing full inspection via `include_thinking: true`.
+- Added fuzzy text search (`query: "..."`), message role filtering (`role: "..."`), and chronological index annotations (`index`) to `get_session_logs`.
+- Added surrounding context navigation via `around_index` and `context_window` parameters, enabling agents to jump directly to search match anchors and retrieve surrounding history.
 - Built and installed local binary via `./scripts/daemon.sh build` and restarted daemon on port 4040.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, line-cap check (< 1,000 lines per `.rs` file) passed.
 

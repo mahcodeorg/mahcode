@@ -35,14 +35,19 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "get_session_logs",
-            "description": "Read paginated transcript logs, messages, and tool call executions for a session. Thinking blocks are excluded by default to save tokens; pass include_thinking: true to inspect reasoning.",
+            "description": "Read paginated transcript logs, messages, and tool call executions for a session. Supports case-insensitive fuzzy text search (`query`) with `index` offsets on matching entries, and `around_index` to fetch surrounding context (before & after). Defaults to order: 'desc' (latest messages first) and limit: 20. Thinking blocks are omitted by default to save tokens.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "session_id": { "type": "string", "description": "Session UUID to inspect." },
-                    "limit": { "type": "number", "description": "Maximum number of messages/steps to return (defaults to 50)." },
-                    "offset": { "type": "number", "description": "Offset from the beginning of logs (defaults to 0)." },
-                    "ascending": { "type": "boolean", "description": "Chronological order (true, oldest first) or reverse chronological (false, newest first, defaults to true)." },
+                    "query": { "type": "string", "description": "Optional search term to filter messages by content, tool calls, or reasoning. Matches include their chronological index." },
+                    "around_index": { "type": "number", "description": "Fetch surrounding messages centered at this chronological index (e.g. from a prior search match)." },
+                    "context_window": { "type": "number", "description": "Number of surrounding messages before and after when using `around_index` (defaults to 10)." },
+                    "role": { "type": "string", "enum": ["user", "assistant", "system", "tool"], "description": "Filter by message role." },
+                    "order": { "type": "string", "enum": ["desc", "asc"], "description": "Sort order: 'desc' (newest/latest messages first, default) or 'asc' (oldest first)." },
+                    "limit": { "type": "number", "description": "Maximum number of messages/steps to return (defaults to 20, max 100)." },
+                    "offset": { "type": "number", "description": "Offset for pagination (defaults to 0)." },
+                    "ascending": { "type": "boolean", "description": "Legacy alias for order: true for 'asc', false for 'desc'." },
                     "include_thinking": { "type": "boolean", "description": "Whether to include verbose internal reasoning/thinking blocks (defaults to false to conserve tokens)." }
                 },
                 "required": ["session_id"]
@@ -226,49 +231,121 @@ pub fn handle_get_session_logs(
         ));
     }
 
+    let query = arguments
+        .get("query")
+        .and_then(Value::as_str)
+        .map(|q| q.to_lowercase());
+    let around_index = arguments.get("around_index").and_then(Value::as_u64).map(|i| i as usize);
+    let context_window = arguments
+        .get("context_window")
+        .and_then(Value::as_u64)
+        .unwrap_or(10)
+        .clamp(1, 50) as usize;
+    let role_filter = arguments.get("role").and_then(Value::as_str);
     let limit = arguments
         .get("limit")
         .and_then(Value::as_u64)
-        .unwrap_or(50) as usize;
+        .unwrap_or(20)
+        .clamp(1, 100) as usize;
     let offset = arguments
         .get("offset")
         .and_then(Value::as_u64)
         .unwrap_or(0) as usize;
-    let ascending = arguments
-        .get("ascending")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let order_desc = match arguments.get("order").and_then(Value::as_str) {
+        Some("asc") => false,
+        Some("desc") => true,
+        _ => match arguments.get("ascending").and_then(Value::as_bool) {
+            Some(asc) => !asc,
+            None => true, // default to desc: newest/latest first
+        },
+    };
     let include_thinking = arguments
         .get("include_thinking")
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    let mut messages = state
+    let raw_messages = state
         .db
         .list_messages(&session_id)
         .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?;
+    let total_unfiltered = raw_messages.len();
 
-    let total = messages.len();
+    // Attach stable chronological index (0 .. total_unfiltered-1)
+    let indexed_messages: Vec<(usize, crate::db::MessageRecord)> = raw_messages
+        .into_iter()
+        .enumerate()
+        .collect();
 
-    if !ascending {
-        messages.reverse();
+    let mut filtered = Vec::new();
+
+    if let Some(target_idx) = around_index {
+        let start_idx = target_idx.saturating_sub(context_window);
+        let end_idx = (target_idx + context_window + 1).min(total_unfiltered);
+        for &(idx, ref m) in &indexed_messages {
+            if idx >= start_idx && idx < end_idx {
+                filtered.push((idx, m.clone()));
+            }
+        }
+    } else {
+        for (idx, m) in indexed_messages {
+            if let Some(role) = role_filter {
+                let role_matches = match role {
+                    "user" => m.role == mahcode_core::Role::User,
+                    "assistant" => m.role == mahcode_core::Role::Assistant,
+                    "system" => m.role == mahcode_core::Role::System,
+                    "tool" => m.role == mahcode_core::Role::Tool,
+                    _ => false,
+                };
+                if !role_matches {
+                    continue;
+                }
+            }
+
+            if let Some(ref q) = query {
+                let in_content = m.content.to_lowercase().contains(q);
+                let in_thinking = m
+                    .thinking
+                    .as_deref()
+                    .is_some_and(|t| t.to_lowercase().contains(q));
+                let in_tools = serde_json::to_string(&m.tool_calls)
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .contains(q);
+                if !in_content && !in_thinking && !in_tools {
+                    continue;
+                }
+            }
+
+            filtered.push((idx, m));
+        }
     }
 
-    let paged: Vec<_> = messages
+    let match_count = filtered.len();
+
+    if order_desc {
+        filtered.reverse();
+    }
+
+    let paged: Vec<Value> = filtered
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|mut m| {
+        .map(|(idx, mut m)| {
             if !include_thinking {
                 m.thinking = None;
             }
-            m
+            let mut val = serde_json::to_value(m).unwrap_or(Value::Null);
+            if let Value::Object(ref mut map) = val {
+                map.insert("index".to_string(), Value::from(idx as u64));
+            }
+            val
         })
         .collect();
 
     Ok(serde_json::json!({
         "session_id": session_id,
-        "total": total,
+        "total_messages": total_unfiltered,
+        "match_count": match_count,
         "offset": offset,
         "limit": limit,
         "messages": paged
