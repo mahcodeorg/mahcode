@@ -35,29 +35,37 @@
 - **Node.js 20+** (for Web UI development only)
 - **macOS/Linux** (Windows untested)
 
-### Build & Install
+### Automated Installation & Deployment
+
+Use `./deploy.sh` to compile the release binary, install it to `~/.cargo/bin`, configure your preferred TUI shortcut command, and start the daemon in one step:
 
 ```bash
 # Clone
-git clone https://github.com/your-org/mahcode.git
+git clone https://github.com/nchanged/mahcode.git
 cd mahcode
 
-# Build release + debug, install to ~/.cargo/bin/mahcode
-./scripts/daemon.sh build
+# Turnkey deploy with default 'mac' shortcut alias
+./deploy.sh
 
-# Verify
-mahcode --version
-# or via the mac symlink
-mac --version
+# Or customize your CLI/TUI shortcut alias (e.g. 'mc' or 'mahc'):
+./deploy.sh mc
+./deploy.sh mahc
+
+# Or specify custom alias and target directory:
+./deploy.sh mc ~/.local/bin
 ```
 
-The install script creates `~/.cargo/bin/mahcode`. If you have `~/.bin` in PATH, you can also link a short alias (avoid `mc` — conflicts with MinIO Client):
-
+Launch the interactive TUI directly using your chosen command:
 ```bash
-ln -sf ~/.cargo/bin/mahcode ~/.bin/mac
+# Opens the interactive terminal UI
+mc
 # or
-ln -sf ~/.cargo/bin/mahcode ~/.bin/mahc
+mac
+# or
+mahcode tui
 ```
+
+See [`docs/guides/installation.md`](docs/guides/installation.md) for full deployment details and daemon lifecycle options.
 
 ---
 

@@ -1,6 +1,12 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.34 delivered.
+**Current Status:** Phase 10 complete — Unit 10.35 delivered.
+
+**Latest Update (2026-11-07):** Unit 10.35 automates and documents local daemon + TUI deployment with customizable command aliases:
+- Created `./deploy.sh` and `./scripts/deploy.sh` turnkey installer script supporting custom shortcut alias names (`mc`, `mac`, `mahc`, `none`) and custom install directories (auto-detecting `~/.local/bin` and `~/.bin` in `$PATH`).
+- Enhanced `./scripts/daemon.sh` with parameter and environment-variable support (`ALIAS_NAME`, `BIN_DIR`) for `build` and `deploy` commands, including PATH validation and friendly hints.
+- Added comprehensive deployment guide in [`docs/guides/installation.md`](docs/guides/installation.md) covering background daemon lifecycle, TUI launch options, and alias customization.
+- Updated [`README.md`](README.md) Quick Start & Installation sections.
 
 **Latest Update (2026-11-07):** Unit 10.34 fixes automatic compaction visual summary rendering and delivers non-blocking event-driven waiting mechanisms (`wait_for_session` / `wait_idle`):
 - **Automatic Compaction Visual Summary Fix**:

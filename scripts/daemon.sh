@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# mahcode daemon management script
-# Usage: ./scripts/daemon.sh [build|start|stop|restart|status]
+# mahcode daemon management and installation script
+# Usage: ./scripts/daemon.sh [build|start|stop|restart|deploy|status] [alias_name] [bin_dir]
+#
+# Examples:
+#   ./scripts/daemon.sh build                # Build & install to ~/.cargo/bin/mahcode + ~/.local/bin/mac
+#   ./scripts/daemon.sh build mc             # Customize CLI shortcut alias to 'mc'
+#   ./scripts/daemon.sh build mahc ~/.bin    # Customize alias name and target bin directory
+#   ./scripts/daemon.sh deploy mc            # Build, install, link 'mc', and restart daemon
+#   ./scripts/daemon.sh start                # Start daemon in background
+#   ./scripts/daemon.sh stop                 # Stop background daemon
+#   ./scripts/daemon.sh restart              # Restart background daemon
+#   ./scripts/daemon.sh status               # Show daemon process status & health
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$PROJECT_ROOT/target/release/mahcode"
 DEBUG_BIN="$PROJECT_ROOT/target/debug/mahcode"
 CARGO_BIN="$HOME/.cargo/bin/mahcode"
-ALIAS_BIN="$HOME/.bin/mac"
 PORT="${PORT:-4040}"
 HOST="${HOST:-127.0.0.1}"
 DATA_DIR="${MAHCODE_DATA_DIR:-$HOME/.local/share/mahcode}"
@@ -16,16 +25,65 @@ mkdir -p "$DATA_DIR"
 PID_FILE="$DATA_DIR/mahcode-daemon.pid"
 LOG_FILE="$DATA_DIR/mahcode-daemon.log"
 
+resolve_bin_dir() {
+    local requested="${1:-}"
+    if [[ -n "$requested" ]]; then
+        echo "$requested"
+        return 0
+    fi
+    if [[ -n "${BIN_DIR:-}" ]]; then
+        echo "$BIN_DIR"
+        return 0
+    fi
+    if [[ ":$PATH:" == *":$HOME/.local/bin:"* ]]; then
+        echo "$HOME/.local/bin"
+    elif [[ ":$PATH:" == *":$HOME/.bin:"* ]]; then
+        echo "$HOME/.bin"
+    elif [[ -d "$HOME/.local/bin" ]]; then
+        echo "$HOME/.local/bin"
+    elif [[ -d "$HOME/.bin" ]]; then
+        echo "$HOME/.bin"
+    else
+        echo "$HOME/.local/bin"
+    fi
+}
+
+setup_alias() {
+    local alias_name="${1:-${ALIAS_NAME:-mac}}"
+    local target_dir="${2:-${BIN_DIR:-}}"
+
+    if [[ -z "$alias_name" || "$alias_name" == "none" ]]; then
+        echo "==> Skipping shortcut alias creation (alias_name is 'none')."
+        return 0
+    fi
+
+    local bin_dir
+    bin_dir=$(resolve_bin_dir "$target_dir")
+    local alias_path="$bin_dir/$alias_name"
+
+    mkdir -p "$bin_dir"
+    ln -sf "$CARGO_BIN" "$alias_path"
+    echo "==> Created shortcut: $alias_path -> $CARGO_BIN"
+
+    if [[ ":$PATH:" != *":$bin_dir:"* ]]; then
+        echo "==> Notice: '$bin_dir' is not in your current PATH."
+        echo "    Add it to your shell profile (~/.zshrc, ~/.bashrc):"
+        echo "      export PATH=\"$bin_dir:\$PATH\""
+    fi
+}
+
 build() {
+    local alias_name="${1:-${ALIAS_NAME:-mac}}"
+    local bin_dir="${2:-${BIN_DIR:-}}"
+
     echo "==> Building release binary..."
     cargo build --release -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
     echo "==> Building debug binary (so target/debug/mahcode is also fresh)..."
     cargo build -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
     echo "==> Installing to $CARGO_BIN..."
     cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force
-    echo "==> Creating alias $ALIAS_BIN -> $CARGO_BIN..."
-    mkdir -p "$(dirname "$ALIAS_BIN")"
-    ln -sf "$CARGO_BIN" "$ALIAS_BIN"
+
+    setup_alias "$alias_name" "$bin_dir"
     echo "==> Built and installed."
 }
 
@@ -38,13 +96,12 @@ get_pid() {
             return 0
         fi
     fi
-    # The installed binary may be exposed through the `mac` symlink.
-    pgrep -f "(^|/)(mahcode|mac) serve --port $PORT([[:space:]]|$)" | head -n 1 || true
+    # Match any process serving on the daemon port
+    pgrep -f "serve --port $PORT([[:space:]]|$)" | head -n 1 || true
 }
 
 stop() {
     echo "==> Stopping any running mahcode daemon processes..."
-    # Kill by pid file
     if [[ -f "$PID_FILE" ]]; then
         local pid
         pid=$(cat "$PID_FILE" 2>/dev/null || true)
@@ -53,8 +110,7 @@ stop() {
         fi
         rm -f "$PID_FILE"
     fi
-    # Ensure any background serve instances on PORT are terminated
-    pkill -f "mahcode serve.*$PORT" 2>/dev/null || true
+    pkill -f "serve --port $PORT([[:space:]]|$)" 2>/dev/null || true
     sleep 0.5
     echo "==> Daemon stopped."
 }
@@ -68,7 +124,7 @@ start() {
     fi
 
     if [[ ! -f "$BIN" ]]; then
-        build
+        build "${1:-mac}" "${2:-}"
     fi
 
     echo "==> Starting mahcode daemon on http://$HOST:$PORT..."
@@ -95,13 +151,38 @@ start() {
 
 restart() {
     stop
-    start
+    start "${1:-mac}" "${2:-}"
 }
 
 deploy() {
-    build
+    local alias_name="${1:-${ALIAS_NAME:-mac}}"
+    local bin_dir="${2:-${BIN_DIR:-}}"
+
+    build "$alias_name" "$bin_dir"
     stop
-    start
+    start "$alias_name" "$bin_dir"
+
+    local resolved_dir
+    resolved_dir=$(resolve_bin_dir "$bin_dir")
+    echo ""
+    echo "=========================================================="
+    echo "  mahcode daemon + TUI installation complete!"
+    echo "=========================================================="
+    echo "  Daemon:  http://$HOST:$PORT (PID $(get_pid))"
+    echo "  Binary:  $CARGO_BIN"
+    if [[ -n "$alias_name" && "$alias_name" != "none" ]]; then
+        echo "  Command: $resolved_dir/$alias_name"
+        echo ""
+        echo "  Launch the TUI anytime by running:"
+        echo "    $alias_name"
+        echo "    (or: $alias_name tui)"
+    else
+        echo ""
+        echo "  Launch the TUI anytime by running:"
+        echo "    mahcode"
+        echo "    (or: mahcode tui)"
+    fi
+    echo "=========================================================="
 }
 
 status() {
@@ -117,25 +198,44 @@ status() {
 
 case "${1:-status}" in
     build)
-        build
+        build "${2:-}" "${3:-}"
         ;;
     start)
-        start
+        start "${2:-}" "${3:-}"
         ;;
     stop)
         stop
         ;;
     restart)
-        restart
+        restart "${2:-}" "${3:-}"
         ;;
     deploy)
-        deploy
+        deploy "${2:-}" "${3:-}"
         ;;
     status)
         status
         ;;
+    -h|--help|help)
+        echo "mahcode daemon and installation manager"
+        echo ""
+        echo "Usage: $0 {build|start|stop|restart|deploy|status} [alias_name] [bin_dir]"
+        echo ""
+        echo "Commands:"
+        echo "  deploy [alias] [bin_dir]  Build, install binary, setup shortcut, restart daemon"
+        echo "  build  [alias] [bin_dir]  Build and install binary + shortcut without restarting daemon"
+        echo "  start                     Start background daemon if not already running"
+        echo "  stop                      Stop background daemon"
+        echo "  restart                   Restart background daemon"
+        echo "  status                    Check status and health of the daemon"
+        echo ""
+        echo "Options / Environment variables:"
+        echo "  alias_name   Custom CLI/TUI shortcut name (default: 'mac', or 'mc', 'mahc', 'none')"
+        echo "  bin_dir      Custom installation directory (auto-detects ~/.local/bin or ~/.bin)"
+        echo "  PORT         Daemon HTTP port (default: 4040)"
+        echo "  HOST         Daemon bind host (default: 127.0.0.1)"
+        ;;
     *)
-        echo "Usage: $0 {build|start|stop|restart|deploy|status}"
+        echo "Usage: $0 {build|start|stop|restart|deploy|status} [alias_name] [bin_dir]"
         exit 1
         ;;
 esac
