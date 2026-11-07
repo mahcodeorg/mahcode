@@ -17,13 +17,14 @@ use crate::{AppState, ServerError, SessionRecord};
 #[path = "routes_session_api_helpers.rs"]
 mod helpers;
 #[path = "routes_session_api_status.rs"]
-mod status;
+pub(crate) mod status;
 use helpers::{get_or_create_project, resolve_directory, resolve_requested_model};
-use status::{build_status_report, session_tree, status_snapshot};
+use status::{build_status_report, session_tree};
+pub(crate) use status::status_snapshot;
 
 const START_ACK_TIMEOUT: Duration = Duration::from_secs(90);
-const DEFAULT_WAIT_MS: u64 = 30_000;
-const MAX_WAIT_MS: u64 = 90_000;
+const DEFAULT_WAIT_MS: u64 = 60_000;
+const MAX_WAIT_MS: u64 = 600_000;
 const STATUS_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Deserialize)]
@@ -68,6 +69,8 @@ pub struct AnswerQuestionRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct WaitQuery {
+    #[serde(default)]
+    pub timeout: Option<u64>,
     #[serde(default)]
     pub timeout_ms: Option<u64>,
 }
@@ -551,7 +554,11 @@ pub async fn wait_for_session(
     if state.db.get_session(&session_id)?.is_none() {
         return Err(ServerError::NotFoundSession(id));
     }
-    let timeout_ms = query.timeout_ms.unwrap_or(DEFAULT_WAIT_MS).min(MAX_WAIT_MS);
+    let requested_timeout = query
+        .timeout_ms
+        .or_else(|| query.timeout.map(|s| s.saturating_mul(1000)))
+        .unwrap_or(DEFAULT_WAIT_MS);
+    let timeout_ms = requested_timeout.min(MAX_WAIT_MS);
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
     let mut events = state.event_bus.subscribe();
     loop {

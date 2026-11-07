@@ -97,15 +97,19 @@ fn harness() -> Harness {
 
 /// Dispatch a JSON-RPC request through [`handle_mcp_request`] with id `1`.
 fn mcp(state: &AppState, method: &str, params: Option<Value>) -> JsonRpcResponse {
-    handle_mcp_request(
-        state,
-        JsonRpcRequest {
-            jsonrpc: "2.0".to_string(),
-            id: Some(Value::from(1)),
-            method: method.to_string(),
-            params,
-        },
-    )
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(handle_mcp_request(
+            state,
+            JsonRpcRequest {
+                jsonrpc: "2.0".to_string(),
+                id: Some(Value::from(1)),
+                method: method.to_string(),
+                params,
+            },
+        ))
 }
 
 fn result_of(resp: &JsonRpcResponse) -> &Value {
@@ -255,7 +259,7 @@ fn tools_list() {
         .get("tools")
         .and_then(Value::as_array)
         .expect("tools is an array");
-    assert_eq!(tools.len(), 10);
+    assert_eq!(tools.len(), 12);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|t| t.get("name").and_then(Value::as_str))
@@ -269,6 +273,8 @@ fn tools_list() {
         "create_session",
         "send_message",
         "get_session_status",
+        "wait_for_session",
+        "wait_idle",
         "get_models",
         "register_model",
     ] {
@@ -607,6 +613,48 @@ async fn post_api_mcp_route_serves_json_rpc() {
     assert_eq!(resp.id, Some(Value::from(7)));
     assert_eq!(resp.result, Some(serde_json::json!({})));
     assert!(resp.error.is_none());
+}
+
+#[test]
+fn tool_wait_for_session_on_idle_returns_immediately() {
+    let harness = harness();
+    let session_id = SessionId::new();
+    harness
+        .state
+        .db
+        .insert_session(&Session {
+            id: session_id,
+            project_id: TEST_PROJECT_ID.to_string(),
+            parent_session_id: None,
+            agent: "Code".to_string(),
+            title: Some("idle session".to_string()),
+            status: SessionStatus::Idle,
+            messages: Vec::new(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .expect("seed session");
+
+    let resp = mcp(
+        &harness.state,
+        "tools/call",
+        Some(serde_json::json!({
+            "name": "wait_for_session",
+            "arguments": {
+                "session_id": session_id.to_string(),
+                "timeout_seconds": 2
+            }
+        })),
+    );
+
+    let res = result_of(&resp);
+    assert_eq!(
+        res.get("session_id").and_then(Value::as_str),
+        Some(session_id.to_string().as_str())
+    );
+    assert_eq!(res.get("status").and_then(Value::as_str), Some("idle"));
+    assert_eq!(res.get("processing").and_then(Value::as_bool), Some(false));
+    assert_eq!(res.get("timed_out").and_then(Value::as_bool), Some(false));
 }
 
 // ---------------------------------------------------------------------------

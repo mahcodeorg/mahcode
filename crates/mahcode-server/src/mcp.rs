@@ -116,7 +116,7 @@ fn ok_response(id: Option<Value>, result: Value) -> JsonRpcResponse {
 ///
 /// This is the protocol core: it is synchronous and has no Axum
 /// dependencies, so it can be unit-tested directly without an HTTP stack.
-pub fn handle_mcp_request(state: &AppState, request: JsonRpcRequest) -> JsonRpcResponse {
+pub async fn handle_mcp_request(state: &AppState, request: JsonRpcRequest) -> JsonRpcResponse {
     let id = request.id;
     let result = match request.method.as_str() {
         "initialize" => Ok(handle_initialize()),
@@ -135,7 +135,7 @@ pub fn handle_mcp_request(state: &AppState, request: JsonRpcRequest) -> JsonRpcR
         },
         "tools/list" => Ok(handle_tools_list()),
         "tools/call" => match request.params.as_ref() {
-            Some(params) => handle_tools_call(state, params),
+            Some(params) => handle_tools_call(state, params).await,
             None => {
                 return error_response(
                     id,
@@ -289,7 +289,7 @@ fn handle_tools_list() -> Value {
 }
 
 /// `tools/call` — invoke one of the embedded debugging tools.
-fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, MethodError> {
+async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, MethodError> {
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| {
         (
             ERR_INVALID_PARAMS,
@@ -310,7 +310,10 @@ fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, MethodEr
         "search_sessions" => crate::mcp_tools::handle_search_sessions(state, &arguments),
         "get_session_logs" => crate::mcp_tools::handle_get_session_logs(state, &arguments),
         "create_session" => crate::mcp_tools::handle_create_session(state, &arguments),
-        "send_message" => crate::mcp_tools::handle_send_message(state, &arguments),
+        "send_message" => crate::mcp_tools::handle_send_message(state, &arguments).await,
+        "wait_for_session" | "wait_idle" => {
+            crate::mcp_tools::handle_wait_for_session(state, &arguments).await
+        }
         "get_session_status" => crate::mcp_tools::handle_get_session_status(state, &arguments),
         "get_models" => crate::mcp_tools::handle_get_models(state, &arguments),
         "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
@@ -534,7 +537,7 @@ pub async fn mcp_handler(
     State(state): State<AppState>,
     JsonExtractor(request): JsonExtractor<JsonRpcRequest>,
 ) -> Json<JsonRpcResponse> {
-    Json(handle_mcp_request(&state, request))
+    Json(handle_mcp_request(&state, request).await)
 }
 
 // ---------------------------------------------------------------------------

@@ -473,12 +473,14 @@ async fn compact_publishes_compaction_completed_event() {
             compacted_message_count,
             tokens_before,
             tokens_after,
+            summary,
         } => {
             assert_eq!(event_session_id, session.id);
             assert_eq!(original_message_count, result.original_message_count);
             assert_eq!(compacted_message_count, result.compacted_message_count);
             assert_eq!(tokens_before, result.tokens_before);
             assert_eq!(tokens_after, result.tokens_after);
+            assert!(summary.is_some());
         }
         other => panic!("expected CompactionCompleted event, got {other:?}"),
     }

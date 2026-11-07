@@ -414,8 +414,14 @@ impl App {
                         session_id,
                         tokens_before,
                         tokens_after,
+                        summary,
                         ..
                     } => {
+                        if let Some(ref summary_text) = summary {
+                            if !summary_text.trim().is_empty() {
+                                self.append_compaction_summary(session_id, summary_text);
+                            }
+                        }
                         self.append_compaction_divider(session_id, "--- Compaction Completed ---");
                         self.status_hint = Some(format!(
                             "✓ Context compacted ({tokens_before} → {tokens_after} tokens)"

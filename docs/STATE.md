@@ -1,6 +1,18 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.31 delivered.
+**Current Status:** Phase 10 complete — Unit 10.34 delivered.
+
+**Latest Update (2026-11-07):** Unit 10.34 fixes automatic compaction visual summary rendering and delivers non-blocking event-driven waiting mechanisms (`wait_for_session` / `wait_idle`):
+- **Automatic Compaction Visual Summary Fix**:
+  - In `crates/mahcode-cli/src/transcript_hydration.rs`: When hydrating system `<conversation-checkpoint>` records (in both main transcript and child views), if not preceded by an explicit visual assistant card, automatically hydrate a synthetic `TranscriptItem::Assistant` with the clean summary.
+  - In `checkpoint_divider_positions`: Enclose the synthesized summary card with `--- Compaction Started ---` and `--- Compaction Completed ---` dividers so summary text always renders cleanly between them rather than showing stacked empty dividers.
+  - In `crates/mahcode-agent/src/runner_compaction.rs`: Persist a visual `Role::Assistant` summary message alongside the `<conversation-checkpoint>` anchor on automatic compaction, matching manual `/compact` behavior.
+  - In `crates/mahcode-core/src/event.rs` & `mahcode-tui`: Extended `SystemEvent::CompactionCompleted` to carry `summary: Option<String>` so live auto-compaction displays the synthesized summary in the TUI without awaiting a full refresh.
+- **Event-Driven Session Waiting (`wait_for_session` / `wait_idle`)**:
+  - In `crates/mahcode-server/src/mcp_tools.rs`: Added `wait_for_session` and `wait_idle` MCP tools that subscribe to `state.event_bus` and wake up instantly when the session completes, halts for a question, or faults, returning the final status, processing flag, question object, subagent counts, and latest assistant response without tight client polling.
+  - Extended `send_message` with `wait: true` to use non-blocking event-bus waiting.
+  - Supported `timeout_seconds` (up to 600s / 10 minutes) and `timeout_ms` across both MCP tools and REST endpoints (`/api/v1/sessions/{id}/wait` and `/api/v1/sessions/{id}/wait_idle`).
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (1,000+ tests passing), `cargo clippy --workspace -- -D warnings`, and file line cap audit pass cleanly.
 
 **Latest Update (2026-11-07):** Unit 10.33 delivers first-class inbound MCP server capabilities for agent-to-agent interactions:
 - Added comprehensive native MCP tools in `mahcode-server/src/mcp_tools.rs`:

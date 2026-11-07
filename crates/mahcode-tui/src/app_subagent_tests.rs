@@ -49,6 +49,7 @@ fn child_compaction_events_append_lifecycle_dividers_to_child_transcript() {
             compacted_message_count: 1,
             tokens_before: 1_000,
             tokens_after: 200,
+            summary: None,
         }),
         &sender,
     );

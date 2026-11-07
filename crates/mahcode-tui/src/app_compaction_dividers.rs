@@ -61,6 +61,36 @@ impl App {
         dividers.push((history_index, text.to_string()));
     }
 
+    /// Appends a synthesized compaction summary assistant card if one was not
+    /// already added (e.g. via live streaming).
+    #[doc(hidden)]
+    pub fn append_compaction_summary(&mut self, session_id: SessionId, summary: &str) {
+        let transcript = if self.active_session_id == Some(session_id) {
+            Some(&mut self.transcript)
+        } else {
+            self.subagent_views
+                .get_mut(&session_id)
+                .map(|view| &mut view.transcript)
+        };
+        let Some(transcript) = transcript else {
+            return;
+        };
+
+        if let Some(TranscriptItem::Assistant { content, .. }) = transcript.items().last() {
+            if content.trim() == summary.trim() {
+                return;
+            }
+        }
+
+        let item = TranscriptItem::Assistant {
+            content: summary.to_string(),
+            thinking: None,
+            tools: Vec::new(),
+            duration: None,
+        };
+        transcript.push(item);
+    }
+
     /// Reapplies this session's in-memory markers after persisted history
     /// replaces the transcript during reconciliation.
     #[doc(hidden)]

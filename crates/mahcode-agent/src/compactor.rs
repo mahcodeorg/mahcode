@@ -343,6 +343,7 @@ impl ContextCompactor {
                 compacted_message_count: result.compacted_message_count,
                 tokens_before: result.tokens_before,
                 tokens_after: result.tokens_after,
+                summary: Some(clean_summary),
             });
         }
 

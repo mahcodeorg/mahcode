@@ -216,6 +216,10 @@ fn build_unprotected_router(state: AppState) -> Router {
             "/api/v1/sessions/{id}/wait",
             get(crate::routes_session_api::wait_for_session),
         )
+        .route(
+            "/api/v1/sessions/{id}/wait_idle",
+            get(crate::routes_session_api::wait_for_session),
+        )
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
         .route("/api/sessions/{id}/skills", get(list_session_skills))

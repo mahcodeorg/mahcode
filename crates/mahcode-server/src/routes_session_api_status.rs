@@ -5,7 +5,7 @@ use crate::{AppState, ServerError, SessionRecord};
 
 use super::{AgentCounts, AgentStatus, PendingQuestion, SessionStatusReport};
 
-pub(super) fn status_snapshot(
+pub(crate) fn status_snapshot(
     state: &AppState,
     session_id: SessionId,
 ) -> Result<SessionStatusReport, ServerError> {

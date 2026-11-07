@@ -141,19 +141,20 @@ async fn automatic_compaction_persists_checkpoint_and_injects_continuation() {
             .any(|message| { message.content == "core profile instruction" })
     );
     let persisted = persisted.lock().unwrap();
-    assert_eq!(persisted.len(), 2);
-    assert!(
-        persisted[0]
-            .content
-            .starts_with("<conversation-checkpoint>")
-    );
-    assert_eq!(persisted[0].role, mahcode_core::Role::System);
+    assert_eq!(persisted.len(), 3);
+    assert_eq!(persisted[0].role, mahcode_core::Role::Assistant);
     assert!(
         persisted[1]
             .content
-            .contains("Automatic context compaction occurred")
+            .starts_with("<conversation-checkpoint>")
     );
     assert_eq!(persisted[1].role, mahcode_core::Role::System);
+    assert!(
+        persisted[2]
+            .content
+            .contains("Automatic context compaction occurred")
+    );
+    assert_eq!(persisted[2].role, mahcode_core::Role::System);
     assert!(
         runner
             .messages()

@@ -238,6 +238,9 @@ pub enum SystemEvent {
         tokens_before: usize,
         /// Estimated token count after compaction.
         tokens_after: usize,
+        /// Optional clean markdown summary text synthesized during compaction.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
     },
     /// A runner turn completed for a session; the TUI finalizes its animation.
     TurnCompleted {

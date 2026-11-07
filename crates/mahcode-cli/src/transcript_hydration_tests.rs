@@ -113,6 +113,44 @@ fn cold_transcript_hydration_reconstructs_manual_compaction_dividers() {
 }
 
 #[test]
+fn cold_transcript_hydration_reconstructs_automatic_compaction_with_synthesized_summary() {
+    let session_id = SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(session_id);
+    let messages = vec![
+        message(session_id, Role::User, "question", json!({})),
+        message(
+            session_id,
+            Role::System,
+            "<conversation-checkpoint>\nauto condensed summary\n</conversation-checkpoint>",
+            json!({}),
+        ),
+        message(session_id, Role::Assistant, "next reply", json!({})),
+    ];
+
+    populate_transcript_from_messages_deferred_reports(
+        &mut app,
+        messages,
+        &std::collections::HashSet::new(),
+    );
+
+    let transcript = app.transcript.items();
+    assert!(matches!(&transcript[0], TranscriptItem::User(text) if text == "question"));
+    assert!(
+        matches!(&transcript[1], TranscriptItem::System(text) if text == "--- Compaction Started ---")
+    );
+    assert!(
+        matches!(&transcript[2], TranscriptItem::Assistant { content, .. } if content == "auto condensed summary")
+    );
+    assert!(
+        matches!(&transcript[3], TranscriptItem::System(text) if text == "--- Compaction Completed ---")
+    );
+    assert!(
+        matches!(&transcript[4], TranscriptItem::Assistant { content, .. } if content == "next reply")
+    );
+}
+
+#[test]
 fn cold_child_hydration_reconstructs_compaction_dividers() {
     let child_id = SessionId::new();
     let mut app = App::new();
@@ -168,7 +206,10 @@ fn cold_transcript_hydration_marks_automatic_checkpoint_boundary() {
         matches!(&transcript[1], TranscriptItem::System(text) if text == "--- Compaction Started ---")
     );
     assert!(
-        matches!(&transcript[2], TranscriptItem::System(text) if text == "--- Compaction Completed ---")
+        matches!(&transcript[2], TranscriptItem::Assistant { content, .. } if content == "automatic summary")
+    );
+    assert!(
+        matches!(&transcript[3], TranscriptItem::System(text) if text == "--- Compaction Completed ---")
     );
 }
 

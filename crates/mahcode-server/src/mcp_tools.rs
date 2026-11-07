@@ -77,9 +77,36 @@ pub fn tools_catalog() -> Vec<Value> {
                     "content": { "type": "string", "description": "User prompt or instruction content." },
                     "model": { "type": "string", "description": "Optional model override for this turn." },
                     "wait": { "type": "boolean", "description": "Whether to wait for the agent turn to finish processing (defaults to false)." },
-                    "timeout_ms": { "type": "number", "description": "Maximum timeout in milliseconds if wait is true (defaults to 30000, max 90000)." }
+                    "timeout_ms": { "type": "number", "description": "Maximum timeout in milliseconds if wait is true (defaults to 60000, max 600000)." },
+                    "timeout_seconds": { "type": "number", "description": "Maximum timeout in seconds if wait is true (defaults to 60, max 600)." }
                 },
                 "required": ["session_id", "content"]
+            }
+        }),
+        serde_json::json!({
+            "name": "wait_for_session",
+            "description": "Wait for a session to complete processing (turn completed or idle status), returning the final completion report, duration, and the latest assistant response message. Uses event bus notification instead of polling. Can specify timeout_seconds up to 600s (defaults to 60s).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string", "description": "Session UUID to wait on." },
+                    "timeout_seconds": { "type": "number", "description": "Maximum seconds to wait (defaults to 60, max 600)." },
+                    "timeout_ms": { "type": "number", "description": "Maximum milliseconds to wait (defaults to 60000, max 600000)." }
+                },
+                "required": ["session_id"]
+            }
+        }),
+        serde_json::json!({
+            "name": "wait_idle",
+            "description": "Alias for wait_for_session: wait until the session is idle/completed or timed out.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string", "description": "Session UUID to wait on." },
+                    "timeout_seconds": { "type": "number", "description": "Maximum seconds to wait (defaults to 60, max 600)." },
+                    "timeout_ms": { "type": "number", "description": "Maximum milliseconds to wait (defaults to 60000, max 600000)." }
+                },
+                "required": ["session_id"]
             }
         }),
         serde_json::json!({
@@ -426,7 +453,97 @@ pub fn handle_create_session(
     Ok(serde_json::to_value(record).unwrap_or_default())
 }
 
-pub fn handle_send_message(
+pub async fn wait_session_until_idle(
+    state: &AppState,
+    session_id: SessionId,
+    timeout_ms: u64,
+) -> Result<Value, MethodError> {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+    let mut events = state.event_bus.subscribe();
+    let poll_interval = Duration::from_millis(250);
+
+    loop {
+        let report = match crate::routes_session_api::status_snapshot(state, session_id) {
+            Ok(rep) => rep,
+            Err(e) => return Err((ERR_INTERNAL_ERROR, e.to_string(), None)),
+        };
+
+        if !report.processing || report.question.is_some() {
+            return Ok(serde_json::json!({
+                "session_id": session_id,
+                "status": report.status,
+                "processing": report.processing,
+                "timed_out": false,
+                "latest_result": report.result,
+                "question": report.question,
+                "agents": report.agents,
+            }));
+        }
+
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Ok(serde_json::json!({
+                "session_id": session_id,
+                "status": report.status,
+                "processing": report.processing,
+                "timed_out": true,
+                "latest_result": report.result,
+                "question": report.question,
+                "agents": report.agents,
+            }));
+        }
+
+        let wait_for = (deadline - now).min(poll_interval);
+        match tokio::time::timeout(wait_for, events.recv()).await {
+            Ok(Ok(_)) | Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) | Err(_) => {}
+        }
+    }
+}
+
+pub async fn handle_wait_for_session(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let session_id_str = require_str(arguments, "session_id")?;
+    let session_id = SessionId::from_str(session_id_str).map_err(|_| {
+        (
+            ERR_INVALID_PARAMS,
+            format!("invalid session_id: {session_id_str}"),
+            None,
+        )
+    })?;
+
+    if state
+        .db
+        .get_session(&session_id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
+        .is_none()
+    {
+        return Err((
+            ERR_INVALID_PARAMS,
+            format!("session not found: {session_id}"),
+            None,
+        ));
+    }
+
+    let timeout_ms = arguments
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            arguments
+                .get("timeout_seconds")
+                .or_else(|| arguments.get("timeout"))
+                .and_then(Value::as_u64)
+                .map(|s| s.saturating_mul(1000))
+        })
+        .unwrap_or(60_000)
+        .min(600_000);
+
+    wait_session_until_idle(state, session_id, timeout_ms).await
+}
+
+pub async fn handle_send_message(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
 ) -> Result<Value, MethodError> {
@@ -464,8 +581,15 @@ pub fn handle_send_message(
     let timeout_ms = arguments
         .get("timeout_ms")
         .and_then(Value::as_u64)
-        .unwrap_or(30_000)
-        .min(90_000);
+        .or_else(|| {
+            arguments
+                .get("timeout_seconds")
+                .or_else(|| arguments.get("timeout"))
+                .and_then(Value::as_u64)
+                .map(|s| s.saturating_mul(1000))
+        })
+        .unwrap_or(60_000)
+        .min(600_000);
 
     let message_id = MessageId::new();
     let dispatch_state = state.clone();
@@ -485,33 +609,8 @@ pub fn handle_send_message(
     });
 
     if wait {
-        let deadline = std::time::Instant::now() + Duration::from_millis(timeout_ms);
-        let mut timed_out = false;
-        loop {
-            if std::time::Instant::now() >= deadline {
-                timed_out = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-            if let Ok(Some(s)) = state.db.get_session(&session_id) {
-                if s.status != SessionStatus::Running {
-                    break;
-                }
-            }
-        }
-
-        let activity = state
-            .db
-            .session_activity_summary(&session_id)
-            .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
-
-        return Ok(serde_json::json!({
-            "session_id": session_id,
-            "message_id": message_id,
-            "status": if timed_out { "running" } else { "completed" },
-            "timed_out": timed_out,
-            "latest_result": activity.latest_result
-        }));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        return wait_session_until_idle(state, session_id, timeout_ms).await;
     }
 
     Ok(serde_json::json!({

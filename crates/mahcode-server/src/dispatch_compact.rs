@@ -394,7 +394,7 @@ async fn dispatch_compact_locked(
 
         // 1. Persist the visual Assistant compaction message (with thinking trace)
         //    so reloading the session later keeps the summary visible in the transcript.
-        let mut visual_msg = Message::assistant(session_id, clean_summary);
+        let mut visual_msg = Message::assistant(session_id, clean_summary.clone());
         visual_msg.id = message_id;
         if !thinking_buf.trim().is_empty() {
             visual_msg.thinking = Some(thinking_buf);
@@ -445,6 +445,7 @@ async fn dispatch_compact_locked(
             compacted_message_count: 1,
             tokens_before,
             tokens_after,
+            summary: Some(clean_summary),
         });
         continue_after_compaction = watchdog_validation.is_some();
     }

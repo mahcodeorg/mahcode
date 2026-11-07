@@ -103,6 +103,7 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             compacted_message_count: 6,
             tokens_before: 42_000,
             tokens_after: 12_000,
+            summary: Some("Compacted summary".to_string()),
         },
         SystemEvent::WatchdogStatus {
             session_id,

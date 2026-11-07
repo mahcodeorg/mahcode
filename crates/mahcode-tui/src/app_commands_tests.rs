@@ -390,6 +390,7 @@ fn slash_compact_sends_compact_ws_command_streams_summary_and_preserves_session_
             compacted_message_count: 1,
             tokens_before: 15_700,
             tokens_after: 420,
+            summary: None,
         }),
         &sender,
     );

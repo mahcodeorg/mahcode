@@ -71,21 +71,39 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
     let mut completed_children = completed_subagent_reports(&messages);
     completed_children.retain(|child_id, _| !catalog_running_children.contains(child_id));
     for message in messages {
-        if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
-        {
-            // Checkpoints summarize context for future requests; their
-            // estimated size is not provider-reported session usage.
-            continue;
-        }
-        if message.role == Role::System && is_visible_watchdog_note(&message.content) {
-            let (kind, body) = parse_watchdog_note(&message.content);
-            app.transcript.push(TranscriptItem::Watchdog {
-                thinking: None,
-                message: Some(body),
-                kind: Some(kind),
-                duration: None,
-            });
-            continue;
+        if message.role == Role::System {
+            if is_visible_watchdog_note(&message.content) {
+                let (kind, body) = parse_watchdog_note(&message.content);
+                app.transcript.push(TranscriptItem::Watchdog {
+                    thinking: None,
+                    message: Some(body),
+                    kind: Some(kind),
+                    duration: None,
+                });
+                continue;
+            }
+            if let Some(summary) = message
+                .content
+                .strip_prefix("<conversation-checkpoint>")
+                .and_then(|text| text.strip_suffix("</conversation-checkpoint>"))
+            {
+                let clean = summary.trim();
+                let already_has_visual = app.transcript.items().last().is_some_and(|item| {
+                    match item {
+                        TranscriptItem::Assistant { content, .. } => content.trim() == clean,
+                        _ => false,
+                    }
+                });
+                if !already_has_visual && !clean.is_empty() {
+                    app.transcript.push(TranscriptItem::Assistant {
+                        content: clean.to_string(),
+                        thinking: None,
+                        tools: Vec::new(),
+                        duration: None,
+                    });
+                }
+                continue;
+            }
         }
         if message.role == Role::Assistant
             && let Some(usage) = message.token_usage.as_ref()
@@ -298,8 +316,28 @@ pub(crate) fn populate_child_view_from_messages(
     let mut usage = TokenUsage::default();
     let mut current_prompt_input_tokens = None;
     for message in messages {
-        if message.role == Role::System && message.content.starts_with("<conversation-checkpoint>")
-        {
+        if message.role == Role::System {
+            if let Some(summary) = message
+                .content
+                .strip_prefix("<conversation-checkpoint>")
+                .and_then(|text| text.strip_suffix("</conversation-checkpoint>"))
+            {
+                let clean = summary.trim();
+                let already_has_visual = items.last().is_some_and(|item| {
+                    match item {
+                        TranscriptItem::Assistant { content, .. } => content.trim() == clean,
+                        _ => false,
+                    }
+                });
+                if !already_has_visual && !clean.is_empty() {
+                    items.push(TranscriptItem::Assistant {
+                        content: clean.to_string(),
+                        thinking: None,
+                        tools: Vec::new(),
+                        duration: None,
+                    });
+                }
+            }
             continue;
         }
         if let Some(tokens) = message.token_usage {
@@ -379,16 +417,21 @@ fn checkpoint_divider_positions(messages: &[MessageRecord]) -> Vec<(usize, &'sta
             let has_visual_summary = previous_role == Some(Role::Assistant)
                 && previous_assistant.is_some_and(|content: &str| content.trim() == summary.trim())
                 && previous_assistant_index == visible_count.checked_sub(1);
+            let has_summary_text = !summary.trim().is_empty();
             let marker_index = if has_visual_summary {
                 previous_assistant_index.expect("checked above")
             } else {
                 visible_count
             };
+            let summary_card_present = has_visual_summary || has_summary_text;
             positions.push((marker_index, "--- Compaction Started ---"));
             positions.push((
-                marker_index + usize::from(has_visual_summary),
+                marker_index + usize::from(summary_card_present),
                 "--- Compaction Completed ---",
             ));
+            if !has_visual_summary && has_summary_text {
+                visible_count += 1;
+            }
             previous_role = Some(Role::System);
             previous_assistant = None;
             previous_assistant_index = None;

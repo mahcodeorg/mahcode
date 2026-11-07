@@ -170,8 +170,21 @@ impl SessionRunner {
             self.compaction_diagnostic("automatic compaction produced no checkpoint anchor".into());
             return self.validate_request_or_return(request, ephemeral_turn);
         };
+
+        let clean_summary = checkpoint_message
+            .content
+            .strip_prefix("<conversation-checkpoint>")
+            .and_then(|text| text.strip_suffix("</conversation-checkpoint>"))
+            .unwrap_or(&checkpoint_message.content)
+            .trim()
+            .to_string();
+        let visual_summary = Message::assistant(self.session.id, clean_summary.clone());
+
         if let Some(persist) = &self.checkpoint_persister {
-            if let Err(error) = persist(&candidate_messages) {
+            let mut persisted_bundle = Vec::with_capacity(1 + candidate_messages.len());
+            persisted_bundle.push(visual_summary.clone());
+            persisted_bundle.extend(candidate_messages.clone());
+            if let Err(error) = persist(&persisted_bundle) {
                 self.compaction_diagnostic(format!(
                     "automatic compaction checkpoint was not activated because persistence failed: {error}"
                 ));
@@ -189,6 +202,7 @@ impl SessionRunner {
         // transcript/persistence snapshot for restart recovery, but do not
         // resend it on subsequent tool or assistant requests in this run.
         self.context_assembler.consume_compaction_continuation();
+        self.record_transcript_only(visual_summary);
         self.record_transcript_only(checkpoint_message);
         self.record_transcript_only(continuation);
         let _ = self.event_bus.publish(SystemEvent::CompactionCompleted {
@@ -197,6 +211,7 @@ impl SessionRunner {
             compacted_message_count: result.compacted_message_count,
             tokens_before: current_tokens,
             tokens_after: candidate_tokens,
+            summary: Some(clean_summary),
         });
         Ok(candidate_request)
     }
