@@ -393,19 +393,20 @@ fn composer_delete_keys_preserve_text_and_empty_plain_delete_triggers_delete() {
     assert!(app.active_modal.is_none());
     assert!(app.input.buffer.is_empty());
 
-    // Plain delete with empty composer triggers delete
+    // Plain delete with empty composer does NOT trigger delete (BUG-002)
     app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender);
-    assert_eq!(app.pending_delete_confirmation, Some(target.id));
-    assert!(is_delete_modal(&app));
+    assert!(app.pending_delete_confirmation.is_none());
+    assert!(app.active_modal.is_none());
 }
 
 #[test]
-fn command_backspace_opens_delete_confirmation_without_sidebar_list_focus() {
+fn list_focus_command_backspace_opens_delete_confirmation() {
     let mut app = App::new();
     let target = session("selected session", "/p", "idle");
     app.available_sessions.push(target.clone());
     app.sidebar_selected_session = Some(target.id);
     app.sidebar_visible = true;
+    app.sidebar_list_focused = true;
     *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
 
@@ -413,7 +414,6 @@ fn command_backspace_opens_delete_confirmation_without_sidebar_list_focus() {
     assert_eq!(app.pending_delete_confirmation, Some(target.id));
     assert_eq!(app.modal_selected, 0, "Yes remains the default choice");
     assert!(app.input.buffer.is_empty());
-    assert!(!app.sidebar_list_focused);
 }
 
 #[test]
@@ -520,7 +520,7 @@ fn command_backspace_with_composer_text_keeps_line_delete_behavior() {
 }
 
 #[test]
-fn empty_composer_shortcuts_trigger_delete_when_sidebar_is_closed() {
+fn empty_composer_shortcuts_do_not_trigger_delete() {
     let mut app = App::new();
     let target = session("active session", "/p", "idle");
     app.active_session_id = Some(target.id);
@@ -529,12 +529,12 @@ fn empty_composer_shortcuts_trigger_delete_when_sidebar_is_closed() {
     app.sidebar_list_focused = false;
 
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
-    assert_eq!(app.pending_delete_confirmation, Some(target.id));
-    app.active_modal = None;
-    app.pending_delete_confirmation = None;
+    assert_eq!(app.pending_delete_confirmation, None);
+    assert!(app.active_modal.is_none());
 
     app.handle_key_event(key(KeyCode::Char('u'), KeyModifiers::CONTROL), &sender());
-    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+    assert_eq!(app.pending_delete_confirmation, None);
+    assert!(app.active_modal.is_none());
 }
 
 #[test]
@@ -545,7 +545,8 @@ fn request_delete_falls_back_to_session_title_when_session_not_in_catalog() {
     app.session_title = "Active Work Session".into();
     app.sidebar_visible = false;
 
-    app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
+    // Direct request_delete triggers the modal with fallback title
+    super::request_delete(&mut app, target);
 
     assert_eq!(app.pending_delete_confirmation, Some(target));
     if let Some(TuiModal::Question(question)) = &app.active_modal {
@@ -556,7 +557,7 @@ fn request_delete_falls_back_to_session_title_when_session_not_in_catalog() {
 }
 
 #[test]
-fn plain_backspace_and_plain_delete_trigger_session_deletion() {
+fn plain_backspace_and_plain_delete_do_not_delete_from_empty_composer() {
     let mut app = App::new();
     let target = session("focused session", "/p", "idle");
     app.available_sessions.push(target.clone());
@@ -564,18 +565,16 @@ fn plain_backspace_and_plain_delete_trigger_session_deletion() {
     app.sidebar_visible = true;
     *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
 
-    // In chat with empty composer: Backspace triggers delete
+    // In chat with empty composer: Backspace does NOT trigger delete (BUG-002 fix)
     app.sidebar_list_focused = false;
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender());
-    assert_eq!(app.pending_delete_confirmation, Some(target.id));
-    app.active_modal = None;
-    app.pending_delete_confirmation = None;
+    assert_eq!(app.pending_delete_confirmation, None);
+    assert!(app.active_modal.is_none());
 
-    // In chat with empty composer: Delete triggers delete
+    // In chat with empty composer: Delete does NOT trigger delete
     app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender());
-    assert_eq!(app.pending_delete_confirmation, Some(target.id));
-    app.active_modal = None;
-    app.pending_delete_confirmation = None;
+    assert_eq!(app.pending_delete_confirmation, None);
+    assert!(app.active_modal.is_none());
 
     // In session list: Backspace and 'd' trigger delete
     app.sidebar_list_focused = true;
@@ -625,7 +624,7 @@ fn focused_list_delete_survives_missing_cached_geometry_and_cmd_backspace() {
 }
 
 #[test]
-fn control_h_backspace_encoding_deletes_with_empty_chat_focus() {
+fn control_h_backspace_encoding_does_not_delete_with_empty_chat_focus() {
     let mut app = App::new();
     let target = session("focused session", "/p", "idle");
     app.active_session_id = Some(target.id);
@@ -633,7 +632,8 @@ fn control_h_backspace_encoding_deletes_with_empty_chat_focus() {
     app.sidebar_visible = true;
     *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
     app.handle_key_event(key(KeyCode::Char('h'), KeyModifiers::SUPER), &sender());
-    assert_eq!(app.pending_delete_confirmation, Some(target.id));
+    assert_eq!(app.pending_delete_confirmation, None);
+    assert!(app.active_modal.is_none());
 
     let mut composer = App::new();
     composer.input.insert_str("preserve this");

@@ -151,13 +151,31 @@ impl InputState {
         let text = normalized.as_str();
         let line_count = text.lines().count().max(1);
         let should_compact = line_count >= 5 || text.chars().count() >= 240;
-        let kind = if is_image_reference(text) {
+        let is_image = is_image_reference(text);
+        let kind = if is_image {
             Some(PastedKind::Image)
         } else if should_compact {
             Some(PastedKind::Text { lines: line_count })
         } else {
             None
         };
+
+        // When inserting a badge (e.g. PastedKind::Image or compact text), ensure
+        // there is surrounding space so text typed right before or right after
+        // does not fuse with the badge path or token.
+        if kind.is_some() {
+            let needs_leading_space = self.cursor > 0
+                && self
+                    .buffer
+                    .chars()
+                    .take(self.cursor)
+                    .last()
+                    .is_some_and(|c| !c.is_whitespace());
+            if needs_leading_space {
+                self.insert_char(' ');
+            }
+        }
+
         let start = self.cursor;
         self.insert_str(text);
         if let Some(kind) = kind {
@@ -168,6 +186,9 @@ impl InputState {
                 original: text.to_string(),
             });
             self.pasted_ranges.sort_by_key(|range| range.start);
+
+            // Always pad with a trailing space after a badge
+            self.insert_char(' ');
         }
     }
 
@@ -310,14 +331,40 @@ impl InputState {
 
     /// Deletes from the cursor back to the start of the current or previous word
     /// (Option+Backspace / Alt+Backspace / Ctrl+W).
+    ///
+    /// Defines a word boundary as whitespace: deletes everything back to and including
+    /// the preceding space (ignoring punctuation so words like `foo,bar` delete in one press).
     pub fn delete_word_left(&mut self) {
         if self.cursor == 0 {
             return;
         }
         let old_cursor = self.cursor;
-        self.cursor_word_left();
-        let new_cursor = self.cursor;
+        let prefix = &self.buffer[..self.cursor];
+        // 1. Skip trailing whitespace backwards
+        let non_ws = prefix.rfind(|c: char| !c.is_whitespace());
+        let end_of_chunk = match non_ws {
+            Some(idx) => idx,
+            None => {
+                // Entire prefix is whitespace: delete it all
+                self.remove_range(0, old_cursor);
+                self.cursor = 0;
+                return;
+            }
+        };
+        // 2. Find start of the word/chunk: back to the nearest space (or beginning of line)
+        let before_chunk = &prefix[..=end_of_chunk];
+        let new_cursor = match before_chunk.rfind(char::is_whitespace) {
+            Some(space_idx) => {
+                let mut pos = space_idx + 1;
+                while pos < self.buffer.len() && !self.buffer.is_char_boundary(pos) {
+                    pos += 1;
+                }
+                pos
+            }
+            None => 0,
+        };
         self.remove_range(new_cursor, old_cursor);
+        self.cursor = new_cursor;
     }
 
     /// Deletes from the cursor back to the beginning of the line (Cmd+Backspace / Ctrl+U).

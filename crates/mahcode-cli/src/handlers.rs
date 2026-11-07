@@ -523,6 +523,7 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
                                     app.git_branch.clear();
                                 }
                                 app.active_session_id = Some(session_id);
+                                app.sidebar_selected_session = Some(session_id);
                                 app.session_title = "Interactive Session".to_string();
                                 app.pending_session_switch = Some(session_id);
                                 if let Some(model_id) = app.pending_new_session_model.take() {

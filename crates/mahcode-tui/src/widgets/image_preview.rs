@@ -23,7 +23,7 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
             let prefix = &text[..ext_end];
 
             let mut candidates = Vec::new();
-            if let Some(q) = prefix.rfind(|c| c == '\'' || c == '"') {
+            if let Some(q) = prefix.rfind(['\'', '"']) {
                 candidates.push(&prefix[q + 1..]);
             }
             if let Some(s) = prefix.rfind(" /") {
@@ -31,6 +31,13 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
             }
             if prefix.starts_with('/') || prefix.starts_with('~') {
                 candidates.push(prefix);
+            }
+            // Candidate starting at any '/' or '~'
+            let mut slash_from = 0;
+            while let Some(rel_slash) = prefix[slash_from..].find(['/', '~']) {
+                let slash_idx = slash_from + rel_slash;
+                candidates.push(&prefix[slash_idx..]);
+                slash_from = slash_idx + 1;
             }
             let mut cur = prefix;
             for _ in 0..10 {
@@ -44,7 +51,7 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
 
             for cand in candidates {
                 let clean = cand.trim_matches(|c| {
-                    c == '\'' || c == '"' || c == '(' || c == ')' || c == '<' || c == '>' || c == '`'
+                    c == '\'' || c == '"' || c == '(' || c == ')' || c == '<' || c == '>' || c == '`' || c == '[' || c == ']'
                 });
                 let path = if clean.starts_with("~/") {
                     std::env::home_dir()
@@ -205,6 +212,17 @@ mod tests {
         let _ = std::fs::write(&path, b"test");
         let text = format!("Check this out: {} right now", path.display());
         let found = extract_existing_image_files(&text);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0], path);
+    }
+
+    #[test]
+    fn finds_real_image_glued_to_surrounding_text_without_spaces() {
+        let path = std::env::temp_dir().join(format!("test_glued_{}.png", std::process::id()));
+        let _ = std::fs::write(&path, b"test");
+        let sample = format!("someText[{}]moreTextAfter", path.display());
+        let found = extract_existing_image_files(&sample);
         let _ = std::fs::remove_file(&path);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0], path);

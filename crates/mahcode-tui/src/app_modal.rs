@@ -59,11 +59,9 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
             if key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
             handle_ctrl_a(app);
-            return;
         }
         KeyCode::Char('\u{1}') => {
             handle_ctrl_a(app);
-            return;
         }
         KeyCode::Char('f') | KeyCode::Char('F')
             if key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -71,13 +69,11 @@ pub(crate) fn handle_modal_key(app: &mut App, key: KeyEvent) {
             if matches!(app.active_modal, Some(TuiModal::ModelPicker)) {
                 toggle_favorite_selected_model(app);
             }
-            return;
         }
         KeyCode::Char('\u{6}') => {
             if matches!(app.active_modal, Some(TuiModal::ModelPicker)) {
                 toggle_favorite_selected_model(app);
             }
-            return;
         }
         KeyCode::Up => {
             let len = modal_row_count(

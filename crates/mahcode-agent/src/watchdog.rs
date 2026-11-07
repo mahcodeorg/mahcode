@@ -12,6 +12,8 @@ use crate::error::AgentError;
 use crate::runner::CancellationToken;
 use crate::watchdog_config::{WatchdogMode, WatchdogSettings};
 
+pub type WatchdogThinkingCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Inputs required for one watchdog evaluation.
 pub struct WatchdogEvaluationRequest<'a> {
     /// Target session.
@@ -29,7 +31,7 @@ pub struct WatchdogEvaluationRequest<'a> {
     /// Cancellation token owned by the coordinator.
     pub cancel_token: CancellationToken,
     /// Optional streaming callback for reasoning deltas.
-    pub on_thinking: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    pub on_thinking: Option<WatchdogThinkingCallback>,
 }
 
 /// Outcome of one watchdog model evaluation.

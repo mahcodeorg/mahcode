@@ -332,7 +332,7 @@ pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
             let prefix = &text[..ext_end];
 
             let mut candidates = Vec::new();
-            if let Some(q) = prefix.rfind(|c| c == '\'' || c == '"') {
+            if let Some(q) = prefix.rfind(['\'', '"']) {
                 candidates.push(&prefix[q + 1..]);
             }
             if let Some(s) = prefix.rfind(" /") {
@@ -340,6 +340,13 @@ pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
             }
             if prefix.starts_with('/') || prefix.starts_with('~') {
                 candidates.push(prefix);
+            }
+            // Candidate starting at any '/' or '~'
+            let mut slash_from = 0;
+            while let Some(rel_slash) = prefix[slash_from..].find(['/', '~']) {
+                let slash_idx = slash_from + rel_slash;
+                candidates.push(&prefix[slash_idx..]);
+                slash_from = slash_idx + 1;
             }
             let mut cur = prefix;
             for _ in 0..10 {
@@ -353,7 +360,7 @@ pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
 
             for cand in candidates {
                 let clean = cand.trim_matches(|c| {
-                    c == '\'' || c == '"' || c == '(' || c == ')' || c == '<' || c == '>' || c == '`'
+                    c == '\'' || c == '"' || c == '(' || c == ')' || c == '<' || c == '>' || c == '`' || c == '[' || c == ']'
                 });
                 let path = if clean.starts_with("~/") {
                     std::env::home_dir()

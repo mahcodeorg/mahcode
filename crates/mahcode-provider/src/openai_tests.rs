@@ -146,6 +146,17 @@ fn test_find_image_files_with_spaces() {
 }
 
 #[test]
+fn test_find_image_files_glued_to_text() {
+    let p = std::env::temp_dir().join(format!("test_openai_glued_{}.png", std::process::id()));
+    let _ = std::fs::write(&p, b"fake png");
+    let text = format!("someText[{}]trailingText", p.display());
+    let found = crate::openai::find_image_files_in_text(&text);
+    let _ = std::fs::remove_file(&p);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0], p);
+}
+
+#[test]
 fn historical_images_are_pruned_on_follow_up_turns() {
     let p = std::env::temp_dir().join(format!("test_history_img_{}.png", std::process::id()));
     let _ = std::fs::write(&p, b"fake png");

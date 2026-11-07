@@ -426,24 +426,7 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         }
         return true;
     }
-    // When composer is empty, any Backspace or Delete (with SUPER, CONTROL, ALT, or plain Backspace/Delete),
-    // Ctrl+U, or Cmd+H / Ctrl+H triggers session deletion prompt on the active or selected session.
-    // Never steal Backspace while the composer contains text or session search has focus.
-    let is_empty_composer_delete = app.input.buffer.is_empty()
-        && !app.sidebar_search_focused
-        && (matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
-            || (matches!(key.code, KeyCode::Char('u' | 'U'))
-                && key.modifiers.contains(KeyModifiers::CONTROL))
-            || (matches!(key.code, KeyCode::Char('h' | 'H'))
-                && key
-                    .modifiers
-                    .intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL)));
-    if is_empty_composer_delete {
-        if let Some(id) = app.active_session_id.or_else(|| selected_session(app)) {
-            request_delete(app, id);
-        }
-        return true;
-    }
+
     if app.sidebar_list_focused && visible {
         match key.code {
             KeyCode::Enter => {

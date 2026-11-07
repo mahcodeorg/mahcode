@@ -482,6 +482,44 @@ fn input_navigation_and_deletion_shortcuts() {
 }
 
 #[test]
+fn delete_word_left_ignores_punctuation_and_deletes_to_space() {
+    let mut state = InputState::new();
+    state.insert_str("foo,bar buzz");
+    // At end of "foo,bar buzz", delete_word_left should delete "buzz"
+    state.delete_word_left();
+    assert_eq!(state.buffer, "foo,bar ");
+    assert_eq!(state.cursor, 8);
+
+    // Another press deletes "foo,bar " (with punctuation included)
+    state.delete_word_left();
+    assert_eq!(state.buffer, "");
+    assert_eq!(state.cursor, 0);
+
+    // Multiple trailing spaces then a word with complex symbols
+    state.insert_str("prefix https://example.com/a/b.png   ");
+    state.delete_word_left();
+    assert_eq!(state.buffer, "prefix ");
+    assert_eq!(state.cursor, 7);
+}
+
+#[test]
+fn paste_badge_insertion_pads_surrounding_spaces() {
+    let mut state = InputState::new();
+    state.insert_str("prefix");
+    state.insert_paste("/path/to/my_image.png");
+    // Should pad leading and trailing spaces around the badge
+    assert_eq!(state.buffer, "prefix /path/to/my_image.png ");
+    assert_eq!(state.pasted_ranges.len(), 1);
+    assert_eq!(state.pasted_ranges[0].kind, PastedKind::Image);
+    assert_eq!(state.pasted_ranges[0].start, 7);
+    assert_eq!(state.pasted_ranges[0].end, 7 + "/path/to/my_image.png".len());
+
+    // Appending text immediately follows the space
+    state.insert_str("after");
+    assert_eq!(state.buffer, "prefix /path/to/my_image.png after");
+}
+
+#[test]
 fn compact_paste_token_stays_visible_while_cursor_moves_and_reveals_on_edit() {
     let payload = "x".repeat(260);
     let mut state = InputState::new();
