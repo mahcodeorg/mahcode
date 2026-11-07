@@ -148,9 +148,11 @@ fn subagent_fallback_prompts_cover_named_and_anonymous_agents() {
 
 #[test]
 fn subagent_final_response_is_the_parent_return_value() {
-    let prompt = subagent_session_prompt("Configured reviewer instructions.");
+    let prompt = subagent_session_prompt("Configured reviewer instructions.", std::path::Path::new("/test/workspace"));
 
     assert!(prompt.starts_with("Configured reviewer instructions."));
+    assert!(prompt.contains("Project directory: /test/workspace"));
+    assert!(prompt.contains("Today's date:"));
     assert!(prompt.contains(SUBAGENT_RETURN_PROTOCOL));
     assert!(prompt.contains("there is no separate finish tool to call"));
     assert!(prompt.contains("Do not send intermediate reports to the parent."));

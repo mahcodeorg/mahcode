@@ -33,6 +33,17 @@ pub fn manager_system_prompt() -> String {
     MANAGER_SYSTEM_PROMPT_TEMPLATE.to_string()
 }
 
+/// Format runtime workspace environment context: project directory and today's date.
+pub fn environment_context(workspace_root: &std::path::Path) -> String {
+    let now = chrono::Local::now();
+    let formatted_date = now.format("%-d %b %Y").to_string();
+    format!(
+        "Environment:\n- Project directory: {}\n- Today's date: {}",
+        workspace_root.display(),
+        formatted_date
+    )
+}
+
 /// Fallback persona used when a named agent has no discovered profile.
 pub const SUBAGENT_SYSTEM_PROMPT_TEMPLATE: &str = "You are `{name}`, an autonomous subagent process spawned to complete a focused task. Use the available tools, verify your work, and return a clear, concise result.";
 
@@ -51,8 +62,9 @@ pub const SUBAGENT_RETURN_PROTOCOL: &str = concat!(
 );
 
 /// Append the shared child-to-parent completion protocol to a subagent profile.
-pub fn subagent_session_prompt(profile_prompt: &str) -> String {
-    format!("{profile_prompt}\n\n{SUBAGENT_RETURN_PROTOCOL}")
+pub fn subagent_session_prompt(profile_prompt: &str, workspace_root: &std::path::Path) -> String {
+    let env = environment_context(workspace_root);
+    format!("{profile_prompt}\n\n{env}\n\n{SUBAGENT_RETURN_PROTOCOL}")
 }
 
 /// Build the fallback persona for a named or anonymous subagent.

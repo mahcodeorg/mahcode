@@ -1,6 +1,11 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.36 delivered.
+**Current Status:** Phase 10 complete — Unit 10.37 delivered.
+
+**Latest Update (2026-11-07):** Unit 10.37 injects runtime workspace environment context (project directory & current date) into system prompts:
+- **Environment Injection**: Added `mahcode_agent::system_prompts::environment_context` formatting `Project directory: <path>` and `Today's date: <D Mon YYYY>`.
+- **Manager & Subagent Coverage**: Injected environment context into root turn dispatch (`dispatch.rs`) and subagent prompts (`subagent_session_prompt`), ensuring LLMs always know their active project directory and real-world local date without hallucinating temporal context.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (1,000+ tests passing), `cargo clippy --workspace -- -D warnings`, and file line caps verified.
 
 **Latest Update (2026-11-07):** Unit 10.36 fixes MCP discovery and tool naming:
 - **Project Discovery (`.mc/mcp.json`)**: Added `.mc/mcp.json` and `.mc/mcp.jsonc` as native, first-class project-level MCP configurations with `"mahcode project"` source origin, evaluated before vendor fallbacks.

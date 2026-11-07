@@ -605,10 +605,11 @@ pub(crate) async fn dispatch_turn_locked(
     tools.register(Arc::new(subagent_tool));
 
     let system_instructions = manager_system_prompt();
+    let env_context = mahcode_agent::system_prompts::environment_context(&workspace_root);
     let selected_skills = skills.selected_context(&skill_selection_input);
     let model_context_window = state.model_context_window(&selected_model_id);
     let config = ContextConfig {
-        system_prompt: Some(format!("{system_instructions}{selected_skills}")),
+        system_prompt: Some(format!("{system_instructions}\n\n{env_context}{selected_skills}")),
         instruction_files: instruction_files(&workspace_root, false),
         workspace_root: workspace_root.clone(),
         max_context_tokens: model_context_window.unwrap_or(usize::MAX),
