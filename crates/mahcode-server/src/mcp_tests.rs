@@ -255,7 +255,7 @@ fn tools_list() {
         .get("tools")
         .and_then(Value::as_array)
         .expect("tools is an array");
-    assert_eq!(tools.len(), 3);
+    assert_eq!(tools.len(), 10);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|t| t.get("name").and_then(Value::as_str))
@@ -264,6 +264,13 @@ fn tools_list() {
         "debug_inspect_session",
         "debug_inject_message",
         "debug_cancel_subagent",
+        "search_sessions",
+        "get_session_logs",
+        "create_session",
+        "send_message",
+        "get_session_status",
+        "get_models",
+        "register_model",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }

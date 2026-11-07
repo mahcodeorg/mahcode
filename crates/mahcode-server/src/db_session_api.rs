@@ -54,16 +54,53 @@ impl Database {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<SessionRecord>, ServerError> {
+        self.search_sessions_ordered(search, directory, limit, offset, None, true)
+    }
+
+    pub fn search_sessions_ordered(
+        &self,
+        search: Option<&str>,
+        directory: Option<&str>,
+        limit: usize,
+        offset: usize,
+        order_by: Option<&str>,
+        ascending: bool,
+    ) -> Result<Vec<SessionRecord>, ServerError> {
         let conn = self.lock();
-        let mut statement = conn.prepare(
+        let order_clause = match order_by {
+            Some("updated_at") => {
+                if ascending {
+                    "ORDER BY s.updated_at ASC, s.rowid ASC"
+                } else {
+                    "ORDER BY s.updated_at DESC, s.rowid DESC"
+                }
+            }
+            Some("title") => {
+                if ascending {
+                    "ORDER BY s.title ASC, s.rowid ASC"
+                } else {
+                    "ORDER BY s.title DESC, s.rowid DESC"
+                }
+            }
+            _ => {
+                if ascending {
+                    "ORDER BY s.created_at ASC, s.rowid ASC"
+                } else {
+                    "ORDER BY s.created_at DESC, s.rowid DESC"
+                }
+            }
+        };
+
+        let sql = format!(
             "SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
                     s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
                     s.created_at, s.updated_at, s.status_changed_at
              FROM sessions s JOIN projects p ON p.id = s.project_id
              WHERE (?1 IS NULL OR instr(lower(s.id), ?1) > 0 OR instr(lower(coalesce(s.title, '')), ?1) > 0 OR instr(lower(p.path), ?1) > 0)
                AND (?2 IS NULL OR instr(lower(p.path), ?2) > 0)
-             ORDER BY s.created_at ASC, s.rowid ASC LIMIT ?3 OFFSET ?4",
-        )?;
+             {order_clause} LIMIT ?3 OFFSET ?4"
+        );
+        let mut statement = conn.prepare(&sql)?;
         let rows = statement.query_map(
             params![search, directory, limit as i64, offset as i64],
             session_from_row,

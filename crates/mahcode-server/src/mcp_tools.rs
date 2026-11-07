@@ -1,0 +1,635 @@
+//! First-class MCP tools for agent-to-agent session management, search, and transcript navigation.
+
+use std::str::FromStr;
+use std::time::Duration;
+use chrono::Utc;
+use serde_json::Value;
+use uuid::Uuid;
+
+use mahcode_core::{MessageId, Session, SessionId, SessionStatus};
+use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
+use crate::routes::AppState;
+use crate::ProjectRecord;
+
+pub fn tools_catalog() -> Vec<Value> {
+    vec![
+        serde_json::json!({
+            "name": "search_sessions",
+            "description": "Search and filter mahcode sessions with fuzzy query, directory filter, sorting, and pagination.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Fuzzy text search matching title, session ID, or project path." },
+                    "directory": { "type": "string", "description": "Filter by workspace directory path." },
+                    "status": { "type": "string", "description": "Filter by status: idle, running, completed, or failed." },
+                    "order_by": { "type": "string", "enum": ["created_at", "updated_at", "title"], "description": "Sort field (defaults to created_at)." },
+                    "ascending": { "type": "boolean", "description": "Sort ascending (true) or descending (false, defaults to false)." },
+                    "limit": { "type": "number", "description": "Maximum number of sessions to return (defaults to 20, max 100)." },
+                    "offset": { "type": "number", "description": "Offset for pagination (defaults to 0)." }
+                },
+                "required": []
+            }
+        }),
+        serde_json::json!({
+            "name": "get_session_logs",
+            "description": "Read paginated transcript logs, messages, and tool call executions for a session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string", "description": "Session UUID to inspect." },
+                    "limit": { "type": "number", "description": "Maximum number of messages/steps to return (defaults to 50)." },
+                    "offset": { "type": "number", "description": "Offset from the beginning of logs (defaults to 0)." },
+                    "ascending": { "type": "boolean", "description": "Chronological order (true, oldest first) or reverse chronological (false, newest first, defaults to true)." }
+                },
+                "required": ["session_id"]
+            }
+        }),
+        serde_json::json!({
+            "name": "create_session",
+            "description": "Create a new mahcode session for an agent turn in a specified project directory.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "directory": { "type": "string", "description": "Workspace root directory for the session (defaults to current working directory)." },
+                    "title": { "type": "string", "description": "Optional title for the session." },
+                    "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
+                    "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." }
+                },
+                "required": []
+            }
+        }),
+        serde_json::json!({
+            "name": "send_message",
+            "description": "Send a user message or prompt to a session and trigger agent turn execution.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string", "description": "Session UUID to send the prompt to." },
+                    "content": { "type": "string", "description": "User prompt or instruction content." },
+                    "model": { "type": "string", "description": "Optional model override for this turn." },
+                    "wait": { "type": "boolean", "description": "Whether to wait for the agent turn to finish processing (defaults to false)." },
+                    "timeout_ms": { "type": "number", "description": "Maximum timeout in milliseconds if wait is true (defaults to 30000, max 90000)." }
+                },
+                "required": ["session_id", "content"]
+            }
+        }),
+        serde_json::json!({
+            "name": "get_session_status",
+            "description": "Get real-time execution status, active subagents, and result summary for a session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string", "description": "Session UUID to check." }
+                },
+                "required": ["session_id"]
+            }
+        }),
+        serde_json::json!({
+            "name": "get_models",
+            "description": "List all configured and discovered models available in mahcode with their providers and status.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "provider": { "type": "string", "description": "Optional provider filter (e.g. 'opencode-go', 'wirellm', 'anthropic')." }
+                },
+                "required": []
+            }
+        }),
+        serde_json::json!({
+            "name": "register_model",
+            "description": "Register or configure a model or provider in ~/.config/mahcode/config.toml and trigger immediate model refresh.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "model_id": { "type": "string", "description": "Model ID to register (e.g. 'LocalPC/qwen', 'anthropic/claude-3-7-sonnet')." },
+                    "name": { "type": "string", "description": "Display name for the model." },
+                    "context_window_tokens": { "type": "number", "description": "Context window in tokens." },
+                    "set_as_default": { "type": "boolean", "description": "Whether to set this model as default_model (defaults to false)." },
+                    "provider_name": { "type": "string", "description": "Optional provider name if registering a new provider gateway." },
+                    "base_url": { "type": "string", "description": "Provider base URL (required if provider_name is specified)." },
+                    "api_key": { "type": "string", "description": "Optional API key for the provider." }
+                },
+                "required": []
+            }
+        }),
+    ]
+}
+
+pub fn handle_search_sessions(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let query = arguments.get("query").and_then(Value::as_str);
+    let directory = arguments.get("directory").and_then(Value::as_str);
+    let status_filter = arguments.get("status").and_then(Value::as_str);
+    let order_by = arguments.get("order_by").and_then(Value::as_str);
+    let ascending = arguments.get("ascending").and_then(Value::as_bool).unwrap_or(false);
+    let limit = arguments
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(20)
+        .clamp(1, 100) as usize;
+    let offset = arguments
+        .get("offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+
+    let sessions = state
+        .db
+        .search_sessions_ordered(query, directory, limit * 2 + offset, 0, order_by, ascending)
+        .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?;
+
+    let mut results = Vec::new();
+    let mut skipped = 0;
+    for s in sessions {
+        if let Some(expected_status) = status_filter {
+            let matches_status = match expected_status {
+                "idle" => s.status == SessionStatus::Idle,
+                "running" => s.status == SessionStatus::Running,
+                "completed" => s.status == SessionStatus::Completed,
+                "failed" | "faulted" => s.status == SessionStatus::Faulted,
+                _ => false,
+            };
+            if !matches_status {
+                continue;
+            }
+        }
+        if skipped < offset {
+            skipped += 1;
+            continue;
+        }
+        results.push(s);
+        if results.len() == limit {
+            break;
+        }
+    }
+
+    Ok(serde_json::json!({
+        "sessions": results,
+        "count": results.len(),
+        "offset": offset,
+        "limit": limit
+    }))
+}
+
+pub fn handle_get_session_logs(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let session_id_str = require_str(arguments, "session_id")?;
+    let session_id = SessionId::from_str(session_id_str).map_err(|_| {
+        (
+            ERR_INVALID_PARAMS,
+            format!("invalid session_id: {session_id_str}"),
+            None,
+        )
+    })?;
+
+    if state
+        .db
+        .get_session(&session_id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
+        .is_none()
+    {
+        return Err((
+            ERR_INVALID_PARAMS,
+            format!("session not found: {session_id}"),
+            None,
+        ));
+    }
+
+    let limit = arguments
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(50) as usize;
+    let offset = arguments
+        .get("offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let ascending = arguments
+        .get("ascending")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+
+    let mut messages = state
+        .db
+        .list_messages(&session_id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, format!("database error: {e}"), None))?;
+
+    let total = messages.len();
+
+    if !ascending {
+        messages.reverse();
+    }
+
+    let paged: Vec<_> = messages
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .collect();
+
+    Ok(serde_json::json!({
+        "session_id": session_id,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "messages": paged
+    }))
+}
+
+pub fn handle_create_session(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let dir_arg = arguments.get("directory").and_then(Value::as_str);
+    let directory = match dir_arg {
+        Some(d) if !d.trim().is_empty() => {
+            let path = std::path::PathBuf::from(d);
+            std::fs::canonicalize(&path)
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| d.to_string())
+        }
+        _ => std::env::current_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "/tmp".to_string()),
+    };
+
+    let project = match state.db.get_project_by_path(&directory) {
+        Ok(Some(p)) => p,
+        Ok(None) => {
+            let p = ProjectRecord {
+                id: Uuid::new_v4().to_string(),
+                path: directory.clone(),
+                name: std::path::Path::new(&directory)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&directory)
+                    .to_string(),
+                created_at: Utc::now(),
+            };
+            let _ = state.db.insert_project(&p);
+            p
+        }
+        Err(e) => return Err((ERR_INTERNAL_ERROR, format!("database error: {e}"), None)),
+    };
+
+    let agent = arguments
+        .get("agent")
+        .and_then(Value::as_str)
+        .unwrap_or("Code");
+    let mut session = Session::new(agent, &project.id, None);
+    session.status = SessionStatus::Idle;
+    session.title = arguments
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    let model_override = arguments
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    state
+        .db
+        .insert_session(&session)
+        .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to insert session: {e}"), None))?;
+
+    if let Some(ref model) = model_override {
+        let _ = state.db.update_session_selected_model(&session.id, Some(model));
+    }
+
+    let record = state
+        .db
+        .get_session(&session.id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
+        .ok_or_else(|| (ERR_INTERNAL_ERROR, "session not readable after insertion".into(), None))?;
+
+    let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionCreated {
+        session_id: session.id,
+    });
+
+    Ok(serde_json::to_value(record).unwrap_or_default())
+}
+
+pub fn handle_send_message(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let session_id_str = require_str(arguments, "session_id")?;
+    let session_id = SessionId::from_str(session_id_str).map_err(|_| {
+        (
+            ERR_INVALID_PARAMS,
+            format!("invalid session_id: {session_id_str}"),
+            None,
+        )
+    })?;
+
+    if state
+        .db
+        .get_session(&session_id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
+        .is_none()
+    {
+        return Err((
+            ERR_INVALID_PARAMS,
+            format!("session not found: {session_id}"),
+            None,
+        ));
+    }
+
+    let content = require_str(arguments, "content")?;
+    let model = arguments
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let wait = arguments
+        .get("wait")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let timeout_ms = arguments
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(30_000)
+        .min(90_000);
+
+    let message_id = MessageId::new();
+    let dispatch_state = state.clone();
+    let dispatch_content = content.to_string();
+    let dispatch_model = model.clone();
+
+    tokio::spawn(async move {
+        crate::dispatch::dispatch_turn_with_message_id(
+            dispatch_state,
+            session_id,
+            dispatch_content,
+            dispatch_model,
+            Some(message_id),
+            None,
+        )
+        .await;
+    });
+
+    if wait {
+        let deadline = std::time::Instant::now() + Duration::from_millis(timeout_ms);
+        let mut timed_out = false;
+        loop {
+            if std::time::Instant::now() >= deadline {
+                timed_out = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            if let Ok(Some(s)) = state.db.get_session(&session_id) {
+                if s.status != SessionStatus::Running {
+                    break;
+                }
+            }
+        }
+
+        let activity = state
+            .db
+            .session_activity_summary(&session_id)
+            .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
+
+        return Ok(serde_json::json!({
+            "session_id": session_id,
+            "message_id": message_id,
+            "status": if timed_out { "running" } else { "completed" },
+            "timed_out": timed_out,
+            "latest_result": activity.latest_result
+        }));
+    }
+
+    Ok(serde_json::json!({
+        "session_id": session_id,
+        "message_id": message_id,
+        "status": "accepted"
+    }))
+}
+
+pub fn handle_get_session_status(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let session_id_str = require_str(arguments, "session_id")?;
+    let session_id = SessionId::from_str(session_id_str).map_err(|_| {
+        (
+            ERR_INVALID_PARAMS,
+            format!("invalid session_id: {session_id_str}"),
+            None,
+        )
+    })?;
+
+    let session = state
+        .db
+        .get_session(&session_id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
+        .ok_or_else(|| {
+            (
+                ERR_INVALID_PARAMS,
+                format!("session not found: {session_id}"),
+                None,
+            )
+        })?;
+
+    let tree = state
+        .db
+        .list_session_tree(&session_id)
+        .unwrap_or_else(|_| vec![session.clone()]);
+
+    let activity = state
+        .db
+        .session_activity_summary(&session_id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?;
+
+    let subagents: Vec<_> = tree
+        .iter()
+        .skip(1)
+        .map(|s| {
+            serde_json::json!({
+                "id": s.id,
+                "agent": s.agent,
+                "title": s.title,
+                "status": s.status,
+                "last_outcome": s.last_outcome
+            })
+        })
+        .collect();
+
+    Ok(serde_json::json!({
+        "session": session,
+        "status": session.status,
+        "has_running_subagents": tree.iter().skip(1).any(|s| s.status == SessionStatus::Running),
+        "subagent_count": subagents.len(),
+        "subagents": subagents,
+        "latest_result": activity.latest_result
+    }))
+}
+
+pub fn handle_get_models(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let provider_filter = arguments.get("provider").and_then(Value::as_str);
+
+    let discovered_models = state
+        .discovered_models
+        .read()
+        .expect("discovered model catalog lock poisoned")
+        .clone();
+
+    let mut models = Vec::new();
+
+    for (id, model) in &state.models {
+        let provider = id
+            .split_once('/')
+            .map_or("", |(p, _)| p)
+            .to_string();
+
+        if let Some(pf) = provider_filter {
+            if !provider.eq_ignore_ascii_case(pf) {
+                continue;
+            }
+        }
+
+        models.push(serde_json::json!({
+            "id": id,
+            "provider": provider,
+            "name": model.name.clone().unwrap_or_else(|| id.clone()),
+            "status": "configured",
+            "is_default": state.default_model.as_deref() == Some(id.as_str()),
+            "context_window_tokens": state.model_context_window(id).and_then(|t| u64::try_from(t).ok())
+        }));
+    }
+
+    for (id, model) in discovered_models {
+        if state.models.contains_key(&id) {
+            continue;
+        }
+        let provider = id
+            .split_once('/')
+            .map_or("", |(p, _)| p)
+            .to_string();
+
+        if let Some(pf) = provider_filter {
+            if !provider.eq_ignore_ascii_case(pf) {
+                continue;
+            }
+        }
+
+        models.push(serde_json::json!({
+            "id": id,
+            "provider": provider,
+            "name": model.name.clone(),
+            "status": "discovered",
+            "is_default": state.default_model.as_deref() == Some(id.as_str()),
+            "context_window_tokens": state.model_context_window(&id).and_then(|t| u64::try_from(t).ok())
+        }));
+    }
+
+    Ok(serde_json::json!({
+        "models": models,
+        "count": models.len(),
+        "default_model": state.default_model
+    }))
+}
+
+pub fn handle_register_model(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let config_path = std::env::home_dir()
+        .map(|h| h.join(".config/mahcode/config.toml"))
+        .ok_or_else(|| (ERR_INTERNAL_ERROR, "could not determine home directory".into(), None))?;
+
+    if let Some(parent) = config_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+
+    let mut content = std::fs::read_to_string(&config_path).unwrap_or_default();
+    let mut updated = false;
+
+    // 1. Register provider if specified
+    if let Some(provider_name) = arguments.get("provider_name").and_then(Value::as_str) {
+        let base_url = arguments
+            .get("base_url")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                (
+                    ERR_INVALID_PARAMS,
+                    "`base_url` is required when `provider_name` is provided".into(),
+                    None,
+                )
+            })?;
+        let api_key = arguments.get("api_key").and_then(Value::as_str);
+
+        let section_header = format!("[providers.{provider_name}]");
+        if !content.contains(&section_header) {
+            let mut entry = format!(
+                "\n[providers.{provider_name}]\nbase_url = \"{base_url}\"\nautoDiscover = true\n"
+            );
+            if let Some(key) = api_key {
+                let trimmed = key.trim();
+                if !trimmed.is_empty() {
+                    entry.push_str(&format!("api_key = \"{trimmed}\"\n"));
+                }
+            }
+            content.push_str(&entry);
+            updated = true;
+        }
+    }
+
+    // 2. Register model if specified
+    if let Some(model_id) = arguments.get("model_id").and_then(Value::as_str) {
+        let model_section = format!("[models.\"{model_id}\"]");
+        if !content.contains(&model_section) {
+            let mut entry = format!("\n{model_section}\n");
+            if let Some(name) = arguments.get("name").and_then(Value::as_str) {
+                entry.push_str(&format!("name = \"{name}\"\n"));
+            }
+            if let Some(tokens) = arguments.get("context_window_tokens").and_then(Value::as_u64) {
+                entry.push_str(&format!("context_window_tokens = {tokens}\n"));
+            }
+            content.push_str(&entry);
+            updated = true;
+        }
+    }
+
+    // 3. Set as default if requested
+    if arguments.get("set_as_default").and_then(Value::as_bool).unwrap_or(false) {
+        if let Some(model_id) = arguments.get("model_id").and_then(Value::as_str) {
+            if let Some(idx) = content.find("default_model =") {
+                let end_of_line = content[idx..].find('\n').map_or(content.len(), |i| idx + i);
+                content.replace_range(idx..end_of_line, &format!("default_model = \"{model_id}\""));
+            } else {
+                content = format!("default_model = \"{model_id}\"\n{content}");
+            }
+            updated = true;
+        }
+    }
+
+    if updated {
+        std::fs::write(&config_path, content)
+            .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to write config.toml: {e}"), None))?;
+    }
+
+    // Trigger background discovery refresh
+    let refresh_state = state.clone();
+    tokio::spawn(async move {
+        let discovered = crate::model_cache::discover_configured_gateway_models().await;
+        if !discovered.is_empty() {
+            let mut guard = refresh_state
+                .discovered_models
+                .write()
+                .expect("discovered model catalog lock poisoned");
+            *guard = discovered.clone();
+            let path = crate::model_cache::model_catalog_cache_path();
+            let _ = crate::model_cache::persist_cached_models(&path, &discovered);
+        }
+    });
+
+    Ok(serde_json::json!({
+        "success": true,
+        "config_updated": updated,
+        "config_path": config_path.to_string_lossy()
+    }))
+}

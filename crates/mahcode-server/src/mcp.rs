@@ -44,11 +44,8 @@ const SERVER_VERSION: &str = "0.1.0";
 /// JSON-RPC error code: the requested method does not exist.
 const ERR_METHOD_NOT_FOUND: i64 = -32601;
 
-/// JSON-RPC error code: invalid or missing parameters.
-const ERR_INVALID_PARAMS: i64 = -32602;
-
-/// JSON-RPC error code: an internal handler failure.
-const ERR_INTERNAL_ERROR: i64 = -32603;
+pub const ERR_INTERNAL_ERROR: i64 = -32603;
+pub const ERR_INVALID_PARAMS: i64 = -32602;
 
 /// A JSON-RPC 2.0 request.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -80,7 +77,7 @@ pub struct JsonRpcError {
 }
 
 /// Carrier for a handler failure: error code, message, optional data.
-type MethodError = (i64, String, Option<Value>);
+pub type MethodError = (i64, String, Option<Value>);
 
 /// Build an error response preserving the request id.
 fn error_response(
@@ -247,46 +244,48 @@ fn handle_resources_read(state: &AppState, params: &Value) -> Result<Value, Meth
 // ---------------------------------------------------------------------------
 
 fn handle_tools_list() -> Value {
-    serde_json::json!({
-        "tools": [
-            {
-                "name": "debug_inspect_session",
-                "description": "Inspect a session's metadata and message history.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "session_id": { "type": "string" },
-                        "limit": { "type": "number" },
-                    },
-                    "required": ["session_id"],
+    let mut tools = vec![
+        serde_json::json!({
+            "name": "debug_inspect_session",
+            "description": "Inspect a session's metadata and message history.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string" },
+                    "limit": { "type": "number" },
                 },
+                "required": ["session_id"],
             },
-            {
-                "name": "debug_inject_message",
-                "description": "Inject a user or system message into a session.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "session_id": { "type": "string" },
-                        "content": { "type": "string" },
-                        "role": { "type": "string" },
-                    },
-                    "required": ["session_id", "content"],
+        }),
+        serde_json::json!({
+            "name": "debug_inject_message",
+            "description": "Inject a user or system message into a session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string" },
+                    "content": { "type": "string" },
+                    "role": { "type": "string" },
                 },
+                "required": ["session_id", "content"],
             },
-            {
-                "name": "debug_cancel_subagent",
-                "description": "Cancel the active subagent turn for a session.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "session_id": { "type": "string" },
-                    },
-                    "required": ["session_id"],
+        }),
+        serde_json::json!({
+            "name": "debug_cancel_subagent",
+            "description": "Cancel the active subagent turn for a session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string" },
                 },
+                "required": ["session_id"],
             },
-        ],
-    })
+        }),
+    ];
+
+    tools.extend(crate::mcp_tools::tools_catalog());
+
+    serde_json::json!({ "tools": tools })
 }
 
 /// `tools/call` — invoke one of the embedded debugging tools.
@@ -308,12 +307,19 @@ fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, MethodEr
         "debug_inspect_session" => handle_tool_inspect_session(state, &arguments),
         "debug_inject_message" => handle_tool_inject_message(state, &arguments),
         "debug_cancel_subagent" => handle_tool_cancel_subagent(state, &arguments),
+        "search_sessions" => crate::mcp_tools::handle_search_sessions(state, &arguments),
+        "get_session_logs" => crate::mcp_tools::handle_get_session_logs(state, &arguments),
+        "create_session" => crate::mcp_tools::handle_create_session(state, &arguments),
+        "send_message" => crate::mcp_tools::handle_send_message(state, &arguments),
+        "get_session_status" => crate::mcp_tools::handle_get_session_status(state, &arguments),
+        "get_models" => crate::mcp_tools::handle_get_models(state, &arguments),
+        "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
         other => Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
     }
 }
 
 /// Extract a required string argument, or an invalid-params error.
-fn require_str<'a>(
+pub fn require_str<'a>(
     arguments: &'a serde_json::Map<String, Value>,
     key: &str,
 ) -> Result<&'a str, MethodError> {

@@ -37,6 +37,7 @@ mod dispatch_provider;
 pub mod error;
 pub mod mcp;
 pub mod mcp_client;
+pub mod mcp_tools;
 pub mod model_cache;
 pub mod permissions;
 pub mod routes;

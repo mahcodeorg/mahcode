@@ -2,6 +2,19 @@
 
 **Current Status:** Phase 10 complete — Unit 10.31 delivered.
 
+**Latest Update (2026-11-07):** Unit 10.33 delivers first-class inbound MCP server capabilities for agent-to-agent interactions:
+- Added comprehensive native MCP tools in `mahcode-server/src/mcp_tools.rs`:
+  - `search_sessions`: Multi-condition search (fuzzy query across titles/session IDs/paths, directory scope, status filter, ascending/descending ordering on created_at/updated_at/title, and pagination).
+  - `get_session_logs`: Paginated message, thinking trace, and tool call inspection.
+  - `create_session`: Creates a new session in any workspace directory.
+  - `send_message`: Submits user messages, optionally long-polling for turn completion.
+  - `get_session_status`: Real-time status reporting, subagent tree details, and latest result summary.
+  - `get_models`: Lists all configured and discovered models with their provider IDs and token limits.
+  - `register_model`: Programmatically registers models and provider gateways directly into `~/.config/mahcode/config.toml` without manual file editing, triggering immediate catalog refresh.
+- Added `mahcode mcp serve` CLI subcommand to proxy JSON-RPC 2.0 over standard input/output (stdio) directly to the daemon.
+- Updated documentation in `docs/mcp-interoperability.md` and `README.md`.
+- All workspace gates pass: `cargo check`, `cargo test` (1,300+ tests), `cargo clippy -D warnings`, and file line caps verified.
+
 **Latest Update (2026-11-07):** Unit 10.32 updates the model refresh command and retires legacy CLI-proxy branding:
 - Replaced `/refresh-cli-providers` with `/refresh-models` (aliases `/refresh-providers`), updating the autocomplete catalog, help text, and documentation.
 - Streamlined transcript status notices to "Refreshing model providers..." and "Refreshed N models." without legacy CLI-proxy references.

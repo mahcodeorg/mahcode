@@ -97,13 +97,15 @@ pub enum AuthAction {
     Models,
 }
 
-/// Per-project MCP trust management.
+/// MCP server operations and per-project trust management.
 #[derive(Debug, Clone, PartialEq, clap::Subcommand)]
 pub enum McpAction {
     /// Allow project-local MCP servers to launch or connect for this project.
     Trust,
     /// Block project-local MCP servers for this project.
     Untrust,
+    /// Run the MCP server over standard input/output (stdio JSON-RPC 2.0).
+    Serve,
 }
 
 impl Cli {

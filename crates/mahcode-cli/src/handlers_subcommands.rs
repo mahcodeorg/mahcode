@@ -81,26 +81,85 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
         Commands::Tui { session } => handle_tui(session, config).await,
         Commands::Config { key } => handle_config(key, config),
         Commands::Auth { action } => handle_auth(action).await,
-        Commands::Mcp { action } => handle_mcp(action),
+        Commands::Mcp { action } => handle_mcp(action, config).await,
     }
 }
 
-/// Persist a user-level project trust decision for project MCP configurations.
-pub fn handle_mcp(action: McpAction) -> Result<(), CliError> {
-    let project = std::env::current_dir()
-        .map_err(|error| CliError::Config(format!("cannot read current project path: {error}")))?;
-    let trusted = matches!(action, McpAction::Trust);
-    mahcode_server::mcp_client::set_project_trusted(&project, trusted).map_err(CliError::Config)?;
-    if trusted {
-        println!(
-            "Trusted project MCP configuration for {}",
-            project.display()
-        );
-    } else {
-        println!(
-            "Untrusted project MCP configuration for {}",
-            project.display()
-        );
+/// Persist a user-level project trust decision for project MCP configurations
+/// or run the MCP server over standard input/output (JSON-RPC 2.0).
+pub async fn handle_mcp(action: McpAction, config: &MahcodeConfig) -> Result<(), CliError> {
+    match action {
+        McpAction::Serve => handle_mcp_serve(config).await,
+        McpAction::Trust | McpAction::Untrust => {
+            let project = std::env::current_dir()
+                .map_err(|error| CliError::Config(format!("cannot read current project path: {error}")))?;
+            let trusted = matches!(action, McpAction::Trust);
+            mahcode_server::mcp_client::set_project_trusted(&project, trusted).map_err(CliError::Config)?;
+            if trusted {
+                println!(
+                    "Trusted project MCP configuration for {}",
+                    project.display()
+                );
+            } else {
+                println!(
+                    "Untrusted project MCP configuration for {}",
+                    project.display()
+                );
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn handle_mcp_serve(config: &MahcodeConfig) -> Result<(), CliError> {
+    use std::io::{BufRead, Write};
+    crate::handlers::ensure_daemon_running(config, std::time::Duration::from_secs(5))?;
+    let host = config.server_host();
+    let port = config.server_port();
+    let mcp_url = format!("http://{host}:{port}/api/mcp");
+    let client = reqwest::Client::new();
+
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut reader = stdin.lock();
+    let mut writer = stdout.lock();
+
+    let mut line = String::new();
+    while let Ok(n) = reader.read_line(&mut line) {
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            let res = client
+                .post(&mcp_url)
+                .header("Content-Type", "application/json")
+                .body(trimmed.to_string())
+                .send()
+                .await;
+
+            match res {
+                Ok(resp) => {
+                    if let Ok(body) = resp.text().await {
+                        let _ = writeln!(writer, "{body}");
+                        let _ = writer.flush();
+                    }
+                }
+                Err(e) => {
+                    let err_json = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": null,
+                        "error": {
+                            "code": -32603,
+                            "message": format!("failed to proxy to mahcode daemon: {e}")
+                        }
+                    });
+                    let _ = writeln!(writer, "{}", err_json);
+                    let _ = writer.flush();
+                }
+            }
+        }
+        line.clear();
     }
     Ok(())
 }

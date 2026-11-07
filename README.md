@@ -256,6 +256,28 @@ Trust decisions stored in `~/.config/mahcode/trusted-mcp-projects.json`.
 
 Tools exposed as namespaced: `mcp__codex__server__tool`, `mcp__opencode__server__tool`, etc.
 
+### Running Mahcode as an MCP Server (Inbound)
+
+Other agents can interact directly with Mahcode via stdio or HTTP:
+
+```bash
+mahcode mcp serve      # JSON-RPC 2.0 over stdio
+```
+
+Add to `.mcp.json`:
+```json
+{
+  "mcpServers": {
+    "mahcode": {
+      "command": "mahcode",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+Or query `POST http://127.0.0.1:4040/api/mcp` directly. See [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md) for tool schemas (`search_sessions`, `get_session_logs`, `create_session`, `send_message`, `get_session_status`, `get_models`, `register_model`).
+
 ---
 
 ## Protected Session API (v1)
