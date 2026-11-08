@@ -1,6 +1,11 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.37 delivered.
+**Current Status:** Phase 10 complete — Unit 10.38 delivered.
+
+**Latest Update (2026-11-08):** Unit 10.38 renders compact MCP server rows and wraps overflowing names in the telemetry side panel:
+- **Compact Tool Count Format**: Replaced verbose `connected; discovered N tools` with compact `(N tools)` / `(1 tool)` in `mahcode-tui::telemetry`, letting the green status dot convey connectivity without text noise.
+- **Overflow Wrapping**: Replaced the fixed 16-character column truncation/collision with width-aware rendering. If a long server name like `opencode-browser-plugin` exceeds available width when paired with its tool count, the status wraps gracefully to the next line indented by two spaces, eliminating text clipping or fused strings. Long blocked/unavailable error messages wrap cleanly within drawer bounds.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (1,000+ tests passing), `cargo clippy --workspace -- -D warnings`, and file line caps verified.
 
 **Latest Update (2026-11-07):** Unit 10.37 injects runtime workspace environment context (project directory & current date) into system prompts:
 - **Environment Injection**: Added `mahcode_agent::system_prompts::environment_context` formatting `Project directory: <path>` and `Today's date: <D Mon YYYY>`.

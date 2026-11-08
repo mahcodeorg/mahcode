@@ -101,8 +101,101 @@ impl McpStatusRow {
     }
 }
 
-/// Name column width inside the telemetry status sections.
-const STATUS_NAME_WIDTH: usize = 16;
+/// Compacts MCP status text to reduce redundancy in the side panel.
+///
+/// If the status reports discovered tools (e.g. `connected; discovered 4 tools`),
+/// it formats this compactly as `(4 tools)` or `(1 tool)`.
+pub(crate) fn compact_mcp_status(status: &str) -> String {
+    let lower = status.to_lowercase();
+    if let Some(idx) = lower.find("discovered") {
+        let after = &lower[idx + "discovered".len()..];
+        let mut words = after.split_whitespace();
+        if let Some(num_str) = words.next() {
+            if let Ok(count) = num_str.parse::<u64>() {
+                return if count == 1 {
+                    "(1 tool)".to_string()
+                } else {
+                    format!("({count} tools)")
+                };
+            }
+        }
+    }
+    status.to_string()
+}
+
+/// Formats an MCP status row into one or more rendered lines fitting within `width`.
+pub(crate) fn render_mcp_row_lines(
+    row: &McpStatusRow,
+    theme: &TuiTheme,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let is_connected = row.active || row.status.to_lowercase().contains("connected");
+    let is_blocked = row.status.to_lowercase().contains("blocked");
+    let color = if is_connected {
+        theme.success
+    } else if is_blocked {
+        theme.warning
+    } else {
+        theme.text_muted
+    };
+    let muted = Style::default().fg(theme.text_muted);
+    let dot_style = Style::default().fg(color);
+    let status_style = Style::default().fg(color);
+
+    let compact_status = compact_mcp_status(&row.status);
+    let name = &row.name;
+    let max_w = usize::from(width.max(1));
+
+    // Case 1: Empty status (or no compact status needed)
+    if compact_status.is_empty() {
+        return vec![Line::from(vec![
+            Span::styled("● ".to_string(), dot_style),
+            Span::styled(name.clone(), muted),
+        ])];
+    }
+
+    // Try single-line format: "● <name>  <status>"
+    // prefix is 2 chars ("● "), separator is 2 spaces ("  ").
+    let total_len = 2 + name.chars().count() + 2 + compact_status.chars().count();
+    if total_len <= max_w {
+        return vec![Line::from(vec![
+            Span::styled("● ".to_string(), dot_style),
+            Span::styled(name.clone(), muted),
+            Span::styled("  ".to_string(), muted),
+            Span::styled(compact_status, status_style),
+        ])];
+    }
+
+    // Single line doesn't fit: split onto multiple lines.
+    // Line 1: "● <name>"
+    let mut lines = Vec::new();
+    lines.push(Line::from(vec![
+        Span::styled("● ".to_string(), dot_style),
+        Span::styled(name.clone(), muted),
+    ]));
+
+    // Line 2 (and subsequent lines for long status text): indented with 2 spaces
+    let indent = "  ";
+    let indent_w = 2;
+    let avail_status_w = max_w.saturating_sub(indent_w).max(1);
+
+    let wrapped_status = wrap_at_width(&compact_status, avail_status_w);
+    if wrapped_status.is_empty() {
+        lines.push(Line::from(vec![
+            Span::styled(indent.to_string(), muted),
+            Span::styled(compact_status, status_style),
+        ]));
+    } else {
+        for piece in wrapped_status {
+            lines.push(Line::from(vec![
+                Span::styled(indent.to_string(), muted),
+                Span::styled(piece, status_style),
+            ]));
+        }
+    }
+
+    lines
+}
 
 /// Builds the telemetry side-panel readout.
 ///
@@ -206,20 +299,7 @@ pub(crate) fn telemetry_lines(
         mcp_rows
     };
     for row in display_rows {
-        let is_connected = row.active || row.status.to_lowercase().contains("connected");
-        let is_blocked = row.status.to_lowercase().contains("blocked");
-        let color = if is_connected {
-            theme.success
-        } else if is_blocked {
-            theme.warning
-        } else {
-            theme.text_muted
-        };
-        lines.push(Line::from(vec![
-            Span::styled("● ".to_string(), Style::default().fg(color)),
-            Span::styled(format!("{:<STATUS_NAME_WIDTH$}", row.name), muted),
-            Span::styled(row.status.clone(), Style::default().fg(color)),
-        ]));
+        lines.extend(render_mcp_row_lines(row, theme, width));
     }
     lines.push(Line::from(""));
 

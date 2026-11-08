@@ -351,3 +351,102 @@ fn telemetry_lines_renders_empty_and_blocked_mcp_rows() {
             .any(|span| span.content == "● " && span.style.fg == Some(theme.text_muted))
     );
 }
+
+#[test]
+fn compact_mcp_status_simplifies_discovered_tools_counts() {
+    assert_eq!(
+        compact_mcp_status("connected; discovered 37 tools"),
+        "(37 tools)"
+    );
+    assert_eq!(
+        compact_mcp_status("connected; discovered 1 tool"),
+        "(1 tool)"
+    );
+    assert_eq!(
+        compact_mcp_status("connected; discovered 4 tools"),
+        "(4 tools)"
+    );
+    assert_eq!(compact_mcp_status("Connected"), "Connected");
+    assert_eq!(
+        compact_mcp_status("blocked until this project is trusted"),
+        "blocked until this project is trusted"
+    );
+    assert_eq!(compact_mcp_status("unavailable: failed to connect"), "unavailable: failed to connect");
+}
+
+#[test]
+fn telemetry_lines_formats_compact_mcp_status_and_wraps_long_names() {
+    let theme = TuiTheme::dark();
+    let rows = vec![
+        McpStatusRow::new("opencode-browser-plugin", "connected; discovered 4 tools", true),
+        McpStatusRow::new("servers", "blocked until this project is trusted", false),
+    ];
+
+    // Narrow drawer (width = 30):
+    // "opencode-browser-plugin" (23 chars) + "  " (2) + "(4 tools)" (9) = 34 > 30.
+    // It should wrap:
+    // line 1: "● opencode-browser-plugin"
+    // line 2: "  (4 tools)"
+    let lines_narrow = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        "/tmp/proj",
+        &theme,
+        30,
+        ContextWindowInfo::default(),
+        &rows,
+    );
+
+    let opencode_line1 = lines_narrow
+        .iter()
+        .find(|line| line.spans.iter().any(|s| s.content == "opencode-browser-plugin"))
+        .expect("opencode name line present");
+    assert_eq!(opencode_line1.spans[0].content, "● ");
+    assert_eq!(opencode_line1.spans[0].style.fg, Some(theme.success));
+    assert_eq!(opencode_line1.spans[1].content, "opencode-browser-plugin");
+
+    let opencode_line2 = lines_narrow
+        .iter()
+        .find(|line| line.spans.iter().any(|s| s.content == "(4 tools)"))
+        .expect("compact status line present");
+    assert_eq!(opencode_line2.spans[0].content, "  ");
+    assert_eq!(opencode_line2.spans[1].content, "(4 tools)");
+    assert_eq!(opencode_line2.spans[1].style.fg, Some(theme.success));
+
+    // Blocked server wraps description across lines if it exceeds width:
+    let servers_row_idx = lines_narrow
+        .iter()
+        .position(|line| line.spans.iter().any(|s| s.content == "servers"))
+        .expect("servers row present");
+    assert_eq!(lines_narrow[servers_row_idx].spans[0].content, "● ");
+    assert_eq!(lines_narrow[servers_row_idx].spans[0].style.fg, Some(theme.warning));
+
+    // Blocked description is wrapped indented and yellow
+    let blocked_piece = lines_narrow[servers_row_idx + 1..]
+        .iter()
+        .find(|line| line.spans.iter().any(|s| s.content.contains("blocked")))
+        .expect("blocked description present");
+    assert_eq!(blocked_piece.spans[0].content, "  ");
+    assert_eq!(blocked_piece.spans[1].style.fg, Some(theme.warning));
+
+    // Wide drawer (width = 80): fits on single line with spacing
+    let lines_wide = telemetry_lines(
+        "Session",
+        &TokenUsage::default(),
+        "/tmp/proj",
+        &theme,
+        80,
+        ContextWindowInfo::default(),
+        &rows,
+    );
+    let single_line = lines_wide
+        .iter()
+        .find(|line| line.spans.iter().any(|s| s.content == "opencode-browser-plugin"))
+        .expect("opencode row present");
+    assert_eq!(single_line.spans.len(), 4);
+    assert_eq!(single_line.spans[0].content, "● ");
+    assert_eq!(single_line.spans[1].content, "opencode-browser-plugin");
+    assert_eq!(single_line.spans[2].content, "  ");
+    assert_eq!(single_line.spans[3].content, "(4 tools)");
+}
+
