@@ -1,0 +1,8 @@
+target
+.git
+.mc
+.codex
+.opencode
+frontend/node_modules
+*.swp
+*.bak

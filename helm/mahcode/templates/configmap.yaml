@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mahcode.fullname" . }}-config
+  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "mahcode.labels" . | nindent 4 }}
+data:
+  config.toml: |
+    wirellm_url = "{{ .Values.wirellm.url }}"
+    {{- if .Values.wirellm.apiKey }}
+    wirellm_key = "{{ .Values.wirellm.apiKey }}"
+    {{- end }}
+    default_model = "{{ .Values.wirellm.defaultModel }}"
+
+    [providers.wirellm]
+    base_url = "{{ .Values.wirellm.url }}"
+    autodiscover = true
+
+    [models."{{ .Values.wirellm.defaultModel }}"]
+    name = "WireLLM"

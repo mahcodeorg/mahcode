@@ -1,0 +1,119 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mahcode.fullname" . }}
+  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "mahcode.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mahcode.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mahcode.selectorLabels" . | nindent 8 }}
+      annotations:
+        rollout/id: {{ .Release.Revision | quote }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: mahcode
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["mahcode"]
+          args:
+            - "serve"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "{{ .Values.service.port }}"
+          env:
+            - name: MAHCODE_DATA_DIR
+              value: "{{ .Values.database.persistence.mountPath }}"
+            - name: MAHCODE_API_TOKEN
+              value: {{ .Values.apiToken | quote }}
+            - name: WIRELLM_BASE_URL
+              value: {{ .Values.wirellm.url | quote }}
+            - name: WIRELLM_API_KEY
+              value: {{ .Values.wirellm.apiKey | quote }}
+            - name: HOME
+              value: "/home/mahcode"
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+              httpHeaders:
+                - name: Authorization
+                  value: "Bearer {{ .Values.apiToken }}"
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+              httpHeaders:
+                - name: Authorization
+                  value: "Bearer {{ .Values.apiToken }}"
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config-volume
+              mountPath: /home/mahcode/.config/mahcode/config.toml
+              subPath: config.toml
+            {{- if .Values.database.persistence.enabled }}
+            - name: db-data
+              mountPath: {{ .Values.database.persistence.mountPath }}
+            {{- end }}
+            {{- if .Values.workspace.persistence.enabled }}
+            - name: workspace-data
+              mountPath: {{ .Values.workspace.persistence.mountPath }}
+            {{- end }}
+            {{- if .Values.workspace.extraVolumeMounts }}
+            {{- toYaml .Values.workspace.extraVolumeMounts | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: config-volume
+          configMap:
+            name: {{ include "mahcode.fullname" . }}-config
+        {{- if .Values.database.persistence.enabled }}
+        - name: db-data
+          persistentVolumeClaim:
+            claimName: {{ include "mahcode.fullname" . }}-db
+        {{- end }}
+        {{- if .Values.workspace.persistence.enabled }}
+        - name: workspace-data
+          persistentVolumeClaim:
+            claimName: {{ include "mahcode.fullname" . }}-workspace
+        {{- end }}
+        {{- if .Values.workspace.extraVolumes }}
+        {{- toYaml .Values.workspace.extraVolumes | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

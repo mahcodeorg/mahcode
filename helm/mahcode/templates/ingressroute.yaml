@@ -1,0 +1,22 @@
+{{- if .Values.ingress.enabled -}}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ include "mahcode.fullname" . }}
+  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "mahcode.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`{{ .Values.ingress.host }}`)
+      services:
+        - name: {{ include "mahcode.fullname" . }}
+          port: {{ .Values.service.port }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    secretName: {{ .Values.ingress.tls.secretName | default (printf "%s-tls" (include "mahcode.fullname" .)) }}
+  {{- end }}
+{{- end }}

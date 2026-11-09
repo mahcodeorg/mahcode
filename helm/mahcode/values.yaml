@@ -1,0 +1,64 @@
+replicaCount: 1
+
+namespace: mahcode
+
+image:
+  repository: ghcr.io/example/mahcode
+  tag: "latest"
+  pullPolicy: Always
+
+imagePullSecrets:
+  - name: gitlab-registry
+
+service:
+  type: ClusterIP
+  port: 4040
+
+ingress:
+  enabled: false
+  host: mahcode.example.com
+  tls:
+    secretName: mahcode-tls
+
+# Authentication token for securing remote API access (required when host != 127.0.0.1)
+apiToken: "d039481ecb1de9bcd777d6550542bd90dd0649124baf9d56"
+
+# WireLLM connection settings (in-cluster connection to example-ns service)
+wirellm:
+  url: "http://wirellm.example.svc.cluster.local:8765/v1"
+  defaultModel: "wirellm/main"
+  apiKey: ""
+
+# Dedicated persistent volume for SQLite DB and server state
+database:
+  persistence:
+    enabled: true
+    storageClass: "local-path"
+    accessMode: ReadWriteOnce
+    size: 5Gi
+    mountPath: /data
+
+# Workspace volumes for attaching project directories
+workspace:
+  persistence:
+    enabled: true
+    storageClass: "local-path"
+    accessMode: ReadWriteOnce
+    size: 10Gi
+    mountPath: /workspace
+  # Optional extra volumes for mounting multiple workspace directories
+  extraVolumes: []
+  extraVolumeMounts: []
+
+resources:
+  limits:
+    cpu: "2"
+    memory: 2Gi
+  requests:
+    cpu: 100m
+    memory: 256Mi
+
+nodeSelector:
+  kubernetes.io/arch: arm64
+tolerations: []
+affinity: {}
