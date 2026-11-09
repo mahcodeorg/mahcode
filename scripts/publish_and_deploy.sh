@@ -24,7 +24,7 @@ echo "=========================================================="
 # When pushing directly with buildx:
 echo "Building and pushing container image: ${IMAGE_REPO}:${TAG}..."
 docker buildx build \
-  --platform linux/amd64,linux/arm64 \
+  --platform linux/arm64 \
   -t "${IMAGE_REPO}:${TAG}" \
   --push \
   -f Dockerfile .
