@@ -15,7 +15,7 @@ service:
   port: 4040
 
 ingress:
-  enabled: false
+  enabled: true
   host: mahcode.example.com
   tls:
     secretName: mahcode-tls
@@ -27,7 +27,7 @@ apiToken: "d039481ecb1de9bcd777d6550542bd90dd0649124baf9d56"
 wirellm:
   url: "http://wirellm.example.svc.cluster.local:8765/v1"
   defaultModel: "wirellm/main"
-  apiKey: ""
+  apiKey: "REDACTED"
 
 # Dedicated persistent volume for SQLite DB and server state
 database:
