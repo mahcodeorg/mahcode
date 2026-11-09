@@ -891,7 +891,7 @@ fn terminal_parent_snapshot_settles_restored_live_run_state() {
 async fn history_reload_discovers_child_record_before_parent_tool_result() {
     let (base_url, _shutdown) = test_daemon().await;
     let client = reqwest::Client::new();
-    let parent_id = super::super::resolve_or_create_session(&base_url, &client)
+    let parent_id = super::super::resolve_or_create_session(&base_url, &client, None)
         .await
         .expect("parent session resolves");
     let parent: SessionRecord = client

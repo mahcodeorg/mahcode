@@ -13,6 +13,7 @@
 //! `mahcode serve` process when needed.
 
 use std::env;
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -223,6 +224,7 @@ pub async fn handle_tui(
     session: Option<String>,
     address: Option<String>,
     token: Option<String>,
+    project_dir: Option<PathBuf>,
     config: &MahcodeConfig,
 ) -> Result<(), CliError> {
     // Fail fast on a malformed session id before involving the daemon or the TTY.
@@ -236,6 +238,7 @@ pub async fn handle_tui(
 
     let token = token.or_else(|| std::env::var("MAHCODE_API_TOKEN").ok());
 
+    let is_remote = address.is_some();
     let (base_url, ws_url) = if let Some(addr) = address {
         let addr = addr.trim().trim_end_matches('/');
         let (host_port, scheme) = if let Some(stripped) = addr.strip_prefix("http://") {
@@ -285,9 +288,17 @@ pub async fn handle_tui(
 
     // When no session was requested on the command line, resume the most
     // recent session for this working directory (or create one).
+    let target_dir = project_dir.or_else(|| {
+        if is_remote {
+            Some(PathBuf::from("/workspace"))
+        } else {
+            None
+        }
+    });
+
     let session_id = match session_id {
         Some(id) => id,
-        None => resolve_or_create_session(&base_url, &http_client).await?,
+        None => resolve_or_create_session(&base_url, &http_client, target_dir.as_deref()).await?,
     };
 
     let ws_config = WsClientConfig {
@@ -920,7 +931,7 @@ pub async fn handle_run(
     config: &MahcodeConfig,
 ) -> Result<(), CliError> {
     let Some(prompt) = prompt else {
-        return handle_tui(continue_session, None, None, config).await;
+        return handle_tui(continue_session, None, None, None, config).await;
     };
 
     // Fail fast on a malformed session id before involving the daemon.

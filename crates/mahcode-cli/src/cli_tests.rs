@@ -102,9 +102,27 @@ fn web_command_defaults() {
 
 #[test]
 fn tui_command_with_session() {
-    let cli = Cli::try_parse_from(["mahcode", "tui", "--session", "sess-1"]).expect("parses");
+    let cli = Cli::try_parse_from([
+        "mahcode",
+        "tui",
+        "--session",
+        "sess-1",
+        "--project-dir",
+        "/workspace",
+    ])
+    .expect("parses");
     match cli.resolved_command() {
-        Commands::Tui { session, .. } => assert_eq!(session.as_deref(), Some("sess-1")),
+        Commands::Tui {
+            session,
+            project_dir,
+            ..
+        } => {
+            assert_eq!(session.as_deref(), Some("sess-1"));
+            assert_eq!(
+                project_dir.as_deref(),
+                Some(std::path::Path::new("/workspace"))
+            );
+        }
         other => panic!("expected Tui, got {other:?}"),
     }
 }

@@ -73,6 +73,9 @@ pub enum Commands {
         /// Authentication bearer token for remote daemon.
         #[arg(long)]
         token: Option<String>,
+        /// Target project directory on daemon (defaults to current dir locally or /workspace when remote).
+        #[arg(long)]
+        project_dir: Option<PathBuf>,
     },
     /// Inspect or set configuration keys.
     Config {

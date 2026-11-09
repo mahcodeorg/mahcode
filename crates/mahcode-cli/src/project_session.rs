@@ -12,13 +12,21 @@ use super::{get_json, post_json};
 
 /// Resume the most recent session on the daemon, or create one for this project.
 ///
-/// With no existing sessions, the project is registered for the current
-/// working directory (if needed) and an interactive session is attached to it.
+/// Find or resume a session for a given project directory, or create a new
+/// interactive session if none exists.
+///
+/// With no existing sessions, the project is registered for the specified
+/// directory (or current working directory / remote default) and an
+/// interactive session is attached to it.
 pub(super) async fn resolve_or_create_session(
     base_url: &str,
     client: &reqwest::Client,
+    project_dir: Option<&Path>,
 ) -> Result<SessionId, CliError> {
-    let project = resolve_or_create_project(client, base_url).await?;
+    let project = match project_dir {
+        Some(dir) => resolve_or_create_project_for_dir(client, base_url, dir).await?,
+        None => resolve_or_create_project(client, base_url).await?,
+    };
 
     let sessions: Vec<SessionRecord> =
         get_json(client, &format!("{base_url}/api/sessions")).await?;
