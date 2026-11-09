@@ -11,7 +11,7 @@ spec:
     - websecure
   routes:
     - kind: Rule
-      match: Host(`{{ .Values.ingress.host }}`)
+      match: Host(`{{ .Values.ingress.host }}`) && PathPrefix(`/api`)
       services:
         - name: {{ include "mahcode.fullname" . }}
           port: {{ .Values.service.port }}

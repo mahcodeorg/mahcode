@@ -24,20 +24,11 @@ uuid = { workspace = true }
 axum = { workspace = true }
 tower-http = { workspace = true }
 futures-util = { workspace = true }
-rust-embed = { workspace = true }
 reqwest = { workspace = true }
 toml = { workspace = true }
 sha2 = { workspace = true }
 flate2 = "1"
 base64 = { workspace = true }
-
-[features]
-default = []
-# When enabled, embeds the frontend bundle at `frontend/dist` via `rust-embed`
-# and serves it from `assets::static_handler`. Requires `frontend/dist` to
-# exist at build time; otherwise the build fails. Default off: every route is
-# served the built-in "daemon running" status page instead.
-web-ui = []
 
 [dev-dependencies]
 tempfile = { workspace = true }

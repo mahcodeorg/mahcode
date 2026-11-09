@@ -5,10 +5,9 @@ RUN apk add --no-cache musl-dev gcc make perl
 
 WORKDIR /workspace
 
-# Copy dependency manifests, project code, and embedded assets
+# Copy dependency manifests and project code
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY frontend/dist ./frontend/dist
 
 # Build optimized release binary
 RUN cargo build --release --bin mahcode

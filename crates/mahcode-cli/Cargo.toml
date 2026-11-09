@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 chrono.workspace = true
 mahcode-core = { path = "../mahcode-core" }
-mahcode-server = { path = "../mahcode-server", features = ["web-ui"] }
+mahcode-server = { path = "../mahcode-server" }
 mahcode-tui = { path = "../mahcode-tui" }
 mahcode-agent = { path = "../mahcode-agent" }
 mahcode-provider = { path = "../mahcode-provider" }

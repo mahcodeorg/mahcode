@@ -58,13 +58,23 @@ pub(super) async fn create_session_for_project_dir(
     project_dir: Option<&Path>,
 ) -> Result<SessionId, CliError> {
     let client = reqwest::Client::new();
+    create_session_for_project_dir_with_client(&client, base_url, prompt, project_dir).await
+}
+
+/// Create a session attached to a specific project directory using a preconfigured HTTP client.
+pub(super) async fn create_session_for_project_dir_with_client(
+    client: &reqwest::Client,
+    base_url: &str,
+    prompt: &str,
+    project_dir: Option<&Path>,
+) -> Result<SessionId, CliError> {
     let project = match project_dir.filter(|dir| !dir.as_os_str().is_empty()) {
-        Some(dir) => resolve_or_create_project_for_dir(&client, base_url, dir).await?,
+        Some(dir) => resolve_or_create_project_for_dir(client, base_url, dir).await?,
         None => {
             let cwd = std::env::current_dir().map_err(|error| {
                 CliError::Daemon(format!("failed to read current directory: {error}"))
             })?;
-            resolve_or_create_project_for_dir(&client, base_url, &cwd).await?
+            resolve_or_create_project_for_dir(client, base_url, &cwd).await?
         }
     };
     let title = prompt
@@ -74,7 +84,7 @@ pub(super) async fn create_session_for_project_dir(
         .trim()
         .to_string();
     let session: SessionRecord = post_json(
-        &client,
+        client,
         &format!("{base_url}/api/sessions"),
         &json!({
             "project_id": project.id,
@@ -200,6 +210,26 @@ fn write_last_viewed(dir: &Path, project: &Path, id: SessionId) -> std::io::Resu
         return Err(error);
     }
     Ok(())
+}
+
+pub(super) fn parse_remote_endpoints(addr: &str) -> (String, String) {
+    let addr = addr.trim().trim_end_matches('/');
+    let (host_port, scheme) = if let Some(stripped) = addr.strip_prefix("http://") {
+        (stripped, "http")
+    } else if let Some(stripped) = addr.strip_prefix("https://") {
+        (stripped, "https")
+    } else if let Some(stripped) = addr.strip_prefix("ws://") {
+        (stripped, "http")
+    } else if let Some(stripped) = addr.strip_prefix("wss://") {
+        (stripped, "https")
+    } else {
+        (addr, "http")
+    };
+    let ws_scheme = if scheme == "https" { "wss" } else { "ws" };
+    (
+        format!("{scheme}://{host_port}"),
+        format!("{ws_scheme}://{host_port}/api/ws"),
+    )
 }
 
 #[cfg(test)]

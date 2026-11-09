@@ -61,7 +61,8 @@ pub(crate) fn should_render_frame(
 #[path = "project_session.rs"]
 mod project_session;
 use project_session::{
-    create_session_for_current_project, create_session_for_project_dir, resolve_or_create_session,
+    create_session_for_current_project, create_session_for_project_dir_with_client,
+    parse_remote_endpoints, resolve_or_create_session,
 };
 #[path = "model_discovery.rs"]
 mod model_discovery;
@@ -240,23 +241,7 @@ pub async fn handle_tui(
 
     let is_remote = address.is_some();
     let (base_url, ws_url) = if let Some(addr) = address {
-        let addr = addr.trim().trim_end_matches('/');
-        let (host_port, scheme) = if let Some(stripped) = addr.strip_prefix("http://") {
-            (stripped, "http")
-        } else if let Some(stripped) = addr.strip_prefix("https://") {
-            (stripped, "https")
-        } else if let Some(stripped) = addr.strip_prefix("ws://") {
-            (stripped, "http")
-        } else if let Some(stripped) = addr.strip_prefix("wss://") {
-            (stripped, "https")
-        } else {
-            (addr, "http")
-        };
-        let ws_scheme = if scheme == "https" { "wss" } else { "ws" };
-        (
-            format!("{scheme}://{host_port}"),
-            format!("{ws_scheme}://{host_port}/api/ws"),
-        )
+        parse_remote_endpoints(&addr)
     } else {
         let host = config.server_host();
         let port = config.server_port();
@@ -561,7 +546,8 @@ pub async fn handle_tui(
                                     None
                                 }
                             });
-                        match create_session_for_project_dir(
+                        match create_session_for_project_dir_with_client(
+                            &http_client,
                             &base_url,
                             "Interactive Session",
                             target_dir.as_deref(),
