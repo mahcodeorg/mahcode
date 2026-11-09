@@ -67,6 +67,12 @@ pub enum Commands {
         /// Session to attach to on startup.
         #[arg(long)]
         session: Option<String>,
+        /// Remote daemon address (e.g. 127.0.0.1:14040, or http://127.0.0.1:14040).
+        #[arg(long)]
+        address: Option<String>,
+        /// Authentication bearer token for remote daemon.
+        #[arg(long)]
+        token: Option<String>,
     },
     /// Inspect or set configuration keys.
     Config {

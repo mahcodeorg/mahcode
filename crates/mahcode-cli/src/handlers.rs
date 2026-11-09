@@ -219,7 +219,12 @@ fn tui_should_quit(key: KeyEvent, _app: &App) -> bool {
 ///
 /// The terminal is restored on exit (including on error) via
 /// [`TerminalGuard`] RAII.
-pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Result<(), CliError> {
+pub async fn handle_tui(
+    session: Option<String>,
+    address: Option<String>,
+    token: Option<String>,
+    config: &MahcodeConfig,
+) -> Result<(), CliError> {
     // Fail fast on a malformed session id before involving the daemon or the TTY.
     let session_id = match session.as_deref() {
         Some(s) => Some(
@@ -229,30 +234,66 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
         None => None,
     };
 
-    let host = config.server_host();
-    let port = config.server_port();
-    ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
+    let token = token.or_else(|| std::env::var("MAHCODE_API_TOKEN").ok());
 
-    let base_url = format!("http://{host}:{port}");
+    let (base_url, ws_url) = if let Some(addr) = address {
+        let addr = addr.trim().trim_end_matches('/');
+        let (host_port, scheme) = if let Some(stripped) = addr.strip_prefix("http://") {
+            (stripped, "http")
+        } else if let Some(stripped) = addr.strip_prefix("https://") {
+            (stripped, "https")
+        } else if let Some(stripped) = addr.strip_prefix("ws://") {
+            (stripped, "http")
+        } else if let Some(stripped) = addr.strip_prefix("wss://") {
+            (stripped, "https")
+        } else {
+            (addr, "http")
+        };
+        let ws_scheme = if scheme == "https" { "wss" } else { "ws" };
+        (
+            format!("{scheme}://{host_port}"),
+            format!("{ws_scheme}://{host_port}/api/ws"),
+        )
+    } else {
+        let host = config.server_host();
+        let port = config.server_port();
+        ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
+        (
+            format!("http://{host}:{port}"),
+            format!("ws://{host}:{port}/api/ws"),
+        )
+    };
+
+    let mut http_headers = reqwest::header::HeaderMap::new();
+    if let Some(t) = &token {
+        if let Ok(val) = format!("Bearer {t}").parse() {
+            http_headers.insert(reqwest::header::AUTHORIZATION, val);
+        }
+    }
+    let http_client = reqwest::Client::builder()
+        .default_headers(http_headers)
+        .build()
+        .map_err(|e| CliError::Daemon(format!("failed to build HTTP client: {e}")))?;
+
     let bg_base = base_url.clone();
+    let bg_client = http_client.clone();
     tokio::spawn(async move {
-        refresh_model_catalog(&bg_base).await;
+        let url = format!("{bg_base}/api/models/refresh");
+        let _ = bg_client.post(&url).send().await;
     });
     validate_model_override(&base_url, config.model_override.as_deref()).await?;
-    let ws_url = format!("ws://{host}:{port}/api/ws");
 
     // When no session was requested on the command line, resume the most
-    // recent session for this working directory (or create one). A daemon
-    // can serve several projects, so selecting its globally newest session
-    // would silently run relative file operations in another project.
+    // recent session for this working directory (or create one).
     let session_id = match session_id {
         Some(id) => id,
-        None => resolve_or_create_session(&base_url).await?,
+        None => resolve_or_create_session(&base_url, &http_client).await?,
     };
 
     let ws_config = WsClientConfig {
         url: ws_url.clone(),
         session_id: Some(session_id),
+        auth_token: token,
         ..Default::default()
     };
 
@@ -265,7 +306,6 @@ pub async fn handle_tui(session: Option<String>, config: &MahcodeConfig) -> Resu
     let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
     let mut terminal = ratatui::Terminal::new(backend).map_err(|e| CliError::Tui(e.to_string()))?;
     let mut events = EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
-    let http_client = reqwest::Client::new();
     let mut app = App::new();
     app.active_session_id = Some(session_id);
     app.sidebar_selected_session = Some(session_id);
@@ -880,7 +920,7 @@ pub async fn handle_run(
     config: &MahcodeConfig,
 ) -> Result<(), CliError> {
     let Some(prompt) = prompt else {
-        return handle_tui(continue_session, config).await;
+        return handle_tui(continue_session, None, None, config).await;
     };
 
     // Fail fast on a malformed session id before involving the daemon.

@@ -78,7 +78,11 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
         } => handle_run(prompt, continue_session, config).await,
         Commands::Serve { port, host } => handle_serve(port, host, config).await,
         Commands::Web { port, no_open } => handle_web(port, no_open, config).await,
-        Commands::Tui { session } => handle_tui(session, config).await,
+        Commands::Tui {
+            session,
+            address,
+            token,
+        } => handle_tui(session, address, token, config).await,
         Commands::Config { key } => handle_config(key, config),
         Commands::Auth { action } => handle_auth(action).await,
         Commands::Mcp { action } => handle_mcp(action, config).await,

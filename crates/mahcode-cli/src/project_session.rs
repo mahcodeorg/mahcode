@@ -14,12 +14,14 @@ use super::{get_json, post_json};
 ///
 /// With no existing sessions, the project is registered for the current
 /// working directory (if needed) and an interactive session is attached to it.
-pub(super) async fn resolve_or_create_session(base_url: &str) -> Result<SessionId, CliError> {
-    let client = reqwest::Client::new();
-    let project = resolve_or_create_project(&client, base_url).await?;
+pub(super) async fn resolve_or_create_session(
+    base_url: &str,
+    client: &reqwest::Client,
+) -> Result<SessionId, CliError> {
+    let project = resolve_or_create_project(client, base_url).await?;
 
     let sessions: Vec<SessionRecord> =
-        get_json(&client, &format!("{base_url}/api/sessions")).await?;
+        get_json(client, &format!("{base_url}/api/sessions")).await?;
     let saved = read_last_viewed(
         &mahcode_server::default_data_dir(),
         Path::new(&project.path),
@@ -29,7 +31,7 @@ pub(super) async fn resolve_or_create_session(base_url: &str) -> Result<SessionI
     }
 
     let session: SessionRecord = post_json(
-        &client,
+        client,
         &format!("{base_url}/api/sessions"),
         &json!({
             "project_id": project.id,

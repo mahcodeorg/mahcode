@@ -699,11 +699,10 @@ async fn resolve_or_create_session_creates_interactive_session_when_empty() {
     wait_for_health(port).await;
 
     let base_url = format!("http://127.0.0.1:{port}");
-    let session_id = resolve_or_create_session(&base_url)
+    let client = reqwest::Client::new();
+    let session_id = resolve_or_create_session(&base_url, &client)
         .await
         .expect("session resolves when daemon is empty");
-
-    let client = reqwest::Client::new();
     let sessions: Vec<SessionRecord> = client
         .get(format!("{base_url}/api/sessions"))
         .send()
@@ -792,7 +791,7 @@ async fn resolve_or_create_session_resumes_most_recent_session() {
         .await
         .expect("second session body");
 
-    let resolved = resolve_or_create_session(&base_url)
+    let resolved = resolve_or_create_session(&base_url, &client)
         .await
         .expect("session resolves");
     assert_eq!(resolved, first.id, "current-project session is resumed");
@@ -835,7 +834,7 @@ async fn resolve_or_create_session_reuses_existing_project() {
         .await
         .expect("project body");
 
-    let session_id = resolve_or_create_session(&base_url)
+    let session_id = resolve_or_create_session(&base_url, &client)
         .await
         .expect("session resolves");
 

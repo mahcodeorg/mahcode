@@ -890,10 +890,10 @@ fn terminal_parent_snapshot_settles_restored_live_run_state() {
 #[tokio::test(flavor = "multi_thread")]
 async fn history_reload_discovers_child_record_before_parent_tool_result() {
     let (base_url, _shutdown) = test_daemon().await;
-    let parent_id = super::super::resolve_or_create_session(&base_url)
+    let client = reqwest::Client::new();
+    let parent_id = super::super::resolve_or_create_session(&base_url, &client)
         .await
         .expect("parent session resolves");
-    let client = reqwest::Client::new();
     let parent: SessionRecord = client
         .get(format!("{base_url}/api/sessions/{parent_id}"))
         .send()

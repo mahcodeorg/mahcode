@@ -140,6 +140,8 @@ pub struct WsClientConfig {
     pub session_id: Option<SessionId>,
     /// Delay between reconnect attempts after a disconnect.
     pub reconnect_interval: Duration,
+    /// Bearer authentication token for remote daemons.
+    pub auth_token: Option<String>,
 }
 
 impl Default for WsClientConfig {
@@ -148,6 +150,7 @@ impl Default for WsClientConfig {
             url: "ws://127.0.0.1:4040/api/ws".to_string(),
             session_id: None,
             reconnect_interval: Duration::from_secs(2),
+            auth_token: None,
         }
     }
 }
@@ -380,7 +383,25 @@ async fn run_once(
     msg_tx: &mpsc::UnboundedSender<WsServerMessage>,
     pending_messages: &mut VecDeque<(mahcode_core::MessageId, WsCommand)>,
 ) -> Result<ConnectionOutcome, TuiWsError> {
-    let (stream, _response) = tokio_tungstenite::connect_async(&config.url)
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let mut request = config
+        .url
+        .as_str()
+        .into_client_request()
+        .map_err(|error| TuiWsError::Connect(Box::new(error)))?;
+
+    if let Some(token) = &config.auth_token {
+        let auth_val = format!("Bearer {token}");
+        if let Ok(header) = auth_val.parse() {
+            request.headers_mut().insert(
+                tokio_tungstenite::tungstenite::http::header::AUTHORIZATION,
+                header,
+            );
+        }
+    }
+
+    let (stream, _response) = tokio_tungstenite::connect_async(request)
         .await
         .map_err(|error| TuiWsError::Connect(Box::new(error)))?;
     let mut stream = stream;

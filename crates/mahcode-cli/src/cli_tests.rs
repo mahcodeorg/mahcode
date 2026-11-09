@@ -104,7 +104,7 @@ fn web_command_defaults() {
 fn tui_command_with_session() {
     let cli = Cli::try_parse_from(["mahcode", "tui", "--session", "sess-1"]).expect("parses");
     match cli.resolved_command() {
-        Commands::Tui { session } => assert_eq!(session.as_deref(), Some("sess-1")),
+        Commands::Tui { session, .. } => assert_eq!(session.as_deref(), Some("sess-1")),
         other => panic!("expected Tui, got {other:?}"),
     }
 }
@@ -113,7 +113,7 @@ fn tui_command_with_session() {
 fn tui_command_defaults() {
     let cli = Cli::try_parse_from(["mahcode", "tui"]).expect("parses");
     match cli.resolved_command() {
-        Commands::Tui { session } => assert_eq!(session, None),
+        Commands::Tui { session, .. } => assert_eq!(session, None),
         other => panic!("expected Tui, got {other:?}"),
     }
 }
