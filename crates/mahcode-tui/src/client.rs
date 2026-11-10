@@ -342,12 +342,21 @@ async fn run_connection_loop(
     msg_tx: mpsc::UnboundedSender<WsServerMessage>,
 ) {
     let mut pending_messages = VecDeque::new();
+    let mut current_session_id = config.session_id;
     loop {
         // All senders were dropped: the TUI no longer needs this connection.
         if cmd_rx.is_closed() {
             return;
         }
-        match run_once(&config, &mut cmd_rx, &msg_tx, &mut pending_messages).await {
+        match run_once(
+            &config,
+            &mut current_session_id,
+            &mut cmd_rx,
+            &msg_tx,
+            &mut pending_messages,
+        )
+        .await
+        {
             Ok(ConnectionOutcome::Reconnect) => {
                 tracing::warn!(
                     url = %config.url,
@@ -379,6 +388,7 @@ async fn run_connection_loop(
 /// the socket at once.
 async fn run_once(
     config: &WsClientConfig,
+    current_session_id: &mut Option<SessionId>,
     cmd_rx: &mut mpsc::UnboundedReceiver<WsCommand>,
     msg_tx: &mpsc::UnboundedSender<WsServerMessage>,
     pending_messages: &mut VecDeque<(mahcode_core::MessageId, WsCommand)>,
@@ -409,7 +419,7 @@ async fn run_once(
     // Automatically subscribe upon connect, so the server acknowledges the
     // subscription and the client transitions to connected state.
     let command = WsCommand::Subscribe {
-        session_id: config.session_id,
+        session_id: *current_session_id,
     };
     let payload =
         serde_json::to_string(&command).map_err(|error| TuiWsError::Payload(error.to_string()))?;
@@ -488,6 +498,16 @@ async fn run_once(
             FrameEvent::Closed => return Ok(ConnectionOutcome::Reconnect),
             FrameEvent::Ignored => {}
             FrameEvent::Command(Some(command)) => {
+                match &command {
+                    WsCommand::Subscribe { session_id } => {
+                        *current_session_id = *session_id;
+                    }
+                    WsCommand::SendMessage { session_id, .. }
+                    | WsCommand::SendMessages { session_id, .. } => {
+                        *current_session_id = Some(*session_id);
+                    }
+                    _ => {}
+                }
                 if matches!(&command, WsCommand::Cancel { .. }) {
                     let payload = serde_json::to_string(&command)
                         .map_err(|error| TuiWsError::Payload(error.to_string()))?;

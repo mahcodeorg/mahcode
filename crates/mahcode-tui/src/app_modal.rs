@@ -10,7 +10,9 @@ mod resume;
 #[path = "app_modal_subagent.rs"]
 mod subagent;
 
-pub(crate) use subagent::handle_subagent_event;
+pub(crate) use subagent::{
+    handle_subagent_event, record_subagent_completed, record_subagent_spawned,
+};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mahcode_core::{PermissionDecision, SystemEvent};
@@ -897,113 +899,6 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
         }
         _ => {}
     }
-}
-
-/// Records a newly spawned child subagent and initializes its view-only
-/// transcript with the delegated task prompt when available.
-pub(crate) fn record_subagent_spawned(
-    app: &mut App,
-    child_session_id: mahcode_core::SessionId,
-    agent: String,
-    model_id: Option<String>,
-    call_id: Option<&str>,
-) {
-    if let Some(existing) = app
-        .subagents
-        .iter_mut()
-        .find(|entry| entry.session_id == child_session_id)
-    {
-        existing.agent.clone_from(&agent);
-        existing.status = "running".to_string();
-    } else {
-        app.subagents.push(super::SubagentInfo {
-            session_id: child_session_id,
-            agent: agent.clone(),
-            status: "running".to_string(),
-        });
-    }
-    let mut prompt_text = None;
-    let mut card_linked = false;
-    if let Some(pending) = &mut app.pending_assistant {
-        if let Some(call_id) = call_id {
-            if let Some(tool) = pending
-                .tools
-                .iter_mut()
-                .find(|tool| tool.call_id == call_id)
-            {
-                tool.card.subagent_session_id = Some(child_session_id);
-                prompt_text = tool.card.subagent_prompt().map(str::to_string);
-                card_linked = true;
-            }
-        }
-    }
-    if card_linked {
-        // The pending assistant is mirrored into the transcript for rendering
-        // and mouse hit testing. Refresh it so clicks carry this child ID.
-        app.refresh_pending();
-    }
-    if let Some(model_id) = model_id.as_ref() {
-        let mut pending_model_updated = false;
-        if let Some(pending) = &mut app.pending_assistant {
-            if let Some(tool) = pending
-                .tools
-                .iter_mut()
-                .find(|tool| tool.card.subagent_session_id == Some(child_session_id))
-            {
-                tool.card.subagent_model_id = Some(model_id.clone());
-                pending_model_updated = true;
-            }
-        }
-        if pending_model_updated {
-            app.refresh_pending();
-        }
-        for (index, item) in app.transcript.items().iter().enumerate() {
-            let TranscriptItem::Assistant { tools, .. } = item else {
-                continue;
-            };
-            if !tools
-                .iter()
-                .any(|tool| tool.subagent_session_id == Some(child_session_id))
-            {
-                continue;
-            }
-            let mut item = item.clone();
-            if let TranscriptItem::Assistant { tools, .. } = &mut item {
-                for tool in tools {
-                    if tool.subagent_session_id == Some(child_session_id) {
-                        tool.subagent_model_id = Some(model_id.clone());
-                    }
-                }
-            }
-            app.transcript.replace_at(index, item);
-            break;
-        }
-    }
-    resume::reset_resumed_subagent_card(app, child_session_id);
-    resume::mark_subagent_running(app, child_session_id, model_id, prompt_text);
-}
-
-pub(crate) fn record_subagent_completed(
-    app: &mut App,
-    child_session_id: mahcode_core::SessionId,
-    success: bool,
-) {
-    if let Some(agent) = app
-        .subagents
-        .iter_mut()
-        .find(|agent| agent.session_id == child_session_id)
-    {
-        agent.status = if success {
-            "completed".to_string()
-        } else {
-            "failed".to_string()
-        };
-    }
-    if let Some(view) = app.subagent_views.get_mut(&child_session_id) {
-        view.mark_status_updated_now();
-        view.finalize_stream();
-    }
-    subagent::finish_subagent_card(app, child_session_id, success);
 }
 
 /// Resets the TUI state for a brand-new session (`+ New session` or `/new`).

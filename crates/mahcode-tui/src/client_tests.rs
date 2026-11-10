@@ -354,6 +354,7 @@ async fn reconnect_resubscribes_and_delivers_after_reconnect() {
         url,
         session_id: Some(session_id),
         reconnect_interval: Duration::from_millis(20),
+        auth_token: None,
     };
     let mut client = TuiWsClient::connect(config).await.expect("client connects");
 
@@ -437,6 +438,7 @@ async fn queued_send_message_is_delivered_after_reconnect() {
         url,
         session_id: Some(session_id),
         reconnect_interval: Duration::from_millis(500),
+        auth_token: None,
     };
     let client = TuiWsClient::connect(config).await.expect("client connects");
     let sender = client.sender();
@@ -506,6 +508,7 @@ async fn unacknowledged_message_is_resent_with_same_id_after_reconnect() {
         url,
         session_id: Some(session_id),
         reconnect_interval: Duration::from_millis(30),
+        auth_token: None,
     })
     .await
     .expect("client connects");
@@ -599,6 +602,7 @@ async fn batch_and_steer_outbox_commands_replay_with_stable_ids() {
         url,
         session_id: Some(session_id),
         reconnect_interval: Duration::from_millis(20),
+        auth_token: None,
     })
     .await
     .expect("client connects");
@@ -697,6 +701,7 @@ async fn cancel_bypasses_pending_steer_and_later_steers_keep_fifo_replay_order()
         url,
         session_id: Some(session_id),
         reconnect_interval: Duration::from_millis(20),
+        auth_token: None,
     })
     .await
     .expect("client connects");
@@ -871,4 +876,103 @@ async fn try_next_drains_queued_messages_without_blocking() {
         client.try_next().unwrap_err(),
         tokio::sync::mpsc::error::TryRecvError::Empty
     );
+}
+
+#[tokio::test]
+async fn reconnect_preserves_switched_session_id_and_subscribed_does_not_overwrite_active_session() {
+    let initial_session = SessionId::new();
+    let switched_session = SessionId::new();
+    let (url, listener) = listen().await;
+    let config = WsClientConfig {
+        url,
+        session_id: Some(initial_session),
+        reconnect_interval: Duration::from_millis(20),
+        auth_token: None,
+    };
+    let mut client = TuiWsClient::connect(config).await.expect("client connects");
+    let sender = client.sender();
+
+    let handle = tokio::spawn(async move {
+        // Connection 1: initial subscribe to `initial_session`, then TUI switches to `switched_session`.
+        let mut ws = accept(&listener).await;
+        let frame = read_text_frame(&mut ws).await;
+        let command: WsCommand = serde_json::from_str(&frame).expect("command 1 is JSON");
+        assert!(
+            matches!(command, WsCommand::Subscribe { session_id: Some(id) } if id == initial_session)
+        );
+        send_frame(
+            &mut ws,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(initial_session),
+            })
+            .unwrap(),
+        )
+        .await;
+
+        let switch_frame = read_text_frame(&mut ws).await;
+        let switch_cmd: WsCommand =
+            serde_json::from_str(&switch_frame).expect("switch command is JSON");
+        assert!(
+            matches!(switch_cmd, WsCommand::Subscribe { session_id: Some(id) } if id == switched_session)
+        );
+        drop(ws);
+
+        // Connection 2: reconnect must subscribe to `switched_session`, NOT `initial_session`.
+        let mut ws2 = accept(&listener).await;
+        let frame2 = read_text_frame(&mut ws2).await;
+        let command2: WsCommand = serde_json::from_str(&frame2).expect("command 2 is JSON");
+        assert!(
+            matches!(command2, WsCommand::Subscribe { session_id: Some(id) } if id == switched_session),
+            "reconnect subscribed to wrong session: {frame2}"
+        );
+        send_frame(
+            &mut ws2,
+            &serde_json::to_string(&WsServerMessage::Subscribed {
+                session_id: Some(switched_session),
+            })
+            .unwrap(),
+        )
+        .await;
+    });
+
+    let ack1 = timeout(Duration::from_secs(5), client.next())
+        .await
+        .expect("ack 1 arrives");
+    assert_eq!(
+        ack1,
+        Some(WsServerMessage::Subscribed {
+            session_id: Some(initial_session)
+        })
+    );
+
+    sender.send(WsCommand::Subscribe {
+        session_id: Some(switched_session),
+    });
+
+    let ack2 = timeout(Duration::from_secs(5), client.next())
+        .await
+        .expect("ack 2 arrives after reconnect");
+    assert_eq!(
+        ack2,
+        Some(WsServerMessage::Subscribed {
+            session_id: Some(switched_session)
+        })
+    );
+
+    // Also verify App::handle_server_message does not overwrite an already-selected active_session_id.
+    let mut app = crate::App::new();
+    app.active_session_id = Some(switched_session);
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(initial_session),
+        },
+        &sender,
+    );
+    assert_eq!(app.active_session_id, Some(switched_session));
+
+    drop(client);
+    timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("server task completes")
+        .expect("server task did not panic");
 }

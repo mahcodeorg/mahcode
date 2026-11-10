@@ -55,7 +55,8 @@ fn subscribed_message_preserves_existing_session_id_on_none() {
     assert!(app.connected);
     assert_eq!(app.active_session_id, Some(id1));
 
-    // 3. Subsequent subscription with Some(id2) updates active_session_id
+    // 3. Stale or late Subscribed ack for another session does NOT overwrite an
+    // already-selected active_session_id.
     app.handle_server_message(
         WsServerMessage::Subscribed {
             session_id: Some(id2),
@@ -63,7 +64,7 @@ fn subscribed_message_preserves_existing_session_id_on_none() {
         &ws_sender(),
     );
     assert!(app.connected);
-    assert_eq!(app.active_session_id, Some(id2));
+    assert_eq!(app.active_session_id, Some(id1));
 }
 
 #[test]

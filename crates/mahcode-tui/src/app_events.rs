@@ -45,7 +45,7 @@ impl App {
             WsServerMessage::Subscribed { session_id } => {
                 self.connected = true;
                 self.clear_provider_retry();
-                if session_id.is_some() {
+                if self.active_session_id.is_none() && session_id.is_some() {
                     self.active_session_id = session_id;
                 }
             }

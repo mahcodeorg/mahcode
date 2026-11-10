@@ -1,6 +1,15 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.38 delivered.
+**Current Status:** Phase 10 complete — Unit 10.39 delivered.
+
+**Latest Update (2026-11-10):** Unit 10.39 enables `DonSeTch` web search tools for token-authenticated remote daemons and fixes remote TUI session switching / reconnect subscriptions:
+- **Authenticated Remote WebProvider (`mahcode-server`)**: Added `web_tools_enabled(host, api_token)` in `crates/mahcode-server/src/daemon.rs` so `WebProvider::start_background` is enabled both on loopback binds and on non-loopback binds (`0.0.0.0`) protected by `MAHCODE_API_TOKEN`.
+- **Container Runtime & Pre-staged DonSeTch (`Dockerfile`)**: Switched container build/runtime stages from `alpine:3.20` (`musl`) to `rust:1-bookworm` / `debian:bookworm-slim` (`glibc` + `libstdc++6` + `libgcc-s1`) and pre-installed SHA-256 verified `DonSeTch v4.10.3` so `donsetch mcp` starts immediately inside Kubernetes pods.
+- **WebSocket Reconnect Session Tracking & Stale `Subscribed` Guard (`mahcode-tui`, `mahcode-cli`)**:
+  - Updated `TuiWsClient` (`crates/mahcode-tui/src/client.rs`) to track `current_session_id` across `Subscribe`, `SendMessage`, and `SendMessages` commands so WebSocket reconnects re-subscribe to the user's current session rather than reverting to the initial startup `config.session_id`.
+  - Guarded `WsServerMessage::Subscribed` in `crates/mahcode-tui/src/app_events.rs` so stale subscription acknowledgements never overwrite an already-selected `active_session_id`.
+  - Updated `resolve_or_create_project_for_dir` (`crates/mahcode-cli/src/project_session.rs`) to avoid local filesystem canonicalization mismatches on remote paths, and updated `complete_session_delete` (`crates/mahcode-tui/src/app_sessions_sidebar.rs`) to set `pending_session_create = true` when the last session in a project is deleted.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, and file line caps (< 1,000 lines across all crates) verified.
 
 **Latest Update (2026-11-08):** Unit 10.38 renders compact MCP server rows and wraps overflowing names in the telemetry side panel:
 - **Compact Tool Count Format**: Replaced verbose `connected; discovered N tools` with compact `(N tools)` / `(1 tool)` in `mahcode-tui::telemetry`, letting the green status dot convey connectivity without text noise.

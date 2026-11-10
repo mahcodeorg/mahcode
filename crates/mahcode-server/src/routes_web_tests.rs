@@ -111,3 +111,16 @@ fn web_provider_is_disabled_for_non_loopback_listeners() {
     assert!(!crate::daemon::web_tools_enabled_for_bind_host("0.0.0.0"));
     assert!(!crate::daemon::web_tools_enabled_for_bind_host("192.168.1.20"));
 }
+
+#[test]
+fn web_tools_enabled_allows_authenticated_non_loopback_listeners() {
+    assert!(crate::daemon::web_tools_enabled("127.0.0.1", None));
+    assert!(crate::daemon::web_tools_enabled("::1", None));
+    assert!(!crate::daemon::web_tools_enabled("0.0.0.0", None));
+    assert!(!crate::daemon::web_tools_enabled("0.0.0.0", Some("   ")));
+    assert!(crate::daemon::web_tools_enabled("0.0.0.0", Some("secret-token")));
+    assert!(crate::daemon::web_tools_enabled(
+        "192.168.1.20",
+        Some("secret-token")
+    ));
+}

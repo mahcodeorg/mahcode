@@ -908,6 +908,7 @@ fn deleting_last_project_session_clears_active_transcript_and_model() {
     app.complete_session_delete(deleted.id, Ok(()));
 
     assert_eq!(app.active_session_id, None);
+    assert!(app.pending_session_create);
     assert_eq!(app.pending_session_switch, None);
     assert!(app.transcript.items().is_empty());
     assert_eq!(app.active_model, None);

@@ -387,49 +387,6 @@ impl Default for App {
     }
 }
 
-impl std::fmt::Debug for App {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("App")
-            .field("theme", &self.theme)
-            .field("renderer", &"MarkdownRenderer")
-            .field("transcript", &self.transcript)
-            .field("input", &self.input)
-            .field("command_suggestions", &self.command_suggestions)
-            .field("side_panel", &self.side_panel)
-            .field("active_modal", &self.active_modal)
-            .field("abort_state", &self.abort_state)
-            .field("connected", &self.connected)
-            .field("active_session_id", &self.active_session_id)
-            .field("subagents", &self.subagents)
-            .field("active_model", &self.active_model)
-            .field("modal_selected", &self.modal_selected)
-            .field("modal_filter", &self.modal_filter)
-            .field("session_token_usage", &self.session_token_usage)
-            .field(
-                "current_prompt_input_tokens",
-                &self.current_prompt_input_tokens,
-            )
-            .field("is_running", &self.is_running)
-            .field("provider_retry", &self.provider_retry)
-            .field("animation_tick", &self.animation_tick)
-            .field("session_title", &self.session_title)
-            .field("available_sessions", &self.available_sessions)
-            .field("cwd", &self.cwd)
-            .field("git_branch", &self.git_branch)
-            .field("status_hint", &self.status_hint)
-            .field("status_hint_ttl", &self.status_hint_ttl)
-            .field("queued_messages", &self.queued_messages)
-            .field("queued_next_id", &self.queued_next_id)
-            .field("pending_question_answer", &self.pending_question_answer)
-            .field("active_question_request", &self.active_question_request)
-            .field("pending_permission_answer", &self.pending_permission_answer)
-            .field("copy_to_clipboard", &"fn pointer")
-            .field("read_from_clipboard", &"fn pointer")
-            .field("pending_assistant", &self.pending_assistant)
-            .finish()
-    }
-}
-
 #[path = "app_sessions_sidebar.rs"]
 pub(crate) mod app_sessions_sidebar;
 

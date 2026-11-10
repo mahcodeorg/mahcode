@@ -809,6 +809,7 @@ pub(super) fn complete_session_delete(app: &mut App, id: SessionId, result: Resu
         app.sidebar_selected_session = Some(session.id);
     } else {
         app.active_session_id = None;
+        app.pending_session_create = true;
         if matches!(app.side_panel, SidePanelMode::Subagent(_)) {
             app.side_panel = SidePanelMode::None;
         }

@@ -114,12 +114,18 @@ pub(super) async fn resolve_or_create_project_for_dir(
     base_url: &str,
     dir: &Path,
 ) -> Result<ProjectRecord, CliError> {
-    let target = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let target = if dir.exists() {
+        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+    } else {
+        dir.to_path_buf()
+    };
     let projects: Vec<ProjectRecord> =
         get_json(client, &format!("{base_url}/api/projects")).await?;
     if let Some(project) = projects.into_iter().find(|project| {
-        let path = std::path::PathBuf::from(&project.path);
-        std::fs::canonicalize(&path).unwrap_or(path) == target
+        let project_path = Path::new(&project.path);
+        project_path == dir
+            || project_path == target
+            || canonical_project(project_path) == target
     }) {
         return Ok(project);
     }

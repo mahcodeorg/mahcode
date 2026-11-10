@@ -122,6 +122,16 @@ async fn create_session_for_project_dir_scopes_to_provided_dir_and_falls_back_to
     let canonical_cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
     assert_eq!(std::fs::canonicalize(&proj_b.path).unwrap(), canonical_cwd);
 
+    let remote_nonexistent = Path::new("/remote/nonexistent/workspace/trading");
+    let proj_remote_1 = resolve_or_create_project_for_dir(&client, &base_url, remote_nonexistent)
+        .await
+        .expect("creates remote project path without local canonicalization");
+    let proj_remote_2 = resolve_or_create_project_for_dir(&client, &base_url, remote_nonexistent)
+        .await
+        .expect("matches existing remote project path without duplicating");
+    assert_eq!(proj_remote_1.id, proj_remote_2.id);
+    assert_eq!(Path::new(&proj_remote_1.path), remote_nonexistent);
+
     let _ = tx.send(());
     let _ = std::fs::remove_dir_all(test_dir);
 }

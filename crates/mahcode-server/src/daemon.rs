@@ -156,6 +156,11 @@ pub(crate) fn web_tools_enabled_for_bind_host(host: &str) -> bool {
         .is_ok_and(|address| address.is_loopback())
 }
 
+pub(crate) fn web_tools_enabled(host: &str, api_token: Option<&str>) -> bool {
+    web_tools_enabled_for_bind_host(host)
+        || api_token.is_some_and(|token| !token.trim().is_empty())
+}
+
 /// Whether all API endpoints need bearer authentication for this listener.
 pub(crate) fn requires_api_token(host: &str) -> bool {
     !host
@@ -308,7 +313,7 @@ pub async fn start_server(
         wirellm_url,
         wirellm_key,
         event_bus: Default::default(),
-        web_provider: Arc::new(if web_tools_enabled_for_bind_host(&config.host) {
+        web_provider: Arc::new(if web_tools_enabled(&config.host, api_token) {
             WebProvider::start_background(default_data_dir().join("web-provider"))
         } else {
             WebProvider::disabled(
