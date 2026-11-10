@@ -20,14 +20,13 @@ ingress:
   tls:
     secretName: mahcode-tls
 
-# Authentication token for securing remote API access (required when host != 127.0.0.1)
-apiToken: "d039481ecb1de9bcd777d6550542bd90dd0649124baf9d56"
+# Existing Kubernetes Secret containing `api-token` and `wirellm-api-key`
+existingSecret: "mahcode-secrets"
 
 # WireLLM connection settings (in-cluster connection to example-ns service)
 wirellm:
   url: "http://wirellm.example.svc.cluster.local:8765/v1"
   defaultModel: "wirellm/main"
-  apiKey: "REDACTED"
 
 # Dedicated persistent volume for SQLite DB and server state
 database:

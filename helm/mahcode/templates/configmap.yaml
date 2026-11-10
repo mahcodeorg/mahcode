@@ -8,9 +8,6 @@ metadata:
 data:
   config.toml: |
     wirellm_url = "{{ .Values.wirellm.url }}"
-    {{- if .Values.wirellm.apiKey }}
-    wirellm_key = "{{ .Values.wirellm.apiKey }}"
-    {{- end }}
     default_model = "{{ .Values.wirellm.defaultModel }}"
 
     [providers.wirellm]
