@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
+use std::path::PathBuf;
 
 use super::{
     McpServerConfig, ServerTransport, project_is_trusted_at, read_project_config,
-    set_project_trusted_at,
+    set_project_trusted_at, trust_registry_path_from_env,
 };
 
 #[test]
@@ -77,4 +79,31 @@ fn untrusted_project_declarations_are_reported_without_shadowing_global_servers(
         transport: ServerTransport::Unsupported("fixture".into()),
     });
     assert_eq!(configs[0].source, "codex global");
+}
+
+#[test]
+fn trust_registry_path_prefers_mahcode_data_dir_then_xdg_then_home() {
+    assert_eq!(
+        trust_registry_path_from_env(
+            Some(OsStr::new("/data")),
+            Some(OsStr::new("/xdg")),
+            Some(OsStr::new("/home/mahcode")),
+        ),
+        Some(PathBuf::from("/data/trusted-mcp-projects.json"))
+    );
+    assert_eq!(
+        trust_registry_path_from_env(
+            Some(OsStr::new("")),
+            Some(OsStr::new("/xdg")),
+            Some(OsStr::new("/home/mahcode")),
+        ),
+        Some(PathBuf::from("/xdg/mahcode/trusted-mcp-projects.json"))
+    );
+    assert_eq!(
+        trust_registry_path_from_env(None, None, Some(OsStr::new("/home/mahcode"))),
+        Some(PathBuf::from(
+            "/home/mahcode/.config/mahcode/trusted-mcp-projects.json"
+        ))
+    );
+    assert_eq!(trust_registry_path_from_env(None, None, None), None);
 }

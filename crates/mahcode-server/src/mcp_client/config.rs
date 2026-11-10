@@ -115,9 +115,28 @@ fn set_project_trusted_at(workspace: &Path, trusted: bool, path: &Path) -> Resul
 }
 
 fn trust_registry_path() -> Option<PathBuf> {
-    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+    trust_registry_path_from_env(
+        std::env::var_os("MAHCODE_DATA_DIR").as_deref(),
+        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
+}
+
+pub(super) fn trust_registry_path_from_env(
+    data_dir: Option<&std::ffi::OsStr>,
+    xdg_config_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    if let Some(dir) = data_dir.filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir).join("trusted-mcp-projects.json"));
+    }
+    let config_dir = xdg_config_home
+        .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+        .or_else(|| {
+            home.filter(|h| !h.is_empty())
+                .map(|h| PathBuf::from(h).join(".config"))
+        })?;
     Some(config_dir.join("mahcode/trusted-mcp-projects.json"))
 }
 

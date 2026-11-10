@@ -1060,3 +1060,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Built and installed local binary via `./scripts/daemon.sh build` and restarted daemon on port 4040.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, line-cap check (< 1,000 lines per `.rs` file) passed.
 
+## 2026-11-10 — Persist MCP Project Trust Registry in `MAHCODE_DATA_DIR` (Phase 10 Unit 40)
+
+- Extracted `trust_registry_path_from_env(data_dir, xdg_config_home, home)` in `crates/mahcode-server/src/mcp_client/config.rs` so `trust_registry_path()` resolves to `<MAHCODE_DATA_DIR>/trusted-mcp-projects.json` when `MAHCODE_DATA_DIR` is set and non-empty, falling back to `XDG_CONFIG_HOME` and `HOME/.config`.
+- Prevents containerized deployments (`MAHCODE_DATA_DIR=/data` on PVC, `HOME=/home/mahcode` on ephemeral rootfs) from losing `mahcode mcp trust` approvals across pod restarts and rollouts.
+- Added unit test `trust_registry_path_prefers_mahcode_data_dir_then_xdg_then_home` in `crates/mahcode-server/src/mcp_client/config_trust_tests.rs`.
+- Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, line-cap check (< 1,000 lines per `.rs` file) passed.
+
+
