@@ -25,6 +25,9 @@ mod app_modals_tests;
 #[path = "app_render_tests.rs"]
 mod app_render_tests;
 
+#[path = "app_telemetry_drawer_tests.rs"]
+mod app_telemetry_drawer_tests;
+
 #[path = "app_clipboard_tests.rs"]
 mod app_clipboard_tests;
 

@@ -922,7 +922,9 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
 /// The active session id is cleared until the user sends their first message,
 /// at which point the server lazily creates the session.
 pub(crate) fn start_new_session(app: &mut App) {
+    app.reset_telemetry_drawer_scroll();
     app.active_session_id = None;
+    app.compaction_settings = None;
     let selected_model = app
         .active_model
         .clone()

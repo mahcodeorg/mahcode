@@ -350,6 +350,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
         | SystemEvent::WatchdogStatus { session_id, .. }
+        | SystemEvent::ProjectCompactionSettings { session_id, .. }
         | SystemEvent::WatchdogThinkingDelta { session_id, .. }
         | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
@@ -454,6 +455,13 @@ fn process_command(
                 send_json(
                     out_tx,
                     ServerMessage::Event(crate::watchdog_runtime::watchdog_status_event(
+                        state,
+                        *session_id,
+                    )),
+                );
+                send_json(
+                    out_tx,
+                    ServerMessage::Event(crate::watchdog_runtime::compaction_settings_event(
                         state,
                         *session_id,
                     )),
@@ -678,6 +686,9 @@ fn process_command(
             if subscribed_session.is_some() {
                 *subscribed_session = Some(session_id);
             }
+            let _ = state.event_bus.publish(
+                crate::watchdog_runtime::compaction_settings_event(state, session_id),
+            );
             let state = state.clone();
             tokio::spawn(async move {
                 crate::dispatch_compact::dispatch_compact(state, session_id, model).await;

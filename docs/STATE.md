@@ -1074,4 +1074,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Added distinct question modes for confirmation and immediate text-entry prompts so their actions and footer hints match their behavior.
 - Verification: `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed; `cargo test -p mahcode-tui` passed (581 tests). `cargo test --workspace` is blocked by the unchanged provider test `openai_tests::test_find_image_files_with_spaces`, which expects a missing local image file. Repository-wide and changed-file rustfmt checks report pre-existing formatting drift; changed files were not wholesale reformatted. `git diff --check` passed; all Rust files are at or below 1,000 lines.
 
+## 2026-11-11 — Show project compaction settings in the telemetry drawer
+
+- Added a session-scoped compaction settings snapshot from the server, loaded with the canonical `.mc/compact.md` parser, and render it in the right telemetry drawer regardless of watchdog state. Snapshots refresh on turns, model changes, and compaction; they use the session model context window rather than the compaction synthesis override.
+- Show configured and effective limits, the session/synthesis model, and whether instructions are custom or built in. Invalid config and unknown model context are reported accurately; custom prompt contents are not displayed.
+- The drawer supports independent mouse-wheel and PageUp/PageDown scrolling, keeps a fixed scroll hint visible, and resets its offset on session changes. Tests cover overflow, keyboard routing, Unicode model IDs, short widths, and session lifecycle.
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-tui` (596 passed), `cargo test -p mahcode-server` (248 passed), `git diff --check`, and the Rust line-cap scan passed. `cargo test --workspace` is blocked by the unchanged provider test `openai_tests::test_find_image_files_with_spaces`, which expects a missing local image file. Workspace rustfmt check reports existing formatting drift.
+
 

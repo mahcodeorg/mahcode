@@ -23,6 +23,7 @@ impl Clone for App {
             watchdog_enabled: self.watchdog_enabled,
             watchdog_frequency_seconds: self.watchdog_frequency_seconds,
             watchdog_running: self.watchdog_running,
+            compaction_settings: self.compaction_settings.clone(),
             configured_default_model: self.configured_default_model.clone(),
             pending_model_update: self.pending_model_update.clone(),
             pending_new_session_model: self.pending_new_session_model.clone(),
@@ -48,6 +49,12 @@ impl Clone for App {
                     .sidebar_area
                     .lock()
                     .expect("sidebar area lock not poisoned"),
+            ),
+            telemetry_drawer: Mutex::new(
+                *self
+                    .telemetry_drawer
+                    .lock()
+                    .expect("telemetry drawer lock not poisoned"),
             ),
             pending_session_delete: self.pending_session_delete,
             available_models: self.available_models.clone(),

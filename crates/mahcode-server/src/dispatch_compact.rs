@@ -139,10 +139,32 @@ async fn dispatch_compact_locked(
     let settings = match CompactionSettings::load(&workspace_root) {
         Ok(settings) => settings,
         Err(error) => {
+            let session_model_id = session_record
+                .selected_model
+                .as_deref()
+                .or(state.default_model.as_deref());
+            let _ = state.event_bus.publish(
+                crate::watchdog_runtime::invalid_compaction_settings_event(
+                    &state,
+                    session_id,
+                    session_model_id,
+                ),
+            );
             publish_error(&state.event_bus, session_id, error.to_string());
             return;
         }
     };
+    let session_model_id = session_record
+        .selected_model
+        .as_deref()
+        .or(state.default_model.as_deref());
+    let _ = state.event_bus.publish(
+        crate::watchdog_runtime::compaction_settings_event_for_model(
+            &state,
+            session_id,
+            session_model_id,
+        ),
+    );
     let selected_model_id =
         match resolve_configured_model(&state, settings.model.as_deref().or(model.as_deref())) {
             Ok(id) => id,

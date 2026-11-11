@@ -125,6 +125,10 @@ fn new_session_model_is_queued_for_persistence_after_first_send() {
 fn starting_another_new_session_preserves_the_previous_draft_model() {
     let mut app = App::new();
     app.pending_new_session_model = Some("provider/old-draft-choice".to_string());
+    app.compaction_settings = Some(crate::telemetry::CompactionSettingsInfo {
+        settings_valid: true,
+        ..Default::default()
+    });
 
     start_new_session(&mut app);
 
@@ -136,6 +140,7 @@ fn starting_another_new_session_preserves_the_previous_draft_model() {
         app.active_model.as_deref(),
         Some("provider/old-draft-choice")
     );
+    assert!(app.compaction_settings.is_none());
 }
 
 #[test]

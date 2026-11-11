@@ -111,6 +111,14 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             frequency_seconds: Some(600),
             running: true,
         },
+        SystemEvent::ProjectCompactionSettings {
+            session_id,
+            model: Some("provider/compact-model".to_string()),
+            context_limit: Some(250_000),
+            session_model_context_window: Some(320_000),
+            custom_prompt: true,
+            settings_valid: true,
+        },
         SystemEvent::WatchdogThinkingDelta {
             session_id,
             delta: "evaluating changes".to_string(),

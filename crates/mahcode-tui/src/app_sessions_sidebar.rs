@@ -100,6 +100,7 @@ impl App {
 
 /// Starts a clean view of another session before its persisted history loads.
 pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) {
+    app.reset_telemetry_drawer_scroll();
     if let Some(previous_id) = app.active_session_id.filter(|previous| *previous != id) {
         app.save_live_session_view(previous_id);
     }
@@ -129,6 +130,7 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
         sanitize_terminal_text(title)
     };
     app.active_model = None;
+    app.compaction_settings = None;
     app.input.model_label.clear();
     app.session_history_loading = true;
     app.pending_assistant = None;
@@ -696,13 +698,28 @@ pub(crate) fn render(area: Rect, buf: &mut Buffer, state: SidebarRenderState<'_>
                 );
 
                 let is_running = session.status.eq_ignore_ascii_case("running");
-                let (prefix, prefix_style): (std::borrow::Cow<'static, str>, Style) = if is_running {
+                let (prefix, prefix_style): (std::borrow::Cow<'static, str>, Style) = if is_running
+                {
                     let spinner = ["◐", "◓", "◑", "◒"][tick as usize % 4];
-                    (format!("  {spinner} ").into(), Style::default().fg(theme.warning))
+                    (
+                        format!("  {spinner} ").into(),
+                        Style::default().fg(theme.warning),
+                    )
                 } else if selected_row {
-                    ("  › ".into(), Style::default().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD))
+                    (
+                        "  › ".into(),
+                        Style::default()
+                            .fg(theme.bg)
+                            .bg(theme.accent)
+                            .add_modifier(Modifier::BOLD),
+                    )
                 } else if active_row {
-                    ("  › ".into(), Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))
+                    (
+                        "  › ".into(),
+                        Style::default()
+                            .fg(theme.accent)
+                            .add_modifier(Modifier::BOLD),
+                    )
                 } else {
                     ("  · ".into(), Style::default().fg(theme.text_muted))
                 };
@@ -810,7 +827,9 @@ pub(super) fn complete_session_delete(app: &mut App, id: SessionId, result: Resu
         prepare_session_switch(app, session.id, &session.title);
         app.sidebar_selected_session = Some(session.id);
     } else {
+        app.reset_telemetry_drawer_scroll();
         app.active_session_id = None;
+        app.compaction_settings = None;
         app.pending_session_create = true;
         if matches!(app.side_panel, SidePanelMode::Subagent(_)) {
             app.side_panel = SidePanelMode::None;

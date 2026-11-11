@@ -9,6 +9,7 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 mahcode-core = { path = "../mahcode-core" }
 ratatui = { workspace = true }
+unicode-segmentation = { workspace = true }
 crossterm = { workspace = true }
 tokio = { workspace = true }
 thiserror = { workspace = true }

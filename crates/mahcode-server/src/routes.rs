@@ -441,6 +441,9 @@ async fn update_session(
             .db
             .update_session_selected_model(&session_id, Some(selected_model))?;
         session.selected_model = Some(selected_model.to_string());
+        let _ = state.event_bus.publish(
+            crate::watchdog_runtime::compaction_settings_event(&state, session_id),
+        );
     }
     Ok(Json(session))
 }

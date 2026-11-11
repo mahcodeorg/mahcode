@@ -121,11 +121,19 @@ fn switching_sessions_discards_old_pending_assistant_before_new_deltas() {
         token_event(first, first_message, "partial response from A"),
         &sender,
     );
+    app.compaction_settings = Some(crate::telemetry::CompactionSettingsInfo {
+        model: Some("provider/a-model".into()),
+        context_limit: Some(20_000),
+        session_model_context_window: None,
+        custom_prompt: false,
+        settings_valid: true,
+    });
     assert!(app.pending_assistant.is_some());
     assert!(!app.transcript.items().is_empty());
 
     prepare_session_switch(&mut app, second, "session B");
     assert!(app.pending_assistant.is_none());
+    assert!(app.compaction_settings.is_none());
     assert!(app.transcript.items().is_empty());
 
     // A late event is filtered by the active-session guard, and B starts with
@@ -393,7 +401,6 @@ fn composer_delete_keys_preserve_text_and_empty_plain_delete_triggers_delete() {
     assert!(app.active_modal.is_none());
     assert!(app.input.buffer.is_empty());
 
-    // Plain delete with empty composer does NOT trigger delete (BUG-002)
     app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender);
     assert!(app.pending_delete_confirmation.is_none());
     assert!(app.active_modal.is_none());
@@ -545,7 +552,6 @@ fn request_delete_falls_back_to_session_title_when_session_not_in_catalog() {
     app.session_title = "Active Work Session".into();
     app.sidebar_visible = false;
 
-    // Direct request_delete triggers the modal with fallback title
     super::request_delete(&mut app, target);
 
     assert_eq!(app.pending_delete_confirmation, Some(target));
@@ -566,13 +572,11 @@ fn plain_backspace_and_plain_delete_do_not_delete_from_empty_composer() {
     app.sidebar_visible = true;
     *app.sidebar_area.lock().unwrap() = Some(Rect::new(0, 0, 28, 20));
 
-    // In chat with empty composer: Backspace does NOT trigger delete (BUG-002 fix)
     app.sidebar_list_focused = false;
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::NONE), &sender());
     assert_eq!(app.pending_delete_confirmation, None);
     assert!(app.active_modal.is_none());
 
-    // In chat with empty composer: Delete does NOT trigger delete
     app.handle_key_event(key(KeyCode::Delete, KeyModifiers::NONE), &sender());
     assert_eq!(app.pending_delete_confirmation, None);
     assert!(app.active_modal.is_none());
@@ -613,8 +617,6 @@ fn focused_list_delete_survives_missing_cached_geometry_and_cmd_backspace() {
     app.sidebar_selected_session = Some(target.id);
     app.sidebar_visible = true;
     app.sidebar_list_focused = true;
-    // Before the next render (or during a layout transition) the cached area
-    // may be absent; keyboard focus must still route deletion to this row.
     *app.sidebar_area.lock().unwrap() = None;
 
     app.handle_key_event(key(KeyCode::Backspace, KeyModifiers::SUPER), &sender());
@@ -901,6 +903,10 @@ fn deleting_last_project_session_clears_active_transcript_and_model() {
     app.active_session_id = Some(deleted.id);
     app.session_history_loading = true;
     app.active_model = Some("provider/model".into());
+    app.compaction_settings = Some(crate::telemetry::CompactionSettingsInfo {
+        settings_valid: true,
+        ..Default::default()
+    });
     app.side_panel = crate::SidePanelMode::Subagent(0);
     app.transcript
         .push(crate::TranscriptItem::User("old history".into()));
@@ -913,6 +919,7 @@ fn deleting_last_project_session_clears_active_transcript_and_model() {
     assert_eq!(app.pending_session_switch, None);
     assert!(app.transcript.items().is_empty());
     assert_eq!(app.active_model, None);
+    assert!(app.compaction_settings.is_none());
     assert_eq!(app.side_panel, crate::SidePanelMode::None);
     assert!(!app.session_history_loading);
 }

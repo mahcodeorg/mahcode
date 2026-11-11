@@ -174,6 +174,21 @@ pub enum SystemEvent {
         /// Whether an evaluation or its follow-up is processing.
         running: bool,
     },
+    /// Current compaction configuration for the subscribed session's project.
+    ProjectCompactionSettings {
+        /// Root session whose project settings are reported.
+        session_id: SessionId,
+        /// Optional compaction model override; `None` uses the session model.
+        model: Option<String>,
+        /// Optional absolute automatic-compaction threshold from `.mc/compact.md`.
+        context_limit: Option<u64>,
+        /// Context window of the active session model, used to show the default threshold.
+        session_model_context_window: Option<u64>,
+        /// Whether `.mc/compact.md` supplies a custom prompt body.
+        custom_prompt: bool,
+        /// False when the project file could not be loaded or parsed.
+        settings_valid: bool,
+    },
     /// A streaming fragment of a watchdog evaluation reasoning trace.
     WatchdogThinkingDelta {
         /// Session being evaluated by the watchdog.

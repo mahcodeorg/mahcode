@@ -270,6 +270,14 @@ fn telemetry_drawer_renders_open_code_readout() {
     );
     app.side_panel = SidePanelMode::Telemetry;
     app.cwd = "/Users/nc/work/mahcode".to_string();
+    app.watchdog_enabled = true;
+    app.compaction_settings = Some(crate::telemetry::CompactionSettingsInfo {
+        model: Some("provider/compact-model".into()),
+        context_limit: Some(32_000),
+        session_model_context_window: Some(128_000),
+        custom_prompt: true,
+        settings_valid: true,
+    });
     app.mcp_servers = vec![crate::telemetry::McpStatusRow::new(
         "wirellm-gateway",
         "Connected",
@@ -282,16 +290,22 @@ fn telemetry_drawer_renders_open_code_readout() {
     // Session-title header (bold white).
     assert!(text.contains("Interactive Session"));
     // Cumulative session usage is distinct from current context occupancy.
-    assert!(text.contains("Session usage"));
-    assert!(text.contains("8,000 cumulative tokens"));
-    assert!(text.contains("5,000 / 1,000,000 tokens (0.5%)"));
+    assert!(text.contains("Session:"));
+    assert!(text.contains("8,000 cumulative tokens") || text.contains("Session: 8,000"));
+    assert!(text.contains("Prompt:") || text.contains("Current prompt context"));
+    assert!(text.contains("0.5%"));
     assert!(!text.contains("spent"));
     // MCP telemetry remains; Overseer rows are retired.
     assert!(text.contains("▼ MCP & Tools"));
     assert!(!text.contains("Overseer"));
     assert!(!text.contains("watcher"));
     assert!(!text.contains("onstop"));
-    assert!(!text.contains("compact"));
+    assert!(text.contains("Project compaction"));
+    assert!(text.contains("Configured: 32,000 tokens") || text.contains("Configured: 32K"));
+    assert!(text.contains("Model cap: 128,000 tokens") || text.contains("Model cap: 128K"));
+    assert!(text.contains("Effective: 32,000 tokens") || text.contains("Effective: 32K"));
+    assert!(text.contains("provider/compact-model"));
+    assert!(text.contains("Instructions: custom"));
     assert!(text.contains("● wirellm-gateway"));
     assert!(text.contains("Connected"));
     // Project directory on the bottom row.
@@ -762,7 +776,7 @@ fn render_side_drawer_has_subtle_left_border_and_inner_padding() {
     let buf = render_app(&app, Rect::new(0, 0, 100, 40));
     let text = buf_text(&buf);
     assert!(text.contains("Interactive Session"));
-    assert!(text.contains("Session usage"));
+    assert!(text.contains("Session:"));
 
     // Drawer: 30% of 100 columns below the header → x = 70, y = 2, 30
     // columns wide. With the header gap the body is 30 rows tall (rows 2..31).

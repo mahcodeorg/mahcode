@@ -281,26 +281,76 @@ impl App {
                         .active_model
                         .as_deref()
                         .or(Some(&self.input.model_label));
-                    Paragraph::new(Text::from(crate::telemetry::telemetry_lines(
+                    let mut lines = crate::telemetry::telemetry_lines_with_compaction(
                         &self.session_title,
                         &self.session_token_usage,
                         &shorten_cwd(&self.cwd),
                         &self.theme,
                         drawer_inner.width,
-                        crate::telemetry::ContextWindowInfo {
-                            current_prompt_tokens: self.current_prompt_input_tokens,
-                            model_context_window: active_model.and_then(|id| {
-                                self.available_models
-                                    .iter()
-                                    .find(|model| model.id == id)
-                                    .and_then(|model| model.context_window_tokens)
-                            }),
+                        crate::telemetry::TelemetryPanelData {
+                            context_window: crate::telemetry::ContextWindowInfo {
+                                current_prompt_tokens: self.current_prompt_input_tokens,
+                                model_context_window: active_model.and_then(|id| {
+                                    self.available_models
+                                        .iter()
+                                        .find(|model| model.id == id)
+                                        .and_then(|model| model.context_window_tokens)
+                                }),
+                            },
+                            compaction_settings: self.compaction_settings.as_ref(),
+                            mcp_rows: &self.mcp_servers,
                         },
-                        &self.mcp_servers,
-                    )))
-                    .render(drawer_inner, buf);
+                    );
+                    let mut viewport = self
+                        .telemetry_drawer
+                        .lock()
+                        .expect("telemetry drawer lock not poisoned");
+                    viewport.area = Some(drawer);
+                    let title_line = (!lines.is_empty()).then(|| lines.remove(0));
+                    let fixed_header_height = drawer_inner.height.min(2);
+                    let fixed_header_area = Rect::new(
+                        drawer_inner.x,
+                        drawer_inner.y,
+                        drawer_inner.width,
+                        fixed_header_height,
+                    );
+                    let content_area = Rect::new(
+                        drawer_inner.x,
+                        drawer_inner.y.saturating_add(fixed_header_height),
+                        drawer_inner.width,
+                        drawer_inner.height.saturating_sub(fixed_header_height),
+                    );
+                    viewport.content_height = content_area.height;
+                    if fixed_header_height > 0 {
+                        let hint_line = Line::from(Span::styled(
+                            "PgUp/Dn: drawer",
+                            Style::default().fg(self.theme.text_muted),
+                        ));
+                        let header_lines = if fixed_header_height == 1 {
+                            vec![hint_line]
+                        } else {
+                            title_line.into_iter().chain([hint_line]).collect()
+                        };
+                        Paragraph::new(Text::from(header_lines))
+                            .render(fixed_header_area, buf);
+                    }
+                    viewport.max_scroll = lines
+                        .len()
+                        .saturating_sub(usize::from(content_area.height));
+                    viewport.scroll = viewport.scroll.min(viewport.max_scroll);
+                    Paragraph::new(Text::from(lines))
+                        .scroll((viewport.scroll.min(u16::MAX as usize) as u16, 0))
+                        .render(content_area, buf);
                 }
                 SidePanelMode::Subagent(index) => {
+                    let mut viewport = self
+                        .telemetry_drawer
+                        .lock()
+                        .expect("telemetry drawer lock not poisoned");
+                    viewport.area = None;
+                    viewport.scroll = 0;
+                    viewport.max_scroll = 0;
+                    viewport.content_height = 0;
                     let mut drawer_lines: Vec<Line> = Vec::new();
                     if let Some(agent) = self.subagents.get(index) {
                         let (icon, icon_style) = match agent.status.as_str() {
@@ -403,6 +453,15 @@ impl App {
                 }
                 SidePanelMode::None => {}
             }
+        } else {
+            let mut viewport = self
+                .telemetry_drawer
+                .lock()
+                .expect("telemetry drawer lock not poisoned");
+            viewport.area = None;
+            viewport.scroll = 0;
+            viewport.max_scroll = 0;
+            viewport.content_height = 0;
         }
 
         // ---- bottom input bar, subline, and status line ----

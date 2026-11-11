@@ -423,7 +423,7 @@ async fn session_model_patch_persists_only_explicitly_configured_models() {
         "openai/gpt-4o".to_string(),
         crate::routes::ConfiguredModel {
             name: Some("GPT-4o".to_string()),
-            context_window_tokens: None,
+            context_window_tokens: Some(128_000),
         },
     );
     let harness = harness_with_models(models).await;
@@ -437,6 +437,7 @@ async fn session_model_patch_persists_only_explicitly_configured_models() {
     .await;
     let session_id = session["id"].as_str().unwrap();
     assert_eq!(session["selected_model"], Value::Null);
+    let mut events = harness.state.event_bus.subscribe();
 
     let updated = response_json(
         &harness.router,
@@ -446,6 +447,12 @@ async fn session_model_patch_persists_only_explicitly_configured_models() {
     )
     .await;
     assert_eq!(updated["selected_model"], "openai/gpt-4o");
+    assert!(matches!(events.recv().await.unwrap(), mahcode_core::SystemEvent::ProjectCompactionSettings {
+        session_id: actual,
+        session_model_context_window: Some(128_000),
+        settings_valid: true,
+        ..
+    } if actual.to_string() == session_id));
 
     let invalid_status = request_status(
         &harness.router,

@@ -204,46 +204,87 @@ async fn watchdog_toggle_updates_project_file_and_status_event() {
     let (state, _bus) = test_state();
     let workspace = tempfile::tempdir().unwrap();
     let project_id = "project-watchdog-toggle";
-    state.db.insert_project(&ProjectRecord {
-        id: project_id.into(),
-        path: workspace.path().to_string_lossy().into_owned(),
-        name: "watchdog toggle".into(),
-        created_at: Utc::now(),
-    }).unwrap();
+    state
+        .db
+        .insert_project(&ProjectRecord {
+            id: project_id.into(),
+            path: workspace.path().to_string_lossy().into_owned(),
+            name: "watchdog toggle".into(),
+            created_at: Utc::now(),
+        })
+        .unwrap();
     let session = Session::new("Code", project_id, None);
     let session_id = session.id;
     state.db.insert_session(&session).unwrap();
 
     let url = serve(state).await;
     let (mut write, mut read) = connect(&url).await.split();
-    send_frame(&mut write, &serde_json::to_string(&ClientCommand::Subscribe {
-        session_id: Some(session_id),
-    }).unwrap()).await;
-    let _: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
-    let _: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Subscribe {
+            session_id: Some(session_id),
+        })
+        .unwrap(),
+    )
+    .await;
+    let ack: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(ack, ServerMessage::Subscribed { session_id: Some(id) } if id == session_id));
+    let watchdog_status: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(
+        watchdog_status,
+        ServerMessage::Event(SystemEvent::WatchdogStatus { session_id: id, .. }) if id == session_id
+    ));
+    let compaction_settings: ServerMessage =
+        serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(
+        compaction_settings,
+        ServerMessage::Event(SystemEvent::ProjectCompactionSettings {
+            session_id: id,
+            settings_valid: true,
+            ..
+        }) if id == session_id
+    ));
 
-    send_frame(&mut write, &serde_json::to_string(&ClientCommand::SetWatchdogEnabled {
-        session_id,
-        enabled: true,
-    }).unwrap()).await;
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::SetWatchdogEnabled {
+            session_id,
+            enabled: true,
+        })
+        .unwrap(),
+    )
+    .await;
     let enabled: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
-    assert!(matches!(enabled, ServerMessage::Event(SystemEvent::WatchdogStatus {
+    assert!(
+        matches!(enabled, ServerMessage::Event(SystemEvent::WatchdogStatus {
         session_id: id, enabled: true, ..
-    }) if id == session_id));
+    }) if id == session_id)
+    );
     let file = workspace.path().join(".mc/watchdog.md");
     let created = std::fs::read_to_string(&file).unwrap();
     assert!(created.contains("enabled: true"));
     assert!(created.contains("# frequency: 600"));
 
-    std::fs::write(&file, "---\nenabled: true\ncontext_messages: 7\n# frequency: 600\n---\nKeep this policy body.\n").unwrap();
-    send_frame(&mut write, &serde_json::to_string(&ClientCommand::SetWatchdogEnabled {
-        session_id,
-        enabled: false,
-    }).unwrap()).await;
+    std::fs::write(
+        &file,
+        "---\nenabled: true\ncontext_messages: 7\n# frequency: 600\n---\nKeep this policy body.\n",
+    )
+    .unwrap();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::SetWatchdogEnabled {
+            session_id,
+            enabled: false,
+        })
+        .unwrap(),
+    )
+    .await;
     let disabled: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
-    assert!(matches!(disabled, ServerMessage::Event(SystemEvent::WatchdogStatus {
+    assert!(
+        matches!(disabled, ServerMessage::Event(SystemEvent::WatchdogStatus {
         session_id: id, enabled: false, ..
-    }) if id == session_id));
+    }) if id == session_id)
+    );
     let preserved = std::fs::read_to_string(file).unwrap();
     assert!(preserved.contains("enabled: false"));
     assert!(preserved.contains("context_messages: 7"));
@@ -302,6 +343,16 @@ async fn subscribe_acknowledges_and_filters_events() {
                 enabled: false,
                 frequency_seconds: None,
                 running: false,
+            }) if actual == session_id
+        ));
+        let compaction_settings: ServerMessage =
+            serde_json::from_str(&read_text(reader).await).expect("compaction settings are JSON");
+        assert!(matches!(
+            compaction_settings,
+            ServerMessage::Event(SystemEvent::ProjectCompactionSettings {
+                session_id: actual,
+                settings_valid: false,
+                ..
             }) if actual == session_id
         ));
     }
@@ -432,6 +483,10 @@ async fn subscribe_restores_persisted_child_event_routing_and_clears_old_childre
         serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
         ServerMessage::Event(SystemEvent::WatchdogStatus { session_id, .. }) if session_id == parent.id
     ));
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Event(SystemEvent::ProjectCompactionSettings { session_id, .. }) if session_id == parent.id
+    ));
 
     bus.publish(SystemEvent::ThinkingDelta {
         session_id: child.id,
@@ -461,6 +516,10 @@ async fn subscribe_restores_persisted_child_event_routing_and_clears_old_childre
     assert!(matches!(
         serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
         ServerMessage::Event(SystemEvent::WatchdogStatus { session_id, .. }) if session_id == other_parent.id
+    ));
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Event(SystemEvent::ProjectCompactionSettings { session_id, .. }) if session_id == other_parent.id
     ));
     bus.publish(SystemEvent::ThinkingDelta {
         session_id: child.id,
@@ -498,12 +557,15 @@ async fn unfiltered_client_receives_all_events() {
 async fn cancel_command_cancels_session_token() {
     let (state, _bus) = test_state();
     let project_id = "project-ws-cancel";
-    state.db.insert_project(&ProjectRecord {
-        id: project_id.into(),
-        path: "/tmp/ws-cancel".into(),
-        name: "ws cancel".into(),
-        created_at: Utc::now(),
-    }).unwrap();
+    state
+        .db
+        .insert_project(&ProjectRecord {
+            id: project_id.into(),
+            path: "/tmp/ws-cancel".into(),
+            name: "ws cancel".into(),
+            created_at: Utc::now(),
+        })
+        .unwrap();
     let session = Session::new("Code", project_id, None);
     let session_id = session.id;
     state.db.insert_session(&session).unwrap();
@@ -543,7 +605,8 @@ async fn cancel_command_records_latch_without_active_token() {
         path: "/tmp/ws-idle-cancel".into(),
         name: "ws idle cancel".into(),
         created_at: Utc::now(),
-    }).unwrap();
+    })
+    .unwrap();
     let session = Session::new("Code", project_id, None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
@@ -553,14 +616,20 @@ async fn cancel_command_records_latch_without_active_token() {
     send_frame(
         &mut write,
         &serde_json::to_string(&ClientCommand::Cancel { session_id }).expect("cancel serializes"),
-    ).await;
+    )
+    .await;
 
     let latched = tokio::time::timeout(Duration::from_secs(5), async {
         while db.stop_latch_source(&session_id).unwrap().is_none() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-    }).await.is_ok();
-    assert!(latched, "manual interruption is retained without a registered token");
+    })
+    .await
+    .is_ok();
+    assert!(
+        latched,
+        "manual interruption is retained without a registered token"
+    );
 }
 
 #[tokio::test]

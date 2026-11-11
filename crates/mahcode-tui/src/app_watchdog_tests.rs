@@ -158,3 +158,47 @@ fn watchdog_status_hydrates_enabled_frequency_and_running_state() {
     assert_eq!(app.watchdog_frequency_seconds, Some(600));
     assert!(app.watchdog_running);
 }
+
+#[test]
+fn project_compaction_settings_hydrate_for_the_active_session_only() {
+    let mut app = App::new();
+    let active = SessionId::new();
+    let other = SessionId::new();
+    app.active_session_id = Some(active);
+    let sender = ws_sender();
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ProjectCompactionSettings {
+            session_id: other,
+            model: Some("wrong/model".into()),
+            context_limit: Some(10_000),
+            session_model_context_window: Some(100_000),
+            custom_prompt: false,
+            settings_valid: true,
+        }),
+        &sender,
+    );
+    assert!(app.compaction_settings.is_none());
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ProjectCompactionSettings {
+            session_id: active,
+            model: Some("provider/compact-model".into()),
+            context_limit: Some(40_000),
+            session_model_context_window: None,
+            custom_prompt: true,
+            settings_valid: true,
+        }),
+        &sender,
+    );
+    assert_eq!(
+        app.compaction_settings,
+        Some(crate::telemetry::CompactionSettingsInfo {
+            model: Some("provider/compact-model".into()),
+            context_limit: Some(40_000),
+            session_model_context_window: None,
+            custom_prompt: true,
+            settings_valid: true,
+        })
+    );
+}

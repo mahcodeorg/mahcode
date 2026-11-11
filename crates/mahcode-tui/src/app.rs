@@ -181,6 +181,8 @@ pub struct App {
     pub watchdog_frequency_seconds: Option<u64>,
     /// Whether a watchdog evaluation or its follow-up is active.
     pub watchdog_running: bool,
+    /// Project compaction configuration reported by the daemon for this session.
+    pub(crate) compaction_settings: Option<crate::telemetry::CompactionSettingsInfo>,
     /// Configured fallback model used when a session has no saved choice.
     pub configured_default_model: Option<String>,
     /// Session model selection awaiting persistence by the CLI event loop.
@@ -223,6 +225,8 @@ pub struct App {
     pub pending_delete_confirmation: Option<SessionId>,
     /// Terminal rectangle from the most recently rendered sidebar frame.
     pub(crate) sidebar_area: Mutex<Option<ratatui::layout::Rect>>,
+    /// Rendered telemetry drawer geometry and scroll state.
+    pub(crate) telemetry_drawer: Mutex<app_telemetry_drawer::TelemetryDrawerViewport>,
     /// Session id confirmed for asynchronous deletion by the CLI loop.
     pub pending_session_delete: Option<SessionId>,
     /// Models explicitly configured on the connected daemon.
@@ -322,6 +326,7 @@ impl Default for App {
             watchdog_enabled: false,
             watchdog_frequency_seconds: None,
             watchdog_running: false,
+            compaction_settings: None,
             configured_default_model: None,
             pending_model_update: None,
             pending_new_session_model: None,
@@ -343,6 +348,7 @@ impl Default for App {
             sidebar_scroll: 0,
             pending_delete_confirmation: None,
             sidebar_area: Mutex::new(None),
+            telemetry_drawer: Mutex::new(app_telemetry_drawer::TelemetryDrawerViewport::default()),
             pending_session_delete: None,
             available_models: Vec::new(),
             favorite_models: if cfg!(test) {
@@ -425,6 +431,9 @@ mod app_events;
 
 #[path = "app_mouse.rs"]
 mod app_mouse;
+
+#[path = "app_telemetry_drawer.rs"]
+mod app_telemetry_drawer;
 
 use self::app_events::event_session_id;
 
@@ -513,9 +522,8 @@ impl App {
     pub fn complete_provider_refresh(&mut self, models: Vec<ModelSummary>) {
         let count = models.len();
         self.available_models = models;
-        self.transcript.push(TranscriptItem::System(format!(
-            "Refreshed {count} models."
-        )));
+        self.transcript
+            .push(TranscriptItem::System(format!("Refreshed {count} models.")));
     }
 
     pub(crate) fn clear_provider_retry(&mut self) {
@@ -658,6 +666,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+
+        if !self.command_suggestions.active && app_telemetry_drawer::handle_key(self, key) {
+            return;
         }
 
         // Scroll the transcript with the arrow/page keys unless the
@@ -872,35 +884,6 @@ impl App {
         self.input.insert_paste(text);
         app_modal::refresh_suggestions(self);
         self.recent_paste = Some((text.to_string(), Instant::now(), source));
-    }
-
-    /// Handles a terminal mouse event (clicking `+ Thought` to expand/collapse
-    /// or scrolling the transcript with the mouse wheel).
-    pub fn handle_mouse_event(&mut self, mouse: crossterm::event::MouseEvent) {
-        self.recent_paste = None;
-        if self.active_modal.is_none() {
-            match mouse.kind {
-                crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left)
-                    if app_sessions_sidebar::handle_mouse(self, mouse.column, mouse.row) =>
-                {
-                    return;
-                }
-                crossterm::event::MouseEventKind::ScrollUp
-                    if app_sessions_sidebar::contains(self, mouse.column, mouse.row) =>
-                {
-                    app_sessions_sidebar::scroll(self, true);
-                    return;
-                }
-                crossterm::event::MouseEventKind::ScrollDown
-                    if app_sessions_sidebar::contains(self, mouse.column, mouse.row) =>
-                {
-                    app_sessions_sidebar::scroll(self, false);
-                    return;
-                }
-                _ => {}
-            }
-        }
-        app_mouse::handle_mouse_event(self, mouse);
     }
 
     /// Applies the result of a confirmed session deletion.

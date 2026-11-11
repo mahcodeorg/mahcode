@@ -23,12 +23,8 @@ use mahcode_agent::{
     runner::{CancellationToken, RunnerConfig, SessionRunner},
     system_prompts::manager_system_prompt,
 };
-use mahcode_core::{
-    EventBus, Message, MessageId, QuestionOption as EventQuestionOption, Session, SessionId,
-    SessionStatus, SystemEvent, ToolCall, tool::ToolRegistry,
-};
+use mahcode_core::{EventBus, Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
 use mahcode_provider::{CompletionRequest, StreamChunk};
-use mahcode_tools::question::{QuestionArgs, QuestionOption};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
@@ -36,7 +32,7 @@ use mahcode_tools::{
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::db::{Database, ProjectRecord, SessionRecord, ToolCallRecord};
+use crate::db::{Database, ProjectRecord, SessionRecord};
 use crate::error::ServerError;
 use crate::web_tools::{WebCrawlTool, WebFetchTool, WebScreenshotTool, WebSearchTool};
 
@@ -48,6 +44,9 @@ pub(crate) use crate::dispatch_provider::resolve_provider_for_model;
 mod history;
 #[path = "dispatch_live_persistence.rs"]
 mod live_persistence;
+#[path = "dispatch_question.rs"]
+mod question;
+pub(crate) use question::{event_from_pending_question, question_requested_event};
 pub(crate) use history::load_session_history;
 
 // ---------------------------------------------------------------------------
@@ -429,6 +428,14 @@ pub(crate) async fn dispatch_turn_locked(
             return;
         }
     };
+
+    let _ = state.event_bus.publish(
+        crate::watchdog_runtime::compaction_settings_event_for_model(
+            &state,
+            session_id,
+            Some(&selected_model_id),
+        ),
+    );
 
     // --- 5. Mark the session running ----------------------------------------
     if let Err(error) = state
@@ -917,69 +924,6 @@ pub(crate) async fn dispatch_answer_question_locked(
             format!("failed to save question answer: {error}"),
         ),
     }
-}
-
-pub(crate) fn question_requested_event(
-    session_id: SessionId,
-    message_id: MessageId,
-    call: ToolCall,
-) -> Result<SystemEvent, String> {
-    let args: QuestionArgs = serde_json::from_value(call.arguments)
-        .map_err(|error| format!("invalid question tool arguments: {error}"))?;
-    if args.options.len() < 2 {
-        return Err("question tool must provide at least two options".to_string());
-    }
-    let options = args
-        .options
-        .into_iter()
-        .map(|option| match option {
-            QuestionOption::Label(label) => EventQuestionOption {
-                label,
-                description: String::new(),
-                recommended: false,
-            },
-            QuestionOption::Detailed {
-                label,
-                description,
-                recommended,
-            } => EventQuestionOption {
-                label,
-                description,
-                recommended,
-            },
-        })
-        .collect();
-    Ok(SystemEvent::QuestionRequested {
-        session_id,
-        message_id,
-        call_id: call.id,
-        question: args.question,
-        options,
-        multi: args.is_multi_select.unwrap_or(false),
-    })
-}
-
-pub(crate) fn event_from_pending_question(
-    session_id: SessionId,
-    record: ToolCallRecord,
-) -> Result<SystemEvent, String> {
-    let message_id = record
-        .message_id
-        .ok_or_else(|| "pending question has no assistant message id".to_string())?;
-    let prefix = format!("{message_id}:");
-    let call_id = record
-        .id
-        .strip_prefix(&prefix)
-        .ok_or_else(|| "pending question has an invalid tool call id".to_string())?;
-    question_requested_event(
-        session_id,
-        message_id,
-        ToolCall {
-            id: call_id.to_string(),
-            name: record.tool_name,
-            arguments: record.arguments,
-        },
-    )
 }
 
 /// Best-effort publication of an error event for `session_id`.

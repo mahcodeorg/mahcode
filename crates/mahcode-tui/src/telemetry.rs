@@ -11,6 +11,7 @@
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme::TuiTheme;
 use mahcode_core::TokenUsage;
@@ -46,30 +47,49 @@ pub(crate) fn shorten_cwd(cwd: &str) -> String {
     cwd.to_string()
 }
 
-/// Wraps an ASCII telemetry value at word boundaries without exceeding the
-/// available terminal columns.
+/// Wraps a telemetry value by words and graphemes within terminal columns.
 pub(crate) fn wrap_at_width(value: &str, max_width: usize) -> Vec<String> {
     let max_width = max_width.max(1);
     let mut lines = Vec::new();
     let mut current = String::new();
     for word in value.split_whitespace() {
-        if word.chars().count() > max_width {
+        if display_width(word) > max_width {
+            let mut remainder = word;
             if !current.is_empty() {
-                lines.push(std::mem::take(&mut current));
+                let capacity = max_width.saturating_sub(display_width(&current) + 1);
+                let mut prefix = String::new();
+                for grapheme in UnicodeSegmentation::graphemes(word, true) {
+                    let mut candidate = prefix.clone();
+                    candidate.push_str(grapheme);
+                    if display_width(&candidate) > capacity {
+                        break;
+                    }
+                    prefix = candidate;
+                }
+                if !prefix.is_empty() {
+                    current.push(' ');
+                    current.push_str(&prefix);
+                    lines.push(std::mem::take(&mut current));
+                    remainder = &word[prefix.len()..];
+                } else {
+                    lines.push(std::mem::take(&mut current));
+                }
             }
             let mut piece = String::new();
-            for character in word.chars() {
-                if piece.chars().count() == max_width {
+            for grapheme in UnicodeSegmentation::graphemes(remainder, true) {
+                let mut candidate = piece.clone();
+                candidate.push_str(grapheme);
+                if !piece.is_empty() && display_width(&candidate) > max_width {
                     lines.push(std::mem::take(&mut piece));
                 }
-                piece.push(character);
+                piece.push_str(grapheme);
             }
             if !piece.is_empty() {
                 current = piece;
             }
         } else if current.is_empty() {
             current.push_str(word);
-        } else if current.chars().count() + 1 + word.chars().count() <= max_width {
+        } else if display_width(&current) + 1 + display_width(word) <= max_width {
             current.push(' ');
             current.push_str(word);
         } else {
@@ -81,6 +101,10 @@ pub(crate) fn wrap_at_width(value: &str, max_width: usize) -> Vec<String> {
         lines.push(current);
     }
     lines
+}
+
+fn display_width(value: &str) -> usize {
+    Line::from(value).width()
 }
 
 /// An MCP server status row for the telemetry panel.
@@ -218,6 +242,23 @@ pub(crate) struct ContextWindowInfo {
     pub(crate) model_context_window: Option<u64>,
 }
 
+/// Project compaction configuration reported by the daemon for the active session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CompactionSettingsInfo {
+    pub(crate) model: Option<String>,
+    pub(crate) context_limit: Option<u64>,
+    pub(crate) session_model_context_window: Option<u64>,
+    pub(crate) custom_prompt: bool,
+    pub(crate) settings_valid: bool,
+}
+
+pub(crate) struct TelemetryPanelData<'a> {
+    pub(crate) context_window: ContextWindowInfo,
+    pub(crate) compaction_settings: Option<&'a CompactionSettingsInfo>,
+    pub(crate) mcp_rows: &'a [McpStatusRow],
+}
+
+#[cfg(test)]
 pub(crate) fn telemetry_lines(
     session_title: &str,
     usage: &TokenUsage,
@@ -227,6 +268,33 @@ pub(crate) fn telemetry_lines(
     context_info: ContextWindowInfo,
     mcp_rows: &[McpStatusRow],
 ) -> Vec<Line<'static>> {
+    telemetry_lines_with_compaction(
+        session_title,
+        usage,
+        cwd,
+        theme,
+        width,
+        TelemetryPanelData {
+            context_window: context_info,
+            compaction_settings: None,
+            mcp_rows,
+        },
+    )
+}
+
+pub(crate) fn telemetry_lines_with_compaction(
+    session_title: &str,
+    usage: &TokenUsage,
+    cwd: &str,
+    theme: &TuiTheme,
+    width: u16,
+    panel_data: TelemetryPanelData<'_>,
+) -> Vec<Line<'static>> {
+    let TelemetryPanelData {
+        context_window: context_info,
+        compaction_settings,
+        mcp_rows,
+    } = panel_data;
     let total = usage.total();
 
     let title_style = Style::default()
@@ -242,8 +310,6 @@ pub(crate) fn telemetry_lines(
         session_title.to_string(),
         title_style,
     )));
-    lines.push(Line::from(""));
-
     if let Some(prompt_tokens) = context_info.current_prompt_tokens {
         let context_limit = context_info
             .model_context_window
@@ -254,40 +320,71 @@ pub(crate) fn telemetry_lines(
                 .min(u128::from(u64::MAX)),
         )
         .unwrap_or(u64::MAX);
-        lines.push(Line::from(Span::styled(
-            "Current prompt context".to_string(),
-            section_style,
-        )));
-        let occupancy = format!(
-            "{} / {} tokens ({}.{:01}%)",
-            format_tokens(prompt_tokens),
-            format_tokens(context_limit),
-            percent_tenths / 10,
-            percent_tenths % 10
-        );
+        if width > 34 {
+            lines.push(Line::from(Span::styled(
+                "Current prompt context",
+                section_style,
+            )));
+        }
+        let occupancy = if width <= 34 {
+            format!(
+                "Prompt: {}/{} ({}.{:01}%)",
+                format_tokens(prompt_tokens),
+                format_tokens(context_limit),
+                percent_tenths / 10,
+                percent_tenths % 10
+            )
+        } else {
+            format!(
+                "{} / {} tokens ({}.{:01}%)",
+                format_tokens(prompt_tokens),
+                format_tokens(context_limit),
+                percent_tenths / 10,
+                percent_tenths % 10
+            )
+        };
         lines.extend(
             wrap_at_width(&occupancy, usize::from(width))
                 .into_iter()
                 .map(|line| Line::from(Span::styled(line, muted))),
         );
-        lines.push(Line::from(""));
     }
 
-    lines.push(Line::from(Span::styled(
-        "Session usage".to_string(),
-        section_style,
-    )));
-    lines.push(Line::from(Span::styled(
-        format!("{} cumulative tokens", format_tokens(total)),
-        muted,
-    )));
-    lines.push(Line::from(""));
+    let detailed_usage = format!("Session: {} cumulative tokens", format_tokens(total));
+    let exact_usage = format!("Session: {} tokens", format_tokens(total));
+    let usage = if display_width(&detailed_usage) <= usize::from(width) {
+        detailed_usage
+    } else if display_width(&exact_usage) <= usize::from(width) {
+        exact_usage
+    } else {
+        format!("Session: {}", format_tokens(total))
+    };
+    lines.push(Line::from(Span::styled(usage, muted)));
 
+    let compaction_header = if width <= 34 {
+        "▼ Project compaction"
+    } else {
+        "▼ Project compaction settings"
+    };
+    lines.extend(
+        wrap_at_width(compaction_header, usize::from(width.max(1)))
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, section_style))),
+    );
+    render_compaction_settings(
+        &mut lines,
+        compaction_settings,
+        compaction_settings.and_then(|settings| settings.session_model_context_window),
+        width,
+        muted,
+    );
     // ▼ MCP & Tools
-    lines.push(Line::from(Span::styled(
-        "▼ MCP & Tools".to_string(),
-        section_style,
-    )));
+    let mcp_header = if width <= 34 {
+        "▼ MCP"
+    } else {
+        "▼ MCP & Tools"
+    };
+    lines.push(Line::from(Span::styled(mcp_header, section_style)));
     let empty_row = [McpStatusRow {
         name: "(no servers)".to_string(),
         status: "None".to_string(),
@@ -301,10 +398,129 @@ pub(crate) fn telemetry_lines(
     for row in display_rows {
         lines.extend(render_mcp_row_lines(row, theme, width));
     }
-    lines.push(Line::from(""));
-
     lines.push(Line::from(Span::styled(shorten_cwd(cwd), muted)));
     lines
+}
+
+fn render_compaction_settings(
+    lines: &mut Vec<Line<'static>>,
+    settings: Option<&CompactionSettingsInfo>,
+    session_model_context_window: Option<u64>,
+    width: u16,
+    muted: Style,
+) {
+    let Some(settings) = settings else {
+        push_wrapped_setting(lines, "Status", "Loading project settings", width, muted);
+        return;
+    };
+    if !settings.settings_valid {
+        push_wrapped_setting(
+            lines,
+            "Status",
+            "Unavailable (.mc/compact.md)",
+            width,
+            muted,
+        );
+        return;
+    }
+
+    let format_limit = |value| if width <= 34 {
+        format_tokens(value)
+    } else {
+        format!("{} tokens", format_tokens(value))
+    };
+    match (settings.context_limit, session_model_context_window.filter(|window| *window > 0)) {
+        (Some(configured), Some(window)) => {
+            let effective = configured.min(window);
+            if width <= 34 {
+                push_wrapped_setting(
+                    lines,
+                    "Limit",
+                    &format!("{}; cap {}", format_tokens(configured), format_tokens(window)),
+                    width,
+                    muted,
+                );
+                push_wrapped_setting(lines, "Effective", &format_tokens(effective), width, muted);
+            } else {
+                push_wrapped_setting(lines, "Configured", &format_limit(configured), width, muted);
+                push_wrapped_setting(lines, "Model cap", &format_limit(window), width, muted);
+                push_wrapped_setting(lines, "Effective", &format_limit(effective), width, muted);
+            }
+        }
+        (Some(configured), None) => {
+            if width <= 34 {
+                push_wrapped_setting(
+                    lines,
+                    "Limit",
+                    &format!("{}; cap unknown", format_tokens(configured)),
+                    width,
+                    muted,
+                );
+                push_wrapped_setting(lines, "Effective", &format_tokens(configured), width, muted);
+            } else {
+                push_wrapped_setting(lines, "Configured", &format_limit(configured), width, muted);
+                push_wrapped_setting(lines, "Model cap", "unavailable", width, muted);
+                push_wrapped_setting(lines, "Effective", &format_limit(configured), width, muted);
+            }
+        }
+        (None, Some(window)) => {
+            let effective = u64::try_from(u128::from(window) * 80 / 100).unwrap_or(u64::MAX);
+            if width <= 34 {
+                push_wrapped_setting(lines, "Cap", &format_tokens(window), width, muted);
+                push_wrapped_setting(
+                    lines,
+                    "Effective 80%",
+                    &format_tokens(effective),
+                    width,
+                    muted,
+                );
+            } else {
+                push_wrapped_setting(lines, "Model cap", &format_limit(window), width, muted);
+                push_wrapped_setting(
+                    lines,
+                    "Effective (80%)",
+                    &format_limit(effective),
+                    width,
+                    muted,
+                );
+            }
+        }
+        (None, None) => push_wrapped_setting(
+            lines,
+            "Effective",
+            "unavailable (model window unknown)",
+            width,
+            muted,
+        ),
+    }
+    let model = settings.model.as_deref().unwrap_or("active session model");
+    push_wrapped_setting(lines, "Model", model, width, muted);
+    push_wrapped_setting(
+        lines,
+        "Instructions",
+        if settings.custom_prompt {
+            "custom"
+        } else {
+            "built-in"
+        },
+        width,
+        muted,
+    );
+}
+
+fn push_wrapped_setting(
+    lines: &mut Vec<Line<'static>>,
+    label: &str,
+    value: &str,
+    width: u16,
+    style: Style,
+) {
+    let entry = format!("{label}: {value}");
+    lines.extend(
+        wrap_at_width(&entry, usize::from(width.max(1)))
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, style))),
+    );
 }
 
 #[cfg(test)]

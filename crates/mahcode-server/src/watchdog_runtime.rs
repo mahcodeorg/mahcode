@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use mahcode_agent::{CancellationToken, WatchdogEvaluationRequest, WatchdogEvaluator, WatchdogMode, WatchdogSettings};
+use mahcode_agent::{CancellationToken, CompactionSettings, WatchdogEvaluationRequest, WatchdogEvaluator, WatchdogMode, WatchdogSettings};
 use mahcode_core::tool::ToolRegistry;
 use mahcode_core::{Message, Role, SessionId, SystemEvent};
 use tokio::sync::watch;
@@ -291,6 +291,66 @@ pub(crate) fn watchdog_status_event(state: &AppState, session_id: SessionId) -> 
         }),
         running: state.db.watchdog_processing(&session_id).unwrap_or(false),
     }
+}
+
+/// Build the project settings snapshot for a subscribed session.
+pub(crate) fn compaction_settings_event(state: &AppState, session_id: SessionId) -> SystemEvent {
+    let model_id = state.db.get_session(&session_id).ok().flatten()
+        .and_then(|session| session.selected_model)
+        .or_else(|| state.default_model.clone());
+    compaction_settings_event_for_model(state, session_id, model_id.as_deref())
+}
+
+/// Build a snapshot using an explicit session model selected for a new turn.
+pub(crate) fn compaction_settings_event_for_model(
+    state: &AppState,
+    session_id: SessionId,
+    model_id: Option<&str>,
+) -> SystemEvent {
+    let model_context_window = model_id
+        .and_then(|model| state.model_context_window(model))
+        .and_then(|window| u64::try_from(window).ok());
+    let settings = state.db.get_session(&session_id).ok().flatten()
+        .and_then(|session| state.db.get_project_by_id(&session.project_id).ok().flatten())
+        .map(|project| CompactionSettings::load(Path::new(&project.path)).map_err(|_| ()));
+    compaction_settings_event_for_loaded_settings(session_id, model_context_window, settings)
+}
+
+/// Build a snapshot from the exact config read performed by compaction dispatch.
+pub(crate) fn compaction_settings_event_for_loaded_settings(
+    session_id: SessionId,
+    model_context_window: Option<u64>,
+    settings: Option<Result<CompactionSettings, ()>>,
+) -> SystemEvent {
+    match settings {
+        Some(Ok(settings)) => SystemEvent::ProjectCompactionSettings {
+            session_id,
+            model: settings.model,
+            context_limit: settings.context_limit.and_then(|limit| u64::try_from(limit).ok()),
+            session_model_context_window: model_context_window,
+            custom_prompt: settings.prompt.is_some(),
+            settings_valid: true,
+        },
+        _ => SystemEvent::ProjectCompactionSettings {
+            session_id,
+            model: None,
+            context_limit: None,
+            session_model_context_window: model_context_window,
+            custom_prompt: false,
+            settings_valid: false,
+        },
+    }
+}
+
+pub(crate) fn invalid_compaction_settings_event(
+    state: &AppState,
+    session_id: SessionId,
+    model_id: Option<&str>,
+) -> SystemEvent {
+    let model_context_window = model_id
+        .and_then(|model| state.model_context_window(model))
+        .and_then(|window| u64::try_from(window).ok());
+    compaction_settings_event_for_loaded_settings(session_id, model_context_window, None)
 }
 
 /// Run stop-mode evaluation after the caller has released the root turn lock.

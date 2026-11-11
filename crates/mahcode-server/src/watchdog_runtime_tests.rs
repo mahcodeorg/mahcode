@@ -680,3 +680,6 @@ fn stop_mode_waits_for_pending_child_reactions() {
     }).unwrap();
     assert!(!aggregate_tree_quiescent(&db, root_id).unwrap());
 }
+
+#[path = "watchdog_compaction_settings_tests.rs"]
+mod compaction_settings_tests;

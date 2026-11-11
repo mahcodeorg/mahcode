@@ -12,6 +12,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
     match event {
         SystemEvent::TokenDelta { session_id, .. }
         | SystemEvent::WatchdogStatus { session_id, .. }
+        | SystemEvent::ProjectCompactionSettings { session_id, .. }
         | SystemEvent::WatchdogThinkingDelta { session_id, .. }
         | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ProviderRetry { session_id, .. }
@@ -46,6 +47,7 @@ impl App {
                 self.connected = true;
                 self.clear_provider_retry();
                 if self.active_session_id.is_none() && session_id.is_some() {
+                    self.reset_telemetry_drawer_scroll();
                     self.active_session_id = session_id;
                 }
             }
@@ -476,6 +478,22 @@ impl App {
                                 },
                             );
                         }
+                    }
+                    SystemEvent::ProjectCompactionSettings {
+                        model,
+                        context_limit,
+                        session_model_context_window,
+                        custom_prompt,
+                        settings_valid,
+                        ..
+                    } => {
+                        self.compaction_settings = Some(crate::telemetry::CompactionSettingsInfo {
+                            model,
+                            context_limit,
+                            session_model_context_window,
+                            custom_prompt,
+                            settings_valid,
+                        });
                     }
                     SystemEvent::WatchdogThinkingDelta { delta, .. } => {
                         if delta.is_empty() {
