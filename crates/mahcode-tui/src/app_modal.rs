@@ -281,8 +281,7 @@ fn handle_connect_integration_select(app: &mut App, id: &str) {
                 let _ = crate::integration_config::configure_wirellm_in_config(
                     "http://127.0.0.1:8765/v1",
                 );
-                app.status_hint =
-                    Some("Connected WireLLM at http://127.0.0.1:8765/v1".to_string());
+                app.status_hint = Some("Connected WireLLM at http://127.0.0.1:8765/v1".to_string());
                 app.pending_provider_refresh = true;
                 app.favorite_models = crate::modals::load_favorite_models();
                 app.active_modal = Some(TuiModal::ModelPicker);
@@ -294,6 +293,7 @@ fn handle_connect_integration_select(app: &mut App, id: &str) {
                     "Base URL of the WireLLM gateway",
                     Vec::new(),
                 );
+                state.mode = QuestionMode::TextEntry;
                 state.buffer = "http://127.0.0.1:8765/v1".to_string();
                 app.pending_integration_provider = Some("wirellm".to_string());
                 app.active_modal = Some(TuiModal::Question(state));
@@ -318,6 +318,7 @@ fn handle_connect_integration_select(app: &mut App, id: &str) {
                 "OpenAI-compatible /v1 endpoint URL",
                 Vec::new(),
             );
+            state.mode = QuestionMode::TextEntry;
             state.buffer = "http://localhost:8000/v1".to_string();
             app.pending_integration_provider = Some("custom".to_string());
             app.active_modal = Some(TuiModal::Question(state));
@@ -332,11 +333,13 @@ fn handle_connect_integration_select(app: &mut App, id: &str) {
                 "openrouter" => "Enter OpenRouter API Key (sk-or-...)",
                 _ => "Enter API Key",
             };
-            app.active_modal = Some(TuiModal::Question(QuestionState::single(
+            let mut state = QuestionState::single(
                 title,
                 "API key (kept private in ~/.config/mahcode/config.toml)",
                 Vec::new(),
-            )));
+            );
+            state.mode = QuestionMode::TextEntry;
+            app.active_modal = Some(TuiModal::Question(state));
         }
         _ => {}
     }
@@ -408,6 +411,13 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Tab if question.mode == QuestionMode::Interactive => {
+            if !question.preview
+                && !question.multi
+                && !question.selection_touched
+                && question.focused < question.options.len()
+            {
+                question.select_focused();
+            }
             question.preview = !question.preview;
         }
         KeyCode::Up if question.mode == QuestionMode::Interactive && !question.preview => {
@@ -436,6 +446,7 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
                 rename_session(app, answer);
             }
         }
+        KeyCode::Enter if question.mode == QuestionMode::TextEntry => {}
         KeyCode::Enter if question.preview => {
             if let Some(answer) = question.take_answer() {
                 app.pending_question_answer = Some(answer);
@@ -450,14 +461,18 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter => question.toggle_focused(),
         KeyCode::Left
             if !question.preview
-                && question.mode == QuestionMode::Interactive
+                && (question.mode == QuestionMode::TextEntry
+                    || question.mode == QuestionMode::Rename
+                    || question.mode == QuestionMode::Interactive)
                 && question.focused == question.options.len() =>
         {
             question.cursor_left();
         }
         KeyCode::Right
             if !question.preview
-                && question.mode == QuestionMode::Interactive
+                && (question.mode == QuestionMode::TextEntry
+                    || question.mode == QuestionMode::Rename
+                    || question.mode == QuestionMode::Interactive)
                 && question.focused == question.options.len() =>
         {
             question.cursor_right();
@@ -477,7 +492,7 @@ fn handle_question_key(app: &mut App, key: KeyEvent) {
                     KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
                 ) =>
         {
-            question.focused = question.options.len();
+            question.focus_custom_answer();
             question.insert_char(c);
         }
         _ => {}
@@ -517,12 +532,14 @@ fn handle_permission_key(app: &mut App, key: KeyEvent) {
 
 /// Recomputes the floating suggestions from the current input buffer.
 ///
-/// The popup is active whenever the buffer starts with `/`. Matches are
-/// recomputed on every keystroke; the selection resets to the top match
-/// whenever the filtered list changes and is clamped otherwise.
+/// The popup is active while the user is typing the command's first token.
+/// Once whitespace starts its arguments, the popup closes so arguments can be
+/// entered without an irrelevant no-match list. Matches are recomputed on
+/// every command-token keystroke; selection resets when the list changes.
 pub(crate) fn refresh_suggestions(app: &mut App) {
     let was_active = app.command_suggestions.active;
-    app.command_suggestions.active = app.input.buffer.starts_with('/');
+    app.command_suggestions.active = app.input.buffer.starts_with('/')
+        && !app.input.buffer[1..].chars().any(char::is_whitespace);
     if !app.command_suggestions.active {
         app.command_suggestions.matches.clear();
         app.command_suggestions.selected = 0;

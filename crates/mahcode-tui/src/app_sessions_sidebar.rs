@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 
 use crate::app::{App, STATUS_HINT_TTL, SidePanelMode};
-use crate::modals::{QuestionState, SessionSummary, TuiModal};
+use crate::modals::{QuestionMode, QuestionState, SessionSummary, TuiModal};
 use crate::theme::TuiTheme;
 use crate::widgets::TranscriptState;
 
@@ -363,11 +363,13 @@ pub(crate) fn request_delete(app: &mut App, id: SessionId) {
     );
     app.sidebar_selected_session = Some(id);
     app.pending_delete_confirmation = Some(id);
-    app.active_modal = Some(TuiModal::Question(QuestionState::single(
+    let mut question = QuestionState::single(
         DELETE_CONFIRM_TITLE,
         prompt,
         vec!["Yes, delete permanently".into(), "No, cancel".into()],
-    )));
+    );
+    question.mode = QuestionMode::Confirmation;
+    app.active_modal = Some(TuiModal::Question(question));
     app.modal_selected = 0;
 }
 

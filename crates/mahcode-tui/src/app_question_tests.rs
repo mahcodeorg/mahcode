@@ -86,6 +86,246 @@ fn structured_question_requires_preview_then_exposes_answer_to_event_loop() {
 }
 
 #[test]
+fn arrow_navigation_selects_single_choice_for_tab_preview() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![QuestionOption::new("safe"), QuestionOption::new("fast")],
+        false,
+    )));
+
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert!(question.preview);
+    assert_eq!(question.selected, vec![1]);
+    assert_eq!(question.preview_answer(), "Selected options:\n- fast");
+}
+
+#[test]
+fn down_enter_then_tab_previews_the_explicitly_selected_choice() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![QuestionOption::new("safe"), QuestionOption::new("fast")],
+        false,
+    )));
+
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    app.handle_key_event(enter(), &ws_sender());
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert_eq!(question.selected, vec![1]);
+    assert_eq!(question.preview_answer(), "Selected options:\n- fast");
+}
+
+#[test]
+fn tab_from_unselected_first_single_choice_previews_that_choice() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![QuestionOption::new("safe"), QuestionOption::new("fast")],
+        false,
+    )));
+
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert!(question.preview);
+    assert_eq!(question.selected, vec![0]);
+    assert_eq!(question.preview_answer(), "Selected options:\n- safe");
+}
+
+#[test]
+fn choice_and_custom_answer_are_additive_in_preview_and_submission() {
+    let mut app = App::new();
+    let session_id = SessionId::new();
+    let message_id = MessageId::new();
+    app.active_question_request = Some((session_id, message_id, "call-custom".into()));
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![QuestionOption::new("safe").recommended()],
+        false,
+    )));
+
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    type_text(&mut app, "custom mode", &ws_sender());
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert_eq!(question.selected, vec![0]);
+    assert_eq!(
+        question.preview_answer(),
+        "Selected options:\n- safe\n\nFree-text answer:\ncustom mode"
+    );
+
+    app.handle_key_event(enter(), &ws_sender());
+    assert_eq!(
+        app.take_pending_question_answer(),
+        Some((
+            session_id,
+            message_id,
+            "call-custom".into(),
+            "Selected options:\n- safe\n\nFree-text answer:\ncustom mode".into()
+        ))
+    );
+}
+
+#[test]
+fn toggling_recommendation_off_allows_custom_only_answer() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![QuestionOption::new("safe").recommended()],
+        false,
+    )));
+
+    app.handle_key_event(enter(), &ws_sender());
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    type_text(&mut app, "custom mode", &ws_sender());
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert!(question.selected.is_empty());
+    assert_eq!(question.preview_answer(), "Free-text answer:\ncustom mode");
+}
+
+#[test]
+fn tab_preview_keeps_recommended_choice_selected_without_toggling_it_off() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![QuestionOption::new("safe").recommended()],
+        false,
+    )));
+
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert_eq!(question.selected, vec![0]);
+    assert_eq!(question.preview_answer(), "Selected options:\n- safe");
+}
+
+#[test]
+fn moving_from_recommended_choice_then_tab_previews_focused_choice() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![
+            QuestionOption::new("safe").recommended(),
+            QuestionOption::new("fast"),
+        ],
+        false,
+    )));
+
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert!(question.preview);
+    assert_eq!(question.selected, vec![1]);
+    assert_eq!(question.preview_answer(), "Selected options:\n- fast");
+}
+
+#[test]
+fn tab_preview_preserves_explicit_single_choice_deselection() {
+    let mut app = App::new();
+    app.active_modal = Some(TuiModal::Question(QuestionState::from_prompt(
+        "Choose",
+        "Which mode?",
+        vec![QuestionOption::new("safe").recommended()],
+        false,
+    )));
+
+    app.handle_key_event(enter(), &ws_sender());
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert!(question.selected.is_empty());
+    assert!(question.selection_touched);
+    assert_eq!(question.preview_answer(), "");
+}
+
+#[test]
+fn multi_choice_toggle_and_deselect_survive_tab_preview_and_custom_row_is_ignored() {
+    let mut app = App::new();
+    let mut question = QuestionState::from_prompt(
+        "Choose",
+        "Which modes?",
+        vec![QuestionOption::new("safe"), QuestionOption::new("fast")],
+        true,
+    );
+    question.selected.push(0);
+    app.active_modal = Some(TuiModal::Question(question));
+
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    app.handle_key_event(enter(), &ws_sender());
+    app.handle_key_event(enter(), &ws_sender());
+    app.handle_key_event(tab(), &ws_sender());
+
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert_eq!(question.selected, vec![0]);
+    assert_eq!(question.preview_answer(), "Selected options:\n- safe");
+
+    app.handle_key_event(tab(), &ws_sender());
+    app.handle_key_event(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        &ws_sender(),
+    );
+    app.handle_key_event(tab(), &ws_sender());
+    let Some(TuiModal::Question(question)) = &app.active_modal else {
+        panic!("expected the question preview");
+    };
+    assert_eq!(question.selected, vec![0]);
+    assert_eq!(question.focused, question.options.len());
+}
+
+#[test]
 fn structured_question_escape_from_preview_returns_to_editing() {
     let mut app = App::new();
     let mut question = QuestionState::from_prompt(

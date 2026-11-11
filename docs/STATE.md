@@ -1067,4 +1067,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Added unit test `trust_registry_path_prefers_mahcode_data_dir_then_xdg_then_home` in `crates/mahcode-server/src/mcp_client/config_trust_tests.rs`.
 - Verification: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, line-cap check (< 1,000 lines per `.rs` file) passed.
 
+## 2026-11-11 — Prefill watchdog command and preserve question choices in preview
+
+- Marked `/watchdog` as a command that prefills its invocation on suggestion Enter, so users can add `on` or `off`; immediate commands such as `/model` and `/sessions` still execute.
+- Updated question selection so focused choices appear in Tab preview, including when a recommended choice was initially selected. Explicit Enter toggles and multi-select choices remain respected. Added regressions for recommendation, deselection, free-text, and preview behavior.
+- Added distinct question modes for confirmation and immediate text-entry prompts so their actions and footer hints match their behavior.
+- Verification: `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed; `cargo test -p mahcode-tui` passed (581 tests). `cargo test --workspace` is blocked by the unchanged provider test `openai_tests::test_find_image_files_with_spaces`, which expects a missing local image file. Repository-wide and changed-file rustfmt checks report pre-existing formatting drift; changed files were not wholesale reformatted. `git diff --check` passed; all Rust files are at or below 1,000 lines.
+
 

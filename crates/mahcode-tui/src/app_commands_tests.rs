@@ -190,6 +190,38 @@ fn enter_executes_selected_match_opens_sessions() {
 }
 
 #[test]
+fn enter_prefills_watchdog_suggestion_for_required_arguments() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sender = crate::TuiWsSender::test_new(tx);
+    let session_id = mahcode_core::SessionId::new();
+    let mut app = App::new();
+    app.active_session_id = Some(session_id);
+
+    type_text(&mut app, "/wat", &sender);
+    assert_eq!(app.command_suggestions.matches[0].command, "/watchdog");
+    app.handle_key_event(enter(), &sender);
+
+    assert_eq!(app.input.buffer, "/watchdog ");
+    assert_eq!(app.input.cursor, app.input.buffer.len());
+    assert!(!app.command_suggestions.active);
+    assert!(rx.try_recv().is_err());
+    assert!(app.transcript.items().is_empty());
+
+    type_text(&mut app, "on", &sender);
+    assert!(!app.command_suggestions.active);
+    app.handle_key_event(enter(), &sender);
+
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(crate::WsCommand::SetWatchdogEnabled {
+            session_id: id,
+            enabled: true,
+        }) if id == session_id
+    ));
+    assert!(app.input.is_empty());
+}
+
+#[test]
 fn up_down_navigate_suggestion_selection() {
     let mut app = App::new();
     type_text(&mut app, "/", &ws_sender());

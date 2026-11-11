@@ -140,6 +140,141 @@ fn structured_question_renders_descriptions_and_recommendation_badges() {
 }
 
 #[test]
+fn question_choice_markers_show_selection_separately_from_focus() {
+    let mut state = QuestionState::from_prompt(
+        "Choose modes",
+        "Which modes?",
+        vec![QuestionOption::new("safe"), QuestionOption::new("fast")],
+        true,
+    );
+    state.selected.push(0);
+    state.focused = 1;
+
+    let text = buf_text(&render_modal(
+        &TuiModal::Question(state),
+        Rect::new(0, 0, 80, 24),
+    ));
+
+    assert!(text.contains("  [x] 1. safe"));
+    assert!(text.contains("› [ ] 2. fast"));
+}
+
+#[test]
+fn question_footer_fits_35_and_40_column_terminals() {
+    let state = QuestionState::single("Choose", "Which mode?", vec!["safe".into()]);
+    for (width, expected) in [
+        (35, "↓move Enter toggle Tab:review"),
+        (40, "↓ move Enter toggle Tab review"),
+    ] {
+        let text = buf_text(&render_modal(
+            &TuiModal::Question(state.clone()),
+            Rect::new(0, 0, width, 16),
+        ));
+        assert!(
+            text.contains(expected),
+            "footer clipped at width {width}: {text}"
+        );
+
+        let mut preview = state.clone();
+        preview.preview = true;
+        let text = buf_text(&render_modal(
+            &TuiModal::Question(preview),
+            Rect::new(0, 0, width, 16),
+        ));
+        let expected_preview = if width == 35 {
+            "Tab edit Enter send"
+        } else {
+            "Tab edit  Enter submit  Esc back"
+        };
+        assert!(
+            text.contains(expected_preview),
+            "preview footer clipped at width {width}: {text}"
+        );
+    }
+
+    let multi = QuestionState::from_prompt(
+        "Choose",
+        "Which modes?",
+        vec![QuestionOption::new("safe"), QuestionOption::new("fast")],
+        true,
+    );
+    let text = buf_text(&render_modal(
+        &TuiModal::Question(multi),
+        Rect::new(0, 0, 40, 16),
+    ));
+    assert!(text.contains("Enter toggle"));
+}
+
+#[test]
+fn single_choice_footer_explains_enter_toggle_in_wide_layout() {
+    let state = QuestionState::single("Choose", "Which mode?", vec!["safe".into()]);
+    let text = buf_text(&render_modal(
+        &TuiModal::Question(state),
+        Rect::new(0, 0, 80, 16),
+    ));
+
+    assert!(text.contains("Enter toggle"));
+}
+
+#[test]
+fn delete_confirmation_uses_confirm_footer_and_action_focus_without_toggle_markers() {
+    let mut state = QuestionState::single(
+        "Delete session",
+        "Delete this session?",
+        vec!["Yes, delete permanently".into(), "No, cancel".into()],
+    );
+    state.mode = crate::modals::QuestionMode::Confirmation;
+    state.focused = 0;
+
+    let text = buf_text(&render_modal(
+        &TuiModal::Question(state),
+        Rect::new(0, 0, 80, 24),
+    ));
+
+    assert!(text.contains("› 1. Yes, delete permanently"));
+    assert!(!text.contains("[ ]"));
+    assert!(text.contains("↑↓ choose Enter confirm Esc cancel"));
+    assert!(!text.contains("Tab review"));
+    assert!(!text.contains("Enter toggle"));
+}
+
+#[test]
+fn immediate_text_entry_uses_save_footer_without_question_controls() {
+    let mut state = QuestionState::single("Enter API key", "API key", Vec::new());
+    state.mode = crate::modals::QuestionMode::TextEntry;
+    state.buffer = "secret".into();
+
+    let text = buf_text(&render_modal(
+        &TuiModal::Question(state),
+        Rect::new(0, 0, 80, 24),
+    ));
+
+    assert!(text.contains("Type answer Enter save Esc cancel"));
+    assert!(text.contains("secret"));
+    assert!(!text.contains("Enter toggle"));
+    assert!(!text.contains("Tab review"));
+    assert!(!text.contains("Type your own answer"));
+}
+
+#[test]
+fn question_footer_keeps_preview_hint_at_narrow_widths() {
+    for width in [30, 25] {
+        let text = buf_text(&render_modal(
+            &TuiModal::Question(QuestionState::single(
+                "Choose",
+                "Which mode?",
+                vec!["safe".into()],
+            )),
+            Rect::new(0, 0, width, 16),
+        ));
+        assert!(
+            text.contains("Tab"),
+            "preview hint clipped at width {width}: {text}"
+        );
+    }
+}
+
+#[test]
 fn structured_question_navigation_toggle_and_single_recommendation_work() {
     let mut state = QuestionState::from_prompt(
         "Choose one",
@@ -155,15 +290,25 @@ fn structured_question_navigation_toggle_and_single_recommendation_work() {
     assert_eq!(state.selected, vec![1]);
     state.move_focus(1);
     assert_eq!(state.focused, 2);
+    assert_eq!(state.selected, vec![1], "arrows move focus only");
     state.toggle_focused();
-    assert_eq!(state.selected, vec![2]);
+    assert!(
+        state.selected == vec![2],
+        "Enter selects the focused choice"
+    );
     state.move_focus(20);
     assert_eq!(state.focused, 3, "custom-answer row follows the options");
     state.move_focus(-20);
     assert_eq!(state.focused, 0);
+    assert_eq!(state.selected, vec![2]);
     state.move_focus(20);
     state.cursor_visible = true;
     assert_eq!(state.focused, state.options.len());
+    assert_eq!(
+        state.selected,
+        vec![2],
+        "custom row preserves selected choice"
+    );
 }
 
 #[test]
@@ -231,7 +376,7 @@ fn question_modal_renders_prompt_options_and_buffer() {
     assert!(text.contains("Theme:"));
     assert!(text.contains("1. light"));
     assert!(text.contains("2. dark"));
-    assert!(text.contains("tab review"));
+    assert!(text.contains("Tab review"));
 
     let mut state = state;
     state.selected.push(1);

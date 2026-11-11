@@ -551,6 +551,7 @@ fn request_delete_falls_back_to_session_title_when_session_not_in_catalog() {
     assert_eq!(app.pending_delete_confirmation, Some(target));
     if let Some(TuiModal::Question(question)) = &app.active_modal {
         assert!(question.prompt.contains("Active Work Session"));
+        assert_eq!(question.mode, crate::modals::QuestionMode::Confirmation);
     } else {
         panic!("expected Question modal");
     }

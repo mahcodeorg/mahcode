@@ -601,9 +601,8 @@ impl App {
 
         // While the floating suggestions popup is open, the arrow keys
         // navigate the list, `Tab` autocompletes the selected command into the
-        // input buffer, `Enter` executes it, and `Esc` dismisses the popup and
-        // clears the input buffer. Every other key falls through to normal
-        // input handling and the suggestions are recomputed afterwards.
+        // input buffer, and `Enter` either executes it or prefills it when it
+        // requires arguments. `Esc` dismisses the popup and clears the input.
         if self.command_suggestions.active {
             match key.code {
                 KeyCode::Esc => {
@@ -618,6 +617,12 @@ impl App {
                         .get(self.command_suggestions.selected)
                         .cloned()
                     {
+                        if suggestion.prefill_on_enter {
+                            self.input.buffer = format!("{} ", suggestion.command);
+                            self.input.cursor = self.input.buffer.len();
+                            self.command_suggestions = CommandSuggestionState::default();
+                            return;
+                        }
                         app_modal::execute_suggestion(self, suggestion.command, ws_sender);
                         return;
                     }

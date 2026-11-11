@@ -7,6 +7,7 @@ fn model() -> CommandSuggestion {
         command: "/model",
         aliases: &["/models"],
         description: "Select active LLM model",
+        prefill_on_enter: false,
     }
 }
 
@@ -15,6 +16,7 @@ fn sessions() -> CommandSuggestion {
         command: "/sessions",
         aliases: &[],
         description: "Search and switch sessions",
+        prefill_on_enter: false,
     }
 }
 
@@ -195,6 +197,7 @@ fn suggestions_widget_truncates_long_descriptions() {
         command: "/model",
         aliases: &[],
         description: "Select active LLM model",
+        prefill_on_enter: false,
     }];
     state.selected = 0;
 

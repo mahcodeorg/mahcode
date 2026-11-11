@@ -50,6 +50,10 @@ pub enum QuestionMode {
     Interactive,
     /// A simple rename prompt submits its text immediately on Enter.
     Rename,
+    /// A confirmation uses arrows and Enter to choose or commit an action.
+    Confirmation,
+    /// A plain text prompt saves its buffer immediately on Enter.
+    TextEntry,
 }
 
 /// State for [`crate::modals::TuiModal::Question`]: a title and prompt, selectable options,
@@ -66,6 +70,9 @@ pub struct QuestionState {
     pub multi: bool,
     /// Indices of selected options.
     pub selected: Vec<usize>,
+    /// Whether Enter has explicitly changed the selection, preventing Tab
+    /// preview from restoring a choice the user toggled off.
+    pub selection_touched: bool,
     /// Write-in buffer holding the free-form answer.
     pub buffer: String,
     /// Cursor position as a byte index into `buffer`.
@@ -168,12 +175,22 @@ impl QuestionState {
         // The final focusable row is the free-text answer, including when the
         // question has no listed choices.
         let last = self.options.len();
+        let previous = self.focused;
         self.focused = if delta < 0 {
             self.focused.saturating_sub(delta.unsigned_abs())
         } else {
             self.focused.saturating_add(delta as usize)
         }
         .min(last);
+        if self.focused != previous {
+            self.selection_touched = false;
+        }
+    }
+
+    /// Moves editing to the custom-answer row without changing the selected
+    /// choices; write-in text can supplement a selected choice.
+    pub fn focus_custom_answer(&mut self) {
+        self.focused = self.options.len();
     }
 
     /// Moves the write-in cursor one character left.
@@ -204,8 +221,9 @@ impl QuestionState {
         }
     }
 
-    /// Toggles the highlighted option. Single-choice questions replace the
-    /// current selection; multi-choice questions toggle only the focused row.
+    /// Toggles the highlighted option. Single-choice questions clear their
+    /// existing selection when toggled off; multi-choice questions toggle only
+    /// the focused row.
     pub fn toggle_focused(&mut self) {
         if self.focused >= self.options.len() {
             return;
@@ -217,9 +235,24 @@ impl QuestionState {
                 self.selected.push(self.focused);
                 self.selected.sort_unstable();
             }
-        } else if self.is_selected(self.focused) {
-            self.selected.clear();
         } else {
+            self.selection_touched = true;
+            if self.is_selected(self.focused) {
+                self.selected.clear();
+            } else {
+                self.select_focused();
+            }
+        }
+    }
+
+    /// Selects the highlighted choice without toggling an existing selection.
+    /// Single-choice focus and the initial Tab preview fallback use this
+    /// behavior; the custom-answer row is not a choice.
+    pub fn select_focused(&mut self) {
+        if self.multi || self.focused >= self.options.len() {
+            return;
+        }
+        if !self.is_selected(self.focused) {
             self.selected.clear();
             self.selected.push(self.focused);
         }
@@ -300,7 +333,13 @@ pub(super) fn render_question(
             inner,
             buf,
             theme,
-            "↑↓ choose   Tab edit   Enter submit   Esc edit",
+            if inner.width < 32 {
+                "Tab edit Enter send"
+            } else if inner.width < 48 {
+                "Tab edit  Enter submit  Esc back"
+            } else {
+                "Tab edit   Enter submit   Esc edit"
+            },
         );
         return;
     }
@@ -325,9 +364,67 @@ pub(super) fn render_question(
     ];
     for (index, option) in question.options.iter().enumerate() {
         let focused = question.focused == index;
+        let selected = question.is_selected(index);
+        if question.mode == QuestionMode::Confirmation {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if focused { "› " } else { "  " },
+                    Style::default().fg(if focused {
+                        theme.accent
+                    } else {
+                        theme.text_muted
+                    }),
+                ),
+                Span::styled(
+                    format!("{}. ", index + 1),
+                    Style::default().fg(if focused {
+                        theme.accent
+                    } else {
+                        theme.text_muted
+                    }),
+                ),
+                Span::styled(
+                    option.label.as_str(),
+                    Style::default()
+                        .fg(if focused {
+                            theme.border_active
+                        } else {
+                            theme.text_primary
+                        })
+                        .add_modifier(if focused {
+                            Modifier::BOLD
+                        } else {
+                            Modifier::empty()
+                        }),
+                ),
+            ]));
+            if !option.description.is_empty() {
+                lines.push(Line::from(Span::styled(
+                    format!("     {}", option.description),
+                    Style::default().fg(theme.text_muted),
+                )));
+            }
+            continue;
+        }
         lines.push(Line::from(vec![
             Span::styled(
-                format!("{}{}. ", if focused { "› " } else { "  " }, index + 1),
+                if focused { "› " } else { "  " },
+                Style::default().fg(if focused {
+                    theme.accent
+                } else {
+                    theme.text_muted
+                }),
+            ),
+            Span::styled(
+                if selected { "[x]" } else { "[ ]" },
+                Style::default().fg(if selected {
+                    theme.accent
+                } else {
+                    theme.text_muted
+                }),
+            ),
+            Span::styled(
+                format!(" {}. ", index + 1),
                 Style::default().fg(if focused || question.is_selected(index) {
                     theme.accent
                 } else {
@@ -361,42 +458,46 @@ pub(super) fn render_question(
             )));
         }
     }
-    if question.options.is_empty() {
+    if question.options.is_empty() && question.mode == QuestionMode::Interactive {
         lines.push(Line::from(Span::styled(
             "(no options)",
             Style::default().fg(theme.text_muted),
         )));
     }
     let custom_focused = question.focused == question.options.len();
-    lines.push(Line::from(vec![
-        Span::styled(
-            format!(
-                "{}{}. ",
-                if custom_focused { "› " } else { "  " },
-                question.options.len() + 1
-            ),
-            Style::default().fg(if custom_focused {
-                theme.accent
-            } else {
-                theme.text_muted
-            }),
-        ),
-        Span::styled(
-            "Type your own answer",
-            Style::default()
-                .fg(if custom_focused {
-                    theme.border_active
+    if question.mode == QuestionMode::Interactive {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!(
+                    "{}{}. ",
+                    if custom_focused { "› " } else { "  " },
+                    question.options.len() + 1
+                ),
+                Style::default().fg(if custom_focused {
+                    theme.accent
                 } else {
-                    theme.text_primary
-                })
-                .add_modifier(if custom_focused {
-                    Modifier::BOLD
-                } else {
-                    Modifier::empty()
+                    theme.text_muted
                 }),
-        ),
-    ]));
-    if !question.buffer.is_empty() || custom_focused {
+            ),
+            Span::styled(
+                "Type your own answer",
+                Style::default()
+                    .fg(if custom_focused {
+                        theme.border_active
+                    } else {
+                        theme.text_primary
+                    })
+                    .add_modifier(if custom_focused {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
+            ),
+        ]));
+    }
+    if question.mode != QuestionMode::Confirmation
+        && (!question.buffer.is_empty() || custom_focused)
+    {
         let cursor = question.cursor.min(question.buffer.len());
         let cursor = (0..=cursor)
             .rev()
@@ -424,20 +525,43 @@ pub(super) fn render_question(
         lines.push(Line::from(spans));
     }
     lines.push(Line::from(""));
-    let footer = if inner.width < 48 {
+    let footer = if question.mode != QuestionMode::Interactive {
         Line::from(Span::styled(
-            "↑↓ choose  type answer  tab review  esc",
+            question_mode_footer(question.mode, inner.width),
+            Style::default().fg(theme.text_muted),
+        ))
+    } else if inner.width < 28 {
+        Line::from(Span::styled(
+            "Tab:review",
+            Style::default().fg(theme.text_muted),
+        ))
+    } else if inner.width < 32 {
+        Line::from(Span::styled(
+            "↓move Enter toggle Tab:review",
+            Style::default().fg(theme.text_muted),
+        ))
+    } else if inner.width < 48 {
+        Line::from(Span::styled(
+            "↓ move Enter toggle Tab review",
+            Style::default().fg(theme.text_muted),
+        ))
+    } else if inner.width < 72 {
+        Line::from(Span::styled(
+            "↑↓ move  Enter toggle  Tab review",
             Style::default().fg(theme.text_muted),
         ))
     } else {
         Line::from(vec![
             Span::styled("↑↓", Style::default().fg(theme.border_active)),
-            Span::styled(" choose   ", Style::default().fg(theme.text_muted)),
-            Span::styled("type", Style::default().fg(theme.border_active)),
-            Span::styled(" custom answer   ", Style::default().fg(theme.text_muted)),
-            Span::styled("tab", Style::default().fg(theme.border_active)),
-            Span::styled(" review   ", Style::default().fg(theme.text_muted)),
-            Span::styled("esc", Style::default().fg(theme.border_active)),
+            Span::styled(" move   ", Style::default().fg(theme.text_muted)),
+            Span::styled("Enter", Style::default().fg(theme.border_active)),
+            Span::styled(
+                " toggle  type custom answer  ",
+                Style::default().fg(theme.text_muted),
+            ),
+            Span::styled("Tab", Style::default().fg(theme.border_active)),
+            Span::styled(" review  ", Style::default().fg(theme.text_muted)),
+            Span::styled("Esc", Style::default().fg(theme.border_active)),
             Span::styled(" dismiss", Style::default().fg(theme.text_muted)),
         ])
     };
@@ -492,7 +616,15 @@ fn question_focus_line(question: &QuestionState, width: u16) -> u16 {
         .sum::<u16>();
     let focus_index = question.focused.min(question.options.len());
     for (index, option) in question.options.iter().take(focus_index).enumerate() {
-        row = row.saturating_add(wrapped_rows(&option_label_line(index, option), width));
+        row = row.saturating_add(wrapped_rows(
+            &option_label_line(
+                index,
+                option,
+                question.is_selected(index),
+                index == question.focused,
+            ),
+            width,
+        ));
         if !option.description.is_empty() {
             row = row.saturating_add(wrapped_rows(
                 &Line::raw(format!("     {}", option.description)),
@@ -515,7 +647,13 @@ fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
             .map(Line::raw)
             .collect::<Vec<_>>();
         lines.push(Line::raw(""));
-        lines.push(Line::raw("↑↓ choose   Tab edit   Enter submit   Esc edit"));
+        lines.push(Line::raw(if width < 32 {
+            "Tab edit Enter send"
+        } else if width < 48 {
+            "Tab edit Enter submit Esc back"
+        } else {
+            "Tab edit   Enter submit   Esc edit"
+        }));
         return lines;
     }
     let mut lines = vec![
@@ -532,30 +670,66 @@ fn question_lines(question: &QuestionState, width: u16) -> Vec<Line<'static>> {
         Line::raw(""),
     ];
     for (index, option) in question.options.iter().enumerate() {
-        lines.push(option_label_line(index, option));
+        if question.mode == QuestionMode::Confirmation {
+            lines.push(Line::raw(format!(
+                "{}{}. {}",
+                if index == question.focused {
+                    "› "
+                } else {
+                    "  "
+                },
+                index + 1,
+                option.label
+            )));
+        } else {
+            lines.push(option_label_line(
+                index,
+                option,
+                question.is_selected(index),
+                index == question.focused,
+            ));
+        }
         if !option.description.is_empty() {
             lines.push(Line::raw(format!("     {}", option.description)));
         }
     }
-    lines.push(Line::raw(format!(
-        "{}{}. Type your own answer",
-        if question.focused == question.options.len() {
-            "› "
-        } else {
-            "  "
-        },
-        question.options.len() + 1
-    )));
-    if !question.buffer.is_empty() || custom_focused {
+    if question.mode != QuestionMode::Confirmation {
+        lines.push(Line::raw(format!(
+            "{}{}. Type your own answer",
+            if question.focused == question.options.len() {
+                "› "
+            } else {
+                "  "
+            },
+            question.options.len() + 1
+        )));
+    }
+    if question.mode != QuestionMode::Confirmation
+        && (!question.buffer.is_empty() || custom_focused)
+    {
         lines.push(Line::raw(write_in_measure_text(question)));
     }
     lines.push(Line::raw(""));
-    lines.push(Line::raw(if width < 48 {
-        "↑↓ choose  type answer  tab review  esc"
+    lines.push(Line::raw(if question.mode != QuestionMode::Interactive {
+        question_mode_footer(question.mode, width)
     } else {
-        "↑↓ choose   type custom answer   tab review   esc dismiss"
+        interactive_question_footer(width)
     }));
     lines
+}
+
+fn interactive_question_footer(width: u16) -> &'static str {
+    if width < 28 {
+        "Tab:review"
+    } else if width < 32 {
+        "↓move Enter toggle Tab:review"
+    } else if width < 48 {
+        "↓ move Enter toggle Tab review"
+    } else if width < 72 {
+        "↑↓ move  Enter toggle  Tab review"
+    } else {
+        "↑↓ move   Enter toggle   type custom answer   Tab review   Esc dismiss"
+    }
 }
 
 fn write_in_measure_text(question: &QuestionState) -> String {
@@ -633,13 +807,37 @@ fn render_question_footer(inner: Rect, buf: &mut Buffer, theme: &TuiTheme, text:
     .render(footer_area, buf);
 }
 
-fn option_label_line(index: usize, option: &QuestionOption) -> Line<'static> {
+fn question_mode_footer(mode: QuestionMode, width: u16) -> &'static str {
+    match mode {
+        QuestionMode::Confirmation if width < 48 => "Enter confirm Esc cancel",
+        QuestionMode::Confirmation => "↑↓ choose Enter confirm Esc cancel",
+        QuestionMode::Rename if width < 48 => "Enter save Esc cancel",
+        QuestionMode::Rename => "Type title Enter save Esc cancel",
+        QuestionMode::TextEntry if width < 48 => "Enter save Esc cancel",
+        QuestionMode::TextEntry => "Type answer Enter save Esc cancel",
+        QuestionMode::Interactive => unreachable!("interactive footer is rendered separately"),
+    }
+}
+
+fn option_label_line(
+    index: usize,
+    option: &QuestionOption,
+    selected: bool,
+    focused: bool,
+) -> Line<'static> {
     let marker = if option.recommended {
         "  Recommended"
     } else {
         ""
     };
-    Line::raw(format!("  {}. {}{}", index + 1, option.label, marker))
+    let selection = if selected { "[x]" } else { "[ ]" };
+    let focus = if focused { "› " } else { "  " };
+    Line::raw(format!(
+        "{focus}{selection} {}. {}{}",
+        index + 1,
+        option.label,
+        marker
+    ))
 }
 
 fn wrapped_rows(line: &Line<'_>, width: u16) -> u16 {

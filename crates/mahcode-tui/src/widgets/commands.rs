@@ -27,6 +27,9 @@ pub struct CommandSuggestion {
     pub aliases: &'static [&'static str],
     /// Human-readable description shown next to the command.
     pub description: &'static str,
+    /// Whether Enter should fill the command into the composer instead of
+    /// executing it immediately because it needs additional input.
+    pub prefill_on_enter: bool,
 }
 
 /// The full slash-command catalog, in display order.
@@ -37,56 +40,67 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         command: "/model",
         aliases: &["/models"],
         description: "Select active LLM model",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/sessions",
         aliases: &[],
         description: "Search and switch sessions",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/new",
         aliases: &[],
         description: "Start a new session",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/rename",
         aliases: &[],
         description: "Rename current session",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/delete",
         aliases: &["/delete-session"],
         description: "Delete current session",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/compact",
         aliases: &[],
         description: "Trigger context compaction",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/watchdog",
         aliases: &[],
         description: "Enable or disable the project watchdog",
+        prefill_on_enter: true,
     },
     CommandSuggestion {
         command: "/clear",
         aliases: &[],
         description: "Clear terminal transcript",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/refresh-models",
         aliases: &["/refresh-providers"],
         description: "Force refresh remote model providers and model cache",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/help",
         aliases: &[],
         description: "View keybindings cheatsheet",
+        prefill_on_enter: false,
     },
     CommandSuggestion {
         command: "/exit",
         aliases: &["/quit"],
         description: "Exit the harness",
+        prefill_on_enter: false,
     },
 ];
 
