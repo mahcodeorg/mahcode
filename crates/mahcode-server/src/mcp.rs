@@ -63,7 +63,11 @@ pub struct JsonRpcRequest {
 pub struct JsonRpcResponse {
     pub jsonrpc: String,
     pub id: Option<Value>,
+    // JSON-RPC 2.0: a response carries exactly one of `result` / `error`.
+    // Emitting `"error": null` makes strict MCP clients (e.g. Claude Code) reject it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<JsonRpcError>,
 }
 

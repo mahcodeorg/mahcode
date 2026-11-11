@@ -162,6 +162,33 @@ fn ping() {
     assert_eq!(resp.result, Some(serde_json::json!({})));
 }
 
+/// JSON-RPC 2.0 responses carry exactly one of `result` / `error`. A success
+/// with `"error": null` is rejected by strict MCP clients (Claude Code).
+#[test]
+fn wire_format_omits_absent_result_or_error() {
+    let ok = serde_json::to_value(mcp(&harness().state, "ping", None)).expect("serialize");
+    let ok = ok.as_object().expect("object");
+    assert!(ok.contains_key("result"));
+    assert!(
+        !ok.contains_key("error"),
+        "success must not carry an error key: {ok:?}"
+    );
+
+    let err =
+        serde_json::to_value(mcp(&harness().state, "no/such/method", None)).expect("serialize");
+    let err = err.as_object().expect("object");
+    assert!(err.contains_key("error"));
+    assert!(
+        !err.contains_key("result"),
+        "error must not carry a result key: {err:?}"
+    );
+
+    // Responses without the absent member still deserialize (e.g. from mcp_client).
+    let back: JsonRpcResponse =
+        serde_json::from_str(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#).expect("deserialize");
+    assert!(back.error.is_none() && back.result.is_some());
+}
+
 #[test]
 fn resources_list() {
     let resp = mcp(&harness().state, "resources/list", None);
