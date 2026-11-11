@@ -69,14 +69,14 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "send_message",
-            "description": "Send a user message or prompt to a session and trigger agent turn execution.",
+            "description": "Send a user message or prompt to a session and trigger agent turn execution. Set wait=true to block until the turn finishes, or call wait_for_session afterwards; do not poll get_session_status.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "session_id": { "type": "string", "description": "Session UUID to send the prompt to." },
                     "content": { "type": "string", "description": "User prompt or instruction content." },
                     "model": { "type": "string", "description": "Optional model override for this turn." },
-                    "wait": { "type": "boolean", "description": "Whether to wait for the agent turn to finish processing (defaults to false)." },
+                    "wait": { "type": "boolean", "description": "Block until the agent turn finishes (idle) or asks a question, like wait_for_session (defaults to false)." },
                     "timeout_ms": { "type": "number", "description": "Maximum timeout in milliseconds if wait is true (defaults to 60000, max 600000)." },
                     "timeout_seconds": { "type": "number", "description": "Maximum timeout in seconds if wait is true (defaults to 60, max 600)." }
                 },
@@ -85,7 +85,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "wait_for_session",
-            "description": "Wait for a session to complete processing (turn completed or idle status), returning the final completion report, duration, and the latest assistant response message. Uses event bus notification instead of polling. Can specify timeout_seconds up to 600s (defaults to 60s).",
+            "description": "Block until the session's agent stops working, then return. This is the correct way to wait for a turn: make ONE call with a long timeout (e.g. timeout_seconds=600) instead of polling get_session_status in a loop. The call returns immediately once the session is idle/completed or the agent asks a question (see `question`), with the final status, latest assistant result, and agents. Server-side it is event-driven, so a long wait costs nothing. If `timed_out` is true the agent is still working: call wait_for_session again. Timeout defaults to 60s, max 600s.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -98,7 +98,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "wait_idle",
-            "description": "Alias for wait_for_session: wait until the session is idle/completed or timed out.",
+            "description": "Alias for wait_for_session. Blocks until the session is idle/completed, asks a question, or the timeout expires (re-call if `timed_out` is true). Use instead of polling get_session_status.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -111,7 +111,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "get_session_status",
-            "description": "Get real-time execution status, active subagents, and result summary for a session.",
+            "description": "One-shot snapshot of a session's execution status, active subagents, and result summary. Do NOT call this repeatedly to wait for a turn to finish; use wait_for_session (or send_message with wait=true), which blocks until the agent is idle.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

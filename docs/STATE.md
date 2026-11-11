@@ -1083,3 +1083,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-tui` (597 passed), `cargo test -p mahcode-server` (248 passed), `git diff --check`, and the Rust line-cap scan passed. `cargo test --workspace` is blocked by the unchanged provider test `openai_tests::test_find_image_files_with_spaces`, which expects a missing local image file. Workspace rustfmt check reports existing formatting drift.
 
 
+
+## 2026-11-11 — Clarify MCP wait tools so clients stop polling
+
+- Rewrote the inbound MCP tool descriptions for `wait_for_session`, `wait_idle`, `get_session_status`, and `send_message` (`wait` flag). They now state that `wait_for_session` blocks server-side until the agent is idle or asks a question, that clients should make one long call (up to 600s) and re-call on `timed_out`, and that `get_session_status` is a one-shot snapshot that must not be polled. Prompted by a Gemini client polling status every 2 seconds.
+- Updated `docs/mcp-interoperability.md` to match.
+- Verified a fresh install (empty HOME) auto-detects a local WireLLM at `127.0.0.1:8765`, writes config, discovers models, and completes a turn; verified `register_model` over MCP configures a non-default gateway with live model discovery.
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` (all suites passed), and the Rust line-cap scan passed.
