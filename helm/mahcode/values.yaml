@@ -47,7 +47,9 @@ workspace:
     mountPath: /workspace
   # Optional extra volumes for mounting multiple workspace directories
   extraVolumes: []
-  extraVolumeMounts: []
+  extraVolumeMounts:
+    - name: workspace-data
+      mountPath: /mahcode
 
 resources:
   limits:

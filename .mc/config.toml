@@ -1,0 +1,9 @@
+wirellm_url = "http://127.0.0.1:8765/v1"
+default_model = "wirellm/main"
+
+[models."wirellm/main"]
+name = "WireLLM Main"
+
+[models."LocalPC/qwen"]
+name = "Local PC Qwen"
+context_window_tokens = 262144
