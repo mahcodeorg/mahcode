@@ -1090,3 +1090,13 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Updated `docs/mcp-interoperability.md` to match.
 - Verified a fresh install (empty HOME) auto-detects a local WireLLM at `127.0.0.1:8765`, writes config, discovers models, and completes a turn; verified `register_model` over MCP configures a non-default gateway with live model discovery.
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` (all suites passed), and the Rust line-cap scan passed.
+
+## 2026-11-11 — Report TUI sessions to herdr for sidebar status and restart resume
+
+- Added `crates/mahcode-cli/src/herdr.rs`: when the TUI runs inside a herdr pane (`HERDR_ENV=1`, `HERDR_SOCKET_PATH`, `HERDR_PANE_ID`), it claims the pane as agent `mahcode` (source `custom:mahcode`) over herdr's Unix socket API and mirrors the active session as `idle`/`working`/`blocked` (blocked while a question or permission modal is open), plus the session title via `pane.report_metadata`.
+- On every session change it sends `pane.report_agent_session` with `resume_argv = ["mahcode","tui",("--address",<addr>),"--session",<id>]`, so herdr reopens the same session after a server restart. The bearer token is never put in the resume command (herdr persists it). Deliberate quit (`Ctrl+C`) sends `pane.release_agent`.
+- Reports are diff-based (sent only on change, from the TUI tick), use strictly increasing `seq`, 250 ms socket timeouts, and are best-effort: a missing or stalled herdr never affects the TUI. Wired with three lines in `handlers.rs`.
+- herdr 0.9.1 (installed locally) shows the agent in its sidebar and `herdr agent list` but ignores `resume_argv`; custom-agent resume needs herdr >= 0.9.5.
+- Live check in a scratch herdr tab: `herdr agent list` showed `mahcode idle` with the session title; after `Ctrl+C` the pane was released.
+- Tests in `crates/mahcode-cli/src/herdr_tests.rs` (fake herdr socket): state mapping, claim order and payloads, resume argv with remote address, diff-only sends, release-after-claim, missing socket.
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, line-cap scan passed; `cargo test --workspace --no-fail-fast` 1480 passed, 1 failed — the unchanged provider test `openai_tests::test_find_image_files_with_spaces`, which expects a missing local image file.

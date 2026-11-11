@@ -303,6 +303,7 @@ pub async fn handle_tui(
     let mut terminal = ratatui::Terminal::new(backend).map_err(|e| CliError::Tui(e.to_string()))?;
     let mut events = EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
     let mut app = App::new();
+    let mut herdr = crate::herdr::HerdrReporter::from_env(is_remote.then_some(base_url.as_str()));
     app.active_session_id = Some(session_id);
     app.sidebar_selected_session = Some(session_id);
     app.active_model = None;
@@ -679,6 +680,7 @@ pub async fn handle_tui(
                 }
                 Ok(TuiEvent::Tick) => {
                     app.tick();
+                    herdr.iter_mut().for_each(|h| h.sync(&app));
                     let caret_blink = app.input.tick % 15 == 0;
                     if app.is_running || app.has_active_animation() || caret_blink {
                         if app.is_running || app.has_active_animation() {
@@ -828,6 +830,7 @@ pub async fn handle_tui(
         }
     }
 
+    herdr.iter_mut().for_each(|h| h.release());
     drop(model_update_tx);
     let mut model_update_task = model_update_task;
     if tokio::time::timeout(Duration::from_secs(4), &mut model_update_task)

@@ -22,6 +22,7 @@ pub mod config;
 pub mod daemon_mgr;
 pub mod error;
 pub mod handlers;
+pub mod herdr;
 
 pub use cli::{AuthAction, Cli, Commands, McpAction};
 pub use config::{MahcodeConfig, load_config};
