@@ -371,10 +371,14 @@ pub(crate) fn telemetry_lines_with_compaction(
             .into_iter()
             .map(|line| Line::from(Span::styled(line, section_style))),
     );
+    let session_model_context_window = match compaction_settings {
+        Some(settings) => settings.session_model_context_window,
+        None => context_info.model_context_window,
+    };
     render_compaction_settings(
         &mut lines,
         compaction_settings,
-        compaction_settings.and_then(|settings| settings.session_model_context_window),
+        session_model_context_window,
         width,
         muted,
     );
@@ -409,9 +413,17 @@ fn render_compaction_settings(
     width: u16,
     muted: Style,
 ) {
-    let Some(settings) = settings else {
-        push_wrapped_setting(lines, "Status", "Loading project settings", width, muted);
-        return;
+    let default_settings;
+    let settings = match settings {
+        Some(settings) => settings,
+        None => {
+            default_settings = CompactionSettingsInfo {
+                session_model_context_window,
+                settings_valid: true,
+                ..CompactionSettingsInfo::default()
+            };
+            &default_settings
+        }
     };
     if !settings.settings_valid {
         push_wrapped_setting(

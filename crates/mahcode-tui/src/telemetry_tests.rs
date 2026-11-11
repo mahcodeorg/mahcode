@@ -390,7 +390,13 @@ fn compaction_settings_render_default_threshold_from_session_model_context() {
         "/tmp/project",
         &TuiTheme::dark(),
         80,
-        panel_data(ContextWindowInfo::default(), Some(&unknown_window_settings)),
+        panel_data(
+            ContextWindowInfo {
+                current_prompt_tokens: None,
+                model_context_window: Some(128_000),
+            },
+            Some(&unknown_window_settings),
+        ),
     );
     assert!(all_span_text(&lines_unknown).contains("model window unknown"));
 }

@@ -104,6 +104,28 @@ fn page_down_scrolls_transcript_when_telemetry_drawer_is_not_rendered() {
 }
 
 #[test]
+fn initial_telemetry_drawer_shows_builtin_compaction_settings_without_loading_state() {
+    let mut app = App::new();
+    app.side_panel = SidePanelMode::Telemetry;
+    app.active_model = Some("provider/session-model".into());
+    app.available_models = vec![crate::modals::ModelSummary {
+        id: "provider/session-model".into(),
+        provider: "provider".into(),
+        name: "Session Model".into(),
+        context_window_tokens: Some(128_000),
+    }];
+
+    let buffer = render_app(&app, Rect::new(0, 0, 180, 28));
+    let text = telemetry_drawer_text(&app, &buffer);
+
+    assert!(!text.contains("Loading project settings"), "{text}");
+    assert!(text.contains("Model cap: 128,000 tokens"), "{text}");
+    assert!(text.contains("Effective (80%): 102,400 tokens"), "{text}");
+    assert!(text.contains("Model: active session model"), "{text}");
+    assert!(text.contains("Instructions: built-in"), "{text}");
+}
+
+#[test]
 fn compact_settings_show_in_narrow_drawer_and_scroll_reveals_mcp_and_path() {
     let mut app = App::new();
     app.side_panel = SidePanelMode::Telemetry;
