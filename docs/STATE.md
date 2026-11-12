@@ -1184,3 +1184,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 ## 2026-11-12 — Phase 12 planned: remote access & relay
 
 - Plan documented in `docs/plans/phase12-remote-access.md`: 12.1 clients stop retrying on 401/429, 12.2 secrets as files + non-dumpable daemon, then the E2E-encrypted relay with QR/link pairing, MCP tools gated by human confirmation, and future macOS client.
+
+## 2026-11-12 — Clients stop retrying on rejected tokens (Phase 12 Unit 12.1)
+
+- `frontend/src/store/authState.ts`: per-server in-memory auth state (`ok` / `token_rejected` / `throttled until`), `Retry-After` parser (seconds or HTTP-date, default 300 s).
+- HTTP client: 401 → token rejected, 429 → throttled; while either holds, requests fail locally without hitting the server.
+- WS client: after a failed connect, one `/api/health` probe (≤ 1 per 15 s); 401 stops reconnecting, 429 pauses until `Retry-After`; network errors keep backoff. `connect`/`reconnectNow` respect the state.
+- UI: `AuthNotice` banner ("Token rejected — update the token" / "Too many failed attempts — retry in N min"), sidebar footer status, server list row states; saving the server form clears rejection and rebuilds the socket.
+- Verification: `npm run build` clean, `npx vitest run` 147 passed.

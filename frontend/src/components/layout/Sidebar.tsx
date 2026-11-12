@@ -5,6 +5,8 @@ import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { ConnectionState } from '../../api/ws';
 import { copyText } from '../../lib/clipboard';
 import { buildSidebarModel } from '../../session/sidebarModel';
+import type { AuthView } from '../../session/useAuthState';
+import { authStatusText } from '../servers/AuthNotice';
 import { browserStore, type ServerConfig } from '../../store/servers';
 import { loadSidebarPrefs, saveSidebarPrefs, toggleCollapsed, type SidebarPrefs } from '../../store/sidebarPrefs';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu';
@@ -18,6 +20,7 @@ export function Sidebar({
   server,
   version,
   connection,
+  auth,
   projects,
   sessions,
   loading,
@@ -35,6 +38,8 @@ export function Sidebar({
   server: ServerConfig;
   version: string;
   connection: ConnectionState;
+  /** Token rejected / throttled state; overrides the connection label. */
+  auth?: AuthView;
   projects: ProjectRecord[];
   sessions: SessionRecord[];
   loading: boolean;
@@ -235,7 +240,7 @@ export function Sidebar({
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{server.name}</span>
             <span className="block truncate text-xs text-muted">
-              v{version} · {connection === 'open' ? 'live' : connection}
+              v{version} · {(auth && authStatusText(auth.state, auth.now)) ?? (connection === 'open' ? 'live' : connection)}
             </span>
           </span>
           <ArrowLeftRight className="h-4 w-4 shrink-0 text-muted" />

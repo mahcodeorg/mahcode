@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Menu, MessageSquarePlus } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ApiClient } from '../../api/http';
 import type { SessionRecord } from '../../api/types';
 import { MahcodeSocket, type ConnectionState } from '../../api/ws';
@@ -9,8 +9,11 @@ import { resumeCommand } from '../../lib/sessionLabels';
 import { createSessionIn } from '../../session/newSession';
 import { useSessionActions } from '../../session/useSessionActions';
 import { useUnread } from '../../session/useUnread';
+import { useAuthState } from '../../session/useAuthState';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
-import type { ServerConfig } from '../../store/servers';
+import type { ServerConfig, ServerDraft } from '../../store/servers';
+import { AuthNotice } from '../servers/AuthNotice';
+import { ServerForm } from '../servers/ServerForm';
 import { SessionView } from '../session/SessionView';
 import { Button, IconButton, Spinner } from '../ui/primitives';
 import { toast, Toaster } from '../ui/Toast';
@@ -24,20 +27,20 @@ function sessionFromHash(): string | null {
   return match?.[1] ?? null;
 }
 
-export function Workspace({
-  server,
-  version,
-  onSwitchServer,
-}: {
+interface WorkspaceProps {
   server: ServerConfig;
   version: string;
   onSwitchServer: () => void;
-}) {
+  /** Save edits to this server (e.g. a replacement token); reconnects with them. */
+  onUpdateServer: (draft: ServerDraft) => void;
+}
+
+export function Workspace({ server, version, onSwitchServer, onUpdateServer }: WorkspaceProps) {
   const api = useMemo(() => new ApiClient(server), [server]);
   const [socket, setSocket] = useState<MahcodeSocket | null>(null);
 
   useEffect(() => {
-    const next = new MahcodeSocket(server.baseUrl, server.token);
+    const next = new MahcodeSocket(server.baseUrl, server.token, { serverId: server.id });
     next.connect();
     setSocket(next);
     const onVisible = () => {
@@ -59,7 +62,16 @@ export function Workspace({
       </div>
     );
   }
-  return <WorkspaceInner api={api} socket={socket} server={server} version={version} onSwitchServer={onSwitchServer} />;
+  return (
+    <WorkspaceInner
+      api={api}
+      socket={socket}
+      server={server}
+      version={version}
+      onSwitchServer={onSwitchServer}
+      onUpdateServer={onUpdateServer}
+    />
+  );
 }
 
 function WorkspaceInner({
@@ -68,13 +80,8 @@ function WorkspaceInner({
   server,
   version,
   onSwitchServer,
-}: {
-  api: ApiClient;
-  socket: MahcodeSocket;
-  server: ServerConfig;
-  version: string;
-  onSwitchServer: () => void;
-}) {
+  onUpdateServer,
+}: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
   const data = useWorkspaceData(api, socket);
   const [activeId, setActiveId] = useState<string | null>(sessionFromHash);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -82,6 +89,12 @@ function WorkspaceInner({
   const [creating, setCreating] = useState<null | 'session' | 'project'>(null);
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
+  const auth = useAuthState(server.id);
+  const [editingServer, setEditingServer] = useState(false);
+  const editServer = useCallback(() => {
+    setDrawerOpen(false);
+    setEditingServer(true);
+  }, []);
 
   useEffect(() => socket.onState((state) => setConnection(state)), [socket]);
 
@@ -177,6 +190,7 @@ function WorkspaceInner({
       server={server}
       version={version}
       connection={connection}
+      auth={auth}
       projects={data.projects}
       sessions={data.sessions}
       loading={data.loading}
@@ -229,6 +243,8 @@ function WorkspaceInner({
             record={active}
             models={slash.models}
             connection={connection}
+            auth={auth}
+            onEditServer={editServer}
             onOpenMenu={() => setDrawerOpen(true)}
             onExpandSidebar={collapsed ? () => setCollapsed(false) : undefined}
             onSessionChanged={data.upsertSession}
@@ -241,6 +257,7 @@ function WorkspaceInner({
           />
         ) : (
           <EmptyState
+            notice={<AuthNotice state={auth.state} now={auth.now} onEditServer={editServer} />}
             onMenu={() => setDrawerOpen(true)}
             onExpand={collapsed ? () => setCollapsed(false) : undefined}
             onNew={() => setCreating('session')}
@@ -259,12 +276,33 @@ function WorkspaceInner({
           onProjectCreated={data.refresh}
         />
       )}
+      {editingServer && (
+        <ServerForm
+          initial={server}
+          notice={auth.state.kind === 'token_rejected' ? 'The server rejected this token. Enter a valid token to reconnect.' : undefined}
+          onClose={() => setEditingServer(false)}
+          onSave={(draft) => {
+            setEditingServer(false);
+            onUpdateServer(draft);
+          }}
+        />
+      )}
       <Toaster />
     </div>
   );
 }
 
-function EmptyState({ onMenu, onExpand, onNew }: { onMenu: () => void; onExpand?: () => void; onNew: () => void }) {
+function EmptyState({
+  notice,
+  onMenu,
+  onExpand,
+  onNew,
+}: {
+  notice?: ReactNode;
+  onMenu: () => void;
+  onExpand?: () => void;
+  onNew: () => void;
+}) {
   return (
     <div className="flex flex-1 flex-col">
       <div className="pt-safe flex items-center px-2 lg:hidden">
@@ -279,6 +317,7 @@ function EmptyState({ onMenu, onExpand, onNew }: { onMenu: () => void; onExpand?
           </IconButton>
         </div>
       )}
+      {notice}
       <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
         <p className="text-lg font-medium">What are we building?</p>
         <p className="max-w-sm text-sm text-muted">Pick a session from the list or start a new one in a project.</p>

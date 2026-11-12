@@ -2,6 +2,15 @@
 
 import type { ServerConfig } from '../store/servers';
 import { TOKEN_TRANSPORT_MESSAGE, canSendToken } from '../store/tokenPolicy';
+import {
+  TOKEN_REJECTED_MESSAGE,
+  authKey,
+  getAuthState,
+  markThrottled,
+  markTokenRejected,
+  parseRetryAfter,
+  throttledMessage,
+} from '../store/authState';
 import type {
   CancelResponse,
   CreateProjectRequest,
@@ -26,10 +35,26 @@ export class ApiError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+/** Error thrown locally, without a request, while the server's auth state blocks traffic. */
+export function authBlockedError(key: string, now = Date.now()): ApiError | null {
+  const state = getAuthState(key, now);
+  if (state.kind === 'token_rejected') return new ApiError(TOKEN_REJECTED_MESSAGE, 401);
+  if (state.kind === 'throttled') return new ApiError(throttledMessage(state.until, now), 429);
+  return null;
+}
+
 export class ApiClient {
-  constructor(private readonly server: Pick<ServerConfig, 'baseUrl' | 'token'>) {}
+  private readonly authKey: string;
+
+  constructor(private readonly server: Pick<ServerConfig, 'baseUrl' | 'token'> & { id?: string }) {
+    this.authKey = authKey(server);
+  }
 
   private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+    // A rejected token or an active throttle: every further request would only
+    // extend the daemon's per-IP lockout, so fail locally instead.
+    const blocked = authBlockedError(this.authKey);
+    if (blocked) throw blocked;
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (this.server.token) {
       // Defense in depth: never send the token over cleartext to a remote host.
@@ -52,6 +77,15 @@ export class ApiClient {
       throw new ApiError(`Cannot reach server (${reason})`, 0);
     } finally {
       clearTimeout(timer);
+    }
+    if (response.status === 429) {
+      const until = parseRetryAfter(response.headers.get('Retry-After'));
+      markThrottled(this.authKey, until);
+      throw new ApiError(throttledMessage(until), 429);
+    }
+    if (response.status === 401) {
+      markTokenRejected(this.authKey);
+      throw new ApiError(TOKEN_REJECTED_MESSAGE, 401);
     }
     if (!response.ok) {
       let detail = response.statusText;

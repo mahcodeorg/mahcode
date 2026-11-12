@@ -1,9 +1,14 @@
 import { CheckCircle2, Pencil, Plus, Server, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { ApiClient } from '../../api/http';
+import { TOKEN_REJECTED_MESSAGE, getAuthState, throttledMessage } from '../../store/authState';
 import { needsToken, type ServerConfig, type ServerDraft } from '../../store/servers';
+import { useAuthClock } from '../../session/useAuthState';
 import { Button, IconButton, Spinner } from '../ui/primitives';
 import { ServerForm } from './ServerForm';
+
+const NOT_REMEMBERED = 'This token is not remembered on this device. Enter it again to connect.';
+const REJECTED = 'The server rejected this token. Enter a valid token, then save to reconnect.';
 
 type Check = { state: 'checking' } | { state: 'ok'; version: string } | { state: 'error'; message: string };
 
@@ -23,10 +28,12 @@ export function ServersScreen({
   onConnect: (server: ServerConfig, version: string) => void;
 }) {
   const [editing, setEditing] = useState<ServerConfig | 'new' | null>(null);
-  const [tokenPrompt, setTokenPrompt] = useState(false);
+  const [tokenPrompt, setTokenPrompt] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Check>>({});
 
-  const edit = (target: ServerConfig | 'new' | null, prompt = false) => {
+  const now = useAuthClock();
+
+  const edit = (target: ServerConfig | 'new' | null, prompt: string | null = null) => {
     setTokenPrompt(prompt);
     setEditing(target);
   };
@@ -34,7 +41,17 @@ export function ServersScreen({
   const connect = async (server: ServerConfig) => {
     if (needsToken(server)) {
       // The token was not remembered on this device: ask for it again.
-      edit(server, true);
+      edit(server, NOT_REMEMBERED);
+      return;
+    }
+    const auth = getAuthState(server.id);
+    if (auth.kind === 'token_rejected') {
+      // Retrying a rejected token only feeds the daemon's lockout counter.
+      edit(server, REJECTED);
+      return;
+    }
+    if (auth.kind === 'throttled') {
+      setChecks((c) => ({ ...c, [server.id]: { state: 'error', message: throttledMessage(auth.until) } }));
       return;
     }
     setChecks((c) => ({ ...c, [server.id]: { state: 'checking' } }));
@@ -73,6 +90,7 @@ export function ServersScreen({
           <ul className="space-y-2">
             {servers.map((server) => {
               const check = checks[server.id];
+              const auth = getAuthState(server.id, now);
               return (
                 <li key={server.id} className="rounded-xl border border-border bg-surface">
                   <div className="flex items-center gap-1 pr-1">
@@ -92,6 +110,8 @@ export function ServersScreen({
                         {server.baseUrl}
                         {server.token ? ' · token' : needsToken(server) ? ' · token required' : ''}
                       </span>
+                      {auth.kind === 'token_rejected' && <span className="text-xs text-danger">{TOKEN_REJECTED_MESSAGE}</span>}
+                      {auth.kind === 'throttled' && <span className="text-xs text-warn">{throttledMessage(auth.until, now)}</span>}
                     </button>
                     <IconButton label={`Edit ${server.name}`} onClick={() => edit(server)}>
                       <Pencil className="h-4 w-4" />
@@ -105,7 +125,7 @@ export function ServersScreen({
                       <Trash2 className="h-4 w-4" />
                     </IconButton>
                   </div>
-                  {check?.state === 'error' && (
+                  {check?.state === 'error' && auth.kind === 'ok' && (
                     <p className="border-t border-border px-4 py-2 text-xs text-danger">{check.message}</p>
                   )}
                 </li>
@@ -123,7 +143,7 @@ export function ServersScreen({
       {editing && (
         <ServerForm
           initial={editing === 'new' ? undefined : editing}
-          notice={tokenPrompt ? 'This token is not remembered on this device. Enter it again to connect.' : undefined}
+          notice={tokenPrompt ?? undefined}
           onClose={() => edit(null)}
           onSave={(draft) => {
             if (editing === 'new') onAdd(draft);

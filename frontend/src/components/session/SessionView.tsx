@@ -6,6 +6,8 @@ import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { contextView } from '../../session/telemetry';
 import { useSession } from '../../session/useSession';
 import { useSessionTelemetry } from '../../session/useSessionTelemetry';
+import type { AuthView } from '../../session/useAuthState';
+import { AuthNotice } from '../servers/AuthNotice';
 import { Popover } from '../ui/Popover';
 import { DeleteSheet, HelpSheet, RenameSheet } from './CommandDialogs';
 import { browserStore, loadLastModel, saveLastModel, type ServerConfig } from '../../store/servers';
@@ -40,6 +42,8 @@ export function SessionView({
   record,
   models,
   connection,
+  auth,
+  onEditServer,
   onOpenMenu,
   onExpandSidebar,
   onSessionChanged,
@@ -54,6 +58,10 @@ export function SessionView({
   record: SessionRecord | null;
   models: ModelInfo[];
   connection: ConnectionState;
+  /** Token rejected / throttled state; replaces the reconnecting banner. */
+  auth?: AuthView;
+  /** Opens the server form so a rejected token can be replaced. */
+  onEditServer?: () => void;
   onOpenMenu: () => void;
   onExpandSidebar?: () => void;
   onSessionChanged: (session: SessionRecord) => void;
@@ -183,7 +191,9 @@ export function SessionView({
         onOpenMenu={onOpenMenu}
         onExpandSidebar={onExpandSidebar}
       />
-      {connection !== 'open' && (
+      {auth && auth.state.kind !== 'ok' ? (
+        <AuthNotice state={auth.state} now={auth.now} onEditServer={onEditServer} />
+      ) : connection !== 'open' && (
         <div className="flex items-center justify-center gap-2 border-b border-warn/30 bg-warn/10 px-3 py-1.5 text-xs text-fg">
           <WifiOff className="h-3.5 w-3.5 text-warn" />
           {connection === 'connecting' ? 'Connecting to live updates…' : 'Disconnected, reconnecting…'}

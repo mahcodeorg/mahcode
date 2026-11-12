@@ -16,6 +16,7 @@ import {
 } from './store/servers';
 import { createServerRepo } from './store/serverRepo';
 import { platformVault } from './store/platformVault';
+import { clearTokenRejected } from './store/authState';
 
 interface Connection {
   server: ServerConfig;
@@ -75,6 +76,15 @@ export function App() {
     setConnection({ server, version });
   };
 
+  // Saving a server (usually with a replacement token) clears a rejected-token
+  // state so clients may try again; a daemon-side throttle stays in force.
+  const update = (id: string, draft: ServerDraft): ServerConfig | undefined => {
+    const next = updateServer(servers, id, draft);
+    clearTokenRejected(id);
+    save(next, id);
+    return next.find((s) => s.id === id);
+  };
+
   const disconnect = () => {
     saveSelectedServerId(store, null);
     setConnection(null);
@@ -95,6 +105,10 @@ export function App() {
         server={connection.server}
         version={connection.version}
         onSwitchServer={disconnect}
+        onUpdateServer={(draft) => {
+          const updated = update(connection.server.id, draft);
+          if (updated) setConnection({ server: updated, version: connection.version });
+        }}
       />
     );
   }
@@ -107,7 +121,7 @@ export function App() {
         const next = addServer(servers, draft);
         save(next, next[next.length - 1]!.id);
       }}
-      onUpdate={(id, draft) => save(updateServer(servers, id, draft), id)}
+      onUpdate={(id, draft) => void update(id, draft)}
       onDelete={(id) => {
         persist(removeServer(servers, id));
         void repo.forget(id);

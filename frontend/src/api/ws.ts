@@ -6,10 +6,15 @@
 // - Pings every 25s so proxies and mobile networks keep the socket alive.
 // - Re-sends the current subscription after every reconnect; listeners get an
 //   `open` status so they can re-fetch history.
+// - Auth: a rejected upgrade is invisible to JS (close code 1006), so after a
+//   failed connection one rate-limited HTTP probe checks the token. `401`
+//   stops reconnecting until the user edits the token; `429` pauses until
+//   `Retry-After` expires (see `store/authState`). Network errors back off.
 
 import type { ClientCommand, ServerMessage } from './types';
-import { wsUrlFor } from './http';
+import { ApiClient, wsUrlFor } from './http';
 import { canSendToken } from '../store/tokenPolicy';
+import { authKey, getAuthState } from '../store/authState';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
 
@@ -18,6 +23,18 @@ type StateListener = (state: ConnectionState, attempt: number) => void;
 
 const PING_INTERVAL_MS = 25_000;
 const MAX_BACKOFF_MS = 15_000;
+/** At most one auth probe per this interval, however fast reconnects fail. */
+export const PROBE_MIN_INTERVAL_MS = 15_000;
+
+export interface SocketOptions {
+  /** Key into the auth state store; defaults to the base URL. */
+  serverId?: string;
+  /**
+   * Authenticated HTTP request whose failure updates the auth state store.
+   * Defaults to `GET /api/health` (same protection as `/api/ws`).
+   */
+  probe?: () => Promise<unknown>;
+}
 
 export class MahcodeSocket {
   private ws: WebSocket | null = null;
@@ -29,17 +46,20 @@ export class MahcodeSocket {
   private subscription: string | null | undefined = undefined;
   private readonly messageListeners = new Set<MessageListener>();
   private readonly stateListeners = new Set<StateListener>();
+  private probing = false;
+  private lastProbeAt = -Infinity;
   private readonly url: string;
   private readonly token: string | undefined;
+  private readonly authKey: string;
+  private readonly probe: () => Promise<unknown>;
 
-  constructor(
-    baseUrl: string,
-    token?: string,
-  ) {
+  constructor(baseUrl: string, token?: string, options: SocketOptions = {}) {
     this.url = wsUrlFor(baseUrl);
     // The token travels only in the `mahcode.bearer.` subprotocol (never in the
     // URL) and only over wss:// or to loopback.
     this.token = token && canSendToken(this.url) ? token : undefined;
+    this.authKey = authKey({ id: options.serverId, baseUrl });
+    this.probe = options.probe ?? (() => new ApiClient({ id: options.serverId, baseUrl, token }).health());
   }
 
   get connectionState(): ConnectionState {
@@ -47,7 +67,8 @@ export class MahcodeSocket {
   }
 
   connect(): void {
-    if (this.disposed || this.ws) return;
+    if (this.disposed || this.ws || this.probing) return;
+    if (this.authBlocked()) return;
     this.setState('connecting');
     let socket: WebSocket;
     try {
@@ -55,7 +76,7 @@ export class MahcodeSocket {
         ? new WebSocket(this.url, ['mahcode.v1', `mahcode.bearer.${this.token}`])
         : new WebSocket(this.url);
     } catch {
-      this.scheduleReconnect();
+      this.onFailure();
       return;
     }
     this.ws = socket;
@@ -81,7 +102,7 @@ export class MahcodeSocket {
     socket.onclose = () => {
       if (this.ws !== socket) return;
       this.teardown();
-      this.scheduleReconnect();
+      this.onFailure();
     };
     socket.onerror = () => {
       // `onclose` always follows; reconnect is handled there.
@@ -99,11 +120,14 @@ export class MahcodeSocket {
     return this.rawSend(command);
   }
 
-  /** Force an immediate reconnect attempt (e.g. when the app regains focus). */
+  /**
+   * Force an immediate reconnect attempt (e.g. when the app regains focus).
+   * Respects auth state: a rejected token or an active throttle is not retried.
+   */
   reconnectNow(): void {
-    if (this.disposed || this.state === 'open' || this.state === 'connecting') return;
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    if (this.disposed || this.probing || this.state === 'open' || this.state === 'connecting') return;
+    if (getAuthState(this.authKey).kind !== 'ok') return;
+    this.clearRetry();
     this.connect();
   }
 
@@ -120,7 +144,7 @@ export class MahcodeSocket {
 
   dispose(): void {
     this.disposed = true;
-    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.clearRetry();
     const socket = this.ws;
     this.teardown();
     if (socket) {
@@ -146,6 +170,53 @@ export class MahcodeSocket {
     this.pingTimer = null;
     this.ws = null;
     this.setState('closed');
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  /**
+   * True when auth state forbids connecting. A rejected token stops the loop
+   * for good (until a new socket is built with a new token); a throttle
+   * schedules exactly one attempt for when it expires.
+   */
+  private authBlocked(): boolean {
+    const state = getAuthState(this.authKey);
+    if (state.kind === 'ok') return false;
+    this.clearRetry();
+    if (this.state !== 'closed') this.setState('closed');
+    if (state.kind === 'throttled') {
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        this.connect();
+      }, Math.max(0, state.until - Date.now()) + 250);
+    }
+    return true;
+  }
+
+  /** A connection failed: probe auth (rate-limited), then back off or halt. */
+  private onFailure(): void {
+    if (this.disposed) return;
+    if (this.state !== 'closed') this.setState('closed');
+    if (this.authBlocked()) return;
+    const now = Date.now();
+    if (now - this.lastProbeAt < PROBE_MIN_INTERVAL_MS) {
+      this.scheduleReconnect();
+      return;
+    }
+    this.lastProbeAt = now;
+    this.probing = true;
+    void this.probe()
+      .catch(() => {
+        /* the probe records 401/429 in the auth store; anything else is a network error */
+      })
+      .finally(() => {
+        this.probing = false;
+        if (this.disposed || this.authBlocked()) return;
+        this.scheduleReconnect();
+      });
   }
 
   private scheduleReconnect(): void {
