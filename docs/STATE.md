@@ -1107,3 +1107,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - After a clean TUI exit the terminal is restored and `Resume this session with: <prog> tui [--address <addr>] --session <id>` is printed, where `<prog>` is the name the binary was invoked as (e.g. the `mac` shortcut).
 - Live check in a scratch herdr tab: `Ctrl+C` printed `Resume this session with: mahcode tui --session <id>`.
 - Tests in `crates/mahcode-cli/src/resume_tests.rs`. Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-cli --lib` (141 passed), line-cap scan passed.
+
+## 2026-11-12 — Cross-origin access for standalone web/Android clients (Phase 11 Unit 1)
+
+- New `crates/mahcode-server/src/cors.rs`: `MAHCODE_ALLOWED_ORIGINS` exact-origin allowlist (any scheme, e.g. `capacitor://localhost`; `*` honored only when `MAHCODE_API_TOKEN` is set; `null` never allowed). Allowlisted origins get credential-free 204 preflights and `Access-Control-Allow-Origin` + `Vary: Origin` on all `/api/*` responses. Non-allowlisted origins keep the existing 403 behavior.
+- When a token is configured, allowlisted cross-origin requests must authenticate on every `/api/*` route; without a token (loopback dev) they behave like same-origin.
+- `/api/ws` accepts the bearer via `Sec-WebSocket-Protocol: mahcode.v1, mahcode.bearer.<token>` (server echoes `mahcode.v1`) or `?access_token=` fallback; constant-time compare.
+- `DaemonConfig.allowed_origins` wired from the CLI env. Documented in `docs/session-api.md` ("Cross-origin clients").
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-server` (259 passed, 10 new in `cors_tests.rs`), line-cap scan passed.

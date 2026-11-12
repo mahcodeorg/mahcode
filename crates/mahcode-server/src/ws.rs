@@ -152,7 +152,11 @@ pub enum ServerMessage {
 /// forwards bus events to the socket, the other interprets client frames as
 /// commands.
 pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| connection_task(socket, state))
+    // Echo `mahcode.v1` when requested: browsers that authenticate through a
+    // `mahcode.bearer.<token>` subprotocol entry fail the handshake unless one
+    // of their requested subprotocols is selected.
+    ws.protocols([crate::cors::WS_PROTOCOL])
+        .on_upgrade(move |socket| connection_task(socket, state))
         .into_response()
 }
 

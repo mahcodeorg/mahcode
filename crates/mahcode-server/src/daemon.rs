@@ -16,7 +16,7 @@ use tokio::net::TcpListener;
 
 use crate::{
     Database, ServerError, TranscriptManager,
-    routes::{AppState, build_router_with_api_security},
+    routes::{AppState, build_router_with_cors},
     web_provider::WebProvider,
 };
 
@@ -123,6 +123,9 @@ pub struct DaemonConfig {
     pub max_provider_retries: usize,
     /// Bearer token required when the HTTP API is exposed beyond loopback.
     pub api_token: Option<String>,
+    /// Exact origins (from `MAHCODE_ALLOWED_ORIGINS`) granted CORS access to
+    /// `/api/*`; see [`crate::cors`].
+    pub allowed_origins: crate::cors::AllowedOrigins,
 }
 
 /// Require a loopback-only listener when ChatGPT subscription models are
@@ -196,6 +199,7 @@ impl Default for DaemonConfig {
             default_model: None,
             max_provider_retries: 10,
             api_token: None,
+            allowed_origins: crate::cors::AllowedOrigins::default(),
         }
     }
 }
@@ -345,7 +349,8 @@ pub async fn start_server(
             }
         }
     });
-    let router = build_router_with_api_security(state, config.api_token, remote_api);
+    let router =
+        build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins);
 
     // 4. Shutdown: explicit channel wins; otherwise wait for signals.
     let shutdown = async move {

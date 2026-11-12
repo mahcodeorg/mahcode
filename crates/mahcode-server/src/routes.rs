@@ -178,7 +178,12 @@ pub struct ActiveSteerSession {
 /// (or the built-in status page when no bundle is embedded). Unknown
 /// `/api/*` paths keep returning `404 Not Found`.
 pub fn build_router(state: AppState) -> Router {
-    build_router_with_api_security(state, std::env::var("MAHCODE_API_TOKEN").ok(), false)
+    build_router_with_cors(
+        state,
+        std::env::var("MAHCODE_API_TOKEN").ok(),
+        false,
+        crate::cors::AllowedOrigins::from_env(),
+    )
 }
 
 fn build_unprotected_router(state: AppState) -> Router {
@@ -242,13 +247,25 @@ fn build_unprotected_router(state: AppState) -> Router {
 
 /// Build the application router with bearer authentication for `/api/v1/*`.
 /// When `protect_all_api` is true, legacy API endpoints are protected too.
+#[cfg(test)]
 pub(crate) fn build_router_with_api_security(
     state: AppState,
     token: Option<String>,
     protect_all_api: bool,
 ) -> Router {
+    build_router_with_cors(state, token, protect_all_api, Default::default())
+}
+
+/// Build the application router with bearer authentication (as above) and
+/// CORS access for the origins in `allowed_origins` (see [`crate::cors`]).
+pub(crate) fn build_router_with_cors(
+    state: AppState,
+    token: Option<String>,
+    protect_all_api: bool,
+    allowed_origins: crate::cors::AllowedOrigins,
+) -> Router {
     build_unprotected_router(state).layer(from_fn_with_state(
-        crate::api_auth::ApiAuth::new(token, protect_all_api),
+        crate::api_auth::ApiAuth::new(token, protect_all_api, allowed_origins),
         crate::api_auth::require_bearer,
     ))
 }

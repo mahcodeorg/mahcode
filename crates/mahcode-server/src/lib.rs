@@ -27,6 +27,10 @@ mod api_auth_tests;
 pub mod assets;
 mod background_reaction;
 pub mod child_control_tools;
+pub mod cors;
+#[cfg(test)]
+#[path = "cors_tests.rs"]
+mod cors_tests;
 pub mod daemon;
 pub mod db;
 #[path = "db_recovery.rs"]

@@ -73,6 +73,7 @@ async fn create_session_for_project_dir_scopes_to_provided_dir_and_falls_back_to
         default_model: None,
         max_provider_retries: 10,
         api_token: None,
+        allowed_origins: Default::default(),
     };
     tokio::spawn(async move {
         let _ = start_server(config, Some(rx), None, None).await;

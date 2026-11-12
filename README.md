@@ -309,6 +309,8 @@ mahcode serve
 
 All requests: `Authorization: Bearer <token>`
 
+Standalone browser/mobile clients on another origin: set `MAHCODE_ALLOWED_ORIGINS` (for example `capacitor://localhost,http://localhost:5173`) and see [`docs/session-api.md`](docs/session-api.md#cross-origin-clients-web-capacitorandroid-vite-dev) for CORS and WebSocket subprotocol authentication.
+
 ---
 
 ## Architecture

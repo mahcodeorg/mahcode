@@ -6,7 +6,22 @@ Set `MAHCODE_API_TOKEN` in the daemon environment before starting Mahcode. Every
 
 The bearer token does not encrypt traffic. For remote access, keep Mahcode behind HTTPS termination on a trusted reverse proxy or private VPN, and do not expose the daemon directly to an untrusted network.
 
-The daemon does not enable cross-origin browser access. In loopback mode, browser requests with an `Origin` must match the request host, use HTTP, and use `localhost` or a loopback IP, which blocks DNS-rebinding hostnames; local non-browser clients may omit `Origin`. On remote binds, API requests also require the bearer token. The daemon does not use `X-Forwarded-Proto` for Origin validation.
+By default the daemon does not enable cross-origin browser access. In loopback mode, browser requests with an `Origin` must match the request host, use HTTP, and use `localhost` or a loopback IP, which blocks DNS-rebinding hostnames; local non-browser clients may omit `Origin`. On remote binds, API requests also require the bearer token. The daemon does not use `X-Forwarded-Proto` for Origin validation.
+
+## Cross-origin clients (web, Capacitor/Android, Vite dev)
+
+Set `MAHCODE_ALLOWED_ORIGINS` to a comma-separated list of exact origins, for example `https://localhost,capacitor://localhost,http://localhost:5173`. Matching is exact (case-insensitive, trailing `/` ignored), so non-HTTP schemes such as `capacitor://` work. `*` means "any origin" and is honored only when `MAHCODE_API_TOKEN` is set; without a token it is ignored. Origins not on the list keep the default behavior (`403 cross_origin_request` for `/api/ws` and unsafe methods, no CORS headers).
+
+For an allowlisted origin on any `/api/*` route:
+
+- `OPTIONS` preflights return `204` without credentials, with `Access-Control-Allow-Origin: <origin>`, `Vary: Origin`, `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: authorization, content-type`, and `Access-Control-Max-Age: 600`.
+- Actual responses, including `401`/`503` errors, carry `Access-Control-Allow-Origin: <origin>` and `Vary: Origin`.
+- When a token is configured, every `/api/*` request from that origin needs the bearer token, including legacy routes that same-origin loopback clients can call without one. Without a token (loopback dev setups) the origin is treated like same-origin; `/api/v1/*` still returns `503`.
+
+Browsers cannot set `Authorization` on a WebSocket handshake, so `/api/ws` also accepts the token as:
+
+1. A `Sec-WebSocket-Protocol` entry `mahcode.bearer.<token>`, sent alongside `mahcode.v1`, e.g. `new WebSocket(url, ["mahcode.v1", "mahcode.bearer." + token])`. The raw token is used, so it must contain only HTTP token characters (letters, digits, and ``!#$%&'*+-.^_`|~``). The server selects and echoes `mahcode.v1`.
+2. As a fallback, a percent-encoded `?access_token=<token>` query parameter. Query strings can end up in proxy logs, so prefer the subprotocol.
 
 ## Endpoints
 
