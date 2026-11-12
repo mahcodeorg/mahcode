@@ -1224,3 +1224,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - `helm/mahcode-relay`: root start → drop to 1000:1000, read-only rootfs, enroll token 0400 file, IngressRoute + cert for relay.example.com.
 - Tests: Noise vectors fixture (shared with frontend), `relay_e2e.rs` pairing + HTTP + WS + revocation through the relay.
 - Verification: `cargo check`, `cargo clippy -D warnings` clean, `cargo test --workspace` 1590 passed, line cap OK, `helm lint`/`template` OK, frontend vectors 189 passed.
+
+## 2026-11-12 — Relay deployed (Phase 12 Unit 12.8 partial)
+
+- Image with `relay-server` pushed; `helm/mahcode-relay` installed in oracle/mahcode; cert `mahcode-relay-cert` ready; `https://relay.example.com/healthz` → ok. Enroll token in secret `mahcode-relay-secrets` (local copy `~/.config/mahcode/relay-enroll-token`, 0600).
+- Local Mac daemon registered as "Home MacBook", tunnel state online. New APK installed on phone. Pairing (`mc relay pair`) pending — human-only by design. Security review (12.8) still to do.
