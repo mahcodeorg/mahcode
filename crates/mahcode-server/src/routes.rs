@@ -264,10 +264,36 @@ pub(crate) fn build_router_with_cors(
     protect_all_api: bool,
     allowed_origins: crate::cors::AllowedOrigins,
 ) -> Router {
-    build_unprotected_router(state).layer(from_fn_with_state(
-        crate::api_auth::ApiAuth::new(token, protect_all_api, allowed_origins),
-        crate::api_auth::require_bearer,
-    ))
+    build_router_with_proxies(
+        state,
+        token,
+        protect_all_api,
+        allowed_origins,
+        crate::client_ip::TrustedProxies::from_env(),
+    )
+}
+
+/// [`build_router_with_cors`] with an explicit trusted-proxy set (see
+/// [`crate::client_ip`]). Adds failed-auth throttling and the security
+/// headers from [`crate::security_headers`] around every response.
+pub(crate) fn build_router_with_proxies(
+    state: AppState,
+    token: Option<String>,
+    protect_all_api: bool,
+    allowed_origins: crate::cors::AllowedOrigins,
+    trusted_proxies: crate::client_ip::TrustedProxies,
+) -> Router {
+    let trusted_proxies = std::sync::Arc::new(trusted_proxies);
+    build_unprotected_router(state)
+        .layer(from_fn_with_state(
+            crate::api_auth::ApiAuth::new(token, protect_all_api, allowed_origins)
+                .with_trusted_proxies(std::sync::Arc::clone(&trusted_proxies)),
+            crate::api_auth::require_bearer,
+        ))
+        .layer(from_fn_with_state(
+            trusted_proxies,
+            crate::security_headers::security_headers,
+        ))
 }
 
 // Web endpoint handlers are implemented in `crate::routes_web`.

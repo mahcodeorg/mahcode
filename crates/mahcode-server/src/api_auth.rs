@@ -1,4 +1,11 @@
 //! Bearer-token middleware for the versioned API and remote listener.
+//!
+//! Failed bearer checks (`401`) are counted per client address (resolved
+//! through [`crate::client_ip::TrustedProxies`]); see
+//! [`crate::auth_throttle`] for the limits.
+
+use std::sync::Arc;
+use std::time::Instant;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -6,6 +13,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
+use crate::auth_throttle::{AuthThrottle, ThrottleConfig};
+use crate::client_ip::{TrustedProxies, peer_ip, throttle_key};
 use crate::cors::{self, AllowedOrigins};
 
 #[derive(Clone)]
@@ -13,6 +22,8 @@ pub(crate) struct ApiAuth {
     token: Option<String>,
     protect_all_api: bool,
     allowed_origins: AllowedOrigins,
+    trusted_proxies: Arc<TrustedProxies>,
+    throttle: Arc<AuthThrottle>,
 }
 
 impl ApiAuth {
@@ -25,7 +36,15 @@ impl ApiAuth {
             token: token.filter(|token| !token.trim().is_empty()),
             protect_all_api,
             allowed_origins,
+            trusted_proxies: Arc::new(TrustedProxies::default()),
+            throttle: Arc::new(AuthThrottle::new(ThrottleConfig::default())),
         }
+    }
+
+    /// Use `trusted_proxies` to resolve client addresses for throttling.
+    pub(crate) fn with_trusted_proxies(mut self, trusted_proxies: Arc<TrustedProxies>) -> Self {
+        self.trusted_proxies = trusted_proxies;
+        self
     }
 }
 
@@ -113,11 +132,22 @@ async fn authorize(
         )
             .into_response();
     };
+    let client_key = throttle_key(
+        auth.trusted_proxies
+            .client_ip(peer_ip(&request), request.headers()),
+    );
+    let now = Instant::now();
+    if let Some(remaining) = auth.throttle.blocked_for(client_key, now) {
+        return too_many_failures(remaining.as_secs().max(1));
+    }
     if cors::bearer_candidates(&request)
         .iter()
         .any(|candidate| constant_time_eq(candidate.as_bytes(), token.as_bytes()))
     {
         return next.run(request).await;
+    }
+    if auth.throttle.record_failure(client_key, now).is_some() {
+        tracing::warn!(client = %client_key, "blocking client after repeated failed API authentication");
     }
     (
         StatusCode::UNAUTHORIZED,
@@ -125,6 +155,21 @@ async fn authorize(
         axum::Json(UnauthorizedBody {
             error: "unauthorized",
             message: "a valid bearer token is required",
+        }),
+    )
+        .into_response()
+}
+
+fn too_many_failures(retry_after_secs: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(
+            axum::http::header::RETRY_AFTER,
+            retry_after_secs.to_string(),
+        )],
+        axum::Json(UnauthorizedBody {
+            error: "too_many_auth_failures",
+            message: "too many failed authentication attempts; retry later",
         }),
     )
         .into_response()

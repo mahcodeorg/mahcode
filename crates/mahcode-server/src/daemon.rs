@@ -171,6 +171,21 @@ pub(crate) fn requires_api_token(host: &str) -> bool {
         .is_ok_and(|address| address.is_loopback())
 }
 
+/// Minimum recommended bearer-token length (characters).
+pub(crate) const MIN_RECOMMENDED_TOKEN_LEN: usize = 32;
+
+/// Warning text for a configured token shorter than
+/// [`MIN_RECOMMENDED_TOKEN_LEN`]. Short tokens still work so existing
+/// deployments keep running.
+pub(crate) fn weak_token_warning(token: &str) -> Option<String> {
+    let length = token.trim().chars().count();
+    (length < MIN_RECOMMENDED_TOKEN_LEN).then(|| {
+        format!(
+            "MAHCODE_API_TOKEN is only {length} characters; the token grants remote code execution, use at least {MIN_RECOMMENDED_TOKEN_LEN} random characters (e.g. `openssl rand -base64 48 | tr -d '/+='`)"
+        )
+    })
+}
+
 /// Returns the persistent data directory (`~/.local/share/mahcode`), falling
 /// back to `std::env::temp_dir()` only when `HOME` is unset.
 pub fn default_data_dir() -> PathBuf {
@@ -258,6 +273,9 @@ pub async fn start_server(
         return Err(ServerError::BadRequest(
             "non-loopback binds require MAHCODE_API_TOKEN to protect all HTTP API routes".into(),
         ));
+    }
+    if let Some(warning) = api_token.and_then(weak_token_warning) {
+        tracing::warn!("{warning}");
     }
 
     // 1. PID file: held for the entire lifetime of this call.
@@ -366,10 +384,13 @@ pub async fn start_server(
         wait_for_shutdown_signal().await;
     };
 
-    let result = serve(listener, router)
-        .with_graceful_shutdown(shutdown)
-        .await
-        .map_err(|e| ServerError::Io(io::Error::other(e.to_string())));
+    let result = serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
+    .map_err(|e| ServerError::Io(io::Error::other(e.to_string())));
     reaction_scheduler.abort();
     result?;
     Ok(())

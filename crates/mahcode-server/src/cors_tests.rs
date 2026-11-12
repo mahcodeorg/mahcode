@@ -283,11 +283,16 @@ async fn websocket_rejects_wrong_bearer_subprotocol() {
 }
 
 #[tokio::test]
-async fn websocket_accepts_access_token_query_fallback() {
+async fn websocket_rejects_access_token_query_parameter() {
+    // Query-string tokens leak into proxy/ingress logs and are not accepted.
     let url = serve(router(Some(TOKEN), ALLOWLIST)).await;
-    let (_socket, response) =
-        connect_async(ws_request(&format!("{url}?access_token={TOKEN}"), None))
-            .await
-            .expect("query-authenticated WebSocket connects");
-    assert_eq!(response.status(), 101);
+    match connect_async(ws_request(&format!("{url}?access_token={TOKEN}"), None))
+        .await
+        .unwrap_err()
+    {
+        tokio_tungstenite::tungstenite::Error::Http(response) => {
+            assert_eq!(response.status(), 401);
+        }
+        error => panic!("expected HTTP rejection, got {error}"),
+    }
 }

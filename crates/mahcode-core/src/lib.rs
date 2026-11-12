@@ -43,3 +43,6 @@ pub use mentions::{SkillMention, active_skill_mention, skill_name_is_safe};
 
 #[cfg(test)]
 mod lib_tests;
+
+pub mod env_scrub;
+pub use env_scrub::ScrubSensitiveEnv;

@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
+use mahcode_core::ScrubSensitiveEnv;
+
 use super::installer::configure_library_path;
 
 static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
@@ -26,6 +28,7 @@ impl DonsetchClient {
     pub(super) async fn start(binary: &std::path::Path) -> Result<Self, String> {
         let mut command = Command::new(binary);
         command
+            .scrub_sensitive_env()
             .arg("mcp")
             .env("DONSETCH_BROWSER_BACKEND", "headless")
             .stdin(Stdio::piped())

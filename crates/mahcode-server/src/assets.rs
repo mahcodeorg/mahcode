@@ -22,7 +22,7 @@
 //! SPA asks for the token before calling the protected API.
 
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::http::{Method, StatusCode, Uri};
 use axum::response::Response;
 
@@ -157,10 +157,14 @@ pub(crate) fn cache_control(path: &str) -> &'static str {
 }
 
 fn file_response(path: &str, data: std::borrow::Cow<'static, [u8]>) -> Response {
-    Response::builder()
+    let mut builder = Response::builder()
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, content_type(path))
-        .header(CACHE_CONTROL, cache_control(path))
+        .header(CACHE_CONTROL, cache_control(path));
+    if content_type(path).starts_with("text/html") {
+        builder = builder.header(CONTENT_SECURITY_POLICY, crate::security_headers::HTML_CSP);
+    }
+    builder
         .body(Body::from(data))
         .expect("static asset response is valid")
 }
@@ -170,6 +174,7 @@ fn missing_bundle_response() -> Response {
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, "text/html; charset=utf-8")
         .header(CACHE_CONTROL, CACHE_REVALIDATE)
+        .header(CONTENT_SECURITY_POLICY, crate::security_headers::HTML_CSP)
         .body(Body::from(MISSING_BUNDLE_HTML))
         .expect("status page response is valid")
 }

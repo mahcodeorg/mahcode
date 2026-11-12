@@ -20,10 +20,11 @@ For an allowlisted origin on any `/api/*` route:
 - Actual responses, including `401`/`503` errors, carry `Access-Control-Allow-Origin: <origin>` and `Vary: Origin`.
 - When a token is configured, every `/api/*` request from that origin needs the bearer token, including legacy routes that same-origin loopback clients can call without one. Without a token (loopback dev setups) the origin is treated like same-origin; `/api/v1/*` still returns `503`.
 
-Browsers cannot set `Authorization` on a WebSocket handshake, so `/api/ws` also accepts the token as:
+Browsers cannot set `Authorization` on a WebSocket handshake, so `/api/ws` also accepts the token as a `Sec-WebSocket-Protocol` entry `mahcode.bearer.<token>`, sent alongside `mahcode.v1`, e.g. `new WebSocket(url, ["mahcode.v1", "mahcode.bearer." + token])`. The raw token is used, so it must contain only HTTP token characters (letters, digits, and ``!#$%&'*+-.^_`|~``). The server selects and echoes `mahcode.v1`.
 
-1. A `Sec-WebSocket-Protocol` entry `mahcode.bearer.<token>`, sent alongside `mahcode.v1`, e.g. `new WebSocket(url, ["mahcode.v1", "mahcode.bearer." + token])`. The raw token is used, so it must contain only HTTP token characters (letters, digits, and ``!#$%&'*+-.^_`|~``). The server selects and echoes `mahcode.v1`.
-2. As a fallback, a percent-encoded `?access_token=<token>` query parameter. Query strings can end up in proxy logs, so prefer the subprotocol.
+An `?access_token=<token>` query parameter is **not** accepted (it was removed because query strings land in proxy and ingress access logs). Inbound WebSocket messages and frames are capped at 8 MiB.
+
+Repeated authentication failures are throttled: after 10 `401` responses within 60 seconds from one client address, protected requests from that address receive `429 too_many_auth_failures` with `Retry-After` for 5 minutes. See [security.md](security.md) for how the client address is resolved behind a reverse proxy (`MAHCODE_TRUSTED_PROXIES`) and for the full hardening overview.
 
 ## Endpoints
 

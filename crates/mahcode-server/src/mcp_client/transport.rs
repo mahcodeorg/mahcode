@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::process::Stdio;
 use std::sync::atomic::AtomicU64;
 
+use mahcode_core::ScrubSensitiveEnv;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
@@ -143,7 +144,11 @@ impl StdioClient {
         cwd: Option<&std::path::Path>,
     ) -> Result<Self, String> {
         let mut process = Command::new(command);
+        // Scrub inherited daemon secrets first; explicitly configured `env`
+        // values below are applied afterwards and therefore still reach the
+        // server.
         process
+            .scrub_sensitive_env()
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

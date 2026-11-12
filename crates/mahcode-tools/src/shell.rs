@@ -10,8 +10,8 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 
-use mahcode_core::ToolResult;
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::{ScrubSensitiveEnv, ToolResult};
 
 // ---------------------------------------------------------------------------
 // ShellArgs
@@ -94,6 +94,7 @@ impl AsyncTool for ShellTool {
             let timeout = args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
 
             let mut child = tokio::process::Command::new("sh")
+                .scrub_sensitive_env()
                 .arg("-c")
                 .arg(&args.command)
                 .current_dir(&ctx.workspace_dir)

@@ -406,8 +406,10 @@ fn read_image_file(path: &Path) -> Result<String, ToolError> {
 fn get_image_dimensions(path: &Path) -> Option<(u32, u32)> {
     #[cfg(target_os = "macos")]
     {
+        use mahcode_core::ScrubSensitiveEnv;
         use std::process::Command;
         let output = Command::new("sips")
+            .scrub_sensitive_env()
             .arg("-g")
             .arg("pixelWidth")
             .arg("-g")
@@ -438,6 +440,7 @@ fn get_image_dimensions(path: &Path) -> Option<(u32, u32)> {
 fn run_ocr_if_available(path: &Path) -> Option<String> {
     #[cfg(target_os = "macos")]
     {
+        use mahcode_core::ScrubSensitiveEnv;
         use std::process::Command;
         let script = format!(
             r#"
@@ -458,6 +461,7 @@ try? handler.perform([request])
             path.display()
         );
         let output = Command::new("swift")
+            .scrub_sensitive_env()
             .arg("-e")
             .arg(&script)
             .output()

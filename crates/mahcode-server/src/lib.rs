@@ -21,9 +21,14 @@
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
 mod api_auth;
+mod auth_throttle;
+pub mod client_ip;
+mod security_headers;
 #[cfg(test)]
 #[path = "api_auth_tests.rs"]
 mod api_auth_tests;
+#[cfg(test)]
+mod security_tests;
 pub mod assets;
 mod background_reaction;
 pub mod child_control_tools;

@@ -145,6 +145,10 @@ pub enum ServerMessage {
 // Handler
 // ---------------------------------------------------------------------------
 
+/// Largest inbound WebSocket message/frame accepted from a client. Client
+/// frames are small JSON commands; the cap bounds memory per connection.
+pub(crate) const MAX_WS_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
+
 /// `GET /api/ws` — upgrade the HTTP connection to a WebSocket and bridge the
 /// event bus to the client.
 ///
@@ -156,6 +160,8 @@ pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> 
     // `mahcode.bearer.<token>` subprotocol entry fail the handshake unless one
     // of their requested subprotocols is selected.
     ws.protocols([crate::cors::WS_PROTOCOL])
+        .max_message_size(MAX_WS_MESSAGE_BYTES)
+        .max_frame_size(MAX_WS_MESSAGE_BYTES)
         .on_upgrade(move |socket| connection_task(socket, state))
         .into_response()
 }

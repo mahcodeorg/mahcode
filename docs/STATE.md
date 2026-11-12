@@ -1171,3 +1171,12 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Android: backups and device transfer disabled (`allowBackup=false`, data extraction rules), `allowMixedContent: false`, WebView debugging only in debuggable builds.
 - Markdown: `skipHtml`, links/images restricted to http/https/mailto/relative.
 - Verification: `npm run build` clean, `npx vitest run` 127 passed, `npx cap sync android` + `./gradlew assembleDebug` succeeded.
+
+## 2026-11-12 — Server security hardening (Phase 11 Unit 13)
+
+- `mahcode-core::env_scrub`: secrets (`MAHCODE_API_TOKEN`, `WIRELLM_API_KEY`, `MAHCODE_ORACLE`, `*_API_KEY`, `*_API_TOKEN`, `*_ACCESS_TOKEN`, `*_SECRET*`, `*_PASSWORD*`, provider key names) removed from agent-influenced child processes: shell tool, OCR helpers, stdio MCP servers (configured `env` still applied), DonSeTch. Opt-in passthrough via `MAHCODE_TOOL_ENV_PASSTHROUGH`.
+- `/api/ws` no longer accepts `?access_token=`; header or `mahcode.bearer.` subprotocol only.
+- Failed-auth throttling per client IP (10 failures/60s → 429 + `Retry-After` for 5 min; IPv6 /64; bounded memory). Client IP from `ConnectInfo` with right-most-untrusted `X-Forwarded-For` behind `MAHCODE_TRUSTED_PROXIES` (default loopback + private ranges).
+- Security headers on all responses (nosniff, no-referrer, DENY framing); full CSP on HTML; HSTS when forwarded proto is https from a trusted proxy. WS message/frame cap 8 MiB. Startup warning for tokens < 32 chars.
+- `docs/security.md`: threat model, checklist, known limits (single shared token; `/proc/<pid>/environ` still readable by same-user tools on Linux).
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` (1536 passed), line-cap scan passed; CSP checked against the built bundle.

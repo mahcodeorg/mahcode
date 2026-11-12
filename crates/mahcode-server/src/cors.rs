@@ -14,11 +14,12 @@
 //! Browsers cannot set `Authorization` on a WebSocket handshake, so `/api/ws`
 //! also accepts the bearer token as a `Sec-WebSocket-Protocol` entry
 //! `mahcode.bearer.<token>` (sent alongside `mahcode.v1`, which the server
-//! echoes) or, as a fallback, an `?access_token=<token>` query parameter.
+//! echoes). Query-string tokens (`?access_token=`) are deliberately **not**
+//! accepted: query strings end up in proxy and ingress access logs.
 
 use axum::body::Body;
 use axum::http::{
-    HeaderMap, HeaderValue, Request, StatusCode, Uri,
+    HeaderMap, HeaderValue, Request, StatusCode,
     header::{
         ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
         ACCESS_CONTROL_MAX_AGE, AUTHORIZATION, ORIGIN, SEC_WEBSOCKET_PROTOCOL, VARY,
@@ -121,7 +122,7 @@ pub(crate) fn with_allow_origin(mut response: Response, origin: HeaderValue) -> 
 }
 
 /// Every bearer candidate the request carries: the `Authorization` header,
-/// plus the WebSocket subprotocol and `access_token` query on `/api/ws`.
+/// plus the WebSocket subprotocol on `/api/ws`.
 pub(crate) fn bearer_candidates(request: &Request<Body>) -> Vec<String> {
     let mut candidates: Vec<String> = request
         .headers()
@@ -137,7 +138,6 @@ pub(crate) fn bearer_candidates(request: &Request<Body>) -> Vec<String> {
         .collect();
     if request.uri().path() == "/api/ws" {
         candidates.extend(websocket_protocol_tokens(request.headers()));
-        candidates.extend(query_access_token(request.uri()));
     }
     candidates
 }
@@ -150,11 +150,4 @@ fn websocket_protocol_tokens(headers: &HeaderMap) -> impl Iterator<Item = String
         .flat_map(|header| header.split(','))
         .filter_map(|protocol| protocol.trim().strip_prefix(WS_BEARER_PROTOCOL_PREFIX))
         .map(str::to_owned)
-}
-
-fn query_access_token(uri: &Uri) -> Option<String> {
-    let axum::extract::Query(params) =
-        axum::extract::Query::<std::collections::HashMap<String, String>>::try_from_uri(uri)
-            .ok()?;
-    params.get("access_token").cloned()
 }

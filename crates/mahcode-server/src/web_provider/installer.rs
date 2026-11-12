@@ -1,6 +1,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use mahcode_core::ScrubSensitiveEnv;
 use sha2::{Digest, Sha256};
 
 pub(super) const VERSION: &str = "4.10.3";
@@ -135,7 +136,7 @@ pub(super) async fn ensure_installed(data_dir: &Path) -> Result<PathBuf, String>
         }
         let staged_binary = staging.join(target.executable);
         let mut version_command = tokio::process::Command::new(&staged_binary);
-        version_command.arg("--version");
+        version_command.scrub_sensitive_env().arg("--version");
         configure_library_path(&mut version_command, &staged_binary);
         let output = version_command
             .output()
@@ -172,7 +173,7 @@ pub(super) fn verify_digest(bytes: &[u8], expected: &str) -> bool {
 
 async fn verified_binary(path: &Path) -> bool {
     let mut version_command = tokio::process::Command::new(path);
-    version_command.arg("--version");
+    version_command.scrub_sensitive_env().arg("--version");
     configure_library_path(&mut version_command, path);
     let Ok(output) = version_command.output().await else {
         return false;
