@@ -1,0 +1,296 @@
+// TypeScript mirrors of the mahcode daemon's serde wire shapes.
+//
+// Sources of truth (Rust):
+// - crates/mahcode-server/src/routes.rs        (HealthResponse, ModelInfo, request bodies)
+// - crates/mahcode-server/src/db.rs            (ProjectRecord, SessionRecord, MessageRecord, ToolCallRecord)
+// - crates/mahcode-server/src/ws.rs            (ClientCommand, ServerMessage)
+// - crates/mahcode-core/src/event.rs           (SystemEvent, QuestionOption)
+// - crates/mahcode-core/src/model.rs           (Role, SessionStatus, TokenUsage)
+// - crates/mahcode-core/src/tool.rs            (PermissionCapability, PermissionDecision)
+
+/** UUID string (SessionId / MessageId serialize as plain UUID strings). */
+export type Uuid = string;
+/** RFC 3339 timestamp produced by chrono's `DateTime<Utc>`. */
+export type Timestamp = string;
+
+export type Role = 'system' | 'user' | 'assistant' | 'tool';
+export type SessionStatus = 'running' | 'idle' | 'faulted' | 'completed';
+export type PermissionCapability = 'read' | 'write';
+export type PermissionDecision = 'allow_once' | 'allow_directory' | 'deny';
+
+export interface TokenUsage {
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+}
+
+export interface HealthResponse {
+  status: string;
+  version: string;
+}
+
+export interface ApiErrorBody {
+  error: string;
+}
+
+export interface ProjectRecord {
+  id: string;
+  path: string;
+  name: string;
+  created_at: Timestamp;
+}
+
+export interface SessionRecord {
+  id: Uuid;
+  project_id: string;
+  parent_session_id: Uuid | null;
+  agent: string;
+  title: string | null;
+  status: SessionStatus;
+  selected_model?: string | null;
+  model_selected_at?: Timestamp | null;
+  last_outcome?: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  status_changed_at?: Timestamp | null;
+}
+
+export interface ToolCallRecord {
+  id: string;
+  session_id: Uuid;
+  message_id: Uuid | null;
+  tool_name: string;
+  arguments: unknown;
+  result: string | null;
+  is_error: boolean;
+  duration_ms: number | null;
+  created_at: Timestamp;
+}
+
+export interface MessageRecord {
+  id: Uuid;
+  session_id: Uuid;
+  role: Role;
+  content: string;
+  thinking: string | null;
+  token_usage: TokenUsage | null;
+  created_at: Timestamp;
+  tool_calls?: ToolCallRecord[];
+}
+
+/** `ModelInfo` is serialized with `rename_all = "camelCase"`. */
+export interface ModelInfo {
+  id: string;
+  provider: string;
+  name: string;
+  status: 'configured' | 'discovered' | string;
+  isActive: boolean;
+  contextWindowTokens?: number;
+}
+
+export interface CreateSessionRequest {
+  project_id: string;
+  agent: string;
+  title?: string | null;
+  parent_session_id?: string | null;
+}
+
+export interface CreateProjectRequest {
+  path: string;
+  name: string;
+}
+
+export interface UpdateSessionRequest {
+  title?: string;
+  selected_model?: string;
+}
+
+export interface CancelResponse {
+  cancelled: boolean;
+  session_id: string;
+}
+
+export interface QuestionOption {
+  label: string;
+  description: string;
+  recommended: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// SystemEvent (internally tagged by `type`, snake_case)
+// ---------------------------------------------------------------------------
+
+export type SystemEvent =
+  | { type: 'token_delta'; session_id: Uuid; message_id: Uuid; delta: string }
+  | {
+      type: 'provider_retry';
+      session_id: Uuid;
+      message_id: Uuid;
+      attempt: number;
+      max_retries: number;
+      error: string;
+      retry_in_seconds: number;
+    }
+  | {
+      type: 'tool_started';
+      session_id: Uuid;
+      message_id: Uuid;
+      call_id: string;
+      tool_name: string;
+      arguments?: unknown;
+    }
+  | {
+      type: 'tool_completed';
+      session_id: Uuid;
+      message_id: Uuid;
+      call_id: string;
+      is_error: boolean;
+      output?: string | null;
+    }
+  | {
+      type: 'subagent_spawned';
+      parent_session_id: Uuid;
+      child_session_id: Uuid;
+      call_id?: string | null;
+      agent: string;
+      model_id?: string;
+    }
+  | {
+      type: 'subagent_completed';
+      parent_session_id: Uuid;
+      child_session_id: Uuid;
+      success: boolean;
+      summary?: string | null;
+    }
+  | {
+      type: 'question_requested';
+      session_id: Uuid;
+      message_id: Uuid;
+      call_id: string;
+      question: string;
+      options: QuestionOption[];
+      multi: boolean;
+    }
+  | { type: 'session_created'; session_id: Uuid }
+  | { type: 'session_status_changed'; session_id: Uuid; status: SessionStatus }
+  | {
+      type: 'watchdog_status';
+      session_id: Uuid;
+      enabled: boolean;
+      frequency_seconds: number | null;
+      running: boolean;
+    }
+  | {
+      type: 'project_compaction_settings';
+      session_id: Uuid;
+      model: string | null;
+      context_limit: number | null;
+      session_model_context_window: number | null;
+      custom_prompt: boolean;
+      settings_valid: boolean;
+    }
+  | { type: 'watchdog_thinking_delta'; session_id: Uuid; delta: string }
+  | { type: 'watchdog_message'; session_id: Uuid; message_id: Uuid; kind: string; content: string }
+  | { type: 'error_occurred'; session_id: Uuid | null; message: string }
+  | { type: 'thinking_delta'; session_id: Uuid; message_id: Uuid; delta: string }
+  | {
+      type: 'step_progress';
+      session_id: Uuid;
+      step_index: number;
+      token_usage: TokenUsage;
+      duration_ms: number;
+    }
+  | { type: 'compaction_started'; session_id: Uuid }
+  | {
+      type: 'compaction_completed';
+      session_id: Uuid;
+      original_message_count: number;
+      compacted_message_count: number;
+      tokens_before: number;
+      tokens_after: number;
+      summary?: string;
+    }
+  | { type: 'turn_completed'; session_id: Uuid; duration_ms: number }
+  | { type: 'session_idle'; session_id: Uuid }
+  | { type: 'session_renamed'; session_id: Uuid; title: string };
+
+export type SystemEventType = SystemEvent['type'];
+
+// ---------------------------------------------------------------------------
+// WebSocket protocol
+// ---------------------------------------------------------------------------
+
+/** Client → server command, tagged by `command`. */
+export type ClientCommand =
+  | { command: 'ping' }
+  | { command: 'subscribe'; session_id: Uuid | null }
+  | { command: 'cancel'; session_id: Uuid }
+  | {
+      command: 'send_message';
+      session_id: Uuid;
+      content: string;
+      message_id?: Uuid | null;
+      model?: string | null;
+    }
+  | {
+      command: 'send_messages';
+      session_id: Uuid;
+      batch_id: Uuid;
+      messages: [Uuid, string][];
+      model?: string | null;
+    }
+  | {
+      command: 'answer_question';
+      session_id: Uuid;
+      message_id: Uuid;
+      call_id: string;
+      answer: string;
+    }
+  | {
+      command: 'answer_permission';
+      session_id: Uuid;
+      request_id: string;
+      decision: PermissionDecision;
+    }
+  | { command: 'steer'; session_id: Uuid; steer_id: Uuid; content: string }
+  | { command: 'compact'; session_id: Uuid; model?: string | null }
+  | { command: 'set_watchdog_enabled'; session_id: Uuid; enabled: boolean };
+
+export interface PermissionRequestedMessage {
+  kind: 'permission_requested';
+  request_id: string;
+  session_id: Uuid;
+  prompt_session_id: Uuid;
+  message_id: Uuid;
+  call_id: string;
+  tool_name: string;
+  canonical_target: string;
+  suggested_directory: string;
+  capability: PermissionCapability;
+}
+
+/**
+ * Server → client message, tagged by `kind`. The `event` variant is a serde
+ * newtype around an internally tagged enum, so the SystemEvent fields
+ * (including `type`) are flattened next to `kind`.
+ */
+export type ServerMessage =
+  | { kind: 'pong' }
+  | { kind: 'subscribed'; session_id: Uuid | null }
+  | ({ kind: 'event' } & SystemEvent)
+  | { kind: 'error'; message: string }
+  | { kind: 'message_accepted'; message_id: Uuid }
+  | { kind: 'messages_accepted'; batch_id: Uuid }
+  | { kind: 'steer_accepted'; steer_id: Uuid }
+  | { kind: 'steer_rejected'; steer_id: Uuid; reason: string }
+  | PermissionRequestedMessage;
+
+export const EMPTY_USAGE: TokenUsage = {
+  input_tokens: 0,
+  output_tokens: 0,
+  reasoning_tokens: 0,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+};

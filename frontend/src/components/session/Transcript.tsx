@@ -1,0 +1,201 @@
+import { clsx } from 'clsx';
+import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, RotateCw } from 'lucide-react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { formatDuration } from '../../lib/format';
+import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
+import { Spinner } from '../ui/primitives';
+import { Markdown } from './Markdown';
+import { ThinkingBlock } from './ThinkingBlock';
+import { ToolCard } from './ToolCard';
+
+export function Transcript({
+  items,
+  running,
+  retry,
+  loaded,
+  footer,
+}: {
+  items: TranscriptItem[];
+  running: boolean;
+  retry: RetryNotice | null;
+  loaded: boolean;
+  footer?: ReactNode;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    stickRef.current = nearBottom;
+    setShowJump(!nearBottom);
+  };
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  });
+
+  // Keep pinned to the bottom when the viewport shrinks (on-screen keyboard).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const jump = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  };
+
+  const last = items[items.length - 1];
+  const streamingVisible = last?.kind === 'assistant' && last.streaming;
+
+  return (
+    <div className="relative min-h-0 flex-1">
+      <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain">
+        <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+          {!loaded && items.length === 0 && (
+            <div className="flex justify-center py-10 text-muted">
+              <Spinner className="h-5 w-5" />
+            </div>
+          )}
+          {loaded && items.length === 0 && <p className="py-16 text-center text-sm text-muted">Send a message to get started.</p>}
+          <div className="space-y-5">
+            {items.map((item) => (
+              <Row key={item.key} item={item} />
+            ))}
+          </div>
+          {retry && <RetryRow retry={retry} />}
+          {running && !streamingVisible && !retry && (
+            <div className="mt-5 flex items-center gap-2 text-sm text-muted">
+              <span className="pulse-dot h-2 w-2 rounded-full bg-accent" /> Working…
+            </div>
+          )}
+          {footer && <div className="mt-5 space-y-3">{footer}</div>}
+        </div>
+      </div>
+      {showJump && (
+        <button
+          type="button"
+          onClick={jump}
+          aria-label="Jump to latest"
+          className="absolute bottom-3 left-1/2 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-surface text-muted shadow-md hover:text-fg"
+        >
+          <ArrowDown className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+const Row = memo(function Row({ item }: { item: TranscriptItem }) {
+  if (item.kind === 'user') {
+    return (
+      <div className="flex flex-col items-end">
+        <div
+          className={clsx(
+            'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-raised px-4 py-2.5 text-[15px]',
+            item.delivery && 'opacity-70',
+          )}
+        >
+          {item.text}
+        </div>
+        {item.delivery && (
+          <span className="mt-1 flex items-center gap-1 text-xs text-faint">
+            <Clock className="h-3 w-3" />
+            {item.delivery === 'sending' ? 'Sending' : item.delivery === 'steering' ? 'Steering current turn' : 'Queued'}
+          </span>
+        )}
+      </div>
+    );
+  }
+  if (item.kind === 'assistant') return <AssistantRow item={item} />;
+  return <NoticeRow item={item} />;
+});
+
+function AssistantRow({ item }: { item: AssistantItem }) {
+  return (
+    <div className="min-w-0">
+      {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
+      {item.content && <Markdown text={item.content} className="text-[15px]" />}
+      {item.tools.length > 0 && (
+        <div className={clsx(item.content && 'mt-2')}>
+          {item.tools.map((card) => (
+            <ToolCard key={card.callId} card={card} />
+          ))}
+        </div>
+      )}
+      {item.streaming && !item.content && !item.thinking && item.tools.length === 0 && (
+        <span className="pulse-dot inline-block h-2 w-2 rounded-full bg-accent" />
+      )}
+      {!item.streaming && item.durationMs !== null && item.durationMs > 0 && (
+        <div className="mt-1 text-xs text-faint">{formatDuration(item.durationMs)}</div>
+      )}
+    </div>
+  );
+}
+
+function NoticeRow({ item }: { item: NoticeItem }) {
+  if (item.tone === 'error') {
+    return (
+      <div className="flex gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <span className="min-w-0 whitespace-pre-wrap break-words">{item.text}</span>
+      </div>
+    );
+  }
+  if (item.tone === 'info') {
+    return (
+      <div className="flex items-center gap-3 text-xs text-faint">
+        <span className="h-px flex-1 bg-border" />
+        <span className="flex items-center gap-1.5">
+          <Info className="h-3 w-3" /> {item.text}
+        </span>
+        <span className="h-px flex-1 bg-border" />
+      </div>
+    );
+  }
+  const Icon = item.tone === 'watchdog' ? Eye : Layers;
+  return (
+    <details className="group rounded-lg border border-border bg-surface">
+      <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted">
+        <Icon className="h-4 w-4" />
+        <span className="font-medium">{item.label ?? 'Note'}</span>
+        <span className="ml-auto text-xs group-open:hidden">Show</span>
+      </summary>
+      <div className="border-t border-border px-3 py-3 text-sm">
+        {item.markdown ? <Markdown text={item.text} /> : <p className="whitespace-pre-wrap">{item.text}</p>}
+      </div>
+    </details>
+  );
+}
+
+function RetryRow({ retry }: { retry: RetryNotice }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const remaining = Math.max(0, retry.retryInSeconds - Math.floor((now - retry.at) / 1000));
+  return (
+    <div className="mt-5 flex gap-2 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm">
+      <RotateCw className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+      <div className="min-w-0">
+        <p className="font-medium">
+          Provider error, retry {retry.attempt}/{retry.maxRetries}
+          {remaining > 0 ? ` in ${remaining}s` : '…'}
+        </p>
+        <p className="break-words text-xs text-muted">{retry.error}</p>
+      </div>
+    </div>
+  );
+}

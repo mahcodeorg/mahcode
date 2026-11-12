@@ -1,0 +1,155 @@
+// Session controller hook: subscribes over WebSocket, hydrates from REST,
+// replays events that raced the history fetch, and exposes user actions.
+
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import type { ApiClient } from '../api/http';
+import type { PermissionDecision, ServerMessage } from '../api/types';
+import type { MahcodeSocket } from '../api/ws';
+import { newId } from '../lib/id';
+import { nextQueued, sessionReducer } from './reducer';
+import { initialSessionState } from './state';
+
+export interface SessionController {
+  state: ReturnType<typeof sessionReducer>;
+  loadError: string | null;
+  /** Send (idle) or steer (running). Returns false when it could not be delivered. */
+  send: (text: string, model: string | null) => boolean;
+  cancel: () => void;
+  answerQuestion: (answer: string) => void;
+  answerPermission: (requestId: string, decision: PermissionDecision) => void;
+  reload: () => void;
+}
+
+export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: string): SessionController {
+  const [state, dispatch] = useReducer(sessionReducer, sessionId, initialSessionState);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** Non-null while a (re)subscribe is in flight: messages are held until history lands. */
+  const bufferRef = useRef<ServerMessage[] | null>([]);
+  const generationRef = useRef(0);
+  const modelRef = useRef<string | null>(null);
+
+  const load = useCallback(() => {
+    const generation = ++generationRef.current;
+    Promise.all([api.listMessages(sessionId), api.getSession(sessionId).catch(() => null)])
+      .then(([messages, session]) => {
+        if (generation !== generationRef.current) return;
+        setLoadError(null);
+        dispatch({ type: 'hydrate', messages, session, now: Date.now() });
+        const buffered = bufferRef.current ?? [];
+        bufferRef.current = null;
+        for (const message of buffered) dispatch({ type: 'server', message, now: Date.now() });
+      })
+      .catch((error: Error) => {
+        if (generation !== generationRef.current) return;
+        bufferRef.current = null;
+        setLoadError(error.message);
+      });
+  }, [api, sessionId]);
+
+  useEffect(() => {
+    dispatch({ type: 'reset', sessionId });
+    setLoadError(null);
+    bufferRef.current = [];
+    const offMessage = socket.onMessage((message) => {
+      if (message.kind === 'subscribed') {
+        if (message.session_id === sessionId) load();
+        return;
+      }
+      if (message.kind === 'pong') return;
+      if (bufferRef.current) bufferRef.current.push(message);
+      else dispatch({ type: 'server', message, now: Date.now() });
+    });
+    let first = true;
+    const offState = socket.onState((connection) => {
+      // The socket re-sends the subscription right after `open`; hold events
+      // until the post-subscribe history fetch completes.
+      if (connection === 'open' && !first) bufferRef.current = [];
+      first = false;
+    });
+    socket.subscribe(sessionId);
+    if (socket.connectionState !== 'open') load();
+    return () => {
+      generationRef.current += 1;
+      offMessage();
+      offState();
+    };
+  }, [socket, sessionId, load]);
+
+  const sendNow = useCallback(
+    (text: string, model: string | null, messageId: string) =>
+      socket.send({ command: 'send_message', session_id: sessionId, content: text, message_id: messageId, model }),
+    [socket, sessionId],
+  );
+
+  const send = useCallback(
+    (text: string, model: string | null) => {
+      modelRef.current = model;
+      if (state.running) {
+        const steerId = newId();
+        if (!socket.send({ command: 'steer', session_id: sessionId, steer_id: steerId, content: text })) return false;
+        dispatch({ type: 'local_steer', steerId, text });
+        return true;
+      }
+      const messageId = newId();
+      if (!sendNow(text, model, messageId)) return false;
+      dispatch({ type: 'local_send', messageId, text, now: Date.now() });
+      return true;
+    },
+    [socket, sessionId, state.running, sendNow],
+  );
+
+  // Steers rejected because the turn already ended are re-sent as normal
+  // messages once the session is idle, like the TUI's queued messages.
+  const queued = nextQueued(state);
+  useEffect(() => {
+    if (!queued || !state.loaded) return;
+    if (sendNow(queued.text, modelRef.current, queued.key)) {
+      dispatch({ type: 'dequeue', key: queued.key, now: Date.now() });
+    }
+  }, [queued?.key, queued?.text, state.loaded, sendNow]);
+
+  const cancel = useCallback(() => {
+    if (!socket.send({ command: 'cancel', session_id: sessionId })) {
+      void api.cancelSession(sessionId).catch(() => undefined);
+    }
+  }, [api, socket, sessionId]);
+
+  const answerQuestion = useCallback(
+    (answer: string) => {
+      const question = state.question;
+      if (!question) return;
+      const ok = socket.send({
+        command: 'answer_question',
+        session_id: sessionId,
+        message_id: question.messageId,
+        call_id: question.callId,
+        answer,
+      });
+      if (ok) dispatch({ type: 'question_answered', now: Date.now() });
+    },
+    [socket, sessionId, state.question],
+  );
+
+  const answerPermission = useCallback(
+    (requestId: string, decision: PermissionDecision) => {
+      const prompt = state.permissions.find((p) => p.request_id === requestId);
+      if (!prompt) return;
+      const ok = socket.send({
+        command: 'answer_permission',
+        session_id: prompt.session_id,
+        request_id: requestId,
+        decision,
+      });
+      if (ok) dispatch({ type: 'permission_resolved', requestId });
+    },
+    [socket, state.permissions],
+  );
+
+  const reload = useCallback(() => {
+    bufferRef.current = [];
+    if (socket.connectionState === 'open') socket.subscribe(sessionId);
+    else load();
+  }, [socket, sessionId, load]);
+
+  return { state, loadError, send, cancel, answerQuestion, answerPermission, reload };
+}

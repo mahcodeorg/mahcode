@@ -1,0 +1,149 @@
+// Transcript view-model for one session, shared by the reducer, hydration,
+// and the React components that render it.
+
+import {
+  EMPTY_USAGE,
+  type PermissionRequestedMessage,
+  type QuestionOption,
+  type TokenUsage,
+} from '../api/types';
+
+export type ChildStatus = 'running' | 'completed' | 'failed' | 'unknown';
+
+export interface ChildLink {
+  sessionId: string;
+  agent?: string;
+  model?: string;
+  status: ChildStatus;
+  summary?: string;
+}
+
+export interface ToolCard {
+  callId: string;
+  name: string;
+  args: unknown;
+  output: string | null;
+  isError: boolean;
+  completed: boolean;
+  child?: ChildLink;
+}
+
+export type Delivery = 'sending' | 'steering' | 'queued';
+
+export interface UserItem {
+  kind: 'user';
+  key: string;
+  text: string;
+  /** Present while the message is not yet durably accepted by the daemon. */
+  delivery?: Delivery;
+}
+
+export interface AssistantItem {
+  kind: 'assistant';
+  key: string;
+  messageId: string;
+  content: string;
+  thinking: string | null;
+  thinkingDone: boolean;
+  tools: ToolCard[];
+  streaming: boolean;
+  startedAt: number | null;
+  durationMs: number | null;
+}
+
+export type NoticeTone = 'error' | 'info' | 'compaction' | 'watchdog';
+
+export interface NoticeItem {
+  kind: 'notice';
+  key: string;
+  tone: NoticeTone;
+  text: string;
+  /** Render `text` as markdown (compaction summaries, watchdog notes). */
+  markdown?: boolean;
+  label?: string;
+}
+
+export type TranscriptItem = UserItem | AssistantItem | NoticeItem;
+
+export interface RetryNotice {
+  attempt: number;
+  maxRetries: number;
+  error: string;
+  retryInSeconds: number;
+  at: number;
+}
+
+export interface PendingQuestion {
+  messageId: string;
+  callId: string;
+  question: string;
+  options: QuestionOption[];
+  multi: boolean;
+}
+
+export interface SessionViewState {
+  sessionId: string | null;
+  loaded: boolean;
+  items: TranscriptItem[];
+  /** Index into `items` of the assistant step currently streaming. */
+  pendingIndex: number | null;
+  running: boolean;
+  turnStartedAt: number | null;
+  retry: RetryNotice | null;
+  question: PendingQuestion | null;
+  permissions: PermissionRequestedMessage[];
+  usage: TokenUsage;
+  /** Prompt size of the latest step: the best proxy for current context use. */
+  lastInputTokens: number | null;
+  title: string | null;
+  subagents: Record<string, ChildLink>;
+  compacting: boolean;
+  /** Monotonic counter for deterministic notice keys. */
+  seq: number;
+}
+
+export function initialSessionState(sessionId: string | null = null): SessionViewState {
+  return {
+    sessionId,
+    loaded: false,
+    items: [],
+    pendingIndex: null,
+    running: false,
+    turnStartedAt: null,
+    retry: null,
+    question: null,
+    permissions: [],
+    usage: { ...EMPTY_USAGE },
+    lastInputTokens: null,
+    title: null,
+    subagents: {},
+    compacting: false,
+    seq: 0,
+  };
+}
+
+export function addUsage(total: TokenUsage, step: TokenUsage): TokenUsage {
+  return {
+    input_tokens: total.input_tokens + step.input_tokens,
+    output_tokens: total.output_tokens + step.output_tokens,
+    reasoning_tokens: total.reasoning_tokens + step.reasoning_tokens,
+    cache_read_tokens: total.cache_read_tokens + step.cache_read_tokens,
+    cache_write_tokens: total.cache_write_tokens + step.cache_write_tokens,
+  };
+}
+
+export const SUBAGENT_TOOLS = new Set(['subagent', 'spawn_agent']);
+
+/** Child id from a background `subagent`/`spawn_agent` result: `{"status":"spawned","mode":"background",...}`. */
+export function backgroundChildId(toolName: string, output: string | null | undefined): string | null {
+  if (!SUBAGENT_TOOLS.has(toolName) || !output) return null;
+  try {
+    const parsed = JSON.parse(output) as Record<string, unknown>;
+    if (parsed.status === 'spawned' && parsed.mode === 'background' && typeof parsed.child_session_id === 'string') {
+      return parsed.child_session_id;
+    }
+  } catch {
+    /* foreground results are plain text */
+  }
+  return null;
+}

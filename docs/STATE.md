@@ -1115,3 +1115,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - `/api/ws` accepts the bearer via `Sec-WebSocket-Protocol: mahcode.v1, mahcode.bearer.<token>` (server echoes `mahcode.v1`) or `?access_token=` fallback; constant-time compare.
 - `DaemonConfig.allowed_origins` wired from the CLI env. Documented in `docs/session-api.md` ("Cross-origin clients").
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-server` (259 passed, 10 new in `cors_tests.rs`), line-cap scan passed.
+
+## 2026-11-12 — Standalone web client scaffold, Capacitor-ready (Phase 11 Unit 2)
+
+- New `frontend/` SPA: Vite 6 + React 18 + TypeScript + Tailwind 3, `base: './'`, hash routing, Capacitor 7 config (`dev.mahcode.app`, `androidScheme: https`). Android native project not generated yet (no JDK/Android SDK on this machine); steps in `frontend/README.md`.
+- Servers screen: persisted list of servers (name, base URL, optional token), `/api/health` check, server switch from sidebar. HTTP bearer header; WS bearer via `mahcode.v1` + `mahcode.bearer.<token>` subprotocols; reconnect with backoff, ping, resubscribe.
+- Workspace: responsive sidebar/drawer of root sessions (search, project filter, live status), new-session dialog. Session view: subscribe→hydrate→replay, streaming markdown with highlighting, thinking blocks, tool cards, subagent links, retry/compaction/watchdog notices, question and permission prompts, steer-while-running with queue, stop, model picker (`PATCH selected_model`).
+- Not yet: subagent session inspector, slash commands, compact/watchdog/rename/delete actions, attachments, bundle code-splitting. API gaps noted: `/api/agents` empty, no per-parent child history endpoint, no usage summary endpoint.
+- Verification: `npm run build` clean, `npx vitest run` 22 passed, all files < 400 lines; smoke-tested read-only against the local daemon via the Vite proxy.

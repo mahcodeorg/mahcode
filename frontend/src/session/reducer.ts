@@ -1,0 +1,335 @@
+// Pure reducer applying daemon events and local actions to a session's
+// transcript. Behavior mirrors crates/mahcode-tui/src/app_events.rs.
+
+import type { MessageRecord, ServerMessage, SessionRecord, SystemEvent } from '../api/types';
+import { hydrateSession } from './hydrate';
+import {
+  addUsage,
+  backgroundChildId,
+  initialSessionState,
+  SUBAGENT_TOOLS,
+  type AssistantItem,
+  type ChildLink,
+  type NoticeItem,
+  type SessionViewState,
+  type ToolCard,
+  type TranscriptItem,
+} from './state';
+
+export type SessionAction =
+  | { type: 'reset'; sessionId: string | null }
+  | { type: 'hydrate'; messages: MessageRecord[]; session: SessionRecord | null; now: number }
+  | { type: 'event'; event: SystemEvent; now: number }
+  | { type: 'server'; message: ServerMessage; now: number }
+  | { type: 'local_send'; messageId: string; text: string; now: number }
+  | { type: 'local_steer'; steerId: string; text: string }
+  | { type: 'dequeue'; key: string; now: number }
+  | { type: 'question_answered'; now: number }
+  | { type: 'permission_resolved'; requestId: string };
+
+/** Session an event belongs to for routing (subagent events route to the parent). */
+export function eventSessionId(event: SystemEvent): string | null {
+  switch (event.type) {
+    case 'subagent_spawned':
+    case 'subagent_completed':
+      return event.parent_session_id;
+    case 'error_occurred':
+      return event.session_id;
+    default:
+      return event.session_id;
+  }
+}
+
+function replaceItem(items: TranscriptItem[], index: number, item: TranscriptItem): TranscriptItem[] {
+  const next = items.slice();
+  next[index] = item;
+  return next;
+}
+
+function pendingItem(state: SessionViewState): AssistantItem | null {
+  if (state.pendingIndex === null) return null;
+  const item = state.items[state.pendingIndex];
+  return item?.kind === 'assistant' ? item : null;
+}
+
+function finishItem(item: AssistantItem, now: number): AssistantItem {
+  return {
+    ...item,
+    streaming: false,
+    thinkingDone: true,
+    durationMs: item.durationMs ?? (item.startedAt !== null ? now - item.startedAt : null),
+  };
+}
+
+/** Close the streaming step, if any. */
+function finalizePending(state: SessionViewState, now: number): SessionViewState {
+  const pending = pendingItem(state);
+  if (!pending || state.pendingIndex === null) return { ...state, pendingIndex: null };
+  return { ...state, items: replaceItem(state.items, state.pendingIndex, finishItem(pending, now)), pendingIndex: null };
+}
+
+function startPending(state: SessionViewState, messageId: string, now: number): SessionViewState {
+  const item: AssistantItem = {
+    kind: 'assistant',
+    key: `${messageId}-${state.seq}`,
+    messageId,
+    content: '',
+    thinking: null,
+    thinkingDone: false,
+    tools: [],
+    streaming: true,
+    startedAt: now,
+    durationMs: null,
+  };
+  return { ...state, items: [...state.items, item], pendingIndex: state.items.length, seq: state.seq + 1 };
+}
+
+/** Ensure there is a streaming step; optionally split a new one off the current. */
+function withPending(
+  state: SessionViewState,
+  messageId: string,
+  now: number,
+  split: (pending: AssistantItem) => boolean,
+): [SessionViewState, AssistantItem] {
+  let next = state;
+  const current = pendingItem(next);
+  if (!current) next = startPending(next, messageId, now);
+  else if (split(current)) next = startPending(finalizePending(next, now), messageId, now);
+  return [next, pendingItem(next)!];
+}
+
+function updatePending(state: SessionViewState, item: AssistantItem): SessionViewState {
+  return { ...state, items: replaceItem(state.items, state.pendingIndex!, item), retry: null };
+}
+
+function pushNotice(state: SessionViewState, notice: Omit<NoticeItem, 'kind' | 'key'>): SessionViewState {
+  const item: NoticeItem = { kind: 'notice', key: `notice-${state.seq}`, ...notice };
+  return { ...state, items: [...state.items, item], seq: state.seq + 1 };
+}
+
+/** Apply `fn` to the most recent tool card with `callId`, searching newest first. */
+function updateTool(state: SessionViewState, callId: string, fn: (card: ToolCard) => ToolCard): SessionViewState {
+  for (let i = state.items.length - 1; i >= 0; i -= 1) {
+    const item = state.items[i];
+    if (item?.kind !== 'assistant') continue;
+    const idx = item.tools.findIndex((tool) => tool.callId === callId);
+    if (idx === -1) continue;
+    const tools = item.tools.slice();
+    tools[idx] = fn(tools[idx]!);
+    return { ...state, items: replaceItem(state.items, i, { ...item, tools }) };
+  }
+  return state;
+}
+
+function updateChild(state: SessionViewState, childId: string, fn: (card: ToolCard) => ToolCard): SessionViewState {
+  for (let i = state.items.length - 1; i >= 0; i -= 1) {
+    const item = state.items[i];
+    if (item?.kind !== 'assistant') continue;
+    const idx = item.tools.findIndex((tool) => tool.child?.sessionId === childId);
+    if (idx === -1) continue;
+    const tools = item.tools.slice();
+    tools[idx] = fn(tools[idx]!);
+    return { ...state, items: replaceItem(state.items, i, { ...item, tools }) };
+  }
+  return state;
+}
+
+function stopRunning(state: SessionViewState, now: number): SessionViewState {
+  return { ...finalizePending(state, now), running: false, turnStartedAt: null, retry: null, compacting: false };
+}
+
+export function applyEvent(state: SessionViewState, event: SystemEvent, now: number): SessionViewState {
+  if (!state.sessionId || eventSessionId(event) !== state.sessionId) return state;
+  switch (event.type) {
+    case 'thinking_delta': {
+      const [next, pending] = withPending(state, event.message_id, now, (p) => p.content.length > 0 || p.tools.length > 0);
+      return updatePending(next, { ...pending, thinking: (pending.thinking ?? '') + event.delta, thinkingDone: false });
+    }
+    case 'token_delta': {
+      if (!event.delta) return state;
+      const [next, pending] = withPending(state, event.message_id, now, (p) => p.tools.length > 0);
+      return updatePending(next, { ...pending, content: pending.content + event.delta, thinkingDone: true });
+    }
+    case 'tool_started': {
+      const [next, pending] = withPending(state, event.message_id, now, () => false);
+      const card: ToolCard = {
+        callId: event.call_id,
+        name: event.tool_name,
+        args: event.arguments ?? null,
+        output: null,
+        isError: false,
+        completed: false,
+      };
+      const exists = pending.tools.some((tool) => tool.callId === event.call_id);
+      const tools = exists ? pending.tools.map((t) => (t.callId === event.call_id ? { ...t, ...card, child: t.child } : t)) : [...pending.tools, card];
+      return updatePending(next, { ...pending, tools, thinkingDone: true });
+    }
+    case 'tool_completed':
+      return updateTool(state, event.call_id, (card) => {
+        const output = event.output ?? card.output;
+        const childId = backgroundChildId(card.name, output);
+        if (childId && !event.is_error) {
+          const child: ChildLink = card.child ?? { sessionId: childId, status: 'running' };
+          return { ...card, output, child: { ...child, sessionId: childId } };
+        }
+        return { ...card, output, isError: event.is_error, completed: true };
+      });
+    case 'provider_retry': {
+      let next = state;
+      const pending = pendingItem(state);
+      if (pending && pending.messageId === event.message_id) {
+        next = updatePending(state, { ...pending, content: '', thinking: null, tools: [] });
+      }
+      return {
+        ...next,
+        running: true,
+        retry: {
+          attempt: event.attempt,
+          maxRetries: event.max_retries,
+          error: event.error,
+          retryInSeconds: event.retry_in_seconds,
+          at: now,
+        },
+      };
+    }
+    case 'session_status_changed':
+      if (event.status === 'running') {
+        return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? now };
+      }
+      return stopRunning(state, now);
+    case 'turn_completed':
+      return { ...finalizePending(state, now), retry: null };
+    case 'error_occurred':
+      return pushNotice(stopRunning(state, now), { tone: 'error', text: event.message });
+    case 'question_requested':
+      return {
+        ...stopRunning(state, now),
+        question: {
+          messageId: event.message_id,
+          callId: event.call_id,
+          question: event.question,
+          options: event.options,
+          multi: event.multi,
+        },
+      };
+    case 'subagent_spawned': {
+      const link: ChildLink = {
+        sessionId: event.child_session_id,
+        agent: event.agent,
+        model: event.model_id,
+        status: 'running',
+      };
+      const next = { ...state, subagents: { ...state.subagents, [link.sessionId]: link } };
+      if (!event.call_id) return next;
+      return updateTool(next, event.call_id, (card) => ({ ...card, child: { ...card.child, ...link } }));
+    }
+    case 'subagent_completed': {
+      const prior = state.subagents[event.child_session_id];
+      const link: ChildLink = {
+        ...(prior ?? { sessionId: event.child_session_id }),
+        status: event.success ? 'completed' : 'failed',
+        summary: event.summary ?? prior?.summary,
+      };
+      const next = { ...state, subagents: { ...state.subagents, [link.sessionId]: link } };
+      return updateChild(next, link.sessionId, (card) => ({
+        ...card,
+        child: { ...card.child, ...link },
+        completed: true,
+        isError: card.isError || !event.success,
+      }));
+    }
+    case 'step_progress':
+      return { ...state, usage: addUsage(state.usage, event.token_usage), lastInputTokens: event.token_usage.input_tokens };
+    case 'compaction_started':
+      return pushNotice({ ...state, compacting: true }, { tone: 'info', text: 'Compacting context…' });
+    case 'compaction_completed': {
+      let next: SessionViewState = { ...state, compacting: false };
+      if (event.summary?.trim()) {
+        next = pushNotice(next, { tone: 'compaction', label: 'Compaction', text: event.summary, markdown: true });
+      }
+      return pushNotice(next, { tone: 'info', text: `Context compacted (${event.tokens_before} → ${event.tokens_after} tokens)` });
+    }
+    case 'session_renamed':
+      return { ...state, title: event.title };
+    case 'watchdog_message':
+      return pushNotice(state, { tone: 'watchdog', label: `Watchdog ${event.kind}`, text: event.content, markdown: true });
+    case 'session_idle':
+      return { ...state, retry: null };
+    default:
+      return state;
+  }
+}
+
+function setDelivery(state: SessionViewState, key: string, delivery: 'queued' | undefined): SessionViewState {
+  const index = state.items.findIndex((item) => item.kind === 'user' && item.key === key);
+  if (index === -1) return state;
+  const item = state.items[index] as TranscriptItem & { kind: 'user' };
+  const updated = delivery ? { ...item, delivery } : { kind: item.kind, key: item.key, text: item.text };
+  return { ...state, items: replaceItem(state.items, index, updated) };
+}
+
+function applyServerMessage(state: SessionViewState, message: ServerMessage, now: number): SessionViewState {
+  switch (message.kind) {
+    case 'event':
+      return applyEvent(state, message as SystemEvent, now);
+    case 'message_accepted':
+      return setDelivery(state, message.message_id, undefined);
+    case 'steer_accepted':
+      return setDelivery(state, message.steer_id, undefined);
+    case 'steer_rejected':
+      return setDelivery(state, message.steer_id, 'queued');
+    case 'permission_requested':
+      if (message.prompt_session_id !== state.sessionId && message.session_id !== state.sessionId) return state;
+      if (state.permissions.some((p) => p.request_id === message.request_id)) return state;
+      return { ...state, permissions: [...state.permissions, message] };
+    default:
+      return state;
+  }
+}
+
+export function sessionReducer(state: SessionViewState, action: SessionAction): SessionViewState {
+  switch (action.type) {
+    case 'reset':
+      return initialSessionState(action.sessionId);
+    case 'hydrate':
+      if (!state.sessionId) return state;
+      return hydrateSession(state.sessionId, action.messages, action.session, state, action.now);
+    case 'event':
+      return applyEvent(state, action.event, action.now);
+    case 'server':
+      return applyServerMessage(state, action.message, action.now);
+    case 'local_send':
+      return {
+        ...finalizePending(state, action.now),
+        items: [...state.items, { kind: 'user', key: action.messageId, text: action.text, delivery: 'sending' }],
+        running: true,
+        turnStartedAt: action.now,
+        question: null,
+      };
+    case 'local_steer':
+      return { ...state, items: [...state.items, { kind: 'user', key: action.steerId, text: action.text, delivery: 'steering' }] };
+    case 'dequeue': {
+      const index = state.items.findIndex((item) => item.kind === 'user' && item.key === action.key);
+      if (index === -1) return state;
+      const item = state.items[index] as TranscriptItem & { kind: 'user' };
+      const items = state.items.filter((_, i) => i !== index);
+      items.push({ ...item, delivery: 'sending' });
+      return { ...state, items, running: true, turnStartedAt: action.now };
+    }
+    case 'question_answered':
+      return { ...state, question: null, running: true, turnStartedAt: action.now };
+    case 'permission_resolved':
+      return { ...state, permissions: state.permissions.filter((p) => p.request_id !== action.requestId) };
+    default:
+      return state;
+  }
+}
+
+/** First queued (rejected-steer) message waiting to be sent once idle. */
+export function nextQueued(state: SessionViewState): { key: string; text: string } | null {
+  if (state.running || state.question) return null;
+  const item = state.items.find((i) => i.kind === 'user' && i.delivery === 'queued');
+  return item && item.kind === 'user' ? { key: item.key, text: item.text } : null;
+}
+
+export { SUBAGENT_TOOLS };

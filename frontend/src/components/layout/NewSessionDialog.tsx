@@ -1,0 +1,139 @@
+import { clsx } from 'clsx';
+import { FolderGit2, FolderPlus } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import type { ApiClient } from '../../api/http';
+import type { ProjectRecord, SessionRecord } from '../../api/types';
+import { Button, Field, inputClass, Spinner } from '../ui/primitives';
+import { Sheet } from '../ui/Sheet';
+
+/** Title the daemon replaces with an LLM-generated one after the first message. */
+const PLACEHOLDER_TITLE = 'Interactive Session';
+const DEFAULT_AGENT = 'Code';
+const NEW_PROJECT = '__new__';
+
+export function NewSessionDialog({
+  api,
+  projects,
+  defaultProjectId,
+  onClose,
+  onCreated,
+  onProjectCreated,
+}: {
+  api: ApiClient;
+  projects: ProjectRecord[];
+  defaultProjectId?: string;
+  onClose: () => void;
+  onCreated: (session: SessionRecord) => void;
+  onProjectCreated: () => void;
+}) {
+  const [projectId, setProjectId] = useState<string>(defaultProjectId ?? projects[projects.length - 1]?.id ?? NEW_PROJECT);
+  const [path, setPath] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      let target = projectId;
+      if (projectId === NEW_PROJECT) {
+        const trimmed = path.trim();
+        if (!trimmed.startsWith('/')) throw new Error('Enter an absolute directory path on the server.');
+        const projectName = name.trim() || trimmed.replace(/\/+$/, '').split('/').pop() || trimmed;
+        const project = await api.createProject({ path: trimmed, name: projectName });
+        onProjectCreated();
+        target = project.id;
+      }
+      const session = await api.createSession({ project_id: target, agent: DEFAULT_AGENT, title: PLACEHOLDER_TITLE });
+      onCreated(session);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      title="New session"
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => void create()} disabled={busy}>
+            {busy && <Spinner />} Create
+          </Button>
+        </div>
+      }
+    >
+      <p className="mb-3 text-sm text-muted">Project</p>
+      <ul className="space-y-1.5">
+        {[...projects].reverse().map((project) => (
+          <li key={project.id}>
+            <ProjectOption
+              selected={projectId === project.id}
+              onSelect={() => setProjectId(project.id)}
+              title={project.name}
+              subtitle={project.path}
+              icon={<FolderGit2 className="h-4 w-4" />}
+            />
+          </li>
+        ))}
+        <li>
+          <ProjectOption
+            selected={projectId === NEW_PROJECT}
+            onSelect={() => setProjectId(NEW_PROJECT)}
+            title="Register a project"
+            subtitle="Add a directory on the server"
+            icon={<FolderPlus className="h-4 w-4" />}
+          />
+        </li>
+      </ul>
+      {projectId === NEW_PROJECT && (
+        <div className="mt-4 space-y-3">
+          <Field label="Directory on server">
+            <input className={inputClass} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home/me/code/app" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          </Field>
+          <Field label="Name" hint="Defaults to the directory name">
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+        </div>
+      )}
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+    </Sheet>
+  );
+}
+
+function ProjectOption({
+  selected,
+  onSelect,
+  title,
+  subtitle,
+  icon,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  title: string;
+  subtitle: string;
+  icon: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={clsx(
+        'flex min-h-[52px] w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors',
+        selected ? 'border-accent bg-accent/5' : 'border-border hover:bg-raised',
+      )}
+    >
+      <span className={clsx('shrink-0', selected ? 'text-accent' : 'text-muted')}>{icon}</span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium">{title}</span>
+        <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>
+      </span>
+    </button>
+  );
+}

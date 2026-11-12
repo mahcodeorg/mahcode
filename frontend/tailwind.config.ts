@@ -1,0 +1,32 @@
+import type { Config } from 'tailwindcss';
+
+// Colors resolve to CSS custom properties defined in src/index.css so the
+// light and dark palettes switch with `prefers-color-scheme` automatically.
+const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
+
+export default {
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        bg: token('bg'),
+        surface: token('surface'),
+        raised: token('raised'),
+        border: token('border'),
+        fg: token('fg'),
+        muted: token('muted'),
+        faint: token('faint'),
+        accent: token('accent'),
+        'accent-fg': token('accent-fg'),
+        danger: token('danger'),
+        success: token('success'),
+        warn: token('warn'),
+      },
+      fontFamily: {
+        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
+      },
+    },
+  },
+  plugins: [],
+} satisfies Config;
