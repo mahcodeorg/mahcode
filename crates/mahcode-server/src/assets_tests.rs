@@ -216,3 +216,33 @@ async fn token_protected_router_serves_shell_without_token() {
     let response = router.oneshot(request).await.expect("router is live");
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "API still protected");
 }
+
+#[test]
+fn web_ui_switch_parses_off_values_and_defaults_on() {
+    use super::assets::web_ui_enabled_from;
+    assert!(web_ui_enabled_from(None));
+    assert!(web_ui_enabled_from(Some("1")));
+    assert!(web_ui_enabled_from(Some("true")));
+    for off in ["0", "false", "OFF", " no ", "disabled"] {
+        assert!(!web_ui_enabled_from(Some(off)), "{off} disables the Web UI");
+    }
+}
+
+#[tokio::test]
+async fn api_only_router_returns_404_for_every_non_api_path() {
+    let (state, _dir) = app_state();
+    let router = super::routes::build_unprotected_router(state, false);
+    for path in ["/", "/index.html", "/sessions/123", "/assets/app.js", "/favicon.ico"] {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        let response = router.clone().oneshot(request).await.expect("router is live");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_ne!(
+            header(&response, CONTENT_TYPE),
+            Some("text/html; charset=utf-8"),
+            "{path} serves no HTML"
+        );
+    }
+    let health = Request::get("/api/health").body(Body::empty()).unwrap();
+    let response = router.oneshot(health).await.expect("router is live");
+    assert_eq!(response.status(), StatusCode::OK);
+}

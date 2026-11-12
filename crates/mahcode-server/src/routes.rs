@@ -178,7 +178,9 @@ pub struct ActiveSteerSession {
 /// All REST endpoints live under `/api`; every other request falls back to
 /// [`static_handler`], which serves embedded Web UI assets with SPA fallback
 /// (or the built-in status page when no bundle is embedded). Unknown
-/// `/api/*` paths keep returning `404 Not Found`.
+/// `/api/*` paths keep returning `404 Not Found`. With `MAHCODE_WEB_UI=0`
+/// (see [`crate::assets::WEB_UI_ENV`]) the daemon is API-only and every
+/// non-API path answers `404`.
 pub fn build_router(state: AppState) -> Router {
     build_router_with_cors(
         state,
@@ -188,8 +190,8 @@ pub fn build_router(state: AppState) -> Router {
     )
 }
 
-fn build_unprotected_router(state: AppState) -> Router {
-    Router::new()
+pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router {
+    let router = Router::new()
         .route("/api/health", get(health))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/{id}", get(get_project))
@@ -243,9 +245,14 @@ fn build_unprotected_router(state: AppState) -> Router {
         .route("/api/mcp", post(mcp_handler))
         // Non-API requests (e.g. the Web UI's client-router paths such as
         // `/sessions/123`) are served by the static asset handler.
-        .merge(crate::routes_relay::relay_routes())
-        .fallback(static_handler)
-        .with_state(state)
+        .merge(crate::routes_relay::relay_routes());
+    if web_ui {
+        router.fallback(static_handler).with_state(state)
+    } else {
+        router
+            .fallback(crate::assets::api_only_handler)
+            .with_state(state)
+    }
 }
 
 /// Build the application router with bearer authentication for `/api/v1/*`.
@@ -288,7 +295,7 @@ pub(crate) fn build_router_with_proxies(
 ) -> Router {
     let trusted_proxies = std::sync::Arc::new(trusted_proxies);
     let relay = state.relay.clone();
-    build_unprotected_router(state)
+    build_unprotected_router(state, crate::assets::web_ui_enabled())
         .layer(from_fn_with_state(
             crate::api_auth::ApiAuth::new(token, protect_all_api, allowed_origins)
                 .with_trusted_proxies(std::sync::Arc::clone(&trusted_proxies))

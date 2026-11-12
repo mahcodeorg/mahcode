@@ -12,7 +12,8 @@ import { useSessionActions } from '../../session/useSessionActions';
 import { useUnread } from '../../session/useUnread';
 import { useAuthState } from '../../session/useAuthState';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
-import type { ServerConfig, ServerDraft } from '../../store/servers';
+import { browserStore, type ServerConfig, type ServerDraft } from '../../store/servers';
+import { initialSession, isStaleSession, rememberSession } from '../../store/lastSession';
 import { AuthNotice } from '../servers/AuthNotice';
 import { RelayDevices } from '../servers/RelayDevices';
 import { ServerForm } from '../servers/ServerForm';
@@ -89,7 +90,7 @@ function WorkspaceInner({
   onPair,
 }: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
   const data = useWorkspaceData(api, socket);
-  const [activeId, setActiveId] = useState<string | null>(sessionFromHash);
+  const [activeId, setActiveId] = useState<string | null>(() => initialSession(browserStore(), server.id, sessionFromHash()));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState<null | 'session' | 'project'>(null);
@@ -109,23 +110,47 @@ function WorkspaceInner({
 
   useEffect(() => socket.onState((state) => setConnection(state)), [socket]);
 
-  const select = useCallback((id: string | null) => {
-    setActiveId(id);
-    setDrawerOpen(false);
-    try {
-      window.history.replaceState(null, '', id ? `#/s/${id}` : '#/');
-    } catch {
-      /* sandboxed contexts may block history access */
-    }
+  const select = useCallback(
+    (id: string | null) => {
+      setActiveId(id);
+      setDrawerOpen(false);
+      rememberSession(browserStore(), server.id, id);
+      try {
+        window.history.replaceState(null, '', id ? `#/s/${id}` : '#/');
+      } catch {
+        /* sandboxed contexts may block history access */
+      }
+    },
+    [server.id],
+  );
+
+  // Sync the URL hash with the session restored for this server.
+  useEffect(() => {
+    if (activeId && sessionFromHash() !== activeId) select(activeId);
+    // Mount only: later changes go through `select`.
   }, []);
 
   useEffect(() => {
-    const onHash = () => setActiveId(sessionFromHash());
+    const onHash = () => {
+      const id = sessionFromHash();
+      setActiveId(id);
+      rememberSession(browserStore(), server.id, id);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+  }, [server.id]);
 
   const active = data.sessions.find((s) => s.id === activeId) ?? null;
+
+  // A remembered or hash session that does not exist on this server (deleted
+  // meanwhile, or another server's id) falls back to the empty state.
+  const loadedIds = useMemo(
+    () => (data.loading || data.error ? null : data.sessions.map((s) => s.id)),
+    [data.loading, data.error, data.sessions],
+  );
+  useEffect(() => {
+    if (isStaleSession(activeId, loadedIds)) select(null);
+  }, [activeId, loadedIds, select]);
 
   const onCreated = (session: SessionRecord) => {
     data.upsertSession(session);

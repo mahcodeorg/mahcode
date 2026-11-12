@@ -39,6 +39,11 @@ runAs: "1000:1000"
 # needs no entry.
 allowedOrigins: "https://localhost,mahcode-app://app"
 
+# Serve the embedded web UI at "/". Off for the public cloud daemon: the native
+# apps (Android, macOS) bundle their own UI, so only the token-protected /api
+# is exposed and every other path answers 404 (MAHCODE_WEB_UI=0).
+webUI: false
+
 # WireLLM connection settings (in-cluster connection to example-ns service)
 wirellm:
   url: "http://wirellm.example.svc.cluster.local:8765/v1"

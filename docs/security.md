@@ -236,9 +236,11 @@ daemons and remote clients. Full wire design: `docs/plans/phase12-relay-design.m
 3. **Serve only over TLS.** Terminate HTTPS at the ingress (Traefik
    `IngressRoute` with a certificate) and do not expose the Service through a
    `NodePort` or `LoadBalancer` that bypasses it.
-4. **Set allowed origins narrowly**: `MAHCODE_ALLOWED_ORIGINS=https://localhost`
-   for the Capacitor Android app; add others only when needed. Avoid `*`.
+4. **Set allowed origins narrowly**: `MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app`
+   (the Capacitor Android app and the macOS app); add others only when needed. Avoid `*`.
    The Web UI served by the daemon is same-origin and needs no entry.
+   On a public API-only daemon set `MAHCODE_WEB_UI=0` (Helm `webUI: false`,
+   the chart default): only `/api` is exposed and every other path is `404`.
 5. **Review trusted proxies.** The default suits a cluster where only the
    ingress can reach the pod; otherwise set `MAHCODE_TRUSTED_PROXIES` to the
    ingress pod CIDR.

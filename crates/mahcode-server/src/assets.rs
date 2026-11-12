@@ -60,6 +60,30 @@ cd .. &amp;&amp; ./scripts/daemon.sh build</pre>
 </html>
 "#;
 
+/// Environment variable that turns the embedded Web UI off. Set it to `0`,
+/// `false`, `off` or `no` on an API-only deployment (e.g. a public cloud
+/// daemon used only by the native apps): every non-API path then answers a
+/// bare `404` and no HTML is served. Anything else, or unset, keeps it on.
+pub const WEB_UI_ENV: &str = "MAHCODE_WEB_UI";
+
+/// Parse a [`WEB_UI_ENV`] value; `None` (unset) means enabled.
+pub fn web_ui_enabled_from(raw: Option<&str>) -> bool {
+    !matches!(
+        raw.map(|value| value.trim().to_ascii_lowercase()).as_deref(),
+        Some("0" | "false" | "off" | "no" | "disabled")
+    )
+}
+
+/// Whether the Web UI is enabled by [`WEB_UI_ENV`].
+pub fn web_ui_enabled() -> bool {
+    web_ui_enabled_from(std::env::var(WEB_UI_ENV).ok().as_deref())
+}
+
+/// Fallback for API-only daemons: everything outside the API routes is `404`.
+pub async fn api_only_handler() -> Response {
+    status_only(StatusCode::NOT_FOUND)
+}
+
 /// Serve the embedded Web UI (see the module docs for the routing rules).
 pub async fn static_handler(method: Method, uri: Uri) -> Response {
     let path = uri.path();

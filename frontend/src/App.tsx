@@ -96,6 +96,13 @@ export function App() {
     if (connection) releaseTransport(connection.server.id);
     saveSelectedServerId(store, null);
     setConnection(null);
+    // The hash names a session on the server being left; the next server
+    // restores its own last session (see store/lastSession.ts).
+    try {
+      window.history.replaceState(null, '', '#/');
+    } catch {
+      /* sandboxed contexts may block history access */
+    }
   };
 
   // A successful pairing adds (or replaces) "<name> (via relay)" and selects it.

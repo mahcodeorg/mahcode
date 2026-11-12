@@ -62,6 +62,10 @@ spec:
             - name: MAHCODE_ALLOWED_ORIGINS
               value: {{ . | quote }}
             {{- end }}
+            {{- if not .Values.webUI }}
+            - name: MAHCODE_WEB_UI
+              value: "0"
+            {{- end }}
             - name: HOME
               value: "/home/mahcode"
           {{- if .Values.secretsAsFiles }}
