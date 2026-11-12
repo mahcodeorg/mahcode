@@ -1192,3 +1192,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - WS client: after a failed connect, one `/api/health` probe (≤ 1 per 15 s); 401 stops reconnecting, 429 pauses until `Retry-After`; network errors keep backoff. `connect`/`reconnectNow` respect the state.
 - UI: `AuthNotice` banner ("Token rejected — update the token" / "Too many failed attempts — retry in N min"), sidebar footer status, server list row states; saving the server form clears rejection and rebuilds the socket.
 - Verification: `npm run build` clean, `npx vitest run` 147 passed.
+
+## 2026-11-12 — Secrets as files, root drop, non-dumpable daemon (Phase 12 Unit 12.2)
+
+- `mahcode-core::secrets`: `<NAME>_FILE` for every scrubber-sensitive name (`MAHCODE_API_TOKEN`, `WIRELLM_API_KEY`, `OPENAI_API_KEY`, `*_API_KEY`, `*_API_TOKEN`); file beats env, trailing whitespace trimmed, empty/missing file aborts startup with name+path only. Resolved once into a write-once store; never written back to the environment. Secret lookups in server/MCP config go through `secrets::get`.
+- `mahcode-cli::privilege`: `serve` reads secrets, then (Linux, `MAHCODE_RUN_AS`/`--run-as uid:gid`, root only) `setgroups([])` → `setgid` → `setuid`, verifies root cannot be regained, then `prctl(PR_SET_DUMPABLE, 0)` (always on Linux), all before the tokio runtime starts.
+- Helm: `secretsAsFiles: true` (default) mounts `mahcode-secrets` at `/run/secrets/mahcode` 0400 root-owned, `*_FILE` env + `MAHCODE_RUN_AS=1000:1000`, container starts as root with caps dropped except SETUID/SETGID, no privilege escalation; probes read the token file and pass the header via stdin. Rollback: `--set secretsAsFiles=false`.
+- `docs/security.md` updated (new model, remaining limits: tools share uid 1000 with data dir; separate tool uid is future work).
+- Verification: `cargo check`, `cargo clippy -D warnings` clean, `cargo test --workspace` 1553 passed, line cap OK (max 999); Linux privilege code clippy-checked for aarch64-unknown-linux-musl; `helm template`/`helm lint` both modes. Real drop not yet exercised on Linux (first cloud rollout).

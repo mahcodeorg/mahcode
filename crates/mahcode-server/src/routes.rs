@@ -180,7 +180,7 @@ pub struct ActiveSteerSession {
 pub fn build_router(state: AppState) -> Router {
     build_router_with_cors(
         state,
-        std::env::var("MAHCODE_API_TOKEN").ok(),
+        mahcode_core::secrets::get("MAHCODE_API_TOKEN"),
         false,
         crate::cors::AllowedOrigins::from_env(),
     )

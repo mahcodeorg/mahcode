@@ -46,3 +46,5 @@ mod lib_tests;
 
 pub mod env_scrub;
 pub use env_scrub::ScrubSensitiveEnv;
+
+pub mod secrets;

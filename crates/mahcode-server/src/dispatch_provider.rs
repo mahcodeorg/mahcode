@@ -118,7 +118,8 @@ impl LlmProvider for EchoProvider {
 ///    such as Anthropic/Gemini injected as instances.
 /// 2. A WireLLM-compatible gateway: `state.wirellm_url` else the
 ///    `WIRELLM_BASE_URL` env var, when non-empty, yields an OpenAI-shaped
-///    provider keyed by `state.wirellm_key` else `WIRELLM_API_KEY` else `""`.
+///    provider keyed by `state.wirellm_key` else `WIRELLM_API_KEY` (or
+///    `WIRELLM_API_KEY_FILE`, resolved at startup) else `""`.
 /// 3. Explicit OpenAI-compatible config: `OPENAI_API_BASE` or
 ///    `OPENAI_API_KEY` set in the environment → `OpenAiProvider` (key from
 ///    `OPENAI_API_KEY`, base from `OPENAI_API_BASE` when set).
@@ -136,7 +137,7 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
         .or(env_url.as_deref())
         .filter(|url| !url.trim().is_empty());
     if let Some(url) = url {
-        let env_key = std::env::var("WIRELLM_API_KEY").ok();
+        let env_key = mahcode_core::secrets::get("WIRELLM_API_KEY");
         let key = state
             .wirellm_key
             .as_deref()
@@ -149,8 +150,9 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
     }
 
     // Explicit OpenAI-compatible configuration from the environment.
-    if std::env::var("OPENAI_API_BASE").is_ok() || std::env::var("OPENAI_API_KEY").is_ok() {
-        let key = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+    let openai_key = mahcode_core::secrets::get("OPENAI_API_KEY");
+    if std::env::var("OPENAI_API_BASE").is_ok() || openai_key.is_some() {
+        let key = openai_key.unwrap_or_default();
         let config = OpenAiConfig::new(&key);
         let config = match std::env::var("OPENAI_API_BASE").ok() {
             Some(base) => config.with_base_url(base),

@@ -131,7 +131,7 @@ fn daemon_config(host: &str, port: u16, config: &MahcodeConfig) -> DaemonConfig 
             .collect(),
         default_model: config.default_model.clone(),
         max_provider_retries: config.max_provider_retries(),
-        api_token: std::env::var("MAHCODE_API_TOKEN").ok(),
+        api_token: mahcode_core::secrets::get("MAHCODE_API_TOKEN"),
         allowed_origins: mahcode_server::cors::AllowedOrigins::from_env(),
     }
 }
@@ -158,7 +158,7 @@ pub async fn handle_serve(
         daemon_config(&host, port, config),
         None,
         config.wirellm_url.clone(),
-        config.wirellm_key.clone(),
+        (config.wirellm_key.clone()).or_else(|| mahcode_core::secrets::get("WIRELLM_API_KEY")),
     )
     .await
     .map_err(|e| CliError::Server(e.to_string()))
@@ -238,7 +238,7 @@ pub async fn handle_tui(
         None => None,
     };
 
-    let token = token.or_else(|| std::env::var("MAHCODE_API_TOKEN").ok());
+    let token = token.map_or_else(tui_env_token, |t| Ok(Some(t)))?;
 
     let is_remote = address.is_some();
     let (base_url, ws_url) = if let Some(addr) = address {
@@ -992,6 +992,7 @@ fn run_message_command(
 #[path = "handlers_subcommands.rs"]
 mod handlers_subcommands;
 pub use handlers_subcommands::{dispatch, handle_auth, handle_config, handle_mcp};
+use handlers_subcommands::tui_env_token;
 
 #[cfg(test)]
 #[path = "handlers_tests.rs"]

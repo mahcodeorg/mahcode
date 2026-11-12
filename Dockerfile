@@ -86,6 +86,13 @@ ENV MAHCODE_DATA_DIR=/data \
     HOME=/home/mahcode \
     PATH="/usr/local/bin:/usr/bin:/bin"
 
+# Default: run as uid 1000 (secrets via env or *_FILE). The Helm chart's
+# secretsAsFiles mode overrides this with runAsUser: 0 plus
+# MAHCODE_RUN_AS=1000:1000: the daemon reads root-only secret files, then
+# drops to 1000:1000 before serving. Locally:
+#   docker run --user 0 --cap-drop ALL --cap-add SETUID --cap-add SETGID \
+#     -e MAHCODE_RUN_AS=1000:1000 -e MAHCODE_API_TOKEN_FILE=/run/secrets/t \
+#     -v "$PWD/token:/run/secrets/t:ro" <image>
 USER mahcode
 WORKDIR /workspace
 

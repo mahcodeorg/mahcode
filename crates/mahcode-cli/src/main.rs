@@ -1,23 +1,47 @@
 //! # `mahcode` binary entry point.
 //!
-//! Initializes tracing, parses [`Cli`] arguments, discovers the layered
-//! configuration, and dispatches the resolved subcommand to its handler.
+//! Initializes tracing, parses [`Cli`] arguments, hardens the process for
+//! `serve` (secret resolution, optional privilege drop — see
+//! [`mahcode_cli::privilege`]), discovers the layered configuration, and
+//! dispatches the resolved subcommand to its handler.
 
 use std::process;
 
 use clap::Parser;
-use mahcode_cli::{Cli, dispatch, load_config};
+use mahcode_cli::{Cli, Commands, dispatch, load_config, privilege};
 use tracing_subscriber::{EnvFilter, fmt};
 
-/// `#[tokio::main]` binary entry point.
+/// Binary entry point.
 ///
-/// Failures are reported on stderr with a non-zero exit code; there is no
-/// panic path here — every subsystem funnels through [`CliError`].
-#[tokio::main]
-async fn main() {
+/// Daemon hardening runs here, before the tokio runtime spawns any worker
+/// threads, so the privilege drop applies to a single-threaded process.
+/// Failures are reported on stderr with a non-zero exit code.
+fn main() {
     fmt().with_env_filter(EnvFilter::from_default_env()).init();
 
     let cli = Cli::parse();
+    let command = cli.resolved_command();
+    if let Commands::Serve { run_as, .. } = &command {
+        if let Err(e) = privilege::prepare_daemon(run_as.as_deref()) {
+            eprintln!("mahcode: {e}");
+            process::exit(1);
+        }
+    }
+
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("mahcode: failed to start async runtime: {e}");
+            process::exit(1);
+        }
+    };
+    runtime.block_on(run(cli, command));
+}
+
+async fn run(cli: Cli, command: Commands) {
     let mut config = match load_config(cli.config.as_deref(), cli.project.as_deref()) {
         Ok(config) => config,
         Err(e) => {
@@ -31,7 +55,6 @@ async fn main() {
         process::exit(1);
     }
 
-    let command = cli.resolved_command();
     if let Err(e) = dispatch(command, &config).await {
         eprintln!("mahcode: {e}");
         process::exit(1);

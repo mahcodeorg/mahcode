@@ -69,6 +69,12 @@ fn config_entries(config: &MahcodeConfig) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `MAHCODE_API_TOKEN_FILE` (preferred) or `MAHCODE_API_TOKEN` for `mc tui`.
+pub(crate) fn tui_env_token() -> Result<Option<String>, CliError> {
+    mahcode_core::secrets::resolve_one("MAHCODE_API_TOKEN")
+        .map_err(|error| CliError::Config(error.to_string()))
+}
+
 /// Route a resolved [`Commands`] subcommand to its handler.
 pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), CliError> {
     match command {
@@ -76,7 +82,7 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
             prompt,
             continue_session,
         } => handle_run(prompt, continue_session, config).await,
-        Commands::Serve { port, host } => handle_serve(port, host, config).await,
+        Commands::Serve { port, host, .. } => handle_serve(port, host, config).await,
         Commands::Web { port, no_open } => handle_web(port, no_open, config).await,
         Commands::Tui {
             session,

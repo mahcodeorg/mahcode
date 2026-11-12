@@ -23,6 +23,16 @@ ingress:
 # Existing Kubernetes Secret containing `api-token` and `wirellm-api-key`
 existingSecret: "mahcode-secrets"
 
+# Hand secrets to the daemon as root-only files instead of environment
+# variables. The container starts as root, the daemon reads
+# /run/secrets/mahcode/* (mode 0400, root-owned), then drops to `runAs`
+# (uid:gid) and marks itself non-dumpable, so agent tools running as that uid
+# can read neither the files nor /proc/1/environ. Set to false to fall back
+# to the legacy env-var mode (container runs as uid 1000 throughout).
+secretsAsFiles: true
+secretsMountPath: /run/secrets/mahcode
+runAs: "1000:1000"
+
 # Browser origins allowed to call the API cross-origin (comma-separated).
 # https://localhost is the Capacitor Android app; the web UI served by the
 # daemon itself is same-origin and needs no entry.

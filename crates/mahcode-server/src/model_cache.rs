@@ -83,9 +83,9 @@ pub async fn discover_configured_gateway_models_from_path(
             .filter(|k| !k.is_empty())
             .map(|k| {
                 if let Some(var) = k.strip_prefix('$') {
-                    std::env::var(var).unwrap_or_default()
+                    mahcode_core::secrets::get(var).unwrap_or_default()
                 } else if let Some(var) = k.strip_prefix("env:") {
-                    std::env::var(var).unwrap_or_default()
+                    mahcode_core::secrets::get(var).unwrap_or_default()
                 } else {
                     k.to_string()
                 }
@@ -96,9 +96,9 @@ pub async fn discover_configured_gateway_models_from_path(
             // Check generic environment variable conventions:
             // e.g. <PROVIDER>_API_KEY or <PROVIDER>_KEY
             let env_prefix = provider_name.replace('-', "_").to_ascii_uppercase();
-            api_key = std::env::var(format!("{env_prefix}_API_KEY"))
-                .or_else(|_| std::env::var(format!("{env_prefix}_KEY")))
-                .ok()
+            // Resolved once at startup (`<NAME>_API_KEY_FILE` wins over env).
+            api_key = mahcode_core::secrets::get(&format!("{env_prefix}_API_KEY"))
+                .or_else(|| mahcode_core::secrets::get(&format!("{env_prefix}_KEY")))
                 .map(|k| k.trim().to_string())
                 .filter(|k| !k.is_empty());
         }

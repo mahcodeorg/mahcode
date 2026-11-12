@@ -666,7 +666,7 @@ fn parse_transport(raw: &Value, source: &str, config_path: &Path) -> ServerTrans
         );
         headers.extend(string_map(raw.get("headers"), source));
         if let Some(name) = raw.get("bearer_token_env_var").and_then(Value::as_str) {
-            if let Ok(token) = std::env::var(name) {
+            if let Some(token) = mahcode_core::secrets::get(name) {
                 headers.insert("Authorization".into(), format!("Bearer {token}"));
             } else {
                 return ServerTransport::Unsupported(
@@ -677,7 +677,7 @@ fn parse_transport(raw: &Value, source: &str, config_path: &Path) -> ServerTrans
         if let Some(name) = raw.get("env_http_headers").and_then(Value::as_object) {
             for (header, value) in name {
                 if let Some(env_name) = value.as_str() {
-                    if let Ok(token) = std::env::var(env_name) {
+                    if let Some(token) = mahcode_core::secrets::get(env_name) {
                         headers.insert(header.clone(), token);
                     } else {
                         return ServerTransport::Unsupported(
@@ -708,7 +708,7 @@ fn env_map(raw: &Value, source: &str) -> BTreeMap<String, String> {
     let mut env = string_map(raw.get("env").or_else(|| raw.get("environment")), source);
     if let Some(vars) = raw.get("env_vars").and_then(Value::as_array) {
         for name in vars.iter().filter_map(Value::as_str) {
-            if let Ok(value) = std::env::var(name) {
+            if let Some(value) = mahcode_core::secrets::get(name) {
                 env.entry(name.into()).or_insert(value);
             }
         }
@@ -745,7 +745,7 @@ fn expand_env(value: &str, source: &str) -> String {
             rest = &token[1..];
             continue;
         };
-        if let Ok(resolved) = std::env::var(name) {
+        if let Some(resolved) = mahcode_core::secrets::get(name) {
             output.push_str(&resolved);
         } else {
             output.push_str(&token[..length]);

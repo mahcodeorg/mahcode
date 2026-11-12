@@ -28,3 +28,6 @@ ratatui = { workspace = true }
 [[bin]]
 name = "mahcode"
 path = "src/main.rs"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

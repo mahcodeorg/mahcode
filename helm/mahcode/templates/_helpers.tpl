@@ -38,3 +38,17 @@ Selector labels
 app.kubernetes.io/name: {{ include "mahcode.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
+
+{{/*
+Health probe shell command. The bearer token is piped to curl on stdin
+(`-H @-`) so it never appears in a process command line (/proc/<pid>/cmdline
+is world-readable). In secretsAsFiles mode the probe runs as the container
+user (root) and reads the root-only token file.
+*/}}
+{{- define "mahcode.healthProbe" -}}
+{{- if .Values.secretsAsFiles -}}
+printf 'Authorization: Bearer %s\n' "$(cat {{ .Values.secretsMountPath }}/api-token)" | curl -sf -H @- http://127.0.0.1:{{ .Values.service.port }}/api/health >/dev/null
+{{- else -}}
+printf 'Authorization: Bearer %s\n' "$MAHCODE_API_TOKEN" | curl -sf -H @- http://127.0.0.1:{{ .Values.service.port }}/api/health >/dev/null
+{{- end -}}
+{{- end -}}

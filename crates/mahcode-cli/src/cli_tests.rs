@@ -55,7 +55,7 @@ fn serve_command_with_port_and_host() {
     let cli = Cli::try_parse_from(["mahcode", "serve", "--port", "8080", "--host", "0.0.0.0"])
         .expect("parses");
     match cli.resolved_command() {
-        Commands::Serve { port, host } => {
+        Commands::Serve { port, host, .. } => {
             assert_eq!(port, Some(8080));
             assert_eq!(host.as_deref(), Some("0.0.0.0"));
         }
@@ -67,7 +67,7 @@ fn serve_command_with_port_and_host() {
 fn serve_command_defaults() {
     let cli = Cli::try_parse_from(["mahcode", "serve"]).expect("parses");
     match cli.resolved_command() {
-        Commands::Serve { port, host } => {
+        Commands::Serve { port, host, .. } => {
             assert_eq!(port, None);
             assert_eq!(host, None);
         }
@@ -229,11 +229,12 @@ fn resolved_command_returns_stored_subcommand() {
         command: Some(Commands::Serve {
             port: Some(9000),
             host: Some("localhost".to_string()),
+            run_as: None,
         }),
         ..Cli::try_parse_from(["mahcode"]).expect("parses")
     };
     match cli.resolved_command() {
-        Commands::Serve { port, host } => {
+        Commands::Serve { port, host, .. } => {
             assert_eq!(port, Some(9000));
             assert_eq!(host.as_deref(), Some("localhost"));
         }

@@ -129,9 +129,59 @@ server configured with an explicit `env` map still receives those configured
 values; only inherited ones are scrubbed.
 
 This is defense in depth, not a sandbox: the shell runs as the daemon user and
-can read any file that user can (including config files that hold keys, and
-`/proc/<daemon-pid>/environ` on Linux when permitted). Keep secrets out of
-files readable by the daemon user where possible.
+can read any file that user can (including config files that hold keys).
+Keep secrets out of files readable by the daemon user where possible; see
+the next section for how the cloud deployment does that.
+
+### Secrets as files, privilege drop, non-dumpable daemon
+
+Scrubbing alone does not protect the daemon's *own* environment: on Linux a
+tool running as the same uid could read `/proc/<daemon-pid>/environ` (or
+`/proc/<pid>/mem`). The daemon therefore supports:
+
+- **`*_FILE` secrets.** For every credential-shaped name `X`
+  (`MAHCODE_API_TOKEN`, `WIRELLM_API_KEY`, `OPENAI_API_KEY`,
+  `<NAME>_API_KEY`, `<NAME>_API_TOKEN`, ... — the same names the scrubber
+  treats as sensitive), `X_FILE=<path>` loads the value from a file and takes
+  precedence over `X`. Trailing whitespace/newlines are trimmed. An empty
+  file, an empty path, or a missing/unreadable file aborts startup with an
+  error naming the variable and path (never the content). Secrets are
+  resolved once at `serve` startup, kept in memory, never logged and never
+  written back into the process environment. `mc tui` also honours
+  `MAHCODE_API_TOKEN_FILE`.
+- **Privilege drop (Linux).** `MAHCODE_RUN_AS=<uid>:<gid>` (or
+  `mahcode serve --run-as <uid>:<gid>`): when started as root, the daemon
+  first reads all secret files, then calls `setgroups([])`, `setgid`,
+  `setuid`, verifies all ids changed and that `setuid(0)` fails, and only then
+  loads config, opens the database and starts the listener. This happens
+  before the async runtime starts, while the process is single-threaded.
+  Started as a non-root user, `MAHCODE_RUN_AS` is an error unless the process
+  already runs as exactly that uid:gid. A root target (`0:x`, `x:0`) is
+  rejected. On macOS a requested drop is an error; hardening is a no-op.
+- **Non-dumpable daemon (Linux).** `serve` always calls
+  `prctl(PR_SET_DUMPABLE, 0)` (after any drop, since `setuid` resets it).
+  `/proc/<daemon-pid>/{environ,mem,maps,...}` then belong to root and
+  same-uid processes cannot `ptrace` the daemon. Tool subprocesses are
+  normal dumpable processes again after `exec`.
+
+The Helm chart enables this by default (`secretsAsFiles: true`):
+
+- `existingSecret` is mounted read-only at `/run/secrets/mahcode` with
+  `defaultMode: 0400`, owned by root (no `fsGroup`), so uid 1000 cannot read
+  `api-token` or `wirellm-api-key`;
+- no secret is passed as an environment variable;
+  `MAHCODE_API_TOKEN_FILE`, `WIRELLM_API_KEY_FILE` and
+  `MAHCODE_RUN_AS=1000:1000` are set instead;
+- the container starts as `runAsUser: 0` with `allowPrivilegeEscalation:
+  false` and all capabilities dropped except `SETUID`/`SETGID` (no
+  `DAC_OVERRIDE`/`CHOWN` needed: the root-owned 0400 files are readable by
+  their owner, and the daemon touches nothing else before dropping);
+- liveness/readiness exec probes run as root, read the token file, and pass
+  the header to `curl` on stdin (`-H @-`) so the token never appears in a
+  process command line.
+
+`secretsAsFiles: false` restores the previous env-var mode (container runs as
+uid 1000 throughout; the daemon is still marked non-dumpable).
 
 ## Deployment checklist
 
@@ -145,7 +195,8 @@ files readable by the daemon user where possible.
    WebSocket subprotocol.
 2. **Store it in a Kubernetes Secret** (the Helm chart reads `api-token` and
    `wirellm-api-key` from `existingSecret`, default `mahcode-secrets`), never
-   in `values.yaml` or the image.
+   in `values.yaml` or the image. Keep `secretsAsFiles: true` so the chart
+   mounts them as root-only files instead of environment variables.
 3. **Serve only over TLS.** Terminate HTTPS at the ingress (Traefik
    `IngressRoute` with a certificate) and do not expose the Service through a
    `NodePort` or `LoadBalancer` that bypasses it.
@@ -155,8 +206,9 @@ files readable by the daemon user where possible.
 5. **Review trusted proxies.** The default suits a cluster where only the
    ingress can reach the pod; otherwise set `MAHCODE_TRUSTED_PROXIES` to the
    ingress pod CIDR.
-6. **Keep credentials out of tool reach.** Prefer provider keys in the
-   environment (scrubbed) over files in workspaces; do not add secrets to
+6. **Keep credentials out of tool reach.** Prefer provider keys as
+   root-only `*_FILE` secrets (with `MAHCODE_RUN_AS`), then the environment
+   (scrubbed), over files in workspaces or `config.toml`; do not add secrets to
    `MAHCODE_TOOL_ENV_PASSTHROUGH` unless a tool truly needs them.
 7. **Rotating the token**: update the Secret and restart the deployment, then
    update every client (TUI config, browser, Android app):
@@ -182,8 +234,20 @@ files readable by the daemon user where possible.
 - **Throttling is per daemon instance and in memory**; it resets on restart
   and is not shared between replicas. Clients sharing one NAT address share a
   throttle bucket.
-- **No sandbox for tools.** Secret scrubbing hides environment variables
-  only; the agent can still read files and reach the network as the daemon
-  user.
+- **No sandbox for tools.** Tools run as the same uid as the daemon after
+  the privilege drop. Secret files and the daemon's `/proc` entries are
+  protected, but the agent can still read and modify everything that uid can:
+  the data dir (`MAHCODE_DATA_DIR`: SQLite DB, transcripts, model cache), the
+  config file, workspaces, and the network. A secret written into
+  `config.toml` (e.g. `wirellm_key`) is readable by tools — prefer `*_FILE`.
+  Running tool subprocesses as a separate unprivileged uid is a planned
+  follow-up.
+- **`kubectl exec` runs as root** in `secretsAsFiles` mode (the container
+  user); use `kubectl exec -- setpriv --reuid=1000 --regid=1000
+  --clear-groups bash` or `su mahcode` to work as the daemon user.
+- **Local auto-spawned daemons** (`mc tui` starting `mahcode serve` on a
+  laptop) still receive a configured `wirellm_key` through the child
+  environment; on macOS same-user processes can inspect it. This path is for
+  single-user machines.
 - **Static Web UI files are public** (they contain no secrets); only `/api/*`
   is protected.

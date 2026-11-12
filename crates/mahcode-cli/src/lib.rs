@@ -23,6 +23,7 @@ pub mod daemon_mgr;
 pub mod error;
 pub mod handlers;
 pub mod herdr;
+pub mod privilege;
 pub mod resume;
 
 pub use cli::{AuthAction, Cli, Commands, McpAction};

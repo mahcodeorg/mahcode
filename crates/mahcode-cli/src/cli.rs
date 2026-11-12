@@ -52,6 +52,10 @@ pub enum Commands {
         /// Host to bind (overrides config).
         #[arg(long)]
         host: Option<String>,
+        /// Linux only: when started as root, drop to `<uid>:<gid>` after
+        /// reading secret files (overrides `MAHCODE_RUN_AS`).
+        #[arg(long, value_name = "UID:GID")]
+        run_as: Option<String>,
     },
     /// Launch the embedded Web UI.
     Web {
