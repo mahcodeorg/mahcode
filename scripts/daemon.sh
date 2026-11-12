@@ -154,6 +154,29 @@ start() {
         build "${1:-mac}" "${2:-}"
     fi
 
+    # macOS attributes privacy prompts ("X would like to control this Mac") to
+    # the app that launched a process. A daemon started from an agent shell
+    # (Claude Code, mahcode tools) would make every tool it runs prompt on
+    # behalf of that agent. Hand the start over to the user's terminal app,
+    # which already holds the permissions, and wait for it to come up.
+    if [[ "$(uname)" == "Darwin" && -z "${MAHCODE_DAEMON_DIRECT:-}" \
+          && ( -n "${CLAUDECODE:-}" || -n "${MAHCODE_TOOL_PROCESS:-}" ) ]]; then
+        local terminal_app="${MAHCODE_LAUNCH_TERMINAL:-Ghostty}"
+        echo "==> Agent shell detected; starting the daemon via $terminal_app so macOS permissions stay with it."
+        open -na "$terminal_app" --args -e /bin/bash -lc \
+            "cd '$PROJECT_ROOT' && MAHCODE_DAEMON_DIRECT=1 ./scripts/daemon.sh start; sleep 3"
+        for _ in {1..100}; do
+            pid=$(get_pid)
+            if [[ -n "$pid" ]] && curl -s "http://$HOST:$PORT/api/health" > /dev/null 2>&1; then
+                echo "==> Daemon started via $terminal_app (PID $pid) on http://$HOST:$PORT"
+                return 0
+            fi
+            sleep 0.2
+        done
+        echo "==> Daemon did not come up via $terminal_app within 20s; run './scripts/daemon.sh start' in your terminal." >&2
+        return 1
+    fi
+
     if [[ -n "$LOCAL_ENV_LOADED" ]]; then
         echo "==> Loaded local config: $LOCAL_ENV_LOADED"
     else

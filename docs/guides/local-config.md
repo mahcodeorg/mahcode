@@ -72,3 +72,12 @@ daemon from the terminal app you use every day (Ghostty, iTerm, Terminal):
 Do not start it from a coding-agent shell (Claude Code, mahcode tool calls, CI). The
 prompts would then name that agent, and grants would attach to it instead of your
 terminal.
+
+### Daemon started from an agent shell (macOS)
+
+`./scripts/daemon.sh start|restart` detects an agent shell (`CLAUDECODE` or
+`MAHCODE_TOOL_PROCESS` set) and hands the start over to your terminal app
+(`MAHCODE_LAUNCH_TERMINAL`, default `Ghostty`) via `open -na <app> --args -e ...`.
+The daemon then inherits that app's privacy permissions, so tools it runs (web
+search, browser automation) never trigger "ClaudeCode would like to control this
+Mac" prompts. Set `MAHCODE_DAEMON_DIRECT=1` to bypass the hand-off.

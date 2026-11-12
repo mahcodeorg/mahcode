@@ -6,6 +6,11 @@ import { safeUrlTransform } from '../../lib/safeUrl';
 
 const components: Components = {
   a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
+  table: ({ node: _node, ...props }) => (
+    <div className="table-wrap">
+      <table {...props} />
+    </div>
+  ),
 };
 
 const rehypePlugins = [[rehypeHighlight, { detect: false }]] as const;
