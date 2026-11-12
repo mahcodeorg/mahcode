@@ -1,0 +1,60 @@
+# Single replica only: daemon tunnels and clients must meet in one process.
+replicaCount: 1
+
+namespace: mahcode
+
+image:
+  repository: ghcr.io/example/mahcode
+  tag: "latest"
+  pullPolicy: Always
+
+imagePullSecrets:
+  - name: gitlab-registry
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: true
+  host: relay.example.com
+  tls:
+    secretName: mahcode-relay-tls
+
+# Existing Secret holding the machine enrollment token under `enroll-token`
+# (at least 32 characters). Create it before installing:
+#   kubectl -n mahcode create secret generic mahcode-relay-secrets \
+#     --from-literal=enroll-token="$(openssl rand -base64 48 | tr -d '/+=')"
+existingSecret: "mahcode-relay-secrets"
+secretsMountPath: /run/secrets/relay
+
+# The container starts as root only to read the root-only (0400) token file,
+# then `mahcode relay-server` drops to `runAs` (uid:gid) and marks itself
+# non-dumpable before serving. The relay never runs tools or agents.
+runAs: "1000:1000"
+
+# Trusted reverse proxies (CIDRs) whose X-Forwarded-For is believed for
+# per-client throttling. Traefik pods live in the cluster pod network.
+trustedProxies: "10.42.0.0/16"
+
+# Maximum registered machines.
+maxMachines: 64
+
+persistence:
+  storageClass: "local-path"
+  accessMode: ReadWriteOnce
+  size: 100Mi
+  mountPath: /data
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+
+nodeSelector:
+  kubernetes.io/arch: arm64
+tolerations: []
+affinity: {}

@@ -22,6 +22,9 @@ use tracing::debug;
 use uuid::Uuid;
 
 use crate::error::ServerError;
+#[path = "db_relay_devices.rs"]
+mod relay_devices;
+pub use relay_devices::RelayDeviceRecord;
 #[path = "db_checkpoints.rs"]
 mod checkpoints;
 #[cfg(test)]
@@ -479,6 +482,7 @@ impl Database {
         conn.execute_batch(SCHEMA)?;
         db_migrations::migrate_sessions(&conn)?;
         db_migrations::migrate_reaction_markers(&conn)?;
+        db_migrations::migrate_relay_devices(&conn)?;
         Ok(Database {
             conn: Mutex::new(conn),
             turn_locks: Mutex::new(std::collections::HashMap::new()),

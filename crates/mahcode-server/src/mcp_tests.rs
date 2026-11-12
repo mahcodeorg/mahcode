@@ -85,6 +85,7 @@ fn harness() -> Harness {
             default_model: None,
             max_provider_retries: 10,
             event_bus: Default::default(),
+            relay: Default::default(),
             web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         },
         _temp_dir: temp_dir,
@@ -286,11 +287,19 @@ fn tools_list() {
         .get("tools")
         .and_then(Value::as_array)
         .expect("tools is an array");
-    assert_eq!(tools.len(), 12);
+    assert_eq!(tools.len(), 15);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|t| t.get("name").and_then(Value::as_str))
         .collect();
+    for relay_tool in ["relay_status", "relay_list_devices", "relay_revoke_device"] {
+        assert!(names.contains(&relay_tool), "{relay_tool}");
+    }
+    assert!(
+        !names.iter().any(|name| name.starts_with("relay_")
+            && ["connect", "pair", "approve", "disconnect"].iter().any(|word| name.contains(word))),
+        "no MCP tool may grant relay access"
+    );
     for expected in [
         "debug_inspect_session",
         "debug_inject_message",

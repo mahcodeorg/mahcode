@@ -25,6 +25,7 @@ fn test_state() -> (AppState, EventBus) {
         default_model: None,
         max_provider_retries: 3,
         event_bus: bus.clone(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
     (state, bus)

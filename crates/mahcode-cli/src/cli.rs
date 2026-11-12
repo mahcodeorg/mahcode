@@ -96,6 +96,56 @@ pub enum Commands {
         #[command(subcommand)]
         action: McpAction,
     },
+    /// Run the public relay server (remote access rendezvous, no tools).
+    RelayServer {
+        /// Address to bind.
+        #[arg(long, default_value = "0.0.0.0")]
+        host: String,
+        /// TCP port to bind.
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+        /// Directory holding `relay.db`.
+        #[arg(long, default_value = "/data")]
+        data_dir: PathBuf,
+    },
+    /// Remote access through a mahcode relay (talks to the local daemon).
+    Relay {
+        #[command(subcommand)]
+        action: RelayAction,
+    },
+}
+
+/// `mahcode relay …` operations.
+#[derive(Debug, Clone, PartialEq, clap::Subcommand)]
+pub enum RelayAction {
+    /// Register this machine with a relay and start the tunnel.
+    Connect {
+        /// Relay base URL (https://…).
+        url: String,
+        /// File holding the relay enrollment token (used once, never stored).
+        #[arg(long, value_name = "PATH")]
+        enroll_token_file: PathBuf,
+        /// Machine label shown on paired devices (default: hostname).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Show the relay connection state.
+    Status,
+    /// Stop the tunnel; `--forget` also unregisters and deletes all devices.
+    Disconnect {
+        /// Unregister from the relay and delete local relay state.
+        #[arg(long)]
+        forget: bool,
+    },
+    /// Pair a new device (interactive; shows a QR code).
+    Pair,
+    /// List paired devices.
+    Devices,
+    /// Revoke a paired device by id or unique name prefix.
+    Revoke {
+        /// Device id or unique name prefix.
+        device: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, clap::Subcommand)]

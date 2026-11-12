@@ -93,6 +93,7 @@ fn queued_watchdog_compact_rejects_stale_epoch_config_and_manual_stop() {
         default_model: None,
         max_provider_retries: 0,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
 
@@ -178,6 +179,7 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
         default_model: Some("test/test-model".into()),
         max_provider_retries: 0,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
@@ -270,6 +272,7 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
         default_model: Some("test/test-model".into()),
         max_provider_retries: 0,
         event_bus,
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();

@@ -212,7 +212,7 @@ pub(crate) fn origin_matches_request(
     authorities_match(origin_authority, &request_authority, origin_scheme)
 }
 
-fn is_loopback_host(host: &str) -> bool {
+pub(crate) fn is_loopback_host(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }

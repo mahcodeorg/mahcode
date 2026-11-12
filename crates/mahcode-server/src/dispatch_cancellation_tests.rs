@@ -54,6 +54,7 @@ async fn cancelled_turn_sets_status_to_idle_and_publishes_idle_status() {
         default_model: Some("wirellm/main".to_string()),
         max_provider_retries: 1,
         event_bus: bus.clone(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
 

@@ -44,6 +44,7 @@ fn state() -> AppState {
         default_model: None,
         max_provider_retries: 0,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     }
 }

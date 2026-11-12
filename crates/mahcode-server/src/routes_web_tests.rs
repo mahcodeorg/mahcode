@@ -64,6 +64,7 @@ async fn web_api_reports_unavailable_and_validates_bounded_inputs() {
         default_model: None,
         max_provider_retries: 10,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
     let router = build_router(state);

@@ -27,6 +27,16 @@ fn main() {
             process::exit(1);
         }
     }
+    if let Commands::RelayServer { .. } = &command {
+        // Read the (root-only) enrollment token before an optional
+        // `MAHCODE_RUN_AS` drop, then harden like `serve`.
+        let prepared = mahcode_server::relay::config::preload_enroll_token()
+            .and_then(|()| privilege::prepare_daemon(None));
+        if let Err(e) = prepared {
+            eprintln!("mahcode: {e}");
+            process::exit(1);
+        }
+    }
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()

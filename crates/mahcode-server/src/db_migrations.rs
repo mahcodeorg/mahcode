@@ -175,3 +175,15 @@ pub(super) fn migrate_reaction_markers(conn: &Connection) -> Result<(), ServerEr
     }
     Ok(())
 }
+
+/// Paired relay devices (Phase 12 relay design §6.2). Rows are deleted on
+/// revocation so a revoked key is gone even if the relay is compromised.
+pub(super) fn migrate_relay_devices(conn: &Connection) -> Result<(), ServerError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS relay_devices (
+           id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL,
+           public_key BLOB NOT NULL UNIQUE, token_id TEXT NOT NULL UNIQUE,
+           created_at TEXT NOT NULL, last_seen_at TEXT);",
+    )?;
+    Ok(())
+}

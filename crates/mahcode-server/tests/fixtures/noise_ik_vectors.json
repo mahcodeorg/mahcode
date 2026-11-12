@@ -1,0 +1,147 @@
+{
+  "chunking": [
+    {
+      "chunk_flags": [
+        0
+      ],
+      "chunk_plaintext_lens": [
+        1
+      ],
+      "message_byte": "61",
+      "message_len": 0,
+      "name": "empty-message"
+    },
+    {
+      "chunk_flags": [
+        0
+      ],
+      "chunk_plaintext_lens": [
+        65519
+      ],
+      "message_byte": "61",
+      "message_len": 65518,
+      "name": "one-full-chunk"
+    },
+    {
+      "chunk_flags": [
+        1,
+        0
+      ],
+      "chunk_plaintext_lens": [
+        65519,
+        4483
+      ],
+      "message_byte": "61",
+      "message_len": 70000,
+      "name": "two-chunk-message"
+    },
+    {
+      "chunk_flags": [
+        1,
+        0
+      ],
+      "chunk_plaintext_lens": [
+        65519,
+        65519
+      ],
+      "message_byte": "61",
+      "message_len": 131036,
+      "name": "two-full-chunks"
+    }
+  ],
+  "derived": [
+    {
+      "code": "0123456789abcdef",
+      "gate_hash": "46db9afb6ea17216f701c5c945c5b0038441201c6d01c339ebc2cf87ea72b248",
+      "machine_id": "00112233445566778899aabbccddeeff",
+      "name": "pair-gate"
+    },
+    {
+      "name": "token-hash",
+      "token": "q2Vh3l0bXl1nB2Xo5yjQd7c4mJ8kZpL1sT6wR9eA0uY",
+      "token_hash": "58c50961688d6536e6e3a3d001855cf9839f27acdce6ddbeebbf3ee01430baaf"
+    }
+  ],
+  "handshakes": [
+    {
+      "handshake_hash": "eb487acaf42d91f44293c99c725f516d6cf421bad83156e61a13b2d47fe0c3cd",
+      "initiator_ephemeral_private": "0202020202020202020202020202020202020202020202020202020202020202",
+      "initiator_ephemeral_public": "ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d59",
+      "initiator_fingerprint": "A22B-AFB5-23D0",
+      "initiator_static_private": "0101010101010101010101010101010101010101010101010101010101010101",
+      "initiator_static_public": "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a209",
+      "msg1": "ce8d3ad1ccb633ec7b70c17814a5c76ecd029685050d344745ba05870e587d594391bcfef3f1b0f051873c2103356110f8056ef928c4354783347c74dc7b71b70c8f6d73964023ddd0bc583c6a4b7e7fe8d1c1a0397e551b26210979e8fdc119",
+      "msg2": "ac01b2209e86354fb853237b5de0f4fab13c7fcbf433a61c019369617fecf10bbc5bba5df6d1c8f0394424c84566eb23",
+      "name": "connect-empty-payloads",
+      "prologue_utf8": "mahcode-relay-v1|00112233445566778899aabbccddeeff|connect",
+      "responder_ephemeral_private": "0404040404040404040404040404040404040404040404040404040404040404",
+      "responder_ephemeral_public": "ac01b2209e86354fb853237b5de0f4fab13c7fcbf433a61c019369617fecf10b",
+      "responder_static_private": "0303030303030303030303030303030303030303030303030303030303030303",
+      "responder_static_public": "5dfedd3b6bd47f6fa28ee15d969d5bb0ea53774d488bdaf9df1c6e0124b3ef22",
+      "sas": "030630",
+      "transport": [
+        {
+          "ciphertext": "485430a75ea4f9c2e654241e3531c28e3a8e0fef8f651104ebef005b53a628ee0bbcbc126ec399565edc",
+          "from": "initiator",
+          "plaintext": "007b2274223a2270696e67222c226e6f6e6365223a226e31227d"
+        },
+        {
+          "ciphertext": "f05708977a4bd996e46a700de67bef599cffbba143d7db0dbc84e670f07cdeb3c500aa10626aaac742c131780d5c8489bc4120955856d7267411cea87774c326781ecf10d30c696dcd26c519d4981a783557db93f3b04ee2bd1ddf52cb24a600b58c01c6107e9cbfe3b0aa03f9e7b40999d102fbfee230bb03a6",
+          "from": "responder",
+          "plaintext": "007b2274223a2268656c6c6f222c2276223a312c226465766963655f6964223a2230313233343536373839616263646566222c226d616368696e655f6e616d65223a22486f6d65204d6163426f6f6b222c226461656d6f6e5f76657273696f6e223a22302e312e30227d"
+        },
+        {
+          "ciphertext": "2985c69a403fb2d81379bd13daba1ca7be7924af64fb53f9dd40381bc4cb7c290d82cfb5e1d93b0dd64c55126a91db8023d7f3c7be62bfb7bccf107ce0b9394ce42815b574671867d9e6b10d22b8f125a92fdbf03b12818315e9dd162f84c01b32ad0aaf73f65870430f66dd1c4f743d36ff7e3afd0d408f7a4c0c476ac0ac23d76457",
+          "from": "initiator",
+          "plaintext": "007b2274223a22687474705f72657175657374222c226964223a312c226d6574686f64223a22474554222c2270617468223a222f6170692f76312f72656c61792f737461747573222c2268656164657273223a5b5b22616363657074222c226170706c69636174696f6e2f6a736f6e225d5d7d"
+        },
+        {
+          "ciphertext": "e6b6c9c6b9fe58c7d848316f6c40f45e20ba43a6ed8323af542fd5dd847d869ed5bba779a13abb182248",
+          "from": "responder",
+          "plaintext": "007b2274223a22706f6e67222c226e6f6e6365223a226e31227d"
+        },
+        {
+          "ciphertext": "143c892e3661711f66629e071289e47054",
+          "from": "initiator",
+          "plaintext": "00"
+        }
+      ]
+    },
+    {
+      "handshake_hash": "4ef6bc3d13f03c17f77bc25ad312c9c4bea219e906a5c6cd626ba61624c5ee6b",
+      "initiator_ephemeral_private": "1212121212121212121212121212121212121212121212121212121212121212",
+      "initiator_ephemeral_public": "052a50773ac8d91773f2dc9662e12f0defe915e415b8a1c8e20a5a3d6ab2b843",
+      "initiator_fingerprint": "94C0-37E4-9434",
+      "initiator_static_private": "1111111111111111111111111111111111111111111111111111111111111111",
+      "initiator_static_public": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "msg1": "052a50773ac8d91773f2dc9662e12f0defe915e415b8a1c8e20a5a3d6ab2b843730f5412f91745b0648fa5a855a974ed15bdb0355bf0ff57dc8ce0d3ca19a3bc38eb5c1387de1119b0ea90c3e098ff59ccd1f70e28d58de1b709a54ff6ce6473",
+      "msg2": "18a6f8c1a7fddf22bd410138f79f7298cd38d1d0a542d4266d556be8609d8862c86aed02358c8644828fe0809450b8f7",
+      "name": "pair-empty-payloads",
+      "prologue_utf8": "mahcode-relay-v1|ffeeddccbbaa99887766554433221100|pair",
+      "responder_ephemeral_private": "1414141414141414141414141414141414141414141414141414141414141414",
+      "responder_ephemeral_public": "18a6f8c1a7fddf22bd410138f79f7298cd38d1d0a542d4266d556be8609d8862",
+      "responder_static_private": "1313131313131313131313131313131313131313131313131313131313131313",
+      "responder_static_public": "197fc2c567dc03ee2aadf0ed86681dac24daa76e83ca555875dd3be7376e5306",
+      "sas": "236134",
+      "transport": [
+        {
+          "ciphertext": "339eefce5869d77c028485408a72e12078d968896132c0902d3ba18bb909aec327caf4c1b93f31ed51f6cbe099803319b8caf9c95648ba7abcd8974f7ee4c38caba0b10179904d3cac03f8e37693d174b938c57a9edefcdf0905b9c3fbd14c0f63f00ba2d94f2595a7a147ca94758e3e1d0a0f7e62",
+          "from": "initiator",
+          "plaintext": "007b2274223a22706169725f72657175657374222c2276223a312c22636f6465223a2230313233343536373839616263646566222c226465766963655f6e616d65223a2247616c61787920533234222c22706c6174666f726d223a22616e64726f6964227d"
+        },
+        {
+          "ciphertext": "6d860364b33a49111fe0058e23a5280d7017b8634af1ac4811875e72160e52fe46ba6107a17c1cafc6318fd31ee0c06cb46d44dffd52c1e56ef095870a7ff368",
+          "from": "responder",
+          "plaintext": "007b2274223a22706169725f737461747573222c22737461747573223a2277616974696e675f617070726f76616c227d"
+        },
+        {
+          "ciphertext": "06dc045621a04557c1a9a00493ca0a95c1820b3eea3db17cbfc40e88daf8e224bf1677b6ec26ced8f4b80df5b66c388fd36495c758209a75",
+          "from": "responder",
+          "plaintext": "007b2274223a22706169725f726573756c74222c22737461747573223a2272656a6563746564227d"
+        }
+      ]
+    }
+  ],
+  "protocol": "Noise_IK_25519_ChaChaPoly_BLAKE2s",
+  "version": 1
+}

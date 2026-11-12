@@ -1,0 +1,16 @@
+{{- if and .Values.ingress.enabled .Values.ingress.tls -}}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "mahcode-relay.fullname" . }}-cert
+  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "mahcode-relay.labels" . | nindent 4 }}
+spec:
+  secretName: {{ .Values.ingress.tls.secretName | default (printf "%s-tls" (include "mahcode-relay.fullname" .)) }}
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - {{ .Values.ingress.host }}
+{{- end }}

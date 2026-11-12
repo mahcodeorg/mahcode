@@ -55,6 +55,7 @@ fn app_state(db: Database, directory: &TempDir, provider: Arc<dyn LlmProvider>) 
         default_model: Some("test/test-model".into()),
         max_provider_retries: 0,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     }
 }

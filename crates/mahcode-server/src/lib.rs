@@ -21,12 +21,18 @@
 //!   upgrades `/api/ws`, and mounts `/api/mcp`.
 
 mod api_auth;
+pub mod relay;
+pub mod relay_client;
+pub mod relay_proto;
 mod auth_throttle;
 pub mod client_ip;
 mod security_headers;
 #[cfg(test)]
 #[path = "api_auth_tests.rs"]
 mod api_auth_tests;
+#[cfg(test)]
+#[path = "api_auth_relay_tests.rs"]
+mod api_auth_relay_tests;
 #[cfg(test)]
 mod security_tests;
 pub mod assets;
@@ -47,9 +53,11 @@ pub mod error;
 pub mod mcp;
 pub mod mcp_client;
 pub mod mcp_tools;
+pub mod mcp_relay_tools;
 pub mod model_cache;
 pub mod permissions;
 pub mod routes;
+mod routes_relay;
 mod routes_session_meta;
 pub(crate) mod routes_session_api;
 pub(crate) mod routes_web;

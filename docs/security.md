@@ -183,6 +183,42 @@ The Helm chart enables this by default (`secretsAsFiles: true`):
 `secretsAsFiles: false` restores the previous env-var mode (container runs as
 uid 1000 throughout; the daemon is still marked non-dumpable).
 
+### Remote access through the relay (Phase 12)
+
+`mahcode relay-server` is a public rendezvous (`https://relay.example.com`) between
+daemons and remote clients. Full wire design: `docs/plans/phase12-relay-design.md`.
+
+- **End-to-end encryption.** Clients and the daemon run `Noise_IK_25519_ChaChaPoly_BLAKE2s`
+  inside the relay WebSocket. The client learns the daemon static key from the pairing QR
+  code, so the relay sees only opaque ciphertext and metadata (machine ids, client IPs,
+  token ids, timing, sizes). It stores machine-secret and client-token **hashes** only.
+- **Device admission is enforced by the daemon.** A data stream is accepted only when the
+  Noise static key is in `relay_devices` *and* matches the relay token id. A stolen relay
+  token or a compromised relay cannot impersonate a device.
+- **Pairing** (`mc relay pair`) needs an interactive terminal and refuses to run when
+  `MAHCODE_TOOL_PROCESS` is set (the daemon sets it on every shell-tool and MCP-server
+  subprocess). Approval requires the per-pairing `approve_key` held by the CLI **and**
+  typing the 6-digit SAS shown on the device (3 attempts). Codes are single-use, 80-bit,
+  and expire after 300 s; the relay only ever sees their gate hash.
+- **Remote callers are tagged.** The relay client calls its own listener over loopback with
+  an in-memory internal token; `api_auth` marks such requests `RelayCaller` (only from a
+  loopback peer) and strips a forged `X-Mahcode-Relay-Device` header from everyone else.
+  Relay callers get `403 relay_forbidden` on connect, disconnect and all pairing routes.
+  Inner requests pass header allow-lists (no `Authorization`, `Cookie`, `Origin`, …) and
+  path checks (`/api/` only, no dot or empty segments, also after percent-decoding).
+- **No MCP tool grants access.** MCP exposes only `relay_status`, `relay_list_devices` and
+  `relay_revoke_device`.
+- **Revocation** (`mc relay revoke`) deletes the device row (immediate, even offline),
+  closes its live streams with `4403`, and revokes its relay token (reconciled on the next
+  tunnel connect if the relay is unreachable).
+- **Local files.** `<data_dir>/relay/` (0700) holds the daemon static key, the machine
+  secret and `state.json` (files 0600). A same-uid process can read them — the same
+  residual risk as for the daemon API itself; separate tool uids remain the real fix.
+- **Relay deployment.** The relay runs no tools. Its container starts as root only to read
+  the 0400 enrollment-token file, then drops to uid 1000 (`MAHCODE_RUN_AS`) with a
+  read-only root filesystem. Failed enrollment/tunnel/token/gate authentication is throttled
+  per client IP like the daemon (`MAHCODE_TRUSTED_PROXIES` must name the ingress proxies).
+
 ## Deployment checklist
 
 1. **Generate a long random token** (at least 32 characters):

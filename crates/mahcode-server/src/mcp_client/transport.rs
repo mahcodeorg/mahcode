@@ -149,6 +149,7 @@ impl StdioClient {
         // server.
         process
             .scrub_sensitive_env()
+            .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1")
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

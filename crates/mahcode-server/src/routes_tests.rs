@@ -79,6 +79,7 @@ async fn harness_with_models(
         default_model: None,
         max_provider_retries: 10,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
 
@@ -112,6 +113,7 @@ async fn session_todo_tool_is_shared_across_turn_registries() {
         default_model: None,
         max_provider_retries: 10,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
     };
     let session_id = SessionId::new();

@@ -95,6 +95,7 @@ impl AsyncTool for ShellTool {
 
             let mut child = tokio::process::Command::new("sh")
                 .scrub_sensitive_env()
+                .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1")
                 .arg("-c")
                 .arg(&args.command)
                 .current_dir(&ctx.workspace_dir)

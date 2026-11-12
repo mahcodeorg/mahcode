@@ -196,3 +196,14 @@ async fn shell_output_is_truncated_when_too_large() {
     assert_eq!(result.output.len(), 100_023);
     assert!(result.output.ends_with("\n... [output truncated]"));
 }
+
+#[tokio::test]
+async fn shell_marks_tool_subprocesses() {
+    let workspace = fresh_workspace("tool-process-marker");
+    let ctx = test_ctx(&workspace);
+    let result = ShellTool
+        .execute(&ctx, "call-marker", json!({ "command": "printf %s \"$MAHCODE_TOOL_PROCESS\"" }))
+        .await
+        .expect("shell should succeed");
+    assert_eq!(result.output, "1");
+}

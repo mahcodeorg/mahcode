@@ -328,8 +328,9 @@ Revocation deletes the row (no soft-delete): the key is gone even if the relay i
 ### 6.3 Loopback dispatch and the internal relay credential
 - At startup (when relay is enabled or later connected) the daemon generates a 32-byte random
   **internal relay token** held only in memory (daemon is non-dumpable on Linux, §12.2).
-- The relay client calls `http://<loopback>:<port><path>` where loopback = `127.0.0.1` for binds `0.0.0.0`
-  or any IPv4, `[::1]` for `::`, else the bind host. HTTP via `reqwest`; WS via `tokio-tungstenite` with
+- The relay client calls `http://<loopback>:<port><path>` where loopback = `127.0.0.1` for bind `0.0.0.0`,
+  `[::1]` for `::`, else the bound address itself (Unit 12.4: a specific non-loopback IPv4 bind cannot be
+  reached via 127.0.0.1; such a daemon cannot serve relay callers because they must come from loopback). HTTP via `reqwest`; WS via `tokio-tungstenite` with
   subprotocol `mahcode.v1`. It sets `Authorization: Bearer <internal token>` and
   `X-Mahcode-Relay-Device: <device_id>`, and never sends `Origin`.
 - `api_auth.rs`: **before** any other check, if the request's bearer candidate equals the internal token
@@ -478,8 +479,10 @@ Over relay, `MahcodeSocket` sends no bearer subprotocol.
 - Out of scope now: `mc tui --relay <machine>` and TUI-side pairing (`mc relay pair <link>` as a client).
 - `helm/mahcode-relay/`: `Chart.yaml`, `values.yaml`, `templates/{_helpers.tpl,deployment.yaml,service.yaml,
   ingressroute.yaml,certificate.yaml,pvc.yaml}`. Single replica, `strategy: Recreate` (RWO PVC 100Mi at
-  `/data`), resources requests/limits `cpu: 100m`, `memory: 64Mi` (limit 128Mi), `runAsNonRoot` uid 1000,
-  `readOnlyRootFilesystem`, probes `GET /healthz`. Existing secret `mahcode-relay-secrets` key
+  `/data`), resources requests/limits `cpu: 100m`, `memory: 64Mi` (limit 128Mi), `readOnlyRootFilesystem`,
+  probes `GET /healthz`. Unit 12.4: the container starts as root (caps `SETUID`/`SETGID` only) so it can read
+  the root-owned 0400 token file, then `relay-server` drops to `MAHCODE_RUN_AS=1000:1000` and marks itself
+  non-dumpable (a non-root uid cannot read a 0400 root-owned secret file). Existing secret `mahcode-relay-secrets` key
   `enroll-token` mounted read-only (0400) at `/run/secrets/relay/enroll-token`, `RELAY_ENROLL_TOKEN_FILE`
   points to it. IngressRoute `Host(relay.example.com)` on `websecure`, cert-manager `Certificate` with
   `ClusterIssuer letsencrypt-prod` (copy `helm/mahcode` patterns). Deploying is Unit 12.8 (ask first).
@@ -560,3 +563,34 @@ New deps: `@noble/curves`, `@noble/ciphers`, `@noble/hashes`, `@capacitor-mlkit/
 - Unit 12.6: host-side pairing panel in the daemon-served Web UI (same `/api/v1/relay/pairings` API, local only).
 - Unit 12.7: remote approval from an already-paired device (reserved `pair_*` inner messages).
 - Unit 12.8: security review + deploy (ask first). Later: `mc tui --relay`, macOS app, Keychain-held daemon key.
+
+---
+
+## 13. Implementation notes (Unit 12.4)
+
+Wire formats (§2–§5, §7) are implemented as written. Clarifications and additive choices:
+
+- **Test vectors** (§4.6) carry extra keys `initiator_ephemeral_public` / `responder_ephemeral_public`; the
+  connect vector has 5 transport messages (incl. a 1-byte `00` empty inner message), the pair vector 3;
+  `chunking` has 4 cases (0, 65518, 70000, 131036 bytes). Inner JSON plaintexts are serde output with
+  field order as declared in `relay_proto/inner.rs`.
+- **Relay**: on `revoke_client_token` the relay also closes live streams opened with that token (`4401
+  revoked`); the daemon sends `CLOSE 4403 revoked` first, so clients normally observe `4403`. At most 8
+  open pairing windows per machine (`ack ok:false error:"too_many_pairings"`); `expires_at` is clamped
+  to now+300. Control acks for invalid fields use `error:"bad_request"`; duplicate token → `"conflict"`.
+- **Daemon pairing API** (§6.4): `GET …/pairings/{id}?wait=` returns immediately unless the state is
+  `waiting`; a decision on a pairing not in `pending_approval` → `409 {"error":"wrong_state","state"}`;
+  an approving decision waits ≤ 15 s for the final state. Views also carry `expires_at`.
+  `pair_request` with a `platform` outside the allowed set → `pair_result status:"error"`.
+- **`relay/connect`** reuses the existing registration when `relay_url` is unchanged and a machine secret
+  exists (no second `POST /v1/machines`); a different relay registers anew and clears `relay_devices`.
+- **Inner protocol** (§5): unparsable JSON → `error {code:"bad_message"}` (no `id`); unknown method →
+  `http_response 405 {"error":"bad_method"}`; request body > 4 MiB → `413 {"error":"relay_body_too_large"}`;
+  upstream unreachable → `502 relay_upstream`, timeout → `504 relay_timeout`. Paths also reject a trailing
+  `/` (empty segment), spaces and control characters, and `%2F`/`%5C` inside a segment. A refused loopback
+  WS upgrade → `ws_close` code 1008 (401/403), 1013 (429) or 1011, reason `upgrade_refused`, `http_status`
+  set. `ping.nonce` is truncated to 32 chars.
+- **System notice on the event bus** (§6.4) is not emitted yet: `SystemEvent` has no generic notice
+  variant and adding one touches the TUI/Web UI. Pairing/revocation events are logged at `info`; the
+  host-side panel (Unit 12.6) will surface them.
+- `MAHCODE_TOOL_PROCESS=1` is set on shell-tool **and** MCP-server subprocesses.

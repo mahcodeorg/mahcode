@@ -93,6 +93,12 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
         Commands::Config { key } => handle_config(key, config),
         Commands::Auth { action } => handle_auth(action).await,
         Commands::Mcp { action } => handle_mcp(action, config).await,
+        Commands::RelayServer { host, port, data_dir } => {
+            mahcode_server::relay::run_relay_server(&host, port, data_dir)
+                .await
+                .map_err(CliError::Server)
+        }
+        Commands::Relay { action } => crate::relay_cmd::handle_relay(action, config).await,
     }
 }
 

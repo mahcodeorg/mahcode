@@ -16,6 +16,8 @@ use serde::Serialize;
 use crate::auth_throttle::{AuthThrottle, ThrottleConfig};
 use crate::client_ip::{TrustedProxies, peer_ip, throttle_key};
 use crate::cors::{self, AllowedOrigins};
+use crate::relay_client::RelayCaller;
+use crate::relay_client::proxy_http::RELAY_DEVICE_HEADER;
 
 #[derive(Clone)]
 pub(crate) struct ApiAuth {
@@ -24,6 +26,7 @@ pub(crate) struct ApiAuth {
     allowed_origins: AllowedOrigins,
     trusted_proxies: Arc<TrustedProxies>,
     throttle: Arc<AuthThrottle>,
+    relay: Option<crate::relay_client::RelayHandle>,
 }
 
 impl ApiAuth {
@@ -38,7 +41,14 @@ impl ApiAuth {
             allowed_origins,
             trusted_proxies: Arc::new(TrustedProxies::default()),
             throttle: Arc::new(AuthThrottle::new(ThrottleConfig::default())),
+            relay: None,
         }
+    }
+
+    /// Accept the relay client's internal credential (design §6.3).
+    pub(crate) fn with_relay(mut self, relay: crate::relay_client::RelayHandle) -> Self {
+        self.relay = Some(relay);
+        self
     }
 
     /// Use `trusted_proxies` to resolve client addresses for throttling.
@@ -66,13 +76,18 @@ struct UnauthorizedBody {
 /// token (loopback dev setups) allowlisted origins behave like same-origin.
 pub(crate) async fn require_bearer(
     axum::extract::State(auth): axum::extract::State<ApiAuth>,
-    request: Request<Body>,
+    mut request: Request<Body>,
     next: Next,
 ) -> Response {
     let path = request.uri().path();
     if !path.starts_with("/api/") {
         return next.run(request).await;
     }
+    if let Some(caller) = relay_caller(&auth, &request) {
+        request.extensions_mut().insert(caller);
+        return next.run(request).await;
+    }
+    request.headers_mut().remove(RELAY_DEVICE_HEADER);
     let cors_origin = cors::allowlisted_origin(
         &auth.allowed_origins,
         request.headers(),
@@ -122,6 +137,14 @@ async fn authorize(
     if rejected_origin {
         return cross_origin_forbidden("cross-origin API requests are not allowed");
     }
+    if auth.token.is_none()
+        && !auth.protect_all_api
+        && path.starts_with("/api/v1/relay/")
+        && peer_ip(&request).is_some_and(|ip| crate::client_ip::canonical(ip).is_loopback())
+        && loopback_host_header(&request)
+    {
+        return next.run(request).await;
+    }
     let Some(token) = auth.token.as_deref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -158,6 +181,39 @@ async fn authorize(
         }),
     )
         .into_response()
+}
+
+/// `Host` names a loopback address (blocks DNS-rebinding reads of the
+/// token-less relay routes).
+fn loopback_host_header(request: &Request<Body>) -> bool {
+    request
+        .headers()
+        .get(axum::http::header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .and_then(|host| host.parse::<axum::http::uri::Authority>().ok())
+        .is_some_and(|authority| crate::ws::is_loopback_host(authority.host()))
+}
+
+/// The relay client's own loopback requests: internal token + loopback peer.
+fn relay_caller(auth: &ApiAuth, request: &Request<Body>) -> Option<RelayCaller> {
+    let relay = auth.relay.as_ref()?;
+    if !peer_ip(request).is_some_and(|ip| crate::client_ip::canonical(ip).is_loopback()) {
+        return None;
+    }
+    let token = relay.internal_token().as_bytes();
+    if !cors::bearer_candidates(request)
+        .iter()
+        .any(|candidate| constant_time_eq(candidate.as_bytes(), token))
+    {
+        return None;
+    }
+    let device_id = request
+        .headers()
+        .get(RELAY_DEVICE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    Some(RelayCaller { device_id })
 }
 
 fn too_many_failures(retry_after_secs: u64) -> Response {

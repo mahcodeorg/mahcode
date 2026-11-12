@@ -335,6 +335,7 @@ pub async fn start_server(
         wirellm_url,
         wirellm_key,
         event_bus: Default::default(),
+        relay: Default::default(),
         web_provider: Arc::new(if web_tools_enabled(&config.host, api_token) {
             WebProvider::start_background(default_data_dir().join("web-provider"))
         } else {
@@ -346,6 +347,16 @@ pub async fn start_server(
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "mahcode server listening");
+    let relay_dir = config
+        .db_path
+        .parent()
+        .map_or_else(default_data_dir, Path::to_path_buf)
+        .join("relay");
+    let bound = listener.local_addr()?;
+    state
+        .relay
+        .configure(Arc::clone(&state.db), relay_dir, loopback_authority(bound));
+    state.relay.start_if_enabled();
     if crate::assets::web_ui_available() {
         tracing::info!(url = %format!("http://{addr}/"), "serving embedded Web UI");
     } else {
@@ -372,6 +383,7 @@ pub async fn start_server(
             }
         }
     });
+    let relay = state.relay.clone();
     let router =
         build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins);
 
@@ -392,13 +404,26 @@ pub async fn start_server(
     .await
     .map_err(|e| ServerError::Io(io::Error::other(e.to_string())));
     reaction_scheduler.abort();
+    relay.stop();
     result?;
     Ok(())
 }
 
+/// `host:port` the relay client uses to reach this listener over loopback
+/// (design §6.3): wildcard binds map to `127.0.0.1` / `[::1]`, anything else
+/// is used as bound. Relay callers are only recognised from loopback peers,
+/// so a daemon bound to one specific non-loopback address cannot serve the relay.
+pub(crate) fn loopback_authority(bound: SocketAddr) -> String {
+    match bound {
+        SocketAddr::V4(v4) if v4.ip().is_unspecified() => format!("127.0.0.1:{}", bound.port()),
+        SocketAddr::V6(v6) if v6.ip().is_unspecified() => format!("[::1]:{}", bound.port()),
+        other => other.to_string(),
+    }
+}
+
 /// Wait for a shutdown signal: `SIGINT`/`SIGTERM` on Unix, `CTRL+C`
 /// elsewhere.
-async fn wait_for_shutdown_signal() {
+pub(crate) async fn wait_for_shutdown_signal() {
     #[cfg(unix)]
     wait_unix_signal().await;
     #[cfg(not(unix))]

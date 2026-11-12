@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mahcode-relay
+description: Public relay for end-to-end encrypted remote access to mahcode daemons (runs `mahcode relay-server`)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

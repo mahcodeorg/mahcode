@@ -1216,3 +1216,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - `api/transport.ts` + `relayTransport.ts`: ApiClient/WS run over the relay for `kind: "relay"` servers; close codes map to auth state (4401/4403 revoked, 4429 throttled).
 - UI: Pair screen (QR scan via `@capacitor-mlkit/barcode-scanning` 7.5.0, paste link, `mahcode://pair` deep link via `@capacitor/app` 7.1.2 — always requires tapping Pair), auto-add "<name> (via relay)", Paired devices list/revoke. Relay secrets in secure storage (`mahcode.relay.v1.<id>`).
 - Verification: `npm run build` clean, `npx vitest run` 189 passed, `cap sync` + `assembleDebug` OK.
+
+## 2026-11-12 — Relay server, daemon relay client, CLI, Helm (Phase 12 Unit 12.4)
+
+- `mahcode-server`: `relay_proto/` (ids, tunnel frames, control msgs, snow Noise IK, inner protocol, pairing), `relay/` (`mahcode relay-server`: sqlite, enroll token file, /v1/tunnel /v1/connect /v1/pair, hub, limits), `relay_client/` (outbound tunnel + reconnect, Noise responder, loopback HTTP/WS proxy with internal token, pairing, device admission + token-hash sync), `routes_relay.rs`, `mcp_relay_tools.rs` (status/list/revoke only), `db_relay_devices.rs`; relay callers get 403 on sensitive routes.
+- CLI: `mc relay connect|status|pair|devices|revoke|disconnect`; `pair` TTY-only, refuses under `MAHCODE_TOOL_PROCESS` (set on shell/MCP subprocesses), terminal QR, typed 6-digit SAS code.
+- `helm/mahcode-relay`: root start → drop to 1000:1000, read-only rootfs, enroll token 0400 file, IngressRoute + cert for relay.example.com.
+- Tests: Noise vectors fixture (shared with frontend), `relay_e2e.rs` pairing + HTTP + WS + revocation through the relay.
+- Verification: `cargo check`, `cargo clippy -D warnings` clean, `cargo test --workspace` 1590 passed, line cap OK, `helm lint`/`template` OK, frontend vectors 189 passed.

@@ -87,6 +87,8 @@ pub struct AppState {
     pub event_bus: EventBus,
     /// Private managed web provider; only Mahcode-owned wrappers expose it.
     pub web_provider: Arc<WebProvider>,
+    /// Relay client (remote access through `mahcode relay-server`).
+    pub relay: crate::relay_client::RelayHandle,
 }
 
 impl AppState {
@@ -241,6 +243,7 @@ fn build_unprotected_router(state: AppState) -> Router {
         .route("/api/mcp", post(mcp_handler))
         // Non-API requests (e.g. the Web UI's client-router paths such as
         // `/sessions/123`) are served by the static asset handler.
+        .merge(crate::routes_relay::relay_routes())
         .fallback(static_handler)
         .with_state(state)
 }
@@ -284,10 +287,12 @@ pub(crate) fn build_router_with_proxies(
     trusted_proxies: crate::client_ip::TrustedProxies,
 ) -> Router {
     let trusted_proxies = std::sync::Arc::new(trusted_proxies);
+    let relay = state.relay.clone();
     build_unprotected_router(state)
         .layer(from_fn_with_state(
             crate::api_auth::ApiAuth::new(token, protect_all_api, allowed_origins)
-                .with_trusted_proxies(std::sync::Arc::clone(&trusted_proxies)),
+                .with_trusted_proxies(std::sync::Arc::clone(&trusted_proxies))
+                .with_relay(relay),
             crate::api_auth::require_bearer,
         ))
         .layer(from_fn_with_state(

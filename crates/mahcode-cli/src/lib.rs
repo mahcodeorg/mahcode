@@ -24,9 +24,11 @@ pub mod error;
 pub mod handlers;
 pub mod herdr;
 pub mod privilege;
+pub mod relay_cmd;
+pub mod relay_pair;
 pub mod resume;
 
-pub use cli::{AuthAction, Cli, Commands, McpAction};
+pub use cli::{AuthAction, Cli, Commands, McpAction, RelayAction};
 pub use config::{MahcodeConfig, load_config};
 pub use daemon_mgr::{check_daemon_health, ensure_daemon_running, open_browser};
 pub use error::CliError;

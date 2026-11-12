@@ -86,6 +86,11 @@ pub fn sensitive_inherited_env_names() -> Vec<OsString> {
     sensitive_names_in(std::env::vars_os().map(|(key, _)| key), &passthrough)
 }
 
+/// Environment marker set on every tool subprocess (shell commands, MCP
+/// servers). `mc relay pair` refuses to run when it is present — defense in
+/// depth against an agent pairing a device on its own.
+pub const TOOL_PROCESS_ENV: &str = "MAHCODE_TOOL_PROCESS";
+
 /// Extension trait removing sensitive inherited variables from a command.
 pub trait ScrubSensitiveEnv {
     /// Removes every sensitive variable inherited from the daemon environment.
