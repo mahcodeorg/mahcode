@@ -124,7 +124,7 @@ function WorkspaceInner({
       <aside className={clsx('hidden w-72 shrink-0 border-r border-border bg-surface lg:flex', collapsed && 'lg:hidden')}>{sidebar}</aside>
 
       {/* Mobile drawer */}
-      <div className={clsx('fixed inset-0 z-40 lg:hidden', drawerOpen ? 'pointer-events-auto' : 'pointer-events-none')} aria-hidden={!drawerOpen}>
+      <div className={clsx('fixed inset-0 z-drawer lg:hidden', drawerOpen ? 'pointer-events-auto' : 'pointer-events-none')} aria-hidden={!drawerOpen}>
         <button
           type="button"
           aria-label="Close menu"

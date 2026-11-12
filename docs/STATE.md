@@ -1123,3 +1123,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Workspace: responsive sidebar/drawer of root sessions (search, project filter, live status), new-session dialog. Session view: subscribe→hydrate→replay, streaming markdown with highlighting, thinking blocks, tool cards, subagent links, retry/compaction/watchdog notices, question and permission prompts, steer-while-running with queue, stop, model picker (`PATCH selected_model`).
 - Not yet: subagent session inspector, slash commands, compact/watchdog/rename/delete actions, attachments, bundle code-splitting. API gaps noted: `/api/agents` empty, no per-parent child history endpoint, no usage summary endpoint.
 - Verification: `npm run build` clean, `npx vitest run` 22 passed, all files < 400 lines; smoke-tested read-only against the local daemon via the Vite proxy.
+
+## 2026-11-12 — Web client overlay stacking fix (Phase 11 Unit 3)
+
+- Root cause: the session header's `bg-bg/90 backdrop-blur` formed an un-indexed stacking context, so the model picker's `z-50` was trapped beneath the later, `relative` transcript; messages painted over the popover.
+- New portal-based `Popover` (`frontend/src/components/ui/Popover.tsx`) with viewport-clamped/flip placement (`src/lib/anchor.ts`), Escape/outside-click close, arrow-key navigation, bottom sheet under 640px. `Sheet` also portals. Named z-index scale in Tailwind (`header`, `drawer`, `popover`, `modal`); header now opaque.
+- Verification: `npm run build` clean, `npx vitest run` 26 passed (4 new placement tests); browser-checked header and composer pickers on a long transcript.

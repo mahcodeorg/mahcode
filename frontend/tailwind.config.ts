@@ -22,6 +22,13 @@ export default {
         success: token('success'),
         warn: token('warn'),
       },
+      // Layering scale: use these names instead of raw z-* numbers.
+      zIndex: {
+        header: '20',
+        drawer: '40',
+        popover: '50',
+        modal: '60',
+      },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],

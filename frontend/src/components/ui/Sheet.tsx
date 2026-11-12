@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IconButton } from './primitives';
 
 /** Modal dialog: bottom sheet on phones, centered card on wider screens. */
@@ -22,8 +23,9 @@ export function Sheet({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
+  // Portaled so a transformed ancestor (e.g. the mobile drawer) can't trap it.
+  return createPortal(
+    <div className="fixed inset-0 z-modal flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button type="button" aria-label="Close dialog" className="absolute inset-0 cursor-default bg-black/40" onClick={onClose} />
       <div className="relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl border border-border bg-surface shadow-xl sm:max-w-md sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-border py-1 pl-5 pr-2">
@@ -35,6 +37,7 @@ export function Sheet({
         <div className="scroll-thin flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="pb-safe border-t border-border px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

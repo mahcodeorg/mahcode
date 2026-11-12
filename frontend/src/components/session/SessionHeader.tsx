@@ -44,7 +44,7 @@ export function SessionHeader({
   const contextWindow = models.find((m) => m.id === model)?.contextWindowTokens;
   const total = usage.input_tokens + usage.output_tokens;
   return (
-    <header className="pt-safe shrink-0 border-b border-border bg-bg/90 backdrop-blur">
+    <header className="pt-safe relative z-header shrink-0 border-b border-border bg-bg">
       <div className="flex min-h-[56px] items-center gap-1 px-2 sm:px-3">
         <IconButton label="Open menu" onClick={onOpenMenu} className="lg:hidden">
           <Menu className="h-5 w-5" />

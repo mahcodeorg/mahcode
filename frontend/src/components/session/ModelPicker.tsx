@@ -1,8 +1,9 @@
 import { clsx } from 'clsx';
 import { Check, ChevronDown, Cpu, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { formatTokens } from '../../lib/format';
+import { Popover } from '../ui/Popover';
 
 export function groupModels(models: ModelInfo[], query: string): [string, ModelInfo[]][] {
   const term = query.trim().toLowerCase();
@@ -37,36 +38,38 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => groupModels(models, query), [models, query]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const close = useCallback(() => {
+    setOpen(false);
+    setQuery('');
+  }, []);
 
   const choose = (id: string) => {
     onChange(id);
-    setOpen(false);
-    setQuery('');
+    close();
+    triggerRef.current?.focus();
+  };
+
+  // Arrow keys move between the search field and the options.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
+    if (options.length === 0) return;
+    event.preventDefault();
+    const index = options.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'ArrowDown' ? (index + 1) % options.length : index <= 0 ? options.length - 1 : index - 1;
+    options[next]?.focus();
+    options[next]?.scrollIntoView({ block: 'nearest' });
   };
 
   return (
-    <div ref={rootRef} className={clsx('relative min-w-0', className)}>
+    <div className={clsx('min-w-0', className)}>
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? close() : setOpen(true))}
         aria-haspopup="listbox"
         aria-expanded={open}
         className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-raised hover:text-fg"
@@ -77,29 +80,23 @@ export function ModelPicker({
         <ChevronDown className="h-3.5 w-3.5 shrink-0" />
       </button>
       {open && (
-        <>
-          <div className="fixed inset-0 z-40 bg-black/30 sm:hidden" aria-hidden />
-          <div
-            className={clsx(
-              'pb-safe fixed inset-x-0 bottom-0 z-50 flex max-h-[70dvh] flex-col rounded-t-2xl border border-border bg-surface shadow-xl',
-              'sm:absolute sm:inset-x-auto sm:bottom-auto sm:max-h-[420px] sm:w-80 sm:rounded-xl sm:pb-0',
-              placement === 'up' ? 'sm:bottom-full sm:left-0 sm:mb-2' : 'sm:right-0 sm:top-full sm:mt-2',
-            )}
-          >
-            <div className="relative border-b border-border p-2">
+        <Popover anchorRef={triggerRef} onClose={close} side={placement} align={placement === 'up' ? 'start' : 'end'} label="Choose model">
+          <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+            <div className="relative shrink-0 border-b border-border p-2">
               <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
               <input
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search models"
+                aria-label="Search models"
                 className="min-h-[40px] w-full rounded-lg bg-bg pl-9 pr-3 text-[16px] placeholder:text-faint focus:outline-none sm:text-sm"
               />
             </div>
-            <div className="scroll-thin flex-1 overflow-y-auto p-1" role="listbox">
+            <div ref={listRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1" role="listbox" aria-label="Models">
               {groups.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted">No models</p>}
               {groups.map(([provider, list]) => (
-                <div key={provider} className="py-1">
+                <div key={provider} className="py-1" role="group" aria-label={provider}>
                   <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-faint">{provider}</div>
                   {list.map((model) => (
                     <button
@@ -108,7 +105,7 @@ export function ModelPicker({
                       role="option"
                       aria-selected={model.id === value}
                       onClick={() => choose(model.id)}
-                      className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised"
+                      className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
                     >
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm">{model.name}</span>
@@ -125,7 +122,7 @@ export function ModelPicker({
               ))}
             </div>
           </div>
-        </>
+        </Popover>
       )}
     </div>
   );
