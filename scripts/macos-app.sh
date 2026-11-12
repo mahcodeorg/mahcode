@@ -8,8 +8,9 @@ set -euo pipefail
 # Usage: ./scripts/macos-app.sh [--skip-web] [--install] [--dmg] [--test]
 #   --skip-web  reuse the existing frontend/dist instead of running `npm run build`
 #   --dmg       also produce target/macos/mahcode-<version>-arm64.dmg (drag-to-Applications)
-#   --install   copy the app to ~/Applications/mahcode.app and register it with
-#               LaunchServices (so mahcode:// links open it)
+#   --install   copy the app to /Applications/mahcode.app (or ~/Applications when
+#               /Applications is not writable; override with MAHCODE_APP_DIR) and
+#               register it with LaunchServices (Spotlight/Raycast, mahcode:// links)
 #   --test      build and run the Swift unit-test harness (macos/Tests), then exit
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -118,11 +119,21 @@ if [[ "$MAKE_DMG" -eq 1 ]]; then
 fi
 
 if [[ "$INSTALL" -eq 1 ]]; then
-    DEST="$HOME/Applications/mahcode.app"
+    APP_DIR="${MAHCODE_APP_DIR:-/Applications}"
+    if [[ -z "${MAHCODE_APP_DIR:-}" && ! -w "$APP_DIR" ]]; then
+        APP_DIR="$HOME/Applications"
+    fi
+    DEST="$APP_DIR/mahcode.app"
     echo "==> Installing to $DEST"
-    mkdir -p "$HOME/Applications"
+    mkdir -p "$APP_DIR"
+    if pgrep -f "$DEST/Contents/MacOS/mahcode" >/dev/null; then
+        echo "    note: mahcode is running; quit and reopen it to load the new build"
+    fi
     rm -rf "$DEST"
     ditto "$APP" "$DEST"
+    # Drop the build-tree copy from LaunchServices so links and launchers use the installed app.
+    "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
     "$LSREGISTER" -f "$DEST"
-    echo "==> Registered with LaunchServices (mahcode:// links open the installed app)"
+    mdimport "$DEST" >/dev/null 2>&1 || true
+    echo "==> Installed $DEST (launch it from Spotlight/Raycast as \"mahcode\")"
 fi

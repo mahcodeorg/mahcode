@@ -15,7 +15,7 @@ Xcode project. The bundle is about 1.2 MB: a 156 KB executable plus the bundled 
 ```sh
 ./scripts/macos-app.sh              # npm build + swiftc + bundle -> target/macos/mahcode.app
 ./scripts/macos-app.sh --skip-web   # reuse the existing frontend/dist
-./scripts/macos-app.sh --install    # also copy to ~/Applications and register mahcode:// links
+./scripts/macos-app.sh --install    # also copy to /Applications (Raycast/Spotlight) and register mahcode:// links
 ./scripts/macos-app.sh --dmg        # also write target/macos/mahcode-<version>-arm64.dmg (~0.5 MB)
 ./scripts/macos-app.sh --test       # run the Swift unit-test harness (macos/Tests)
 ```
