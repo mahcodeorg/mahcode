@@ -307,3 +307,15 @@ export const EMPTY_USAGE: TokenUsage = {
   cache_read_tokens: 0,
   cache_write_tokens: 0,
 };
+
+/** `GET /api/v1/relay/devices` row (relay design §6.4). */
+export interface RelayDevice {
+  id: string;
+  name: string;
+  platform: string;
+  fingerprint: string;
+  created_at: string | number;
+  last_seen_at: string | number | null;
+  /** The calling device. */
+  current: boolean;
+}

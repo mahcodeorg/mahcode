@@ -1,4 +1,5 @@
-// Async server repository: plain metadata in localStorage, tokens in a vault.
+// Async server repository: plain metadata in localStorage, tokens and relay
+// secrets (`mahcode.relay.v1.<id>`, design §8.1) in a vault.
 //
 // `loadAll` also migrates the plaintext tokens older builds kept inside the
 // server list: each one is written to the vault (remembered, matching the old
@@ -51,6 +52,10 @@ export function createServerRepo(meta: KeyValueStore | null, vault: TokenVault):
       const stored = await migrateLegacyTokens(meta, vault, loadServers(meta));
       return Promise.all(
         stored.map(async (server) => {
+          if (server.kind === 'relay') {
+            const relaySecrets = await vault.getRelaySecrets(server.id);
+            return relaySecrets ? { ...server, relaySecrets } : server;
+          }
           if (server.token || !server.hasToken) return server;
           const token = await vault.get(server.id);
           return token ? { ...server, token } : server;
@@ -62,6 +67,10 @@ export function createServerRepo(meta: KeyValueStore | null, vault: TokenVault):
       saveServers(meta, servers);
       if (!changed) return true;
       try {
+        if (changed.kind === 'relay') {
+          if (changed.relaySecrets) await vault.setRelaySecrets(changed.id, changed.relaySecrets);
+          return true;
+        }
         if (changed.token) await vault.set(changed.id, changed.token, Boolean(changed.rememberToken));
         else if (!changed.hasToken) await vault.remove(changed.id);
         return true;

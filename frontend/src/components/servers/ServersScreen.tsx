@@ -1,10 +1,11 @@
-import { CheckCircle2, Pencil, Plus, Server, Trash2, XCircle } from 'lucide-react';
-import { useState } from 'react';
-import { ApiClient } from '../../api/http';
-import { TOKEN_REJECTED_MESSAGE, getAuthState, throttledMessage } from '../../store/authState';
-import { needsToken, type ServerConfig, type ServerDraft } from '../../store/servers';
+import { CheckCircle2, Link2, Pencil, Plus, Server, Smartphone, Trash2, XCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { MISSING_PAIRING_MESSAGE, apiClientFor } from '../../api/transportFor';
+import { RELAY_REVOKED_MESSAGE, TOKEN_REJECTED_MESSAGE, getAuthState, throttledMessage } from '../../store/authState';
+import { isRelayServer, needsToken, type ServerConfig, type ServerDraft } from '../../store/servers';
 import { useAuthClock } from '../../session/useAuthState';
 import { Button, IconButton, Spinner } from '../ui/primitives';
+import { RelayDevices } from './RelayDevices';
 import { ServerForm } from './ServerForm';
 
 const NOT_REMEMBERED = 'This token is not remembered on this device. Enter it again to connect.';
@@ -19,6 +20,7 @@ export function ServersScreen({
   onUpdate,
   onDelete,
   onConnect,
+  onPair,
 }: {
   servers: ServerConfig[];
   storageWarning?: string | null;
@@ -26,10 +28,14 @@ export function ServersScreen({
   onUpdate: (id: string, draft: ServerDraft) => void;
   onDelete: (id: string) => void;
   onConnect: (server: ServerConfig, version: string) => void;
+  /** Open the relay pairing screen (scan QR / paste link). */
+  onPair: () => void;
 }) {
   const [editing, setEditing] = useState<ServerConfig | 'new' | null>(null);
   const [tokenPrompt, setTokenPrompt] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, Check>>({});
+  const [devicesOf, setDevicesOf] = useState<ServerConfig | null>(null);
+  const devicesApi = useMemo(() => (devicesOf ? apiClientFor(devicesOf) : null), [devicesOf]);
 
   const now = useAuthClock();
 
@@ -38,7 +44,15 @@ export function ServersScreen({
     setEditing(target);
   };
 
+  const fail = (server: ServerConfig, message: string) =>
+    setChecks((c) => ({ ...c, [server.id]: { state: 'error', message } }));
+
   const connect = async (server: ServerConfig) => {
+    if (isRelayServer(server)) {
+      // Relay entries have no token to re-enter: their credential is the pairing.
+      if (needsToken(server)) return fail(server, MISSING_PAIRING_MESSAGE);
+      if (getAuthState(server.id).kind === 'token_rejected') return fail(server, RELAY_REVOKED_MESSAGE);
+    }
     if (needsToken(server)) {
       // The token was not remembered on this device: ask for it again.
       edit(server, NOT_REMEMBERED);
@@ -56,7 +70,7 @@ export function ServersScreen({
     }
     setChecks((c) => ({ ...c, [server.id]: { state: 'checking' } }));
     try {
-      const health = await new ApiClient(server).health();
+      const health = await apiClientFor(server).health();
       setChecks((c) => ({ ...c, [server.id]: { state: 'ok', version: health.version } }));
       onConnect(server, health.version);
     } catch (error) {
@@ -81,16 +95,24 @@ export function ServersScreen({
 
         {servers.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border p-8 text-center">
-            <p className="mb-4 text-sm text-muted">No servers yet. Add the address of a running mahcode daemon.</p>
-            <Button variant="primary" onClick={() => edit('new')}>
-              <Plus className="h-4 w-4" /> Add server
-            </Button>
+            <p className="mb-4 text-sm text-muted">
+              No servers yet. Add the address of a running mahcode daemon, or pair with a computer through the relay.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="primary" onClick={() => edit('new')}>
+                <Plus className="h-4 w-4" /> Add server
+              </Button>
+              <Button variant="secondary" onClick={onPair}>
+                <Link2 className="h-4 w-4" /> Pair via relay
+              </Button>
+            </div>
           </div>
         ) : (
           <ul className="space-y-2">
             {servers.map((server) => {
               const check = checks[server.id];
               const auth = getAuthState(server.id, now);
+              const relayed = isRelayServer(server);
               return (
                 <li key={server.id} className="rounded-xl border border-border bg-surface">
                   <div className="flex items-center gap-1 pr-1">
@@ -107,15 +129,29 @@ export function ServersScreen({
                         {check?.state === 'error' && <XCircle className="h-4 w-4 text-danger" />}
                       </span>
                       <span className="truncate font-mono text-xs text-muted">
-                        {server.baseUrl}
-                        {server.token ? ' · token' : needsToken(server) ? ' · token required' : ''}
+                        {relayed ? (
+                          `via relay · ${hostOf(server.relay!.relayUrl)}`
+                        ) : (
+                          <>
+                            {server.baseUrl}
+                            {server.token ? ' · token' : needsToken(server) ? ' · token required' : ''}
+                          </>
+                        )}
                       </span>
-                      {auth.kind === 'token_rejected' && <span className="text-xs text-danger">{TOKEN_REJECTED_MESSAGE}</span>}
+                      {auth.kind === 'token_rejected' && (
+                        <span className="text-xs text-danger">{relayed ? RELAY_REVOKED_MESSAGE : TOKEN_REJECTED_MESSAGE}</span>
+                      )}
                       {auth.kind === 'throttled' && <span className="text-xs text-warn">{throttledMessage(auth.until, now)}</span>}
                     </button>
-                    <IconButton label={`Edit ${server.name}`} onClick={() => edit(server)}>
-                      <Pencil className="h-4 w-4" />
-                    </IconButton>
+                    {relayed ? (
+                      <IconButton label={`Paired devices of ${server.name}`} onClick={() => setDevicesOf(server)}>
+                        <Smartphone className="h-4 w-4" />
+                      </IconButton>
+                    ) : (
+                      <IconButton label={`Edit ${server.name}`} onClick={() => edit(server)}>
+                        <Pencil className="h-4 w-4" />
+                      </IconButton>
+                    )}
                     <IconButton
                       label={`Delete ${server.name}`}
                       onClick={() => {
@@ -131,14 +167,21 @@ export function ServersScreen({
                 </li>
               );
             })}
-            <li>
-              <Button variant="ghost" className="w-full justify-start" onClick={() => edit('new')}>
+            <li className="flex flex-wrap gap-1">
+              <Button variant="ghost" className="flex-1 justify-start" onClick={() => edit('new')}>
                 <Plus className="h-4 w-4" /> Add server
+              </Button>
+              <Button variant="ghost" className="flex-1 justify-start" onClick={onPair}>
+                <Link2 className="h-4 w-4" /> Pair via relay
               </Button>
             </li>
           </ul>
         )}
       </div>
+
+      {devicesOf && devicesApi && (
+        <RelayDevices api={devicesApi} serverName={devicesOf.name} onClose={() => setDevicesOf(null)} />
+      )}
 
       {editing && (
         <ServerForm
@@ -154,4 +197,12 @@ export function ServersScreen({
       )}
     </div>
   );
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }

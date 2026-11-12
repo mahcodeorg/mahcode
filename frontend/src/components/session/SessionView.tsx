@@ -192,7 +192,7 @@ export function SessionView({
         onExpandSidebar={onExpandSidebar}
       />
       {auth && auth.state.kind !== 'ok' ? (
-        <AuthNotice state={auth.state} now={auth.now} onEditServer={onEditServer} />
+        <AuthNotice state={auth.state} now={auth.now} relay={server.kind === 'relay'} onEditServer={onEditServer} />
       ) : connection !== 'open' && (
         <div className="flex items-center justify-center gap-2 border-b border-warn/30 bg-warn/10 px-3 py-1.5 text-xs text-fg">
           <WifiOff className="h-3.5 w-3.5 text-warn" />

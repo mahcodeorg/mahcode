@@ -12,9 +12,9 @@
 //   `Retry-After` expires (see `store/authState`). Network errors back off.
 
 import type { ClientCommand, ServerMessage } from './types';
-import { ApiClient, wsUrlFor } from './http';
-import { canSendToken } from '../store/tokenPolicy';
+import { ApiClient } from './http';
 import { authKey, getAuthState } from '../store/authState';
+import { DirectTransport, SOCKET_OPEN, type Transport, type VirtualSocket } from './transport';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
 
@@ -34,10 +34,12 @@ export interface SocketOptions {
    * Defaults to `GET /api/health` (same protection as `/api/ws`).
    */
   probe?: () => Promise<unknown>;
+  /** Defaults to a direct WebSocket; relay servers pass their `RelayTransport`. */
+  transport?: Transport;
 }
 
 export class MahcodeSocket {
-  private ws: WebSocket | null = null;
+  private ws: VirtualSocket | null = null;
   private state: ConnectionState = 'closed';
   private attempt = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -48,18 +50,17 @@ export class MahcodeSocket {
   private readonly stateListeners = new Set<StateListener>();
   private probing = false;
   private lastProbeAt = -Infinity;
-  private readonly url: string;
-  private readonly token: string | undefined;
+  private readonly transport: Transport;
   private readonly authKey: string;
   private readonly probe: () => Promise<unknown>;
 
   constructor(baseUrl: string, token?: string, options: SocketOptions = {}) {
-    this.url = wsUrlFor(baseUrl);
-    // The token travels only in the `mahcode.bearer.` subprotocol (never in the
-    // URL) and only over wss:// or to loopback.
-    this.token = token && canSendToken(this.url) ? token : undefined;
+    // Direct: the token travels only in the `mahcode.bearer.` subprotocol (never
+    // in the URL) and only over wss:// or to loopback. Relay: no bearer at all.
+    this.transport = options.transport ?? new DirectTransport({ baseUrl, token });
     this.authKey = authKey({ id: options.serverId, baseUrl });
-    this.probe = options.probe ?? (() => new ApiClient({ id: options.serverId, baseUrl, token }).health());
+    this.probe =
+      options.probe ?? (() => new ApiClient({ id: options.serverId, baseUrl, token }, this.transport).health());
   }
 
   get connectionState(): ConnectionState {
@@ -70,11 +71,9 @@ export class MahcodeSocket {
     if (this.disposed || this.ws || this.probing) return;
     if (this.authBlocked()) return;
     this.setState('connecting');
-    let socket: WebSocket;
+    let socket: VirtualSocket;
     try {
-      socket = this.token
-        ? new WebSocket(this.url, ['mahcode.v1', `mahcode.bearer.${this.token}`])
-        : new WebSocket(this.url);
+      socket = this.transport.openSocket('/api/ws', ['mahcode.v1']);
     } catch {
       this.onFailure();
       return;
@@ -89,7 +88,7 @@ export class MahcodeSocket {
       }
       this.pingTimer = setInterval(() => this.rawSend({ command: 'ping' }), PING_INTERVAL_MS);
     };
-    socket.onmessage = (event: MessageEvent) => {
+    socket.onmessage = (event) => {
       if (typeof event.data !== 'string') return;
       let message: ServerMessage;
       try {
@@ -156,7 +155,7 @@ export class MahcodeSocket {
   }
 
   private rawSend(command: ClientCommand): boolean {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (!this.ws || this.ws.readyState !== SOCKET_OPEN) return false;
     try {
       this.ws.send(JSON.stringify(command));
       return true;

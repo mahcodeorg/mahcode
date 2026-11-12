@@ -1,6 +1,12 @@
 import { clsx } from 'clsx';
 import { KeyRound, ShieldAlert } from 'lucide-react';
-import { TOKEN_REJECTED_MESSAGE, formatRetryIn, throttledMessage, type AuthState } from '../../store/authState';
+import {
+  RELAY_REVOKED_MESSAGE,
+  TOKEN_REJECTED_MESSAGE,
+  formatRetryIn,
+  throttledMessage,
+  type AuthState,
+} from '../../store/authState';
 
 /** Short status text for compact places (sidebar footer, server list). */
 export function authStatusText(state: AuthState, now: number): string | null {
@@ -17,11 +23,14 @@ export function AuthNotice({
   state,
   now,
   onEditServer,
+  relay = false,
   className,
 }: {
   state: AuthState;
   now: number;
   onEditServer?: () => void;
+  /** Relay server: the device was revoked; the action is "Pair again". */
+  relay?: boolean;
   className?: string;
 }) {
   if (state.kind === 'ok') return null;
@@ -36,10 +45,10 @@ export function AuthNotice({
       )}
     >
       {rejected ? <KeyRound className="h-3.5 w-3.5 text-danger" /> : <ShieldAlert className="h-3.5 w-3.5 text-warn" />}
-      <span>{rejected ? TOKEN_REJECTED_MESSAGE : throttledMessage(state.until, now)}</span>
+      <span>{rejected ? (relay ? RELAY_REVOKED_MESSAGE : TOKEN_REJECTED_MESSAGE) : throttledMessage(state.until, now)}</span>
       {rejected && onEditServer && (
         <button type="button" className="font-medium underline" onClick={onEditServer}>
-          Update token
+          {relay ? 'Pair again' : 'Update token'}
         </button>
       )}
     </div>

@@ -6,7 +6,7 @@
 // picks which one a token lands in; it is always removed from the other.
 // Token values are never logged.
 
-import type { KeyValueStore } from './servers';
+import type { KeyValueStore, RelaySecrets } from './servers';
 
 /** Minimal async key/value backend. */
 export interface AsyncKeyValue {
@@ -20,11 +20,28 @@ export interface TokenVault {
   /** Rejects when the token could not be written. */
   set(serverId: string, token: string, remember: boolean): Promise<void>;
   remove(serverId: string): Promise<void>;
+  /** Relay secrets (`{clientToken, devicePrivateKey}`), always persistent. */
+  getRelaySecrets(serverId: string): Promise<RelaySecrets | null>;
+  /** Rejects when the secrets could not be written. */
+  setRelaySecrets(serverId: string, secrets: RelaySecrets): Promise<void>;
 }
 
 export const TOKEN_KEY_PREFIX = 'mahcode.token.v1.';
+export const RELAY_KEY_PREFIX = 'mahcode.relay.v1.';
 
 const keyFor = (serverId: string) => TOKEN_KEY_PREFIX + serverId;
+const relayKeyFor = (serverId: string) => RELAY_KEY_PREFIX + serverId;
+
+function parseRelaySecrets(raw: string | null): RelaySecrets | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof value.clientToken !== 'string' || typeof value.devicePrivateKey !== 'string') return null;
+    return { clientToken: value.clientToken, devicePrivateKey: value.devicePrivateKey };
+  } catch {
+    return null;
+  }
+}
 
 /** Wraps a synchronous Web Storage-like store; `null` behaves as always empty. */
 export function asyncStore(store: KeyValueStore | null): AsyncKeyValue {
@@ -78,7 +95,20 @@ export function createTokenVault(persistent: AsyncKeyValue, ephemeral: AsyncKeyV
     },
     async remove(serverId) {
       const key = keyFor(serverId);
-      await Promise.all([quietRemove(ephemeral, key), quietRemove(persistent, key)]);
+      const relayKey = relayKeyFor(serverId);
+      await Promise.all([
+        quietRemove(ephemeral, key),
+        quietRemove(persistent, key),
+        quietRemove(ephemeral, relayKey),
+        quietRemove(persistent, relayKey),
+      ]);
+    },
+    async getRelaySecrets(serverId) {
+      return parseRelaySecrets(await quietGet(persistent, relayKeyFor(serverId)));
+    },
+    async setRelaySecrets(serverId, secrets) {
+      const value = JSON.stringify({ clientToken: secrets.clientToken, devicePrivateKey: secrets.devicePrivateKey });
+      await persistent.setItem(relayKeyFor(serverId), value);
     },
   };
 }

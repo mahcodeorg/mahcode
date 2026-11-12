@@ -1,7 +1,8 @@
 import { clsx } from 'clsx';
 import { Menu, MessageSquarePlus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ApiClient } from '../../api/http';
+import type { ApiClient } from '../../api/http';
+import { apiClientFor, transportFor } from '../../api/transportFor';
 import type { SessionRecord } from '../../api/types';
 import { MahcodeSocket, type ConnectionState } from '../../api/ws';
 import { copyText } from '../../lib/clipboard';
@@ -13,6 +14,7 @@ import { useAuthState } from '../../session/useAuthState';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
 import type { ServerConfig, ServerDraft } from '../../store/servers';
 import { AuthNotice } from '../servers/AuthNotice';
+import { RelayDevices } from '../servers/RelayDevices';
 import { ServerForm } from '../servers/ServerForm';
 import { SessionView } from '../session/SessionView';
 import { Button, IconButton, Spinner } from '../ui/primitives';
@@ -33,14 +35,16 @@ interface WorkspaceProps {
   onSwitchServer: () => void;
   /** Save edits to this server (e.g. a replacement token); reconnects with them. */
   onUpdateServer: (draft: ServerDraft) => void;
+  /** Open the relay pairing screen (a relay server whose access was revoked). */
+  onPair?: () => void;
 }
 
-export function Workspace({ server, version, onSwitchServer, onUpdateServer }: WorkspaceProps) {
-  const api = useMemo(() => new ApiClient(server), [server]);
+export function Workspace({ server, version, onSwitchServer, onUpdateServer, onPair }: WorkspaceProps) {
+  const api = useMemo(() => apiClientFor(server), [server]);
   const [socket, setSocket] = useState<MahcodeSocket | null>(null);
 
   useEffect(() => {
-    const next = new MahcodeSocket(server.baseUrl, server.token, { serverId: server.id });
+    const next = new MahcodeSocket(server.baseUrl, server.token, { serverId: server.id, transport: transportFor(server) });
     next.connect();
     setSocket(next);
     const onVisible = () => {
@@ -70,6 +74,7 @@ export function Workspace({ server, version, onSwitchServer, onUpdateServer }: W
       version={version}
       onSwitchServer={onSwitchServer}
       onUpdateServer={onUpdateServer}
+      onPair={onPair}
     />
   );
 }
@@ -81,6 +86,7 @@ function WorkspaceInner({
   version,
   onSwitchServer,
   onUpdateServer,
+  onPair,
 }: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
   const data = useWorkspaceData(api, socket);
   const [activeId, setActiveId] = useState<string | null>(sessionFromHash);
@@ -91,10 +97,15 @@ function WorkspaceInner({
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
   const auth = useAuthState(server.id);
   const [editingServer, setEditingServer] = useState(false);
+  const relayed = server.kind === 'relay';
+  const revoked = relayed && auth.state.kind === 'token_rejected';
+  // Relay servers have no token form: a revoked device pairs again, otherwise
+  // "edit" shows the machine's paired devices.
   const editServer = useCallback(() => {
     setDrawerOpen(false);
-    setEditingServer(true);
-  }, []);
+    if (revoked && onPair) onPair();
+    else setEditingServer(true);
+  }, [revoked, onPair]);
 
   useEffect(() => socket.onState((state) => setConnection(state)), [socket]);
 
@@ -257,7 +268,7 @@ function WorkspaceInner({
           />
         ) : (
           <EmptyState
-            notice={<AuthNotice state={auth.state} now={auth.now} onEditServer={editServer} />}
+            notice={<AuthNotice state={auth.state} now={auth.now} relay={relayed} onEditServer={editServer} />}
             onMenu={() => setDrawerOpen(true)}
             onExpand={collapsed ? () => setCollapsed(false) : undefined}
             onNew={() => setCreating('session')}
@@ -276,7 +287,8 @@ function WorkspaceInner({
           onProjectCreated={data.refresh}
         />
       )}
-      {editingServer && (
+      {editingServer && relayed && <RelayDevices api={api} serverName={server.name} onClose={() => setEditingServer(false)} />}
+      {editingServer && !relayed && (
         <ServerForm
           initial={server}
           notice={auth.state.kind === 'token_rejected' ? 'The server rejected this token. Enter a valid token to reconnect.' : undefined}

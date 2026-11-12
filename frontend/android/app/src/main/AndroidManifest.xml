@@ -27,7 +27,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Relay pairing links (mahcode://pair?...): open the in-app pairing
+                 screen pre-filled; pairing still requires a tap in the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mahcode" android:host="pair" />
+            </intent-filter>
+
         </activity>
+
+        <!-- ML Kit code scanner UI for "Scan QR" (relay pairing). -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -43,4 +55,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- QR scanning for relay pairing (@capacitor-mlkit/barcode-scanning). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

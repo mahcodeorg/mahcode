@@ -21,6 +21,28 @@ export interface ServerConfig {
   rememberToken?: boolean;
   /** A token was configured; when `token` is missing it must be re-entered. */
   hasToken?: boolean;
+  /** Absent = direct connection to `baseUrl`. */
+  kind?: 'direct' | 'relay';
+  /** Non-secret relay routing data (relay servers only). */
+  relay?: RelayInfo;
+  /** Runtime only, like `token`: lives in the token vault, never in the list. */
+  relaySecrets?: RelaySecrets;
+}
+
+/** Plain-storage part of a relay server entry (design §8.1). */
+export interface RelayInfo {
+  relayUrl: string;
+  machineId: string;
+  /** Daemon static public key, base64url. */
+  daemonKey: string;
+  deviceId: string;
+}
+
+/** Secret part of a relay server entry, kept in the token vault. */
+export interface RelaySecrets {
+  clientToken: string;
+  /** X25519 private key of this device for this machine, base64url. */
+  devicePrivateKey: string;
 }
 
 export interface ServerDraft {
@@ -75,9 +97,23 @@ export function validateDraft(draft: ServerDraft): string | null {
   return null;
 }
 
+function isRelayInfo(value: unknown): value is RelayInfo {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.relayUrl === 'string' &&
+    typeof v.machineId === 'string' &&
+    typeof v.daemonKey === 'string' &&
+    typeof v.deviceId === 'string'
+  );
+}
+
 function isServerConfig(value: unknown): value is ServerConfig {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
+  if (v.kind !== undefined && v.kind !== 'direct' && v.kind !== 'relay') return false;
+  if (v.kind === 'relay' && !isRelayInfo(v.relay)) return false;
+  if (v.kind !== 'relay' && v.relay !== undefined) return false;
   return (
     typeof v.id === 'string' &&
     typeof v.name === 'string' &&
@@ -104,9 +140,44 @@ export function loadServers(store: KeyValueStore | null): ServerConfig[] {
   }
 }
 
-/** Tokens are stripped: only metadata (name, URL, flags) goes to plain storage. */
-export function stripToken({ token: _token, ...meta }: ServerConfig): ServerConfig {
+/** Secrets are stripped: only metadata (name, URL, flags) goes to plain storage. */
+export function stripToken({ token: _token, relaySecrets: _secrets, ...meta }: ServerConfig): ServerConfig {
   return meta;
+}
+
+export function isRelayServer(server: ServerConfig): server is ServerConfig & { kind: 'relay'; relay: RelayInfo } {
+  return server.kind === 'relay' && server.relay !== undefined;
+}
+
+/** Display base URL of a relay entry: `<relayUrl>/v1/connect/<machineId>`. */
+export function relayBaseUrl(relayUrl: string, machineId: string): string {
+  return `${relayUrl.replace(/\/+$/, '')}/v1/connect/${machineId}`;
+}
+
+/**
+ * Adds a freshly paired relay server, or replaces the entry for the same
+ * machine on the same relay (re-pairing keeps the id and list position).
+ */
+export function upsertRelayServer(
+  servers: ServerConfig[],
+  entry: { name: string; relay: RelayInfo; secrets: RelaySecrets },
+  id = newId(),
+): { servers: ServerConfig[]; server: ServerConfig } {
+  const existing = servers.find(
+    (s) => isRelayServer(s) && s.relay.machineId === entry.relay.machineId && s.relay.relayUrl === entry.relay.relayUrl,
+  );
+  const server: ServerConfig = {
+    id: existing?.id ?? id,
+    name: entry.name,
+    baseUrl: relayBaseUrl(entry.relay.relayUrl, entry.relay.machineId),
+    kind: 'relay',
+    relay: entry.relay,
+    hasToken: true,
+    rememberToken: true,
+    relaySecrets: entry.secrets,
+  };
+  const next = existing ? servers.map((s) => (s.id === existing.id ? server : s)) : [...servers, server];
+  return { servers: next, server };
 }
 
 export function saveServers(store: KeyValueStore | null, servers: ServerConfig[]): boolean {
@@ -133,6 +204,7 @@ function fromDraft(id: string, draft: ServerDraft): ServerConfig {
 
 /** True when a token was configured but is not available in this session. */
 export function needsToken(server: ServerConfig): boolean {
+  if (server.kind === 'relay') return !server.relaySecrets;
   return Boolean(server.hasToken) && !server.token;
 }
 
@@ -141,7 +213,12 @@ export function addServer(servers: ServerConfig[], draft: ServerDraft, id = newI
 }
 
 export function updateServer(servers: ServerConfig[], id: string, draft: ServerDraft): ServerConfig[] {
-  return servers.map((server) => (server.id === id ? fromDraft(id, draft) : server));
+  return servers.map((server) => {
+    if (server.id !== id) return server;
+    // A relay entry has no editable URL or token: only its name changes.
+    if (server.kind === 'relay') return { ...server, name: draft.name.trim() || server.name };
+    return fromDraft(id, draft);
+  });
 }
 
 export function removeServer(servers: ServerConfig[], id: string): ServerConfig[] {

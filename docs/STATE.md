@@ -1209,3 +1209,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 ## 2026-11-12 — Relay design doc (Phase 12 Unit 12.3)
 
 - `docs/plans/phase12-relay-design.md`: relay-server subcommand, tunnel framing, Noise IK (prologue, chunking, cross-language vectors), inner JSON protocol, pairing with typed 6-digit code derived from handshake hash + fingerprint, internal loopback relay token with relay-caller restrictions, client-token hash sync, close codes, schemas, threat model, units 12.4–12.7.
+
+## 2026-11-12 — Frontend relay client and pairing (Phase 12 Unit 12.5)
+
+- `frontend/src/relay/`: Noise IK (noble curves 1.9.7 / ciphers 1.3.0 / hashes 1.8.0), chunked framing, secure socket, multiplexed `RelayChannel`, virtual WebSocket, pairing (link parse, gate hash, SAS code + fingerprint). Cross-language vectors from `crates/mahcode-server/tests/fixtures/noise_ik_vectors.json` pass.
+- `api/transport.ts` + `relayTransport.ts`: ApiClient/WS run over the relay for `kind: "relay"` servers; close codes map to auth state (4401/4403 revoked, 4429 throttled).
+- UI: Pair screen (QR scan via `@capacitor-mlkit/barcode-scanning` 7.5.0, paste link, `mahcode://pair` deep link via `@capacitor/app` 7.1.2 — always requires tapping Pair), auto-add "<name> (via relay)", Paired devices list/revoke. Relay secrets in secure storage (`mahcode.relay.v1.<id>`).
+- Verification: `npm run build` clean, `npx vitest run` 189 passed, `cap sync` + `assembleDebug` OK.

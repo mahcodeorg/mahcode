@@ -1,16 +1,16 @@
-// REST client for one mahcode daemon.
+// REST client for one mahcode daemon, over a direct or relay `Transport`.
 
 import type { ServerConfig } from '../store/servers';
-import { TOKEN_TRANSPORT_MESSAGE, canSendToken } from '../store/tokenPolicy';
 import {
   TOKEN_REJECTED_MESSAGE,
   authKey,
-  getAuthState,
   markThrottled,
   markTokenRejected,
   parseRetryAfter,
   throttledMessage,
 } from '../store/authState';
+import { ApiError, authBlockedError } from './errors';
+import { DirectTransport, type Transport } from './transport';
 import type {
   CancelResponse,
   CreateProjectRequest,
@@ -19,60 +19,45 @@ import type {
   MessageRecord,
   ModelInfo,
   ProjectRecord,
+  RelayDevice,
   SessionRecord,
   UpdateSessionRequest,
 } from './types';
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
+export { ApiError, authBlockedError } from './errors';
+export { wsUrlFor } from './transport';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-/** Error thrown locally, without a request, while the server's auth state blocks traffic. */
-export function authBlockedError(key: string, now = Date.now()): ApiError | null {
-  const state = getAuthState(key, now);
-  if (state.kind === 'token_rejected') return new ApiError(TOKEN_REJECTED_MESSAGE, 401);
-  if (state.kind === 'throttled') return new ApiError(throttledMessage(state.until, now), 429);
-  return null;
-}
-
 export class ApiClient {
   private readonly authKey: string;
+  private readonly transport: Transport;
+  private readonly rejectedMessage: string;
 
-  constructor(private readonly server: Pick<ServerConfig, 'baseUrl' | 'token'> & { id?: string }) {
+  constructor(server: Pick<ServerConfig, 'baseUrl' | 'token'> & { id?: string }, transport?: Transport) {
     this.authKey = authKey(server);
+    this.transport = transport ?? new DirectTransport(server);
+    this.rejectedMessage = this.transport.rejectedMessage ?? TOKEN_REJECTED_MESSAGE;
   }
 
   private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
     // A rejected token or an active throttle: every further request would only
     // extend the daemon's per-IP lockout, so fail locally instead.
-    const blocked = authBlockedError(this.authKey);
+    const blocked = authBlockedError(this.authKey, Date.now(), this.rejectedMessage);
     if (blocked) throw blocked;
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (this.server.token) {
-      // Defense in depth: never send the token over cleartext to a remote host.
-      if (!canSendToken(this.server.baseUrl)) throw new ApiError(TOKEN_TRANSPORT_MESSAGE, 0);
-      headers.Authorization = `Bearer ${this.server.token}`;
-    }
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let response: Response;
+    let response: Awaited<ReturnType<Transport['request']>>;
     try {
-      response = await fetch(`${this.server.baseUrl}${path}`, {
-        method,
+      response = await this.transport.request(method, path, {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       const reason = controller.signal.aborted ? 'request timed out' : (error as Error).message || 'network error';
       throw new ApiError(`Cannot reach server (${reason})`, 0);
     } finally {
@@ -85,20 +70,20 @@ export class ApiClient {
     }
     if (response.status === 401) {
       markTokenRejected(this.authKey);
-      throw new ApiError(TOKEN_REJECTED_MESSAGE, 401);
+      throw new ApiError(this.rejectedMessage, 401);
     }
-    if (!response.ok) {
-      let detail = response.statusText;
+    const text = await response.text().catch(() => '');
+    if (response.status < 200 || response.status >= 300) {
+      let detail = '';
       try {
-        const data = (await response.json()) as { error?: string; message?: string };
-        detail = data.message ?? data.error ?? detail;
+        const data = JSON.parse(text) as { error?: string; message?: string };
+        detail = data.message ?? data.error ?? '';
       } catch {
         /* non-JSON error body */
       }
       throw new ApiError(`${response.status} ${detail}`.trim(), response.status);
     }
     if (response.status === 204) return undefined as T;
-    const text = await response.text();
     return (text ? JSON.parse(text) : undefined) as T;
   }
 
@@ -150,14 +135,13 @@ export class ApiClient {
   refreshModels(): Promise<{ refreshed: boolean; modelCount: number; warning?: string | null }> {
     return this.request('POST', '/api/models/refresh', undefined, 60_000);
   }
-}
 
-/** `ws(s)://host/api/ws` derived from the HTTP base URL. */
-export function wsUrlFor(baseUrl: string): string {
-  const url = new URL(baseUrl);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/api/ws`;
-  url.search = '';
-  url.hash = '';
-  return url.toString();
+  /** Devices paired through the relay (§6.4); works locally and over the relay. */
+  listRelayDevices(): Promise<RelayDevice[]> {
+    return this.request('GET', '/api/v1/relay/devices');
+  }
+
+  revokeRelayDevice(id: string): Promise<void> {
+    return this.request('DELETE', `/api/v1/relay/devices/${encodeURIComponent(id)}`);
+  }
 }

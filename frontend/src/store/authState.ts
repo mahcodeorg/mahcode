@@ -113,6 +113,9 @@ export function formatRetryIn(until: number, now = Date.now()): string {
 
 export const TOKEN_REJECTED_MESSAGE = 'Token rejected — update the token';
 
+/** Relay servers: the daemon or relay refused this device (close 4401/4403). */
+export const RELAY_REVOKED_MESSAGE = "This device's access was revoked. Pair again.";
+
 export function throttledMessage(until: number, now = Date.now()): string {
   return `Too many failed attempts — ${formatRetryIn(until, now)}`;
 }
