@@ -1205,3 +1205,7 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 
 - Deployed to oracle/mahcode. Helm upgrade hit a server-side-apply conflict on `mahcode-config` (a hand-applied ConfigMap carried the WireLLM key in plaintext plus an extra model). Chart now renders model names from `wirellm.models` values and never contains provider keys (key comes from the mounted secret file); upgraded with `--force-conflicts`.
 - Verified in pod: PID 1 Uid/Gid 1000, no supplementary groups; as uid 1000 `/proc/1/environ` and `/run/secrets/mahcode/api-token` are denied and no secret env vars are present; `/api/health` 200 with token; model discovery works.
+
+## 2026-11-12 — Relay design doc (Phase 12 Unit 12.3)
+
+- `docs/plans/phase12-relay-design.md`: relay-server subcommand, tunnel framing, Noise IK (prologue, chunking, cross-language vectors), inner JSON protocol, pairing with typed 6-digit code derived from handshake hash + fingerprint, internal loopback relay token with relay-caller restrictions, client-token hash sync, close codes, schemas, threat model, units 12.4–12.7.
