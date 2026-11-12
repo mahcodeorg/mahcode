@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptOnEnter, COMMAND_CATALOG, filterCommands, parseSlashCommand, parseWatchdogArg, suggestionQuery } from './commands';
+import { resolveSelection, acceptOnEnter, COMMAND_CATALOG, filterCommands, parseSlashCommand, parseWatchdogArg, suggestionQuery } from './commands';
 
 const names = (list: { command: string }[]) => list.map((s) => s.command);
 
@@ -67,5 +67,30 @@ describe('enter behavior', () => {
     expect(parseWatchdogArg('off')).toBe(false);
     expect(parseWatchdogArg('')).toBeNull();
     expect(parseWatchdogArg('toggle')).toBeNull();
+  });
+});
+
+describe('resolveSelection (regression: Enter must never run a stale row such as /delete)', () => {
+  it('resets to the top match whenever the query changes', () => {
+    const deleteRow = filterCommands('').findIndex((s) => s.command === '/delete');
+    const stale = { query: '', index: deleteRow };
+    expect(resolveSelection(stale, '', 11)).toBe(deleteRow);
+    const compact = filterCommands('compact');
+    const index = resolveSelection(stale, 'compact', compact.length);
+    expect(compact[index]?.command).toBe('/compact');
+  });
+
+  it('clamps to the list and handles empty lists', () => {
+    expect(resolveSelection({ query: 'm', index: 9 }, 'm', 2)).toBe(1);
+    expect(resolveSelection({ query: 'm', index: -3 }, 'm', 2)).toBe(0);
+    expect(resolveSelection({ query: 'zz', index: 4 }, 'zz', 0)).toBe(0);
+  });
+
+  it('every typed command name selects itself on Enter', () => {
+    for (const s of COMMAND_CATALOG) {
+      const query = s.command.slice(1);
+      const matches = filterCommands(query);
+      expect(matches[resolveSelection({ query: null, index: 4 }, query, matches.length)]?.command).toBe(s.command);
+    }
   });
 });

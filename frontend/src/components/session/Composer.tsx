@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { ArrowUp, Square } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { acceptOnEnter, filterCommands, suggestionQuery, type CommandSuggestion } from '../../lib/commands';
+import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
 import { SlashMenu } from './SlashMenu';
 
 const MAX_HEIGHT_PX = 240;
@@ -46,14 +46,18 @@ export function Composer({
   });
   const ref = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState(0);
+  // Selection is keyed by the query it was made for, so a new query always
+  // starts at the top match — no effect race where Enter runs a stale row.
+  const [selection, setSelection] = useState<SlashSelection>({ query: null, index: 0 });
   const [menuDismissed, setMenuDismissed] = useState(false);
   const query = onCommand ? suggestionQuery(text) : null;
   const matches = useMemo(() => (query === null ? [] : filterCommands(query)), [query]);
   const menuOpen = query !== null && !menuDismissed && !disabled;
 
   // New query → highlight the top match again (TUI refresh_suggestions).
-  useEffect(() => setSelected(0), [query]);
+  const selected = resolveSelection(selection, query, matches.length);
+  const setSelected = (next: number | ((i: number) => number)) =>
+    setSelection({ query, index: typeof next === 'function' ? next(selected) : next });
   useEffect(() => {
     if (query === null) setMenuDismissed(false);
   }, [query]);

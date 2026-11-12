@@ -105,3 +105,15 @@ export function parseWatchdogArg(arg: string): boolean | null {
 export function acceptOnEnter(suggestion: CommandSuggestion): { prefill: string } | { execute: string } {
   return suggestion.prefillOnEnter ? { prefill: `${suggestion.command} ` } : { execute: suggestion.command };
 }
+
+/** Highlighted row, remembered together with the query it was chosen for. */
+export interface SlashSelection {
+  query: string | null;
+  index: number;
+}
+
+/** Index Enter/Tab act on: top match for a new query, clamped to the list otherwise. */
+export function resolveSelection(selection: SlashSelection, query: string | null, count: number): number {
+  if (count <= 0 || selection.query !== query) return 0;
+  return Math.min(Math.max(0, selection.index), count - 1);
+}

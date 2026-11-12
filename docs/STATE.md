@@ -1149,3 +1149,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Slash commands (Unit 7): TUI-identical catalog (`/new`, `/model(s)`, `/compact`, `/watchdog on|off`, `/rename`, `/sessions`, `/delete`, `/clear`, `/refresh-models`, `/refresh-providers`, `/help`, `/exit`) with popover, prefix/alias filtering, immediate vs prefill behavior. Telemetry chip (context ring with compaction tick, watchdog eye) opens a popover/sheet or pinned right panel with context, tokens, compaction, watchdog toggle, session details; math mirrors `telemetry.rs`.
 - Diff cards (Unit 8): edit/multiedit/write/patch tool cards render git-style unified diffs (Myers, 3-line context hunks, word-level highlights, highlight.js by extension, TUI diff colors, show-more cap, Raw toggle, error-first layout); shell/read/grep summaries.
 - Verification: `npm run build` clean, `npx vitest run` 104 passed (13 files); each feature browser-checked against the local daemon using throwaway sessions only.
+
+## 2026-11-12 — Slash menu stale-highlight fix (Phase 11 Unit 9)
+
+- Slash popover rows set the highlight on `pointerenter`, so a menu opening under a resting cursor could preselect `/delete` and a fast Enter would run it. Highlight now moves only on real pointer movement and is keyed to the query (`resolveSelection` in `frontend/src/lib/commands.ts`); new queries reset to the top match.
+- Verification: `npm run build` clean, `npx vitest run` 107 passed (new regression tests: stale highlight reset, clamping, every command's full name + Enter runs that command).

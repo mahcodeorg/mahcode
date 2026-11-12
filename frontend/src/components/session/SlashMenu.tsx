@@ -39,7 +39,9 @@ export function SlashMenu({
             // Keep focus in the composer textarea while picking.
             onPointerDown={(e) => e.preventDefault()}
             onMouseDown={(e) => e.preventDefault()}
-            onPointerEnter={() => onHover(index)}
+            // Only real pointer movement selects: a menu appearing under a resting
+            // cursor must not move the highlight (Enter would run that row).
+            onPointerMove={() => index !== selected && onHover(index)}
             onClick={() => onPick(s)}
             className={clsx(
               'flex min-h-[40px] cursor-pointer items-baseline gap-3 rounded-lg px-3 py-2',
