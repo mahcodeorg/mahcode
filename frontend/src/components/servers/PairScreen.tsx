@@ -10,7 +10,7 @@ import {
   type PairingLink,
   type PairingResult,
 } from '../../relay/pairing';
-import { isNativePlatform } from '../../store/platformVault';
+import { currentPlatform } from '../../lib/platform';
 import { Button, Field, Spinner, inputClass } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
 import { QrScanButton } from './QrScanButton';
@@ -23,8 +23,10 @@ type Step =
   | { kind: 'success'; name: string }
   | { kind: 'failed'; message: string };
 
+const DEVICE_NAMES = { android: 'Android phone', macos: 'Mac', web: 'Web browser' } as const;
+
 function defaultDeviceName(): string {
-  return isNativePlatform() ? 'Android phone' : 'Web browser';
+  return DEVICE_NAMES[currentPlatform()];
 }
 
 function hostOf(url: string): string {
@@ -94,7 +96,7 @@ export function PairScreen({
     setStep({ kind: 'connecting', link });
     const current = startPairing(
       link,
-      { deviceName, platform: isNativePlatform() ? 'android' : 'web' },
+      { deviceName, platform: currentPlatform() },
       { onWaitingApproval: ({ sas, fingerprint }) => setStep({ kind: 'approve', link, sas, fingerprint }) },
     );
     handle.current = current;
@@ -187,7 +189,7 @@ export function PairScreen({
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              autoFocus={!isNativePlatform()}
+              autoFocus={currentPlatform() !== 'android'}
             />
           </Field>
           {error && <p className="text-sm text-danger">{error}</p>}

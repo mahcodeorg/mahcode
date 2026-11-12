@@ -1,0 +1,134 @@
+import AppKit
+import WebKit
+
+/// The single app window hosting the frontend in a WKWebView.
+final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate {
+    private let webView: WKWebView
+    private let links: DeepLinkQueue
+
+    init(webRoot: URL, keychain: Keychain, links: DeepLinkQueue) {
+        self.links = links
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(SchemeHandler(root: webRoot), forURLScheme: WebAssets.scheme)
+        config.userContentController.addScriptMessageHandler(
+            Bridge(keychain: keychain, links: links), contentWorld: .page, name: Bridge.name)
+        config.websiteDataStore = .default()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.allowsBackForwardNavigationGestures = false
+        webView.allowsMagnification = false
+        webView.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 13.3, *) { webView.isInspectable = Self.inspectorEnabled }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false)
+        window.title = "mahcode"
+        window.contentMinSize = NSSize(width: 420, height: 480)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.contentView = webView
+        window.center()
+        window.setFrameAutosaveName("MainWindow")
+        super.init(window: window)
+
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        links.deliver = { [weak self] link in self?.push(link) }
+        webView.load(URLRequest(url: WebAssets.startURL))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// Web Inspector only with `MAHCODE_WEB_INSPECTOR=1` or
+    /// `defaults write dev.mahcode.app WebInspector -bool YES`.
+    static var inspectorEnabled: Bool {
+        ProcessInfo.processInfo.environment["MAHCODE_WEB_INSPECTOR"] == "1"
+            || UserDefaults.standard.bool(forKey: "WebInspector")
+    }
+
+    private func push(_ link: String) {
+        webView.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('mahcode:deeplink', { detail: url })); return true;",
+            arguments: ["url": link], in: nil, in: .page
+        ) { [weak self] result in
+            if case .failure = result { self?.links.requeue(link) }
+        }
+    }
+
+    // MARK: Menu actions
+
+    @objc func reloadPage(_ sender: Any?) {
+        links.pageWillLoad()
+        if webView.url == nil { webView.load(URLRequest(url: WebAssets.startURL)) } else { webView.reload() }
+    }
+
+    @objc func zoomIn(_ sender: Any?) { webView.pageZoom = min(webView.pageZoom + 0.1, 3) }
+    @objc func zoomOut(_ sender: Any?) { webView.pageZoom = max(webView.pageZoom - 0.1, 0.5) }
+    @objc func resetZoom(_ sender: Any?) { webView.pageZoom = 1 }
+
+    // MARK: WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        links.pageWillLoad()
+    }
+
+    func webView(
+        _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == WebAssets.scheme, url.host?.lowercased() == WebAssets.host {
+            return decisionHandler(.allow)
+        }
+        let isMainFrame = action.targetFrame?.isMainFrame ?? true
+        if !isMainFrame, scheme == "about" || scheme == "blob" || scheme == "data" {
+            return decisionHandler(.allow)
+        }
+        if isMainFrame, let external = BridgeRequest.externalURL(url.absoluteString) {
+            NSWorkspace.shared.open(external)
+        }
+        decisionHandler(.cancel)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        reloadPage(nil)
+    }
+
+    // MARK: WKUIDelegate
+
+    /// `target=_blank` / `window.open`: never open inside the app.
+    func webView(
+        _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+        for action: WKNavigationAction, windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = action.request.url, let external = BridgeRequest.externalURL(url.absoluteString) {
+            NSWorkspace.shared.open(external)
+        }
+        return nil
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.runModal()
+        completionHandler()
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        completionHandler(alert.runModal() == .alertFirstButtonReturn)
+    }
+}

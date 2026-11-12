@@ -297,3 +297,52 @@ async fn websocket_rejects_access_token_query_parameter() {
         error => panic!("expected HTTP rejection, got {error}"),
     }
 }
+
+/// Origin of the native macOS thin client (`macos/`): a custom URL scheme
+/// served by its WKURLSchemeHandler.
+const MAC_APP_ORIGIN: &str = "mahcode-app://app";
+
+#[test]
+fn custom_scheme_origin_of_the_mac_app_can_be_allowlisted() {
+    let origins = AllowedOrigins::parse("https://localhost,mahcode-app://app");
+    assert!(origins.allows(MAC_APP_ORIGIN, false));
+    assert!(origins.allows("MAHCODE-APP://APP/", true));
+    assert!(!origins.allows("mahcode-app://evil", true));
+    assert!(!AllowedOrigins::parse(ALLOWLIST).allows(MAC_APP_ORIGIN, true));
+}
+
+#[tokio::test]
+async fn mac_app_origin_gets_cors_headers_and_rest_access_with_token() {
+    let router = router(Some(TOKEN), "https://localhost,mahcode-app://app");
+    let preflight = send(&router, "OPTIONS", "/api/sessions", MAC_APP_ORIGIN, None).await;
+    assert_eq!(preflight.status(), StatusCode::NO_CONTENT);
+    assert_eq!(allow_origin(&preflight), Some(MAC_APP_ORIGIN));
+    let listing = send(&router, "GET", "/api/sessions", MAC_APP_ORIGIN, Some(TOKEN)).await;
+    assert_eq!(listing.status(), StatusCode::OK);
+    assert_eq!(allow_origin(&listing), Some(MAC_APP_ORIGIN));
+}
+
+#[tokio::test]
+async fn mac_app_origin_is_forbidden_unless_allowlisted() {
+    let router = router(None, ALLOWLIST);
+    let ws = send(&router, "GET", "/api/ws", MAC_APP_ORIGIN, None).await;
+    assert_eq!(ws.status(), StatusCode::FORBIDDEN);
+    let preflight = send(&router, "OPTIONS", "/api/sessions", MAC_APP_ORIGIN, None).await;
+    assert!(allow_origin(&preflight).is_none());
+}
+
+#[tokio::test]
+async fn websocket_upgrade_from_allowlisted_mac_app_origin_is_accepted() {
+    let url = serve(router(Some(TOKEN), "mahcode-app://app")).await;
+    let mut request = url.into_client_request().unwrap();
+    let headers = request.headers_mut();
+    headers.insert("origin", MAC_APP_ORIGIN.parse().unwrap());
+    headers.insert(
+        "sec-websocket-protocol",
+        format!("mahcode.v1, mahcode.bearer.{TOKEN}").parse().unwrap(),
+    );
+    let (_socket, response) = connect_async(request)
+        .await
+        .expect("allowlisted custom-scheme origin upgrades");
+    assert_eq!(response.status(), 101);
+}

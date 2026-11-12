@@ -1,9 +1,16 @@
 import { useState } from 'react';
 import { normalizeBaseUrl, validateDraft, type ServerConfig, type ServerDraft } from '../../store/servers';
 import { defaultRememberToken } from '../../store/platformVault';
+import { currentPlatform } from '../../lib/platform';
 import { TOKEN_TRANSPORT_MESSAGE, canSendToken } from '../../store/tokenPolicy';
 import { Button, Field, inputClass } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
+
+const REMEMBERED_WHERE = {
+  android: 'Stored in encrypted storage on this device.',
+  macos: 'Stored in the macOS Keychain on this Mac.',
+  web: 'Stored in browser storage.',
+} as const;
 
 export function ServerForm({
   initial,
@@ -100,7 +107,7 @@ export function ServerForm({
           <span>
             Remember token on this device
             <span className="block text-xs text-muted">
-              {rememberToken ? 'Stored in encrypted storage on Android, browser storage on the web.' : 'Kept until the app or tab is closed.'}
+              {rememberToken ? REMEMBERED_WHERE[currentPlatform()] : 'Kept until the app or tab is closed.'}
             </span>
           </span>
         </label>

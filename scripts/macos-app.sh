@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Build the native macOS thin client (mahcode.app): Swift + AppKit + WKWebView
+# hosting frontend/dist. Apple Silicon, macOS 13+. Needs only the Command Line
+# Tools (swiftc, codesign, sips, iconutil) and npm.
+#
+# Usage: ./scripts/macos-app.sh [--skip-web] [--install] [--dmg] [--test]
+#   --skip-web  reuse the existing frontend/dist instead of running `npm run build`
+#   --dmg       also produce target/macos/mahcode-<version>-arm64.dmg (drag-to-Applications)
+#   --install   copy the app to ~/Applications/mahcode.app and register it with
+#               LaunchServices (so mahcode:// links open it)
+#   --test      build and run the Swift unit-test harness (macos/Tests), then exit
+
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MACOS_DIR="$PROJECT_ROOT/macos"
+FRONTEND_DIR="$PROJECT_ROOT/frontend"
+OUT_DIR="$PROJECT_ROOT/target/macos"
+APP="$OUT_DIR/mahcode.app"
+TARGET="arm64-apple-macos13.0"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+SKIP_WEB=0
+INSTALL=0
+RUN_TESTS=0
+MAKE_DMG=0
+for arg in "$@"; do
+    case "$arg" in
+        --skip-web) SKIP_WEB=1 ;;
+        --install) INSTALL=1 ;;
+        --test) RUN_TESTS=1 ;;
+        --dmg) MAKE_DMG=1 ;;
+        -h|--help) sed -n '4,15p' "$0"; exit 0 ;;
+        *) echo "unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "error: the macOS app can only be built on macOS" >&2
+    exit 1
+fi
+command -v swiftc >/dev/null || { echo "error: swiftc not found (xcode-select --install)" >&2; exit 1; }
+
+mkdir -p "$OUT_DIR"
+
+if [[ "$RUN_TESTS" -eq 1 ]]; then
+    echo "==> Building Swift tests"
+    swiftc -O -target "$TARGET" -o "$OUT_DIR/mahcode-macos-tests" \
+        "$MACOS_DIR/Tests/main.swift" \
+        "$MACOS_DIR/Sources/WebAssets.swift" \
+        "$MACOS_DIR/Sources/BridgeRequest.swift" \
+        "$MACOS_DIR/Sources/DeepLinkQueue.swift" \
+        "$MACOS_DIR/Sources/Keychain.swift"
+    codesign --force -s - "$OUT_DIR/mahcode-macos-tests" 2>/dev/null
+    "$OUT_DIR/mahcode-macos-tests"
+    exit $?
+fi
+
+if [[ "$SKIP_WEB" -eq 0 ]]; then
+    echo "==> Building web UI (frontend/dist)"
+    npm --prefix "$FRONTEND_DIR" run build
+fi
+[[ -f "$FRONTEND_DIR/dist/index.html" ]] || { echo "error: frontend/dist/index.html missing; run without --skip-web" >&2; exit 1; }
+
+VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$FRONTEND_DIR/package.json" | head -n 1)"
+[[ -n "$VERSION" ]] || VERSION="0.0.0"
+
+echo "==> Assembling $APP (version $VERSION)"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+echo "==> Compiling Swift sources"
+swiftc -O -target "$TARGET" -o "$APP/Contents/MacOS/mahcode" "$MACOS_DIR"/Sources/*.swift
+strip -x "$APP/Contents/MacOS/mahcode" 2>/dev/null || true
+
+cp "$MACOS_DIR/Info.plist" "$APP/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
+printf 'APPL????' > "$APP/Contents/PkgInfo"
+
+cp -R "$FRONTEND_DIR/dist" "$APP/Contents/Resources/web"
+find "$APP/Contents/Resources/web" -name '.DS_Store' -delete
+
+echo "==> Generating app icon"
+ICON_WORK="$(mktemp -d)"
+trap 'rm -rf "$ICON_WORK"' EXIT
+ICONSET="$ICON_WORK/AppIcon.iconset"
+mkdir -p "$ICONSET"
+if sips -s format png -z 1024 1024 "$MACOS_DIR/AppIcon.svg" --out "$ICON_WORK/icon-1024.png" >/dev/null 2>&1; then
+    for size in 16 32 128 256 512; do
+        sips -z "$size" "$size" "$ICON_WORK/icon-1024.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+        double=$((size * 2))
+        sips -z "$double" "$double" "$ICON_WORK/icon-1024.png" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+else
+    echo "    warning: could not rasterize macos/AppIcon.svg; building without an icon"
+fi
+
+echo "==> Code signing (ad-hoc, hardened runtime)"
+codesign --force --deep --options runtime -s - "$APP"
+codesign --verify --strict "$APP"
+
+SIZE="$(du -sh "$APP" | cut -f1)"
+BIN_SIZE="$(du -h "$APP/Contents/MacOS/mahcode" | cut -f1)"
+echo "==> Built $APP ($SIZE total, executable $BIN_SIZE)"
+
+if [[ "$MAKE_DMG" -eq 1 ]]; then
+    DMG="$OUT_DIR/mahcode-$VERSION-arm64.dmg"
+    STAGE="$ICON_WORK/dmg"
+    mkdir -p "$STAGE"
+    ditto "$APP" "$STAGE/mahcode.app"
+    ln -s /Applications "$STAGE/Applications"
+    rm -f "$DMG"
+    hdiutil create -quiet -volname "mahcode" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
+    codesign --force -s - "$DMG"
+    echo "==> Built $DMG ($(du -h "$DMG" | cut -f1))"
+fi
+
+if [[ "$INSTALL" -eq 1 ]]; then
+    DEST="$HOME/Applications/mahcode.app"
+    echo "==> Installing to $DEST"
+    mkdir -p "$HOME/Applications"
+    rm -rf "$DEST"
+    ditto "$APP" "$DEST"
+    "$LSREGISTER" -f "$DEST"
+    echo "==> Registered with LaunchServices (mahcode:// links open the installed app)"
+fi

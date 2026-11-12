@@ -34,9 +34,10 @@ secretsMountPath: /run/secrets/mahcode
 runAs: "1000:1000"
 
 # Browser origins allowed to call the API cross-origin (comma-separated).
-# https://localhost is the Capacitor Android app; the web UI served by the
-# daemon itself is same-origin and needs no entry.
-allowedOrigins: "https://localhost"
+# https://localhost is the Capacitor Android app and mahcode-app://app the
+# native macOS app; the web UI served by the daemon itself is same-origin and
+# needs no entry.
+allowedOrigins: "https://localhost,mahcode-app://app"
 
 # WireLLM connection settings (in-cluster connection to example-ns service)
 wirellm:

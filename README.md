@@ -220,6 +220,19 @@ Deploying the relay (Helm chart `helm/mahcode-relay`), pairing and troubleshooti
 
 ---
 
+## macOS App
+
+A ~1 MB native thin client (Swift + WKWebView, Apple Silicon, macOS 13+) hosting the same UI as the web/Android app, with tokens in the macOS Keychain and `mahcode://pair` links handled natively:
+
+```bash
+./scripts/macos-app.sh --install   # build → ~/Applications/mahcode.app
+./scripts/macos-app.sh --dmg       # also target/macos/mahcode-<version>-arm64.dmg
+```
+
+The daemon must allow the app's origin: `MAHCODE_ALLOWED_ORIGINS=...,mahcode-app://app`. Details: [`macos/README.md`](macos/README.md).
+
+---
+
 ## Agent System
 
 ### Agent Profiles

@@ -12,7 +12,7 @@ By default the daemon does not enable cross-origin browser access. In loopback m
 
 The Web UI served by the daemon itself at `/` is same-origin and needs no allowlist entry. Static files are served without a token on every bind; only `/api/*` is protected.
 
-Set `MAHCODE_ALLOWED_ORIGINS` to a comma-separated list of exact origins, for example `https://localhost,capacitor://localhost,http://localhost:5173`. Matching is exact (case-insensitive, trailing `/` ignored), so non-HTTP schemes such as `capacitor://` work. `*` means "any origin" and is honored only when `MAHCODE_API_TOKEN` is set; without a token it is ignored. Origins not on the list keep the default behavior (`403 cross_origin_request` for `/api/ws` and unsafe methods, no CORS headers).
+Set `MAHCODE_ALLOWED_ORIGINS` to a comma-separated list of exact origins, for example `https://localhost,capacitor://localhost,http://localhost:5173`. Matching is exact (case-insensitive, trailing `/` ignored), so non-HTTP schemes such as `capacitor://` work. The native macOS app ([`macos/`](../macos/README.md)) uses the origin `mahcode-app://app`. `*` means "any origin" and is honored only when `MAHCODE_API_TOKEN` is set; without a token it is ignored. Origins not on the list keep the default behavior (`403 cross_origin_request` for `/api/ws` and unsafe methods, no CORS headers).
 
 For an allowlisted origin on any `/api/*` route:
 

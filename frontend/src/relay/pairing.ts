@@ -143,7 +143,7 @@ export interface PairingResult {
 
 export interface PairingOptions {
   deviceName: string;
-  platform: 'android' | 'web';
+  platform: 'android' | 'macos' | 'web';
   factory?: WebSocketFactory;
   /** Fixed device key (tests). */
   deviceKey?: KeyPair;

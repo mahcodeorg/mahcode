@@ -4,7 +4,9 @@
 //! unsafe methods (see [`crate::api_auth::require_bearer`]). Operators can
 //! opt specific origins in with `MAHCODE_ALLOWED_ORIGINS`, a comma-separated
 //! list of exact origins such as
-//! `https://localhost,capacitor://localhost,http://localhost:5173`.
+//! `https://localhost,capacitor://localhost,http://localhost:5173`. Custom
+//! schemes match exactly too: the native macOS app's origin is
+//! `mahcode-app://app`.
 //!
 //! `*` means "any origin" and is honored **only when an API token is
 //! configured**: a wildcard without a token would let every web page the user
