@@ -49,6 +49,10 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret | quote }}
                   key: wirellm-api-key
+            {{- with .Values.allowedOrigins }}
+            - name: MAHCODE_ALLOWED_ORIGINS
+              value: {{ . | quote }}
+            {{- end }}
             - name: HOME
               value: "/home/mahcode"
           ports:

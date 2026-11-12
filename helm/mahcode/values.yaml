@@ -23,6 +23,11 @@ ingress:
 # Existing Kubernetes Secret containing `api-token` and `wirellm-api-key`
 existingSecret: "mahcode-secrets"
 
+# Browser origins allowed to call the API cross-origin (comma-separated).
+# https://localhost is the Capacitor Android app; the web UI served by the
+# daemon itself is same-origin and needs no entry.
+allowedOrigins: "https://localhost"
+
 # WireLLM connection settings (in-cluster connection to example-ns service)
 wirellm:
   url: "http://wirellm.example.svc.cluster.local:8765/v1"

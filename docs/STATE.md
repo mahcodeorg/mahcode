@@ -1159,3 +1159,7 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 
 - Generated `frontend/android` (Capacitor 7, compileSdk/targetSdk 35, appId `dev.mahcode.app`). Network security config allows cleartext only to `localhost`/`127.0.0.1` so `adb reverse tcp:4040 tcp:4040` reaches the Mac daemon; remote daemons must use HTTPS.
 - Debug APK built with Gradle (JDK 21, Homebrew Android command-line tools) and installed on a Galaxy S24 Ultra; daemon restarted with `MAHCODE_ALLOWED_ORIGINS=https://localhost` (preflight 204). USB workflow documented in `frontend/README.md`.
+
+## 2026-11-12 — Helm: allow the Android app origin (Phase 11 Unit 11)
+
+- `helm/mahcode` gains `allowedOrigins` (default `https://localhost`, the Capacitor Android origin) rendered as `MAHCODE_ALLOWED_ORIGINS`. Cloud daemon redeployed with the Phase 11 server (CORS, WS subprotocol auth, embedded web UI).
