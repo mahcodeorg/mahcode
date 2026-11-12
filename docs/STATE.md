@@ -1100,3 +1100,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Live check in a scratch herdr tab: `herdr agent list` showed `mahcode idle` with the session title; after `Ctrl+C` the pane was released.
 - Tests in `crates/mahcode-cli/src/herdr_tests.rs` (fake herdr socket): state mapping, claim order and payloads, resume argv with remote address, diff-only sends, release-after-claim, missing socket.
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, line-cap scan passed; `cargo test --workspace --no-fail-fast` 1480 passed, 1 failed — the unchanged provider test `openai_tests::test_find_image_files_with_spaces`, which expects a missing local image file.
+
+## 2026-11-12 — Print a resume command when the TUI exits
+
+- Added `crates/mahcode-cli/src/resume.rs` with `resume_command(program, address, session)`, shared by the exit hint and the herdr `resume_argv` registration (herdr keeps the canonical `mahcode` name; the bearer token is never included).
+- After a clean TUI exit the terminal is restored and `Resume this session with: <prog> tui [--address <addr>] --session <id>` is printed, where `<prog>` is the name the binary was invoked as (e.g. the `mac` shortcut).
+- Live check in a scratch herdr tab: `Ctrl+C` printed `Resume this session with: mahcode tui --session <id>`.
+- Tests in `crates/mahcode-cli/src/resume_tests.rs`. Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-cli --lib` (141 passed), line-cap scan passed.

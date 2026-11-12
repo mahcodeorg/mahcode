@@ -16,6 +16,8 @@ use mahcode_core::SessionId;
 use mahcode_tui::{App, TuiModal};
 use serde_json::{Value, json};
 
+use crate::resume::resume_command;
+
 /// Stable reporter identity; herdr reserves the `herdr:` prefix for itself.
 const SOURCE: &str = "custom:mahcode";
 /// Agent label shown in herdr's sidebar and `herdr agent list`.
@@ -50,7 +52,7 @@ pub(crate) fn pane_report(app: &App) -> PaneReport {
 pub struct HerdrReporter {
     socket_path: PathBuf,
     pane_id: String,
-    resume_prefix: Vec<String>,
+    address: Option<String>,
     last: Option<PaneReport>,
     last_seq: u64,
 }
@@ -73,14 +75,10 @@ impl HerdrReporter {
     }
 
     pub(crate) fn new(socket_path: PathBuf, pane_id: String, address: Option<&str>) -> Self {
-        let mut resume_prefix = vec!["mahcode".to_owned(), "tui".to_owned()];
-        if let Some(address) = address {
-            resume_prefix.extend(["--address".to_owned(), address.to_owned()]);
-        }
         Self {
             socket_path,
             pane_id,
-            resume_prefix,
+            address: address.map(str::to_owned),
             last: None,
             last_seq: 0,
         }
@@ -103,9 +101,10 @@ impl HerdrReporter {
         );
 
         let session_changed = previous.as_ref().map(|p| p.session) != Some(report.session);
-        if let (true, Some(session)) = (session_changed, session) {
-            let mut resume_argv = self.resume_prefix.clone();
-            resume_argv.extend(["--session".to_owned(), session.clone()]);
+        if let (true, Some(id), Some(session)) = (session_changed, report.session, session) {
+            // herdr requires a plain command name on PATH, so always use the
+            // canonical binary name rather than a user shortcut.
+            let resume_argv = resume_command("mahcode", self.address.as_deref(), id);
             self.send(
                 "pane.report_agent_session",
                 json!({ "agent_session_id": session, "resume_argv": resume_argv }),

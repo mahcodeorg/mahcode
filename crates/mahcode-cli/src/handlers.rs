@@ -842,6 +842,7 @@ pub async fn handle_tui(
     }
 
     let _ = guard.restore();
+    crate::resume::print_resume_hint(is_remote.then_some(base_url.as_str()), app.active_session_id);
     Ok(())
 }
 
