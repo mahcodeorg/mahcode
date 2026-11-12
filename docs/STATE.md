@@ -1154,3 +1154,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 
 - Slash popover rows set the highlight on `pointerenter`, so a menu opening under a resting cursor could preselect `/delete` and a fast Enter would run it. Highlight now moves only on real pointer movement and is keyed to the query (`resolveSelection` in `frontend/src/lib/commands.ts`); new queries reset to the top match.
 - Verification: `npm run build` clean, `npx vitest run` 107 passed (new regression tests: stale highlight reset, clamping, every command's full name + Enter runs that command).
+
+## 2026-11-12 — Android app (Capacitor) builds and installs over USB (Phase 11 Unit 10)
+
+- Generated `frontend/android` (Capacitor 7, compileSdk/targetSdk 35, appId `dev.mahcode.app`). Network security config allows cleartext only to `localhost`/`127.0.0.1` so `adb reverse tcp:4040 tcp:4040` reaches the Mac daemon; remote daemons must use HTTPS.
+- Debug APK built with Gradle (JDK 21, Homebrew Android command-line tools) and installed on a Galaxy S24 Ultra; daemon restarted with `MAHCODE_ALLOWED_ORIGINS=https://localhost` (preflight 204). USB workflow documented in `frontend/README.md`.

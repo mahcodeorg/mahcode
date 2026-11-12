@@ -40,6 +40,26 @@ npm run android:open     # build/run from Android Studio
 - **Cleartext HTTP:** a daemon on `http://<lan-ip>:4040` is mixed content from `https://localhost`. Either serve the daemon over HTTPS, or set `server.androidScheme: 'http'` and allow cleartext traffic (`android:usesCleartextTraffic="true"` or a network security config) in `android/app/src/main/AndroidManifest.xml`.
 - **CORS / Origin:** see the next section.
 
+### USB development setup (no network setup needed)
+
+```sh
+# one-time tooling (no sudo)
+brew install --cask android-platform-tools android-commandlinetools
+brew install openjdk@21
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+yes | sdkmanager --licenses && sdkmanager "platform-tools" "platforms;android-35"
+
+# phone: Developer options -> USB debugging on, USB mode "File transfer", accept the RSA prompt
+MAHCODE_ALLOWED_ORIGINS=https://localhost ./scripts/daemon.sh restart   # from repo root
+npm run build && npx cap sync android
+(cd android && ./gradlew assembleDebug)
+adb reverse tcp:4040 tcp:4040          # phone localhost:4040 -> Mac daemon over USB
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+In the app add server `http://localhost:4040` (no token). The network security config permits cleartext only for `localhost`/`127.0.0.1`; remote daemons must be HTTPS and list `https://localhost` in `MAHCODE_ALLOWED_ORIGINS`. `adb reverse` resets when the cable is unplugged.
+
 ## Server requirements
 
 - Auth: when a token is set, HTTP requests send `Authorization: Bearer <token>`. WebSockets use subprotocols `['mahcode.v1', 'mahcode.bearer.<token>']`, and the server must echo `mahcode.v1`.
