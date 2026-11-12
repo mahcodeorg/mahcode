@@ -131,6 +131,13 @@ if [[ "$INSTALL" -eq 1 ]]; then
     fi
     rm -rf "$DEST"
     ditto "$APP" "$DEST"
+    # Keep exactly one installed copy: drop one left in the other Applications folder.
+    for other in "/Applications/mahcode.app" "$HOME/Applications/mahcode.app"; do
+        if [[ "$other" != "$DEST" && -d "$other" ]]; then
+            "$LSREGISTER" -u "$other" >/dev/null 2>&1 || true
+            rm -rf "$other" && echo "    removed duplicate $other"
+        fi
+    done
     # Drop the build-tree copy from LaunchServices so links and launchers use the installed app.
     "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
     "$LSREGISTER" -f "$DEST"
