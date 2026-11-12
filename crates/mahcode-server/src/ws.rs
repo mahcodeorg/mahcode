@@ -268,6 +268,8 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                 SystemEvent::SessionCreated { .. }
                                     | SystemEvent::SessionRenamed { .. }
                                     | SystemEvent::SessionStatusChanged { .. }
+                                    | SystemEvent::SessionMetadataChanged { .. }
+                                    | SystemEvent::SessionDeleted { .. }
                             );
                             if !is_global_session_meta {
                                 if let Some(session_id) = subscribed_session.as_ref() {
@@ -369,6 +371,8 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionIdle { session_id }
         | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
+        | SystemEvent::SessionMetadataChanged { session_id, .. }
+        | SystemEvent::SessionDeleted { session_id }
         | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
             parent_session_id, ..

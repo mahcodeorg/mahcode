@@ -45,6 +45,7 @@ pub mod mcp_tools;
 pub mod model_cache;
 pub mod permissions;
 pub mod routes;
+mod routes_session_meta;
 pub(crate) mod routes_session_api;
 pub(crate) mod routes_web;
 pub mod transcript;

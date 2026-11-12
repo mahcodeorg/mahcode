@@ -1135,3 +1135,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - `mahcode-server` embeds `frontend/dist` via `rust-embed` (always on, `allow_missing`), served from the router fallback: SPA fallback to `index.html` for extensionless paths, 404 for unknown `/api/*` and missing files with extensions, 405 for non-GET/HEAD, traversal rejection, per-extension Content-Type, `immutable` caching for `assets/*` and `no-cache` otherwise. Without a bundle a status page explains how to build it. Static files never require the API token.
 - `build.rs` tracks `frontend/dist` (creating it empty when absent to avoid perpetual rebuilds). `scripts/daemon.sh build` builds the frontend first (warns and continues without npm). Dockerfile gains a `node:22-alpine` frontend stage. Startup log reports whether the web UI is embedded.
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-server` (268 passed, 12 asset tests), line-cap scan passed; throwaway release daemon on port 4141 served `/`, hashed assets, and SPA routes correctly.
+
+## 2026-11-12 — Session pin/archive metadata and live delete (Phase 11 Unit 5)
+
+- `SessionRecord` gains `pinned_at` / `archived_at` (idempotent migration). `PATCH /api/sessions/{id}` accepts `pinned` / `archived` booleans (set keeps existing timestamp, false clears; `updated_at` untouched). New events `session_metadata_changed` and `session_deleted`, broadcast to all WS clients.
+- `DELETE /api/sessions/{id}` now latches manual stop, cancels the run tree, waits up to 10s, then deletes (children cascade, `session_deleted` per session, children first). Previously it returned 409 for running sessions. Stale running rows without a runner are deleted.
+- TUI `/sessions` catalog hides archived sessions and reloads on metadata/delete events.
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` all green (server 274 tests); line-cap scan passed.

@@ -23,6 +23,7 @@
 //! `{"type":"token_delta","session_id":"...","message_id":"...","delta":"tok"}`.
 //! The discriminator is stable for the daemon's WebSocket protocol.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::broadcast;
@@ -277,6 +278,22 @@ pub enum SystemEvent {
         session_id: SessionId,
         /// New session title.
         title: String,
+    },
+    /// A session's pin (favorite) or archive metadata changed. Clients
+    /// update list ordering and visibility; archived sessions are hidden by
+    /// clients, never deleted.
+    SessionMetadataChanged {
+        /// Session whose metadata changed.
+        session_id: SessionId,
+        /// When the session was pinned, or `None` when unpinned.
+        pinned_at: Option<DateTime<Utc>>,
+        /// When the session was archived, or `None` when not archived.
+        archived_at: Option<DateTime<Utc>>,
+    },
+    /// A session was permanently deleted; clients drop it from lists.
+    SessionDeleted {
+        /// Deleted session.
+        session_id: SessionId,
     },
 }
 

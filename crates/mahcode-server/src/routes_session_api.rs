@@ -635,6 +635,11 @@ pub async fn delete_session(
             let _ = state.child_controls.remove_if_current(&handle).await;
         }
     }
+    for descendant in tree.iter().rev() {
+        let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
+            session_id: descendant.id,
+        });
+    }
     Ok(Json(DeleteSessionResponse {
         deleted: true,
         session_id,

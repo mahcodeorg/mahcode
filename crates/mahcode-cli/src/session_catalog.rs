@@ -35,7 +35,7 @@ pub(super) async fn load(
         .collect();
     let mut top_level: Vec<_> = sessions
         .into_iter()
-        .filter(|session| session.parent_session_id.is_none())
+        .filter(|session| session.parent_session_id.is_none() && session.archived_at.is_none())
         .collect();
     top_level.sort_by_key(|left| std::cmp::Reverse(left.updated_at));
     Ok(top_level
@@ -167,12 +167,16 @@ fn newly_cataloged_active<'a>(
 #[path = "session_catalog_tests.rs"]
 mod tests;
 
-/// True for metadata events that can add or rename a top-level session.
+/// True for metadata events that can add, rename, archive, or remove a
+/// top-level session.
 pub(super) fn should_refresh(message: &WsServerMessage) -> bool {
     matches!(
         message,
         WsServerMessage::Event(
-            SystemEvent::SessionCreated { .. } | SystemEvent::SessionRenamed { .. }
+            SystemEvent::SessionCreated { .. }
+                | SystemEvent::SessionRenamed { .. }
+                | SystemEvent::SessionMetadataChanged { .. }
+                | SystemEvent::SessionDeleted { .. }
         )
     )
 }

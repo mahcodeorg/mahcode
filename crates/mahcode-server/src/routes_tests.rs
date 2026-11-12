@@ -25,6 +25,8 @@ use super::routes::{CreateProjectRequest, CreateSessionRequest, HealthResponse, 
 mod model_metadata_tests;
 #[path = "routes_subagent_tests.rs"]
 mod subagent_tests;
+#[path = "routes_session_meta_tests.rs"]
+mod session_meta_tests;
 use super::{
     AppState, Database, TranscriptEntry, TranscriptManager, build_router,
 };
@@ -795,55 +797,14 @@ fn _record_type_guard() {
         created_at: Utc::now(),
         updated_at: Utc::now(),
         status_changed_at: None,
+        pinned_at: None,
+        archived_at: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),
         version: String::new(),
     };
 }
-#[tokio::test]
-async fn deleting_a_running_session_returns_conflict_and_preserves_it() {
-    let harness = harness().await;
-    let project_id = seed_project(&harness.router, "/tmp/running-delete", "Running delete").await;
-    let session = response_json(
-        &harness.router,
-        Method::POST,
-        "/api/sessions",
-        Some(json!({ "project_id": project_id, "agent": "Code" }).to_string()),
-    )
-    .await;
-    let session_id = session["id"].as_str().unwrap();
-    let parsed_id = SessionId::from_str(session_id).expect("created session id is valid");
-    harness
-        .db
-        .update_session_status(&parsed_id, SessionStatus::Running)
-        .expect("runtime can mark session running");
-    let patch_status = request_status(
-        &harness.router,
-        Method::PATCH,
-        &format!("/api/sessions/{session_id}"),
-        Some(json!({ "status": "idle" }).to_string()),
-    )
-    .await;
-    assert_eq!(patch_status, StatusCode::BAD_REQUEST);
-    let status = request_status(
-        &harness.router,
-        Method::DELETE,
-        &format!("/api/sessions/{session_id}"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let stored = response_json(
-        &harness.router,
-        Method::GET,
-        &format!("/api/sessions/{session_id}"),
-        None,
-    )
-    .await;
-    assert_eq!(stored["status"], "running");
-}
-
 #[tokio::test]
 async fn list_session_mcp_returns_statuses_for_session_or_fallback() {
     let harness = harness().await;

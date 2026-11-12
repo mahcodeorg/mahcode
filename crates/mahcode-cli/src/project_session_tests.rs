@@ -18,6 +18,8 @@ fn session(project: &str, parent: Option<SessionId>, minutes_ago: i64) -> Sessio
         created_at: time,
         updated_at: time,
         status_changed_at: None,
+        pinned_at: None,
+        archived_at: None,
     }
 }
 

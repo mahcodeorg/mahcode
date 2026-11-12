@@ -128,6 +128,16 @@ fn catalog_refresh_is_requested_for_session_create_and_rename() {
             title: "renamed".into(),
         }
     )));
+    assert!(should_refresh(&WsServerMessage::Event(
+        SystemEvent::SessionMetadataChanged {
+            session_id,
+            pinned_at: None,
+            archived_at: Some(chrono::Utc::now()),
+        }
+    )));
+    assert!(should_refresh(&WsServerMessage::Event(
+        SystemEvent::SessionDeleted { session_id }
+    )));
 }
 
 #[test]

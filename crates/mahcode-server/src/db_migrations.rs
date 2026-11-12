@@ -70,6 +70,14 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
             [],
         )?;
     }
+    for column in ["pinned_at", "archived_at"] {
+        if !session_column_exists(conn, column)? {
+            conn.execute(
+                &format!("ALTER TABLE sessions ADD COLUMN {column} INTEGER"),
+                [],
+            )?;
+        }
+    }
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE opencode_session_id IS NULL")?;
@@ -84,6 +92,15 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
         )?;
     }
     Ok(())
+}
+
+fn session_column_exists(conn: &Connection, column: &str) -> Result<bool, ServerError> {
+    let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
+    let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
+    Ok(columns
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .iter()
+        .any(|name| name == column))
 }
 
 // Existing reports predate automatic reactions and must not wake old sessions.

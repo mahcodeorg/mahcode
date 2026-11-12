@@ -196,7 +196,7 @@ fn build_unprotected_router(state: AppState) -> Router {
             "/api/sessions/{id}",
             get(get_session)
                 .patch(update_session)
-                .delete(delete_session),
+                .delete(crate::routes_session_meta::delete_session),
         )
         .route("/api/sessions/{id}/messages", get(list_messages))
         .route(
@@ -462,22 +462,13 @@ async fn update_session(
             crate::watchdog_runtime::compaction_settings_event(&state, session_id),
         );
     }
+    crate::routes_session_meta::apply_session_flags(
+        &state,
+        &mut session,
+        payload.pinned,
+        payload.archived,
+    )?;
     Ok(Json(session))
-}
-
-/// `DELETE /api/sessions/:id` — delete a session and everything it owns.
-async fn delete_session(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<StatusCode, ServerError> {
-    let session_id = parse_session_id(&id)?;
-    state.db.delete_session(&session_id)?;
-    state
-        .todo_tools
-        .write()
-        .expect("todo tool map lock poisoned")
-        .remove(&session_id);
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, Serialize, Default)]
@@ -488,6 +479,12 @@ pub struct UpdateSessionRequest {
     pub status: Option<SessionStatus>,
     #[serde(default)]
     pub selected_model: Option<String>,
+    /// `true` pins (keeping an existing pin time), `false` unpins.
+    #[serde(default)]
+    pub pinned: Option<bool>,
+    /// `true` archives (keeping an existing archive time), `false` unarchives.
+    #[serde(default)]
+    pub archived: Option<bool>,
 }
 
 // ---------------------------------------------------------------------------

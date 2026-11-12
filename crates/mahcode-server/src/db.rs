@@ -10,6 +10,7 @@
 mod db_migrations;
 #[path = "db_session_api.rs"]
 mod session_api;
+pub use session_api::SessionFlagTimestamps;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -78,7 +79,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     opencode_session_id TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    status_changed_at INTEGER
+    status_changed_at INTEGER,
+    pinned_at INTEGER,
+    archived_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -197,6 +200,12 @@ pub struct SessionRecord {
     pub updated_at: DateTime<Utc>,
     #[serde(default)]
     pub status_changed_at: Option<DateTime<Utc>>,
+    /// When the session was pinned as a favorite; `None` when unpinned.
+    #[serde(default)]
+    pub pinned_at: Option<DateTime<Utc>>,
+    /// When the session was archived (hidden by clients); `None` otherwise.
+    #[serde(default)]
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 /// A persisted message record.
@@ -356,6 +365,14 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         updated_at: timestamp_to_datetime(row.get::<_, i64>(11)?)?,
         status_changed_at: row
             .get::<_, Option<i64>>(12)?
+            .map(timestamp_to_datetime)
+            .transpose()?,
+        pinned_at: row
+            .get::<_, Option<i64>>(13)?
+            .map(timestamp_to_datetime)
+            .transpose()?,
+        archived_at: row
+            .get::<_, Option<i64>>(14)?
             .map(timestamp_to_datetime)
             .transpose()?,
     })
