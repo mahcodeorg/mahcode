@@ -1241,3 +1241,7 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - New daemon switch `MAHCODE_WEB_UI=0`, Helm `webUI: false` by default: the daemon serves only the API, and every non-API path returns a plain 404. This is now the Helm default. Verified on a temporary daemon.
   - Server-switch fix: the app remembers the last session per server (`store/lastSession.ts`) and clears the URL hash on disconnect. A session id that doesn't exist on the current server now falls back to the empty state instead of "session not found".
   - Gates: `cargo test --workspace` 1596 passed, clippy clean, vitest 205 passed, typecheck clean.
+
+## 2026-11-12 — Cloud redeploy: API-only + macOS origin
+
+- Image pushed, helm rev 17 (`webUI: false`, allowedOrigins `https://localhost,mahcode-app://app`). Verified: `/`, `/index.html`, `/assets/*` → 404 text/plain; `/api/health` 401 without token, 200 with; preflight + GET from `mahcode-app://app` → 204/200 with matching ACAO.
