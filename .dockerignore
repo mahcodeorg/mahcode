@@ -4,5 +4,8 @@ target
 .codex
 .opencode
 frontend/node_modules
+frontend/dist
+frontend/android
+frontend/ios
 *.swp
 *.bak

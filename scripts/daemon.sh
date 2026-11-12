@@ -5,7 +5,7 @@ set -euo pipefail
 # Usage: ./scripts/daemon.sh [build|start|stop|restart|deploy|status] [alias_name] [bin_dir]
 #
 # Examples:
-#   ./scripts/daemon.sh build                # Build & install to ~/.cargo/bin/mahcode + ~/.local/bin/mac
+#   ./scripts/daemon.sh build                # Build Web UI (npm) + binary & install to ~/.cargo/bin/mahcode + ~/.local/bin/mac
 #   ./scripts/daemon.sh build mc             # Customize CLI shortcut alias to 'mc'
 #   ./scripts/daemon.sh build mahc ~/.bin    # Customize alias name and target bin directory
 #   ./scripts/daemon.sh deploy mc            # Build, install, link 'mc', and restart daemon
@@ -72,10 +72,30 @@ setup_alias() {
     fi
 }
 
+build_frontend() {
+    local frontend_dir="$PROJECT_ROOT/frontend"
+    if [[ ! -f "$frontend_dir/package.json" ]]; then
+        echo "==> Warning: $frontend_dir/package.json not found; skipping Web UI build."
+        return 0
+    fi
+    if ! command -v npm > /dev/null 2>&1; then
+        echo "==> Warning: npm is not installed; skipping Web UI build."
+        echo "    The daemon will serve a 'Web UI bundle is not built' page at its root."
+        return 0
+    fi
+    if [[ ! -d "$frontend_dir/node_modules" ]]; then
+        echo "==> Installing Web UI dependencies (npm ci)..."
+        (cd "$frontend_dir" && npm ci)
+    fi
+    echo "==> Building Web UI bundle (frontend/dist)..."
+    (cd "$frontend_dir" && npm run build)
+}
+
 build() {
     local alias_name="${1:-${ALIAS_NAME:-mac}}"
     local bin_dir="${2:-${BIN_DIR:-}}"
 
+    build_frontend
     echo "==> Building release binary..."
     cargo build --release -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
     echo "==> Building debug binary (so target/debug/mahcode is also fresh)..."
@@ -222,7 +242,7 @@ case "${1:-status}" in
         echo ""
         echo "Commands:"
         echo "  deploy [alias] [bin_dir]  Build, install binary, setup shortcut, restart daemon"
-        echo "  build  [alias] [bin_dir]  Build and install binary + shortcut without restarting daemon"
+        echo "  build  [alias] [bin_dir]  Build Web UI + binary, install binary + shortcut without restarting daemon"
         echo "  start                     Start background daemon if not already running"
         echo "  stop                      Stop background daemon"
         echo "  restart                   Restart background daemon"

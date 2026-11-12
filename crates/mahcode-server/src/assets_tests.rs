@@ -1,15 +1,24 @@
-//! Unit tests for [`crate::assets::static_handler`] and its registration as
-//! the fallback on [`crate::routes::build_router`].
+//! Unit tests for [`crate::assets`]: the embedded Web UI fallback handler,
+//! its helpers, and its registration on the router.
+//!
+//! The tests must pass whether or not `frontend/dist` was built before
+//! compiling, so assertions about served content branch on
+//! [`web_ui_available`] and header policy is checked via the helpers.
 
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use axum::http::{Request, StatusCode, Uri};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{Method, Request, StatusCode, Uri};
+use axum::response::Response;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use super::assets::static_handler;
-use super::routes::{AppState, build_router};
+use super::assets::{
+    CACHE_IMMUTABLE, CACHE_REVALIDATE, FrontendAssets, MISSING_BUNDLE_HTML, cache_control,
+    content_type, sanitize_path, static_handler, web_ui_available,
+};
+use super::routes::{AppState, build_router_with_api_security};
 use crate::{Database, TranscriptManager};
 
 fn app_state() -> (AppState, TempDir) {
@@ -37,52 +46,172 @@ fn app_state() -> (AppState, TempDir) {
     (state, temp_dir)
 }
 
-async fn body_text(response: axum::response::Response) -> String {
+async fn get(path: &str) -> Response {
+    static_handler(Method::GET, path.parse::<Uri>().expect("valid URI")).await
+}
+
+fn header<'a>(response: &'a Response, name: axum::http::HeaderName) -> Option<&'a str> {
+    response
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+}
+
+async fn body_text(response: Response) -> String {
     let bytes = to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("response body is readable");
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-#[tokio::test]
-async fn root_returns_not_found() {
-    let response = static_handler("/".parse::<Uri>().expect("valid URI")).await;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+/// Assert the response is the SPA shell: embedded `index.html` when a bundle
+/// exists, the built-in status page otherwise.
+async fn assert_html_shell(response: Response, path: &str) {
+    assert_eq!(response.status(), StatusCode::OK, "{path} returns 200");
+    assert_eq!(
+        header(&response, CONTENT_TYPE),
+        Some("text/html; charset=utf-8"),
+        "{path} is HTML"
+    );
+    assert_eq!(header(&response, CACHE_CONTROL), Some(CACHE_REVALIDATE));
     let text = body_text(response).await;
-    assert_eq!(text, "not found");
-}
-
-#[tokio::test]
-async fn arbitrary_non_api_routes_return_not_found() {
-    for path in ["/sessions/abc-123", "/dashboard", "/index.html"] {
-        let response = static_handler(path.parse::<Uri>().expect("valid URI")).await;
-        assert_eq!(
-            response.status(),
-            StatusCode::NOT_FOUND,
-            "path {path} returns 404 Not Found"
-        );
+    if web_ui_available() {
+        assert!(text.contains("id=\"root\""), "{path} serves index.html");
+    } else {
+        assert_eq!(text, MISSING_BUNDLE_HTML, "{path} serves the status page");
     }
 }
 
 #[tokio::test]
-async fn router_returns_not_found_for_non_api_routes() {
+async fn root_serves_html_shell() {
+    assert_html_shell(get("/").await, "/").await;
+}
+
+#[tokio::test]
+async fn client_routes_fall_back_to_html_shell() {
+    for path in ["/sessions/abc-123", "/dashboard", "/projects/demo/settings"] {
+        assert_html_shell(get(path).await, path).await;
+    }
+}
+
+#[test]
+fn status_page_explains_how_to_build() {
+    assert!(MISSING_BUNDLE_HTML.contains("Web UI bundle is not built"));
+    assert!(MISSING_BUNDLE_HTML.contains("npm ci &amp;&amp; npm run build"));
+}
+
+#[tokio::test]
+async fn unknown_api_paths_return_not_found() {
+    for path in ["/api", "/api/", "/api/nope", "/api/v1/unknown/route"] {
+        assert_eq!(get(path).await.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn missing_files_return_not_found_instead_of_index() {
+    for path in ["/assets/does-not-exist-123.js", "/missing.png"] {
+        assert_eq!(get(path).await.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn traversal_attempts_are_rejected() {
+    for path in [
+        "/../Cargo.toml",
+        "/assets/../../Cargo.toml",
+        "/%2e%2e/Cargo.toml",
+        "/assets/%2E%2E%2fsecret",
+        "/assets/..%5c..%5cCargo.toml",
+        "/./index.html",
+    ] {
+        let response = get(path).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn unsafe_methods_are_not_allowed() {
+    let response = static_handler(Method::POST, "/".parse().expect("valid URI")).await;
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[test]
+fn sanitize_path_strips_leading_slash_and_rejects_tricks() {
+    assert_eq!(sanitize_path("/"), Some(""));
+    assert_eq!(sanitize_path("/assets/app.js"), Some("assets/app.js"));
+    assert_eq!(sanitize_path("/a/../b"), None);
+    assert_eq!(sanitize_path("/a\\b"), None);
+    assert_eq!(sanitize_path("/a%2Fb"), None);
+    assert_eq!(sanitize_path("/a%00"), None);
+}
+
+#[test]
+fn content_type_maps_extensions() {
+    let cases = [
+        ("index.html", "text/html; charset=utf-8"),
+        ("assets/app-1a2b.js", "text/javascript; charset=utf-8"),
+        ("assets/app-1a2b.css", "text/css; charset=utf-8"),
+        ("logo.svg", "image/svg+xml"),
+        ("icon.png", "image/png"),
+        ("favicon.ico", "image/x-icon"),
+        ("data.json", "application/json"),
+        ("assets/app.js.map", "application/json"),
+        ("assets/font.woff2", "font/woff2"),
+        ("manifest.webmanifest", "application/manifest+json"),
+        ("UPPER.PNG", "image/png"),
+        ("LICENSE", "application/octet-stream"),
+        ("archive.bin", "application/octet-stream"),
+    ];
+    for (path, expected) in cases {
+        assert_eq!(content_type(path), expected, "{path}");
+    }
+}
+
+#[test]
+fn cache_control_is_immutable_only_for_hashed_assets() {
+    assert_eq!(cache_control("assets/index-DFLbOFeH.js"), CACHE_IMMUTABLE);
+    assert_eq!(cache_control("assets/index-BarZiWkT.css"), CACHE_IMMUTABLE);
+    assert_eq!(cache_control("index.html"), CACHE_REVALIDATE);
+    assert_eq!(cache_control("favicon.ico"), CACHE_REVALIDATE);
+    assert_eq!(CACHE_IMMUTABLE, "public, max-age=31536000, immutable");
+    assert_eq!(CACHE_REVALIDATE, "no-cache");
+}
+
+#[tokio::test]
+async fn embedded_assets_are_served_with_type_and_cache_headers() {
+    // Only meaningful when a bundle was built; trivially passes otherwise.
+    let Some(asset) = FrontendAssets::iter().find(|name| name.starts_with("assets/")) else {
+        return;
+    };
+    let response = get(&format!("/{asset}")).await;
+    assert_eq!(response.status(), StatusCode::OK, "{asset}");
+    assert_eq!(header(&response, CONTENT_TYPE), Some(content_type(&asset)));
+    assert_eq!(header(&response, CACHE_CONTROL), Some(CACHE_IMMUTABLE));
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("response body is readable");
+    assert!(!body.is_empty(), "{asset} has a body");
+}
+
+#[tokio::test]
+async fn token_protected_router_serves_shell_without_token() {
     let (state, _temp_dir) = app_state();
-    let router = build_router(state);
+    // Mirrors a remote (non-loopback) bind: every API route needs the token.
+    let router = build_router_with_api_security(state, Some("secret-token".into()), true);
 
     for uri in ["/", "/sessions/abc-123"] {
         let request = Request::builder()
             .uri(uri)
             .body(Body::empty())
             .expect("valid request");
-        let response = router
-            .clone()
-            .oneshot(request)
-            .await
-            .expect("router is live");
-        assert_eq!(
-            response.status(),
-            StatusCode::NOT_FOUND,
-            "{uri} returns 404 Not Found through the router"
-        );
+        let response = router.clone().oneshot(request).await.expect("router is live");
+        assert_html_shell(response, uri).await;
     }
+
+    let request = Request::builder()
+        .uri("/api/health")
+        .body(Body::empty())
+        .expect("valid request");
+    let response = router.oneshot(request).await.expect("router is live");
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "API still protected");
 }

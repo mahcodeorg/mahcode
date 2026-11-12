@@ -24,6 +24,7 @@ uuid = { workspace = true }
 axum = { workspace = true }
 tower-http = { workspace = true }
 futures-util = { workspace = true }
+rust-embed = { workspace = true }
 reqwest = { workspace = true }
 toml = { workspace = true }
 sha2 = { workspace = true }

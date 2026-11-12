@@ -32,7 +32,7 @@
 ### Prerequisites
 
 - **Rust 1.85+** (2024 edition)
-- **Node.js 20+** (for Web UI development only)
+- **Node.js 20+** with `npm` (builds the Web UI bundle the daemon embeds; optional)
 - **macOS/Linux** (Windows untested)
 
 ### Automated Installation & Deployment
@@ -182,7 +182,13 @@ The TUI is the primary interface. Launch with `mahcode tui`.
 
 ## Web UI
 
-Embedded React + TypeScript + Tailwind SPA served at `http://localhost:4040`.
+The daemon serves the React + TypeScript + Tailwind SPA from `frontend/` at its own root: open `http://127.0.0.1:4040/` and it talks to the same-origin `/api` (no Vite dev server needed). The Vite bundle (`frontend/dist`) is embedded into the binary at compile time; `./scripts/daemon.sh build` runs `npm ci` (first time) and `npm run build` before `cargo build`. If the bundle was not built (for example `npm` is missing), the daemon still compiles and its root shows a page explaining how to build it:
+
+```bash
+cd frontend && npm ci && npm run build && cd .. && ./scripts/daemon.sh build
+```
+
+Static files never need the API token, even on remote binds; the SPA asks for the token before calling the protected API. Clients on another origin (Capacitor/Android, the Vite dev server) still need `MAHCODE_ALLOWED_ORIGINS` (see [`docs/session-api.md`](docs/session-api.md#cross-origin-clients-web-capacitorandroid-vite-dev)).
 
 ```bash
 mahcode web          # starts daemon + opens browser
@@ -474,7 +480,7 @@ cargo test -p mahcode-cli
 cd frontend
 npm install
 npm run dev      # Vite dev server (proxies to daemon)
-npm run build    # Production build (embedded by server via rust-embed)
+npm run build    # Production build to frontend/dist (embedded by mahcode-server via rust-embed; rebuild the daemon afterwards)
 ```
 
 ---

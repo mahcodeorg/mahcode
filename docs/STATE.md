@@ -1129,3 +1129,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Root cause: the session header's `bg-bg/90 backdrop-blur` formed an un-indexed stacking context, so the model picker's `z-50` was trapped beneath the later, `relative` transcript; messages painted over the popover.
 - New portal-based `Popover` (`frontend/src/components/ui/Popover.tsx`) with viewport-clamped/flip placement (`src/lib/anchor.ts`), Escape/outside-click close, arrow-key navigation, bottom sheet under 640px. `Sheet` also portals. Named z-index scale in Tailwind (`header`, `drawer`, `popover`, `modal`); header now opaque.
 - Verification: `npm run build` clean, `npx vitest run` 26 passed (4 new placement tests); browser-checked header and composer pickers on a long transcript.
+
+## 2026-11-12 — Daemon serves the embedded web UI (Phase 11 Unit 4)
+
+- `mahcode-server` embeds `frontend/dist` via `rust-embed` (always on, `allow_missing`), served from the router fallback: SPA fallback to `index.html` for extensionless paths, 404 for unknown `/api/*` and missing files with extensions, 405 for non-GET/HEAD, traversal rejection, per-extension Content-Type, `immutable` caching for `assets/*` and `no-cache` otherwise. Without a bundle a status page explains how to build it. Static files never require the API token.
+- `build.rs` tracks `frontend/dist` (creating it empty when absent to avoid perpetual rebuilds). `scripts/daemon.sh build` builds the frontend first (warns and continues without npm). Dockerfile gains a `node:22-alpine` frontend stage. Startup log reports whether the web UI is embedded.
+- Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test -p mahcode-server` (268 passed, 12 asset tests), line-cap scan passed; throwaway release daemon on port 4141 served `/`, hashed assets, and SPA routes correctly.

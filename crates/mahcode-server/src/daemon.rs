@@ -328,6 +328,11 @@ pub async fn start_server(
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "mahcode server listening");
+    if crate::assets::web_ui_available() {
+        tracing::info!(url = %format!("http://{addr}/"), "serving embedded Web UI");
+    } else {
+        tracing::warn!("Web UI bundle not embedded; build frontend/ and rebuild to serve it");
+    }
     let reaction_state = state.clone();
     let reaction_scheduler = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
