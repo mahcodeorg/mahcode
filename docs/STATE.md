@@ -1200,3 +1200,8 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Helm: `secretsAsFiles: true` (default) mounts `mahcode-secrets` at `/run/secrets/mahcode` 0400 root-owned, `*_FILE` env + `MAHCODE_RUN_AS=1000:1000`, container starts as root with caps dropped except SETUID/SETGID, no privilege escalation; probes read the token file and pass the header via stdin. Rollback: `--set secretsAsFiles=false`.
 - `docs/security.md` updated (new model, remaining limits: tools share uid 1000 with data dir; separate tool uid is future work).
 - Verification: `cargo check`, `cargo clippy -D warnings` clean, `cargo test --workspace` 1553 passed, line cap OK (max 999); Linux privilege code clippy-checked for aarch64-unknown-linux-musl; `helm template`/`helm lint` both modes. Real drop not yet exercised on Linux (first cloud rollout).
+
+## 2026-11-12 — Cloud rollout of Unit 12.2
+
+- Deployed to oracle/mahcode. Helm upgrade hit a server-side-apply conflict on `mahcode-config` (a hand-applied ConfigMap carried the WireLLM key in plaintext plus an extra model). Chart now renders model names from `wirellm.models` values and never contains provider keys (key comes from the mounted secret file); upgraded with `--force-conflicts`.
+- Verified in pod: PID 1 Uid/Gid 1000, no supplementary groups; as uid 1000 `/proc/1/environ` and `/run/secrets/mahcode/api-token` are denied and no secret env vars are present; `/api/health` 200 with token; model discovery works.

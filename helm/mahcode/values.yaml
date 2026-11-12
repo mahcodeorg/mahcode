@@ -42,6 +42,10 @@ allowedOrigins: "https://localhost"
 wirellm:
   url: "http://wirellm.example.svc.cluster.local:8765/v1"
   defaultModel: "wirellm/main"
+  # Model id -> display name written into config.toml.
+  models:
+    "wirellm/main": "WireLLM Main (120B Super VL Head)"
+    "wirellm/smart": "WireLLM Smart (550B Ultra Head)"
 
 # Dedicated persistent volume for SQLite DB and server state
 database:

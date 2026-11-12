@@ -13,6 +13,11 @@ data:
     [providers.wirellm]
     base_url = "{{ .Values.wirellm.url }}"
     autodiscover = true
+    # No api_key here: the daemon resolves WIRELLM_API_KEY from the mounted
+    # secret file. Never put provider keys in this ConfigMap.
 
-    [models."{{ .Values.wirellm.defaultModel }}"]
-    name = "WireLLM"
+    {{- range $id, $name := .Values.wirellm.models }}
+
+    [models.{{ $id | quote }}]
+    name = {{ $name | quote }}
+    {{- end }}
