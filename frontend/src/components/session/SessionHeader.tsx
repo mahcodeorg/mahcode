@@ -1,7 +1,7 @@
 import { Menu, PanelLeftOpen, Square } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { ModelInfo, TokenUsage } from '../../api/types';
-import { formatDuration, formatTokens } from '../../lib/format';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { ModelInfo } from '../../api/types';
+import { formatDuration } from '../../lib/format';
 import { IconButton } from '../ui/primitives';
 import { ModelPicker } from './ModelPicker';
 
@@ -18,9 +18,8 @@ export function SessionHeader({
   title,
   running,
   turnStartedAt,
-  usage,
-  lastInputTokens,
   activeSubagents,
+  telemetry,
   models,
   model,
   onModelChange,
@@ -31,9 +30,9 @@ export function SessionHeader({
   title: string;
   running: boolean;
   turnStartedAt: number | null;
-  usage: TokenUsage;
-  lastInputTokens: number | null;
   activeSubagents: number;
+  /** Context meter chip that opens the telemetry panel. */
+  telemetry?: ReactNode;
   models: ModelInfo[];
   model: string | null;
   onModelChange: (id: string) => void;
@@ -41,8 +40,6 @@ export function SessionHeader({
   onOpenMenu: () => void;
   onExpandSidebar?: () => void;
 }) {
-  const contextWindow = models.find((m) => m.id === model)?.contextWindowTokens;
-  const total = usage.input_tokens + usage.output_tokens;
   return (
     <header className="pt-safe relative z-header shrink-0 border-b border-border bg-bg">
       <div className="flex min-h-[56px] items-center gap-1 px-2 sm:px-3">
@@ -66,16 +63,9 @@ export function SessionHeader({
               <span>Idle</span>
             )}
             {activeSubagents > 0 && <span>· {activeSubagents} subagent{activeSubagents > 1 ? 's' : ''}</span>}
-            {total > 0 && (
-              <span className="hidden sm:inline" title={`in ${usage.input_tokens} · out ${usage.output_tokens} · cache ${usage.cache_read_tokens}`}>
-                · {formatTokens(total)} tokens
-              </span>
-            )}
-            {lastInputTokens !== null && contextWindow && (
-              <span className="hidden sm:inline">· {Math.round((lastInputTokens / contextWindow) * 100)}% ctx</span>
-            )}
           </div>
         </div>
+        {telemetry}
         <ModelPicker models={models} value={model} onChange={onModelChange} placement="down" className="hidden max-w-[220px] md:block" />
         {running && (
           <IconButton label="Stop" onClick={onStop}>

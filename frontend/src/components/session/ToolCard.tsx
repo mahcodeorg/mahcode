@@ -1,26 +1,24 @@
 import { clsx } from 'clsx';
-import { Bot, Check, ChevronRight, CircleDashed, Wrench, X } from 'lucide-react';
-import { useState } from 'react';
-import { prettyJson, summarizeToolArgs } from '../../lib/format';
+import { Bot, ChevronRight, SquareTerminal, Wrench } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { prettyJson } from '../../lib/format';
 import { SUBAGENT_TOOLS, type ToolCard as ToolCardState } from '../../session/state';
-import { Spinner } from '../ui/primitives';
+import { DiffToolCard } from './tools/DiffToolCard';
+import { ChildBadge, OutputSection, Section, StatusIcon } from './tools/parts';
+import { selectRenderer, toolSummary } from './tools/registry';
 
-const OUTPUT_PREVIEW_CHARS = 4000;
-
-function StatusIcon({ card }: { card: ToolCardState }) {
-  if (!card.completed) return <Spinner className="text-accent" />;
-  if (card.isError) return <X className="h-4 w-4 text-danger" />;
-  if (card.child?.status === 'unknown') return <CircleDashed className="h-4 w-4 text-faint" />;
-  return <Check className="h-4 w-4 text-success" />;
+/** Dispatches a tool call to its per-tool renderer (diffs for file edits), else the generic card. */
+export function ToolCard({ card }: { card: ToolCardState }) {
+  const renderer = useMemo(() => selectRenderer(card.name, card.args), [card.name, card.args]);
+  if (renderer.kind === 'diff') return <DiffToolCard card={card} diff={renderer.diff} />;
+  return <GenericToolCard card={card} command={renderer.kind === 'shell' ? renderer.command : null} />;
 }
 
-export function ToolCard({ card }: { card: ToolCardState }) {
+function GenericToolCard({ card, command }: { card: ToolCardState; command: string | null }) {
   const [open, setOpen] = useState(false);
-  const [full, setFull] = useState(false);
   const isSubagent = SUBAGENT_TOOLS.has(card.name);
-  const summary = summarizeToolArgs(card.args);
-  const output = card.output ?? '';
-  const truncated = !full && output.length > OUTPUT_PREVIEW_CHARS;
+  const summary = toolSummary(card.name, card.args);
+  const Icon = isSubagent ? Bot : command !== null ? SquareTerminal : Wrench;
 
   return (
     <div
@@ -36,7 +34,7 @@ export function ToolCard({ card }: { card: ToolCardState }) {
         className="flex min-h-[44px] w-full items-center gap-2 px-3 py-2 text-left hover:bg-raised/60"
       >
         <StatusIcon card={card} />
-        {isSubagent ? <Bot className="h-4 w-4 shrink-0 text-muted" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-faint" />}
+        <Icon className={clsx('shrink-0', isSubagent ? 'h-4 w-4 text-muted' : 'h-3.5 w-3.5 text-faint')} />
         <span className="shrink-0 font-mono text-[13px] font-medium">
           {isSubagent && card.child?.agent ? card.child.agent : card.name}
         </span>
@@ -55,49 +53,14 @@ export function ToolCard({ card }: { card: ToolCardState }) {
               {card.child.summary && <p className="mt-2 whitespace-pre-wrap text-sm text-fg">{card.child.summary}</p>}
             </div>
           )}
-          <Section label="Arguments">{prettyJson(card.args)}</Section>
-          {card.output !== null && (
-            <Section label={card.isError ? 'Error' : 'Output'} tone={card.isError ? 'error' : undefined}>
-              {truncated ? `${output.slice(0, OUTPUT_PREVIEW_CHARS)}\n…` : output || '(empty)'}
-            </Section>
+          {command !== null ? (
+            <Section label="Command">{`$ ${command}`}</Section>
+          ) : (
+            <Section label="Arguments">{prettyJson(card.args)}</Section>
           )}
-          {truncated && (
-            <button type="button" className="min-h-[36px] text-xs font-medium text-accent" onClick={() => setFull(true)}>
-              Show full output ({output.length.toLocaleString()} chars)
-            </button>
-          )}
+          {card.output !== null && <OutputSection output={card.output} isError={card.isError} />}
         </div>
       )}
     </div>
-  );
-}
-
-function Section({ label, tone, children }: { label: string; tone?: 'error'; children: string }) {
-  return (
-    <div>
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">{label}</div>
-      <pre
-        className={clsx(
-          'scroll-thin max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-raised p-2.5 font-mono text-xs leading-relaxed',
-          tone === 'error' ? 'text-danger' : 'text-fg',
-        )}
-      >
-        {children}
-      </pre>
-    </div>
-  );
-}
-
-function ChildBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    running: 'bg-accent/10 text-accent',
-    completed: 'bg-success/10 text-success',
-    failed: 'bg-danger/10 text-danger',
-    unknown: 'bg-raised text-muted',
-  };
-  return (
-    <span className={clsx('hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline', styles[status] ?? styles.unknown)}>
-      {status}
-    </span>
   );
 }

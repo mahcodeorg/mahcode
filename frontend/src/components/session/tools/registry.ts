@@ -1,0 +1,48 @@
+// Tool name → card renderer selection and per-tool header summaries.
+
+import { summarizeToolArgs } from '../../../lib/format';
+import { SUBAGENT_TOOLS } from '../../../session/state';
+import { argPath, parseArgs, toolDiffFor, type ToolDiff } from './fileChanges';
+
+export type ToolRenderer = { kind: 'diff'; diff: ToolDiff } | { kind: 'shell'; command: string } | { kind: 'generic' };
+
+const SHELL_TOOLS = new Set(['shell', 'bash']);
+
+/** Picks the body renderer for a tool call; anything unrecognized uses the generic JSON view. */
+export function selectRenderer(name: string, args: unknown): ToolRenderer {
+  if (SUBAGENT_TOOLS.has(name)) return { kind: 'generic' };
+  const diff = toolDiffFor(name, args);
+  if (diff) return { kind: 'diff', diff };
+  if (SHELL_TOOLS.has(name)) {
+    const command = parseArgs(args)?.command;
+    if (typeof command === 'string') return { kind: 'shell', command };
+  }
+  return { kind: 'generic' };
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** One-line header summary; read/grep/glob get richer labels than the generic key scan. */
+export function toolSummary(name: string, args: unknown): string {
+  const record = parseArgs(args);
+  if (record) {
+    if (name === 'read') {
+      const path = argPath(record);
+      const offset = num(record.offset);
+      const limit = num(record.limit);
+      if (path && (offset !== null || limit !== null)) {
+        const start = offset ?? 1;
+        return limit !== null ? `${path} · L${start}–${start + limit - 1}` : `${path} · from L${start}`;
+      }
+    }
+    if (name === 'grep' || name === 'glob') {
+      const pattern = typeof record.pattern === 'string' ? record.pattern : '';
+      const where = typeof record.path === 'string' && record.path ? ` in ${record.path}` : '';
+      const include = typeof record.include === 'string' && record.include ? ` (${record.include})` : '';
+      if (pattern) return `${pattern}${where}${include}`;
+    }
+  }
+  return summarizeToolArgs(args);
+}

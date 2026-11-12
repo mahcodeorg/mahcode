@@ -1,13 +1,18 @@
 import { clsx } from 'clsx';
-import { ArrowLeftRight, PanelLeftClose, Plus, RefreshCw, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Archive, ArrowLeftRight, FolderPlus, ListFilter, PanelLeftClose, Pin, Plus, RefreshCw, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { ConnectionState } from '../../api/ws';
-import { relativeTime } from '../../lib/format';
-import type { ServerConfig } from '../../store/servers';
-import { Button, IconButton, Spinner, StatusDot } from '../ui/primitives';
-
-const ALL = '__all__';
+import { copyText } from '../../lib/clipboard';
+import { buildSidebarModel } from '../../session/sidebarModel';
+import { browserStore, type ServerConfig } from '../../store/servers';
+import { loadSidebarPrefs, saveSidebarPrefs, toggleCollapsed, type SidebarPrefs } from '../../store/sidebarPrefs';
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu';
+import { Button, IconButton, Spinner } from '../ui/primitives';
+import { toast } from '../ui/Toast';
+import { ProjectGroup } from './sidebar/ProjectGroup';
+import type { RowHandlers } from './sidebar/rowHandlers';
+import { SessionRow } from './sidebar/SessionRow';
 
 export function Sidebar({
   server,
@@ -18,8 +23,11 @@ export function Sidebar({
   loading,
   error,
   activeId,
-  onSelect,
+  handlers,
+  creatingIn,
   onNew,
+  onNewProject,
+  onNewInProject,
   onRefresh,
   onSwitchServer,
   onCollapse,
@@ -32,14 +40,22 @@ export function Sidebar({
   loading: boolean;
   error: string | null;
   activeId: string | null;
-  onSelect: (id: string) => void;
+  handlers: RowHandlers;
+  /** Project id a "+" session creation is in flight for. */
+  creatingIn: string | null;
   onNew: () => void;
+  onNewProject: () => void;
+  onNewInProject: (projectId: string) => void;
   onRefresh: () => void;
   onSwitchServer: () => void;
   onCollapse: () => void;
 }) {
+  const store = useMemo(() => browserStore(), []);
   const [query, setQuery] = useState('');
-  const [projectFilter, setProjectFilter] = useState(ALL);
+  const [prefs, setPrefs] = useState<SidebarPrefs>(() => loadSidebarPrefs(store, server.id));
+  const [seeAll, setSeeAll] = useState<ReadonlySet<string>>(() => new Set());
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef<HTMLButtonElement>(null);
   const [, setTick] = useState(0);
 
   // Re-render periodically so relative times stay current.
@@ -48,16 +64,25 @@ export function Sidebar({
     return () => clearInterval(timer);
   }, []);
 
-  const projectNames = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
+  const updatePrefs = (next: SidebarPrefs) => {
+    setPrefs(next);
+    saveSidebarPrefs(store, server.id, next);
+  };
 
-  const visible = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return sessions
-      .filter((s) => !s.parent_session_id)
-      .filter((s) => projectFilter === ALL || s.project_id === projectFilter)
-      .filter((s) => !term || (s.title ?? '').toLowerCase().includes(term) || (projectNames.get(s.project_id) ?? '').toLowerCase().includes(term))
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  }, [sessions, query, projectFilter, projectNames]);
+  const model = useMemo(
+    () => buildSidebarModel({ sessions, projects, query, sort: prefs.sort, showArchived: prefs.showArchived, seeAll }),
+    [sessions, projects, query, prefs.sort, prefs.showArchived, seeAll],
+  );
+
+  const toggleSeeAll = (projectId: string) =>
+    setSeeAll((current) => {
+      const next = new Set(current);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+
+  const copyPath = (path: string) => void copyText(path).then((ok) => toast(ok ? 'Path copied' : 'Could not copy path', ok ? 'info' : 'error'));
 
   return (
     <div className="pt-safe flex min-h-0 w-full flex-col">
@@ -70,7 +95,7 @@ export function Sidebar({
         </IconButton>
       </div>
 
-      <div className="space-y-2 px-3 py-3">
+      <div className="px-3 pb-2 pt-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
           <input
@@ -79,26 +104,41 @@ export function Sidebar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             type="search"
+            aria-label="Search sessions"
           />
         </div>
-        {projects.length > 1 && (
-          <select
-            className="min-h-[40px] w-full rounded-lg border border-border bg-bg px-2 text-[16px] text-fg focus:border-accent focus:outline-none sm:text-sm"
-            value={projectFilter}
-            onChange={(e) => setProjectFilter(e.target.value)}
-            aria-label="Filter by project"
-          >
-            <option value={ALL}>All projects</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )}
       </div>
 
-      <nav className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2" aria-label="Sessions">
+      <nav className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3" aria-label="Sessions">
+        {model.kind === 'tree' && (
+          <div className="flex items-center justify-between py-1 pl-2 pr-1">
+            <h2 className="text-xs font-medium text-faint">Projects</h2>
+            <div className="flex items-center">
+              <SmallIconButton label="Sort and filter" onClick={() => setSortOpen((open) => !open)} buttonRef={sortRef} expanded={sortOpen}>
+                <ListFilter className="h-4 w-4" />
+              </SmallIconButton>
+              <SmallIconButton label="New project" onClick={onNewProject}>
+                <FolderPlus className="h-4 w-4" />
+              </SmallIconButton>
+            </div>
+          </div>
+        )}
+        {sortOpen && (
+          <Menu anchorRef={sortRef} onClose={() => setSortOpen(false)} label="Sort and filter">
+            <MenuLabel>Sort projects by</MenuLabel>
+            <MenuItem checked={prefs.sort === 'recent'} onSelect={() => updatePrefs({ ...prefs, sort: 'recent' })}>
+              Recent activity
+            </MenuItem>
+            <MenuItem checked={prefs.sort === 'name'} onSelect={() => updatePrefs({ ...prefs, sort: 'name' })}>
+              Name
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem checked={prefs.showArchived} onSelect={() => updatePrefs({ ...prefs, showArchived: !prefs.showArchived })}>
+              Show archived
+            </MenuItem>
+          </Menu>
+        )}
+
         {loading && (
           <div className="flex justify-center py-6 text-muted">
             <Spinner />
@@ -112,33 +152,69 @@ export function Sidebar({
             </button>
           </div>
         )}
-        {!loading && !error && visible.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted">No sessions</p>}
-        <ul className="space-y-0.5">
-          {visible.map((s) => (
-            <li key={s.id}>
-              <button
-                type="button"
-                onClick={() => onSelect(s.id)}
-                className={clsx(
-                  'flex min-h-[52px] w-full flex-col justify-center rounded-lg px-3 py-1.5 text-left transition-colors',
-                  s.id === activeId ? 'bg-raised' : 'hover:bg-raised/60',
-                )}
-                aria-current={s.id === activeId ? 'page' : undefined}
-              >
-                <span className="flex w-full items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.title || 'Untitled session'}</span>
-                  {s.status === 'running' && <StatusDot status="running" />}
-                  {s.status === 'faulted' && <StatusDot status="faulted" />}
-                </span>
-                <span className="flex w-full gap-1.5 truncate text-xs text-muted">
-                  <span className="truncate">{projectNames.get(s.project_id) ?? 'project'}</span>
-                  <span aria-hidden>·</span>
-                  <span className="shrink-0">{relativeTime(s.updated_at)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+
+        {model.kind === 'search' ? (
+          <>
+            <SectionLabel>Results</SectionLabel>
+            {model.results.length === 0 ? (
+              <p className="px-3 py-6 text-center text-sm text-muted">No matching sessions</p>
+            ) : (
+              <ul className="space-y-px">
+                {model.results.map(({ session, projectName }) => (
+                  <SessionRow
+                    key={session.id}
+                    session={session}
+                    active={session.id === activeId}
+                    handlers={handlers}
+                    suffix={projectName}
+                    dimmed={!!session.archived_at}
+                    indent={false}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <ul>
+            {model.pinned.length > 0 && (
+              <li className="mb-1">
+                <SectionLabel icon={<Pin className="h-3.5 w-3.5" />}>Pinned</SectionLabel>
+                <ul className="space-y-px">
+                  {model.pinned.map(({ session, projectName }) => (
+                    <SessionRow key={session.id} session={session} active={session.id === activeId} handlers={handlers} suffix={projectName} />
+                  ))}
+                </ul>
+              </li>
+            )}
+            {model.groups.map((group) => (
+              <ProjectGroup
+                key={group.project.id}
+                group={group}
+                collapsed={prefs.collapsed.includes(group.project.id)}
+                activeId={activeId}
+                handlers={handlers}
+                creating={creatingIn === group.project.id}
+                onToggleCollapsed={() => updatePrefs(toggleCollapsed(prefs, group.project.id))}
+                onToggleSeeAll={() => toggleSeeAll(group.project.id)}
+                onNewSession={() => onNewInProject(group.project.id)}
+                onCopyPath={() => copyPath(group.project.path)}
+              />
+            ))}
+            {model.archived.length > 0 && (
+              <li className="mt-3">
+                <SectionLabel icon={<Archive className="h-3.5 w-3.5" />}>Archived</SectionLabel>
+                <ul className="space-y-px">
+                  {model.archived.map(({ session, projectName }) => (
+                    <SessionRow key={session.id} session={session} active={session.id === activeId} handlers={handlers} suffix={projectName} dimmed />
+                  ))}
+                </ul>
+              </li>
+            )}
+            {!loading && !error && model.groups.length === 0 && model.pinned.length === 0 && (
+              <li className="px-3 py-6 text-center text-sm text-muted">No projects yet</li>
+            )}
+          </ul>
+        )}
       </nav>
 
       <div className="pb-safe flex items-center gap-1 border-t border-border px-2 py-2">
@@ -169,5 +245,43 @@ export function Sidebar({
         </IconButton>
       </div>
     </div>
+  );
+}
+
+function SectionLabel({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
+  return (
+    <div className="flex min-h-[32px] items-center gap-2 pl-2 text-xs font-medium text-faint">
+      {icon}
+      {children}
+    </div>
+  );
+}
+
+function SmallIconButton({
+  label,
+  onClick,
+  children,
+  expanded,
+  buttonRef,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+  expanded?: boolean;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-haspopup={expanded === undefined ? undefined : 'menu'}
+      aria-expanded={expanded}
+      onClick={onClick}
+      className="inline-flex h-10 w-10 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg can-hover:h-7 can-hover:w-7"
+    >
+      {children}
+    </button>
   );
 }

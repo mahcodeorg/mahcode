@@ -25,7 +25,13 @@ export type SessionAction =
   | { type: 'local_steer'; steerId: string; text: string }
   | { type: 'dequeue'; key: string; now: number }
   | { type: 'question_answered'; now: number }
-  | { type: 'permission_resolved'; requestId: string };
+  | { type: 'permission_resolved'; requestId: string }
+  /** Slash-command feedback shown in the transcript (TUI `TranscriptItem::System`). */
+  | { type: 'local_notice'; text: string; tone?: 'info' | 'error' }
+  /** `/clear`: wipe the visible transcript locally (history stays on the daemon). */
+  | { type: 'local_clear' }
+  /** `/compact` was sent: show the run indicator until the daemon reports idle. */
+  | { type: 'local_compact'; now: number };
 
 /** Session an event belongs to for routing (subagent events route to the parent). */
 export function eventSessionId(event: SystemEvent): string | null {
@@ -320,6 +326,12 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
       return { ...state, question: null, running: true, turnStartedAt: action.now };
     case 'permission_resolved':
       return { ...state, permissions: state.permissions.filter((p) => p.request_id !== action.requestId) };
+    case 'local_notice':
+      return pushNotice(state, { tone: action.tone ?? 'info', text: action.text });
+    case 'local_clear':
+      return { ...state, items: [], pendingIndex: null };
+    case 'local_compact':
+      return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? action.now };
     default:
       return state;
   }

@@ -29,6 +29,8 @@ export function Popover({
   width = 320,
   maxHeight = 420,
   label,
+  sheetOnMobile = true,
+  matchAnchorWidth = false,
   children,
 }: {
   anchorRef: RefObject<HTMLElement>;
@@ -38,9 +40,13 @@ export function Popover({
   width?: number;
   maxHeight?: number;
   label: string;
+  /** Phones get a bottom sheet by default; false keeps the anchored card (e.g. composer suggestions). */
+  sheetOnMobile?: boolean;
+  /** Size the card to the anchor's width instead of `width`. */
+  matchAnchorWidth?: boolean;
   children: ReactNode;
 }) {
-  const desktop = useIsDesktop();
+  const desktop = useIsDesktop() || !sheetOnMobile;
   const panelRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<AnchorPlacement | null>(null);
 
@@ -48,8 +54,9 @@ export function Popover({
     const anchor = anchorRef.current;
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
-    setPlacement(placeAnchored(rect, { width: window.innerWidth, height: window.innerHeight }, { side, align, width, maxHeight }));
-  }, [anchorRef, side, align, width, maxHeight]);
+    const w = matchAnchorWidth ? rect.width : width;
+    setPlacement(placeAnchored(rect, { width: window.innerWidth, height: window.innerHeight }, { side, align, width: w, maxHeight }));
+  }, [anchorRef, side, align, width, maxHeight, matchAnchorWidth]);
 
   useLayoutEffect(() => {
     if (!desktop) return;

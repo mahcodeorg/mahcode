@@ -1142,3 +1142,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - `DELETE /api/sessions/{id}` now latches manual stop, cancels the run tree, waits up to 10s, then deletes (children cascade, `session_deleted` per session, children first). Previously it returned 409 for running sessions. Stale running rows without a runner are deleted.
 - TUI `/sessions` catalog hides archived sessions and reloads on metadata/delete events.
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` all green (server 274 tests); line-cap scan passed.
+
+## 2026-11-12 — Web client: project sidebar, slash commands, telemetry panel, diff cards (Phase 11 Units 6–8)
+
+- Sidebar (Unit 6): Codex/Antigravity-style tree — Pinned group, collapsible per-project groups ordered by activity (6 recent + "See all (N)"), compact times, running/faulted/unread indicators, hover actions (archive, pin, ⋮ menu: rename inline, pin, mark unread, copy ID / resume command, archive, delete with confirm), sort/show-archived menu, live updates from `session_*` events, optimistic updates with rollback toasts.
+- Slash commands (Unit 7): TUI-identical catalog (`/new`, `/model(s)`, `/compact`, `/watchdog on|off`, `/rename`, `/sessions`, `/delete`, `/clear`, `/refresh-models`, `/refresh-providers`, `/help`, `/exit`) with popover, prefix/alias filtering, immediate vs prefill behavior. Telemetry chip (context ring with compaction tick, watchdog eye) opens a popover/sheet or pinned right panel with context, tokens, compaction, watchdog toggle, session details; math mirrors `telemetry.rs`.
+- Diff cards (Unit 8): edit/multiedit/write/patch tool cards render git-style unified diffs (Myers, 3-line context hunks, word-level highlights, highlight.js by extension, TUI diff colors, show-more cap, Raw toggle, error-first layout); shell/read/grep summaries.
+- Verification: `npm run build` clean, `npx vitest run` 104 passed (13 files); each feature browser-checked against the local daemon using throwaway sessions only.

@@ -1,15 +1,25 @@
 import { WifiOff } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
+import { contextView } from '../../session/telemetry';
 import { useSession } from '../../session/useSession';
+import { useSessionTelemetry } from '../../session/useSessionTelemetry';
+import { Popover } from '../ui/Popover';
+import { DeleteSheet, HelpSheet, RenameSheet } from './CommandDialogs';
 import { browserStore, loadLastModel, saveLastModel, type ServerConfig } from '../../store/servers';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader } from './SessionHeader';
+import { TelemetryChip } from './TelemetryChip';
+import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import { Transcript } from './Transcript';
+import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
+import { useTelemetryPanel } from './useTelemetryPanel';
+
+type Dialog = 'help' | 'rename' | 'delete' | null;
 
 function pickDefaultModel(record: SessionRecord | null, models: ModelInfo[], serverId: string): string | null {
   const available = (id: string | null | undefined) => (id && (models.length === 0 || models.some((m) => m.id === id)) ? id : null);
@@ -33,6 +43,9 @@ export function SessionView({
   onOpenMenu,
   onExpandSidebar,
   onSessionChanged,
+  projectPath = null,
+  commands,
+  onDeleted,
 }: {
   api: ApiClient;
   socket: MahcodeSocket;
@@ -44,7 +57,14 @@ export function SessionView({
   onOpenMenu: () => void;
   onExpandSidebar?: () => void;
   onSessionChanged: (session: SessionRecord) => void;
+  projectPath?: string | null;
+  /** Workspace actions for `/new`, `/sessions`, `/refresh-models`, `/exit`. */
+  commands?: WorkspaceCommandActions;
+  /** Called after `/delete` removed this session on the daemon. */
+  onDeleted?: (id: string) => void;
 }) {
+  // Registered before useSession subscribes so the post-subscribe status events are seen.
+  const live = useSessionTelemetry(socket, sessionId);
   const session = useSession(api, socket, sessionId);
   const { state } = session;
   const [model, setModel] = useState<string | null>(() => pickDefaultModel(record, models, server.id));
@@ -72,7 +92,62 @@ export function SessionView({
 
   const isChild = !!record?.parent_session_id;
   const title = state.title ?? record?.title ?? 'Session';
-  const activeSubagents = Object.values(state.subagents).filter((s) => s.status === 'running').length;
+  const subagentList = Object.values(state.subagents);
+  const activeSubagents = subagentList.filter((s) => s.status === 'running').length;
+
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const panel = useTelemetryPanel();
+  const chipRef = useRef<HTMLButtonElement>(null);
+  const modelWindow = models.find((m) => m.id === model)?.contextWindowTokens ?? null;
+  const view = useMemo(() => contextView(state.lastInputTokens, modelWindow, live.compaction), [state.lastInputTokens, modelWindow, live.compaction]);
+
+  const rename = useCallback(
+    (next: string) => api.updateSession(sessionId, { title: next }).then(onSessionChanged),
+    [api, sessionId, onSessionChanged],
+  );
+  const { notify } = session;
+  const ui = useMemo(
+    () => ({
+      openModelPicker: () => setPickerOpen(true),
+      openHelp: () => setDialog('help'),
+      openRename: () => setDialog('rename'),
+      openDelete: () => setDialog('delete'),
+      rename: (next: string) => void rename(next).catch((e: Error) => notify(`Rename failed: ${e.message}`, 'error')),
+    }),
+    [rename, notify],
+  );
+  const noop = useMemo<WorkspaceCommandActions>(
+    () => ({ newSession: async () => undefined, showSessions: () => undefined, refreshModels: async () => models.length, exit: () => undefined }),
+    [models.length],
+  );
+  const runCommand = useSlashCommands({ session, model, watchdog: live.watchdog, workspace: commands ?? noop, ui });
+
+  const telemetryData: TelemetryPanelData = {
+    view,
+    usage: state.usage,
+    live,
+    model,
+    agent: record?.agent ?? null,
+    projectPath,
+    running: state.running,
+    compacting: state.compacting,
+    turnStartedAt: state.turnStartedAt,
+    createdAt: record?.created_at ?? null,
+    subagents: { total: subagentList.length, running: activeSubagents },
+    connected: connection === 'open',
+  };
+  const telemetryPanel = (
+    <TelemetryPanel
+      data={telemetryData}
+      pinned={panel.pinned}
+      canPin={panel.canPin}
+      onTogglePin={panel.togglePin}
+      onClose={panel.close}
+      onCompact={() => runCommand('/compact')}
+      onWatchdog={(on) => runCommand(`/watchdog ${on ? 'on' : 'off'}`)}
+    />
+  );
 
   const prompts = (
     <>
@@ -90,9 +165,17 @@ export function SessionView({
         title={title}
         running={state.running}
         turnStartedAt={state.turnStartedAt}
-        usage={state.usage}
-        lastInputTokens={state.lastInputTokens}
         activeSubagents={activeSubagents}
+        telemetry={
+          <TelemetryChip
+            ref={chipRef}
+            view={view}
+            watchdog={live.watchdog}
+            compacting={state.compacting}
+            open={panel.open || panel.docked}
+            onClick={panel.toggle}
+          />
+        }
         models={models}
         model={model}
         onModelChange={changeModel}
@@ -114,6 +197,8 @@ export function SessionView({
           </button>
         </div>
       )}
+      <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
       <Transcript
         items={state.items}
         running={state.running}
@@ -134,7 +219,25 @@ export function SessionView({
           placeholder={connection !== 'open' ? 'Waiting for connection…' : undefined}
           onSend={(text) => session.send(text, model)}
           onStop={session.cancel}
-          toolbar={<ModelPicker models={models} value={model} onChange={changeModel} placement="up" />}
+          onCommand={runCommand}
+          toolbar={<ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} />}
+        />
+      )}
+      </div>
+      {panel.docked && <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-surface">{telemetryPanel}</aside>}
+      </div>
+      {panel.open && (
+        <Popover anchorRef={chipRef} onClose={panel.close} side="down" align="end" width={340} maxHeight={640} label="Session telemetry">
+          {telemetryPanel}
+        </Popover>
+      )}
+      {dialog === 'help' && <HelpSheet onClose={() => setDialog(null)} />}
+      {dialog === 'rename' && <RenameSheet initial={title} onClose={() => setDialog(null)} onRename={(next) => rename(next).then(() => undefined)} />}
+      {dialog === 'delete' && (
+        <DeleteSheet
+          title={title}
+          onClose={() => setDialog(null)}
+          onDelete={() => api.deleteSession(sessionId).then(() => onDeleted?.(sessionId))}
         />
       )}
     </div>

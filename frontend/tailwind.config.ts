@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import plugin from 'tailwindcss/plugin';
 
 // Colors resolve to CSS custom properties defined in src/index.css so the
 // light and dark palettes switch with `prefers-color-scheme` automatically.
@@ -35,5 +36,11 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `can-hover:` for mouse/trackpad devices, `touch:` for devices without hover.
+    plugin(({ addVariant }) => {
+      addVariant('can-hover', '@media (hover: hover)');
+      addVariant('touch', '@media (hover: none)');
+    }),
+  ],
 } satisfies Config;

@@ -4,12 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiClient } from '../../api/http';
 import type { SessionRecord } from '../../api/types';
 import { MahcodeSocket, type ConnectionState } from '../../api/ws';
+import { copyText } from '../../lib/clipboard';
+import { resumeCommand } from '../../lib/sessionLabels';
+import { createSessionIn } from '../../session/newSession';
+import { useSessionActions } from '../../session/useSessionActions';
+import { useUnread } from '../../session/useUnread';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
 import type { ServerConfig } from '../../store/servers';
 import { SessionView } from '../session/SessionView';
 import { Button, IconButton, Spinner } from '../ui/primitives';
+import { toast, Toaster } from '../ui/Toast';
 import { NewSessionDialog } from './NewSessionDialog';
+import { useWorkspaceCommands } from './useWorkspaceCommands';
 import { Sidebar } from './Sidebar';
+import type { RowHandlers } from './sidebar/rowHandlers';
 
 function sessionFromHash(): string | null {
   const match = /^#\/s\/([0-9a-f-]{36})$/i.exec(window.location.hash);
@@ -71,7 +79,8 @@ function WorkspaceInner({
   const [activeId, setActiveId] = useState<string | null>(sessionFromHash);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<null | 'session' | 'project'>(null);
+  const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
 
   useEffect(() => socket.onState((state) => setConnection(state)), [socket]);
@@ -96,8 +105,71 @@ function WorkspaceInner({
 
   const onCreated = (session: SessionRecord) => {
     data.upsertSession(session);
-    setCreating(false);
+    setCreating(null);
     select(session.id);
+  };
+
+  // A session deleted elsewhere (TUI, another client) that is open here.
+  useEffect(
+    () =>
+      socket.onMessage((message) => {
+        if (message.kind === 'event' && message.type === 'session_deleted' && message.session_id === activeId) select(null);
+      }),
+    [socket, activeId, select],
+  );
+
+  const unread = useUnread(server.id, data.sessions, activeId, !data.loading);
+  const { isUnread, markRead } = unread;
+  const onUpdated = useCallback(
+    (before: SessionRecord, after: SessionRecord) => {
+      // Our own rename/pin bumps `updated_at`; that should not flag it unread.
+      if (!isUnread(before)) markRead(after);
+    },
+    [isUnread, markRead],
+  );
+  const onDeleted = useCallback((id: string) => id === activeId && select(null), [activeId, select]);
+  const actions = useSessionActions({ api, data, onUpdated, onDeleted });
+  // Slash commands from the composer (`/new`, `/sessions`, `/refresh-models`, `/exit`).
+  const revealSidebar = useCallback(() => {
+    if (window.matchMedia('(min-width: 1024px)').matches) setCollapsed(false);
+    else setDrawerOpen(true);
+  }, []);
+  const slash = useWorkspaceCommands({
+    api,
+    baseModels: data.models,
+    active,
+    upsertSession: data.upsertSession,
+    select,
+    revealSidebar,
+    exit: onSwitchServer,
+  });
+
+  const handlers = useMemo<RowHandlers>(
+    () => ({
+      select,
+      ...unread,
+      ...actions,
+      copyId: (s) => void copyText(s.id).then((ok) => toast(ok ? 'Session ID copied' : 'Could not copy', ok ? 'info' : 'error')),
+      copyResume: (s) => {
+        const origin = typeof window === 'undefined' ? null : window.location.origin;
+        void copyText(resumeCommand(s.id, server.baseUrl, origin)).then((ok) =>
+          toast(ok ? 'Resume command copied' : 'Could not copy', ok ? 'info' : 'error'),
+        );
+      },
+    }),
+    [select, unread, actions, server.baseUrl],
+  );
+
+  const newInProject = async (projectId: string) => {
+    if (creatingIn) return;
+    setCreatingIn(projectId);
+    try {
+      onCreated(await createSessionIn(api, projectId));
+    } catch (error) {
+      toast(`Could not create session: ${(error as Error).message}`, 'error');
+    } finally {
+      setCreatingIn(null);
+    }
   };
 
   const sidebar = (
@@ -110,8 +182,11 @@ function WorkspaceInner({
       loading={data.loading}
       error={data.error}
       activeId={activeId}
-      onSelect={select}
-      onNew={() => setCreating(true)}
+      handlers={handlers}
+      creatingIn={creatingIn}
+      onNew={() => setCreating('session')}
+      onNewProject={() => setCreating('project')}
+      onNewInProject={(projectId) => void newInProject(projectId)}
       onRefresh={data.refresh}
       onSwitchServer={onSwitchServer}
       onCollapse={() => (drawerOpen ? setDrawerOpen(false) : setCollapsed(true))}
@@ -152,17 +227,23 @@ function WorkspaceInner({
             server={server}
             sessionId={activeId}
             record={active}
-            models={data.models}
+            models={slash.models}
             connection={connection}
             onOpenMenu={() => setDrawerOpen(true)}
             onExpandSidebar={collapsed ? () => setCollapsed(false) : undefined}
             onSessionChanged={data.upsertSession}
+            projectPath={data.projects.find((p) => p.id === active?.project_id)?.path ?? null}
+            commands={slash.commands}
+            onDeleted={(id) => {
+              data.removeSession(id);
+              select(null);
+            }}
           />
         ) : (
           <EmptyState
             onMenu={() => setDrawerOpen(true)}
             onExpand={collapsed ? () => setCollapsed(false) : undefined}
-            onNew={() => setCreating(true)}
+            onNew={() => setCreating('session')}
           />
         )}
       </main>
@@ -172,11 +253,13 @@ function WorkspaceInner({
           api={api}
           projects={data.projects}
           defaultProjectId={active?.project_id}
-          onClose={() => setCreating(false)}
+          registerProject={creating === 'project'}
+          onClose={() => setCreating(null)}
           onCreated={onCreated}
           onProjectCreated={data.refresh}
         />
       )}
+      <Toaster />
     </div>
   );
 }

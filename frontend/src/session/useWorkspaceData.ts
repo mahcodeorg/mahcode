@@ -3,8 +3,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
-import type { ModelInfo, ProjectRecord, SessionRecord } from '../api/types';
+import type { ModelInfo, ProjectRecord, SessionRecord, SystemEvent } from '../api/types';
 import type { MahcodeSocket } from '../api/ws';
+import { applySessionListEvent } from './sessionListEvents';
+
+const LIST_EVENTS = new Set<string>([
+  'session_created',
+  'session_renamed',
+  'session_status_changed',
+  'session_metadata_changed',
+  'session_deleted',
+]);
 
 export interface WorkspaceData {
   projects: ProjectRecord[];
@@ -15,6 +24,8 @@ export interface WorkspaceData {
   refresh: () => void;
   upsertSession: (session: SessionRecord) => void;
   removeSession: (id: string) => void;
+  /** Merge fields into a cached session without reordering the list. */
+  patchSession: (id: string, fields: Partial<SessionRecord>) => void;
 }
 
 export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket): WorkspaceData {
@@ -50,22 +61,14 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket): Workspa
       refreshTimer.current = setTimeout(refresh, 400);
     };
     const offMessage = socket.onMessage((message) => {
-      if (message.kind !== 'event') return;
+      if (message.kind !== 'event' || !LIST_EVENTS.has(message.type)) return;
       const now = new Date().toISOString();
-      if (message.type === 'session_created') scheduleRefresh();
-      else if (message.type === 'session_renamed') {
-        const { session_id, title } = message;
-        setSessions((list) => list.map((s) => (s.id === session_id ? { ...s, title } : s)));
-      } else if (message.type === 'session_status_changed') {
-        const { session_id, status } = message;
-        setSessions((list) => {
-          if (!list.some((s) => s.id === session_id)) {
-            scheduleRefresh();
-            return list;
-          }
-          return list.map((s) => (s.id === session_id ? { ...s, status, updated_at: now, status_changed_at: now } : s));
-        });
-      }
+      setSessions((list) => {
+        const update = applySessionListEvent(list, message as SystemEvent, now);
+        // Debounced, so a repeated updater invocation is harmless.
+        if (update.refresh) scheduleRefresh();
+        return update.sessions;
+      });
     });
     // Catch up on anything missed while disconnected.
     let first = true;
@@ -88,5 +91,9 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket): Workspa
     setSessions((list) => list.filter((s) => s.id !== id));
   }, []);
 
-  return { projects, sessions, models, loading, error, refresh, upsertSession, removeSession };
+  const patchSession = useCallback((id: string, fields: Partial<SessionRecord>) => {
+    setSessions((list) => list.map((s) => (s.id === id ? { ...s, ...fields } : s)));
+  }, []);
+
+  return { projects, sessions, models, loading, error, refresh, upsertSession, removeSession, patchSession };
 }

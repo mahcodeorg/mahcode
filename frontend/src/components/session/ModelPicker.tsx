@@ -29,14 +29,21 @@ export function ModelPicker({
   onChange,
   placement = 'up',
   className,
+  open: openProp,
+  onOpenChange,
 }: {
   models: ModelInfo[];
   value: string | null;
   onChange: (id: string) => void;
   placement?: 'up' | 'down';
   className?: string;
+  /** Controlled open state (e.g. opened by the `/model` command). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = openProp ?? innerOpen;
+  const setOpen = useCallback((next: boolean) => (onOpenChange ? onOpenChange(next) : setInnerOpen(next)), [onOpenChange]);
   const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -44,7 +51,7 @@ export function ModelPicker({
   const close = useCallback(() => {
     setOpen(false);
     setQuery('');
-  }, []);
+  }, [setOpen]);
 
   const choose = (id: string) => {
     onChange(id);

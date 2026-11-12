@@ -106,6 +106,11 @@ export class ApiClient {
   listModels(): Promise<ModelInfo[]> {
     return this.request('GET', '/api/models');
   }
+
+  /** Re-discover gateway models and persist the catalog cache. */
+  refreshModels(): Promise<{ refreshed: boolean; modelCount: number; warning?: string | null }> {
+    return this.request('POST', '/api/models/refresh', undefined, 60_000);
+  }
 }
 
 /** `ws(s)://host/api/ws` derived from the HTTP base URL. */

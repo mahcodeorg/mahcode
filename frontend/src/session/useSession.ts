@@ -18,6 +18,14 @@ export interface SessionController {
   answerQuestion: (answer: string) => void;
   answerPermission: (requestId: string, decision: PermissionDecision) => void;
   reload: () => void;
+  /** Request context compaction (WS `compact`). Returns false when not delivered. */
+  compact: (model: string | null) => boolean;
+  /** Enable/disable the project watchdog (WS `set_watchdog_enabled`). */
+  setWatchdogEnabled: (enabled: boolean) => boolean;
+  /** Append a local system notice to the transcript. */
+  notify: (text: string, tone?: 'info' | 'error') => void;
+  /** Clear the visible transcript locally. */
+  clear: () => void;
 }
 
 export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: string): SessionController {
@@ -151,5 +159,22 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     else load();
   }, [socket, sessionId, load]);
 
-  return { state, loadError, send, cancel, answerQuestion, answerPermission, reload };
+  const compact = useCallback(
+    (model: string | null) => {
+      if (!socket.send({ command: 'compact', session_id: sessionId, model })) return false;
+      dispatch({ type: 'local_compact', now: Date.now() });
+      return true;
+    },
+    [socket, sessionId],
+  );
+
+  const setWatchdogEnabled = useCallback(
+    (enabled: boolean) => socket.send({ command: 'set_watchdog_enabled', session_id: sessionId, enabled }),
+    [socket, sessionId],
+  );
+
+  const notify = useCallback((text: string, tone?: 'info' | 'error') => dispatch({ type: 'local_notice', text, tone }), []);
+  const clear = useCallback(() => dispatch({ type: 'local_clear' }), []);
+
+  return { state, loadError, send, cancel, answerQuestion, answerPermission, reload, compact, setWatchdogEnabled, notify, clear };
 }

@@ -3,18 +3,17 @@ import { FolderGit2, FolderPlus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
+import { createSessionIn } from '../../session/newSession';
 import { Button, Field, inputClass, Spinner } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
 
-/** Title the daemon replaces with an LLM-generated one after the first message. */
-const PLACEHOLDER_TITLE = 'Interactive Session';
-const DEFAULT_AGENT = 'Code';
 const NEW_PROJECT = '__new__';
 
 export function NewSessionDialog({
   api,
   projects,
   defaultProjectId,
+  registerProject = false,
   onClose,
   onCreated,
   onProjectCreated,
@@ -22,11 +21,13 @@ export function NewSessionDialog({
   api: ApiClient;
   projects: ProjectRecord[];
   defaultProjectId?: string;
+  /** Start in the "register a project by path" mode. */
+  registerProject?: boolean;
   onClose: () => void;
   onCreated: (session: SessionRecord) => void;
   onProjectCreated: () => void;
 }) {
-  const [projectId, setProjectId] = useState<string>(defaultProjectId ?? projects[projects.length - 1]?.id ?? NEW_PROJECT);
+  const [projectId, setProjectId] = useState<string>(registerProject ? NEW_PROJECT : defaultProjectId ?? projects[projects.length - 1]?.id ?? NEW_PROJECT);
   const [path, setPath] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +46,7 @@ export function NewSessionDialog({
         onProjectCreated();
         target = project.id;
       }
-      const session = await api.createSession({ project_id: target, agent: DEFAULT_AGENT, title: PLACEHOLDER_TITLE });
+      const session = await createSessionIn(api, target);
       onCreated(session);
     } catch (e) {
       setError((e as Error).message);
@@ -55,7 +56,7 @@ export function NewSessionDialog({
 
   return (
     <Sheet
-      title="New session"
+      title={registerProject ? 'New project' : 'New session'}
       onClose={onClose}
       footer={
         <div className="flex justify-end gap-2">

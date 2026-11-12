@@ -55,6 +55,10 @@ export interface SessionRecord {
   created_at: Timestamp;
   updated_at: Timestamp;
   status_changed_at?: Timestamp | null;
+  /** When the session was pinned; absent on daemons without pin support. */
+  pinned_at?: Timestamp | null;
+  /** When the session was archived; absent on daemons without archive support. */
+  archived_at?: Timestamp | null;
 }
 
 export interface ToolCallRecord {
@@ -105,6 +109,8 @@ export interface CreateProjectRequest {
 export interface UpdateSessionRequest {
   title?: string;
   selected_model?: string;
+  pinned?: boolean;
+  archived?: boolean;
 }
 
 export interface CancelResponse {
@@ -214,7 +220,14 @@ export type SystemEvent =
     }
   | { type: 'turn_completed'; session_id: Uuid; duration_ms: number }
   | { type: 'session_idle'; session_id: Uuid }
-  | { type: 'session_renamed'; session_id: Uuid; title: string };
+  | { type: 'session_renamed'; session_id: Uuid; title: string }
+  | {
+      type: 'session_metadata_changed';
+      session_id: Uuid;
+      pinned_at: Timestamp | null;
+      archived_at: Timestamp | null;
+    }
+  | { type: 'session_deleted'; session_id: Uuid };
 
 export type SystemEventType = SystemEvent['type'];
 

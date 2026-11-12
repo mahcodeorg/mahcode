@@ -1,0 +1,51 @@
+// Applies the daemon's global session-meta WebSocket events to the cached
+// session list. Pure so it can be unit tested without a socket.
+
+import type { SessionRecord, SystemEvent } from '../api/types';
+
+export interface SessionListUpdate {
+  sessions: SessionRecord[];
+  /** The event referenced a session we do not know: re-fetch the list. */
+  refresh: boolean;
+}
+
+/** Ids of `rootId` and every session descending from it. */
+export function sessionTreeIds(sessions: readonly SessionRecord[], rootId: string): Set<string> {
+  const ids = new Set([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const s of sessions) {
+      if (s.parent_session_id && ids.has(s.parent_session_id) && !ids.has(s.id)) {
+        ids.add(s.id);
+        grew = true;
+      }
+    }
+  }
+  return ids;
+}
+
+export function applySessionListEvent(sessions: SessionRecord[], event: SystemEvent, nowIso: string): SessionListUpdate {
+  const unchanged = { sessions, refresh: false };
+  const patch = (id: string, fields: Partial<SessionRecord>): SessionListUpdate => {
+    if (!sessions.some((s) => s.id === id)) return { sessions, refresh: true };
+    return { sessions: sessions.map((s) => (s.id === id ? { ...s, ...fields } : s)), refresh: false };
+  };
+  switch (event.type) {
+    case 'session_created':
+      return { sessions, refresh: true };
+    case 'session_renamed':
+      return patch(event.session_id, { title: event.title });
+    case 'session_status_changed':
+      return patch(event.session_id, { status: event.status, updated_at: nowIso, status_changed_at: nowIso });
+    case 'session_metadata_changed':
+      return patch(event.session_id, { pinned_at: event.pinned_at, archived_at: event.archived_at });
+    case 'session_deleted': {
+      if (!sessions.some((s) => s.id === event.session_id)) return unchanged;
+      const doomed = sessionTreeIds(sessions, event.session_id);
+      return { sessions: sessions.filter((s) => !doomed.has(s.id)), refresh: false };
+    }
+    default:
+      return unchanged;
+  }
+}
