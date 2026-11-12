@@ -1,6 +1,7 @@
 // REST client for one mahcode daemon.
 
 import type { ServerConfig } from '../store/servers';
+import { TOKEN_TRANSPORT_MESSAGE, canSendToken } from '../store/tokenPolicy';
 import type {
   CancelResponse,
   CreateProjectRequest,
@@ -30,7 +31,11 @@ export class ApiClient {
 
   private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (this.server.token) headers.Authorization = `Bearer ${this.server.token}`;
+    if (this.server.token) {
+      // Defense in depth: never send the token over cleartext to a remote host.
+      if (!canSendToken(this.server.baseUrl)) throw new ApiError(TOKEN_TRANSPORT_MESSAGE, 0);
+      headers.Authorization = `Bearer ${this.server.token}`;
+    }
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);

@@ -1,7 +1,7 @@
 import { CheckCircle2, Pencil, Plus, Server, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { ApiClient } from '../../api/http';
-import type { ServerConfig, ServerDraft } from '../../store/servers';
+import { needsToken, type ServerConfig, type ServerDraft } from '../../store/servers';
 import { Button, IconButton, Spinner } from '../ui/primitives';
 import { ServerForm } from './ServerForm';
 
@@ -9,21 +9,34 @@ type Check = { state: 'checking' } | { state: 'ok'; version: string } | { state:
 
 export function ServersScreen({
   servers,
+  storageWarning,
   onAdd,
   onUpdate,
   onDelete,
   onConnect,
 }: {
   servers: ServerConfig[];
+  storageWarning?: string | null;
   onAdd: (draft: ServerDraft) => void;
   onUpdate: (id: string, draft: ServerDraft) => void;
   onDelete: (id: string) => void;
   onConnect: (server: ServerConfig, version: string) => void;
 }) {
   const [editing, setEditing] = useState<ServerConfig | 'new' | null>(null);
+  const [tokenPrompt, setTokenPrompt] = useState(false);
   const [checks, setChecks] = useState<Record<string, Check>>({});
 
+  const edit = (target: ServerConfig | 'new' | null, prompt = false) => {
+    setTokenPrompt(prompt);
+    setEditing(target);
+  };
+
   const connect = async (server: ServerConfig) => {
+    if (needsToken(server)) {
+      // The token was not remembered on this device: ask for it again.
+      edit(server, true);
+      return;
+    }
     setChecks((c) => ({ ...c, [server.id]: { state: 'checking' } }));
     try {
       const health = await new ApiClient(server).health();
@@ -47,10 +60,12 @@ export function ServersScreen({
           </div>
         </div>
 
+        {storageWarning && <p className="mb-4 text-sm text-danger">{storageWarning}</p>}
+
         {servers.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border p-8 text-center">
             <p className="mb-4 text-sm text-muted">No servers yet. Add the address of a running mahcode daemon.</p>
-            <Button variant="primary" onClick={() => setEditing('new')}>
+            <Button variant="primary" onClick={() => edit('new')}>
               <Plus className="h-4 w-4" /> Add server
             </Button>
           </div>
@@ -75,10 +90,10 @@ export function ServersScreen({
                       </span>
                       <span className="truncate font-mono text-xs text-muted">
                         {server.baseUrl}
-                        {server.token ? ' · token' : ''}
+                        {server.token ? ' · token' : needsToken(server) ? ' · token required' : ''}
                       </span>
                     </button>
-                    <IconButton label={`Edit ${server.name}`} onClick={() => setEditing(server)}>
+                    <IconButton label={`Edit ${server.name}`} onClick={() => edit(server)}>
                       <Pencil className="h-4 w-4" />
                     </IconButton>
                     <IconButton
@@ -97,7 +112,7 @@ export function ServersScreen({
               );
             })}
             <li>
-              <Button variant="ghost" className="w-full justify-start" onClick={() => setEditing('new')}>
+              <Button variant="ghost" className="w-full justify-start" onClick={() => edit('new')}>
                 <Plus className="h-4 w-4" /> Add server
               </Button>
             </li>
@@ -108,11 +123,12 @@ export function ServersScreen({
       {editing && (
         <ServerForm
           initial={editing === 'new' ? undefined : editing}
-          onClose={() => setEditing(null)}
+          notice={tokenPrompt ? 'This token is not remembered on this device. Enter it again to connect.' : undefined}
+          onClose={() => edit(null)}
           onSave={(draft) => {
             if (editing === 'new') onAdd(draft);
             else onUpdate(editing.id, draft);
-            setEditing(null);
+            edit(null);
           }}
         />
       )}

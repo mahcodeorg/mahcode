@@ -1163,3 +1163,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 ## 2026-11-12 — Helm: allow the Android app origin (Phase 11 Unit 11)
 
 - `helm/mahcode` gains `allowedOrigins` (default `https://localhost`, the Capacitor Android origin) rendered as `MAHCODE_ALLOWED_ORIGINS`. Cloud daemon redeployed with the Phase 11 server (CORS, WS subprotocol auth, embedded web UI).
+
+## 2026-11-12 — Client token storage and XSS hardening (Phase 11 Unit 12)
+
+- Tokens split from server metadata: Android stores them in Keystore-backed AES-GCM storage (`@aparajita/capacitor-secure-storage@7.1.6`); web keeps them in localStorage only when "Remember token" is on (default off on web), else sessionStorage. Plaintext tokens migrated on first launch without data loss on failure.
+- Tokens are only saved/sent for HTTPS or loopback URLs (form, HTTP client and WS client all enforce). WS token only via `mahcode.bearer.` subprotocol.
+- Android: backups and device transfer disabled (`allowBackup=false`, data extraction rules), `allowMixedContent: false`, WebView debugging only in debuggable builds.
+- Markdown: `skipHtml`, links/images restricted to http/https/mailto/relative.
+- Verification: `npm run build` clean, `npx vitest run` 127 passed, `npx cap sync android` + `./gradlew assembleDebug` succeeded.

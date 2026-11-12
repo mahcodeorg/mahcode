@@ -5,20 +5,29 @@
 // private windows, cleared site data, or a full quota must never crash the UI.
 
 import { newId } from '../lib/id';
+import { TOKEN_TRANSPORT_MESSAGE, canSendToken } from './tokenPolicy';
 
 export interface ServerConfig {
   id: string;
   name: string;
   /** Normalized base URL without trailing slash, e.g. `http://192.168.1.10:4040`. */
   baseUrl: string;
-  /** Optional bearer token sent as `Authorization: Bearer <token>`. */
+  /**
+   * Optional bearer token sent as `Authorization: Bearer <token>`. Runtime only:
+   * it is never written to the server list, only to the token vault.
+   */
   token?: string;
+  /** Persist the token on this device (secure storage on Android, localStorage on web). */
+  rememberToken?: boolean;
+  /** A token was configured; when `token` is missing it must be re-entered. */
+  hasToken?: boolean;
 }
 
 export interface ServerDraft {
   name: string;
   baseUrl: string;
   token?: string;
+  rememberToken?: boolean;
 }
 
 export interface KeyValueStore {
@@ -62,6 +71,7 @@ export function validateDraft(draft: ServerDraft): string | null {
   } catch {
     return 'Base URL is not a valid URL.';
   }
+  if (draft.token?.trim() && !canSendToken(url)) return TOKEN_TRANSPORT_MESSAGE;
   return null;
 }
 
@@ -72,10 +82,16 @@ function isServerConfig(value: unknown): value is ServerConfig {
     typeof v.id === 'string' &&
     typeof v.name === 'string' &&
     typeof v.baseUrl === 'string' &&
-    (v.token === undefined || typeof v.token === 'string')
+    (v.token === undefined || typeof v.token === 'string') &&
+    (v.rememberToken === undefined || typeof v.rememberToken === 'boolean') &&
+    (v.hasToken === undefined || typeof v.hasToken === 'boolean')
   );
 }
 
+/**
+ * Reads the stored server list. Entries written by older builds may still carry
+ * a plaintext `token`; `serverRepo` migrates those into the token vault.
+ */
 export function loadServers(store: KeyValueStore | null): ServerConfig[] {
   if (!store) return [];
   try {
@@ -88,10 +104,15 @@ export function loadServers(store: KeyValueStore | null): ServerConfig[] {
   }
 }
 
+/** Tokens are stripped: only metadata (name, URL, flags) goes to plain storage. */
+export function stripToken({ token: _token, ...meta }: ServerConfig): ServerConfig {
+  return meta;
+}
+
 export function saveServers(store: KeyValueStore | null, servers: ServerConfig[]): boolean {
   if (!store) return false;
   try {
-    store.setItem(SERVERS_KEY, JSON.stringify(servers));
+    store.setItem(SERVERS_KEY, JSON.stringify(servers.map(stripToken)));
     return true;
   } catch {
     return false;
@@ -104,8 +125,15 @@ function fromDraft(id: string, draft: ServerDraft): ServerConfig {
     id,
     name: draft.name.trim(),
     baseUrl: normalizeBaseUrl(draft.baseUrl),
+    rememberToken: draft.rememberToken ?? false,
+    hasToken: Boolean(token),
     ...(token ? { token } : {}),
   };
+}
+
+/** True when a token was configured but is not available in this session. */
+export function needsToken(server: ServerConfig): boolean {
+  return Boolean(server.hasToken) && !server.token;
 }
 
 export function addServer(servers: ServerConfig[], draft: ServerDraft, id = newId()): ServerConfig[] {

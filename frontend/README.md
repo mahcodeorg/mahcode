@@ -37,7 +37,7 @@ npm run android:open     # build/run from Android Studio
 
 `capacitor.config.ts` uses `appId: dev.mahcode.app` and `server.androidScheme: 'https'`, so the app runs at `https://localhost`. Before the app can talk to a daemon:
 
-- **Cleartext HTTP:** a daemon on `http://<lan-ip>:4040` is mixed content from `https://localhost`. Either serve the daemon over HTTPS, or set `server.androidScheme: 'http'` and allow cleartext traffic (`android:usesCleartextTraffic="true"` or a network security config) in `android/app/src/main/AndroidManifest.xml`.
+- **Cleartext HTTP:** the app only talks cleartext to `localhost`/`127.0.0.1` (USB `adb reverse`, below); `allowMixedContent` is off. Serve remote daemons over HTTPS.
 - **CORS / Origin:** see the next section.
 
 ### USB development setup (no network setup needed)
@@ -64,6 +64,13 @@ In the app add server `http://localhost:4040` (no token). The network security c
 
 - Auth: when a token is set, HTTP requests send `Authorization: Bearer <token>`. WebSockets use subprotocols `['mahcode.v1', 'mahcode.bearer.<token>']`, and the server must echo `mahcode.v1`.
 - Cross-origin: set `MAHCODE_ALLOWED_ORIGINS` on the daemon (for the Android app: `https://localhost`; for a separately hosted web build: its origin). Allowlisted origins get CORS preflight support; when `MAHCODE_API_TOKEN` is set they must send the token on every `/api/*` route. See `docs/session-api.md` ("Cross-origin clients").
+
+## Security notes
+
+- **Token storage.** The server list (name, URL) lives in localStorage; tokens never do unless asked. On Android, tokens are stored with `@aparajita/capacitor-secure-storage` (AES-GCM key in the Android Keystore, ciphertext in app-private SharedPreferences). On the web, the per-server "Remember token on this device" option (default off on web, on in the app) picks localStorage; otherwise the token sits in sessionStorage and is re-prompted after the tab closes. Plaintext tokens saved by older builds are migrated on first launch and then removed from the list (`src/store/serverRepo.ts`).
+- **Transport.** Tokens are only sent over HTTPS/WSS or to `localhost`/`127.0.0.1`/`[::1]`; the form refuses other URLs with a token, and the HTTP/WS clients drop or refuse it (`src/store/tokenPolicy.ts`). WebSockets carry the token only in the `mahcode.bearer.` subprotocol, never in the URL. Tokens are never logged.
+- **Android.** `allowBackup="false"`, `fullBackupContent="false"` and `data_extraction_rules.xml` exclude all app data from cloud backup and device transfer. WebView debugging follows the build type (Capacitor enables it only for debuggable APKs).
+- **Untrusted content.** Agent text and tool output are rendered by react-markdown without raw HTML (`skipHtml`, no rehype-raw); link/image URLs are limited to http/https/mailto (`src/lib/safeUrl.ts`) and links open with `rel="noopener noreferrer"`. Diff highlighting converts highlight.js output into React text segments; nothing uses `dangerouslySetInnerHTML`.
 
 ## Layout
 

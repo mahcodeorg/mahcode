@@ -9,6 +9,7 @@
 
 import type { ClientCommand, ServerMessage } from './types';
 import { wsUrlFor } from './http';
+import { canSendToken } from '../store/tokenPolicy';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
 
@@ -29,12 +30,16 @@ export class MahcodeSocket {
   private readonly messageListeners = new Set<MessageListener>();
   private readonly stateListeners = new Set<StateListener>();
   private readonly url: string;
+  private readonly token: string | undefined;
 
   constructor(
     baseUrl: string,
-    private readonly token?: string,
+    token?: string,
   ) {
     this.url = wsUrlFor(baseUrl);
+    // The token travels only in the `mahcode.bearer.` subprotocol (never in the
+    // URL) and only over wss:// or to loopback.
+    this.token = token && canSendToken(this.url) ? token : undefined;
   }
 
   get connectionState(): ConnectionState {

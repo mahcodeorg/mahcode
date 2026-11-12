@@ -1,24 +1,31 @@
 import { useState } from 'react';
-import { validateDraft, type ServerConfig, type ServerDraft } from '../../store/servers';
+import { normalizeBaseUrl, validateDraft, type ServerConfig, type ServerDraft } from '../../store/servers';
+import { defaultRememberToken } from '../../store/platformVault';
+import { TOKEN_TRANSPORT_MESSAGE, canSendToken } from '../../store/tokenPolicy';
 import { Button, Field, inputClass } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
 
 export function ServerForm({
   initial,
+  notice,
   onSave,
   onClose,
 }: {
   initial?: ServerConfig;
+  /** Shown above the fields, e.g. when a token must be re-entered. */
+  notice?: string;
   onSave: (draft: ServerDraft) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? defaultBaseUrl());
   const [token, setToken] = useState(initial?.token ?? '');
+  const [rememberToken, setRememberToken] = useState(initial?.rememberToken ?? defaultRememberToken());
   const [error, setError] = useState<string | null>(null);
+  const insecure = token.trim() !== '' && baseUrl.trim() !== '' && !canSendToken(normalizeBaseUrl(baseUrl));
 
   const submit = () => {
-    const draft = { name, baseUrl, token };
+    const draft = { name, baseUrl, token, rememberToken };
     const problem = validateDraft(draft);
     if (problem) {
       setError(problem);
@@ -49,8 +56,15 @@ export function ServerForm({
           submit();
         }}
       >
+        {notice && <p className="rounded-lg border border-border bg-raised px-3 py-2 text-sm text-fg">{notice}</p>}
         <Field label="Name">
-          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Workstation" autoFocus />
+          <input
+            className={inputClass}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Workstation"
+            autoFocus={!notice}
+          />
         </Field>
         <Field label="Base URL" hint="Address of the mahcode daemon, e.g. http://192.168.1.10:4040">
           <input
@@ -72,8 +86,24 @@ export function ServerForm({
             type="password"
             autoComplete="off"
             placeholder="none"
+            autoFocus={Boolean(notice)}
           />
         </Field>
+        {insecure && <p className="text-sm text-danger">{TOKEN_TRANSPORT_MESSAGE} Use an https:// URL.</p>}
+        <label className="flex min-h-[44px] items-center gap-3 text-sm text-fg">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-accent"
+            checked={rememberToken}
+            onChange={(e) => setRememberToken(e.target.checked)}
+          />
+          <span>
+            Remember token on this device
+            <span className="block text-xs text-muted">
+              {rememberToken ? 'Stored in encrypted storage on Android, browser storage on the web.' : 'Kept until the app or tab is closed.'}
+            </span>
+          </span>
+        </label>
         {error && <p className="text-sm text-danger">{error}</p>}
         <button type="submit" className="hidden" />
       </form>

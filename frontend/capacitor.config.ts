@@ -7,6 +7,13 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
   },
+  android: {
+    // Never load http:// subresources into the https://localhost WebView.
+    allowMixedContent: false,
+    // `webContentsDebuggingEnabled` is intentionally omitted: Capacitor then
+    // enables WebView debugging only when the APK is debuggable (debug
+    // builds) and disables it for release builds.
+  },
 };
 
 export default config;
