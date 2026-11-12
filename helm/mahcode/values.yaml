@@ -2,13 +2,14 @@ replicaCount: 1
 
 namespace: mahcode
 
+# Override per deployment (scripts/cloud-deploy.sh sets these from local.env).
 image:
   repository: ghcr.io/example/mahcode
   tag: "latest"
   pullPolicy: Always
 
-imagePullSecrets:
-  - name: gitlab-registry
+# Registry pull secrets, e.g. [{name: my-registry}]. Empty for public images.
+imagePullSecrets: []
 
 service:
   type: ClusterIP

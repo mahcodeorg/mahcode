@@ -3,6 +3,9 @@
 .mc/permissions.local.toml
 .mahcode/
 
+# Per-machine settings (see local.env.example)
+/local.env
+
 # Dependency lockfiles are intentionally committed for reproducible builds
 # /Cargo.lock
 

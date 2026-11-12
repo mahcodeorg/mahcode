@@ -185,7 +185,7 @@ uid 1000 throughout; the daemon is still marked non-dumpable).
 
 ### Remote access through the relay (Phase 12)
 
-`mahcode relay-server` is a public rendezvous (`https://relay.example.com`) between
+`mahcode relay-server` is a public rendezvous (for example `https://relay.example.com`) between
 daemons and remote clients. Full wire design: `docs/plans/phase12-relay-design.md`.
 
 - **End-to-end encryption.** Clients and the daemon run `Noise_IK_25519_ChaChaPoly_BLAKE2s`

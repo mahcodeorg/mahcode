@@ -1245,3 +1245,10 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 ## 2026-11-12 — Cloud redeploy: API-only + macOS origin
 
 - Image pushed, helm rev 17 (`webUI: false`, allowedOrigins `https://localhost,mahcode-app://app`). Verified: `/`, `/index.html`, `/assets/*` → 404 text/plain; `/api/health` 401 without token, 200 with; preflight + GET from `mahcode-app://app` → 204/200 with matching ACAO.
+
+## 2026-11-12 — Personal settings moved to git-ignored `local.env`
+
+- New `local.env.example` (template, no secret values: paths only) and git-ignored `/local.env`; shared loader `scripts/local-env.sh` (environment > `local.env` > defaults; bash 3.2 safe; `MAHCODE_LOCAL_ENV` overrides the path). `scripts/daemon.sh` loads it and prints the loaded file on start/restart.
+- New `scripts/cloud-deploy.sh [daemon|relay|all] [--no-build] [--dry-run]`: buildx arm64 push to `$IMAGE_REPO:$IMAGE_TAG`, `helm upgrade --install` with `--set-string` image/ingress.host/namespace/imagePullSecrets, rollout restart + status; fails with a list of missing settings. `scripts/publish_and_deploy.sh` now just execs it and no longer commits/pushes git.
+- Helm defaults genericized: `ghcr.io/example/mahcode`, `mahcode.example.com`, `relay.example.com`, `imagePullSecrets: []`. Docs (`relay.md`, `security.md`, README, `macos/README.md`) and `pairing.test.ts` use example hosts; new `docs/guides/local-config.md` (incl. macOS "start the daemon from your own terminal" note).
+- Verification (no deploy, daemon untouched): `--dry-run` renders of both charts are byte-identical to the pre-change renders with the live values (`helm get values`: daemon sets only image repo/tag; relay none). `bash -n` on all scripts OK (shellcheck not installed); env-over-file precedence and missing-var errors tested. Frontend vitest 205 passed, typecheck clean. No Rust touched.

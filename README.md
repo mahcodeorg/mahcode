@@ -65,7 +65,7 @@ mac
 mahcode tui
 ```
 
-See [`docs/guides/installation.md`](docs/guides/installation.md) for full deployment details and daemon lifecycle options.
+See [`docs/guides/installation.md`](docs/guides/installation.md) for full deployment details and daemon lifecycle options, and [`docs/guides/local-config.md`](docs/guides/local-config.md) for per-machine settings (`local.env`: allowed origins, cloud deploy targets).
 
 ---
 
@@ -229,7 +229,7 @@ A ~1 MB native thin client (Swift + WKWebView, Apple Silicon, macOS 13+) hosting
 ./scripts/macos-app.sh --dmg       # also target/macos/mahcode-<version>-arm64.dmg
 ```
 
-The daemon must allow the app's origin: `MAHCODE_ALLOWED_ORIGINS=...,mahcode-app://app`. Details: [`macos/README.md`](macos/README.md).
+The daemon must allow the app's origin: set `MAHCODE_ALLOWED_ORIGINS=...,mahcode-app://app` in `local.env` ([local config](docs/guides/local-config.md)). Details: [`macos/README.md`](macos/README.md).
 
 ---
 

@@ -26,11 +26,17 @@ downloaded from elsewhere needs a right-click, then Open, the first time.
 ## Connecting to a daemon
 
 The page is served from the custom origin `mahcode-app://app`. A daemon must
-allow that origin, just as it allows the Android app's `https://localhost`:
+allow that origin, just as it allows the Android app's `https://localhost`. Put it
+in the git-ignored `local.env` at the repository root (template:
+`local.env.example`), which `scripts/daemon.sh` reads:
 
 ```sh
-MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app ./scripts/daemon.sh restart
+MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app
 ```
+
+Then run `./scripts/daemon.sh restart` from your own terminal app, not from an
+agent shell, so macOS attributes permission prompts to your terminal. See
+[`docs/guides/local-config.md`](../docs/guides/local-config.md).
 
 The Helm chart's default `allowedOrigins` already includes it. Relay
 connections need no origin setting, because the relay does not check `Origin`.

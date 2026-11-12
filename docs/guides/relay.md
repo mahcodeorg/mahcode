@@ -43,9 +43,14 @@ pairing) — those only work from the machine itself.
 The relay is a tiny single-replica service (0.1 CPU / 64 MB). The Helm chart lives in
 `helm/mahcode-relay/` and targets a k3s/Traefik cluster with cert-manager.
 
+Deployment settings (image registry, kube context, namespace, hostnames, pull secret)
+live in your git-ignored `local.env`; see [Local configuration](local-config.md). The
+examples below use `relay.example.com` and a kube context named `my-cluster`.
+
 ### 2.1 Build and push the image
 
-The relay ships inside the normal mahcode image:
+The relay ships inside the normal mahcode image. `scripts/cloud-deploy.sh` builds and
+pushes `$IMAGE_REPO:$IMAGE_TAG` for you; manually:
 
 ```bash
 docker buildx build --platform linux/arm64 \
@@ -71,12 +76,24 @@ register a new machine.
 
 ### 2.3 Install the chart
 
-Set the host in `helm/mahcode-relay/values.yaml` (`ingress.host`, default
-`relay.example.com`) and point DNS at the cluster ingress, then:
+Set `RELAY_HOST` (and the other deploy settings) in `local.env`, point DNS at the
+cluster ingress, then:
+
+```bash
+./scripts/cloud-deploy.sh relay              # build + push image, then deploy the relay
+./scripts/cloud-deploy.sh relay --no-build   # deploy only
+./scripts/cloud-deploy.sh relay --dry-run    # print commands + `helm template`, change nothing
+```
+
+The script runs `helm upgrade --install mahcode-relay helm/mahcode-relay` with
+`--set image.repository/image.tag/ingress.host/imagePullSecrets` taken from `local.env`,
+followed by a rollout restart and status check. Without the script:
 
 ```bash
 helm upgrade --install mahcode-relay helm/mahcode-relay \
-  -n mahcode --kube-context my-cluster
+  -n mahcode --kube-context my-cluster \
+  --set ingress.host=relay.example.com \
+  --set image.repository=ghcr.io/example/mahcode
 ```
 
 Key values:
@@ -84,6 +101,8 @@ Key values:
 | Value | Default | Purpose |
 |---|---|---|
 | `ingress.host` | `relay.example.com` | Public hostname (Traefik IngressRoute + cert-manager `letsencrypt-prod` certificate). |
+| `image.repository` | `ghcr.io/example/mahcode` | Image to run (`IMAGE_REPO` in `local.env`). |
+| `imagePullSecrets` | `[]` | Registry pull secrets (`IMAGE_PULL_SECRET` in `local.env`). |
 | `existingSecret` | `mahcode-relay-secrets` | Secret with key `enroll-token`, mounted 0400 at `/run/secrets/relay/enroll-token`. |
 | `runAs` | `1000:1000` | Process drops to this uid:gid after reading the token and marks itself non-dumpable. |
 | `trustedProxies` | `10.42.0.0/16` | CIDRs whose `X-Forwarded-For` is trusted for per-IP throttling (k3s pod network). |
@@ -129,6 +148,9 @@ mc relay connect https://relay.example.com \
   --name "Home MacBook"
 ```
 
+With `RELAY_URL` and `RELAY_ENROLL_TOKEN_FILE` set in `local.env`, the same command is
+`(set -a; . ./local.env; mc relay connect "$RELAY_URL" --enroll-token-file "$RELAY_ENROLL_TOKEN_FILE" --name "Home MacBook")`.
+
 - `--name` is the label shown on paired devices (default: hostname).
 - The enrollment token is read once to register and is **not** stored. The daemon keeps
   its own machine credential and static key in `<data_dir>/relay/` (dir 0700, files 0600;
@@ -141,6 +163,11 @@ Check it:
 ```bash
 mc relay status      # state should be "online"
 ```
+
+Relay connections need no CORS setting (the relay does not check `Origin`). Direct,
+non-relay connections from the Android or macOS app do: put
+`MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app` in `local.env` and restart
+the daemon from your own terminal (see [Local configuration](local-config.md)).
 
 For a cloud/k8s daemon, run the same command inside the pod (with the token file copied
 in temporarily) or from a machine that can reach its API; the relay state lives in the

@@ -13,8 +13,15 @@ set -euo pipefail
 #   ./scripts/daemon.sh stop                 # Stop background daemon
 #   ./scripts/daemon.sh restart              # Restart background daemon
 #   ./scripts/daemon.sh status               # Show daemon process status & health
+#
+# Per-machine settings (MAHCODE_ALLOWED_ORIGINS, PORT, HOST, MAHCODE_DATA_DIR, ...)
+# are read from the git-ignored `local.env` in the repo root when present.
+# Variables already set in the environment win over the file.
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/local-env.sh
+. "$PROJECT_ROOT/scripts/local-env.sh"
+load_local_env "$PROJECT_ROOT"
 BIN="$PROJECT_ROOT/target/release/mahcode"
 DEBUG_BIN="$PROJECT_ROOT/target/debug/mahcode"
 CARGO_BIN="$HOME/.cargo/bin/mahcode"
@@ -147,6 +154,11 @@ start() {
         build "${1:-mac}" "${2:-}"
     fi
 
+    if [[ -n "$LOCAL_ENV_LOADED" ]]; then
+        echo "==> Loaded local config: $LOCAL_ENV_LOADED"
+    else
+        echo "==> No local config file (see local.env.example); using environment/defaults."
+    fi
     echo "==> Starting mahcode daemon on http://$HOST:$PORT..."
     nohup "$BIN" serve --port "$PORT" --host "$HOST" > "$LOG_FILE" 2>&1 &
     local new_pid=$!
@@ -253,6 +265,9 @@ case "${1:-status}" in
         echo "  bin_dir      Custom installation directory (auto-detects ~/.local/bin or ~/.bin)"
         echo "  PORT         Daemon HTTP port (default: 4040)"
         echo "  HOST         Daemon bind host (default: 127.0.0.1)"
+        echo ""
+        echo "Settings are also read from \$PROJECT_ROOT/local.env (git-ignored, see local.env.example);"
+        echo "variables already set in the environment take precedence."
         ;;
     *)
         echo "Usage: $0 {build|start|stop|restart|deploy|status} [alias_name] [bin_dir]"

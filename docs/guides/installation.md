@@ -131,6 +131,9 @@ By default, the daemon binds to `http://127.0.0.1:4040`. You can customize the h
 PORT=5050 HOST=127.0.0.1 ./scripts/daemon.sh start
 ```
 
+To make such settings permanent, put them in the git-ignored `local.env` at the
+repository root; see [Local configuration](local-config.md).
+
 ### Important File Paths
 
 - **Binary**: `~/.cargo/bin/mahcode`
