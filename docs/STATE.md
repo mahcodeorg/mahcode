@@ -1180,3 +1180,7 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Security headers on all responses (nosniff, no-referrer, DENY framing); full CSP on HTML; HSTS when forwarded proto is https from a trusted proxy. WS message/frame cap 8 MiB. Startup warning for tokens < 32 chars.
 - `docs/security.md`: threat model, checklist, known limits (single shared token; `/proc/<pid>/environ` still readable by same-user tools on Linux).
 - Verification: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` (1536 passed), line-cap scan passed; CSP checked against the built bundle.
+
+## 2026-11-12 — Phase 12 planned: remote access & relay
+
+- Plan documented in `docs/plans/phase12-remote-access.md`: 12.1 clients stop retrying on 401/429, 12.2 secrets as files + non-dumpable daemon, then the E2E-encrypted relay with QR/link pairing, MCP tools gated by human confirmation, and future macOS client.
