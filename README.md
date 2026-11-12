@@ -204,6 +204,22 @@ Features:
 
 ---
 
+## Remote Access (Relay)
+
+Reach your daemons (home Mac, work laptop, cloud) from the Android app, a browser or the macOS app without opening ports or VPNs. Each daemon dials out to a small relay service; clients talk to it end-to-end encrypted (Noise IK), so the relay only forwards opaque bytes.
+
+```bash
+mc relay connect https://relay.example.com --enroll-token-file ~/.config/mahcode/relay-enroll-token --name "Home MacBook"
+mc relay status        # → online
+mc relay pair          # interactive: QR / link, then type the 6-digit code shown on the device
+mc relay devices       # list paired devices
+mc relay revoke <id>   # revoke one
+```
+
+Deploying the relay (Helm chart `helm/mahcode-relay`), pairing and troubleshooting: [`docs/guides/relay.md`](docs/guides/relay.md).
+
+---
+
 ## Agent System
 
 ### Agent Profiles
