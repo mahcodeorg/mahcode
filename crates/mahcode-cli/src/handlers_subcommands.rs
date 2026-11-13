@@ -99,6 +99,7 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
                 .map_err(CliError::Server)
         }
         Commands::Relay { action } => crate::relay_cmd::handle_relay(action, config).await,
+        Commands::Server { action } => crate::service::cmd::handle_server(action, config).await,
     }
 }
 

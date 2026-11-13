@@ -97,6 +97,52 @@ fn configure_spawned_daemon(
     Ok(())
 }
 
+/// How [`ensure_daemon_running`] brings a missing daemon up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LaunchPath {
+    /// Start the installed OS service (launchd kickstart / systemctl start).
+    Service,
+    /// Spawn a detached `serve` child of this process.
+    Spawn,
+}
+
+/// Use the OS service only when one is installed for the same port; any
+/// other port (tests, ad-hoc instances) keeps the detached-spawn behaviour.
+pub(crate) fn choose_launch_path(installed_service_port: Option<u16>, wanted_port: u16) -> LaunchPath {
+    match installed_service_port {
+        Some(port) if port == wanted_port => LaunchPath::Service,
+        _ => LaunchPath::Spawn,
+    }
+}
+
+fn start_via_service() -> Result<(), CliError> {
+    let paths = crate::service::ServicePaths::current()?;
+    let runner = crate::service::SystemRunner;
+    crate::service::platform_manager(&paths, &runner)?.start(false)
+}
+
+fn spawn_detached(config: &MahcodeConfig, host: &str, port: u16, url: &str) -> Result<(), CliError> {
+    eprintln!(
+        "mahcode: daemon not reachable at {url}; spawning detached `serve --port {port} --host {host}`"
+    );
+
+    let mut command = std::process::Command::new(
+        std::env::current_exe()
+            .map_err(|e| CliError::Daemon(format!("failed to locate current executable: {e}")))?,
+    );
+    command.args(["serve", "--port", &port.to_string(), "--host", host]);
+    command.stdin(std::process::Stdio::null());
+    command.stdout(std::process::Stdio::null());
+    command.stderr(std::process::Stdio::null());
+    configure_spawned_daemon(&mut command, config)?;
+    let child = command
+        .spawn()
+        .map_err(|e| CliError::Daemon(format!("failed to spawn daemon process: {e}")))?;
+    // Detach: let the daemon outlive this process without waiting on it.
+    std::mem::forget(child);
+    Ok(())
+}
+
 pub fn ensure_daemon_running(config: &MahcodeConfig, timeout: Duration) -> Result<(), CliError> {
     let host = config.server_host();
     let port = config.server_port();
@@ -119,24 +165,19 @@ pub fn ensure_daemon_running(config: &MahcodeConfig, timeout: Duration) -> Resul
         return Ok(());
     }
 
-    eprintln!(
-        "mahcode: daemon not reachable at {url}; spawning detached `serve --port {port} --host {host}`"
-    );
-
-    let mut command = std::process::Command::new(
-        std::env::current_exe()
-            .map_err(|e| CliError::Daemon(format!("failed to locate current executable: {e}")))?,
-    );
-    command.args(["serve", "--port", &port.to_string(), "--host", &host]);
-    command.stdin(std::process::Stdio::null());
-    command.stdout(std::process::Stdio::null());
-    command.stderr(std::process::Stdio::null());
-    configure_spawned_daemon(&mut command, config)?;
-    let child = command
-        .spawn()
-        .map_err(|e| CliError::Daemon(format!("failed to spawn daemon process: {e}")))?;
-    // Detach: let the daemon outlive this process without waiting on it.
-    std::mem::forget(child);
+    // Never touch the user's real service from unit tests.
+    let installed = if cfg!(test) { None } else { crate::service::installed_service_port() };
+    let mut spawn = true;
+    if choose_launch_path(installed, port) == LaunchPath::Service {
+        eprintln!("mahcode: daemon not reachable at {url}; starting the mahcode service");
+        match start_via_service() {
+            Ok(()) => spawn = false,
+            Err(e) => eprintln!("mahcode: service start failed ({e}); spawning a detached daemon"),
+        }
+    }
+    if spawn {
+        spawn_detached(config, &host, port, &url)?;
+    }
 
     let start = Instant::now();
     loop {

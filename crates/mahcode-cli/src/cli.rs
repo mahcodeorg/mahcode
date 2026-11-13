@@ -113,6 +113,41 @@ pub enum Commands {
         #[command(subcommand)]
         action: RelayAction,
     },
+    /// Run the daemon as an OS background service (launchd / systemd --user).
+    Server {
+        #[command(subcommand)]
+        action: ServerAction,
+    },
+}
+
+/// `mahcode server …` operations.
+#[derive(Debug, Clone, PartialEq, clap::Subcommand)]
+pub enum ServerAction {
+    /// (Re)write the service definition and ~/.config/mahcode/daemon.env.
+    Install {
+        /// Binary the service runs (default: ~/.cargo/bin/mahcode).
+        #[arg(long, value_name = "PATH")]
+        binary: Option<PathBuf>,
+    },
+    /// Stop the service and remove its definition (keeps daemon.env).
+    Uninstall,
+    /// Start the service (installs it first when missing) and wait for health.
+    Start,
+    /// Stop the service; it stays stopped until `start` (or next login).
+    Stop,
+    /// Restart the service and wait for health.
+    Restart,
+    /// Show service state, pid, uptime, binary, health and log location.
+    Status,
+    /// Show daemon logs.
+    Logs {
+        /// Keep following the log.
+        #[arg(short = 'f', long)]
+        follow: bool,
+        /// Number of trailing lines to show.
+        #[arg(short = 'n', long, default_value_t = 100)]
+        lines: usize,
+    },
 }
 
 /// `mahcode relay …` operations.

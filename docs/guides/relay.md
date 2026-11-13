@@ -140,7 +140,7 @@ require `https://` relay URLs. Environment variables:
 ## 3. Connect a machine (once per machine)
 
 On the machine whose daemon you want to reach (the daemon must be running —
-`./scripts/daemon.sh start`, or `mc` starts it on demand):
+`mc server start`, or `mc` starts it on demand):
 
 ```bash
 mc relay connect https://relay.example.com \

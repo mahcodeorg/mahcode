@@ -103,45 +103,63 @@ mahcode tui --session <session-id>
 ## 4. Managing the Daemon
 
 The background daemon handles project state, SQLite message persistence, tool executions, and inbound MCP connections.
+It runs as an OS service managed by `mahcode server` (`mc server` is the same command):
 
-Use `./scripts/daemon.sh` for routine lifecycle control:
+| Platform | Service | Definition |
+|---|---|---|
+| macOS | launchd LaunchAgent `gui/$UID/dev.mahcode.daemon` | `~/Library/LaunchAgents/dev.mahcode.daemon.plist` |
+| Linux | systemd user unit `mahcode.service` | `~/.config/systemd/user/mahcode.service` |
 
 ```bash
-# Check running status and project list:
-./scripts/daemon.sh status
+mahcode server start      # installs the service when missing, starts it, waits up to 15 s for /api/health
+mahcode server status     # running/stopped/not installed, pid, uptime, binary, health, log path
+mahcode server restart
+mahcode server stop       # stays stopped (no crash restart) until `start` or the next login
+mahcode server logs [-f] [-n N]
+mahcode server install [--binary PATH]   # re-render after binary path or env changes
+mahcode server uninstall
 
-# Start daemon in background:
-./scripts/daemon.sh start
-
-# Stop daemon:
-./scripts/daemon.sh stop
-
-# Restart daemon:
-./scripts/daemon.sh restart
-
-# Build and install without restarting the daemon:
-./scripts/daemon.sh build [alias_name] [bin_dir]
+# The script delegates to the installed binary:
+./scripts/daemon.sh start|stop|restart|status|logs
+./scripts/daemon.sh build [alias_name] [bin_dir]    # build + install, service keeps the old binary
+./scripts/daemon.sh deploy [alias_name] [bin_dir]   # build + install + `server install` + `server restart`
 ```
+
+Behaviour:
+
+- **Crash recovery:** launchd `KeepAlive {SuccessfulExit: false}` / systemd
+  `Restart=on-failure` restart a crashed daemon (at most every 5 s). A clean stop is not
+  restarted.
+- **Binary:** the service runs `~/.cargo/bin/mahcode` (never a `target/` build directory
+  unless you pass `--binary`). Rebuilding replaces that file, but the running daemon keeps
+  the old one until `mahcode server restart` / `./scripts/daemon.sh deploy`.
+- **`mc` auto-start:** when the service is installed for the configured port, `mc` starts it
+  through launchd/systemd instead of spawning a child daemon.
+- **Linux:** needs a systemd user session. Containers (for example the Kubernetes pod,
+  where the daemon is PID 1) print a clear error; run `mahcode serve` directly there. To
+  keep the user service running after logout, run `loginctl enable-linger $USER`.
 
 ### Ports & Customization
 
-By default, the daemon binds to `http://127.0.0.1:4040`. You can customize the host and port via environment variables:
+By default, the daemon binds to `http://127.0.0.1:4040`. Settings live in
+`~/.config/mahcode/daemon.env` (`PORT`, `HOST`, `MAHCODE_ALLOWED_ORIGINS`, ...).
+`mahcode server install` fills it from the environment, then the existing file, then the
+checkout's `local.env`:
 
 ```bash
-PORT=5050 HOST=127.0.0.1 ./scripts/daemon.sh start
+PORT=5050 mahcode server install && mahcode server restart
 ```
 
-To make such settings permanent, put them in the git-ignored `local.env` at the
-repository root; see [Local configuration](local-config.md).
+See [Local configuration](local-config.md).
 
 ### Important File Paths
 
 - **Binary**: `~/.cargo/bin/mahcode`
 - **Data directory**: `~/.local/share/mahcode/`
   - SQLite database: `mahcode.db`
-  - Daemon PID file: `mahcode-daemon.pid`
-  - Daemon logs: `mahcode-daemon.log`
+  - Service log (macOS): `logs/daemon.log` (rotated to `daemon.log.1` above 10 MB on start)
 - **Configuration directory**: `~/.config/mahcode/`
   - Configuration file: `config.toml`
+  - Service environment: `daemon.env`
   - Custom agents: `~/.config/mahcode/agents/*.md`
   - Trusted MCP projects: `trusted-mcp-projects.json`

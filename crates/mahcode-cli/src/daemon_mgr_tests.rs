@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::{
-    SPAWNED_MODEL_CONFIG_ENV, check_daemon_health, configure_spawned_daemon, ensure_daemon_running,
+    LaunchPath, SPAWNED_MODEL_CONFIG_ENV, choose_launch_path, check_daemon_health, configure_spawned_daemon, ensure_daemon_running,
     open_browser,
 };
 use crate::config::{ConfiguredModel, MahcodeConfig};
@@ -268,4 +268,11 @@ async fn ensure_daemon_running_errors_after_timeout() {
         elapsed >= Duration::from_millis(200) && elapsed < Duration::from_secs(2),
         "should poll for roughly the full timeout, took {elapsed:?}"
     );
+}
+
+#[test]
+fn installed_service_on_same_port_is_started_instead_of_spawning() {
+    assert_eq!(choose_launch_path(Some(4040), 4040), LaunchPath::Service);
+    assert_eq!(choose_launch_path(Some(4040), 4041), LaunchPath::Spawn);
+    assert_eq!(choose_launch_path(None, 4040), LaunchPath::Spawn);
 }

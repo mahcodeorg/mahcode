@@ -18,12 +18,13 @@ variables, for example `RELAY_URL=https://$RELAY_HOST` or `$HOME/...`.
 
 | Script | Uses |
 |---|---|
-| `scripts/daemon.sh` | Daemon runtime: `MAHCODE_ALLOWED_ORIGINS`, `PORT`, `HOST`, `MAHCODE_DATA_DIR`, `MAHCODE_API_TOKEN_FILE`. Prints which file it loaded on `start`/`restart`. |
+| `mahcode server install` | Copies the daemon keys (`MAHCODE_ALLOWED_ORIGINS`, `MAHCODE_DATA_DIR`, `MAHCODE_API_TOKEN_FILE`, `MAHCODE_TRUSTED_PROXIES`, `PORT`, `HOST`) from `./local.env` into `~/.config/mahcode/daemon.env`. |
+| `scripts/daemon.sh` | Build/deploy environment (`MAHCODE_CODESIGN_IDENTITY`, ...); its `deploy` runs `server install`, so `local.env` changes reach the service. |
 | `scripts/cloud-deploy.sh` | Deploy: `IMAGE_REPO`, `IMAGE_TAG`, `KUBE_CONTEXT`, `KUBE_NAMESPACE`, `MAHCODE_HOST`, `RELAY_HOST`, `IMAGE_PULL_SECRET`. |
 | You, by hand | Client conveniences: `RELAY_URL`, `RELAY_ENROLL_TOKEN_FILE` (e.g. for `mc relay connect`). |
 
-A daemon spawned on demand by `mc` does not read `local.env`; start it with
-`./scripts/daemon.sh start` when you need these settings.
+The daemon service never reads `local.env` directly (it is per checkout); it reads
+`~/.config/mahcode/daemon.env`, described below.
 
 Use `MAHCODE_LOCAL_ENV=/path/to/file` to load a different file.
 
@@ -59,25 +60,42 @@ pull secret, then restarts the deployment and waits for the rollout. It fails ea
 names any missing setting. It never commits or pushes git changes.
 `scripts/publish_and_deploy.sh` is kept as an alias.
 
-## macOS: start the daemon from your own terminal
+## Service environment (`~/.config/mahcode/daemon.env`)
 
-On macOS, permission prompts ("X would like to control this Mac", file access, and so
-on) are attributed to the app that launched the daemon process. Start or restart the
-daemon from the terminal app you use every day (Ghostty, iTerm, Terminal):
+The launchd/systemd service (`mahcode server …`) gets its environment from this
+user-level file, so it does not depend on any checkout. Format: `KEY=value` per line,
+`#` comments, optional quotes.
 
-```bash
-./scripts/daemon.sh restart
-```
+`mahcode server install` (also run by `./scripts/daemon.sh deploy`, and by
+`mahcode server start` when nothing is installed yet) refreshes the managed keys
+`MAHCODE_ALLOWED_ORIGINS`, `MAHCODE_DATA_DIR`, `MAHCODE_API_TOKEN_FILE`,
+`MAHCODE_TRUSTED_PROXIES`, `PORT` and `HOST` with this precedence:
 
-Do not start it from a coding-agent shell (Claude Code, mahcode tool calls, CI). The
-prompts would then name that agent, and grants would attach to it instead of your
-terminal.
+1. the process environment of the `install` command
+2. the existing `daemon.env`
+3. `./local.env` of the current directory (or `$MAHCODE_LOCAL_ENV`)
 
-### Daemon started from an agent shell (macOS)
+`HOST` must be an IP address or `localhost` (a shell's `HOST=<hostname>` is ignored);
+`PORT` must be a valid port. Other keys you add (for example `PATH` to override the
+service's default PATH, or `WIRELLM_API_KEY_FILE`) are kept. On macOS they are rendered
+into the plist, so after editing the file run `mahcode server restart` (it re-renders
+the plist when the file changed); on Linux the unit reads it via `EnvironmentFile=`.
+Like `local.env`, it must hold only paths to secrets (`*_FILE`), never values;
+`install` warns about secret-looking keys.
 
-`./scripts/daemon.sh start|restart` detects an agent shell (`CLAUDECODE` or
-`MAHCODE_TOOL_PROCESS` set) and hands the start over to your terminal app
-(`MAHCODE_LAUNCH_TERMINAL`, default `Ghostty`) via `open -na <app> --args -e ...`.
-The daemon then inherits that app's privacy permissions, so tools it runs (web
-search, browser automation) never trigger "ClaudeCode would like to control this
-Mac" prompts. Set `MAHCODE_DAEMON_DIRECT=1` to bypass the hand-off.
+The service does not inherit your interactive shell: API keys exported in `~/.zshrc`
+are not visible to the daemon or the tools its agents run. Put provider keys in
+`~/.config/mahcode/config.toml` or reference secret files.
+
+## macOS: privacy prompts under launchd
+
+macOS attributes privacy prompts ("would like to control this Mac", Files & Folders,
+Automation, ...) to the responsible process. Under launchd that is the mahcode binary
+itself, so prompts name **mahcode** — not the terminal or coding agent that ran
+`mahcode server start` — and the grants attach to mahcode. No terminal hand-off is needed.
+
+Grants are tied to the binary's code signature. Ad-hoc signatures change on every
+rebuild, which makes macOS ask again. Create a stable identity once with
+`scripts/macos-signing-setup.sh` (it writes `MAHCODE_CODESIGN_IDENTITY` and
+`MAHCODE_CODESIGN_KEYCHAIN` to `local.env`); `./scripts/daemon.sh build` then signs
+`~/.cargo/bin/mahcode` with it (unlocking that keychain first) so grants survive rebuilds.

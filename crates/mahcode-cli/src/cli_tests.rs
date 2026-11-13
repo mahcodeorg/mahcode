@@ -267,3 +267,27 @@ fn mcp_project_trust_actions_parse() {
         }
     ));
 }
+
+#[test]
+fn server_actions_parse() {
+    let parse = |args: &[&str]| {
+        let mut full = vec!["mahcode", "server"];
+        full.extend_from_slice(args);
+        match Cli::try_parse_from(full).expect("parses").resolved_command() {
+            Commands::Server { action } => action,
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(parse(&["start"]), ServerAction::Start);
+    assert_eq!(parse(&["stop"]), ServerAction::Stop);
+    assert_eq!(parse(&["restart"]), ServerAction::Restart);
+    assert_eq!(parse(&["status"]), ServerAction::Status);
+    assert_eq!(parse(&["uninstall"]), ServerAction::Uninstall);
+    assert_eq!(parse(&["install"]), ServerAction::Install { binary: None });
+    assert_eq!(
+        parse(&["install", "--binary", "/x/mahcode"]),
+        ServerAction::Install { binary: Some("/x/mahcode".into()) }
+    );
+    assert_eq!(parse(&["logs"]), ServerAction::Logs { follow: false, lines: 100 });
+    assert_eq!(parse(&["logs", "-f", "-n", "5"]), ServerAction::Logs { follow: true, lines: 5 });
+}

@@ -13,6 +13,7 @@
 //! - [`config`] — `MahcodeConfig` and layered TOML config loading
 //! - [`daemon_mgr`] — daemon health checking (`check_daemon_health`),
 //!   auto-spawning (`ensure_daemon_running`), and browser opening (`open_browser`)
+//! - [`service`] — `mahcode server …`: the daemon as a launchd / systemd user service
 //! - [`error`] — `CliError`, the crate-wide error type
 //! - [`handlers`] — subcommand handlers (`handle_serve`, `handle_web`,
 //!   `handle_tui`, `handle_run`, `handle_config`) and [`dispatch`]
@@ -27,8 +28,9 @@ pub mod privilege;
 pub mod relay_cmd;
 pub mod relay_pair;
 pub mod resume;
+pub mod service;
 
-pub use cli::{AuthAction, Cli, Commands, McpAction, RelayAction};
+pub use cli::{AuthAction, Cli, Commands, McpAction, RelayAction, ServerAction};
 pub use config::{MahcodeConfig, load_config};
 pub use daemon_mgr::{check_daemon_health, ensure_daemon_running, open_browser};
 pub use error::CliError;

@@ -51,7 +51,8 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 yes | sdkmanager --licenses && sdkmanager "platform-tools" "platforms;android-35"
 
 # phone: Developer options -> USB debugging on, USB mode "File transfer", accept the RSA prompt
-MAHCODE_ALLOWED_ORIGINS=https://localhost ./scripts/daemon.sh restart   # from repo root
+# put MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app in local.env (or ~/.config/mahcode/daemon.env), then:
+mahcode server install && mahcode server restart
 npm run build && npx cap sync android
 (cd android && ./gradlew assembleDebug)
 adb reverse tcp:4040 tcp:4040          # phone localhost:4040 -> Mac daemon over USB

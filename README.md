@@ -72,22 +72,31 @@ See [`docs/guides/installation.md`](docs/guides/installation.md) for full deploy
 ## Running the Daemon
 
 The daemon serves the REST API, WebSocket events, embedded Web UI, and MCP endpoints.
+It runs as an OS background service: a launchd LaunchAgent on macOS
+(`dev.mahcode.daemon`), a systemd user unit on Linux (`mahcode.service`).
+`mc` is the same binary, so `mc server …` works too.
 
 ```bash
-# Start daemon (default: http://127.0.0.1:4040)
-./scripts/daemon.sh start
+mahcode server start      # install the service if missing, start it, wait for /api/health
+mahcode server status     # state, pid, uptime, binary, health, log path
+mahcode server restart    # restart and wait for health
+mahcode server stop       # stop; launchd/systemd will not restart it until `start` (or next login)
+mahcode server logs -f    # follow logs (macOS: ~/.local/share/mahcode/logs/daemon.log; Linux: journalctl)
+mahcode server install    # re-render the definition after binary/env changes
+mahcode server uninstall  # remove the definition (keeps ~/.config/mahcode/daemon.env)
 
-# Or directly
-mahcode serve --port 4040
-
-# Check status
-./scripts/daemon.sh status
-
-# Stop
-./scripts/daemon.sh stop
+./scripts/daemon.sh deploy   # build + install binary, `server install`, `server restart`
+mahcode serve --port 4040    # foreground, without a service manager
 ```
 
-**Data directory**: `~/.local/share/mahcode/` (SQLite DB, transcripts, PID, logs)
+The service restarts the daemon after a crash (not after a clean stop) and starts it at
+login. Its environment comes from `~/.config/mahcode/daemon.env` (see
+[Local configuration](docs/guides/local-config.md)). `./scripts/daemon.sh build` replaces
+`~/.cargo/bin/mahcode`, but the service keeps running the old binary until
+`mahcode server restart` (or use `./scripts/daemon.sh deploy`). When the service is
+installed, `mc` starts it through launchd/systemd instead of spawning its own daemon.
+
+**Data directory**: `~/.local/share/mahcode/` (SQLite DB, transcripts, `logs/daemon.log`)
 **Config directory**: `~/.config/mahcode/` (agents, MCP trust, model cache)
 
 ---
