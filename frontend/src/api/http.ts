@@ -12,6 +12,7 @@ import {
 import { ApiError, authBlockedError } from './errors';
 import { DirectTransport, type Transport } from './transport';
 import type {
+  AttachmentRecord,
   CancelResponse,
   CreateProjectRequest,
   CreateSessionRequest,
@@ -22,6 +23,7 @@ import type {
   RelayDevice,
   SessionRecord,
   UpdateSessionRequest,
+  UploadAttachmentRequest,
 } from './types';
 
 export { ApiError, authBlockedError } from './errors';
@@ -40,12 +42,19 @@ export class ApiClient {
     this.rejectedMessage = this.transport.rejectedMessage ?? TOKEN_REJECTED_MESSAGE;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  /** Sends one request and applies the shared auth/throttle/error handling. */
+  private async send(
+    method: string,
+    path: string,
+    body: unknown,
+    timeoutMs: number,
+    accept = 'application/json',
+  ): Promise<Awaited<ReturnType<Transport['request']>>> {
     // A rejected token or an active throttle: every further request would only
     // extend the daemon's per-IP lockout, so fail locally instead.
     const blocked = authBlockedError(this.authKey, Date.now(), this.rejectedMessage);
     if (blocked) throw blocked;
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { Accept: accept };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -72,8 +81,8 @@ export class ApiClient {
       markTokenRejected(this.authKey);
       throw new ApiError(this.rejectedMessage, 401);
     }
-    const text = await response.text().catch(() => '');
     if (response.status < 200 || response.status >= 300) {
+      const text = await response.text().catch(() => '');
       let detail = '';
       try {
         const data = JSON.parse(text) as { error?: string; message?: string };
@@ -83,7 +92,13 @@ export class ApiClient {
       }
       throw new ApiError(`${response.status} ${detail}`.trim(), response.status);
     }
+    return response;
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+    const response = await this.send(method, path, body, timeoutMs);
     if (response.status === 204) return undefined as T;
+    const text = await response.text().catch(() => '');
     return (text ? JSON.parse(text) : undefined) as T;
   }
 
@@ -97,6 +112,11 @@ export class ApiClient {
 
   createProject(body: CreateProjectRequest): Promise<ProjectRecord> {
     return this.request('POST', '/api/projects', body);
+  }
+
+  /** Delete a project registration and all of its sessions (409 while one is busy). */
+  deleteProject(id: string): Promise<{ id: string; deleted_sessions: string[] }> {
+    return this.request('DELETE', `/api/projects/${encodeURIComponent(id)}`);
   }
 
   listSessions(): Promise<SessionRecord[]> {
@@ -121,6 +141,24 @@ export class ApiClient {
 
   listMessages(id: string): Promise<MessageRecord[]> {
     return this.request('GET', `/api/sessions/${encodeURIComponent(id)}/messages`, undefined, 30_000);
+  }
+
+  /** Uploads one image; append the returned `path` to the message text (TUI wire format). */
+  uploadAttachment(sessionId: string, body: UploadAttachmentRequest): Promise<AttachmentRecord> {
+    return this.request('POST', `/api/sessions/${encodeURIComponent(sessionId)}/attachments`, body, 120_000);
+  }
+
+  /** Downloads a stored attachment as a Blob (for thumbnails of sent messages). */
+  async getAttachment(sessionId: string, name: string): Promise<Blob> {
+    const response = await this.send(
+      'GET',
+      `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(name)}`,
+      undefined,
+      60_000,
+      'image/*',
+    );
+    const type = response.headers.get('Content-Type') ?? 'application/octet-stream';
+    return new Blob([await response.arrayBuffer()], { type });
   }
 
   cancelSession(id: string): Promise<CancelResponse> {

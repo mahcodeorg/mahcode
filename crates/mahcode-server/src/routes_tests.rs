@@ -27,6 +27,8 @@ mod model_metadata_tests;
 mod subagent_tests;
 #[path = "routes_session_meta_tests.rs"]
 mod session_meta_tests;
+#[path = "routes_projects_tests.rs"]
+mod projects_tests;
 use super::{
     AppState, Database, TranscriptEntry, TranscriptManager, build_router,
 };

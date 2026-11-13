@@ -84,6 +84,21 @@ export interface MessageRecord {
   tool_calls?: ToolCallRecord[];
 }
 
+/** `POST /api/sessions/{id}/attachments` body (crates/mahcode-server/src/routes_attachments.rs). */
+export interface UploadAttachmentRequest {
+  /** Standard base64 of the image bytes. */
+  data: string;
+  mime_type?: string;
+}
+
+/** A stored image attachment; `path` is the absolute daemon-side file path. */
+export interface AttachmentRecord {
+  name: string;
+  path: string;
+  mime_type: string;
+  size: number;
+}
+
 /** `ModelInfo` is serialized with `rename_all = "camelCase"`. */
 export interface ModelInfo {
   id: string;

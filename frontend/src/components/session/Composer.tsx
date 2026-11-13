@@ -1,8 +1,12 @@
 import { clsx } from 'clsx';
-import { ArrowUp, Square } from 'lucide-react';
+import { ArrowUp, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
+import type { Attachment } from '../../lib/attachments';
+import { Spinner } from '../ui/primitives';
+import { AttachmentStrip } from './Attachments';
 import { SlashMenu } from './SlashMenu';
+import { useComposerAttachments } from './useComposerAttachments';
 
 const MAX_HEIGHT_PX = 240;
 
@@ -28,8 +32,8 @@ export function Composer({
   running: boolean;
   disabled?: boolean;
   placeholder?: string;
-  /** Returns false when the message could not be delivered (text is kept). */
-  onSend: (text: string) => boolean;
+  /** Returns false when the message could not be delivered (text and images are kept). */
+  onSend: (text: string, attachments: Attachment[]) => boolean | Promise<boolean>;
   onStop: () => void;
   toolbar?: ReactNode;
   /** sessionStorage key for preserving an unsent draft per session. */
@@ -45,6 +49,9 @@ export function Composer({
     }
   });
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const images = useComposerAttachments(!disabled);
+  const [sending, setSending] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   // Selection is keyed by the query it was made for, so a new query always
   // starts at the top match — no effect race where Enter runs a stale row.
@@ -80,12 +87,24 @@ export function Composer({
 
   const submit = () => {
     const content = text.trim();
-    if (!content || disabled) return;
-    if (onCommand?.(content)) {
+    const attached = images.attachments;
+    if ((!content && attached.length === 0) || disabled || sending || images.preparing) return;
+    if (attached.length === 0 && onCommand?.(content)) {
       setText('');
       return;
     }
-    if (onSend(content)) setText('');
+    const done = (ok: boolean) => {
+      if (!ok) return;
+      setText('');
+      images.clear();
+    };
+    const result = onSend(content, attached);
+    if (typeof result === 'boolean') {
+      done(result);
+      return;
+    }
+    setSending(true);
+    void result.then(done, () => undefined).finally(() => setSending(false));
   };
 
   const setBuffer = (value: string) => {
@@ -139,15 +158,38 @@ export function Composer({
     }
   };
 
-  const canSend = text.trim().length > 0 && !disabled;
+  const hasContent = text.trim().length > 0 || images.attachments.length > 0;
+  const canSend = hasContent && !disabled && !sending && !images.preparing;
 
   return (
     <div className="pb-safe shrink-0 bg-gradient-to-t from-bg via-bg to-bg/0 px-3 pt-2 sm:px-6">
-      <div ref={boxRef} className="mx-auto mb-3 w-full max-w-3xl rounded-2xl border border-border bg-surface shadow-sm focus-within:border-accent/60">
+      <div
+        ref={boxRef}
+        className={clsx(
+          'mx-auto mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-accent/60',
+          images.dragging ? 'border-dashed border-accent bg-accent/5' : 'border-border',
+        )}
+      >
+        <AttachmentStrip attachments={images.attachments} preparing={images.preparing} onRemove={images.remove} />
+        {images.errors.length > 0 && (
+          <div role="alert" className="mx-3 mt-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-2.5 py-1.5 text-xs text-danger">
+            <ul className="min-w-0 flex-1 space-y-0.5">
+              {images.errors.map((error) => (
+                <li key={error} className="break-words">
+                  {error}
+                </li>
+              ))}
+            </ul>
+            <button type="button" onClick={images.dismissErrors} aria-label="Dismiss" className="shrink-0 text-danger/80 hover:text-danger">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         <textarea
           ref={ref}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={images.onPaste}
           onKeyDown={(e) => {
             if (onMenuKey(e)) {
               e.preventDefault();
@@ -171,6 +213,28 @@ export function Composer({
           enterKeyHint={isTouchPrimary() ? 'enter' : 'send'}
         />
         <div className="flex items-center gap-1 px-2 pb-2">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={disabled}
+            aria-label="Attach images"
+            title="Attach images"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
+          >
+            <Plus className="h-5 w-5" />
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              images.add(files);
+            }}
+          />
           <div className="min-w-0 flex-1">{toolbar}</div>
           {running && (
             <button
@@ -194,7 +258,7 @@ export function Composer({
               canSend ? 'bg-accent text-accent-fg hover:bg-accent/90' : 'bg-raised text-faint',
             )}
           >
-            <ArrowUp className="h-5 w-5" />
+            {sending ? <Spinner className="h-5 w-5" /> : <ArrowUp className="h-5 w-5" />}
           </button>
         </div>
       </div>

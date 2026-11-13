@@ -1262,3 +1262,53 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Sweeper: `session_ttl::spawn_session_ttl_sweeper` starts in `daemon::start_server` and is aborted on shutdown. It first runs 120 s after startup, then every 30 min by default; `MAHCODE_SESSION_SWEEP_INTERVAL_SECS` overrides the interval, with a minimum of 60. It uses `MissedTickBehavior::Skip`. `sweep_expired_sessions(state, now)` is deterministic, skips busy trees, logs deleted ids at info, and logs and skips per-session errors.
 - Files: new `session_ttl.rs`, `session_ttl_tests.rs`, `session_delete.rs` and `db_session_ttl.rs`. Edited `db.rs`, `db_migrations.rs`, `db_session_api.rs`, `mcp.rs`, `mcp_tools.rs`, `routes_session_api.rs`, `routes_session_meta.rs` (`child_is_active` is now pub(crate)), `daemon.rs` and `lib.rs`. Tests updated: `db_migration_tests.rs`, `mcp_tests.rs` (16 tools), `routes_tests.rs` and the cli `project_session_tests.rs`. Docs: `mcp-interoperability.md`, `session-api.md`, README.
 - Gates: `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` are clean. `cargo test --workspace` passed 1,605 tests (9 of them new TTL tests, plus the extended migration test). No `.rs` file is over 1,000 lines (largest 999). Not committed and the daemon was not restarted, as instructed.
+
+## 2026-11-13: Image attachments in the web/mobile/macOS composer
+
+- Wire format: the same one the TUI uses. An image reaches the model as the absolute path of an image file on the daemon host, written into the user message text. In the TUI, a dropped or pasted file path is shown as a badge (`widgets/input.rs`), and `mahcode-provider/src/openai.rs::find_image_files_in_text` inlines every existing image path of the latest user turn as a base64 `image_url` part. Only the OpenAI-compatible provider does this. Anthropic, Gemini and ChatGPT ignore images, as they already did for the TUI.
+- Daemon (new `routes_attachments.rs` and `routes_attachments_tests.rs`): remote clients can't reference files on the daemon host, so they upload the bytes first.
+  - `POST /api/sessions/{id}/attachments {data: base64, mime_type?}` checks that the session exists and sniffs PNG, JPEG, GIF or WebP from the magic bytes. Images up to 10 MiB are accepted, with a 13.4 MiB body limit on that route only. The file is stored at `<transcripts>/attachments/<session>/<uuid>.<ext>` and the route answers `201 {name, path, mime_type, size}`, where `path` is absolute.
+  - `GET /api/sessions/{id}/attachments/{uuid.ext}` serves the bytes. Names are strictly validated, so traversal returns 400.
+  - `TranscriptManager::attachments_dir`; `delete_sessions` also removes a session's attachments folder.
+  - These are legacy `/api` routes, so they get the same auth layer as the others.
+- Frontend:
+  - `lib/attachments.ts` holds validation, the limit of 8 images, payload building, `buildMessageContent` (paths appended one per line) and `splitAttachments` (the transcript parser).
+  - `lib/imageResize.ts` downscales images to at most 2048 px and re-encodes them as JPEG or WebP at quality 0.85, or keeps PNG when the image has alpha. It keeps each image at 2.75 MiB or less, so the base64 body fits the relay's 4 MiB request cap.
+  - `lib/attachmentCache.ts` and `session/sendAttachments.ts` upload the images, then send the composed text over the existing WS `send_message`.
+  - `components/session/useComposerAttachments.ts` and `Attachments.tsx` add a window-wide drop zone with a dashed accent highlight, image paste, a "+" file picker (`accept="image/*"`), a strip of 48 px thumbnails with a remove button (shown on hover, always visible on touch devices), inline errors, and a spinner on Send while uploading.
+  - In the transcript, sent images appear as 64 px thumbnails fetched through ApiClient (works over the relay), and a click opens a lightbox.
+  - `lib/dropGuard.ts` stops a dropped file from navigating the page or webview away.
+  - `TransportResponse.arrayBuffer()` was added for both the direct and relay transports.
+- macOS: `WebWindowController` implements `runOpenPanelWith` with an `NSOpenPanel` sheet, because file inputs did nothing without it.
+- Gates:
+  - `cargo check` and `cargo clippy --workspace -- -D warnings` are clean.
+  - `cargo test --workspace` passed 1,617 tests, 8 of them new attachment tests, including a 6 MiB upload.
+  - No `.rs` file is over 1,000 lines.
+  - Frontend: vitest passed 225 tests (new: `attachments.test.ts`, `sendAttachments.test.ts`, `Transcript.test.tsx`, plus http and relayTransport cases), typecheck is clean, and the build succeeds.
+  - `scripts/macos-app.sh --skip-web` compiles; it was not installed.
+- Not verified live: real drag, drop and paste in a browser, WKWebView or the Android WebView, and a real model call with an uploaded image. The daemon was not restarted and nothing was committed.
+
+## 2026-11-13: Antigravity-style sidebar and project removal (web UI)
+
+- Sidebar look (`frontend/src/components/layout/Sidebar.tsx` and `sidebar/*`):
+  - The purple "New session" button is gone. The top of the sidebar is now a data-driven primary nav (`sidebar/navItems.ts`, an array of `{id, icon, label, onClick, visible}`), rendered by `sidebar/PrimaryNav.tsx`. Its rows are "+ New conversation" and "Search".
+  - Clicking Search turns that row into an inline search input; Esc or the X closes and clears it. The old big search box is removed.
+  - An "Automations" entry is reserved for the future scheduler. It is hidden unless `features.automations` is on (`lib/features.ts`). That toggle is off by default and is set through `localStorage['mahcode.features'] = '{"automations":true}'`.
+  - Rows use 13px text and are 30px tall on hover-capable devices and 40px on touch devices. Corners use `rounded-md`, with neutral grey hover and active backgrounds.
+  - Session titles line up with the project names, the age is shown right-aligned in grey, and "See all (N)" is grey.
+  - The bottom of the sidebar has a pinned "Settings" row with a gear icon, which opens the existing servers screen (`onSwitchServer`). A compact status line (dot · server · version · live) and a refresh button sit on the same row.
+  - The mobile drawer is unchanged in behavior.
+- Project removal:
+  - Root cause: the daemon had no `DELETE /api/projects/{id}` route (`Database::delete_project` existed but nothing called it), and the UI had no action for it.
+  - Semantics: `sessions.project_id` is `NOT NULL ... ON DELETE CASCADE`, so the daemon cannot unregister a project and keep its sessions. A bare row delete would also leave transcript files behind.
+  - The new `routes_projects.rs` handles the route. It pre-checks every root tree in the project and answers 409 with nothing deleted if any session is busy (running, a pending reaction, a registered runner or an active child). Otherwise it deletes each tree through `session_delete::delete_idle_session_tree`, which removes transcripts and attachments, publishes `SessionDeleted`, and does not cancel anything. It then deletes the project row.
+  - If a session appeared during the deletion, the route answers 409 and keeps the project. It answers 404 for an unknown project, and returns `{id, deleted_sessions}` on success. The project directory on disk is never touched.
+  - UI: the project "…" menu has a new "Remove project…" item. It opens `RemoveProjectDialog`, which shows the number of sessions that will be deleted, notes that files are not touched, and warns when sessions are running.
+  - `session/projectActions.ts` sends the request and updates the client state. On success it removes the deleted sessions locally, clears the open session if it was among them, and refreshes. A 409 shows "still running, stop it first", a 404 resyncs the list, and a 405 says to update the daemon. `ApiClient.deleteProject` was added.
+- Gates:
+  - `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` are clean.
+  - `cargo test --workspace` passed 1,617 tests with 0 failures, including 4 new tests in `routes_projects_tests.rs`.
+  - No source file is over 1,000 lines.
+  - Frontend: vitest passed 239 tests (new: `navItems.test.ts`, `projectActions.test.ts`, `http.projects.test.ts`). Typecheck is clean and the build succeeds.
+  - Visual check: headless Chromium screenshots of the `vite preview` build with a mocked API, covering dark and light themes, the 412px drawer, search, and the remove dialog and its result.
+- Not verified: removal against a live daemon, or over the relay.

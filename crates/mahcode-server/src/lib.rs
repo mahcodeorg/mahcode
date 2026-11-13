@@ -57,6 +57,10 @@ pub mod mcp_relay_tools;
 pub mod model_cache;
 pub mod permissions;
 pub mod routes;
+pub mod routes_attachments;
+#[cfg(test)]
+mod routes_attachments_tests;
+mod routes_projects;
 mod routes_relay;
 mod routes_session_meta;
 mod session_delete;

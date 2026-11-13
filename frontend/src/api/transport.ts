@@ -9,6 +9,8 @@ export interface TransportResponse {
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
+  /** Raw body bytes (binary downloads such as image attachments). */
+  arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 export interface RequestInit {

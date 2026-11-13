@@ -27,6 +27,13 @@ function toResponse(message: HttpResponseMessage): TransportResponse {
       if (typeof message.body_b64 === 'string') return new TextDecoder().decode(fromBase64(message.body_b64));
       return '';
     },
+    async arrayBuffer() {
+      const bytes =
+        typeof message.body_b64 === 'string'
+          ? fromBase64(message.body_b64)
+          : new TextEncoder().encode(typeof message.body === 'string' ? message.body : '');
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    },
   };
 }
 

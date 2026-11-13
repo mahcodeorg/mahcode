@@ -3,11 +3,12 @@ import { Menu, MessageSquarePlus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api/http';
 import { apiClientFor, transportFor } from '../../api/transportFor';
-import type { SessionRecord } from '../../api/types';
+import type { ProjectRecord, SessionRecord } from '../../api/types';
 import { MahcodeSocket, type ConnectionState } from '../../api/ws';
 import { copyText } from '../../lib/clipboard';
 import { resumeCommand } from '../../lib/sessionLabels';
 import { createSessionIn } from '../../session/newSession';
+import { removeProject } from '../../session/projectActions';
 import { useSessionActions } from '../../session/useSessionActions';
 import { useUnread } from '../../session/useUnread';
 import { useAuthState } from '../../session/useAuthState';
@@ -221,6 +222,16 @@ function WorkspaceInner({
     }
   };
 
+  const onRemoveProject = (project: ProjectRecord) =>
+    removeProject(project, {
+      deleteProject: (id) => api.deleteProject(id),
+      removeSession: data.removeSession,
+      refresh: data.refresh,
+      onActiveDeleted: () => select(null),
+      activeId,
+      notify: toast,
+    });
+
   const sidebar = (
     <Sidebar
       server={server}
@@ -237,6 +248,7 @@ function WorkspaceInner({
       onNew={() => setCreating('session')}
       onNewProject={() => setCreating('project')}
       onNewInProject={(projectId) => void newInProject(projectId)}
+      onRemoveProject={onRemoveProject}
       onRefresh={data.refresh}
       onSwitchServer={onSwitchServer}
       onCollapse={() => (drawerOpen ? setDrawerOpen(false) : setCollapsed(true))}

@@ -60,14 +60,14 @@ export function SessionRow({
     <li className="group/row relative">
       <div
         className={clsx(
-          'relative flex items-center rounded-lg transition-colors',
+          'relative flex items-center rounded-md transition-colors',
           active ? 'bg-raised' : menuOpen ? 'bg-raised/60' : 'hover:bg-raised/60',
           dimmed && 'opacity-60',
         )}
       >
         {unread && !renaming && (
           <span
-            className={clsx('absolute top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-accent', indent ? 'left-3.5' : 'left-1.5')}
+            className={clsx('absolute top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-accent', indent ? 'left-[18px]' : 'left-1.5')}
             role="img"
             aria-label="Unread"
           />
@@ -103,24 +103,24 @@ export function SessionRow({
             }}
             aria-current={active ? 'page' : undefined}
             className={clsx(
-              'flex min-h-[44px] min-w-0 flex-1 select-none items-center gap-2 rounded-lg pr-3 text-left can-hover:min-h-[36px]',
-              indent ? 'pl-7' : 'pl-4',
-              'touch:pr-11 can-hover:group-focus-within/row:pr-[92px] can-hover:group-hover/row:pr-[92px]',
-              menuOpen && 'can-hover:pr-[92px]',
+              'flex min-h-[40px] min-w-0 flex-1 select-none items-center gap-2 rounded-md pr-2.5 text-left can-hover:min-h-[30px]',
+              indent ? 'pl-9' : 'pl-4',
+              'touch:pr-11 can-hover:group-focus-within/row:pr-[84px] can-hover:group-hover/row:pr-[84px]',
+              menuOpen && 'can-hover:pr-[84px]',
             )}
           >
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-              <span className={clsx('truncate text-sm', active || unread ? 'text-fg' : 'text-fg/90', unread && 'font-medium')}>
+              <span className={clsx('truncate text-[13px]', active || unread ? 'text-fg' : 'text-fg/85', unread && 'font-medium')}>
                 {sessionTitle(session.title)}
               </span>
-              {suffix && <span className="max-w-[45%] shrink-0 truncate text-xs text-faint">{suffix}</span>}
+              {suffix && <span className="max-w-[45%] shrink-0 truncate text-[12px] text-faint">{suffix}</span>}
             </span>
             {session.status === 'faulted' && (
               <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-danger" role="img" aria-label="Faulted" title="Faulted" />
             )}
             <span
               className={clsx(
-                'flex shrink-0 items-center text-xs text-faint',
+                'flex shrink-0 items-center text-[12px] text-faint',
                 'can-hover:group-focus-within/row:hidden can-hover:group-hover/row:hidden',
                 menuOpen && 'can-hover:hidden',
               )}
@@ -205,7 +205,7 @@ function RowAction({
         onClick();
       }}
       className={clsx(
-        'inline-flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-border/60 hover:text-fg can-hover:h-7 can-hover:w-7',
+        'inline-flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-border/60 hover:text-fg can-hover:h-6 can-hover:w-6',
         className,
       )}
     >
@@ -242,7 +242,7 @@ function RenameInput({ initial, indent, onDone }: { initial: string; indent: boo
   };
 
   return (
-    <div className={clsx('flex min-h-[44px] flex-1 items-center pr-1 can-hover:min-h-[36px]', indent ? 'pl-5' : 'pl-2')}>
+    <div className={clsx('flex min-h-[40px] flex-1 items-center pr-1 can-hover:min-h-[30px]', indent ? 'pl-7' : 'pl-2')}>
       <input
         ref={ref}
         value={value}
@@ -250,7 +250,7 @@ function RenameInput({ initial, indent, onDone }: { initial: string; indent: boo
         onKeyDown={onKeyDown}
         onBlur={() => finish(value)}
         aria-label="Session title"
-        className="h-8 w-full rounded-md border border-accent bg-bg px-2 text-[16px] text-fg focus:outline-none sm:text-sm"
+        className="h-7 w-full rounded-md border border-accent bg-bg px-2 text-[16px] text-fg focus:outline-none sm:text-[13px]"
       />
     </div>
   );

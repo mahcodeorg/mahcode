@@ -100,3 +100,22 @@ describe('ApiClient auth failures', () => {
     expect(getAuthState('srv').kind).toBe('ok');
   });
 });
+
+describe('ApiClient attachments', () => {
+  it('uploads JSON {data, mime_type} and downloads image bytes as a Blob', async () => {
+    const record = { name: 'a.png', path: '/d/attachments/s/a.png', mime_type: 'image/png', size: 3 };
+    fetchMock.mockResolvedValueOnce(json(201, record));
+    const api = new ApiClient(SERVER);
+    await expect(api.uploadAttachment('s', { data: 'AAAA', mime_type: 'image/png' })).resolves.toEqual(record);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('http://127.0.0.1:4040/api/sessions/s/attachments');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ data: 'AAAA', mime_type: 'image/png' });
+
+    fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } }));
+    const blob = await api.getAttachment('s', 'a.png');
+    expect(blob.type).toBe('image/png');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    expect(fetchMock.mock.calls[1]![0]).toBe('http://127.0.0.1:4040/api/sessions/s/attachments/a.png');
+  });
+});

@@ -1,17 +1,21 @@
 import { clsx } from 'clsx';
-import { Archive, ArrowLeftRight, FolderPlus, ListFilter, PanelLeftClose, Pin, Plus, RefreshCw, Search } from 'lucide-react';
+import { Archive, FolderPlus, ListFilter, PanelLeftClose, Pin, RefreshCw, Settings } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { ConnectionState } from '../../api/ws';
 import { copyText } from '../../lib/clipboard';
+import { loadFeatures } from '../../lib/features';
+import { projectSessionStats } from '../../session/projectActions';
 import { buildSidebarModel } from '../../session/sidebarModel';
 import type { AuthView } from '../../session/useAuthState';
 import { authStatusText } from '../servers/AuthNotice';
 import { browserStore, type ServerConfig } from '../../store/servers';
 import { loadSidebarPrefs, saveSidebarPrefs, toggleCollapsed, type SidebarPrefs } from '../../store/sidebarPrefs';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu';
-import { Button, IconButton, Spinner } from '../ui/primitives';
+import { Spinner } from '../ui/primitives';
 import { toast } from '../ui/Toast';
+import { navRowClass, PrimaryNav } from './sidebar/PrimaryNav';
+import { visibleNavItems } from './sidebar/navItems';
 import { ProjectGroup } from './sidebar/ProjectGroup';
 import type { RowHandlers } from './sidebar/rowHandlers';
 import { SessionRow } from './sidebar/SessionRow';
@@ -31,6 +35,7 @@ export function Sidebar({
   onNew,
   onNewProject,
   onNewInProject,
+  onRemoveProject,
   onRefresh,
   onSwitchServer,
   onCollapse,
@@ -51,12 +56,27 @@ export function Sidebar({
   onNew: () => void;
   onNewProject: () => void;
   onNewInProject: (projectId: string) => void;
+  /** Delete a project and its sessions; resolves true on success. */
+  onRemoveProject: (project: ProjectRecord) => Promise<boolean>;
   onRefresh: () => void;
   onSwitchServer: () => void;
   onCollapse: () => void;
 }) {
   const store = useMemo(() => browserStore(), []);
+  const features = useMemo(() => loadFeatures(store), [store]);
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searching = searchOpen || query.trim() !== '';
+  const navItems = visibleNavItems({
+    features,
+    onNew,
+    onSearch: () => setSearchOpen(true),
+    onAutomations: () => toast('Automations are coming soon'),
+  });
+  const closeSearch = () => {
+    setQuery('');
+    setSearchOpen(false);
+  };
   const [prefs, setPrefs] = useState<SidebarPrefs>(() => loadSidebarPrefs(store, server.id));
   const [seeAll, setSeeAll] = useState<ReadonlySet<string>>(() => new Set());
   const [sortOpen, setSortOpen] = useState(false);
@@ -91,33 +111,19 @@ export function Sidebar({
 
   return (
     <div className="pt-safe flex min-h-0 w-full flex-col">
-      <div className="flex items-center gap-1 px-2 pt-2">
-        <Button variant="primary" className="flex-1" onClick={onNew}>
-          <Plus className="h-4 w-4" /> New session
-        </Button>
-        <IconButton label="Hide sidebar" onClick={onCollapse}>
-          <PanelLeftClose className="h-5 w-5" />
-        </IconButton>
-      </div>
-
-      <div className="px-3 pb-2 pt-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-          <input
-            className="min-h-[40px] w-full rounded-lg border border-border bg-bg pl-9 pr-3 text-[16px] placeholder:text-faint focus:border-accent focus:outline-none sm:text-sm"
-            placeholder="Search sessions"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            type="search"
-            aria-label="Search sessions"
-          />
+      <div className="flex items-start gap-1 px-2 pb-2 pt-2">
+        <div className="min-w-0 flex-1">
+          <PrimaryNav items={navItems} searching={searching} query={query} onQuery={setQuery} onCloseSearch={closeSearch} />
         </div>
+        <SmallIconButton label="Hide sidebar" onClick={onCollapse}>
+          <PanelLeftClose className="h-4 w-4" />
+        </SmallIconButton>
       </div>
 
       <nav className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3" aria-label="Sessions">
         {model.kind === 'tree' && (
-          <div className="flex items-center justify-between py-1 pl-2 pr-1">
-            <h2 className="text-xs font-medium text-faint">Projects</h2>
+          <div className="mt-1 flex items-center justify-between py-0.5 pl-2.5 pr-1">
+            <h2 className="text-[12px] font-normal text-faint">Projects</h2>
             <div className="flex items-center">
               <SmallIconButton label="Sort and filter" onClick={() => setSortOpen((open) => !open)} buttonRef={sortRef} expanded={sortOpen}>
                 <ListFilter className="h-4 w-4" />
@@ -203,6 +209,8 @@ export function Sidebar({
                 onToggleSeeAll={() => toggleSeeAll(group.project.id)}
                 onNewSession={() => onNewInProject(group.project.id)}
                 onCopyPath={() => copyPath(group.project.path)}
+                stats={projectSessionStats(sessions, group.project.id)}
+                onRemove={() => onRemoveProject(group.project)}
               />
             ))}
             {model.archived.length > 0 && (
@@ -222,32 +230,27 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="pb-safe flex items-center gap-1 border-t border-border px-2 py-2">
-        <button
-          type="button"
-          onClick={onSwitchServer}
-          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left hover:bg-raised"
-          title="Switch server"
-        >
-          <span
-            className={clsx(
-              'h-2 w-2 shrink-0 rounded-full',
-              connection === 'open' ? 'bg-success' : connection === 'connecting' ? 'bg-warn pulse-dot' : 'bg-danger',
-            )}
-            aria-label={`Connection ${connection}`}
-            role="img"
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{server.name}</span>
-            <span className="block truncate text-xs text-muted">
-              v{version} · {(auth && authStatusText(auth.state, auth.now)) ?? (connection === 'open' ? 'live' : connection)}
+      <div className="pb-safe flex items-center gap-1 border-t border-border px-2 py-1.5">
+        <button type="button" onClick={onSwitchServer} className={clsx(navRowClass, 'flex-1')} title="Settings and servers">
+          <Settings className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+          <span className="shrink-0">Settings</span>
+          <span className="ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
+            <span
+              className={clsx(
+                'h-1.5 w-1.5 shrink-0 rounded-full',
+                connection === 'open' ? 'bg-success' : connection === 'connecting' ? 'bg-warn pulse-dot' : 'bg-danger',
+              )}
+              aria-label={`Connection ${connection}`}
+              role="img"
+            />
+            <span className="truncate">
+              {server.name} · v{version} · {(auth && authStatusText(auth.state, auth.now)) ?? (connection === 'open' ? 'live' : connection)}
             </span>
           </span>
-          <ArrowLeftRight className="h-4 w-4 shrink-0 text-muted" />
         </button>
-        <IconButton label="Refresh sessions" onClick={onRefresh}>
-          <RefreshCw className="h-4 w-4" />
-        </IconButton>
+        <SmallIconButton label="Refresh sessions" onClick={onRefresh}>
+          <RefreshCw className="h-3.5 w-3.5" />
+        </SmallIconButton>
       </div>
     </div>
   );
@@ -255,7 +258,7 @@ export function Sidebar({
 
 function SectionLabel({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="flex min-h-[32px] items-center gap-2 pl-2 text-xs font-medium text-faint">
+    <div className="flex min-h-[28px] items-center gap-2 pl-2.5 text-[12px] text-faint">
       {icon}
       {children}
     </div>
@@ -284,7 +287,7 @@ function SmallIconButton({
       aria-haspopup={expanded === undefined ? undefined : 'menu'}
       aria-expanded={expanded}
       onClick={onClick}
-      className="inline-flex h-10 w-10 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg can-hover:h-7 can-hover:w-7"
+      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg can-hover:h-[30px] can-hover:w-[30px]"
     >
       {children}
     </button>

@@ -1,9 +1,11 @@
 import { clsx } from 'clsx';
-import { ChevronsDownUp, ChevronsUpDown, Copy, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, Copy, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { ProjectSessionStats } from '../../../session/projectActions';
 import { GROUP_LIMIT, type ProjectGroupModel } from '../../../session/sidebarModel';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import { Spinner } from '../../ui/primitives';
+import { RemoveProjectDialog } from './RemoveProjectDialog';
 import type { RowHandlers } from './rowHandlers';
 import { SessionRow } from './SessionRow';
 
@@ -17,6 +19,8 @@ export function ProjectGroup({
   onToggleSeeAll,
   onNewSession,
   onCopyPath,
+  stats,
+  onRemove,
 }: {
   group: ProjectGroupModel;
   collapsed: boolean;
@@ -27,8 +31,12 @@ export function ProjectGroup({
   onToggleSeeAll: () => void;
   onNewSession: () => void;
   onCopyPath: () => void;
+  stats: ProjectSessionStats;
+  /** Delete the project and its sessions; resolves true on success. */
+  onRemove: () => Promise<boolean>;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const { project } = group;
   const close = () => setMenuOpen(false);
@@ -40,8 +48,8 @@ export function ProjectGroup({
   const listId = `project-${project.id}`;
 
   return (
-    <li className="mt-1">
-      <div className={clsx('group/proj relative flex items-center rounded-lg transition-colors', menuOpen ? 'bg-raised/60' : 'hover:bg-raised/60')}>
+    <li className="mt-2">
+      <div className={clsx('group/proj relative flex items-center rounded-md transition-colors', menuOpen ? 'bg-raised/60' : 'hover:bg-raised/60')}>
         <button
           type="button"
           onClick={onToggleCollapsed}
@@ -49,13 +57,13 @@ export function ProjectGroup({
           aria-controls={listId}
           title={project.path || project.name}
           className={clsx(
-            'flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-lg pl-2 pr-3 text-left text-sm text-muted transition-colors hover:text-fg can-hover:min-h-[34px]',
+            'flex min-h-[40px] min-w-0 flex-1 items-center gap-2.5 rounded-md pl-2.5 pr-3 text-left text-[13px] text-muted transition-colors hover:text-fg can-hover:min-h-[30px]',
             'touch:pr-20 can-hover:group-focus-within/proj:pr-16 can-hover:group-hover/proj:pr-16',
             menuOpen && 'can-hover:pr-16',
           )}
         >
           {collapsed ? <Folder className="h-4 w-4 shrink-0" /> : <FolderOpen className="h-4 w-4 shrink-0" />}
-          <span className="truncate font-medium">{project.name}</span>
+          <span className="truncate">{project.name}</span>
         </button>
         <div
           className={clsx(
@@ -91,20 +99,27 @@ export function ProjectGroup({
               </MenuItem>
             </>
           )}
+          <MenuSeparator />
+          <MenuItem danger icon={<Trash2 className="h-4 w-4" />} onSelect={pick(() => setConfirmRemove(true))}>
+            Remove project…
+          </MenuItem>
         </Menu>
+      )}
+      {confirmRemove && (
+        <RemoveProjectDialog project={project} stats={stats} onCancel={() => setConfirmRemove(false)} onConfirm={onRemove} />
       )}
       {!collapsed && (
         <ul id={listId} className="mt-0.5 space-y-px">
           {group.visible.map((session) => (
             <SessionRow key={session.id} session={session} active={session.id === activeId} handlers={handlers} />
           ))}
-          {group.total === 0 && <li className="py-1.5 pl-7 text-xs text-faint">No sessions</li>}
+          {group.total === 0 && <li className="py-1 pl-9 text-[13px] text-faint">No sessions</li>}
           {(group.hidden > 0 || (group.showingAll && group.total > GROUP_LIMIT)) && (
             <li>
               <button
                 type="button"
                 onClick={onToggleSeeAll}
-                className="flex min-h-[40px] w-full items-center rounded-lg pl-7 text-left text-xs text-muted transition-colors hover:bg-raised/60 hover:text-fg can-hover:min-h-[30px]"
+                className="flex min-h-[40px] w-full items-center rounded-md pl-9 text-left text-[13px] text-faint transition-colors hover:bg-raised/60 hover:text-fg can-hover:min-h-[30px]"
               >
                 {group.showingAll ? 'Show less' : `See all (${group.total})`}
               </button>
@@ -141,7 +156,7 @@ function HeaderAction({
       aria-haspopup={expanded === undefined ? undefined : 'menu'}
       aria-expanded={expanded}
       onClick={onClick}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-border/60 hover:text-fg disabled:opacity-60 can-hover:h-7 can-hover:w-7"
+      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-border/60 hover:text-fg disabled:opacity-60 can-hover:h-6 can-hover:w-6"
     >
       {children}
     </button>

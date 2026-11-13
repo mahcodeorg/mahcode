@@ -55,3 +55,12 @@ describe('transportFor', () => {
     await expect(missing.request('GET', '/api/health', { headers: {} })).rejects.toThrow(MISSING_PAIRING_MESSAGE);
   });
 });
+
+describe('RelayTransport binary bodies', () => {
+  it('returns raw bytes of base64 bodies (image downloads)', async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00]);
+    const { channel } = fakeChannel({ status: 200, headers: [['content-type', 'image/png']], body_b64: toBase64(bytes) });
+    const response = await new RelayTransport(channel).request('GET', '/api/sessions/s/attachments/a.png', { headers: {} });
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+  });
+});

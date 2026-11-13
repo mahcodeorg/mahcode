@@ -194,7 +194,10 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
     let router = Router::new()
         .route("/api/health", get(health))
         .route("/api/projects", get(list_projects).post(create_project))
-        .route("/api/projects/{id}", get(get_project))
+        .route(
+            "/api/projects/{id}",
+            get(get_project).delete(crate::routes_projects::delete_project),
+        )
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route(
             "/api/sessions/{id}",
@@ -203,6 +206,14 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
                 .delete(crate::routes_session_meta::delete_session),
         )
         .route("/api/sessions/{id}/messages", get(list_messages))
+        .route(
+            "/api/sessions/{id}/attachments",
+            crate::routes_attachments::upload_route(),
+        )
+        .route(
+            "/api/sessions/{id}/attachments/{name}",
+            crate::routes_attachments::download_route(),
+        )
         .route(
             "/api/v1/sessions",
             get(crate::routes_session_api::list_sessions)

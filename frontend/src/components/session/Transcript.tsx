@@ -1,9 +1,11 @@
 import { clsx } from 'clsx';
 import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, RotateCw } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
 import { Spinner } from '../ui/primitives';
+import { SentImage } from './Attachments';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
@@ -99,16 +101,26 @@ export function Transcript({
 
 const Row = memo(function Row({ item }: { item: TranscriptItem }) {
   if (item.kind === 'user') {
+    const { text, images } = splitAttachments(item.text);
     return (
       <div className="flex flex-col items-end">
-        <div
-          className={clsx(
-            'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-raised px-4 py-2.5 text-[15px]',
-            item.delivery && 'opacity-70',
-          )}
-        >
-          {item.text}
-        </div>
+        {images.length > 0 && (
+          <div className={clsx('mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-1.5', item.delivery && 'opacity-70')}>
+            {images.map((image) => (
+              <SentImage key={image.name} image={image} />
+            ))}
+          </div>
+        )}
+        {text && (
+          <div
+            className={clsx(
+              'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-raised px-4 py-2.5 text-[15px]',
+              item.delivery && 'opacity-70',
+            )}
+          >
+            {text}
+          </div>
+        )}
         {item.delivery && (
           <span className="mt-1 flex items-center gap-1 text-xs text-faint">
             <Clock className="h-3 w-3" />

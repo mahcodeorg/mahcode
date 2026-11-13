@@ -74,6 +74,14 @@ impl TranscriptManager {
         self.base_dir.join(format!("{session_id}.jsonl"))
     }
 
+    /// Directory holding image attachments uploaded for `session_id`
+    /// (`<base_dir>/attachments/<session_id>`).
+    pub fn attachments_dir(&self, session_id: &SessionId) -> PathBuf {
+        self.base_dir
+            .join("attachments")
+            .join(session_id.to_string())
+    }
+
     /// Legacy sidecar path retained solely for full session deletion cleanup.
     fn legacy_overseer_path(&self, session_id: &SessionId) -> PathBuf {
         self.base_dir.join(format!("{session_id}.overseer.jsonl"))
@@ -131,6 +139,11 @@ impl TranscriptManager {
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error.into()),
                 }
+            }
+            match fs::remove_dir_all(self.attachments_dir(session_id)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
             }
         }
         Ok(())

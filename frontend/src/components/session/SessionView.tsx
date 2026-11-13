@@ -11,6 +11,9 @@ import { AuthNotice } from '../servers/AuthNotice';
 import { Popover } from '../ui/Popover';
 import { DeleteSheet, HelpSheet, RenameSheet } from './CommandDialogs';
 import { browserStore, loadLastModel, saveLastModel, type ServerConfig } from '../../store/servers';
+import type { Attachment } from '../../lib/attachments';
+import { composeWithAttachments } from '../../session/sendAttachments';
+import { AttachmentFetcherContext } from './Attachments';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
@@ -115,6 +118,20 @@ export function SessionView({
     [api, sessionId, onSessionChanged],
   );
   const { notify } = session;
+  const fetchAttachment = useCallback((sid: string, name: string) => api.getAttachment(sid, name), [api]);
+  const sendMessage = useCallback(
+    (text: string, attachments: Attachment[]): boolean | Promise<boolean> => {
+      if (attachments.length === 0) return session.send(text, model);
+      return composeWithAttachments(api, sessionId, text, attachments).then(
+        (content) => session.send(content, model),
+        (error: Error) => {
+          notify(`Image upload failed: ${error.message}`, 'error');
+          return false;
+        },
+      );
+    },
+    [api, sessionId, session, model, notify],
+  );
   const ui = useMemo(
     () => ({
       openModelPicker: () => setPickerOpen(true),
@@ -168,6 +185,7 @@ export function SessionView({
   const hasPrompts = state.permissions.length > 0 || state.question !== null;
 
   return (
+    <AttachmentFetcherContext.Provider value={fetchAttachment}>
     <div className="flex min-h-0 flex-1 flex-col">
       <SessionHeader
         title={title}
@@ -227,7 +245,7 @@ export function SessionView({
           running={state.running}
           disabled={connection !== 'open'}
           placeholder={connection !== 'open' ? 'Waiting for connection…' : undefined}
-          onSend={(text) => session.send(text, model)}
+          onSend={sendMessage}
           onStop={session.cancel}
           onCommand={runCommand}
           toolbar={<ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} />}
@@ -251,5 +269,6 @@ export function SessionView({
         />
       )}
     </div>
+    </AttachmentFetcherContext.Provider>
   );
 }
