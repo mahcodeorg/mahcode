@@ -183,7 +183,11 @@ start() {
         echo "==> No local config file (see local.env.example); using environment/defaults."
     fi
     echo "==> Starting mahcode daemon on http://$HOST:$PORT..."
-    nohup "$BIN" serve --port "$PORT" --host "$HOST" > "$LOG_FILE" 2>&1 &
+    # Detach into its own session (setsid via perl, available on macOS) so
+    # closing or quitting the terminal that started it cannot take it down.
+    nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die' \
+        "$BIN" serve --port "$PORT" --host "$HOST" > "$LOG_FILE" 2>&1 < /dev/null &
+    disown 2>/dev/null || true
     local new_pid=$!
     echo "$new_pid" > "$PID_FILE"
 
