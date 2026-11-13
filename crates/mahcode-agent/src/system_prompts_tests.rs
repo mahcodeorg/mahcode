@@ -167,3 +167,11 @@ fn built_in_prompt_catalog_contains_compaction_modes() {
     }
 
 }
+
+#[test]
+fn manager_prompt_mentions_automations_skill_briefly() {
+    let prompt = manager_system_prompt();
+    let line = prompt.lines().find(|line| line.contains("Automations")).expect("automations line");
+    assert!(line.contains("`automations` skill") && line.contains("`automations` tool"));
+    assert!(line.len() < 200, "keep the prompt line short");
+}

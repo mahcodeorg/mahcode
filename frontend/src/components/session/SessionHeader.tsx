@@ -1,9 +1,14 @@
-import { Menu, PanelLeftOpen, Square } from 'lucide-react';
+import { CalendarClock, Menu, PanelLeftOpen, Square } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { formatDuration } from '../../lib/format';
 import { IconButton } from '../ui/primitives';
 import { ModelPicker } from './ModelPicker';
+
+export interface AutomationLink {
+  name: string;
+  onOpen: () => void;
+}
 
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now());
@@ -26,6 +31,7 @@ export function SessionHeader({
   onStop,
   onOpenMenu,
   onExpandSidebar,
+  automation,
 }: {
   title: string;
   running: boolean;
@@ -39,6 +45,8 @@ export function SessionHeader({
   onStop: () => void;
   onOpenMenu: () => void;
   onExpandSidebar?: () => void;
+  /** Set for sessions created by an automation run: "Run of <name>", links back. */
+  automation?: AutomationLink | null;
 }) {
   return (
     <header className="pt-safe relative z-header shrink-0 border-b border-border bg-bg">
@@ -63,6 +71,17 @@ export function SessionHeader({
               <span>Idle</span>
             )}
             {activeSubagents > 0 && <span>· {activeSubagents} subagent{activeSubagents > 1 ? 's' : ''}</span>}
+            {automation && (
+              <button
+                type="button"
+                onClick={automation.onOpen}
+                className="inline-flex min-w-0 items-center gap-1 rounded px-1 text-muted hover:bg-raised hover:text-fg"
+                title="Open the automation that started this session"
+              >
+                <CalendarClock className="h-3 w-3 shrink-0" aria-hidden />
+                <span className="truncate">Run of {automation.name}</span>
+              </button>
+            )}
           </div>
         </div>
         {telemetry}

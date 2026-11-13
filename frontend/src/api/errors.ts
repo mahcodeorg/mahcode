@@ -6,6 +6,10 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Machine-readable `error` field of a JSON error body, when present. */
+    readonly code?: string,
+    /** Human `message` field of a JSON error body, when present. */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = 'ApiError';

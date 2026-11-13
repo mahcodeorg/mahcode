@@ -256,7 +256,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/mcp", post(mcp_handler))
         // Non-API requests (e.g. the Web UI's client-router paths such as
         // `/sessions/123`) are served by the static asset handler.
-        .merge(crate::routes_relay::relay_routes());
+        .merge(crate::routes_relay::relay_routes())
+        .merge(crate::routes_automations::automation_routes());
     if web_ui {
         router.fallback(static_handler).with_state(state)
     } else {

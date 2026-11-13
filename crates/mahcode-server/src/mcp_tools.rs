@@ -6,7 +6,7 @@ use chrono::Utc;
 use serde_json::Value;
 use uuid::Uuid;
 
-use mahcode_core::{MessageId, Session, SessionId, SessionStatus};
+use mahcode_core::{SessionId, SessionStatus};
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
 use crate::routes::AppState;
 use crate::ProjectRecord;
@@ -422,42 +422,18 @@ pub fn handle_create_session(
         .get("agent")
         .and_then(Value::as_str)
         .unwrap_or("Code");
-    let mut session = Session::new(agent, &project.id, None);
-    session.status = SessionStatus::Idle;
-    session.title = arguments
-        .get("title")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-
-    let model_override = arguments
-        .get("model")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-
-    state
-        .db
-        .insert_session(&session)
-        .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to insert session: {e}"), None))?;
-
-    if let Some(ref model) = model_override {
-        let _ = state.db.update_session_selected_model(&session.id, Some(model));
-    }
-    if ttl_seconds.is_some() {
-        state
-            .db
-            .set_session_ttl(&session.id, ttl_seconds)
-            .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to store ttl_seconds: {e}"), None))?;
-    }
-
-    let record = state
-        .db
-        .get_session(&session.id)
-        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
-        .ok_or_else(|| (ERR_INTERNAL_ERROR, "session not readable after insertion".into(), None))?;
-
-    let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionCreated {
-        session_id: session.id,
-    });
+    let record = crate::session_launch::create_session_in_project(
+        state,
+        crate::session_launch::NewSession {
+            project: &project,
+            agent,
+            title: arguments.get("title").and_then(Value::as_str).map(str::to_string),
+            model: arguments.get("model").and_then(Value::as_str).map(str::to_string),
+            ttl_seconds,
+            automation_id: None,
+        },
+    )
+    .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to create session: {e}"), None))?;
 
     Ok(serde_json::to_value(record).unwrap_or_default())
 }
@@ -600,22 +576,8 @@ pub async fn handle_send_message(
         .unwrap_or(60_000)
         .min(600_000);
 
-    let message_id = MessageId::new();
-    let dispatch_state = state.clone();
-    let dispatch_content = content.to_string();
-    let dispatch_model = model.clone();
-
-    tokio::spawn(async move {
-        crate::dispatch::dispatch_turn_with_message_id(
-            dispatch_state,
-            session_id,
-            dispatch_content,
-            dispatch_model,
-            Some(message_id),
-            None,
-        )
-        .await;
-    });
+    let (message_id, _) =
+        crate::session_launch::spawn_user_turn(state, session_id, content.to_string(), model);
 
     if wait {
         tokio::time::sleep(Duration::from_millis(50)).await;

@@ -27,6 +27,7 @@ fn request(
         suggested_directory: target.parent().expect("target has parent").to_path_buf(),
         capability: PermissionCapability::Read,
         protected_path: target.file_name().is_some_and(|name| name == ".env"),
+        detail: None,
     }
 }
 

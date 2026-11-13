@@ -502,6 +502,9 @@ pub(crate) async fn dispatch_turn_locked(
     let mcp_status_tool = crate::mcp_client::status_tool(mcp_statuses);
     tools.register(Arc::clone(&mcp_status_tool));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
+    if session_record.parent_session_id.is_none() {
+        tools.register(Arc::new(crate::automation_tool::AutomationsTool::new(state.clone())));
+    }
 
     // Discover profiles through the priority registry; `agents` exposes only
     // metadata, while `spawn_agent` resolves and loads the selected profile.

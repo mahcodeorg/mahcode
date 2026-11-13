@@ -34,6 +34,9 @@ pub struct PermissionPrompt {
     pub canonical_target: PathBuf,
     pub suggested_directory: PathBuf,
     pub capability: PermissionCapability,
+    /// Full description of a non-filesystem request (automation approvals).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl PermissionPrompt {
@@ -48,6 +51,7 @@ impl PermissionPrompt {
             canonical_target: request.canonical_target.clone(),
             suggested_directory: request.suggested_directory.clone(),
             capability: request.capability,
+            detail: request.detail.clone(),
         }
     }
 }
@@ -137,6 +141,15 @@ impl PermissionCoordinator {
             request.request.clone()
         };
 
+        // Automation approvals are always one-shot: "allow directory" from a
+        // generic client counts as allow-once and never persists a grant.
+        let decision = if request.capability == PermissionCapability::Automation
+            && decision == PermissionDecision::AllowDirectory
+        {
+            PermissionDecision::AllowOnce
+        } else {
+            decision
+        };
         let grant_error = if decision == PermissionDecision::AllowDirectory {
             self.persist_grant(&request).err()
         } else {
@@ -281,9 +294,11 @@ impl ToolPermissionService for PermissionCoordinator {
                     .map_err(|_| ToolError::Internal("permission prompt queue is closed".into()))?,
                 () = wait_until_cancelled(Arc::clone(&cancellation_flag)) => return Err(ToolError::Cancelled),
             };
-            ensure_grant_file(&request).map_err(ToolError::Internal)?;
-            if self.has_grant(&request).map_err(ToolError::Internal)? {
-                return Ok(PermissionDecision::AllowDirectory);
+            if request.capability != PermissionCapability::Automation {
+                ensure_grant_file(&request).map_err(ToolError::Internal)?;
+                if self.has_grant(&request).map_err(ToolError::Internal)? {
+                    return Ok(PermissionDecision::AllowDirectory);
+                }
             }
 
             let request_id = Uuid::new_v4().to_string();

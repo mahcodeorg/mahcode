@@ -60,6 +60,9 @@ pub enum PermissionCapability {
     Read,
     /// Create or modify filesystem content.
     Write,
+    /// Create, change, delete or run a scheduled automation. Never covered
+    /// by persistent grants: every request is approved once or denied.
+    Automation,
 }
 
 impl std::fmt::Display for PermissionCapability {
@@ -67,6 +70,7 @@ impl std::fmt::Display for PermissionCapability {
         f.write_str(match self {
             Self::Read => "read",
             Self::Write => "write",
+            Self::Automation => "automation",
         })
     }
 }
@@ -101,6 +105,10 @@ pub struct PermissionRequest {
     /// True when the target is a protected basename such as `.env`; generic directory grants must not bypass it.
     #[serde(default)]
     pub protected_path: bool,
+    /// Full human-readable description of a non-filesystem request (e.g. the
+    /// automation being created) for the approval prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 /// Host-provided permission coordinator. Implementations may pause the tool

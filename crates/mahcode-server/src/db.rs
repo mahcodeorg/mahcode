@@ -12,6 +12,11 @@ mod db_migrations;
 mod session_api;
 #[path = "db_session_ttl.rs"]
 mod session_ttl;
+#[path = "db_automations.rs"]
+pub(crate) mod automations;
+#[cfg(test)]
+#[path = "db_automations_tests.rs"]
+mod automations_tests;
 pub use session_api::SessionFlagTimestamps;
 
 use std::path::Path;
@@ -220,6 +225,9 @@ pub struct SessionRecord {
     /// the session tree; `None` keeps it forever. Set only via MCP.
     #[serde(default)]
     pub ttl_seconds: Option<i64>,
+    /// Automation that created this session (read-only); `None` otherwise.
+    #[serde(default)]
+    pub automation_id: Option<String>,
 }
 
 /// A persisted message record.
@@ -390,6 +398,7 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
             .map(timestamp_to_datetime)
             .transpose()?,
         ttl_seconds: row.get(15)?,
+        automation_id: row.get(16)?,
     })
 }
 
@@ -495,6 +504,7 @@ impl Database {
         db_migrations::migrate_sessions(&conn)?;
         db_migrations::migrate_reaction_markers(&conn)?;
         db_migrations::migrate_relay_devices(&conn)?;
+        automations::migrate_automations(&conn)?;
         Ok(Database {
             conn: Mutex::new(conn),
             turn_locks: Mutex::new(std::collections::HashMap::new()),

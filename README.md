@@ -204,6 +204,12 @@ Features:
 
 ---
 
+## Automations
+
+Schedule a prompt to run in a project: every weekday at 9, every 30 minutes during work hours, once next Monday. Each run starts a normal, full-featured session, which can be auto-deleted after a TTL. Manage automations from the web UI's **Automations** page, from chat ("make this run every weekday at 9", which asks for your approval), over MCP (`create_automation`, …) or at `/api/automations`. Guide: [`docs/guides/automations.md`](docs/guides/automations.md).
+
+---
+
 ## Remote Access (Relay)
 
 Reach your daemons (home Mac, work laptop, cloud) from the Android app, a browser or the macOS app without opening ports or VPNs. Each daemon dials out to a small relay service; clients talk to it end-to-end encrypted (Noise IK), so the relay only forwards opaque bytes.

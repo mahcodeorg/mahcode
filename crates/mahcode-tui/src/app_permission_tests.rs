@@ -21,6 +21,7 @@ fn permission_request(
         canonical_target: PathBuf::from("/outside/private.txt"),
         suggested_directory: PathBuf::from("/outside"),
         capability: PermissionCapability::Read,
+        detail: None,
     }
 }
 
@@ -124,4 +125,25 @@ fn permission_prompt_escape_submits_deny() {
         app.take_pending_permission_answer(),
         Some((session_id, "permission-18".into(), PermissionDecision::Deny))
     );
+}
+
+#[test]
+fn automation_prompt_offers_only_approve_once_or_deny_and_shows_detail() {
+    let id = SessionId::new();
+    let mut prompt = PermissionPromptState::new(
+        id,
+        id,
+        "r1",
+        "automations",
+        "create automation \"Digest\"",
+        "/project",
+        PermissionCapability::Automation,
+    )
+    .with_detail(Some("Create automation\nName: Digest\nPrompt:\nDigest the inbox".into()));
+    assert_eq!(prompt.decision(), PermissionDecision::Deny, "defaults to deny");
+    prompt.move_focus(-1);
+    assert_eq!(prompt.decision(), PermissionDecision::AllowOnce);
+    prompt.move_focus(1);
+    assert_eq!(prompt.decision(), PermissionDecision::Deny, "never allow-directory");
+    assert_eq!(prompt.lines_before_focus(), 4 + 4 + 1);
 }

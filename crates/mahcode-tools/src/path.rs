@@ -105,6 +105,7 @@ pub async fn resolve_path_with_permission(
                         && Path::new(input)
                             .file_name()
                             .is_some_and(|name| name == ".env")),
+                detail: None,
             };
 
             match service

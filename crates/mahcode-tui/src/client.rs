@@ -127,6 +127,9 @@ pub enum WsServerMessage {
         canonical_target: std::path::PathBuf,
         suggested_directory: std::path::PathBuf,
         capability: mahcode_core::PermissionCapability,
+        /// Full description for non-filesystem approvals (automations).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
 }
 

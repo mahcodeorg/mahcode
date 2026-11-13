@@ -36,6 +36,10 @@ getrandom = { workspace = true }
 tokio-tungstenite = { workspace = true }
 hex = "0.4"
 url = { workspace = true }
+# Automations: cron parsing (5-field, names, macros, DST-aware), IANA zones, local zone detection.
+croner = "=4.0.3"
+chrono-tz = "=0.10.4"
+iana-time-zone = "=0.1.65"
 
 [dev-dependencies]
 tempfile = { workspace = true }

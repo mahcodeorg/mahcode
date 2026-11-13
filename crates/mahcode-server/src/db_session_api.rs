@@ -7,7 +7,7 @@ impl Database {
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();
         match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id
              FROM sessions WHERE id = ?1",
             params![id.0],
             session_from_row,
@@ -29,7 +29,7 @@ impl Database {
         let rows: Vec<SessionRecord> = match project_id {
             Some(pid) => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id
                      FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
@@ -37,7 +37,7 @@ impl Database {
             }
             None => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id
                      FROM sessions ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?
@@ -94,7 +94,7 @@ impl Database {
         let sql = format!(
             "SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
                     s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
-                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds
+                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id
              FROM sessions s JOIN projects p ON p.id = s.project_id
              WHERE (?1 IS NULL OR instr(lower(s.id), ?1) > 0 OR instr(lower(coalesce(s.title, '')), ?1) > 0 OR instr(lower(p.path), ?1) > 0)
                AND (?2 IS NULL OR instr(lower(p.path), ?2) > 0)
@@ -124,7 +124,7 @@ impl Database {
              )
              SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
                     s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
-                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds
+                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id
              FROM sessions s JOIN tree ON tree.id = s.id ORDER BY tree.depth, s.id",
         )?;
         let rows = statement.query_map(params![root.0], session_from_row)?;

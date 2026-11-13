@@ -138,6 +138,9 @@ pub enum ServerMessage {
         canonical_target: std::path::PathBuf,
         suggested_directory: std::path::PathBuf,
         capability: PermissionCapability,
+        /// Full description for non-filesystem approvals (automations).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
 }
 
@@ -276,6 +279,8 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::SessionStatusChanged { .. }
                                     | SystemEvent::SessionMetadataChanged { .. }
                                     | SystemEvent::SessionDeleted { .. }
+                                    | SystemEvent::AutomationUpdated { .. }
+                                    | SystemEvent::AutomationRun { .. }
                             );
                             if !is_global_session_meta {
                                 if let Some(session_id) = subscribed_session.as_ref() {
@@ -387,6 +392,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
             parent_session_id, ..
         } => Some(*parent_session_id),
         SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
+        SystemEvent::AutomationUpdated { .. } | SystemEvent::AutomationRun { .. } => None,
     }
 }
 
@@ -773,6 +779,7 @@ fn send_permission_prompt(
             canonical_target: prompt.canonical_target,
             suggested_directory: prompt.suggested_directory,
             capability: prompt.capability,
+            detail: prompt.detail,
         },
     )
 }

@@ -1,0 +1,71 @@
+//! Shared "create a session, then send it a prompt" path used by the MCP
+//! `create_session` / `send_message` tools and by automation runs, so every
+//! launched session gets the same full tooling (dispatch builds the tool
+//! registry, subagents, MCP servers and agent profiles per turn).
+
+use mahcode_core::{MessageId, Session, SessionId, SessionStatus};
+
+use crate::{AppState, ProjectRecord, ServerError, SessionRecord};
+
+/// Parameters for [`create_session_in_project`].
+pub(crate) struct NewSession<'a> {
+    pub project: &'a ProjectRecord,
+    pub agent: &'a str,
+    pub title: Option<String>,
+    pub model: Option<String>,
+    pub ttl_seconds: Option<i64>,
+    pub automation_id: Option<&'a str>,
+}
+
+/// Insert an idle top-level session, store its model/TTL/automation tags and
+/// publish `SessionCreated`.
+pub(crate) fn create_session_in_project(
+    state: &AppState,
+    spec: NewSession<'_>,
+) -> Result<SessionRecord, ServerError> {
+    let mut session = Session::new(spec.agent, &spec.project.id, None);
+    session.status = SessionStatus::Idle;
+    session.title = spec.title;
+    state.db.insert_session(&session)?;
+    if let Some(model) = spec.model.as_deref() {
+        let _ = state.db.update_session_selected_model(&session.id, Some(model));
+    }
+    if spec.ttl_seconds.is_some() {
+        state.db.set_session_ttl(&session.id, spec.ttl_seconds)?;
+    }
+    if let Some(automation_id) = spec.automation_id {
+        state.db.set_session_automation(&session.id, automation_id)?;
+    }
+    let record = state
+        .db
+        .get_session(&session.id)?
+        .ok_or_else(|| ServerError::NotFoundSession(session.id.to_string()))?;
+    let _ = state
+        .event_bus
+        .publish(mahcode_core::SystemEvent::SessionCreated { session_id: session.id });
+    Ok(record)
+}
+
+/// Start an agent turn for `content` in the background (fire-and-forget).
+/// Returns the stable id of the persisted user message.
+pub(crate) fn spawn_user_turn(
+    state: &AppState,
+    session_id: SessionId,
+    content: String,
+    model: Option<String>,
+) -> (MessageId, tokio::task::JoinHandle<()>) {
+    let message_id = MessageId::new();
+    let state = state.clone();
+    let handle = tokio::spawn(async move {
+        crate::dispatch::dispatch_turn_with_message_id(
+            state,
+            session_id,
+            content,
+            model,
+            Some(message_id),
+            None,
+        )
+        .await;
+    });
+    (message_id, handle)
+}

@@ -15,7 +15,7 @@ export type Timestamp = string;
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 export type SessionStatus = 'running' | 'idle' | 'faulted' | 'completed';
-export type PermissionCapability = 'read' | 'write';
+export type PermissionCapability = 'read' | 'write' | 'automation';
 export type PermissionDecision = 'allow_once' | 'allow_directory' | 'deny';
 
 export interface TokenUsage {
@@ -59,6 +59,8 @@ export interface SessionRecord {
   pinned_at?: Timestamp | null;
   /** When the session was archived; absent on daemons without archive support. */
   archived_at?: Timestamp | null;
+  /** Automation whose run created this session; absent on older daemons. */
+  automation_id?: string | null;
 }
 
 export interface ToolCallRecord {
@@ -299,6 +301,8 @@ export interface PermissionRequestedMessage {
   canonical_target: string;
   suggested_directory: string;
   capability: PermissionCapability;
+  /** Full human-readable description (automation approvals). */
+  detail?: string | null;
 }
 
 /**

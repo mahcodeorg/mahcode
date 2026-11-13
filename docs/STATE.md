@@ -1380,3 +1380,38 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - A live daemon or relay.
   - Cmd+digit in the macOS WKWebView. Regular Chrome reserves Cmd/Ctrl+1..9 for its own tabs, so there the shortcut only works in the macOS app or other shells that pass it through.
 - Skipped: an unread dot on other servers' tabs. The unread store only knows a server's sessions while it is open, so the dot would need per-server session polling.
+
+## 2026-11-13 — Web UI: Automations (frontend only)
+
+- Built against the agreed `/api/automations` contract. The daemon side is being written in parallel. This unit did not touch `crates/`.
+- API: `api/automationTypes.ts` holds the wire types. `ApiClient` gained list/get/create/update/delete/run/runs/preview automation methods. `ApiError` now carries `code` and `detail` from `{error,message}` bodies. `SessionRecord.automation_id` was added.
+- Pure logic, in `lib/automations/`:
+  - `scheduleBuilder` / `scheduleParse`: Interval, Daily, Weekly, Monthly, Once and Custom cron, mapped to and from cron.
+  - Active hours use whole hours, start inclusive and end exclusive: 30 minutes, 09–17, Mon–Fri becomes `*/30 9-16 * * 1-5`, and the UI shows that the last run starts at 16:30.
+  - An unrestricted interval is saved as `{type:"interval"}`. Any cron the builder cannot reproduce opens as Custom cron.
+  - Other modules: `days`, `zonedTime`, `windowSummary`, `ttl` (5 min–90 days, with presets), `nextRun` ("in 25 min · Fri 09:00"), `listState` (reducer plus `automation_*` socket events), `route` (`#/automations…`), `editorForm`, and `errors` (a 404/405 shows "Update the daemon to use automations").
+- UI, in `components/automations/`:
+  - List with a project filter, a pill for the last run status (links to its session), an enable switch and a "…" menu (Run now, Edit, Duplicate, Delete with a confirm).
+  - Empty state with an example.
+  - Detail page with settings, the prompt and recent runs.
+  - Editor with the schedule builder, a searchable time-zone list, a live preview (300 ms debounce, next 5 runs in the schedule's zone and in local time), model picker, auto-delete TTL, enabled switch, and an Advanced section (overlap, catch-up, active dates, agent).
+  - Shared `ui/Switch` and `ui/Segmented` primitives.
+- Wiring:
+  - The sidebar Automations item is on by default and stays highlighted while the view is open.
+  - The view takes the main pane (full screen on phones).
+  - Sessions created by a run show a clock badge in the sidebar and "Run of <name>" in the session header, which links back to the automation.
+  - The list refreshes on socket events, on window focus and after a reconnect.
+- Gates: `npm test` 52 files / 367 tests pass; `tsc -b` clean; `vite build` OK. Every file is under 1,000 lines (largest: `Workspace.tsx`, 421).
+- Screenshots: headless Chromium against a mocked API (`/tmp/mc-shot/auto.cjs`). Covered list, empty, old-daemon, detail, editor in every schedule mode, edit, and a session with the run badge, in dark and light at 1280 and 412.
+- Not verified: a live daemon (payload and event shapes are checked only against the contract and `mahcode-core` `AutomationUpdated`/`AutomationRun`), the relay transport, and Android.
+
+## 2026-11-13 — Automations backend (daemon, MCP, agent tool, TUI approval)
+
+- Design: `docs/plans/automations.md` (normative; deviations listed at its top). Guide: `docs/guides/automations.md`. README section + MCP tool table updated.
+- Data: migration adds `automations`, `automation_runs` (pruned to 100/automation) and `sessions.automation_id` (read-only on `SessionRecord`). Project delete cascades automations; automation delete keeps produced sessions.
+- Schedules (`automation_schedule.rs`, `automation_describe.rs`): cron (5-field, names, macros, IANA zone default = daemon zone, DST-correct via `croner =4.0.3` + `chrono-tz =0.10.4` + `iana-time-zone =0.1.65`), interval (≥300 s, epoch- or `start_at`-anchored), once (auto-disables), `active_from`/`active_until`, English `describe()`.
+- Scheduler (`automation_runner.rs`): spawned/aborted with the daemon; ≤30 s sleep or soonest run, woken on changes; overlap skip, catch-up skip/run_once (>120 s late), next run strictly after now, orphaned `running` runs reconciled after restart. Runs create sessions via the shared `session_launch.rs` path now also used by MCP `create_session`/`send_message`.
+- API: `/api/automations` CRUD, `/run`, `/runs`, `/preview` (`routes_automations.rs`); MCP tools `list/get/create/update/delete/run_automation`, `preview_schedule`; WS events `automation_updated`, `automation_run`.
+- Agent tool `automations` (top-level sessions only): reads free; create/update/delete/run need per-call approval via new `PermissionCapability::Automation` + `PermissionRequest.detail` (never a persistent grant); refused in automation-produced sessions. TUI permission modal renders the detail with Approve once / Deny. Built-in `automations` skill + one manager-prompt line.
+- Gates: `cargo check --workspace` OK; `cargo test --workspace` 1,665 passed / 0 failed (new: schedule/DST/describe, DB migration/CRUD/prune/cascade, validation, HTTP, MCP, scheduler tick, run status, agent-tool permission, skill/prompt, TUI modal); `cargo clippy --workspace -- -D warnings` clean; no `.rs` > 1,000 lines.
+- Not verified: a live daemon end-to-end (real provider turn → `succeeded`), web frontend against the real daemon, relay transport.

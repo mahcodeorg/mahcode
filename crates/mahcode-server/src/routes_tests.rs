@@ -804,6 +804,7 @@ fn _record_type_guard() {
         pinned_at: None,
         archived_at: None,
         ttl_seconds: None,
+        automation_id: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),

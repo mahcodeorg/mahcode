@@ -93,6 +93,7 @@ fn permission_wire_messages_preserve_request_and_scope() {
         canonical_target: std::path::PathBuf::from("/outside/file.txt"),
         suggested_directory: std::path::PathBuf::from("/outside"),
         capability: PermissionCapability::Read,
+        detail: None,
     };
     let json = serde_json::to_string(&server_message).expect("event serializes");
     let decoded: WsServerMessage = serde_json::from_str(&json).expect("event deserializes");

@@ -1,6 +1,7 @@
+import { clsx } from 'clsx';
 import { Search, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import type { PrimaryNavItem } from './navItems';
+import type { PrimaryNavId, PrimaryNavItem } from './navItems';
 
 /** Shared look for compact sidebar nav rows (primary nav, Settings). */
 export const navRowClass =
@@ -12,6 +13,7 @@ export function PrimaryNav({
   query,
   onQuery,
   onCloseSearch,
+  activeId,
 }: {
   items: PrimaryNavItem[];
   /** The search entry is expanded into an input. */
@@ -19,6 +21,8 @@ export function PrimaryNav({
   query: string;
   onQuery: (query: string) => void;
   onCloseSearch: () => void;
+  /** Destination currently shown in the main pane (highlighted). */
+  activeId?: PrimaryNavId | null;
 }) {
   return (
     <ul className="space-y-px" aria-label="Primary">
@@ -29,7 +33,12 @@ export function PrimaryNav({
           </li>
         ) : (
           <li key={item.id}>
-            <button type="button" className={navRowClass} onClick={item.onClick}>
+            <button
+              type="button"
+              className={clsx(navRowClass, activeId === item.id && 'bg-raised text-fg')}
+              aria-current={activeId === item.id ? 'page' : undefined}
+              onClick={item.onClick}
+            >
               <item.icon className="h-4 w-4 shrink-0 text-muted" aria-hidden />
               <span className="truncate">{item.label}</span>
             </button>

@@ -40,6 +40,8 @@ export function Sidebar({
   onRefresh,
   onSwitchServer,
   onCollapse,
+  onAutomations,
+  automationsActive,
 }: {
   /** Desktop server tab strip, rendered above the primary nav. */
   serverTabs?: ReactNode;
@@ -64,6 +66,10 @@ export function Sidebar({
   onRefresh: () => void;
   onSwitchServer: () => void;
   onCollapse: () => void;
+  /** Open the Automations view in the main pane. */
+  onAutomations: () => void;
+  /** The Automations view is showing (nav item highlighted). */
+  automationsActive?: boolean;
 }) {
   const store = useMemo(() => browserStore(), []);
   const features = useMemo(() => loadFeatures(store), [store]);
@@ -74,7 +80,7 @@ export function Sidebar({
     features,
     onNew,
     onSearch: () => setSearchOpen(true),
-    onAutomations: () => toast('Automations are coming soon'),
+    onAutomations,
   });
   const closeSearch = () => {
     setQuery('');
@@ -117,7 +123,14 @@ export function Sidebar({
       {serverTabs}
       <div className="flex items-start gap-1 px-2 pb-2 pt-2">
         <div className="min-w-0 flex-1">
-          <PrimaryNav items={navItems} searching={searching} query={query} onQuery={setQuery} onCloseSearch={closeSearch} />
+          <PrimaryNav
+            items={navItems}
+            searching={searching}
+            query={query}
+            onQuery={setQuery}
+            onCloseSearch={closeSearch}
+            activeId={automationsActive ? 'automations' : null}
+          />
         </div>
         <SmallIconButton label="Hide sidebar" onClick={onCollapse}>
           <PanelLeftClose className="h-4 w-4" />

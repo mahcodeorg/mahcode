@@ -129,6 +129,11 @@ impl SkillRegistry {
             "bundled://mahcode/skills/watchdog-authoring",
             include_str!("../skills/watchdog-authoring/SKILL.md"),
         );
+        self.register_embedded(
+            "automations",
+            "bundled://mahcode/skills/automations",
+            include_str!("../skills/automations/SKILL.md"),
+        );
     }
 
     fn register_embedded(&mut self, directory: &str, source: &str, markdown: &str) {

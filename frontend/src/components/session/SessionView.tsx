@@ -18,7 +18,7 @@ import { AttachmentFetcherContext } from './Attachments';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
-import { SessionHeader } from './SessionHeader';
+import { SessionHeader, type AutomationLink } from './SessionHeader';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import { useSubagentOverlays } from './SubagentOverlay';
@@ -56,6 +56,7 @@ export function SessionView({
   projectPath = null,
   commands,
   onDeleted,
+  automation,
 }: {
   api: ApiClient;
   socket: MahcodeSocket;
@@ -76,6 +77,8 @@ export function SessionView({
   commands?: WorkspaceCommandActions;
   /** Called after `/delete` removed this session on the daemon. */
   onDeleted?: (id: string) => void;
+  /** Link back to the automation whose run created this session. */
+  automation?: AutomationLink | null;
 }) {
   // Registered before useSession subscribes so the post-subscribe status events are seen.
   const live = useSessionTelemetry(socket, sessionId);
@@ -221,6 +224,7 @@ export function SessionView({
         onStop={session.cancel}
         onOpenMenu={onOpenMenu}
         onExpandSidebar={onExpandSidebar}
+        automation={automation}
       />
       {auth && auth.state.kind !== 'ok' ? (
         <AuthNotice state={auth.state} now={auth.now} relay={server.kind === 'relay'} onEditServer={onEditServer} />

@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Archive, ArchiveRestore, MoreHorizontal, Pin } from 'lucide-react';
+import { Archive, ArchiveRestore, CalendarClock, MoreHorizontal, Pin } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SessionRecord } from '../../../api/types';
 import { compactTime, sessionTitle } from '../../../lib/sessionLabels';
@@ -109,6 +109,7 @@ export function SessionRow({
               menuOpen && 'can-hover:pr-[84px]',
             )}
           >
+            {session.automation_id && <AutomationBadge name={handlers.automationName?.(session.automation_id)} />}
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
               <span className={clsx('truncate text-[13px]', active || unread ? 'text-fg' : 'text-fg/85', unread && 'font-medium')}>
                 {sessionTitle(session.title)}
@@ -171,6 +172,16 @@ export function SessionRow({
         />
       )}
     </li>
+  );
+}
+
+/** Small clock glyph on sessions started by an automation run. */
+function AutomationBadge({ name }: { name?: string }) {
+  const label = name ? `Run of ${name}` : 'Started by an automation';
+  return (
+    <span className="-mr-0.5 flex shrink-0 self-center text-faint" role="img" aria-label={label} title={label}>
+      <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+    </span>
   );
 }
 

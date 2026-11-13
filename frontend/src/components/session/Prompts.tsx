@@ -86,6 +86,29 @@ export function PermissionPrompt({
   prompt: PermissionRequestedMessage;
   onDecide: (decision: PermissionDecision) => void;
 }) {
+  if (prompt.capability === 'automation') {
+    return (
+      <div className="rounded-xl border border-warn/50 bg-warn/5 p-3 sm:p-4">
+        <div className="mb-2 flex gap-2">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+          <div className="min-w-0 text-sm">
+            <p className="font-medium">The agent wants to change an automation</p>
+            <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-raised p-2 font-mono text-xs text-muted">
+              {prompt.detail || prompt.canonical_target}
+            </pre>
+          </div>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={() => onDecide('deny')}>
+            Deny
+          </Button>
+          <Button variant="primary" onClick={() => onDecide('allow_once')}>
+            Approve once
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl border border-warn/50 bg-warn/5 p-3 sm:p-4">
       <div className="mb-2 flex gap-2">

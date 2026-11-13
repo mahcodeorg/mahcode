@@ -12,6 +12,9 @@ import { useSessionActions } from '../../session/useSessionActions';
 import { useUnread } from '../../session/useUnread';
 import { useAuthState } from '../../session/useAuthState';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
+import { automationHash, parseAutomationHash, type AutomationRoute } from '../../lib/automations/route';
+import { AutomationsView } from '../automations/AutomationsView';
+import { useAutomations } from '../automations/useAutomations';
 import { browserStore, type ServerConfig, type ServerDraft } from '../../store/servers';
 import { initialSession, isStaleSession, rememberSession } from '../../store/lastSession';
 import { AuthNotice } from '../servers/AuthNotice';
@@ -95,7 +98,11 @@ function WorkspaceInner({
   onAddServer,
 }: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
   const data = useWorkspaceData(api, socket, server.id);
-  const [activeId, setActiveId] = useState<string | null>(() => initialSession(browserStore(), server.id, sessionFromHash()));
+  const automations = useAutomations(api, socket);
+  const [autoRoute, setAutoRoute] = useState<AutomationRoute | null>(() => parseAutomationHash(window.location.hash));
+  const [activeId, setActiveId] = useState<string | null>(() =>
+    autoRoute ? null : initialSession(browserStore(), server.id, sessionFromHash()),
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState<null | 'session' | 'project'>(null);
@@ -121,6 +128,7 @@ function WorkspaceInner({
   const select = useCallback(
     (id: string | null) => {
       setActiveId(id);
+      setAutoRoute(null);
       setDrawerOpen(false);
       rememberSession(browserStore(), server.id, id);
       try {
@@ -132,6 +140,18 @@ function WorkspaceInner({
     [server.id],
   );
 
+  // Automations view in the main pane; the last session stays remembered.
+  const openAutomations = useCallback((route: AutomationRoute) => {
+    setAutoRoute(route);
+    setActiveId(null);
+    setDrawerOpen(false);
+    try {
+      window.history.replaceState(null, '', automationHash(route));
+    } catch {
+      /* sandboxed contexts may block history access */
+    }
+  }, []);
+
   // Sync the URL hash with the session restored for this server.
   useEffect(() => {
     if (activeId && sessionFromHash() !== activeId) select(activeId);
@@ -140,6 +160,12 @@ function WorkspaceInner({
 
   useEffect(() => {
     const onHash = () => {
+      const route = parseAutomationHash(window.location.hash);
+      setAutoRoute(route);
+      if (route) {
+        setActiveId(null);
+        return;
+      }
       const id = sessionFromHash();
       setActiveId(id);
       rememberSession(browserStore(), server.id, id);
@@ -206,6 +232,7 @@ function WorkspaceInner({
       select,
       ...unread,
       ...actions,
+      automationName: (id) => automations.names.get(id),
       copyId: (s) => void copyText(s.id).then((ok) => toast(ok ? 'Session ID copied' : 'Could not copy', ok ? 'info' : 'error')),
       copyResume: (s) => {
         const origin = typeof window === 'undefined' ? null : window.location.origin;
@@ -214,7 +241,7 @@ function WorkspaceInner({
         );
       },
     }),
-    [select, unread, actions, server.baseUrl],
+    [select, unread, actions, server.baseUrl, automations.names],
   );
 
   const newInProject = async (projectId: string) => {
@@ -272,6 +299,8 @@ function WorkspaceInner({
       onRefresh={data.refresh}
       onSwitchServer={onSwitchServer}
       onCollapse={() => (drawerOpen ? setDrawerOpen(false) : setCollapsed(true))}
+      onAutomations={() => openAutomations({ kind: 'list' })}
+      automationsActive={autoRoute !== null}
     />
   );
 
@@ -301,7 +330,20 @@ function WorkspaceInner({
       </div>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        {activeId ? (
+        {autoRoute ? (
+          <AutomationsView
+            api={api}
+            socket={socket}
+            route={autoRoute}
+            model={automations}
+            projects={data.projects}
+            models={data.models}
+            navigate={openAutomations}
+            onOpenSession={select}
+            onOpenMenu={() => setDrawerOpen(true)}
+            onExpandSidebar={collapsed ? () => setCollapsed(false) : undefined}
+          />
+        ) : activeId ? (
           <SessionView
             key={activeId}
             api={api}
@@ -318,6 +360,14 @@ function WorkspaceInner({
             onSessionChanged={data.upsertSession}
             projectPath={data.projects.find((p) => p.id === active?.project_id)?.path ?? null}
             commands={slash.commands}
+            automation={
+              active?.automation_id
+                ? {
+                    name: automations.names.get(active.automation_id) ?? 'an automation',
+                    onOpen: () => openAutomations({ kind: 'detail', id: active.automation_id! }),
+                  }
+                : null
+            }
             onDeleted={(id) => {
               data.removeSession(id);
               select(null);

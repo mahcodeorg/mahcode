@@ -23,7 +23,10 @@ pub struct PermissionPromptState {
     pub canonical_target: String,
     pub suggested_directory: String,
     pub capability: PermissionCapability,
-    /// 0 = allow once, 1 = allow the directory, 2 = deny.
+    /// Full description for non-filesystem approvals (automations).
+    pub detail: Option<String>,
+    /// 0 = allow once, 1 = allow the directory, 2 = deny. Automation
+    /// approvals only offer 0 (approve once) and 2 (deny).
     pub focused: usize,
 }
 
@@ -45,11 +48,38 @@ impl PermissionPromptState {
             canonical_target: canonical_target.into(),
             suggested_directory: suggested_directory.into(),
             capability,
+            detail: None,
             focused: 2,
         }
     }
 
+    /// Attach the full description shown for automation approvals.
+    pub fn with_detail(mut self, detail: Option<String>) -> Self {
+        self.detail = detail;
+        self
+    }
+
+    fn is_automation(&self) -> bool {
+        self.capability == PermissionCapability::Automation
+    }
+
+    /// Number of lines rendered before the focused choice.
+    pub(crate) fn lines_before_focus(&self) -> usize {
+        if self.is_automation() {
+            let detail = self.detail.as_deref().map_or(1, |d| d.lines().count().max(1));
+            4 + detail + usize::from(self.focused != 0)
+        } else {
+            6 + self.focused
+        }
+    }
+
     pub fn move_focus(&mut self, delta: isize) {
+        if self.is_automation() {
+            if delta != 0 {
+                self.focused = if delta < 0 { 0 } else { 2 };
+            }
+            return;
+        }
         self.focused = if delta < 0 {
             self.focused.saturating_sub(delta.unsigned_abs())
         } else {
@@ -66,7 +96,40 @@ impl PermissionPromptState {
         }
     }
 
+    fn automation_lines(&self, theme: &TuiTheme) -> Vec<Line<'static>> {
+        let mut lines = vec![
+            Line::from(Span::styled("Automation approval", Style::default().fg(theme.text_muted))),
+            Line::from(""),
+            Line::from(vec![
+                Span::styled(self.tool_name.clone(), Style::default().fg(theme.border_active)),
+                Span::styled(" wants to change a scheduled automation:", Style::default().fg(theme.text_primary)),
+            ]),
+        ];
+        let detail = self.detail.clone().unwrap_or_else(|| self.canonical_target.clone());
+        lines.extend(
+            detail
+                .lines()
+                .map(|line| Line::from(Span::styled(line.to_string(), Style::default().fg(theme.text_primary)))),
+        );
+        lines.push(Line::from(""));
+        lines.push(self.choice_line(0, "Approve once", theme));
+        lines.push(self.choice_line(2, "Deny", theme));
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![
+            Span::styled("↑↓", Style::default().fg(theme.border_active)),
+            Span::styled(" choose   ", Style::default().fg(theme.text_muted)),
+            Span::styled("enter", Style::default().fg(theme.border_active)),
+            Span::styled(" confirm   ", Style::default().fg(theme.text_muted)),
+            Span::styled("esc", Style::default().fg(theme.border_active)),
+            Span::styled(" deny", Style::default().fg(theme.text_muted)),
+        ]));
+        lines
+    }
+
     fn lines(&self, theme: &TuiTheme) -> Vec<Line<'static>> {
+        if self.is_automation() {
+            return self.automation_lines(theme);
+        }
         vec![
             Line::from(Span::styled(
                 "Permission request",
@@ -126,9 +189,10 @@ impl PermissionPromptState {
 
     fn choice_line(&self, index: usize, label: &str, theme: &TuiTheme) -> Line<'static> {
         let focused = self.focused == index;
+        let number = if self.is_automation() && index == 2 { 2 } else { index + 1 };
         Line::from(vec![
             Span::styled(
-                format!("{}{}. ", if focused { "› " } else { "  " }, index + 1),
+                format!("{}{number}. ", if focused { "› " } else { "  " }),
                 Style::default().fg(if focused {
                     theme.accent
                 } else {
@@ -208,7 +272,7 @@ pub(super) fn render_permission(
         .sum::<u16>();
     let focus_line = lines
         .iter()
-        .take(6 + prompt.focused)
+        .take(prompt.lines_before_focus())
         .map(|line| wrapped_rows(line, inner.width))
         .sum::<u16>();
     let viewport_height = inner.height.saturating_sub(1);

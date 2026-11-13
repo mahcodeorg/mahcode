@@ -290,6 +290,7 @@ fn handle_tools_list() -> Value {
     tools.extend(crate::mcp_tools::tools_catalog());
     tools.extend(crate::session_ttl::tools_catalog());
     tools.extend(crate::mcp_relay_tools::tools_catalog());
+    tools.extend(crate::mcp_automation_tools::tools_catalog());
 
     serde_json::json!({ "tools": tools })
 }
@@ -326,7 +327,9 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
         "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
         other => match crate::mcp_relay_tools::call(state, other, &arguments).await {
             Some(result) => result,
-            None => Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+            None => crate::mcp_automation_tools::call(state, other, &arguments).unwrap_or_else(
+                || Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+            ),
         },
     }
 }

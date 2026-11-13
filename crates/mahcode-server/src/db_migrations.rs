@@ -70,6 +70,9 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
             [],
         )?;
     }
+    if !session_column_exists(conn, "automation_id")? {
+        conn.execute("ALTER TABLE sessions ADD COLUMN automation_id TEXT", [])?;
+    }
     for column in ["pinned_at", "archived_at", "ttl_seconds"] {
         if !session_column_exists(conn, column)? {
             conn.execute(

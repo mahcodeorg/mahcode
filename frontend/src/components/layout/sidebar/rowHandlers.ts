@@ -12,4 +12,6 @@ export interface RowHandlers {
   remove: (session: SessionRecord) => void;
   copyId: (session: SessionRecord) => void;
   copyResume: (session: SessionRecord) => void;
+  /** Name of the automation that created a session, when known. */
+  automationName?: (id: string) => string | undefined;
 }

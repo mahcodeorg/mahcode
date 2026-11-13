@@ -37,6 +37,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
             parent_session_id, ..
         } => Some(*parent_session_id),
         SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
+        SystemEvent::AutomationUpdated { .. } | SystemEvent::AutomationRun { .. } => None,
     }
 }
 
@@ -72,6 +73,7 @@ impl App {
                 canonical_target,
                 suggested_directory,
                 capability,
+                detail,
             } => {
                 self.connected = true;
                 if self.active_session_id == Some(prompt_session_id)
@@ -85,7 +87,8 @@ impl App {
                         canonical_target.to_string_lossy(),
                         suggested_directory.to_string_lossy(),
                         capability,
-                    )));
+                    )
+                    .with_detail(detail)));
                 }
             }
             WsServerMessage::Error { .. } => {

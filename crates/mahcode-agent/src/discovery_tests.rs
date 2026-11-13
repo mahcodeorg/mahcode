@@ -121,3 +121,14 @@ fn write_skill(root: &std::path::Path, relative: &str, description: &str) {
     )
     .unwrap();
 }
+
+#[test]
+fn automations_is_available_as_a_built_in_skill() {
+    let workspace = tempdir().unwrap();
+    let registry = SkillRegistry::discover(workspace.path());
+    assert!(registry.list().into_iter().any(|skill| skill.name == "automations"));
+    let loaded = registry.load("automations").unwrap().unwrap();
+    for needle in ["\"type\":\"cron\"", "\"type\":\"interval\"", "\"type\":\"once\"", "MON#1", "session_ttl_seconds", "catch_up", "preview_schedule"] {
+        assert!(loaded.instructions.contains(needle), "{needle}");
+    }
+}

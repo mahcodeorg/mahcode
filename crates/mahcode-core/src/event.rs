@@ -295,6 +295,28 @@ pub enum SystemEvent {
         /// Deleted session.
         session_id: SessionId,
     },
+    /// An automation was created, changed (including its next run time) or
+    /// deleted. Clients refetch `GET /api/automations`.
+    AutomationUpdated {
+        /// Automation id (UUID string).
+        automation_id: String,
+        /// Project the automation belongs to.
+        project_id: String,
+        /// True when the automation was deleted.
+        deleted: bool,
+    },
+    /// An automation run started or changed status
+    /// (`running` | `succeeded` | `failed` | `skipped`).
+    AutomationRun {
+        /// Automation id (UUID string).
+        automation_id: String,
+        /// Run id (UUID string).
+        run_id: String,
+        /// Run status after the change.
+        status: String,
+        /// Session produced by the run, when one was created.
+        session_id: Option<String>,
+    },
 }
 
 // ---------------------------------------------------------------------------

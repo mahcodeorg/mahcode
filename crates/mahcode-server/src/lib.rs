@@ -36,6 +36,11 @@ mod api_auth_relay_tests;
 #[cfg(test)]
 mod security_tests;
 pub mod assets;
+pub mod automation_describe;
+pub mod automation_runner;
+pub mod automation_schedule;
+pub(crate) mod automation_tool;
+pub mod automations;
 mod background_reaction;
 pub mod child_control_tools;
 pub mod cors;
@@ -54,6 +59,7 @@ pub mod mcp;
 pub mod mcp_client;
 pub mod mcp_tools;
 pub mod mcp_relay_tools;
+pub mod mcp_automation_tools;
 pub mod model_cache;
 pub mod permissions;
 pub mod routes;
@@ -61,6 +67,8 @@ pub mod routes_attachments;
 #[cfg(test)]
 mod routes_attachments_tests;
 mod routes_projects;
+mod routes_automations;
+mod session_launch;
 mod routes_relay;
 mod routes_session_meta;
 mod session_delete;
@@ -91,6 +99,8 @@ pub use ws::{ClientCommand, ServerMessage, ws_handler};
 
 #[cfg(test)]
 mod assets_tests;
+#[cfg(test)]
+mod automation_test_support;
 #[cfg(test)]
 mod child_control_tools_tests;
 #[cfg(test)]

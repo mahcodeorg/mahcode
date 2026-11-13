@@ -12,6 +12,14 @@ import {
 import { ApiError, authBlockedError } from './errors';
 import { DirectTransport, type Transport } from './transport';
 import type {
+  Automation,
+  AutomationInput,
+  AutomationPatch,
+  AutomationRun,
+  Schedule,
+  SchedulePreview,
+} from './automationTypes';
+import type {
   AttachmentRecord,
   CancelResponse,
   CreateProjectRequest,
@@ -84,13 +92,17 @@ export class ApiClient {
     if (response.status < 200 || response.status >= 300) {
       const text = await response.text().catch(() => '');
       let detail = '';
+      let code: string | undefined;
+      let message: string | undefined;
       try {
         const data = JSON.parse(text) as { error?: string; message?: string };
         detail = data.message ?? data.error ?? '';
+        code = typeof data.error === 'string' ? data.error : undefined;
+        message = typeof data.message === 'string' ? data.message : undefined;
       } catch {
         /* non-JSON error body */
       }
-      throw new ApiError(`${response.status} ${detail}`.trim(), response.status);
+      throw new ApiError(`${response.status} ${detail}`.trim(), response.status, code, message);
     }
     return response;
   }
@@ -181,5 +193,46 @@ export class ApiClient {
 
   revokeRelayDevice(id: string): Promise<void> {
     return this.request('DELETE', `/api/v1/relay/devices/${encodeURIComponent(id)}`);
+  }
+
+  // --- Automations (scheduled prompts; see api/automationTypes.ts) ---------
+
+  async listAutomations(projectId?: string): Promise<Automation[]> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    const body = await this.request<{ automations: Automation[] }>('GET', `/api/automations${query}`);
+    return body?.automations ?? [];
+  }
+
+  getAutomation(id: string): Promise<Automation> {
+    return this.request('GET', `/api/automations/${encodeURIComponent(id)}`);
+  }
+
+  createAutomation(body: AutomationInput): Promise<Automation> {
+    return this.request('POST', '/api/automations', body);
+  }
+
+  updateAutomation(id: string, body: AutomationPatch): Promise<Automation> {
+    return this.request('PATCH', `/api/automations/${encodeURIComponent(id)}`, body);
+  }
+
+  deleteAutomation(id: string): Promise<void> {
+    return this.request('DELETE', `/api/automations/${encodeURIComponent(id)}`);
+  }
+
+  async runAutomation(id: string): Promise<AutomationRun> {
+    const body = await this.request<{ run: AutomationRun }>('POST', `/api/automations/${encodeURIComponent(id)}/run`);
+    return body.run;
+  }
+
+  async listAutomationRuns(id: string, limit = 20): Promise<AutomationRun[]> {
+    const body = await this.request<{ runs: AutomationRun[] }>(
+      'GET',
+      `/api/automations/${encodeURIComponent(id)}/runs?limit=${limit}`,
+    );
+    return body?.runs ?? [];
+  }
+
+  previewSchedule(schedule: Schedule): Promise<SchedulePreview> {
+    return this.request('POST', '/api/automations/preview', { schedule });
   }
 }
