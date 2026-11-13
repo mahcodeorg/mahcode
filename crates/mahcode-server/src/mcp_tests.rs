@@ -287,7 +287,7 @@ fn tools_list() {
         .get("tools")
         .and_then(Value::as_array)
         .expect("tools is an array");
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 16);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|t| t.get("name").and_then(Value::as_str))
@@ -307,6 +307,7 @@ fn tools_list() {
         "search_sessions",
         "get_session_logs",
         "create_session",
+        "set_session_ttl",
         "send_message",
         "get_session_status",
         "wait_for_session",

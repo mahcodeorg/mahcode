@@ -10,6 +10,8 @@
 mod db_migrations;
 #[path = "db_session_api.rs"]
 mod session_api;
+#[path = "db_session_ttl.rs"]
+mod session_ttl;
 pub use session_api::SessionFlagTimestamps;
 
 use std::path::Path;
@@ -209,6 +211,10 @@ pub struct SessionRecord {
     /// When the session was archived (hidden by clients); `None` otherwise.
     #[serde(default)]
     pub archived_at: Option<DateTime<Utc>>,
+    /// Inactivity TTL in seconds after which the background sweeper deletes
+    /// the session tree; `None` keeps it forever. Set only via MCP.
+    #[serde(default)]
+    pub ttl_seconds: Option<i64>,
 }
 
 /// A persisted message record.
@@ -378,6 +384,7 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
             .get::<_, Option<i64>>(14)?
             .map(timestamp_to_datetime)
             .transpose()?,
+        ttl_seconds: row.get(15)?,
     })
 }
 

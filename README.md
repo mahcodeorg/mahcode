@@ -319,7 +319,7 @@ Add to `.mcp.json`:
 }
 ```
 
-Or query `POST http://127.0.0.1:4040/api/mcp` directly. See [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md) for tool schemas (`search_sessions`, `get_session_logs`, `create_session`, `send_message`, `wait_for_session`, `wait_idle`, `get_session_status`, `get_models`, `register_model`).
+Or query `POST http://127.0.0.1:4040/api/mcp` directly. See [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md) for tool schemas (`search_sessions`, `get_session_logs`, `create_session`, `set_session_ttl`, `send_message`, `wait_for_session`, `wait_idle`, `get_session_status`, `get_models`, `register_model`).
 
 ---
 

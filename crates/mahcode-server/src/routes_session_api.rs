@@ -589,61 +589,16 @@ pub async fn delete_session(
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<DeleteSessionResponse>, ServerError> {
     let session_id = parse_session_id(&id)?;
-    let initial_tree = session_tree(&state, session_id)?;
-    let mut initial_ids = initial_tree
-        .iter()
-        .map(|session| session.id)
-        .collect::<Vec<_>>();
-    initial_ids.sort_by_key(|session_id| session_id.to_string());
-    let mut _guards = Vec::with_capacity(initial_ids.len());
-    for descendant_id in &initial_ids {
-        let guard = state
-            .db
-            .turn_lock(*descendant_id)
-            .try_lock_owned()
-            .map_err(|_| ServerError::RunningSession(id.clone()))?;
-        _guards.push(guard);
-    }
-    let tree = session_tree(&state, session_id)?;
-    let mut current_ids = tree.iter().map(|session| session.id).collect::<Vec<_>>();
-    current_ids.sort_by_key(|session_id| session_id.to_string());
-    if current_ids != initial_ids
-        || tree
-            .iter()
-            .any(|session| session.status == SessionStatus::Running)
-        || state.db.has_pending_reaction_for_tree(&current_ids)?
-    {
-        return Err(ServerError::RunningSession(id));
-    }
-    let session_ids = tree.iter().map(|session| session.id).collect::<Vec<_>>();
-    for descendant in &tree {
-        state
-            .todo_tools
-            .write()
-            .map_err(|_| ServerError::BadRequest("session tool state lock is unavailable".into()))?
-            .remove(&descendant.id);
-    }
-    // Remove files first: a filesystem error leaves all database rows intact
-    // so the same deletion can be retried safely.
-    state.transcript_mgr.delete_sessions(&session_ids)?;
-    state.db.delete_session(&session_id)?;
-    for descendant in &tree {
-        if let Ok(handle) = state
-            .child_controls
-            .get_authorized(session_id, descendant.id)
-        {
-            let _ = state.child_controls.remove_if_current(&handle).await;
-        }
-    }
-    for descendant in tree.iter().rev() {
-        let _ = state.event_bus.publish(SystemEvent::SessionDeleted {
-            session_id: descendant.id,
-        });
-    }
+    let deleted = crate::session_delete::delete_idle_session_tree(&state, session_id)
+        .await
+        .map_err(|error| match error {
+            ServerError::RunningSession(_) => ServerError::RunningSession(id.clone()),
+            other => other,
+        })?;
     Ok(Json(DeleteSessionResponse {
         deleted: true,
         session_id,
-        deleted_sessions: tree.len(),
+        deleted_sessions: deleted.len(),
     }))
 }
 

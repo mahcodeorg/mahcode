@@ -62,7 +62,8 @@ pub fn tools_catalog() -> Vec<Value> {
                     "directory": { "type": "string", "description": "Workspace root directory for the session (defaults to current working directory)." },
                     "title": { "type": "string", "description": "Optional title for the session." },
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
-                    "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." }
+                    "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
+                    "ttl_seconds": crate::session_ttl::create_session_ttl_schema()
                 },
                 "required": []
             }
@@ -383,6 +384,8 @@ pub fn handle_create_session(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
 ) -> Result<Value, MethodError> {
+    let ttl_seconds = crate::session_ttl::parse_ttl(arguments.get("ttl_seconds"))
+        .map_err(|e| (ERR_INVALID_PARAMS, e, None))?;
     let dir_arg = arguments.get("directory").and_then(Value::as_str);
     let directory = match dir_arg {
         Some(d) if !d.trim().is_empty() => {
@@ -438,6 +441,12 @@ pub fn handle_create_session(
 
     if let Some(ref model) = model_override {
         let _ = state.db.update_session_selected_model(&session.id, Some(model));
+    }
+    if ttl_seconds.is_some() {
+        state
+            .db
+            .set_session_ttl(&session.id, ttl_seconds)
+            .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to store ttl_seconds: {e}"), None))?;
     }
 
     let record = state
@@ -675,7 +684,9 @@ pub fn handle_get_session_status(
         "has_running_subagents": tree.iter().skip(1).any(|s| s.status == SessionStatus::Running),
         "subagent_count": subagents.len(),
         "subagents": subagents,
-        "latest_result": activity.latest_result
+        "latest_result": activity.latest_result,
+        "ttl_seconds": session.ttl_seconds,
+        "expires_at": crate::session_ttl::expires_at(state, &session_id, session.ttl_seconds)
     }))
 }
 

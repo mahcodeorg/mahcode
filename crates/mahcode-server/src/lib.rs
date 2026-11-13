@@ -59,6 +59,8 @@ pub mod permissions;
 pub mod routes;
 mod routes_relay;
 mod routes_session_meta;
+mod session_delete;
+pub mod session_ttl;
 pub(crate) mod routes_session_api;
 pub(crate) mod routes_web;
 pub mod transcript;

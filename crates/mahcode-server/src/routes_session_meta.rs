@@ -120,7 +120,7 @@ async fn cancel_tree(state: &AppState, root: SessionId, tree: &[SessionRecord]) 
     }
 }
 
-fn child_is_active(state: ChildRunState) -> bool {
+pub(crate) fn child_is_active(state: ChildRunState) -> bool {
     matches!(
         state,
         ChildRunState::Starting | ChildRunState::Running | ChildRunState::Restarting

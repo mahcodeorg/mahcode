@@ -70,7 +70,7 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
             [],
         )?;
     }
-    for column in ["pinned_at", "archived_at"] {
+    for column in ["pinned_at", "archived_at", "ttl_seconds"] {
         if !session_column_exists(conn, column)? {
             conn.execute(
                 &format!("ALTER TABLE sessions ADD COLUMN {column} INTEGER"),

@@ -127,7 +127,7 @@ fn opening_legacy_database_adds_pin_and_archive_columns() {
     drop(conn);
 
     let db = Database::open(&path).expect("legacy database migrates");
-    for column in ["pinned_at", "archived_at"] {
+    for column in ["pinned_at", "archived_at", "ttl_seconds"] {
         let present: bool = db
             .conn
             .lock()
@@ -142,6 +142,9 @@ fn opening_legacy_database_adds_pin_and_archive_columns() {
     }
     let session = db.get_session(&session_id).unwrap().unwrap();
     assert!(session.pinned_at.is_none() && session.archived_at.is_none());
+    assert_eq!(session.ttl_seconds, None, "legacy sessions never expire");
+    db.set_session_ttl(&session_id, Some(3600))
+        .expect("ttl update after migration");
     let flags = db
         .update_session_flags(&session_id, Some(true), Some(true))
         .expect("flags update after migration");
@@ -153,4 +156,5 @@ fn opening_legacy_database_adds_pin_and_archive_columns() {
     let session = reopened.get_session(&session_id).unwrap().unwrap();
     assert_eq!(session.pinned_at, flags.pinned_at);
     assert_eq!(session.archived_at, flags.archived_at);
+    assert_eq!(session.ttl_seconds, Some(3600));
 }
