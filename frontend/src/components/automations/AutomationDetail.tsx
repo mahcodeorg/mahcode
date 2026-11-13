@@ -1,3 +1,4 @@
+import { clsx } from 'clsx';
 import { ExternalLink, Pencil, Play, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Automation, AutomationRun, RunTrigger } from '../../api/automationTypes';
@@ -5,12 +6,13 @@ import type { ApiClient } from '../../api/http';
 import type { MahcodeSocket } from '../../api/ws';
 import { automationErrorMessage } from '../../lib/automations/errors';
 import { automationEventOf } from '../../lib/automations/listState';
-import { formatNextRun, formatRunDateTime, relativeUntil, runDuration } from '../../lib/automations/nextRun';
+import { formatRunDateTime, relativeUntil, runDuration } from '../../lib/automations/nextRun';
+import { scheduleStatusText } from '../../lib/automations/overview';
 import { formatTtl } from '../../lib/automations/ttl';
 import { Button, Spinner } from '../ui/primitives';
 import { Switch } from '../ui/Switch';
 import { useNow } from './AutomationList';
-import { ProjectChip, RunStatusPill } from './parts';
+import { PAGE_COLUMN, ProjectChip, RunStatusPill } from './parts';
 
 const TRIGGER: Record<RunTrigger, string> = { schedule: 'Scheduled', manual: 'Manual', catch_up: 'Catch-up' };
 const RUNNING_POLL_MS = 10_000;
@@ -79,7 +81,7 @@ export function AutomationDetail({
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5 px-3 py-4 sm:px-6">
+    <div className={clsx(PAGE_COLUMN, 'space-y-5')}>
       <section className="rounded-xl border border-border bg-surface">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -98,7 +100,7 @@ export function AutomationDetail({
             <ProjectChip name={automation.project_name} />
           </Row>
           <Row label="Schedule">{automation.schedule_description}</Row>
-          <Row label="Next run">{automation.enabled ? formatNextRun(automation.next_run_at, now) : 'Paused'}</Row>
+          <Row label="Status">{scheduleStatusText(automation, now)}</Row>
           <Row label="Model">{automation.model ?? 'Default model'}</Row>
           {automation.agent && <Row label="Agent">{automation.agent}</Row>}
           <Row label="Auto-delete">

@@ -61,12 +61,13 @@ export function AutomationsView({
       <ArrowLeft className="h-5 w-5" />
     </IconButton>
   );
-  const header = (title: string, options: { subtitle?: string; leading?: boolean; actions?: React.ReactNode } = {}) => (
+  const header = (title: string, options: { subtitle?: string; leading?: boolean; actions?: React.ReactNode; width?: 'page' | 'form' } = {}) => (
     <PaneHeader
       title={title}
       subtitle={options.subtitle}
       leading={options.leading ? back : undefined}
       actions={options.actions}
+      width={options.width}
       onOpenMenu={onOpenMenu}
       onExpandSidebar={onExpandSidebar}
     />
@@ -80,9 +81,14 @@ export function AutomationsView({
         {header('Automations', {
           leading: route.kind !== 'list',
           actions: showNew && (
-            <Button variant="primary" className="min-h-[36px] px-3 can-hover:min-h-[32px]" onClick={() => navigate({ kind: 'new' })}>
-              <Plus className="h-4 w-4" /> <span className="hidden sm:inline">New automation</span>
-              <span className="sm:hidden">New</span>
+            <Button
+              variant="primary"
+              aria-label="New automation"
+              title="New automation"
+              className="min-h-[36px] w-9 shrink-0 px-0 can-hover:min-h-[32px] sm:w-auto sm:px-3"
+              onClick={() => navigate({ kind: 'new' })}
+            >
+              <Plus className="h-4 w-4" aria-hidden /> <span className="hidden whitespace-nowrap sm:inline">New automation</span>
             </Button>
           ),
         })}
@@ -137,7 +143,7 @@ export function AutomationsView({
       const leave = () => navigate(editing ? { kind: 'detail', id: source!.id } : { kind: 'list' });
       content = (
         <>
-          {header(editing ? `Edit ${source!.name}` : 'New automation', { leading: true })}
+          {header(editing ? `Edit ${source!.name}` : 'New automation', { leading: true, width: 'form' })}
           <AutomationEditor
             key={`${route.kind}:${editing ? route.id : route.from ?? ''}`}
             api={api}

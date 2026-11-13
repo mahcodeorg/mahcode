@@ -1,13 +1,14 @@
 import { clsx } from 'clsx';
 import { CalendarClock, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { Automation } from '../../api/automationTypes';
-import { formatNextRun } from '../../lib/automations/nextRun';
+import type { Automation, RunStatus } from '../../api/automationTypes';
+import { automationPhase, groupAutomations, lastRunText, scheduleStatusText, type AutomationPhase } from '../../lib/automations/overview';
 import { automationProjects, type AutomationsState } from '../../lib/automations/listState';
 import { Button, Spinner } from '../ui/primitives';
 import { Chip } from '../ui/Segmented';
 import { Switch } from '../ui/Switch';
-import { AutomationMenuButton, ProjectChip, RunStatusPill, UnsupportedNotice, type AutomationActions } from './parts';
+import { ListIntro, StatsRow } from './ListIntro';
+import { AutomationMenuButton, PAGE_COLUMN, ProjectChip, runStatusLabel, UnsupportedNotice, type AutomationActions } from './parts';
 
 /** Re-render every 30s so "in 25 min" stays current. */
 export function useNow(intervalMs = 30_000): number {
@@ -61,36 +62,64 @@ export function AutomationList({
   }
   if (state.automations.length === 0) return <EmptyAutomations onNew={onNew} />;
 
+  const groups = groupAutomations(shown);
   return (
-    <div className="mx-auto w-full max-w-3xl px-3 py-4 sm:px-6">
-      {projects.length > 1 && (
-        <div className="mb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filter by project">
-          <Chip role="radio" selected={project === null} onClick={() => setProject(null)}>
-            All projects
-          </Chip>
-          {projects.map((p) => (
-            <Chip key={p.id} role="radio" selected={project === p.id} onClick={() => setProject(p.id)}>
-              {p.name}
+    <div className={PAGE_COLUMN}>
+      <ListIntro count={state.automations.length} />
+      <div className="mt-5 flex flex-col gap-3">
+        <StatsRow automations={state.automations} now={now} />
+        {projects.length > 1 && (
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filter by project">
+            <Chip role="radio" selected={project === null} onClick={() => setProject(null)}>
+              All projects
             </Chip>
-          ))}
-        </div>
-      )}
-      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface" aria-label="Automations">
-        {shown.map((automation) => (
-          <AutomationRow
-            key={automation.id}
-            automation={automation}
-            now={now}
-            actions={actions}
-            onOpen={() => onOpen(automation)}
-            onToggle={(enabled) => onToggle(automation, enabled)}
-            onOpenSession={onOpenSession}
-          />
+            {projects.map((p) => (
+              <Chip key={p.id} role="radio" selected={project === p.id} onClick={() => setProject(p.id)}>
+                {p.name}
+              </Chip>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="mt-5 space-y-6">
+        {groups.map((group) => (
+          <section key={group.phase} aria-labelledby={`automations-${group.phase}`}>
+            <h2 id={`automations-${group.phase}`} className="mb-2 flex items-center gap-2 px-1 text-[12px] font-medium uppercase tracking-wide text-faint">
+              {group.title}
+              <span className="tabular-nums">{group.items.length}</span>
+            </h2>
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface" aria-label={`${group.title} automations`}>
+              {group.items.map((automation) => (
+                <AutomationRow
+                  key={automation.id}
+                  automation={automation}
+                  now={now}
+                  actions={actions}
+                  onOpen={() => onOpen(automation)}
+                  onToggle={(enabled) => onToggle(automation, enabled)}
+                  onOpenSession={onOpenSession}
+                />
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
     </div>
   );
 }
+
+const PHASE_PILL: Record<AutomationPhase, { label: string; className: string }> = {
+  active: { label: 'Active', className: 'bg-accent/10 text-accent' },
+  paused: { label: 'Paused', className: 'bg-raised text-muted' },
+  completed: { label: 'Completed', className: 'bg-success/10 text-success' },
+};
+
+const RUN_DOT: Record<RunStatus, string> = {
+  succeeded: 'bg-success',
+  failed: 'bg-danger',
+  running: 'bg-accent pulse-dot',
+  skipped: 'bg-faint',
+};
 
 function AutomationRow({
   automation,
@@ -108,69 +137,114 @@ function AutomationRow({
   onOpenSession: (id: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const next = automation.enabled ? formatNextRun(automation.next_run_at, now) : 'Paused';
+  const phase = automationPhase(automation);
+  const pill = PHASE_PILL[phase];
+  const run = automation.last_run;
+  // A completed one-time run already says when it ran; keep only the outcome.
+  const lastRun = run && phase === 'completed' ? runStatusLabel(run.status) : lastRunText(automation, now);
   return (
-    <li className={clsx('group/row flex items-center gap-2 pr-2 transition-colors hover:bg-raised/50', menuOpen && 'bg-raised/50')}>
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-3 text-left sm:pl-4">
-        <span
-          className={clsx(
-            'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
-            automation.enabled ? 'bg-accent/10 text-accent' : 'bg-raised text-faint',
-          )}
-          aria-hidden
-        >
-          <CalendarClock className="h-4 w-4" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className={clsx('block truncate text-[14px] font-medium', !automation.enabled && 'text-muted')}>{automation.name}</span>
-          <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
-            <ProjectChip name={automation.project_name} />
-            <span className="min-w-0 truncate">{automation.schedule_description}</span>
+    <li className={clsx('relative flex items-start gap-3 px-3 py-3 transition-colors hover:bg-raised/50 sm:px-4', menuOpen && 'bg-raised/50')}>
+      <span
+        className={clsx(
+          'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+          phase === 'active' ? 'bg-accent/10 text-accent' : 'bg-raised text-faint',
+        )}
+        aria-hidden
+      >
+        <CalendarClock className="h-4 w-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          {/* Stretched button: the whole row opens the details. */}
+          <button
+            type="button"
+            onClick={onOpen}
+            className="min-w-0 truncate text-left text-[14px] font-medium after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
+          >
+            {automation.name}
+          </button>
+          <span className={clsx('inline-flex h-5 shrink-0 items-center rounded-full px-1.5 text-[11px] font-medium', pill.className)}>{pill.label}</span>
+        </div>
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted">
+          <ProjectChip name={automation.project_name} />
+          <span className="line-clamp-2 min-w-0 max-w-full break-words sm:line-clamp-1" title={automation.schedule_description}>
+            {automation.schedule_description}
           </span>
-          <span className="mt-1 block truncate text-[12px] text-faint">
-            {automation.enabled ? <>Next {next}</> : next}
-          </span>
-          {automation.last_run && (
-            <span className="mt-1.5 flex sm:hidden">
-              <RunStatusPill run={automation.last_run} />
-            </span>
+        </div>
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-faint">
+          <span className={clsx('tabular-nums', phase === 'active' && 'text-muted')}>{scheduleStatusText(automation, now)}</span>
+          {lastRun && run && (
+            <LastRun text={lastRun} dot={RUN_DOT[run.status] ?? 'bg-faint'} error={run.error} sessionId={run.session_id} onOpenSession={onOpenSession} />
           )}
-        </span>
-      </button>
-      {automation.last_run && (
-        <span className="hidden sm:inline-flex">
-          <RunStatusPill run={automation.last_run} onOpenSession={onOpenSession} />
-        </span>
-      )}
-      <Switch checked={automation.enabled} onChange={onToggle} label={automation.enabled ? `Pause ${automation.name}` : `Enable ${automation.name}`} />
-      <AutomationMenuButton automation={automation} actions={actions} onOpenChange={setMenuOpen} />
+        </div>
+      </div>
+      <div className="relative z-10 flex shrink-0 items-center gap-0.5 self-center">
+        <Switch checked={automation.enabled} onChange={onToggle} label="Enabled" />
+        <AutomationMenuButton automation={automation} actions={actions} onOpenChange={setMenuOpen} />
+      </div>
     </li>
+  );
+}
+
+/** "● Last run 2h ago · Succeeded"; opens the run's session when it has one. */
+function LastRun({
+  text,
+  dot,
+  error,
+  sessionId,
+  onOpenSession,
+}: {
+  text: string;
+  dot: string;
+  error: string | null;
+  sessionId: string | null;
+  onOpenSession: (id: string) => void;
+}) {
+  const content = (
+    <>
+      <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', dot)} aria-hidden />
+      {text}
+    </>
+  );
+  if (!sessionId) {
+    return (
+      <span className="inline-flex items-center gap-1.5" title={error ?? undefined}>
+        {content}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenSession(sessionId)}
+      title={error ?? 'Open this run’s session'}
+      className="relative z-10 inline-flex items-center gap-1.5 rounded hover:text-fg hover:underline"
+    >
+      {content}
+    </button>
   );
 }
 
 function EmptyAutomations({ onNew }: { onNew: () => void }) {
   return (
-    <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center gap-4 px-6 py-16 text-center">
-      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent/10 text-accent">
-        <CalendarClock className="h-6 w-6" aria-hidden />
-      </span>
-      <div className="space-y-2">
-        <p className="text-[17px] font-medium">Run prompts on a schedule</p>
-        <p className="text-sm text-muted">
-          An automation sends a prompt to a project on a schedule. Each run starts a normal session you can open from the sidebar, and old run
-          sessions can delete themselves.
-        </p>
-      </div>
-      <div className="w-full rounded-xl border border-border bg-surface p-3 text-left text-[13px]">
-        <div className="flex items-center gap-2 text-faint">
-          <CalendarClock className="h-3.5 w-3.5" aria-hidden /> Example
+    <div className={PAGE_COLUMN}>
+      <ListIntro count={0} />
+      <div className="mt-6 flex flex-col items-center gap-4 rounded-xl border border-dashed border-border px-5 py-8 text-center">
+        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent">
+          <CalendarClock className="h-5 w-5" aria-hidden />
+        </span>
+        <div className="space-y-1">
+          <p className="text-[15px] font-medium">No automations yet</p>
+          <p className="text-[13px] text-muted">Create one to run a prompt on a schedule, for example:</p>
         </div>
-        <p className="mt-1.5 font-medium">Morning triage · weekdays at 09:00</p>
-        <p className="mt-1 font-mono text-[12px] text-muted">“Summarize new GitHub issues and failing CI runs since yesterday.”</p>
+        <div className="w-full max-w-md rounded-lg border border-border bg-surface p-3 text-left text-[13px]">
+          <p className="font-medium">Morning triage · weekdays at 09:00</p>
+          <p className="mt-1 font-mono text-[12px] text-muted">“Summarize new GitHub issues and failing CI runs since yesterday.”</p>
+        </div>
+        <Button variant="primary" className="min-h-[40px]" onClick={onNew}>
+          <Plus className="h-4 w-4" /> New automation
+        </Button>
       </div>
-      <Button variant="primary" onClick={onNew}>
-        <Plus className="h-4 w-4" /> New automation
-      </Button>
     </div>
   );
 }

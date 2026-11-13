@@ -7,7 +7,17 @@ import { Menu, MenuItem, MenuSeparator } from '../ui/Menu';
 import { Button, IconButton } from '../ui/primitives';
 import { Sheet } from '../ui/Sheet';
 
-/** Top bar of the Automations pane (mirrors the session header). */
+/** Centered content column shared by the list and detail pages. */
+export const PAGE_COLUMN = 'mx-auto w-full max-w-3xl px-4 py-5 sm:px-6';
+
+/** Header/content widths: list and detail pages, or the narrower editor. */
+const HEADER_COLUMN = { page: 'max-w-3xl', form: 'max-w-2xl' } as const;
+
+/**
+ * Top bar of the Automations pane (mirrors the session header). Its row sits
+ * in the same centered column as the page content so the title lines up with
+ * the cards; the title truncates and the actions never shrink.
+ */
 export function PaneHeader({
   title,
   subtitle,
@@ -15,6 +25,7 @@ export function PaneHeader({
   onExpandSidebar,
   leading,
   actions,
+  width = 'page',
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -22,10 +33,11 @@ export function PaneHeader({
   onExpandSidebar?: () => void;
   leading?: ReactNode;
   actions?: ReactNode;
+  width?: keyof typeof HEADER_COLUMN;
 }) {
   return (
     <header className="pt-safe relative z-header shrink-0 border-b border-border bg-bg">
-      <div className="flex min-h-[56px] items-center gap-1 px-2 sm:px-3">
+      <div className={clsx('mx-auto flex min-h-[56px] w-full min-w-0 items-center gap-1 pl-2 pr-4 sm:pl-4 sm:pr-6', HEADER_COLUMN[width])}>
         <IconButton label="Open menu" onClick={onOpenMenu} className="lg:hidden">
           <MenuIcon className="h-5 w-5" />
         </IconButton>
@@ -35,11 +47,11 @@ export function PaneHeader({
           </IconButton>
         )}
         {leading}
-        <div className="min-w-0 flex-1 px-1">
+        <div className="min-w-0 flex-1 px-2">
           <h1 className="truncate text-[15px] font-semibold">{title}</h1>
           {subtitle && <div className="truncate text-xs text-muted">{subtitle}</div>}
         </div>
-        {actions}
+        {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </div>
     </header>
   );

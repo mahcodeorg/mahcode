@@ -20,6 +20,25 @@ describe('AutomationList', () => {
     const html = list({ status: 'ready', automations: [], error: null });
     expect(html).toContain('Run prompts on a schedule');
     expect(html).toContain('New automation');
+    // The explainer is expanded in the empty state, with no disclosure toggle.
+    expect(html).toContain('Auto-delete');
+    expect(html).not.toContain('How automations work');
+  });
+
+  it('collapses the explainer and shows stats once there are automations', () => {
+    const html = list({ status: 'ready', automations: [automation()], error: null });
+    expect(html).toContain('How automations work');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('Auto-delete');
+    expect(html).toContain('aria-label="Summary"');
+    expect(html).toContain('failed in last 24h');
+  });
+
+  it('shows a finished one-time automation as completed', () => {
+    const done = automation({ schedule: { type: 'once', at: '2026-11-12T09:00:00Z' }, enabled: false, next_run_at: null, last_run: run() });
+    const html = list({ status: 'ready', automations: [done], error: null });
+    expect(html).toContain('Completed · ran');
+    expect(html).not.toContain('turn on to resume');
   });
 
   it('asks to update an older daemon', () => {
@@ -37,7 +56,10 @@ describe('AutomationList', () => {
     expect(html).toContain('At 09:00 on weekdays');
     expect(html).toContain('Failed');
     expect(html).toContain('Paused');
+    expect(html).toContain('Last run');
+    expect(html).toContain('>Active<');
     expect(html.match(/role="switch"/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="Enabled"');
   });
 });
 
