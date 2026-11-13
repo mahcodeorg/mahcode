@@ -3,10 +3,13 @@ import { ArrowUp, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
 import type { Attachment } from '../../lib/attachments';
+import type { MentionItem } from '../../lib/mentions';
 import { Spinner } from '../ui/primitives';
 import { AttachmentStrip } from './Attachments';
+import { MentionMenu, mentionOptionId } from './MentionMenu';
 import { SlashMenu } from './SlashMenu';
 import { useComposerAttachments } from './useComposerAttachments';
+import { useMentionMenu } from './useMentionMenu';
 
 const MAX_HEIGHT_PX = 240;
 
@@ -28,6 +31,7 @@ export function Composer({
   toolbar,
   draftKey,
   onCommand,
+  loadMentions,
 }: {
   running: boolean;
   disabled?: boolean;
@@ -40,6 +44,8 @@ export function Composer({
   draftKey: string;
   /** Runs a slash command; returns true when `content` was a command (it is then not sent). */
   onCommand?: (content: string) => boolean;
+  /** Loads the `@` catalog (skills, agents) for this session's project. */
+  loadMentions?: () => Promise<MentionItem[]>;
 }) {
   const [text, setText] = useState(() => {
     try {
@@ -60,6 +66,14 @@ export function Composer({
   const query = onCommand ? suggestionQuery(text) : null;
   const matches = useMemo(() => (query === null ? [] : filterCommands(query)), [query]);
   const menuOpen = query !== null && !menuDismissed && !disabled;
+  const [caret, setCaret] = useState(() => text.length);
+  const mentions = useMentionMenu({
+    text,
+    caret,
+    enabled: !disabled && !menuOpen,
+    load: loadMentions,
+    onApply: (value, cursor) => setBuffer(value, cursor),
+  });
 
   // New query → highlight the top match again (TUI refresh_suggestions).
   const selected = resolveSelection(selection, query, matches.length);
@@ -107,13 +121,14 @@ export function Composer({
     void result.then(done, () => undefined).finally(() => setSending(false));
   };
 
-  const setBuffer = (value: string) => {
+  const setBuffer = (value: string, cursor = value.length) => {
     setText(value);
+    setCaret(cursor);
     requestAnimationFrame(() => {
       const el = ref.current;
       if (!el) return;
       el.focus();
-      el.setSelectionRange(value.length, value.length);
+      el.setSelectionRange(cursor, cursor);
     });
   };
 
@@ -188,10 +203,14 @@ export function Composer({
         <textarea
           ref={ref}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setCaret(e.target.selectionStart ?? e.target.value.length);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onPaste={images.onPaste}
           onKeyDown={(e) => {
-            if (onMenuKey(e)) {
+            if (onMenuKey(e) || mentions.onKey(e)) {
               e.preventDefault();
               e.stopPropagation();
               return;
@@ -205,10 +224,16 @@ export function Composer({
           placeholder={placeholder ?? (running ? 'Steer the current turn…' : 'Message mahcode…')}
           aria-label="Message"
           role="combobox"
-          aria-expanded={menuOpen}
-          aria-controls={menuOpen ? 'slash-menu' : undefined}
+          aria-expanded={menuOpen || mentions.open}
+          aria-controls={menuOpen ? 'slash-menu' : mentions.open ? 'mention-menu' : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={menuOpen && matches[selected] ? `slash-${matches[selected]!.command.slice(1)}` : undefined}
+          aria-activedescendant={
+            menuOpen && matches[selected]
+              ? `slash-${matches[selected]!.command.slice(1)}`
+              : mentions.open && mentions.matches[mentions.selected]
+                ? mentionOptionId(mentions.matches[mentions.selected]!)
+                : undefined
+          }
           className="scroll-thin block w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[16px] leading-6 placeholder:text-faint focus:outline-none sm:text-[15px]"
           enterKeyHint={isTouchPrimary() ? 'enter' : 'send'}
         />
@@ -270,6 +295,17 @@ export function Composer({
           onHover={setSelected}
           onPick={accept}
           onClose={() => setMenuDismissed(true)}
+        />
+      )}
+      {mentions.open && (
+        <MentionMenu
+          anchorRef={boxRef}
+          catalog={mentions.catalog}
+          matches={mentions.matches}
+          selected={mentions.selected}
+          onHover={mentions.setSelected}
+          onPick={mentions.pick}
+          onClose={mentions.dismiss}
         />
       )}
     </div>

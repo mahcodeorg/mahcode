@@ -29,6 +29,8 @@ mod subagent_tests;
 mod session_meta_tests;
 #[path = "routes_projects_tests.rs"]
 mod projects_tests;
+#[path = "routes_catalog_tests.rs"]
+mod catalog_tests;
 use super::{
     AppState, Database, TranscriptEntry, TranscriptManager, build_router,
 };
@@ -731,13 +733,6 @@ async fn models_endpoint_returns_configured_providers() {
     assert!(list.is_empty(), "no provider configured => empty list");
 }
 
-#[tokio::test]
-async fn agents_endpoint_returns_empty_when_no_registry_is_configured() {
-    let harness = harness().await;
-    let body = response_json(&harness.router, Method::GET, "/api/agents", None).await;
-    let list = body.as_array().expect("agents response is an array");
-    assert!(list.is_empty(), "no project context was requested");
-}
 #[tokio::test]
 async fn session_skills_endpoint_returns_metadata_from_db_resolved_project() {
     let harness = harness().await;

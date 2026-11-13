@@ -340,3 +340,22 @@ export interface RelayDevice {
   /** The calling device. */
   current: boolean;
 }
+
+/** Origin of a mention catalog entry (`routes_catalog.rs` `CatalogSource`). */
+export type CatalogSource = 'builtin' | 'user' | 'project';
+
+/** `GET /api/skills` entry: an `@name` mention loads this skill. */
+export interface SkillEntry {
+  name: string;
+  description: string;
+  source: CatalogSource;
+}
+
+/** `GET /api/agents` entry: a profile the agent/subagent tools can run. */
+export interface AgentEntry {
+  name: string;
+  description: string;
+  source: CatalogSource;
+  model?: string;
+  mode?: string;
+}

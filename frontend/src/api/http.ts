@@ -20,6 +20,7 @@ import type {
   SchedulePreview,
 } from './automationTypes';
 import type {
+  AgentEntry,
   AttachmentRecord,
   CancelResponse,
   CreateProjectRequest,
@@ -30,6 +31,7 @@ import type {
   ProjectRecord,
   RelayDevice,
   SessionRecord,
+  SkillEntry,
   UpdateSessionRequest,
   UploadAttachmentRequest,
 } from './types';
@@ -175,6 +177,16 @@ export class ApiClient {
 
   cancelSession(id: string): Promise<CancelResponse> {
     return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/cancel`);
+  }
+
+  /** Skills an `@name` mention resolves to in the session's project (`GET /api/skills`). */
+  listSkills(sessionId: string): Promise<SkillEntry[]> {
+    return this.request('GET', `/api/skills?session_id=${encodeURIComponent(sessionId)}`);
+  }
+
+  /** Agent profiles discovered for the session's project (`GET /api/agents`). */
+  listAgents(sessionId: string): Promise<AgentEntry[]> {
+    return this.request('GET', `/api/agents?session_id=${encodeURIComponent(sessionId)}`);
   }
 
   listModels(): Promise<ModelInfo[]> {

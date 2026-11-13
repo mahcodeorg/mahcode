@@ -66,6 +66,7 @@ pub mod routes;
 pub mod routes_attachments;
 #[cfg(test)]
 mod routes_attachments_tests;
+mod routes_catalog;
 mod routes_projects;
 mod routes_automations;
 mod session_launch;

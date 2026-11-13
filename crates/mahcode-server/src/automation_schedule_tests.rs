@@ -134,7 +134,13 @@ fn describe_common_patterns() {
     assert!(!cron_hel("0 8 * * MON#1").describe().is_empty());
     assert_eq!(compiled(json!({"type": "interval", "every_seconds": 1800})).describe(), "Every 30 minutes");
     assert_eq!(compiled(json!({"type": "interval", "every_seconds": 5400})).describe(), "Every 1 hour 30 minutes");
-    assert_eq!(compiled(json!({"type": "once", "at": "2026-12-01T09:00:00+02:00"})).describe(), "Once on 2026-12-01 at 09:00 (UTC+02:00)");
+    let once_at = DateTime::parse_from_rfc3339("2026-11-13T19:14:00Z").unwrap();
+    let helsinki: chrono_tz::Tz = "Europe/Helsinki".parse().unwrap();
+    assert_eq!(crate::automation_describe::describe_once(&once_at, helsinki), "Once on 2026-11-13 at 21:14 (Europe/Helsinki)");
+    assert_eq!(crate::automation_describe::describe_once(&once_at, chrono_tz::Tz::UTC), "Once on 2026-11-13 at 19:14 (UTC)");
+    // `describe()` uses the daemon's local zone, whatever the submitted offset.
+    let once = compiled(json!({"type": "once", "at": "2026-12-01T09:00:00+02:00"})).describe();
+    assert!(once.starts_with("Once on 2026-12-0") && once.ends_with(&format!("({})", local_timezone())), "{once}");
     let windowed = compiled(json!({"type": "cron", "expr": "0 9 * * *", "timezone": "UTC", "active_until": "2026-12-31"}));
     assert_eq!(windowed.describe(), "At 09:00, every day (UTC), until 2026-12-31");
     let _ = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0);

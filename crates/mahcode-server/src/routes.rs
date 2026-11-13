@@ -251,7 +251,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/web/fetch", post(routes_web::web_fetch))
         .route("/api/web/crawl", post(routes_web::web_crawl))
         .route("/api/web/screenshot", post(routes_web::web_screenshot))
-        .route("/api/agents", get(list_agents))
+        .route("/api/agents", get(crate::routes_catalog::list_agents))
+        .route("/api/skills", get(crate::routes_catalog::list_skills))
         .route("/api/ws", get(ws_handler))
         .route("/api/mcp", post(mcp_handler))
         // Non-API requests (e.g. the Web UI's client-router paths such as
@@ -692,14 +693,6 @@ pub struct ModelInfo {
     pub context_window_tokens: Option<u64>,
 }
 
-/// `GET /api/agents` — discovered agents.
-///
-/// This legacy global endpoint has no project/session context and therefore
-/// cannot select a workspace-specific registry.
-async fn list_agents(State(_state): State<AppState>) -> Result<Json<Vec<AgentInfo>>, ServerError> {
-    Ok(Json(Vec::new()))
-}
-
 /// `GET /api/sessions/{id}/skills` — effective skill metadata for a session.
 /// The workspace is resolved from the persisted session/project records.
 async fn list_session_skills(
@@ -744,10 +737,6 @@ async fn list_session_mcp(
     Ok(Json(statuses))
 }
 
-#[derive(Serialize)]
-pub struct AgentInfo {
-    pub name: String,
-}
 
 // ---------------------------------------------------------------------------
 // Error mapping & helpers

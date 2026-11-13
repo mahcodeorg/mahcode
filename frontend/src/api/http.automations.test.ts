@@ -88,3 +88,16 @@ describe('ApiClient automations', () => {
     expect(error).toMatchObject({ status: 405 });
   });
 });
+
+describe('ApiClient mention catalogs', () => {
+  it('scopes skills and agents to the session (works over any transport)', async () => {
+    const { transport, calls } = mockTransport([
+      { status: 200, body: [{ name: 'automations', description: 'd', source: 'builtin' }] },
+      { status: 200, body: [{ name: 'planner', description: 'p', source: 'user' }] },
+    ]);
+    const api = new ApiClient(SERVER, transport);
+    expect((await api.listSkills('s 1'))[0]?.source).toBe('builtin');
+    expect((await api.listAgents('s 1'))[0]?.name).toBe('planner');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/skills?session_id=s%201', 'GET /api/agents?session_id=s%201']);
+  });
+});

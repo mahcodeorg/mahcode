@@ -4,6 +4,9 @@
 //! Common cron shapes get a hand-written phrase; anything else falls back to
 //! croner's generic description.
 
+use chrono::{DateTime, FixedOffset};
+use chrono_tz::Tz;
+
 use crate::automation_schedule::{CompiledKind, CompiledSchedule};
 
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -17,12 +20,8 @@ impl CompiledSchedule {
     pub fn describe(&self) -> String {
         let base = match &self.kind {
             CompiledKind::Once { at } => {
-                let offset = if at.offset().local_minus_utc() == 0 {
-                    "UTC".to_string()
-                } else {
-                    format!("UTC{}", at.format("%:z"))
-                };
-                format!("Once on {} ({offset})", at.format("%Y-%m-%d at %H:%M"))
+                let tz = crate::automation_schedule::local_timezone().parse::<Tz>().unwrap_or(Tz::UTC);
+                describe_once(at, tz)
             }
             CompiledKind::Interval { every, start_at, .. } => {
                 let mut text = format!("Every {}", duration_phrase(*every));
@@ -46,6 +45,13 @@ impl CompiledSchedule {
             (None, None) => base,
         }
     }
+}
+
+/// "Once on 2026-11-13 at 21:14 (Europe/Helsinki)": a one-shot instant shown
+/// in the daemon's zone `tz` rather than the offset it was submitted with.
+pub(crate) fn describe_once(at: &DateTime<FixedOffset>, tz: Tz) -> String {
+    let local = at.with_timezone(&tz);
+    format!("Once on {} ({})", local.format("%Y-%m-%d at %H:%M"), tz.name())
 }
 
 /// "30 minutes", "hour", "2 hours 30 minutes", "day".

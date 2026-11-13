@@ -13,6 +13,7 @@ import { Popover } from '../ui/Popover';
 import { DeleteSheet, HelpSheet, RenameSheet } from './CommandDialogs';
 import { browserStore, loadLastModel, saveLastModel, type ServerConfig } from '../../store/servers';
 import type { Attachment } from '../../lib/attachments';
+import { loadMentionCatalog } from '../../lib/mentions';
 import { composeWithAttachments } from '../../session/sendAttachments';
 import { AttachmentFetcherContext } from './Attachments';
 import { Composer } from './Composer';
@@ -162,6 +163,7 @@ export function SessionView({
     () => ({ newSession: async () => undefined, showSessions: () => undefined, refreshModels: async () => models.length, exit: () => undefined }),
     [models.length],
   );
+  const loadMentions = useCallback(() => loadMentionCatalog(api, sessionId), [api, sessionId]);
   const runCommand = useSlashCommands({ session, model, watchdog: live.watchdog, workspace: commands ?? noop, ui });
 
   const telemetryData: TelemetryPanelData = {
@@ -267,6 +269,7 @@ export function SessionView({
           onSend={sendMessage}
           onStop={session.cancel}
           onCommand={runCommand}
+          loadMentions={loadMentions}
           toolbar={<ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} />}
         />
       )}
