@@ -1312,3 +1312,39 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - Frontend: vitest passed 239 tests (new: `navItems.test.ts`, `projectActions.test.ts`, `http.projects.test.ts`). Typecheck is clean and the build succeeds.
   - Visual check: headless Chromium screenshots of the `vite preview` build with a mocked API, covering dark and light themes, the 412px drawer, search, and the remove dialog and its result.
 - Not verified: removal against a live daemon, or over the relay.
+
+## 2026-11-13: Quiet tool rows, subagent rows and read-only subagent overlay (web UI)
+
+- Tool calls (`frontend/src/components/session/ToolCard.tsx`, `tools/QuietToolRow.tsx`, `tools/labels.ts`):
+  - `toolKind()` in `tools/registry.ts` sorts each call into one of three kinds. Edit, write and patch calls that have diffable args keep their open diff cards. `subagent` and `spawn_agent` calls get a subagent row. Everything else becomes a quiet row, including read, glob, grep, ls, agents, skill, web_*, todo, question, shell and unknown tools.
+  - A quiet row is a single 12px muted line with no card: a small status glyph (spinner, faint check, or red × with red text on error), a verb and a subject. Examples: "Read …/src/lib/x.ts · L10–14", "Searched **/agents/*", "Ran cargo test", "Looked up agents equity-researcher". The verb switches to the "-ing" form ("Reading") while the call runs.
+  - Rows are collapsed by default. A click expands them inline with a left rule, showing arguments (the command for shell) and the existing output section. Consecutive rows stack tightly.
+  - Verbs follow the TUI's compact `tool · action · subject` rows.
+- Subagent rows (`tools/SubagentRow.tsx`, `tools/subagent.ts`):
+  - A compact row showing the agent display name, a one-line task, the status (Working, Done, Failed or Status unknown) and the elapsed time.
+  - Elapsed time is live from the `subagent_spawned` time and final at `subagent_completed`. For history it comes from the persisted `duration_ms`.
+  - While the subagent works, the label has a shimmer sweep and the row has a faint accent sweep. Both are turned off under `prefers-reduced-motion` (`index.css`).
+  - When the child session id is known, a click opens the overlay. Otherwise it toggles inline details.
+- Read-only overlay (`SubagentOverlay.tsx`, `session/useChildSession.ts`, `session/childEventLog.ts`):
+  - On phones the overlay is full-screen; from `md` up it is a right-side drawer. The header has back (nested), the agent name, status, elapsed time, a "View only" pill and close. Esc pops one level and the backdrop closes everything.
+  - The transcript uses the same `Transcript` rendering. There is no composer, only a footer saying input goes to the parent.
+  - Nested subagent rows inside the overlay open a stacked overlay (`openChildAt` / `popChild`).
+  - Live data needs no new subscription: the daemon already routes every descendant's events to a socket subscribed to the parent (`ws.rs`, `child_sessions`). The overlay reuses the existing socket, so it works over the relay too.
+  - A running child's transcript is persisted only when the child finishes. `SessionView` therefore keeps a capped per-child `ChildEventLog` of descendant events. The overlay hydrates from REST and replays the log while history is still only the task prompt, then follows live events. On `subagent_completed` it re-hydrates from the persisted transcript.
+  - Child sessions are read-only everywhere. `SessionViewState.parentSessionId` is set from the hydrated record, `SessionView` hides the composer when the record or the state marks a child (and disables it until the session's role is known), and `useSession.send` refuses on child sessions.
+- Server (`crates/mahcode-server/src/db_child_links.rs`, `routes_messages.rs`):
+  - A foreground `subagent` result is the child's final text, so after a reload the web UI had no way to link the call to its child. `GET /api/sessions/{id}/messages` now adds `tool_calls[].child_session_id` to subagent calls.
+  - Background calls keep the id from their JSON result. A foreground call is matched to the earliest unused direct child whose first user message (the trimmed spawn task, persisted before the child runs) equals the call's `prompt`/`task`.
+  - This is read-side only, with no schema change. It was chosen over persisting the spawn `call_id` because that would mean changing the agent result-sink trait.
+- Gates:
+  - `cargo check` and `cargo clippy --workspace -- -D warnings` are clean.
+  - `cargo test --workspace` passes, with 4 new tests in `db_child_links_tests.rs`.
+  - No `.rs` file is over 1,000 lines.
+  - Frontend: vitest passed 271 tests (new: `ToolRows.test.tsx`, `tools/labels.test.ts`, `tools/subagent.test.ts`, `session/childSession.test.ts`). Typecheck is clean and the build succeeds.
+  - Visual check: headless Chromium screenshots of statically rendered rows and the overlay panel in dark mode.
+- Not verified:
+  - A live daemon with real foreground and background subagents, including opening one mid-run.
+  - The relay path.
+  - Light theme.
+  - Real Esc and click interaction. There is no DOM test environment; it is covered by the pure stack and key helpers plus static renders.
+- Known caveat: `cargo clippy --all-targets` reports existing lints in `assets_tests.rs` and `mahcode-tui` tests, which were not touched.

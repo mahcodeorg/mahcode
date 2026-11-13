@@ -46,3 +46,11 @@ export function toolSummary(name: string, args: unknown): string {
   }
   return summarizeToolArgs(args);
 }
+
+/** How a call renders in the transcript: diff card, subagent row, or a quiet one-line row. */
+export type ToolKind = 'diff' | 'subagent' | 'quiet';
+
+export function toolKind(renderer: ToolRenderer, name: string): ToolKind {
+  if (SUBAGENT_TOOLS.has(name)) return 'subagent';
+  return renderer.kind === 'diff' ? 'diff' : 'quiet';
+}

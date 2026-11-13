@@ -71,6 +71,8 @@ export interface ToolCallRecord {
   is_error: boolean;
   duration_ms: number | null;
   created_at: Timestamp;
+  /** Child session spawned by a `subagent`/`spawn_agent` call, when the daemon could link it. */
+  child_session_id?: Uuid;
 }
 
 export interface MessageRecord {

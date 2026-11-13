@@ -29,6 +29,11 @@ mod relay_devices;
 pub use relay_devices::RelayDeviceRecord;
 #[path = "db_checkpoints.rs"]
 mod checkpoints;
+#[path = "db_child_links.rs"]
+pub mod child_links;
+#[cfg(test)]
+#[path = "db_child_links_tests.rs"]
+mod child_links_tests;
 #[cfg(test)]
 #[path = "db_migration_tests.rs"]
 mod migration_tests;

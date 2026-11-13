@@ -188,3 +188,45 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pulse-dot, .animate-spin { animation: none; }
 }
+
+/* ------------------------------------------------- Subagent "working" row */
+.shimmer-text {
+  color: rgb(var(--fg));
+  background-image: linear-gradient(
+    100deg,
+    rgb(var(--muted)) 0%,
+    rgb(var(--muted)) 40%,
+    rgb(var(--fg)) 50%,
+    rgb(var(--muted)) 60%,
+    rgb(var(--muted)) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-sweep 2.2s linear infinite;
+}
+@keyframes shimmer-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+.subagent-working::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(var(--accent) / 0.07), transparent);
+  transform: translateX(-100%);
+  animation: row-sweep 2.6s ease-in-out infinite;
+}
+@keyframes row-sweep {
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .subagent-working::after { animation: none; display: none; }
+}

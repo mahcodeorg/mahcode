@@ -6,6 +6,7 @@ import {
   addUsage,
   backgroundChildId,
   initialSessionState,
+  SUBAGENT_TOOLS,
   type ChildLink,
   type SessionViewState,
   type ToolCard,
@@ -51,7 +52,7 @@ export function parseWatchdogNote(content: string): { kind: string; body: string
 function agentFromArgs(args: unknown): string | undefined {
   if (args && typeof args === 'object') {
     const record = args as Record<string, unknown>;
-    for (const key of ['agent', 'subagent_type', 'name']) {
+    for (const key of ['display_name', 'agent', 'subagent_type', 'name']) {
       if (typeof record[key] === 'string') return record[key] as string;
     }
   }
@@ -111,6 +112,20 @@ export function hydrateSession(
         completed: true,
       };
       const childId = backgroundChildId(call.tool_name, call.result);
+      const foregroundId = !childId && SUBAGENT_TOOLS.has(call.tool_name) ? call.child_session_id : undefined;
+      if (foregroundId) {
+        // Foreground spawns: the daemon links the child by its initial prompt.
+        const live = previous.subagents[foregroundId];
+        const link: ChildLink = {
+          ...live,
+          sessionId: foregroundId,
+          agent: live?.agent ?? agentFromArgs(call.arguments),
+          status: call.is_error ? 'failed' : 'completed',
+          durationMs: call.duration_ms ?? undefined,
+        };
+        card.child = link;
+        subagents[foregroundId] = link;
+      }
       if (childId) {
         const report = reports.get(childId);
         const live = previous.subagents[childId];
@@ -121,6 +136,9 @@ export function hydrateSession(
           model: live?.model,
           status,
           summary: report?.summary ?? live?.summary,
+          startedAt: live?.startedAt,
+          endedAt: live?.endedAt,
+          durationMs: call.duration_ms ?? undefined,
         };
         card.child = link;
         card.completed = status !== 'running';
@@ -163,6 +181,7 @@ export function hydrateSession(
     running,
     turnStartedAt: running ? (Number.isNaN(changedAt) ? now : changedAt) : null,
     title: session?.title ?? previous.title,
+    parentSessionId: session?.parent_session_id ?? previous.parentSessionId,
     // Pending questions and permission prompts are re-sent by the daemon on
     // every `subscribe`, and are replayed from the subscribe buffer.
   };

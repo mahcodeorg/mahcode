@@ -91,6 +91,8 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
 
   const send = useCallback(
     (text: string, model: string | null) => {
+      // Subagent child sessions are view-only.
+      if (state.parentSessionId) return false;
       modelRef.current = model;
       if (state.running) {
         const steerId = newId();
@@ -103,7 +105,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
       dispatch({ type: 'local_send', messageId, text, now: Date.now() });
       return true;
     },
-    [socket, sessionId, state.running, sendNow],
+    [socket, sessionId, state.running, state.parentSessionId, sendNow],
   );
 
   // Steers rejected because the turn already ended are re-sent as normal

@@ -224,6 +224,7 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
         agent: event.agent,
         model: event.model_id,
         status: 'running',
+        startedAt: state.subagents[event.child_session_id]?.startedAt ?? now,
       };
       const next = { ...state, subagents: { ...state.subagents, [link.sessionId]: link } };
       if (!event.call_id) return next;
@@ -235,6 +236,7 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
         ...(prior ?? { sessionId: event.child_session_id }),
         status: event.success ? 'completed' : 'failed',
         summary: event.summary ?? prior?.summary,
+        endedAt: now,
       };
       const next = { ...state, subagents: { ...state.subagents, [link.sessionId]: link } };
       return updateChild(next, link.sessionId, (card) => ({

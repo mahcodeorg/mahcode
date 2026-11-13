@@ -4,6 +4,7 @@ import type { ApiClient } from '../../api/http';
 import type { ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { contextView } from '../../session/telemetry';
+import { ChildEventLog } from '../../session/childEventLog';
 import { useSession } from '../../session/useSession';
 import { useSessionTelemetry } from '../../session/useSessionTelemetry';
 import type { AuthView } from '../../session/useAuthState';
@@ -20,6 +21,8 @@ import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader } from './SessionHeader';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
+import { useSubagentOverlays } from './SubagentOverlay';
+import { OpenChildContext, type ChildRef } from './tools/subagent';
 import { Transcript } from './Transcript';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
@@ -101,7 +104,17 @@ export function SessionView({
     [api, sessionId, server.id, onSessionChanged],
   );
 
-  const isChild = !!record?.parent_session_id;
+  // Subagent child sessions are view-only (like the TUI); input belongs to the parent.
+  const isChild = !!record?.parent_session_id || !!state.parentSessionId;
+  const roleUnknown = !record && !state.loaded;
+
+  // Descendant events are routed to this subscription; keep them so a child
+  // opened mid-run shows its full live transcript.
+  const childLog = useMemo(() => new ChildEventLog(sessionId), [sessionId]);
+  useEffect(() => socket.onMessage((message) => childLog.record(message)), [socket, childLog]);
+  const [childStack, setChildStack] = useState<ChildRef[]>([]);
+  useEffect(() => setChildStack([]), [sessionId]);
+  const { openFromMain, overlay } = useSubagentOverlays(api, socket, childLog, childStack, setChildStack);
   const title = state.title ?? record?.title ?? 'Session';
   const subagentList = Object.values(state.subagents);
   const activeSubagents = subagentList.filter((s) => s.status === 'running').length;
@@ -227,13 +240,15 @@ export function SessionView({
       )}
       <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-      <Transcript
-        items={state.items}
-        running={state.running}
-        retry={state.retry}
-        loaded={state.loaded}
-        footer={hasPrompts ? prompts : undefined}
-      />
+      <OpenChildContext.Provider value={openFromMain}>
+        <Transcript
+          items={state.items}
+          running={state.running}
+          retry={state.retry}
+          loaded={state.loaded}
+          footer={hasPrompts ? prompts : undefined}
+        />
+      </OpenChildContext.Provider>
       {isChild ? (
         <p className="pb-safe border-t border-border px-4 py-3 text-center text-xs text-muted">
           Subagent sessions are view-only. Send input from the parent session.
@@ -243,7 +258,7 @@ export function SessionView({
           key={sessionId}
           draftKey={`mahcode.draft.${server.id}.${sessionId}`}
           running={state.running}
-          disabled={connection !== 'open'}
+          disabled={connection !== 'open' || roleUnknown}
           placeholder={connection !== 'open' ? 'Waiting for connection…' : undefined}
           onSend={sendMessage}
           onStop={session.cancel}
@@ -259,6 +274,7 @@ export function SessionView({
           {telemetryPanel}
         </Popover>
       )}
+      {overlay}
       {dialog === 'help' && <HelpSheet onClose={() => setDialog(null)} />}
       {dialog === 'rename' && <RenameSheet initial={title} onClose={() => setDialog(null)} onRename={(next) => rename(next).then(() => undefined)} />}
       {dialog === 'delete' && (

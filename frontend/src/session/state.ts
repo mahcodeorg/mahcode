@@ -16,6 +16,11 @@ export interface ChildLink {
   model?: string;
   status: ChildStatus;
   summary?: string;
+  /** Wall-clock spawn / completion times seen live (ms since epoch). */
+  startedAt?: number;
+  endedAt?: number;
+  /** Persisted tool-call duration (history), used when live times are unknown. */
+  durationMs?: number;
 }
 
 export interface ToolCard {
@@ -96,6 +101,8 @@ export interface SessionViewState {
   /** Prompt size of the latest step: the best proxy for current context use. */
   lastInputTokens: number | null;
   title: string | null;
+  /** Set for subagent child sessions, which are view-only. */
+  parentSessionId: string | null;
   subagents: Record<string, ChildLink>;
   compacting: boolean;
   /** Monotonic counter for deterministic notice keys. */
@@ -116,6 +123,7 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     usage: { ...EMPTY_USAGE },
     lastInputTokens: null,
     title: null,
+    parentSessionId: null,
     subagents: {},
     compacting: false,
     seq: 0,

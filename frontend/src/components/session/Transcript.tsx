@@ -16,12 +16,14 @@ export function Transcript({
   retry,
   loaded,
   footer,
+  emptyText = 'Send a message to get started.',
 }: {
   items: TranscriptItem[];
   running: boolean;
   retry: RetryNotice | null;
   loaded: boolean;
   footer?: ReactNode;
+  emptyText?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -70,7 +72,7 @@ export function Transcript({
               <Spinner className="h-5 w-5" />
             </div>
           )}
-          {loaded && items.length === 0 && <p className="py-16 text-center text-sm text-muted">Send a message to get started.</p>}
+          {loaded && items.length === 0 && <p className="py-16 text-center text-sm text-muted">{emptyText}</p>}
           <div className="space-y-5">
             {items.map((item) => (
               <Row key={item.key} item={item} />
@@ -140,7 +142,7 @@ function AssistantRow({ item }: { item: AssistantItem }) {
       {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
       {item.content && <Markdown text={item.content} className="text-[15px]" />}
       {item.tools.length > 0 && (
-        <div className={clsx(item.content && 'mt-2')}>
+        <div className={clsx('flex flex-col', item.content && 'mt-2')}>
           {item.tools.map((card) => (
             <ToolCard key={card.callId} card={card} />
           ))}

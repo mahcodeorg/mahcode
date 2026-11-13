@@ -46,17 +46,3 @@ export function OutputSection({ output, isError, label }: { output: string; isEr
     </>
   );
 }
-
-export function ChildBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    running: 'bg-accent/10 text-accent',
-    completed: 'bg-success/10 text-success',
-    failed: 'bg-danger/10 text-danger',
-    unknown: 'bg-raised text-muted',
-  };
-  return (
-    <span className={clsx('hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline', styles[status] ?? styles.unknown)}>
-      {status}
-    </span>
-  );
-}
