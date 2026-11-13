@@ -17,6 +17,19 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MACOS_DIR="$PROJECT_ROOT/macos"
 FRONTEND_DIR="$PROJECT_ROOT/frontend"
 OUT_DIR="$PROJECT_ROOT/target/macos"
+
+# shellcheck source=scripts/local-env.sh
+. "$PROJECT_ROOT/scripts/local-env.sh"
+load_local_env "$PROJECT_ROOT"
+# Code-signing identity. Ad-hoc ("-") changes the signature on every build, so
+# macOS Keychain "Always Allow" grants stop matching and the app re-prompts for
+# its stored tokens after each rebuild. Set MAHCODE_CODESIGN_IDENTITY (in
+# local.env) to a stable self-signed or Developer ID identity to avoid that.
+SIGN_ID="${MAHCODE_CODESIGN_IDENTITY:--}"
+# Keychain made by scripts/macos-signing-setup.sh: unlock it with its stored password.
+if [[ -n "${MAHCODE_CODESIGN_KEYCHAIN:-}" && -f "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass" ]]; then
+    security unlock-keychain -p "$(cat "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass")" "$MAHCODE_CODESIGN_KEYCHAIN"
+fi
 APP="$OUT_DIR/mahcode.app"
 TARGET="arm64-apple-macos13.0"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -98,8 +111,9 @@ else
     echo "    warning: could not rasterize macos/AppIcon.svg; building without an icon"
 fi
 
-echo "==> Code signing (ad-hoc, hardened runtime)"
-codesign --force --deep --options runtime -s - "$APP"
+echo "==> Code signing (hardened runtime)"
+codesign --force --deep --options runtime -s "$SIGN_ID" "$APP"
+echo "==> Signed with: $([[ "$SIGN_ID" == "-" ]] && echo ad-hoc || echo "$SIGN_ID")"
 codesign --verify --strict "$APP"
 
 SIZE="$(du -sh "$APP" | cut -f1)"
@@ -114,7 +128,7 @@ if [[ "$MAKE_DMG" -eq 1 ]]; then
     ln -s /Applications "$STAGE/Applications"
     rm -f "$DMG"
     hdiutil create -quiet -volname "mahcode" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
-    codesign --force -s - "$DMG"
+    codesign --force -s "$SIGN_ID" "$DMG"
     echo "==> Built $DMG ($(du -h "$DMG" | cut -f1))"
 fi
 

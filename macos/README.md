@@ -71,3 +71,16 @@ items; choose "Always Allow".
 The Web Inspector is disabled by default. Enable it with
 `MAHCODE_WEB_INSPECTOR=1 open target/macos/mahcode.app` or with
 `defaults write dev.mahcode.app WebInspector -bool YES`.
+
+## Stop Keychain password prompts after rebuilds
+
+Ad-hoc signing changes the app's signature on every build, so macOS forgets
+"Always Allow" and asks for your login password for stored tokens. Run once,
+in your own terminal:
+
+```bash
+./scripts/macos-signing-setup.sh   # self-signed "mahcode Local Signing" identity in its own keychain
+./scripts/macos-app.sh --install   # now signed with the stable identity
+```
+
+Open mahcode and click **Always Allow** on each prompt one last time.
