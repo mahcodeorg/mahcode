@@ -21,6 +21,7 @@ import type { RowHandlers } from './sidebar/rowHandlers';
 import { SessionRow } from './sidebar/SessionRow';
 
 export function Sidebar({
+  serverTabs,
   server,
   version,
   connection,
@@ -40,6 +41,8 @@ export function Sidebar({
   onSwitchServer,
   onCollapse,
 }: {
+  /** Desktop server tab strip, rendered above the primary nav. */
+  serverTabs?: ReactNode;
   server: ServerConfig;
   version: string;
   connection: ConnectionState;
@@ -111,6 +114,7 @@ export function Sidebar({
 
   return (
     <div className="pt-safe flex min-h-0 w-full flex-col">
+      {serverTabs}
       <div className="flex items-start gap-1 px-2 pb-2 pt-2">
         <div className="min-w-0 flex-1">
           <PrimaryNav items={navItems} searching={searching} query={query} onQuery={setQuery} onCloseSearch={closeSearch} />
@@ -231,10 +235,11 @@ export function Sidebar({
       </nav>
 
       <div className="pb-safe flex items-center gap-1 border-t border-border px-2 py-1.5">
-        <button type="button" onClick={onSwitchServer} className={clsx(navRowClass, 'flex-1')} title="Settings and servers">
+        <button type="button" onClick={onSwitchServer} className={clsx(navRowClass, 'flex-1')} title={version ? `Settings and servers · ${server.name} v${version}` : 'Settings and servers'}>
           <Settings className="h-4 w-4 shrink-0 text-muted" aria-hidden />
           <span className="shrink-0">Settings</span>
-          <span className="ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
+          {/* On desktop the server tabs show name and status; phones keep them here. */}
+          <span className={clsx('ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-faint', serverTabs && 'lg:hidden')}>
             <span
               className={clsx(
                 'h-1.5 w-1.5 shrink-0 rounded-full',
@@ -244,7 +249,8 @@ export function Sidebar({
               role="img"
             />
             <span className="truncate">
-              {server.name} · v{version} · {(auth && authStatusText(auth.state, auth.now)) ?? (connection === 'open' ? 'live' : connection)}
+              {server.name}
+              {version && ` · v${version}`} · {(auth && authStatusText(auth.state, auth.now)) ?? (connection === 'open' ? 'live' : connection)}
             </span>
           </span>
         </button>

@@ -28,11 +28,29 @@ export interface WorkspaceData {
   patchSession: (id: string, fields: Partial<SessionRecord>) => void;
 }
 
-export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket): WorkspaceData {
-  const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [sessions, setSessions] = useState<SessionRecord[]>([]);
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const [loading, setLoading] = useState(true);
+interface CachedLists {
+  projects: ProjectRecord[];
+  sessions: SessionRecord[];
+  models: ModelInfo[];
+}
+
+/**
+ * Last lists seen per server (memory only, never persisted), so switching back
+ * to a server paints its sidebar instantly while a refresh runs.
+ */
+const listCache = new Map<string, CachedLists>();
+
+/** Tests: forget cached lists. */
+export function clearWorkspaceCache(): void {
+  listCache.clear();
+}
+
+export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey?: string): WorkspaceData {
+  const [cached] = useState(() => (cacheKey ? listCache.get(cacheKey) : undefined));
+  const [projects, setProjects] = useState<ProjectRecord[]>(cached?.projects ?? []);
+  const [sessions, setSessions] = useState<SessionRecord[]>(cached?.sessions ?? []);
+  const [models, setModels] = useState<ModelInfo[]>(cached?.models ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -82,6 +100,10 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket): Workspa
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
     };
   }, [socket, refresh]);
+
+  useEffect(() => {
+    if (cacheKey && !loading) listCache.set(cacheKey, { projects, sessions, models });
+  }, [cacheKey, loading, projects, sessions, models]);
 
   const upsertSession = useCallback((session: SessionRecord) => {
     setSessions((list) => [session, ...list.filter((s) => s.id !== session.id)]);

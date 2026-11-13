@@ -1348,3 +1348,35 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - Light theme.
   - Real Esc and click interaction. There is no DOM test environment; it is covered by the pure stack and key helpers plus static renders.
 - Known caveat: `cargo clippy --all-targets` reports existing lints in `assets_tests.rs` and `mahcode-tui` tests, which were not touched.
+
+## 2026-11-13: Desktop server tabs in the sidebar (web UI)
+
+- Switching servers on desktop moved from the Settings row at the bottom of the sidebar to a tab strip at the top of the sidebar, above "New conversation".
+  - The strip shows wherever the persistent sidebar is shown (`lg` and up, including the macOS app window). The mobile drawer is unchanged.
+  - Files: `components/layout/sidebar/ServerTabs.tsx` (view) and `sidebar/serverTabModel.ts` (pure model).
+- Each tab is a compact pill with a status dot, a truncated name and a link glyph for relay servers. The active tab gets a raised background and an accent underline.
+  - Dot colours: green = connected or reachable, amber = connecting or reconnecting, red = token rejected, throttled or unreachable, grey = unknown, relay, or no token on this device.
+  - Pairing's " (via relay)" suffix is dropped from tab labels because the glyph shows it.
+  - Overflow: the strip scrolls horizontally (the vertical wheel scrolls it too), with fade edges.
+  - A trailing ⌄ menu lists every server with its status and shortcut, plus "Add server…", "Pair via relay…" and "Manage servers…" (the existing server list).
+- Switching (`App.tsx` `switchServer`) happens immediately, with no health round trip first.
+  - The daemon version is cached per server and refreshed in the background.
+  - The workspace remounts and restores that server's last session (`store/lastSession.ts`).
+  - `useWorkspaceData` keeps an in-memory, per-server cache of projects, sessions and models, so switching back paints at once while a refresh runs.
+  - A server whose token is not remembered, or whose relay pairing is missing or revoked, opens the server list, which prompts for what is missing.
+- Keyboard: Cmd+1..9 on Apple platforms and Ctrl+1..9 elsewhere switch to server N. Combinations with Alt or Shift are ignored. The tooltips read "Main — ⌘1 · connected".
+- Background status (`session/probeScheduler.ts`, `session/useServerProbes.ts`):
+  - Non-active direct servers are probed via `GET /api/health`, at most once per 30 s per server, with no overlapping probes, and paused while the document is hidden.
+  - A server is skipped while the auth store marks it token-rejected or throttled. A 401/429 from a probe marks the store through `ApiClient`, which stops further probes.
+  - Relay servers are not probed (their channel only exists while selected) and stay grey.
+- The bottom Settings row stays and still opens server management. Its "name · version · status" text is hidden on desktop when tabs are present (the version moved to its tooltip) and kept in the mobile drawer.
+- `EmptyState` moved out of `Workspace.tsx` to keep that file under 400 lines.
+- Gates:
+  - Frontend vitest passed 294 tests. New tests: `serverTabModel.test.ts`, `probeScheduler.test.ts` and `ServerTabs.test.tsx`.
+  - Typecheck is clean and the build succeeds. No Rust changes.
+- Visual check: headless Chromium against `vite preview` with a mocked API.
+  - Covered: 4 to 8 servers, one relay and one unreachable, in dark and light at 1280px; the ⌄ menu; Cmd+2 to switch, then clicking back (restored the last session from cache); 412px drawer unchanged.
+- Not verified:
+  - A live daemon or relay.
+  - Cmd+digit in the macOS WKWebView. Regular Chrome reserves Cmd/Ctrl+1..9 for its own tabs, so there the shortcut only works in the macOS app or other shells that pass it through.
+- Skipped: an unread dot on other servers' tabs. The unread store only knows a server's sessions while it is open, so the dot would need per-server session polling.

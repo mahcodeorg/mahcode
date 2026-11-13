@@ -230,3 +230,11 @@ body {
   }
   .subagent-working::after { animation: none; display: none; }
 }
+
+/* Horizontal strips (server tabs) that scroll without a visible scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

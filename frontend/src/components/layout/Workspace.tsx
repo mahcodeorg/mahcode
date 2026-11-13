@@ -1,6 +1,5 @@
 import { clsx } from 'clsx';
-import { Menu, MessageSquarePlus } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import { apiClientFor, transportFor } from '../../api/transportFor';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
@@ -19,11 +18,14 @@ import { AuthNotice } from '../servers/AuthNotice';
 import { RelayDevices } from '../servers/RelayDevices';
 import { ServerForm } from '../servers/ServerForm';
 import { SessionView } from '../session/SessionView';
-import { Button, IconButton, Spinner } from '../ui/primitives';
+import { Spinner } from '../ui/primitives';
 import { toast, Toaster } from '../ui/Toast';
+import { EmptyState } from './EmptyState';
 import { NewSessionDialog } from './NewSessionDialog';
 import { useWorkspaceCommands } from './useWorkspaceCommands';
 import { Sidebar } from './Sidebar';
+import { ServerTabs } from './sidebar/ServerTabs';
+import { useServerTabs } from './useServerTabs';
 import type { RowHandlers } from './sidebar/rowHandlers';
 
 function sessionFromHash(): string | null {
@@ -39,9 +41,16 @@ interface WorkspaceProps {
   onUpdateServer: (draft: ServerDraft) => void;
   /** Open the relay pairing screen (a relay server whose access was revoked). */
   onPair?: () => void;
+  /** All configured servers, in list order (desktop server tabs). */
+  servers?: ServerConfig[];
+  /** Switch to another configured server immediately. */
+  onSelectServer?: (id: string) => void;
+  /** Add a server from the tab strip's menu (and switch to it). */
+  onAddServer?: (draft: ServerDraft) => void;
 }
 
-export function Workspace({ server, version, onSwitchServer, onUpdateServer, onPair }: WorkspaceProps) {
+export function Workspace(props: WorkspaceProps) {
+  const { server } = props;
   const api = useMemo(() => apiClientFor(server), [server]);
   const [socket, setSocket] = useState<MahcodeSocket | null>(null);
 
@@ -69,15 +78,7 @@ export function Workspace({ server, version, onSwitchServer, onUpdateServer, onP
     );
   }
   return (
-    <WorkspaceInner
-      api={api}
-      socket={socket}
-      server={server}
-      version={version}
-      onSwitchServer={onSwitchServer}
-      onUpdateServer={onUpdateServer}
-      onPair={onPair}
-    />
+<WorkspaceInner {...props} api={api} socket={socket} />
   );
 }
 
@@ -89,8 +90,11 @@ function WorkspaceInner({
   onSwitchServer,
   onUpdateServer,
   onPair,
+  servers = [server],
+  onSelectServer,
+  onAddServer,
 }: WorkspaceProps & { api: ApiClient; socket: MahcodeSocket }) {
-  const data = useWorkspaceData(api, socket);
+  const data = useWorkspaceData(api, socket, server.id);
   const [activeId, setActiveId] = useState<string | null>(() => initialSession(browserStore(), server.id, sessionFromHash()));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -99,6 +103,7 @@ function WorkspaceInner({
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
   const auth = useAuthState(server.id);
   const [editingServer, setEditingServer] = useState(false);
+  const [addingServer, setAddingServer] = useState(false);
   const relayed = server.kind === 'relay';
   const revoked = relayed && auth.state.kind === 'token_rejected';
   // Relay servers have no token form: a revoked device pairs again, otherwise
@@ -110,6 +115,8 @@ function WorkspaceInner({
   }, [revoked, onPair]);
 
   useEffect(() => socket.onState((state) => setConnection(state)), [socket]);
+  const selectServer = useCallback((id: string) => onSelectServer?.(id), [onSelectServer]);
+  const serverTabs = useServerTabs({ servers, activeId: server.id, connection, onSelect: selectServer });
 
   const select = useCallback(
     (id: string | null) => {
@@ -234,6 +241,19 @@ function WorkspaceInner({
 
   const sidebar = (
     <Sidebar
+      serverTabs={
+        onSelectServer && (
+          <ServerTabs
+            className="hidden lg:flex"
+            tabs={serverTabs.tabs}
+            mac={serverTabs.mac}
+            onSelect={selectServer}
+            onAddServer={() => setAddingServer(true)}
+            onPair={onPair ?? onSwitchServer}
+            onManage={onSwitchServer}
+          />
+        )
+      }
       server={server}
       version={version}
       connection={connection}
@@ -324,6 +344,15 @@ function WorkspaceInner({
           onProjectCreated={data.refresh}
         />
       )}
+      {addingServer && (
+        <ServerForm
+          onClose={() => setAddingServer(false)}
+          onSave={(draft) => {
+            setAddingServer(false);
+            onAddServer?.(draft);
+          }}
+        />
+      )}
       {editingServer && relayed && <RelayDevices api={api} serverName={server.name} onClose={() => setEditingServer(false)} />}
       {editingServer && !relayed && (
         <ServerForm
@@ -337,43 +366,6 @@ function WorkspaceInner({
         />
       )}
       <Toaster />
-    </div>
-  );
-}
-
-function EmptyState({
-  notice,
-  onMenu,
-  onExpand,
-  onNew,
-}: {
-  notice?: ReactNode;
-  onMenu: () => void;
-  onExpand?: () => void;
-  onNew: () => void;
-}) {
-  return (
-    <div className="flex flex-1 flex-col">
-      <div className="pt-safe flex items-center px-2 lg:hidden">
-        <IconButton label="Open menu" onClick={onMenu}>
-          <Menu className="h-5 w-5" />
-        </IconButton>
-      </div>
-      {onExpand && (
-        <div className="hidden px-2 pt-2 lg:block">
-          <IconButton label="Show sidebar" onClick={onExpand}>
-            <Menu className="h-5 w-5" />
-          </IconButton>
-        </div>
-      )}
-      {notice}
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-lg font-medium">What are we building?</p>
-        <p className="max-w-sm text-sm text-muted">Pick a session from the list or start a new one in a project.</p>
-        <Button variant="primary" onClick={onNew}>
-          <MessageSquarePlus className="h-4 w-4" /> New session
-        </Button>
-      </div>
     </div>
   );
 }

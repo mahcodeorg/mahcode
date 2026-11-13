@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClientFor, releaseTransport } from './api/transportFor';
 import { PairScreen } from './components/servers/PairScreen';
 import { ServersScreen } from './components/servers/ServersScreen';
@@ -18,7 +18,7 @@ import {
 } from './store/servers';
 import { createServerRepo } from './store/serverRepo';
 import { platformVault } from './store/platformVault';
-import { clearTokenRejected } from './store/authState';
+import { clearTokenRejected, getAuthState } from './store/authState';
 import { usePairingDeepLinks } from './lib/deepLinks';
 import type { PairingResult } from './relay/pairing';
 
@@ -37,6 +37,8 @@ export function App() {
   /** Pairing screen: `''` = blank, a link = pre-filled (deep link). */
   const [pairing, setPairing] = useState<string | null>(null);
   usePairingDeepLinks(setPairing);
+  /** Last daemon version seen per server, so a tab switch needs no health round trip. */
+  const versions = useRef(new Map<string, string>());
 
   const persist = useCallback(
     (next: ServerConfig[], changed?: ServerConfig) => {
@@ -79,6 +81,7 @@ export function App() {
   const save = (next: ServerConfig[], id: string) => persist(next, next.find((s) => s.id === id));
 
   const connect = (server: ServerConfig, version: string) => {
+    versions.current.set(server.id, version);
     saveSelectedServerId(store, server.id);
     setConnection({ server, version });
   };
@@ -92,17 +95,54 @@ export function App() {
     return next.find((s) => s.id === id);
   };
 
-  const disconnect = () => {
-    if (connection) releaseTransport(connection.server.id);
-    saveSelectedServerId(store, null);
-    setConnection(null);
-    // The hash names a session on the server being left; the next server
-    // restores its own last session (see store/lastSession.ts).
+  // The hash names a session on the server being left; the next server
+  // restores its own last session (see store/lastSession.ts).
+  const clearHash = () => {
     try {
       window.history.replaceState(null, '', '#/');
     } catch {
       /* sandboxed contexts may block history access */
     }
+  };
+
+  const disconnect = () => {
+    if (connection) releaseTransport(connection.server.id);
+    saveSelectedServerId(store, null);
+    setConnection(null);
+    clearHash();
+  };
+
+  // Tab switch: swap the workspace at once (it shows cached lists and restores
+  // the server's last session) and learn the daemon version in the background.
+  // A server that cannot be used without input (token not remembered, pairing
+  // missing or revoked) opens the server list, which prompts for it.
+  const switchServer = (target: ServerConfig) => {
+    if (connection?.server.id === target.id) return;
+    const relayRevoked = target.kind === 'relay' && getAuthState(target.id).kind === 'token_rejected';
+    if (needsToken(target) || relayRevoked) {
+      disconnect();
+      return;
+    }
+    if (connection) releaseTransport(connection.server.id);
+    clearHash();
+    saveSelectedServerId(store, target.id);
+    setConnection({ server: target, version: versions.current.get(target.id) ?? '' });
+    apiClientFor(target)
+      .health()
+      .then(({ version }) => {
+        versions.current.set(target.id, version);
+        setConnection((current) => (current?.server.id === target.id ? { ...current, version } : current));
+      })
+      .catch(() => {
+        /* the workspace surfaces connection and auth errors itself */
+      });
+  };
+
+  const addAndSwitch = (draft: ServerDraft) => {
+    const next = addServer(servers, draft);
+    const added = next[next.length - 1]!;
+    save(next, added.id);
+    switchServer(added);
   };
 
   // A successful pairing adds (or replaces) "<name> (via relay)" and selects it.
@@ -146,6 +186,12 @@ export function App() {
             if (updated) setConnection({ server: updated, version: connection.version });
           }}
           onPair={() => setPairing('')}
+          servers={servers}
+          onSelectServer={(id) => {
+            const target = servers.find((s) => s.id === id);
+            if (target) switchServer(target);
+          }}
+          onAddServer={addAndSwitch}
         />
         {pairScreen}
       </>
