@@ -1,0 +1,174 @@
+import { clsx } from 'clsx';
+import { ChevronDown, LayoutList } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { ApiClient } from '../../../api/http';
+import type { TranscriptItem } from '../../../session/state';
+import type { ContextView } from '../../../session/telemetry';
+import {
+  CARD_WIDTH,
+  COLLAPSED_WIDTH,
+  mcpRow,
+  overviewMode,
+  readCollapsed,
+  sessionChanges,
+  subagentEntries,
+  transcriptInset,
+  writeCollapsed,
+} from '../../../session/overviewModel';
+import { useSessionMcp } from '../../../session/useSessionMcp';
+import { Popover } from '../../ui/Popover';
+import { Spinner } from '../../ui/primitives';
+import type { ChildRef } from '../tools/subagent';
+import { OverviewCard, type OverviewData } from './OverviewCard';
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Width of the session column, tracked with a ResizeObserver. */
+function useWidth(ref: RefObject<HTMLElement>): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
+/** Scrolls the transcript to a diff card and flashes it. */
+function jumpTo(callId: string) {
+  const el = document.querySelector<HTMLElement>(`[data-call-id="${CSS.escape(callId)}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  el.classList.remove('jump-flash');
+  void el.offsetWidth;
+  el.classList.add('jump-flash');
+}
+
+/**
+ * Session Overview placement. Wide session columns get a card floating in the
+ * transcript's right gutter (collapsible, remembered); narrower ones get a
+ * header button opening the same card as a popover (a sheet on phones).
+ */
+export function useSessionOverview({
+  api,
+  serverId,
+  sessionId,
+  items,
+  modelLabel,
+  context,
+  columnRef,
+  onOpenChild,
+}: {
+  api: ApiClient;
+  serverId: string;
+  sessionId: string;
+  items: TranscriptItem[];
+  modelLabel: string | null;
+  context: ContextView;
+  columnRef: RefObject<HTMLElement>;
+  onOpenChild: (ref: ChildRef) => void;
+}) {
+  const width = useWidth(columnRef);
+  const mode = width > 0 ? overviewMode(width) : 'popover';
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(storage()));
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const mcp = useSessionMcp(api, serverId, sessionId);
+
+  useEffect(() => setPopoverOpen(false), [sessionId, mode]);
+
+  const changes = useMemo(() => sessionChanges(items), [items]);
+  const subagents = useMemo(() => subagentEntries(items), [items]);
+  const data: OverviewData = { changes, subagents, mcp, modelLabel, context };
+  const running = subagents.some((s) => s.state === 'running');
+  const mcpFailed = (mcp.data ?? []).some((s) => mcpRow(s).kind === 'failed');
+
+  const setCollapsedPersist = useCallback((next: boolean) => {
+    setCollapsed(next);
+    writeCollapsed(storage(), next);
+  }, []);
+  const jump = useCallback((callId: string) => {
+    setPopoverOpen(false);
+    jumpTo(callId);
+  }, []);
+  const openChild = useCallback(
+    (ref: ChildRef) => {
+      setPopoverOpen(false);
+      onOpenChild(ref);
+    },
+    [onOpenChild],
+  );
+
+  const indicator = running ? (
+    <Spinner className="h-3 w-3 text-accent" />
+  ) : mcpFailed ? (
+    <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-label="An MCP server failed" />
+  ) : null;
+
+  let floating = null;
+  let inset = 0;
+  if (mode === 'floating') {
+    inset = transcriptInset(width, collapsed ? COLLAPSED_WIDTH : CARD_WIDTH);
+    floating = (
+      <div className="pointer-events-none absolute inset-y-0 right-0 z-[5] flex flex-col items-end p-4" style={{ width: collapsed ? undefined : CARD_WIDTH + 32 }}>
+        {collapsed ? (
+          <button
+            type="button"
+            onClick={() => setCollapsedPersist(false)}
+            aria-label="Show session overview"
+            className="pointer-events-auto flex h-8 items-center gap-2 rounded-xl border border-border bg-surface pl-3.5 pr-2.5 text-[13px] font-medium text-faint shadow-sm transition-colors hover:text-fg"
+          >
+            Overview
+            {indicator}
+            <ChevronDown className="h-4 w-4" />
+          </button>
+        ) : (
+          <div className="pointer-events-auto flex max-h-full min-h-0 w-full flex-col">
+            <OverviewCard data={data} mode="floating" onJumpToChange={jump} onOpenChild={openChild} onCollapse={() => setCollapsedPersist(true)} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const headerButton =
+    mode === 'popover' ? (
+      <>
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => setPopoverOpen((v) => !v)}
+          aria-label="Session overview"
+          aria-haspopup="dialog"
+          aria-expanded={popoverOpen}
+          title="Session overview"
+          className={clsx(
+            'relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-fg',
+            popoverOpen && 'bg-raised text-fg',
+          )}
+        >
+          <LayoutList className="h-[18px] w-[18px]" />
+          {(running || mcpFailed) && (
+            <span className={clsx('absolute right-2 top-2 h-1.5 w-1.5 rounded-full', running ? 'pulse-dot bg-accent' : 'bg-danger')} aria-hidden />
+          )}
+        </button>
+        {popoverOpen && (
+          <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview">
+            <OverviewCard data={data} mode="popover" onJumpToChange={jump} onOpenChild={openChild} />
+          </Popover>
+        )}
+      </>
+    ) : null;
+
+  return { floating, headerButton, inset };
+}

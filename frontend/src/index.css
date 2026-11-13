@@ -238,3 +238,13 @@ body {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Overview card "jump to change": brief ring on the target diff card. */
+@keyframes jump-flash {
+  0% { box-shadow: 0 0 0 2px rgb(var(--accent) / 0.55); }
+  100% { box-shadow: 0 0 0 2px rgb(var(--accent) / 0); }
+}
+.jump-flash { animation: jump-flash 1.6s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .jump-flash { animation: none; }
+}

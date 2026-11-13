@@ -359,3 +359,14 @@ export interface AgentEntry {
   model?: string;
   mode?: string;
 }
+
+/**
+ * `GET /api/sessions/{id}/mcp` entry (`mcp_client::McpServerStatus`). `status`
+ * is free text: `connected; discovered N tools`, `unavailable: <error>`,
+ * `disabled`, `blocked until this project is trusted; …`, `shadowed by …`.
+ */
+export interface McpServerStatus {
+  name: string;
+  source: string;
+  status: string;
+}

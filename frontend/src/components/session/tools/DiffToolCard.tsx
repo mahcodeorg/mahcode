@@ -35,7 +35,7 @@ export function DiffToolCard({ card, diff }: { card: ToolCardState; diff: ToolDi
   const multi = diff.files.length > 1;
 
   return (
-    <div className={clsx('my-1.5 overflow-hidden rounded-lg border bg-surface', card.isError ? 'border-danger/40' : 'border-border')}>
+    <div data-call-id={card.callId} className={clsx('my-1.5 scroll-mt-6 overflow-hidden rounded-lg border bg-surface', card.isError ? 'border-danger/40' : 'border-border')}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

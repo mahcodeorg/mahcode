@@ -26,6 +26,7 @@ import type {
   CreateProjectRequest,
   CreateSessionRequest,
   HealthResponse,
+  McpServerStatus,
   MessageRecord,
   ModelInfo,
   ProjectRecord,
@@ -187,6 +188,14 @@ export class ApiClient {
   /** Agent profiles discovered for the session's project (`GET /api/agents`). */
   listAgents(sessionId: string): Promise<AgentEntry[]> {
     return this.request('GET', `/api/agents?session_id=${encodeURIComponent(sessionId)}`);
+  }
+
+  /**
+   * MCP servers configured for the session's project. The daemon connects to
+   * each enabled server to answer, so this is slow-ish and must not be polled.
+   */
+  listSessionMcp(sessionId: string): Promise<McpServerStatus[]> {
+    return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/mcp`, undefined, 60_000);
   }
 
   listModels(): Promise<ModelInfo[]> {

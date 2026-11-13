@@ -17,6 +17,7 @@ export function Transcript({
   loaded,
   footer,
   emptyText = 'Send a message to get started.',
+  insetRight = 0,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -24,6 +25,8 @@ export function Transcript({
   loaded: boolean;
   footer?: ReactNode;
   emptyText?: string;
+  /** Right padding that keeps content clear of a floating card in the gutter. */
+  insetRight?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -65,7 +68,7 @@ export function Transcript({
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain">
+      <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
           {!loaded && items.length === 0 && (
             <div className="flex justify-center py-10 text-muted">

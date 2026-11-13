@@ -25,6 +25,7 @@ export function SessionHeader({
   turnStartedAt,
   activeSubagents,
   telemetry,
+  overview,
   models,
   model,
   onModelChange,
@@ -39,6 +40,8 @@ export function SessionHeader({
   activeSubagents: number;
   /** Context meter chip that opens the telemetry panel. */
   telemetry?: ReactNode;
+  /** Session overview button (narrow layouts; wide ones float the card instead). */
+  overview?: ReactNode;
   models: ModelInfo[];
   model: string | null;
   onModelChange: (id: string) => void;
@@ -84,6 +87,7 @@ export function SessionHeader({
             )}
           </div>
         </div>
+        {overview}
         {telemetry}
         <ModelPicker models={models} value={model} onChange={onModelChange} placement="down" className="hidden max-w-[220px] md:block" />
         {running && (

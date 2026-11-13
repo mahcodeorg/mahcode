@@ -1,0 +1,61 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { contextView } from '../../../session/telemetry';
+import { OverviewCard, type OverviewData } from './OverviewCard';
+
+const data = (over: Partial<OverviewData> = {}): OverviewData => ({
+  changes: { added: 452, removed: 3, edits: 4, lastCallId: 'e4' },
+  subagents: [
+    { callId: 's1', agent: 'reviewer', task: 'Review the diff', state: 'running', ref: { sessionId: 'c1' } },
+    { callId: 's2', agent: 'coder', task: 'Fix it', state: 'completed', ref: { sessionId: 'c2' } },
+  ],
+  mcp: {
+    data: [
+      { name: 'github', source: 'mahcode global', status: 'connected; discovered 12 tools' },
+      { name: 'linear', source: 'claude global', status: 'unavailable: timeout' },
+      { name: 'a', source: 's', status: 'connected; discovered 1 tools' },
+      { name: 'b', source: 's', status: 'connected; discovered 2 tools' },
+      { name: 'c', source: 's', status: 'connected; discovered 3 tools' },
+    ],
+    loading: false,
+    error: null,
+    refresh: () => undefined,
+  },
+  modelLabel: 'Claude Sonnet',
+  context: contextView(42_000, 200_000, null),
+  ...over,
+});
+
+const render = (d: OverviewData, mode: 'floating' | 'popover' = 'floating') =>
+  renderToStaticMarkup(<OverviewCard data={d} mode={mode} onJumpToChange={() => undefined} onOpenChild={() => undefined} onCollapse={() => undefined} />);
+
+describe('OverviewCard', () => {
+  it('renders changes, subagent counts, four MCP rows with see-all, and the footer', () => {
+    const html = render(data());
+    expect(html).toContain('+452');
+    expect(html).toContain('−3');
+    expect(html).toContain('1 running');
+    expect(html).toContain('12 tools');
+    expect(html).toContain('See all (5)');
+    expect(html).not.toContain('>c<');
+    expect(html).toContain('Claude Sonnet');
+    expect(html).toContain('21');
+    expect(html).toContain('aria-label="Collapse overview"');
+  });
+
+  it('shows empty and loading states', () => {
+    const html = render(
+      data({
+        changes: { added: 0, removed: 0, edits: 0, lastCallId: null },
+        subagents: [],
+        mcp: { data: null, loading: true, error: null, refresh: () => undefined },
+      }),
+      'popover',
+    );
+    expect(html).toContain('No edits yet');
+    expect(html).toContain('None');
+    expect(html).toContain('Connecting…');
+    expect(html).not.toContain('Collapse overview');
+    expect(html).toContain('Refresh overview');
+  });
+});

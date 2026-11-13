@@ -22,6 +22,7 @@ import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink } from './SessionHeader';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
+import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { OpenChildContext, type ChildRef } from './tools/subagent';
 import { Transcript } from './Transcript';
@@ -130,6 +131,19 @@ export function SessionView({
   const modelWindow = models.find((m) => m.id === model)?.contextWindowTokens ?? null;
   const view = useMemo(() => contextView(state.lastInputTokens, modelWindow, live.compaction), [state.lastInputTokens, modelWindow, live.compaction]);
 
+  const columnRef = useRef<HTMLDivElement>(null);
+  const modelInfo = models.find((m) => m.id === model);
+  const overview = useSessionOverview({
+    api,
+    serverId: server.id,
+    sessionId,
+    items: state.items,
+    modelLabel: modelInfo?.name || model,
+    context: view,
+    columnRef,
+    onOpenChild: openFromMain,
+  });
+
   const rename = useCallback(
     (next: string) => api.updateSession(sessionId, { title: next }).then(onSessionChanged),
     [api, sessionId, onSessionChanged],
@@ -210,6 +224,7 @@ export function SessionView({
         running={state.running}
         turnStartedAt={state.turnStartedAt}
         activeSubagents={activeSubagents}
+        overview={overview.headerButton}
         telemetry={
           <TelemetryChip
             ref={chipRef}
@@ -246,15 +261,20 @@ export function SessionView({
       )}
       <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-      <OpenChildContext.Provider value={openFromMain}>
-        <Transcript
-          items={state.items}
-          running={state.running}
-          retry={state.retry}
-          loaded={state.loaded}
-          footer={hasPrompts ? prompts : undefined}
-        />
-      </OpenChildContext.Provider>
+      <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col">
+        <OpenChildContext.Provider value={openFromMain}>
+          <Transcript
+            items={state.items}
+            running={state.running}
+            retry={state.retry}
+            loaded={state.loaded}
+            footer={hasPrompts ? prompts : undefined}
+            insetRight={overview.inset}
+          />
+        </OpenChildContext.Provider>
+        {overview.floating}
+      </div>
+      <div style={overview.inset ? { paddingRight: overview.inset } : undefined}>
       {isChild ? (
         <p className="pb-safe border-t border-border px-4 py-3 text-center text-xs text-muted">
           Subagent sessions are view-only. Send input from the parent session.
@@ -273,6 +293,7 @@ export function SessionView({
           toolbar={<ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} />}
         />
       )}
+      </div>
       </div>
       {panel.docked && <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-surface">{telemetryPanel}</aside>}
       </div>
