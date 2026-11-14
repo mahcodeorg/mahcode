@@ -496,6 +496,7 @@ pub(crate) async fn dispatch_turn_locked(
     tools.register(Arc::new(QuestionTool));
 
     let (mcp_tools, mcp_statuses) = crate::mcp_client::discover_tools(&workspace_root).await;
+    crate::mcp_client::McpStatusCache::global().record(&workspace_root, &mcp_statuses);
     for tool in &mcp_tools {
         tools.register(Arc::clone(tool));
     }

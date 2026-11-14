@@ -191,11 +191,15 @@ export class ApiClient {
   }
 
   /**
-   * MCP servers configured for the session's project. The daemon connects to
-   * each enabled server to answer, so this is slow-ish and must not be polled.
+   * MCP servers configured for the session's project. By default the daemon
+   * answers from its last discovery (or config parsing, `not started`) and
+   * never starts a server. `refresh` runs real discovery — it connects to and
+   * spawns every enabled server (rate-limited daemon-side to once per 10 s),
+   * so only call it on an explicit user action.
    */
-  listSessionMcp(sessionId: string): Promise<McpServerStatus[]> {
-    return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/mcp`, undefined, 60_000);
+  listSessionMcp(sessionId: string, refresh = false): Promise<McpServerStatus[]> {
+    const query = refresh ? '?refresh=1' : '';
+    return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/mcp${query}`, undefined, 60_000);
   }
 
   listModels(): Promise<ModelInfo[]> {

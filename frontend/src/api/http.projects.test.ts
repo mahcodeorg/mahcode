@@ -34,3 +34,21 @@ describe('ApiClient.deleteProject', () => {
     expect((error as ApiError).status).toBe(409);
   });
 });
+
+describe('ApiClient.listSessionMcp', () => {
+  const ok = () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  it('reads cached statuses without the refresh flag by default', async () => {
+    fetchMock.mockResolvedValue(ok());
+    await new ApiClient(SERVER).listSessionMcp('s1');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:4040/api/sessions/s1/mcp');
+    expect(init.method).toBe('GET');
+  });
+
+  it('asks for real discovery only when refresh is requested', async () => {
+    fetchMock.mockResolvedValue(ok());
+    await new ApiClient(SERVER).listSessionMcp('s1', true);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://127.0.0.1:4040/api/sessions/s1/mcp?refresh=1');
+  });
+});

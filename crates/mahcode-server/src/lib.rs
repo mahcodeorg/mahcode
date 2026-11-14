@@ -121,6 +121,8 @@ mod mcp_tests;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
+mod routes_mcp_status_tests;
+#[cfg(test)]
 mod routes_tests;
 #[cfg(test)]
 mod routes_web_tests;

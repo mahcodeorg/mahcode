@@ -55,6 +55,7 @@ describe('mcpRow status mapping', () => {
       meta: 'needs trust',
     });
     expect(mcpRow(srv('d', 'disabled'))).toMatchObject({ kind: 'disabled', meta: 'disabled' });
+    expect(mcpRow(srv('n', 'not started'))).toMatchObject({ kind: 'idle', meta: 'not started' });
     expect(mcpRow(srv('s', 'shadowed by higher-precedence server'))).toMatchObject({ kind: 'disabled', meta: 'shadowed' });
     expect(mcpRow(srv('<discovery>', 'external MCP discovery is disabled in test builds')).kind).toBe('disabled');
   });
@@ -86,6 +87,12 @@ describe('mcpListView truncation and see-all', () => {
     expect(mcpListView(statuses.slice(0, 3), false).hasMore).toBe(true);
     expect(mcpListView([statuses[0]!, statuses[2]!], false)).toMatchObject({ hasMore: false, total: 2 });
     expect(mcpListView([], false)).toMatchObject({ rows: [], total: 0, hasMore: false });
+  });
+
+  it('counts not-started servers as enabled but idle', () => {
+    const view = mcpListView([srv('yab', 'not started'), srv('a', 'connected; discovered 3 tools')], false);
+    expect(view).toMatchObject({ total: 2, enabled: 2, connected: 1, idle: 1 });
+    expect(view.rows.map((r) => r.kind)).toEqual(['idle', 'connected']);
   });
 });
 

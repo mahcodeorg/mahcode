@@ -140,7 +140,7 @@ export function OverviewCard({
         />
         {agentsOpen && subagents.length > 0 && <SubagentList entries={subagents} onOpen={onOpenChild} />}
         <div className="mx-2.5 my-1 h-px bg-border/70" />
-        <McpSection data={mcp.data} loading={mcp.loading} error={mcp.error} onRetry={mcp.refresh} />
+        <McpSection data={mcp.data} loading={mcp.loading} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
       </div>
 
       {(modelLabel || context.used !== null) && (

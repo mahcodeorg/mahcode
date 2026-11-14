@@ -1,0 +1,56 @@
+//! `GET /api/sessions/{id}/mcp` must be side-effect free unless `refresh` is set.
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
+use mahcode_core::Session;
+use tower::ServiceExt;
+
+use crate::automation_test_support::{PROJECT, harness};
+use crate::mcp_client::{McpServerStatus, McpStatusCache, NOT_STARTED};
+use crate::routes::build_unprotected_router;
+
+async fn get_statuses(router: &axum::Router, uri: &str) -> Vec<McpServerStatus> {
+    let response = router
+        .clone()
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn default_read_returns_config_only_statuses_before_any_discovery() {
+    let h = harness();
+    let session = Session::new("main", PROJECT, None);
+    h.state.db.insert_session(&session).unwrap();
+    let router = build_unprotected_router(h.state.clone(), false);
+
+    let statuses = get_statuses(&router, &format!("/api/sessions/{}/mcp", session.id)).await;
+
+    assert!(McpStatusCache::global().cached(h.dir.path()).is_none());
+    assert!(statuses.iter().all(|s| !s.status.starts_with("connected")));
+}
+
+#[tokio::test]
+async fn default_and_rate_limited_refresh_reads_serve_the_turn_cache() {
+    let h = harness();
+    let session = Session::new("main", PROJECT, None);
+    h.state.db.insert_session(&session).unwrap();
+    let router = build_unprotected_router(h.state.clone(), false);
+    let recorded = vec![McpServerStatus {
+        name: "browser".into(),
+        source: "claude global".into(),
+        status: NOT_STARTED.into(),
+    }];
+    McpStatusCache::global().record(h.dir.path(), &recorded);
+
+    let uri = format!("/api/sessions/{}/mcp", session.id);
+    assert_eq!(get_statuses(&router, &uri).await, recorded);
+    // Inside the refresh window the explicit refresh is answered from cache.
+    assert_eq!(
+        get_statuses(&router, &format!("{uri}?refresh=1")).await,
+        recorded
+    );
+}

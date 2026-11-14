@@ -8,6 +8,7 @@ import { OverviewRow } from './parts';
 const DOT: Record<McpKind, string> = {
   connected: 'bg-success',
   connecting: 'bg-warn pulse-dot',
+  idle: 'bg-faint',
   blocked: 'bg-warn',
   failed: 'bg-danger',
   disabled: 'bg-faint/60',
@@ -16,6 +17,7 @@ const DOT: Record<McpKind, string> = {
 const KIND_LABEL: Record<McpKind, string> = {
   connected: 'Connected',
   connecting: 'Connecting',
+  idle: 'Not started',
   blocked: 'Blocked until the project is trusted',
   failed: 'Failed',
   disabled: 'Disabled',
@@ -65,17 +67,23 @@ function ServerRow({ row, open, onToggle }: { row: McpRow; open: boolean; onTogg
  * MCP servers configured for the session's project: up to four enabled
  * servers as compact status rows, "See all (N)" expands inline to every
  * server (disabled ones included); a row click shows its full status/error.
+ * Statuses come from the daemon's last discovery; "Check now" (shown while a
+ * server is still `not started`) runs real discovery, which starts servers.
  */
 export function McpSection({
   data,
   loading,
   error,
   onRetry,
+  onCheck,
 }: {
   data: McpServerStatus[] | null;
   loading: boolean;
   error: string | null;
+  /** Re-read cached statuses after a failed load. */
   onRetry: () => void;
+  /** Run real discovery (connects to and spawns servers). */
+  onCheck: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [openName, setOpenName] = useState<string | null>(null);
@@ -83,9 +91,21 @@ export function McpSection({
 
   const meta: ReactNode =
     data && view.total > 0 ? (
-      <span className="tabular-nums text-faint">
-        {view.connected}/{view.enabled} connected
-      </span>
+      view.idle > 0 ? (
+        <button
+          type="button"
+          onClick={onCheck}
+          disabled={loading}
+          title="Connect to the configured servers to check their status"
+          className="rounded px-1 text-xs text-muted hover:bg-raised hover:text-fg disabled:opacity-50"
+        >
+          Check now
+        </button>
+      ) : (
+        <span className="tabular-nums text-faint">
+          {view.connected}/{view.enabled} connected
+        </span>
+      )
     ) : null;
 
   return (
@@ -97,7 +117,7 @@ export function McpSection({
             <span className="flex w-4 shrink-0 justify-center">
               <McpDot kind="connecting" />
             </span>
-            Connecting…
+            Loading…
           </li>
         )}
         {!data && !loading && error && (

@@ -11,7 +11,7 @@ import { SUBAGENT_TOOLS, type ChildStatus, type ToolCard, type TranscriptItem } 
 // MCP servers
 // ---------------------------------------------------------------------------
 
-export type McpKind = 'connected' | 'connecting' | 'blocked' | 'failed' | 'disabled';
+export type McpKind = 'connected' | 'connecting' | 'idle' | 'blocked' | 'failed' | 'disabled';
 
 export interface McpRow {
   name: string;
@@ -19,7 +19,7 @@ export interface McpRow {
   kind: McpKind;
   /** Discovered tool count for connected servers. */
   tools: number | null;
-  /** Short muted meta text: `12 tools`, `failed`, `needs trust`, `disabled`. */
+  /** Short muted meta text: `12 tools`, `failed`, `needs trust`, `not started`, `disabled`. */
   meta: string;
   /** Full daemon status text (error detail for failed servers). */
   detail: string;
@@ -37,6 +37,7 @@ export function mcpRow(status: McpServerStatus): McpRow {
     const tools = match ? Number(match[1]) : null;
     return { ...base, kind: 'connected', tools, meta: tools === null ? 'connected' : `${tools} tool${tools === 1 ? '' : 's'}` };
   }
+  if (lower === 'not started' || lower === 'idle') return { ...base, kind: 'idle', meta: 'not started' };
   if (lower.startsWith('blocked')) return { ...base, kind: 'blocked', meta: 'needs trust' };
   if (lower.startsWith('shadowed')) return { ...base, kind: 'disabled', meta: 'shadowed' };
   if (lower === 'disabled' || lower.includes('discovery is disabled')) return { ...base, kind: 'disabled', meta: 'disabled' };
@@ -57,6 +58,8 @@ export interface McpListView {
   total: number;
   connected: number;
   enabled: number;
+  /** Enabled servers not yet started (no discovery has run). */
+  idle: number;
   /** True when some servers are hidden from the compact list. */
   hasMore: boolean;
 }
@@ -72,6 +75,7 @@ export function mcpListView(statuses: McpServerStatus[], expanded: boolean, limi
     total: all.length,
     connected: all.filter((r) => r.kind === 'connected').length,
     enabled: enabled.length,
+    idle: all.filter((r) => r.kind === 'idle').length,
     hasMore: compact.length < all.length,
   };
 }

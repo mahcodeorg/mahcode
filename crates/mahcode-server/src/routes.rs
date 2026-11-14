@@ -712,14 +712,25 @@ async fn list_session_skills(
     Ok(Json(registry.list()))
 }
 
-/// `GET /api/sessions/{id}/mcp` — discovered MCP servers and statuses for a session.
+/// Query parameters for `GET /api/sessions/{id}/mcp`.
+#[derive(Debug, Default, Deserialize)]
+struct McpStatusQuery {
+    /// `1`/`true`: run real discovery (connects to and spawns servers).
+    refresh: Option<String>,
+}
+
+/// `GET /api/sessions/{id}/mcp` — MCP servers and statuses for a session.
 ///
-/// Looks up the session to get its `project_id`, resolves the project path from DB,
-/// and discovers MCP tools and server statuses. If session is not found or project
-/// is missing, falls back to current directory or empty list.
+/// Side-effect free by default: answers from the daemon's last discovery for
+/// the session's workspace (recorded by session turns and explicit refreshes)
+/// or, before any discovery, from configuration parsing alone with enabled
+/// servers reported as `not started`. Never connects or spawns a server.
+/// `?refresh=1` runs real discovery, rate-limited per workspace to once per
+/// [`crate::mcp_client::REFRESH_WINDOW`].
 async fn list_session_mcp(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    Query(query): Query<McpStatusQuery>,
 ) -> Result<Json<Vec<crate::mcp_client::McpServerStatus>>, ServerError> {
     let workspace = parse_session_id(&id)
         .ok()
@@ -727,16 +738,26 @@ async fn list_session_mcp(
         .and_then(|sess| state.db.get_project_by_id(&sess.project_id).ok().flatten())
         .map(|proj| std::path::PathBuf::from(proj.path))
         .or_else(|| std::env::current_dir().ok());
+    let refresh = query
+        .refresh
+        .as_deref()
+        .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
 
-    let statuses = if let Some(path) = workspace {
-        let (_tools, statuses) = crate::mcp_client::discover_tools(&path).await;
-        statuses
-    } else {
-        Vec::new()
+    let statuses = match workspace {
+        Some(path) => {
+            crate::mcp_client::McpStatusCache::global()
+                .statuses(
+                    &path,
+                    refresh,
+                    |path| async move { crate::mcp_client::discover_tools(&path).await.1 },
+                    crate::mcp_client::configured_statuses,
+                )
+                .await
+        }
+        None => Vec::new(),
     };
     Ok(Json(statuses))
 }
-
 
 // ---------------------------------------------------------------------------
 // Error mapping & helpers

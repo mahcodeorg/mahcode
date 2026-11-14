@@ -42,4 +42,11 @@ The API does not expose run IDs. A message ID identifies the submitted user mess
 
 Session records include a read-only `ttl_seconds` field (`null` = never expires). This API cannot set it. A TTL is set only through the MCP tools `create_session` / `set_session_ttl`, and the daemon's background sweeper deletes expired idle session trees through the same code path as `DELETE /api/v1/sessions/{id}`. See [Session TTL](mcp-interoperability.md#session-ttl-auto-delete).
 
+## MCP server status (`GET /api/sessions/{id}/mcp`)
+
+This UI endpoint (also used by the web/Mac Overview card and the TUI) returns `[{"name","source","status"}]` for the MCP servers configured for the session's workspace.
+
+- **Default (no query): side-effect free.** The daemon answers from its cache of the last discovery for that workspace. Session turns and explicit refreshes fill that cache. If no discovery has run yet, it answers from config parsing alone: enabled servers report `status: "not started"`, and disabled or untrusted project-local servers report `disabled` / `blocked until this project is trusted; …`. It never connects to a server or spawns a process. So opening or switching sessions cannot launch stdio servers, which on macOS could raise "mahcode would like to control this Mac" prompts.
+- **`?refresh=1` (or `true`/`yes`):** runs real discovery. The daemon connects to every enabled server and spawns the stdio ones, updates the cache, and returns fresh statuses (`connected; discovered N tools`, `unavailable: …`). Refreshes are rate-limited per workspace to one every 10 seconds; inside that window the cached result is returned. Clients must only send it on an explicit user action (Overview ⋮ → Refresh, or "Check now").
+
 After an upgrade, existing root-session model selections are timestamped from their last `updated_at` value as a one-time best-effort migration. Future selections record their own selection time; status changes do not make a model look newly selected.

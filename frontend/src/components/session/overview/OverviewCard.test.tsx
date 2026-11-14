@@ -19,7 +19,7 @@ const data = (over: Partial<OverviewData> = {}): OverviewData => ({
     ],
     loading: false,
     error: null,
-    refresh: () => undefined,
+    reload: () => undefined, refresh: () => undefined,
   },
   modelLabel: 'Claude Sonnet',
   context: contextView(42_000, 200_000, null),
@@ -48,14 +48,34 @@ describe('OverviewCard', () => {
       data({
         changes: { added: 0, removed: 0, edits: 0, lastCallId: null },
         subagents: [],
-        mcp: { data: null, loading: true, error: null, refresh: () => undefined },
+        mcp: { data: null, loading: true, error: null, reload: () => undefined, refresh: () => undefined },
       }),
       'popover',
     );
     expect(html).toContain('No edits yet');
     expect(html).toContain('None');
-    expect(html).toContain('Connecting…');
+    expect(html).toContain('Loading…');
     expect(html).not.toContain('Collapse overview');
     expect(html).toContain('Refresh overview');
+  });
+
+  it('shows not-started servers as grey with a Check now action', () => {
+    const html = render(
+      data({
+        mcp: {
+          data: [{ name: 'yab-browser', source: 'claude global', status: 'not started' }],
+          loading: false,
+          error: null,
+          reload: () => undefined,
+          refresh: () => undefined,
+        },
+      }),
+    );
+    expect(html).toContain('yab-browser');
+    expect(html).toContain('not started');
+    expect(html).toContain('aria-label="Not started"');
+    expect(html).toContain('bg-faint');
+    expect(html).toContain('Check now');
+    expect(html).not.toContain('connected</span>');
   });
 });

@@ -1,4 +1,5 @@
 mod config;
+mod status_cache;
 mod transport;
 
 use std::path::Path;
@@ -12,6 +13,42 @@ use tracing::{debug, warn};
 
 pub use config::McpServerStatus;
 pub use config::set_project_trusted;
+pub use status_cache::{McpStatusCache, NOT_STARTED, REFRESH_WINDOW};
+
+const BLOCKED_UNTIL_TRUSTED: &str =
+    "blocked until this project is trusted; run `mahcode mcp trust` from the project";
+
+/// Configured MCP servers for a workspace from configuration parsing alone.
+///
+/// Never connects to a server or spawns a process: enabled servers report
+/// [`NOT_STARTED`], disabled and untrusted project-local servers report the
+/// same status that [`discover_tools`] would give them.
+pub fn configured_statuses(workspace: &Path) -> Vec<McpServerStatus> {
+    let (configs, statuses) = discover_configs(workspace);
+    classify_configured(configs, statuses, project_is_trusted(workspace))
+}
+
+fn classify_configured(
+    configs: Vec<config::McpServerConfig>,
+    mut statuses: Vec<McpServerStatus>,
+    project_trusted: bool,
+) -> Vec<McpServerStatus> {
+    for config in configs {
+        let status = if config.project_local && !project_trusted {
+            BLOCKED_UNTIL_TRUSTED
+        } else if !config.enabled {
+            "disabled"
+        } else {
+            NOT_STARTED
+        };
+        statuses.push(McpServerStatus {
+            name: config.name,
+            source: config.source,
+            status: status.into(),
+        });
+    }
+    statuses
+}
 
 /// Discover configured MCP servers and their tools for a workspace.
 ///
@@ -27,7 +64,7 @@ pub async fn discover_tools(workspace: &Path) -> (Vec<Arc<dyn AsyncTool>>, Vec<M
             statuses.push(McpServerStatus {
                 name: config.name,
                 source: config.source,
-                status: "blocked until this project is trusted; run `mahcode mcp trust` from the project".into(),
+                status: BLOCKED_UNTIL_TRUSTED.into(),
             });
             continue;
         }
@@ -246,6 +283,9 @@ fn tool_output(result: &Value) -> String {
 #[cfg(test)]
 #[path = "../mcp_client_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "status_cache_tests.rs"]
+mod status_cache_tests;
 
 #[cfg(test)]
 mod helper_tests {
