@@ -99,3 +99,19 @@ rebuild, which makes macOS ask again. Create a stable identity once with
 `scripts/macos-signing-setup.sh` (it writes `MAHCODE_CODESIGN_IDENTITY` and
 `MAHCODE_CODESIGN_KEYCHAIN` to `local.env`); `./scripts/daemon.sh build` then signs
 `~/.cargo/bin/mahcode` with it (unlocking that keychain first) so grants survive rebuilds.
+
+### Troubleshooting: macOS Sequoia TCC code requirement mismatch
+
+If macOS Sequoia repeatedly prompts with:
+> *"mahcode" would like to control this Mac and access your data*
+
+even though the toggle in **System Settings → Privacy & Security → Accessibility**
+(*Device Control and Data Access*) is already **ON**:
+
+1. **Root cause:** The TCC database entry was recorded when the binary had a previous signature
+   (or ad-hoc CDHash). macOS detects a signature mismatch against its cached TCC entry (`Failed
+   to match existing code requirement for subject ...`). Flipping the toggle does not update
+   the cached code requirement in TCC.db.
+2. **Resolution:** Select **mahcode** in **System Settings → Privacy & Security → Accessibility**,
+   click the **`—` (minus)** button to remove the stale entry, and re-launch. Approving the
+   prompt once saves the current stable signature into TCC permanently.

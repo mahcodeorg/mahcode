@@ -19,8 +19,13 @@ mkdir -p "$DIR"
 chmod 700 "$DIR"
 cd "$DIR"
 
-if security find-identity -p codesigning "$KC" 2>/dev/null | grep -q "$NAME"; then
-    echo "==> Identity \"$NAME\" already exists in $KC"
+if security find-identity -v -p codesigning "$KC" 2>/dev/null | grep -q "$NAME"; then
+    echo "==> Identity \"$NAME\" already exists and is trusted in $KC"
+elif security find-identity -p codesigning "$KC" 2>/dev/null | grep -q "$NAME"; then
+    echo "==> Identity \"$NAME\" exists; trusting for code signing in $KC..."
+    if [[ -f cert.pem ]]; then
+        security add-trusted-cert -r trustRoot -p codeSign -k "$KC" cert.pem >/dev/null 2>&1 || true
+    fi
 else
     [[ -f kc-pass ]] || (umask 077; openssl rand -hex 24 > kc-pass)
     KP="$(cat kc-pass)"
@@ -45,6 +50,8 @@ EOF
     security set-keychain-settings "$KC"   # no auto-lock
     security import id.p12 -k "$KC" -P "$P12_PASS" -T /usr/bin/codesign >/dev/null
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$KC" >/dev/null
+    # Trust the cert for code signing in this private keychain (requires no admin/sudo prompt)
+    security add-trusted-cert -r trustRoot -p codeSign -k "$KC" cert.pem >/dev/null 2>&1 || true
     rm -f key.pem id.p12
     chmod 600 ./*
     echo "==> Created identity \"$NAME\" in $KC"

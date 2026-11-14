@@ -120,11 +120,17 @@ sign_installed_binary() {
     # the mahcode binary itself; an ad-hoc signature changes on every build so
     # those grants would be lost. A stable identity keeps them across rebuilds.
     [[ "$(uname)" == "Darwin" && -n "${MAHCODE_CODESIGN_IDENTITY:-}" ]] || return 0
-    if [[ -n "${MAHCODE_CODESIGN_KEYCHAIN:-}" && -f "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass" ]]; then
-        security unlock-keychain -p "$(cat "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass")" "$MAHCODE_CODESIGN_KEYCHAIN"
+    local kc_flag=()
+    if [[ -n "${MAHCODE_CODESIGN_KEYCHAIN:-}" && -f "$MAHCODE_CODESIGN_KEYCHAIN" ]]; then
+        kc_flag=(--keychain "$MAHCODE_CODESIGN_KEYCHAIN")
+        if [[ -f "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass" ]]; then
+            security unlock-keychain -p "$(cat "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass")" "$MAHCODE_CODESIGN_KEYCHAIN" 2>/dev/null || true
+        else
+            security unlock-keychain -p "" "$MAHCODE_CODESIGN_KEYCHAIN" 2>/dev/null || true
+        fi
     fi
     echo "==> Code-signing $CARGO_BIN with \"$MAHCODE_CODESIGN_IDENTITY\"..."
-    codesign --force -s "$MAHCODE_CODESIGN_IDENTITY" "$CARGO_BIN"
+    codesign --force "${kc_flag[@]}" -s "$MAHCODE_CODESIGN_IDENTITY" "$CARGO_BIN"
 }
 
 # Service control is delegated to the installed binary (`mahcode server ...`),

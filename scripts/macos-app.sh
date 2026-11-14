@@ -27,8 +27,14 @@ load_local_env "$PROJECT_ROOT"
 # local.env) to a stable self-signed or Developer ID identity to avoid that.
 SIGN_ID="${MAHCODE_CODESIGN_IDENTITY:--}"
 # Keychain made by scripts/macos-signing-setup.sh: unlock it with its stored password.
-if [[ -n "${MAHCODE_CODESIGN_KEYCHAIN:-}" && -f "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass" ]]; then
-    security unlock-keychain -p "$(cat "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass")" "$MAHCODE_CODESIGN_KEYCHAIN"
+KEYCHAIN_FLAG=()
+if [[ -n "${MAHCODE_CODESIGN_KEYCHAIN:-}" && -f "$MAHCODE_CODESIGN_KEYCHAIN" ]]; then
+    KEYCHAIN_FLAG=(--keychain "$MAHCODE_CODESIGN_KEYCHAIN")
+    if [[ -f "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass" ]]; then
+        security unlock-keychain -p "$(cat "$(dirname "$MAHCODE_CODESIGN_KEYCHAIN")/kc-pass")" "$MAHCODE_CODESIGN_KEYCHAIN" 2>/dev/null || true
+    else
+        security unlock-keychain -p "" "$MAHCODE_CODESIGN_KEYCHAIN" 2>/dev/null || true
+    fi
 fi
 APP="$OUT_DIR/mahcode.app"
 TARGET="arm64-apple-macos13.0"
@@ -112,7 +118,7 @@ else
 fi
 
 echo "==> Code signing (hardened runtime)"
-codesign --force --deep --options runtime -s "$SIGN_ID" "$APP"
+codesign --force --deep --options runtime "${KEYCHAIN_FLAG[@]}" -s "$SIGN_ID" "$APP"
 echo "==> Signed with: $([[ "$SIGN_ID" == "-" ]] && echo ad-hoc || echo "$SIGN_ID")"
 codesign --verify --strict "$APP"
 
@@ -128,7 +134,7 @@ if [[ "$MAKE_DMG" -eq 1 ]]; then
     ln -s /Applications "$STAGE/Applications"
     rm -f "$DMG"
     hdiutil create -quiet -volname "mahcode" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
-    codesign --force -s "$SIGN_ID" "$DMG"
+    codesign --force "${KEYCHAIN_FLAG[@]}" -s "$SIGN_ID" "$DMG"
     echo "==> Built $DMG ($(du -h "$DMG" | cut -f1))"
 fi
 

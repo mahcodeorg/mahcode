@@ -77,12 +77,35 @@ The Web Inspector is disabled by default. Enable it with
 ## Stop Keychain password prompts after rebuilds
 
 Ad-hoc signing changes the app's signature on every build, so macOS forgets
-"Always Allow" and asks for your login password for stored tokens. Run once,
-in your own terminal:
+"Always Allow" and asks for your login password for stored tokens on every launch.
+In addition, self-signed certificates must be marked as a trusted code-signing root
+within their private keychain, or macOS marks them `CSSMERR_TP_NOT_TRUSTED` and
+refuses to persist Access Control List (ACL) grants.
+
+To set up a permanent, trusted identity:
 
 ```bash
-./scripts/macos-signing-setup.sh   # self-signed "mahcode Local Signing" identity in its own keychain
-./scripts/macos-app.sh --install   # now signed with the stable identity
+./scripts/macos-signing-setup.sh   # creates & trusts "mahcode Local Signing" in its own keychain
+./scripts/macos-app.sh --install   # installs /Applications/mahcode.app signed with the stable identity
 ```
 
-Open mahcode and click **Always Allow** on each prompt one last time.
+Open mahcode and click **Always Allow** on each Keychain prompt one last time. From
+then on, macOS Keychain recognizes the permanent Designated Requirement and reads
+stored tokens silently without prompting.
+
+### Troubleshooting: macOS Sequoia "Device Control and Data Access" loop
+
+On macOS 15+ (Sequoia), macOS may repeatedly show a system modal:
+> *"mahcode" would like to control this Mac and access your data.*
+
+If this prompt recurs even though the toggle in **System Settings → Privacy & Security → Accessibility**
+(labeled *Device Control and Data Access*) is already **ON**:
+
+1. **Why it happens:** macOS TCC stores the exact code requirement (CDHash) from the first time
+   the binary was seen. If the binary was previously ad-hoc signed and later re-signed with a
+   stable identity, macOS detects a signature mismatch against its cached TCC entry (`Failed to
+   match existing code requirement`). Simply toggling the switch does not update the cached hash.
+2. **Fix:** Open **System Settings → Privacy & Security → Accessibility**, select **mahcode**,
+   and click the **`—` (minus)** button at the bottom of the list to delete the stale entry.
+   When mahcode runs next, click **Allow** (or click `+` to add `/Applications/mahcode.app`
+   or `~/.cargo/bin/mahcode` freshly). The new, stable signature is recorded and the loop stops.
