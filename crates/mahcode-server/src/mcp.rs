@@ -310,7 +310,7 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
         .cloned()
         .unwrap_or_default();
 
-    match name {
+    let tool_result = match name {
         "debug_inspect_session" => handle_tool_inspect_session(state, &arguments),
         "debug_inject_message" => handle_tool_inject_message(state, &arguments),
         "debug_cancel_subagent" => handle_tool_cancel_subagent(state, &arguments),
@@ -327,11 +327,36 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
         "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
         other => match crate::mcp_relay_tools::call(state, other, &arguments).await {
             Some(result) => result,
-            None => crate::mcp_automation_tools::call(state, other, &arguments).unwrap_or_else(
-                || Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
-            ),
+            None => match crate::mcp_automation_tools::call(state, other, &arguments) {
+                Some(result) => result,
+                None => return Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+            },
         },
+    };
+
+    Ok(match tool_result {
+        Ok(value) => to_call_tool_result(value),
+        Err((_code, message, _data)) => to_call_tool_error(message),
+    })
+}
+
+fn to_call_tool_result(value: Value) -> Value {
+    let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
+    let mut out = serde_json::json!({
+        "content": [ { "type": "text", "text": text } ],
+        "isError": false,
+    });
+    if value.is_object() {
+        out["structuredContent"] = value; // newer clients use this; older ones ignore it
     }
+    out
+}
+
+fn to_call_tool_error(message: impl Into<String>) -> Value {
+    serde_json::json!({
+        "content": [ { "type": "text", "text": message.into() } ],
+        "isError": true,
+    })
 }
 
 /// Extract a required string argument, or an invalid-params error.

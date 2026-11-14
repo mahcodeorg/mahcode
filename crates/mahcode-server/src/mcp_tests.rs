@@ -117,6 +117,11 @@ fn result_of(resp: &JsonRpcResponse) -> &Value {
     resp.result.as_ref().expect("response carries a result")
 }
 
+fn tool_result_of(resp: &JsonRpcResponse) -> &Value {
+    let result = result_of(resp);
+    result.get("structuredContent").unwrap_or(result)
+}
+
 // ---------------------------------------------------------------------------
 // Protocol methods
 // ---------------------------------------------------------------------------
@@ -348,7 +353,7 @@ fn tools_call_debug_inspect_session() {
         })),
     );
 
-    let result = result_of(&resp);
+    let result = tool_result_of(&resp);
     let session = result
         .get("session")
         .expect("inspect returns session metadata");
@@ -408,7 +413,7 @@ fn tools_call_debug_inspect_session_limits_messages() {
         })),
     );
 
-    let messages = result_of(&resp)
+    let messages = tool_result_of(&resp)
         .get("messages")
         .and_then(Value::as_array)
         .expect("inspect returns message list");
@@ -436,7 +441,7 @@ fn tools_call_debug_inject_message_persists() {
         })),
     );
 
-    let result = result_of(&resp);
+    let result = tool_result_of(&resp);
     assert_eq!(
         result.get("content").and_then(Value::as_str),
         Some("injected user message")
@@ -479,7 +484,7 @@ fn tools_call_debug_inject_message_defaults_role_to_user() {
     );
 
     assert_eq!(
-        result_of(&resp).get("role").and_then(Value::as_str),
+        tool_result_of(&resp).get("role").and_then(Value::as_str),
         Some("user")
     );
     let messages = harness
@@ -511,7 +516,7 @@ fn tools_call_debug_cancel_subagent() {
             "arguments": { "session_id": TEST_SESSION_ID_STR },
         })),
     );
-    let result = result_of(&resp);
+    let result = tool_result_of(&resp);
     assert_eq!(result.get("cancelled").and_then(Value::as_bool), Some(true));
     assert!(
         token.is_cancelled(),
@@ -529,7 +534,7 @@ fn tools_call_debug_cancel_subagent() {
         })),
     );
     assert_eq!(
-        result_of(&resp).get("cancelled").and_then(Value::as_bool),
+        tool_result_of(&resp).get("cancelled").and_then(Value::as_bool),
         Some(false)
     );
 }
@@ -553,7 +558,7 @@ fn unknown_method_returns_method_not_found() {
 fn invalid_arguments_return_invalid_params() {
     let harness = harness();
 
-    // resources/read without a uri.
+    // resources/read without a uri (protocol error).
     let resp = mcp(
         &harness.state,
         "resources/read",
@@ -561,22 +566,11 @@ fn invalid_arguments_return_invalid_params() {
     );
     assert_eq!(resp.error.as_ref().map(|e| e.code), Some(-32602));
 
-    // tools/call without a name.
+    // tools/call without a name (protocol error).
     let resp = mcp(&harness.state, "tools/call", Some(serde_json::json!({})));
     assert_eq!(resp.error.as_ref().map(|e| e.code), Some(-32602));
 
-    // debug_inject_message without content.
-    let resp = mcp(
-        &harness.state,
-        "tools/call",
-        Some(serde_json::json!({
-            "name": "debug_inject_message",
-            "arguments": { "session_id": TEST_SESSION_ID_STR },
-        })),
-    );
-    assert_eq!(resp.error.as_ref().map(|e| e.code), Some(-32602));
-
-    // unknown tool.
+    // unknown tool (protocol error).
     let resp = mcp(
         &harness.state,
         "tools/call",
@@ -587,7 +581,26 @@ fn invalid_arguments_return_invalid_params() {
     );
     assert_eq!(resp.error.as_ref().map(|e| e.code), Some(-32602));
 
-    // invalid session id.
+    // debug_inject_message without content reports tool-level error (isError: true).
+    let resp = mcp(
+        &harness.state,
+        "tools/call",
+        Some(serde_json::json!({
+            "name": "debug_inject_message",
+            "arguments": { "session_id": TEST_SESSION_ID_STR },
+        })),
+    );
+    assert!(resp.error.is_none());
+    let res = result_of(&resp);
+    assert_eq!(res.get("isError").and_then(Value::as_bool), Some(true));
+    assert!(
+        res.pointer("/content/0/text")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("content")
+    );
+
+    // invalid session id reports tool-level error (isError: true).
     let resp = mcp(
         &harness.state,
         "tools/call",
@@ -596,7 +609,15 @@ fn invalid_arguments_return_invalid_params() {
             "arguments": { "session_id": "not-a-uuid" },
         })),
     );
-    assert_eq!(resp.error.as_ref().map(|e| e.code), Some(-32602));
+    assert!(resp.error.is_none());
+    let res = result_of(&resp);
+    assert_eq!(res.get("isError").and_then(Value::as_bool), Some(true));
+    assert!(
+        res.pointer("/content/0/text")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("invalid session_id")
+    );
 }
 
 #[test]
@@ -609,7 +630,84 @@ fn tools_call_debug_inject_message_rejects_invalid_role() {
             "arguments": { "session_id": TEST_SESSION_ID_STR, "content": "hi", "role": "alien" },
         })),
     );
-    assert_eq!(resp.error.as_ref().map(|e| e.code), Some(-32602));
+    assert!(resp.error.is_none());
+    let res = result_of(&resp);
+    assert_eq!(res.get("isError").and_then(Value::as_bool), Some(true));
+    assert!(
+        res.pointer("/content/0/text")
+            .and_then(Value::as_str)
+            .unwrap()
+            .contains("invalid role")
+    );
+}
+
+#[test]
+fn tools_call_conforms_to_call_tool_result_spec() {
+    let harness = harness();
+    let resp = mcp(
+        &harness.state,
+        "tools/call",
+        Some(serde_json::json!({
+            "name": "debug_inspect_session",
+            "arguments": { "session_id": TEST_SESSION_ID_STR },
+        })),
+    );
+
+    assert!(resp.error.is_none());
+    let result = result_of(&resp);
+    assert_eq!(result.get("isError").and_then(Value::as_bool), Some(false));
+    let content = result
+        .get("content")
+        .and_then(Value::as_array)
+        .expect("content is array");
+    assert_eq!(content.len(), 1);
+    assert_eq!(
+        content[0].get("type").and_then(Value::as_str),
+        Some("text")
+    );
+    let text = content[0]
+        .get("text")
+        .and_then(Value::as_str)
+        .expect("text is string");
+    assert!(text.contains(TEST_SESSION_ID_STR));
+    let structured = result
+        .get("structuredContent")
+        .and_then(Value::as_object)
+        .expect("structuredContent is object");
+    assert!(structured.contains_key("session"));
+    assert!(structured.contains_key("messages"));
+}
+
+#[test]
+fn tools_call_tool_level_error_returns_is_error_true() {
+    let harness = harness();
+    let unknown_id = SessionId::new();
+    let resp = mcp(
+        &harness.state,
+        "tools/call",
+        Some(serde_json::json!({
+            "name": "debug_inspect_session",
+            "arguments": { "session_id": unknown_id.to_string() },
+        })),
+    );
+
+    assert!(resp.error.is_none());
+    let result = result_of(&resp);
+    assert_eq!(result.get("isError").and_then(Value::as_bool), Some(true));
+    let content = result
+        .get("content")
+        .and_then(Value::as_array)
+        .expect("content is array");
+    assert_eq!(content.len(), 1);
+    assert_eq!(
+        content[0].get("type").and_then(Value::as_str),
+        Some("text")
+    );
+    let text = content[0]
+        .get("text")
+        .and_then(Value::as_str)
+        .expect("text is string");
+    assert!(text.contains("session not found"));
 }
 
 // ---------------------------------------------------------------------------
@@ -684,7 +782,7 @@ fn tool_wait_for_session_on_idle_returns_immediately() {
         })),
     );
 
-    let res = result_of(&resp);
+    let res = tool_result_of(&resp);
     assert_eq!(
         res.get("session_id").and_then(Value::as_str),
         Some(session_id.to_string().as_str())

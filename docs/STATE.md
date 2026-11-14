@@ -1,6 +1,16 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.39 delivered; daemon runs as a launchd/systemd service (2026-11-14).
+**Current Status:** Phase 10 complete — Unit 10.40 delivered; MCP `tools/call` content wrapping conforming to MCP CallToolResult (2026-11-14).
+
+**Latest Update (2026-11-14):** Unit 10.40 wraps MCP `tools/call` results and tool-level errors into standard `CallToolResult` structures (`content: [{"type": "text", "text": ...}]`, `isError: bool`, `structuredContent`):
+- **MCP Server Protocol (`mahcode-server`)**:
+  - In `crates/mahcode-server/src/mcp.rs`, wrapped all `tools/call` return values into standard `CallToolResult` envelopes with pretty-printed JSON in `content[0].text`, `isError: false`, and preserved `structuredContent` for newer MCP clients (MCP `2025-06-18`+).
+  - Converted tool-level errors (missing tool arguments, invalid IDs, unknown sessions, upstream domain errors) into successful JSON-RPC results with `isError: true` and the error message in `content[0].text`, allowing LLM clients (such as Claude Code) to see error text instead of empty results.
+  - Reserved JSON-RPC `-32602` error responses strictly for protocol issues: missing method, missing `name` parameter, or unknown tool name.
+- **Test Suite Updates**:
+  - Updated `crates/mahcode-server/src/mcp_tests.rs` to verify `structuredContent`, test protocol vs tool-level errors, and added `tools_call_conforms_to_call_tool_result_spec` and `tools_call_tool_level_error_returns_is_error_true`.
+  - Updated `crates/mahcode-server/src/mcp_automation_tools_tests.rs` and `crates/mahcode-server/src/session_ttl_tests.rs` to handle wrapped tool results.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (1,700+ tests passing), `cargo clippy --workspace -- -D warnings`, and file line caps verified.
 
 **Latest Update (2026-11-14):** The daemon now runs as a real OS background service (`mahcode server …`, also `mc server …`):
 - **CLI (`mahcode-cli`)**: New `server install|uninstall|start|stop|restart|status|logs [-f] [-n N]` in `crates/mahcode-cli/src/service/` (`mod.rs`, `env_file.rs`, `sync.rs`, `launchd.rs`, `systemd.rs`, `cmd.rs`, each with a sibling `*_tests.rs`). External commands go through a `Runner` trait, so tests never call `launchctl`/`systemctl`.

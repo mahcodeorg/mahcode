@@ -194,6 +194,7 @@ async fn set_session_ttl_is_routed_through_tools_call() {
     )
     .await;
     assert!(response.error.is_none(), "{:?}", response.error);
+    assert_eq!(response.result.unwrap()["isError"], false);
     assert_eq!(h.state.db.get_session(&root).unwrap().unwrap().ttl_seconds, Some(600));
 }
 

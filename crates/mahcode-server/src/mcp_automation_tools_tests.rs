@@ -11,10 +11,25 @@ async fn tool(state: &crate::AppState, name: &str, arguments: Value) -> Result<V
         params: Some(json!({ "name": name, "arguments": arguments })),
     })
     .await;
-    match response.error {
-        Some(error) => Err((error.code, error.message)),
-        None => Ok(response.result.unwrap()),
+    if let Some(error) = response.error {
+        return Err((error.code, error.message));
     }
+    let result = response.result.expect("response carries a result");
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        let msg = result
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        return Err((crate::mcp::ERR_INVALID_PARAMS, msg));
+    }
+    Ok(result
+        .get("structuredContent")
+        .cloned()
+        .unwrap_or_else(|| result.clone()))
 }
 
 #[tokio::test]
