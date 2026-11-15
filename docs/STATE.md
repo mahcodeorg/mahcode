@@ -1,8 +1,19 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.15 delivered; Multi-Engine Dispatcher (Antigravity & Claude Code), Single-Click Selection, Catalog Pruning, and Mobile Touch Fixes (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.16 delivered; Cross-Device Session Model Normalization & Synchronization Fix (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.15 delivers multi-engine CLI autonomy, mobile and desktop model picker usability, and upstream model catalog lifecycle management:
+**Latest Update (2026-11-15):** Unit 11.16 fixes cross-device session model hydration and validation:
+- **Cross-Device Session Model Validation (`frontend`)**:
+  - In `SessionView.tsx`, updated `pickDefaultModel`'s `isAvailable` validator to parse model effort suffixes (`parseModelEffort(id).baseId`).
+  - Previously, when a session had a model with an effort suffix stored in the database (e.g. `opencode-go/glm-5.3-flash#high`), `models.some((m) => m.id === id)` evaluated to `false` because the catalog contained the base ID `opencode-go/glm-5.3-flash`. This caused other devices (like the Android phone) opening the session to reject the session's model and fall back to their own local storage default (e.g. `Mimo v2.5 pro Low`).
+  - Now, `isAvailable` correctly checks both exact ID and base ID against the catalog, preserving the session's active model across all devices.
+  - In `SessionView.tsx`, updated `modelInfo` and `modelWindow` lookups to resolve base ID, ensuring context window tokens and model metadata are always populated even when effort variants are selected.
+  - In `ModelPicker.tsx`, updated `shortModelName` to check `baseModel` for clean display names.
+- **Verification & Deployment**:
+  - Frontend vitest: 58 test files, 424 tests passing.
+  - Built and deployed fresh Android APK to connected device (`SM-S928B - 17`) via Gradle.
+  - Rebuilt and re-signed macOS native thin client (`/Applications/mahcode.app`).
+  - Committed and pushed cleanly to `main`.
 - **Multi-Engine CLI Autonomous Dispatcher (`mahcode-server`)**:
   - Replaced hardcoded `is_antigravity` checks with generalized `detect_external_engine` and `ExternalEngineKind` enum (`Antigravity`, `ClaudeCode`).
   - Added discovery and turn dispatch for Claude Code CLI (`claude` binary) with automatic conversation resume (`claude:sessionId`) and conversation preamble synchronization alongside Antigravity (`agy:sessionId`).

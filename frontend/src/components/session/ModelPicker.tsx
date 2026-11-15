@@ -30,6 +30,8 @@ export function shortModelName(id: string | null, models: ModelInfo[]): string {
   if (model && model.name !== model.id) return cleanModelName(model.name);
   const parsed = parseModelEffort(id);
   const base = parsed.baseId || id;
+  const baseModel = models.find((m) => m.id === base || parseModelEffort(m.id).baseId === base);
+  if (baseModel && baseModel.name !== baseModel.id) return cleanModelName(baseModel.name);
   return cleanModelName(base.split('/').slice(1).join('/') || base);
 }
 

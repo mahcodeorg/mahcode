@@ -27,13 +27,21 @@ import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { OpenChildContext, type ChildRef } from './tools/subagent';
 import { Transcript } from './Transcript';
+import { parseModelEffort } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
 
 type Dialog = 'help' | 'rename' | 'delete' | null;
 
 function pickDefaultModel(record: SessionRecord | null, models: ModelInfo[], serverId: string): string | null {
-  const available = (id: string | null | undefined) => (id && (models.length === 0 || models.some((m) => m.id === id)) ? id : null);
+  const isAvailable = (id: string | null | undefined): boolean => {
+    if (!id) return false;
+    if (models.length === 0) return true;
+    if (models.some((m) => m.id === id)) return true;
+    const { baseId } = parseModelEffort(id);
+    return Boolean(baseId && models.some((m) => m.id === baseId || parseModelEffort(m.id).baseId === baseId));
+  };
+  const available = (id: string | null | undefined) => (isAvailable(id) ? id! : null);
   return (
     available(record?.selected_model) ??
     available(loadLastModel(browserStore(), serverId)) ??
@@ -129,11 +137,17 @@ export function SessionView({
   const [pickerOpen, setPickerOpen] = useState(false);
   const panel = useTelemetryPanel();
   const chipRef = useRef<HTMLButtonElement>(null);
-  const modelWindow = models.find((m) => m.id === model)?.contextWindowTokens ?? null;
+  const modelInfo = models.find(
+    (m) =>
+      m.id === model ||
+      (model &&
+        (m.id === parseModelEffort(model).baseId ||
+          parseModelEffort(m.id).baseId === parseModelEffort(model).baseId)),
+  );
+  const modelWindow = modelInfo?.contextWindowTokens ?? null;
   const view = useMemo(() => contextView(state.lastInputTokens, modelWindow, live.compaction), [state.lastInputTokens, modelWindow, live.compaction]);
 
   const columnRef = useRef<HTMLDivElement>(null);
-  const modelInfo = models.find((m) => m.id === model);
   const overview = useSessionOverview({
     api,
     serverId: server.id,
