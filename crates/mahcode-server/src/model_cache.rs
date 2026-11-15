@@ -214,9 +214,7 @@ pub fn spawn_hourly_model_refresh(
             let fresh = run_discovery().await;
             if !fresh.is_empty() {
                 if let Ok(mut map) = discovered_models.write() {
-                    for (id, model) in &fresh {
-                        map.insert(id.clone(), model.clone());
-                    }
+                    *map = fresh;
                     if let Err(e) = persist_cached_models(&cache_path, &map) {
                         tracing::warn!(error = %e, "failed to persist hourly model catalog cache");
                     } else {

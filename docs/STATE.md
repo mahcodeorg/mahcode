@@ -1,8 +1,26 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.12 delivered; Instant Single-Click Model Selection, Dynamic Reasoning Fallbacks & Automatic Catalog Polling (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.15 delivered; Multi-Engine Dispatcher (Antigravity & Claude Code), Single-Click Selection, Catalog Pruning, and Mobile Touch Fixes (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.12 addresses instant model selection, reasoning picker availability guarantees, and live model revalidation:
+**Latest Update (2026-11-15):** Unit 11.15 delivers multi-engine CLI autonomy, mobile and desktop model picker usability, and upstream model catalog lifecycle management:
+- **Multi-Engine CLI Autonomous Dispatcher (`mahcode-server`)**:
+  - Replaced hardcoded `is_antigravity` checks with generalized `detect_external_engine` and `ExternalEngineKind` enum (`Antigravity`, `ClaudeCode`).
+  - Added discovery and turn dispatch for Claude Code CLI (`claude` binary) with automatic conversation resume (`claude:sessionId`) and conversation preamble synchronization alongside Antigravity (`agy:sessionId`).
+  - Strict fallback to native LLM execution (`SessionRunner`) for all standard provider models (`opencode-go/*`, `wirellm/*`, `anthropic/*`).
+- **Catalog Stale Model Pruning (`mahcode-server`)**:
+  - In `daemon.rs` and `model_cache.rs`, replaced append-only insertions (`for model in fresh { map.insert(...) }`) with atomic map replacement (`*map = fresh;`).
+  - Guarantees models decommissioned or removed upstream (such as deleted OpenCode or WireLLM models) are pruned from both daemon memory and `model_catalog_cache.json`.
+- **Single-Click Selection & Mobile Touch Scrolling (`frontend`)**:
+  - In `ModelPicker.tsx` and `ReasoningPicker.tsx`, removed `onMouseDown` and `onPointerDown` with `preventDefault()`, which were interfering with browser click events, search input blurring, and touch scroll gestures.
+  - Standardized on native `onClick` for reliable single-click model selection across macOS app (WKWebView), desktop browsers, and Android touch taps.
+  - Added `touch-pan-y overscroll-contain` to the popover list container and expanded mobile bottom sheet max-height to `85dvh`.
+  - In `ModelPicker.tsx`, ensured selecting any reasoning-capable model automatically defaults to `high` (or `available[0]`) so the `ReasoningPicker` chip immediately renders in the composer bar.
+- **Verification & Deployment**:
+  - Built and deployed fresh Android APK to connected device (`SM-S928B - 17`) via Gradle.
+  - Rebuilt and re-signed macOS native thin client (`/Applications/mahcode.app`).
+  - `cargo check --workspace` (0 errors), `cargo test --workspace` (all tests passing), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings).
+  - All files strictly < 1,000 lines.
+  - Local daemon and `mc` binary rebuilt and running at PID 98307.
 - **Instant Single-Click Model Selection (`frontend`)**:
   - Bound `onPointerDown={(e) => { e.preventDefault(); choose(model.id); }}` on `ModelPicker` options.
   - Fixes blur layout shift between `mousedown` and `mouseup` caused by the search `<input>` losing focus, ensuring options are chosen on the very first click without requiring a double-click.

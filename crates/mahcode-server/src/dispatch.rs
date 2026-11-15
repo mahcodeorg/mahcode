@@ -379,13 +379,13 @@ pub(crate) async fn dispatch_turn_locked(
         .clone()
         .or_else(|| session_record.selected_model.clone());
 
-    let is_antigravity = if let Some(ref m) = requested_model {
-        m.starts_with("antigravity")
-    } else {
-        crate::dispatch_external::is_external_agent(&session_record.agent)
-    };
+    let external_engine = crate::dispatch_external::detect_external_engine(
+        model.as_deref(),
+        &session_record.agent,
+        session_record.selected_model.as_deref(),
+    );
 
-    if is_antigravity {
+    if let Some(engine) = external_engine {
         let selected_model = requested_model;
         if let Some(ref m) = selected_model {
             let _ = state.db.update_session_selected_model(&session_id, Some(m));
@@ -405,6 +405,7 @@ pub(crate) async fn dispatch_turn_locked(
             &workspace_root,
             &user_content,
             selected_model.as_deref(),
+            engine,
         )
         .await;
         return;

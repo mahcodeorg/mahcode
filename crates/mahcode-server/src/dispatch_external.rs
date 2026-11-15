@@ -29,10 +29,108 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use crate::AppState;
 use crate::db::{SessionRecord, ToolCallRecord};
 
+/// Supported external CLI autonomous engines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalEngineKind {
+    Antigravity,
+    ClaudeCode,
+}
+
+impl ExternalEngineKind {
+    pub fn binary_name(&self) -> &str {
+        match self {
+            Self::Antigravity => "agy",
+            Self::ClaudeCode => "claude",
+        }
+    }
+
+    pub fn prefix(&self) -> &str {
+        match self {
+            Self::Antigravity => "agy:",
+            Self::ClaudeCode => "claude:",
+        }
+    }
+}
+
+/// Locates the `claude` CLI binary if installed.
+pub fn find_claude_binary() -> Option<std::path::PathBuf> {
+    if let Ok(path) = std::env::var("MAHCODE_CLAUDE_BIN") {
+        let p = std::path::PathBuf::from(path);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let candidate = dir.join("claude");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    if let Some(home) = std::env::var("HOME").ok().map(std::path::PathBuf::from) {
+        let candidate = home.join(".local/bin/claude");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    for standard in ["/usr/local/bin/claude", "/opt/homebrew/bin/claude"] {
+        let candidate = std::path::PathBuf::from(standard);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Detects if the current turn should be handled by an external engine.
+pub fn detect_external_engine(
+    model: Option<&str>,
+    agent: &str,
+    session_model: Option<&str>,
+) -> Option<ExternalEngineKind> {
+    if let Some(m) = model {
+        let lower = m.to_ascii_lowercase();
+        if lower.starts_with("antigravity/") || lower.starts_with("agy/") {
+            return Some(ExternalEngineKind::Antigravity);
+        }
+        if lower.starts_with("claude-code/") || lower.starts_with("claude-cli/") {
+            return Some(ExternalEngineKind::ClaudeCode);
+        }
+        // Explicit native model requested (e.g. opencode-go, wirellm, anthropic, openai)
+        return None;
+    }
+
+    if let Some(sm) = session_model {
+        let lower = sm.to_ascii_lowercase();
+        if lower.starts_with("antigravity/") || lower.starts_with("agy/") {
+            return Some(ExternalEngineKind::Antigravity);
+        }
+        if lower.starts_with("claude-code/") || lower.starts_with("claude-cli/") {
+            return Some(ExternalEngineKind::ClaudeCode);
+        }
+    }
+
+    let lower_agent = agent.to_ascii_lowercase();
+    if lower_agent == "antigravity" || lower_agent == "agy" || lower_agent.starts_with("antigravity-") {
+        return Some(ExternalEngineKind::Antigravity);
+    }
+    if lower_agent == "claude-code" || lower_agent == "claude-cli" || lower_agent.starts_with("claude-code-") {
+        return Some(ExternalEngineKind::ClaudeCode);
+    }
+
+    None
+}
+
 /// Returns true if the given agent name should be dispatched via an external engine.
 pub fn is_external_agent(agent: &str) -> bool {
     let lower = agent.to_ascii_lowercase();
-    lower == "antigravity" || lower == "agy" || lower.starts_with("antigravity-")
+    lower == "antigravity"
+        || lower == "agy"
+        || lower.starts_with("antigravity-")
+        || lower == "claude-code"
+        || lower == "claude-cli"
+        || lower.starts_with("claude-code-")
 }
 
 /// Parsed event from an external engine's NDJSON stream.
@@ -180,7 +278,7 @@ pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
     }
 }
 
-/// Execute a turn using an external engine CLI (`agy`).
+/// Execute a turn using an external engine CLI (`agy` or `claude`).
 pub fn dispatch_external_turn(
     state: AppState,
     session_id: SessionId,
@@ -188,6 +286,7 @@ pub fn dispatch_external_turn(
     workspace_root: &Path,
     user_prompt: &str,
     model: Option<&str>,
+    engine: ExternalEngineKind,
 ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
     let session_record = session_record.clone();
     let workspace_root = workspace_root.to_path_buf();
@@ -235,16 +334,20 @@ pub fn dispatch_external_turn(
     let start_time = Instant::now();
 
     // 2. Prepare command
-    let agy_bin = crate::antigravity_discovery::find_agy_binary()
-        .unwrap_or_else(|| std::path::PathBuf::from("agy"));
-    let mut cmd = tokio::process::Command::new(agy_bin);
+    let bin = match engine {
+        ExternalEngineKind::Antigravity => crate::antigravity_discovery::find_agy_binary()
+            .unwrap_or_else(|| std::path::PathBuf::from("agy")),
+        ExternalEngineKind::ClaudeCode => find_claude_binary()
+            .unwrap_or_else(|| std::path::PathBuf::from("claude")),
+    };
+    let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
 
-    // Check if this session is linked to an existing Antigravity conversation
+    // Check if this session is linked to an existing external conversation
     let existing_conv_id = session_record
         .opencode_session_id
         .as_deref()
-        .and_then(|id| id.strip_prefix("agy:"))
+        .and_then(|id| id.strip_prefix(engine.prefix()))
         .or_else(|| {
             // Also allow matching if session title is a valid UUID
             session_record
@@ -254,7 +357,14 @@ pub fn dispatch_external_turn(
         });
 
     if let Some(conv_id) = existing_conv_id {
-        cmd.arg("--conversation").arg(conv_id);
+        match engine {
+            ExternalEngineKind::Antigravity => {
+                cmd.arg("--conversation").arg(conv_id);
+            }
+            ExternalEngineKind::ClaudeCode => {
+                cmd.arg("--resume").arg(conv_id);
+            }
+        }
     }
 
     let effective_prompt = if existing_conv_id.is_none() {
@@ -298,7 +408,14 @@ pub fn dispatch_external_turn(
     cmd.arg("--dangerously-skip-permissions");
 
     if let Some(m) = model {
-        let stripped = m.strip_prefix("antigravity/").unwrap_or(m);
+        let stripped = match engine {
+            ExternalEngineKind::Antigravity => {
+                m.strip_prefix("antigravity/").or_else(|| m.strip_prefix("agy/")).unwrap_or(m)
+            }
+            ExternalEngineKind::ClaudeCode => {
+                m.strip_prefix("claude-code/").or_else(|| m.strip_prefix("claude-cli/")).unwrap_or(m)
+            }
+        };
         if stripped != "default" && !stripped.is_empty() {
             if let Some((model_name, effort)) = stripped.split_once(':').or_else(|| stripped.split_once('#')) {
                 cmd.arg("--model").arg(format!("{model_name}-{effort}"));
@@ -315,7 +432,8 @@ pub fn dispatch_external_turn(
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => {
-            tracing::error!(%session_id, error = %err, "failed to spawn external engine 'agy'");
+            let bin_name = engine.binary_name();
+            tracing::error!(%session_id, error = %err, binary = %bin_name, "failed to spawn external engine");
             let _ = state
                 .db
                 .finish_session_run(&session_id, SessionStatus::Faulted, "spawn_failed");
@@ -326,7 +444,7 @@ pub fn dispatch_external_turn(
             crate::dispatch::publish_error(
                 &state.event_bus,
                 session_id,
-                format!("failed to start external agent 'agy': {err}. Make sure 'agy' is installed in your PATH."),
+                format!("failed to start external agent '{bin_name}': {err}. Make sure '{bin_name}' is installed in your PATH."),
             );
             clean_up_active_controls(&state, session_id);
             return;
@@ -432,11 +550,11 @@ pub fn dispatch_external_turn(
                                     if let Some(ref cid) = conversation_id {
                                         let _ = state
                                             .db
-                                             .update_session_opencode_id(&session_id, &format!("agy:{cid}"));
+                                             .update_session_opencode_id(&session_id, &format!("{}{cid}", engine.prefix()));
                                     }
                                 }
                                 ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
-                                    let tool_call_id = format!("agy-{step_index}");
+                                    let tool_call_id = format!("{}-{step_index}", engine.binary_name());
                                     recorded_tool_calls.push(ToolCall {
                                         id: tool_call_id.clone(),
                                         name: tool_name.clone(),
@@ -463,7 +581,7 @@ pub fn dispatch_external_turn(
                                     });
                                 }
                                 ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
-                                    let tool_call_id = format!("agy-{step_index}");
+                                    let tool_call_id = format!("{}-{step_index}", engine.binary_name());
                                     let args = recorded_tool_calls
                                         .iter()
                                         .find(|t| t.id == tool_call_id)

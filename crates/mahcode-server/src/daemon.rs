@@ -308,9 +308,7 @@ pub async fn start_server(
         let fresh = crate::model_cache::run_discovery().await;
         if !fresh.is_empty() {
             if let Ok(mut map) = bg_discovered.write() {
-                for (id, model) in fresh {
-                    map.insert(id, model);
-                }
+                *map = fresh;
                 if let Err(e) = crate::model_cache::persist_cached_models(&bg_cache_path, &map) {
                     tracing::warn!(error = %e, "failed to persist discovered models to cache");
                 }

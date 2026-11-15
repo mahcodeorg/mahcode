@@ -99,7 +99,7 @@ export function Popover({
           ref={panelRef}
           role="dialog"
           aria-label={label}
-          className={`${surface} pb-safe absolute inset-x-0 bottom-0 max-h-[70dvh] rounded-t-2xl`}
+          className={`${surface} pb-safe absolute inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl overflow-hidden`}
         >
           {children}
         </div>

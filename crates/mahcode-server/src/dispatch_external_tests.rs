@@ -6,9 +6,57 @@ fn test_is_external_agent() {
     assert!(is_external_agent("Antigravity"));
     assert!(is_external_agent("agy"));
     assert!(is_external_agent("antigravity-review"));
+    assert!(is_external_agent("claude-code"));
+    assert!(is_external_agent("claude-cli"));
     assert!(!is_external_agent("coder"));
     assert!(!is_external_agent("rust-coder"));
-    assert!(!is_external_agent("claude"));
+}
+
+#[test]
+fn test_detect_external_engine() {
+    // 1. Antigravity via model
+    assert_eq!(
+        detect_external_engine(Some("antigravity/gemini-3.8-flash"), "coder", None),
+        Some(ExternalEngineKind::Antigravity)
+    );
+    assert_eq!(
+        detect_external_engine(Some("agy/default"), "coder", None),
+        Some(ExternalEngineKind::Antigravity)
+    );
+
+    // 2. Claude Code via model
+    assert_eq!(
+        detect_external_engine(Some("claude-code/claude-3-7-sonnet"), "coder", None),
+        Some(ExternalEngineKind::ClaudeCode)
+    );
+    assert_eq!(
+        detect_external_engine(Some("claude-cli/sonnet"), "coder", None),
+        Some(ExternalEngineKind::ClaudeCode)
+    );
+
+    // 3. Native provider models win even if session agent is external
+    assert_eq!(
+        detect_external_engine(Some("opencode-go/deepseek-v4.1-flash"), "antigravity", Some("antigravity/default")),
+        None
+    );
+    assert_eq!(
+        detect_external_engine(Some("wirellm/main"), "claude-code", Some("claude-code/default")),
+        None
+    );
+
+    // 4. Fallback to session agent when model is None
+    assert_eq!(
+        detect_external_engine(None, "antigravity", None),
+        Some(ExternalEngineKind::Antigravity)
+    );
+    assert_eq!(
+        detect_external_engine(None, "claude-code", None),
+        Some(ExternalEngineKind::ClaudeCode)
+    );
+    assert_eq!(
+        detect_external_engine(None, "coder", None),
+        None
+    );
 }
 
 #[test]

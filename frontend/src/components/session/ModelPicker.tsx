@@ -92,7 +92,7 @@ export function ModelPicker({
       const { effort } = parseModelEffort(value);
       if (effort && available.includes(effort)) {
         resolved = resolveModelForEffort(id, effort, models);
-      } else if (effort) {
+      } else {
         const fallback = available.includes('high') ? 'high' : (available[0] ?? 'medium');
         resolved = resolveModelForEffort(id, fallback, models);
       }
@@ -188,7 +188,7 @@ export function ModelPicker({
                 className="min-h-[40px] w-full rounded-lg bg-bg pl-9 pr-3 text-[16px] placeholder:text-faint focus:outline-none sm:text-sm"
               />
             </div>
-            <div ref={listRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1" role="listbox" aria-label="Models">
+            <div ref={listRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1 overscroll-contain touch-pan-y" role="listbox" aria-label="Models">
               {groups.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted">No models</p>}
               {groups.map(([provider, list]) => (
                 <div key={provider} className="py-1" role="group" aria-label={provider}>
@@ -199,16 +199,6 @@ export function ModelPicker({
                       type="button"
                       role="option"
                       aria-selected={isCurrentModelSelected(model.id)}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        choose(model.id);
-                      }}
-                      onPointerDown={(e) => {
-                        if (e.pointerType !== 'mouse') {
-                          e.preventDefault();
-                          choose(model.id);
-                        }
-                      }}
                       onClick={() => choose(model.id)}
                       className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
                     >
