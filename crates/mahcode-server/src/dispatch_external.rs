@@ -188,7 +188,9 @@ pub async fn dispatch_external_turn(
     let start_time = Instant::now();
 
     // 2. Prepare command
-    let mut cmd = tokio::process::Command::new("agy");
+    let agy_bin = crate::antigravity_discovery::find_agy_binary()
+        .unwrap_or_else(|| std::path::PathBuf::from("agy"));
+    let mut cmd = tokio::process::Command::new(agy_bin);
     cmd.current_dir(workspace_root);
     cmd.arg("-p").arg(user_prompt);
     cmd.arg("--output-format").arg("stream-json");
@@ -198,7 +200,12 @@ pub async fn dispatch_external_turn(
     if let Some(m) = model {
         let stripped = m.strip_prefix("antigravity/").unwrap_or(m);
         if stripped != "default" && !stripped.is_empty() {
-            cmd.arg("--model").arg(stripped);
+            if let Some((model_name, effort)) = stripped.split_once(':') {
+                cmd.arg("--model").arg(model_name);
+                cmd.arg("--effort").arg(effort);
+            } else {
+                cmd.arg("--model").arg(stripped);
+            }
         }
     }
 

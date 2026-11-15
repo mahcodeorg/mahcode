@@ -639,25 +639,6 @@ pub fn handle_get_models(
         }));
     }
 
-    let antigravity_models = [
-        ("antigravity/default", "Antigravity (Default)", 1_000_000),
-        ("antigravity/gemini-3.8-flash", "Antigravity Gemini 3.8 Flash", 1_000_000),
-        ("antigravity/gemini-4-argon", "Antigravity Gemini 4 Argon", 1_000_000),
-        ("antigravity/claude-sonnet-5-5", "Antigravity Claude Sonnet 5.5", 200_000),
-    ];
-    for (id, name, ctx) in antigravity_models {
-        if provider_filter.is_none_or(|pf| pf.eq_ignore_ascii_case("antigravity")) {
-            models.push(serde_json::json!({
-                "id": id,
-                "provider": "antigravity",
-                "name": name,
-                "status": "available",
-                "is_default": state.default_model.as_deref() == Some(id),
-                "context_window_tokens": Some(ctx)
-            }));
-        }
-    }
-
     Ok(serde_json::json!({
         "models": models,
         "count": models.len(),

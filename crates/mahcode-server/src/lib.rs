@@ -54,6 +54,7 @@ mod db_recovery;
 pub mod dispatch;
 pub mod dispatch_compact;
 pub mod dispatch_external;
+pub mod antigravity_discovery;
 mod dispatch_provider;
 pub mod error;
 pub mod mcp;

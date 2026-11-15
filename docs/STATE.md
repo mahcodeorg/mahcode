@@ -1,8 +1,23 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.2 delivered; Antigravity model discovery, MCP `get_models` integration, and native vector icon in ModelPicker and Sidebar (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.3 delivered; Dynamic Antigravity detection, non-blocking model discovery from `agy models` (effort levels), and real official SVG icon asset (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.2 completes Antigravity integration across REST, MCP, and Web/macOS UI:
+**Latest Update (2026-11-15):** Unit 11.3 delivers automatic Antigravity detection, non-blocking dynamic model & effort discovery, and the official Google Antigravity SVG asset:
+- **Automatic Detection & Dynamic Discovery (`mahcode-server`)**:
+  - Added `crates/mahcode-server/src/antigravity_discovery.rs` (+ `antigravity_discovery_tests.rs`).
+  - Detects if `agy` is installed by searching `$PATH`, `~/.local/bin/agy`, `/usr/local/bin/agy`, and `/opt/homebrew/bin/agy`.
+  - Discovers models dynamically from `agy models` (non-blocking, async background scan with a 5s timeout).
+  - Automatically parses all models and reasoning effort variants (e.g., `gemini-3.8-flash-high`, `gemini-3.8-flash-medium`, `gemini-3.8-flash-low`, `gemini-4-argon-high`, `claude-sonnet-5-5-high`, `gpt-oss-120b-medium`, etc.).
+  - Completely removed hardcoded Antigravity models from `routes.rs` and `mcp_tools.rs`: models are loaded asynchronously into `state.discovered_models` in memory and persisted into `model_catalog_cache.json`.
+  - Zero blocking I/O on UI or REST/MCP requests; non-installed environments show zero Antigravity models without warnings.
+- **Model & Effort Dispatch (`mahcode-server`)**:
+  - Updated `dispatch_external.rs` to parse model and effort specifications (`model-effort` slug or `model:effort` syntax) and dispatch to `agy --model <model> [--effort <effort>]`.
+- **Official Google Antigravity SVG Icon Asset (`frontend`)**:
+  - Copied official Google Antigravity vector icon (`~/Downloads/google-antigravity-icon.svg`) to `frontend/src/assets/google-antigravity-icon.svg`.
+  - Updated `AntigravityIcon.tsx` to render the official high-fidelity SVG asset across all model pickers, headers, and sidebar session rows.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (445 tests passing), `cargo clippy --workspace -- -D warnings`, line caps (<1,000 lines), frontend vitest (415 passing), and live test of `antigravity/gemini-3.8-flash-high` via `send_message`.
+
+**Previous Update (2026-11-15):** Unit 11.2 completes Antigravity integration across REST, MCP, and Web/macOS UI:
 - **Model Discovery & Catalog (`mahcode-server`)**:
   - Registered Antigravity models (`antigravity/default`, `antigravity/gemini-3.8-flash`, `antigravity/gemini-4-argon`, `antigravity/claude-sonnet-5-5`) in `GET /api/models` (`routes.rs`) and `get_models` MCP tool (`mcp_tools.rs`).
   - Allows UI selectors and picker popovers to filter and match models when typing "ant" with full metadata (context window, provider, model ID).
