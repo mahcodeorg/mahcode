@@ -36,6 +36,7 @@ use crate::routes_web;
 pub use crate::routes_web::{normalized_search_results, normalized_web_fetch_response};
 use crate::web_provider::WebProvider;
 use crate::ws::ws_handler;
+use crate::antigravity_quota::QuotaSnapshot;
 use crate::{
     Database, MessageRecord, ProjectRecord, SessionRecord, TranscriptEntry,
     TranscriptManager, assets::static_handler, permissions::PermissionCoordinator,
@@ -89,6 +90,8 @@ pub struct AppState {
     pub web_provider: Arc<WebProvider>,
     /// Relay client (remote access through `mahcode relay-server`).
     pub relay: crate::relay_client::RelayHandle,
+    /// Antigravity quota cache (in-process, account-wide, 60s TTL).
+    pub antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache,
 }
 
 impl AppState {
@@ -280,6 +283,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/web/fetch", post(routes_web::web_fetch))
         .route("/api/web/crawl", post(routes_web::web_crawl))
         .route("/api/web/screenshot", post(routes_web::web_screenshot))
+        .route("/api/antigravity/quota", get(get_antigravity_quota))
         .route("/api/agents", get(crate::routes_catalog::list_agents))
         .route("/api/skills", get(crate::routes_catalog::list_skills))
         .route("/api/ws", get(ws_handler))
@@ -368,6 +372,14 @@ async fn health() -> impl IntoResponse {
 pub struct HealthResponse {
     pub status: String,
     pub version: String,
+}
+
+/// `GET /api/antigravity/quota` — Antigravity language-server quota snapshot.
+async fn get_antigravity_quota(
+    State(state): State<AppState>,
+) -> Result<Json<QuotaSnapshot>, ServerError> {
+    let snapshot = state.antigravity_quota.get().await;
+    Ok(Json(snapshot))
 }
 
 // ---------------------------------------------------------------------------

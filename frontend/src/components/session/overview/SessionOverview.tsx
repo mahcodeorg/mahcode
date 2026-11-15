@@ -20,6 +20,8 @@ import { Popover } from '../../ui/Popover';
 import { Spinner } from '../../ui/primitives';
 import type { ChildRef } from '../tools/subagent';
 import { OverviewCard, type OverviewData } from './OverviewCard';
+import { useQuota } from '../../../session/useQuota';
+import type { MahcodeSocket } from '../../../api/ws';
 
 function storage(): Storage | null {
   try {
@@ -61,19 +63,25 @@ function jumpTo(callId: string) {
  */
 export function useSessionOverview({
   api,
+  socket,
   serverId,
   sessionId,
   items,
   modelLabel,
+  selectedModel,
   context,
   columnRef,
   onOpenChild,
 }: {
   api: ApiClient;
+  /** WebSocket for reconnect-triggered quota refetches. */
+  socket?: MahcodeSocket;
   serverId: string;
   sessionId: string;
   items: TranscriptItem[];
   modelLabel: string | null;
+  /** Currently selected model id (used to gate the Antigravity quota section). */
+  selectedModel: string | null | undefined;
   context: ContextView;
   columnRef: RefObject<HTMLElement>;
   onOpenChild: (ref: ChildRef) => void;
@@ -84,12 +92,21 @@ export function useSessionOverview({
   const [popoverOpen, setPopoverOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const mcp = useSessionMcp(api, serverId, sessionId);
+  const quota = useQuota({ api, socket, selectedModel });
 
   useEffect(() => setPopoverOpen(false), [sessionId, mode]);
 
   const changes = useMemo(() => sessionChanges(items), [items]);
   const subagents = useMemo(() => subagentEntries(items), [items]);
-  const data: OverviewData = { changes, subagents, mcp, modelLabel, context };
+  const data: OverviewData = {
+    changes,
+    subagents,
+    mcp,
+    modelLabel,
+    context,
+    selectedModel: selectedModel ?? null,
+    quota: { snapshot: quota.state.snapshot, stale: quota.state.stale },
+  };
   const running = subagents.some((s) => s.state === 'running');
   const mcpFailed = (mcp.data ?? []).some((s) => mcpRow(s).kind === 'failed');
 

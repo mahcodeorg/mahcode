@@ -63,6 +63,7 @@ fn test_state() -> (AppState, EventBus) {
         event_bus: event_bus.clone(),
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+        antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
     };
     (state, event_bus)
 }

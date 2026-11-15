@@ -15,6 +15,7 @@ use axum::serve;
 use tokio::net::TcpListener;
 
 use crate::{
+    antigravity_quota::AntigravityQuotaCache,
     Database, ServerError, TranscriptManager,
     routes::{AppState, build_router_with_cors},
     web_provider::WebProvider,
@@ -341,6 +342,7 @@ pub async fn start_server(
                 "Web tools are disabled because the daemon is not bound to a loopback address.",
             )
         }),
+        antigravity_quota: AntigravityQuotaCache::new(),
     };
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;

@@ -373,3 +373,34 @@ export interface McpServerStatus {
   source: string;
   status: string;
 }
+
+// ---------------------------------------------------------------------------
+// Antigravity quota (`GET /api/antigravity/quota`, see the daemon's
+// antigravity quota route). Returns `available:false` with an empty `groups`
+// when no Antigravity language server is running and there is no cached data.
+// Consumers should render nothing when `!available` — this is a nice-to-have
+// meter, not an error.
+export interface AntigravityBucket {
+  bucketId: string;
+  displayName: string;
+  description?: string | null;
+  /** `weekly`, `5h`, … — used to derive a short row label. */
+  window: string;
+  /** Fraction of the limit remaining, 0..1. */
+  remainingFraction: number;
+  resetTime: Timestamp;
+}
+
+export interface AntigravityGroup {
+  displayName: string;
+  description?: string | null;
+  buckets: AntigravityBucket[];
+}
+
+export interface AntigravityQuotaSnapshot {
+  available: boolean;
+  stale: boolean;
+  fetchedAt?: Timestamp | null;
+  error: string | null;
+  groups: AntigravityGroup[];
+}

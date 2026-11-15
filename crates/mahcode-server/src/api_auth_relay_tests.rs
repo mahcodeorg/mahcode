@@ -33,6 +33,7 @@ fn state(directory: &TempDir, relay: RelayHandle) -> AppState {
         event_bus: Default::default(),
         relay,
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+        antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
     }
 }
 

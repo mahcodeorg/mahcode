@@ -21,6 +21,7 @@ import type {
 } from './automationTypes';
 import type {
   AgentEntry,
+  AntigravityQuotaSnapshot,
   AttachmentRecord,
   CancelResponse,
   CreateProjectRequest,
@@ -264,5 +265,10 @@ export class ApiClient {
 
   previewSchedule(schedule: Schedule): Promise<SchedulePreview> {
     return this.request('POST', '/api/automations/preview', { schedule });
+  }
+
+  /** Current Antigravity quota snapshot. Plain GET; works over relay transport automatically. */
+  getAntigravityQuota(): Promise<AntigravityQuotaSnapshot> {
+    return this.request('GET', '/api/antigravity/quota');
   }
 }

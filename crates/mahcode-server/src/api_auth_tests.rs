@@ -33,6 +33,7 @@ async fn local_versioned_api_is_protected_while_legacy_api_and_static_routes_wor
         event_bus: Default::default(),
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+        antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
     };
     let router = build_router_with_api_security(state, Some("a-secure-token".into()), false);
     let unauthorized = router
@@ -170,6 +171,7 @@ async fn unconfigured_loopback_api_token_disables_only_the_versioned_api() {
         event_bus: Default::default(),
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+        antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
     };
     let router = build_router_with_api_security(state, None, false);
     let protected = router
@@ -216,6 +218,7 @@ async fn remote_policy_protects_legacy_api_routes_as_well() {
         event_bus: Default::default(),
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+        antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
     };
     let router = build_router_with_api_security(state, Some("remote-token".into()), true);
     let unauthorized = router

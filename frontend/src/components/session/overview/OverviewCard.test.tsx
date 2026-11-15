@@ -22,6 +22,8 @@ const data = (over: Partial<OverviewData> = {}): OverviewData => ({
     reload: () => undefined, refresh: () => undefined,
   },
   modelLabel: 'Claude Sonnet',
+  selectedModel: 'claude-sonnet-5-5',
+  quota: null,
   context: contextView(42_000, 200_000, null),
   ...over,
 });
@@ -94,5 +96,74 @@ describe('OverviewCard', () => {
     );
     expect(html).toContain('Checking…');
     expect(html).not.toContain('Check now');
+  });
+
+  describe('Antigravity quota section', () => {
+    const antigravityData = (snapshot: any, stale = false) =>
+      data({
+        modelLabel: 'Gemini 3.8 Flash',
+        selectedModel: 'antigravity/gemini-3.8-flash-high',
+        quota: { snapshot, stale },
+      });
+
+    const quotaSnapshot = (available = true): any => ({
+      available,
+      stale: false,
+      fetchedAt: '2026-11-15T20:00:00Z',
+      error: null,
+      groups: [
+        {
+          displayName: 'Gemini Models',
+          description: 'Models within this group: Gemini 4 Hydrogen, Gemini 3.8 Flash',
+          buckets: [
+            {
+              bucketId: 'gemini-weekly',
+              displayName: 'Weekly Limit Remaining',
+              description: 'You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours.',
+              window: 'weekly',
+              remainingFraction: 0.62386996,
+              resetTime: '2026-11-21T14:45:20Z',
+            },
+            {
+              bucketId: 'gemini-5h',
+              displayName: 'Five Hour Limit Remaining',
+              description: '...refresh in 1 hour, 38 minutes.',
+              window: '5h',
+              remainingFraction: 0.19619854,
+              resetTime: '2026-11-15T22:47:13Z',
+            },
+          ],
+        },
+      ],
+    });
+
+    it('is hidden for a non-antigravity model', () => {
+      const html = render(data({ selectedModel: 'claude-sonnet-5-5', quota: null }));
+      expect(html).not.toContain('Antigravity quota');
+    });
+
+    it('is hidden when available is false (no error state)', () => {
+      const html = render(antigravityData({ ...quotaSnapshot(false), groups: [] }));
+      expect(html).not.toContain('Antigravity quota');
+      expect(html).not.toContain('error');
+      expect(html).not.toContain('Couldn’t');
+    });
+
+    it('shows per-bucket rows for an antigravity model', () => {
+      const html = render(antigravityData(quotaSnapshot()));
+      expect(html).toContain('Antigravity quota');
+      expect(html).toContain('Gemini Models');
+      expect(html).toContain('Weekly Limit Remaining');
+      expect(html).toContain('Five Hour Limit Remaining');
+      expect(html).toContain('You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours.');
+      expect(html).toContain('62%');
+      expect(html).toContain('20%');
+      expect(html).not.toContain('cached');
+    });
+
+    it('shows a subtle cached hint when stale', () => {
+      const html = render(antigravityData(quotaSnapshot(), true));
+      expect(html).toContain('cached');
+    });
   });
 });

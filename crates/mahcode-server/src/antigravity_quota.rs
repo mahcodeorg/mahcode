@@ -1,0 +1,481 @@
+//! Antigravity quota meter backend.
+//!
+//! Discovers the local Antigravity `language_server` sidecar, reads its
+//! ephemeral HTTPS port and CSRF token from the process command line, and
+//! polls `RetrieveUserQuotaSummary` over loopback HTTPS using a self-signed
+//! certificate (verification disabled for this loopback request only).
+//! Results are kept in an in-process [`AntigravityQuotaCache`] with a 60s TTL
+//! and stale-while-revalidate behavior.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use chrono::{DateTime, SecondsFormat, Utc};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// How long a successful quota fetch is considered fresh.
+const QUOTA_TTL: Duration = Duration::from_secs(60);
+
+/// How long to wait before retrying a failed discovery when there is no
+/// last-known-good value to fall back to.
+const DISCOVERY_FAILED_RETRY: Duration = Duration::from_secs(30);
+
+/// JSON-RPC method invoked on the language server.
+const QUOTA_METHOD: &str =
+    "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary";
+
+// ---------------------------------------------------------------------------
+// Discovery
+// ---------------------------------------------------------------------------
+
+/// Discovered `language_server` endpoint: real HTTPS port + CSRF token.
+pub type DiscoveredServer = (u16, String);
+
+/// Extract the value of a `--flag` (or `--flag=value`) from a command line.
+fn flag_value(line: &str, flag: &str) -> Option<String> {
+    let eq_prefix = format!("{}=", flag);
+    let mut parts = line.split_whitespace();
+    while let Some(part) = parts.next() {
+        if part == flag {
+            return parts.next().map(|s| s.to_string());
+        }
+        if let Some(rest) = part.strip_prefix(&eq_prefix) {
+            return Some(rest.to_string());
+        }
+    }
+    None
+}
+
+/// Parse a single `ps` output line looking for a `language_server` process.
+///
+/// Returns `(pid, https_port, csrf_token)`. When `--https_server_port` is `0`
+/// the caller must resolve the real listening port via [`resolve_real_port`].
+fn parse_language_server_line(line: &str) -> Option<(u32, u16, String)> {
+    let mut fields = line.split_whitespace();
+    let pid: u32 = fields.next()?.parse().ok()?;
+    let csrf = flag_value(line, "--csrf_token")?;
+    let port: u16 = flag_value(line, "--https_server_port")?.parse().ok()?;
+    Some((pid, port, csrf))
+}
+
+/// Resolve the real listening HTTPS port for a `language_server` PID.
+///
+/// On macOS this parses `lsof -nP -iTCP -sTCP:LISTEN -p <pid> -FpPn`. On
+/// Linux it falls back to `ss -ltnp` and matches the PID. Only loopback
+/// listeners are preferred; any non-zero listener is accepted.
+async fn resolve_real_port(pid: u32) -> Option<u16> {
+    if let Some(port) = resolve_real_port_macos(pid).await {
+        return Some(port);
+    }
+    resolve_real_port_linux(pid).await
+}
+
+/// macOS: parse `lsof -nP -iTCP -sTCP:LISTEN -p <pid> -FpPn`.
+async fn resolve_real_port_macos(pid: u32) -> Option<u16> {
+    let output = tokio::process::Command::new("lsof")
+        .args([
+            "-nP",
+            "-iTCP",
+            "-sTCP:LISTEN",
+            "-p",
+            &pid.to_string(),
+            "-FpPn",
+        ])
+        .output()
+        .await
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut current_pid: Option<u32> = None;
+    let mut ports: Vec<u16> = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix('p') {
+            current_pid = rest.parse().ok();
+            continue;
+        }
+        // `f<fd>` and `PTCP` lines carry no address; skip them.
+        if line.starts_with('f') || line.starts_with('P') {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('n') {
+            if current_pid != Some(pid) {
+                continue;
+            }
+            // `n` records look like `127.0.0.1:59555`, `[::1]:6985`, or `*:50553`.
+            let port_str = rest.rsplit_once(':')?.1;
+            if let Ok(port) = port_str.parse::<u16>() {
+                if port != 0 {
+                    ports.push(port);
+                }
+            }
+        }
+    }
+    prefer_loopback(ports)
+}
+
+/// Linux best-effort: parse `ss -ltnp` and match the PID.
+async fn resolve_real_port_linux(pid: u32) -> Option<u16> {
+    let output = tokio::process::Command::new("ss")
+        .args(["-ltnp"])
+        .output()
+        .await
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut ports: Vec<u16> = Vec::new();
+    for line in text.lines() {
+        // `ss -ltnp` example: `LISTEN 0 127.0.0.1:59555 0.0.0.0:* users:(("language_server",pid=97940,fd=7))`
+        if !line.contains(&format!("pid={pid}")) {
+            continue;
+        }
+        // Find the local address column (4th field) and extract port after `:`.
+        let mut fields = line.split_whitespace();
+        let mut local_addr: Option<&str> = None;
+        for _ in 0..4 {
+            local_addr = fields.next();
+        }
+        let addr = local_addr?;
+        let port_str = addr.rsplit_once(':')?.1;
+        // Strip any trailing `)` or characters after the port.
+        let port_str = port_str.trim_end_matches(|c: char| !c.is_ascii_digit());
+        if let Ok(port) = port_str.parse::<u16>() {
+            if port != 0 {
+                ports.push(port);
+            }
+        }
+    }
+    prefer_loopback(ports)
+}
+
+/// Prefer a loopback listener (`127.0.0.1` or `[::1]`), fall back to any.
+fn prefer_loopback(ports: Vec<u16>) -> Option<u16> {
+    if ports.is_empty() {
+        return None;
+    }
+    // `ports` lost address info, so just return the first non-zero port.
+    ports.into_iter().next()
+}
+
+/// Discover the Antigravity `language_server` and return its real port + CSRF.
+pub async fn discover_language_server() -> Option<DiscoveredServer> {
+    let output = tokio::process::Command::new("ps")
+        .args(["-ax", "-o", "pid=,command="])
+        .output()
+        .await
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if !line.contains("language_server") {
+            continue;
+        }
+        let (pid, port, csrf) = match parse_language_server_line(line) {
+            Some(t) => t,
+            None => continue,
+        };
+        let real_port = if port == 0 {
+            match resolve_real_port(pid).await {
+                Some(p) => p,
+                None => continue,
+            }
+        } else {
+            port
+        };
+        return Some((real_port, csrf));
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Fetch
+// ---------------------------------------------------------------------------
+
+/// Build an HTTP client that trusts the language server's self-signed loopback
+/// cert. Certificate verification is disabled for this loopback client ONLY.
+fn quota_client() -> Result<Client, QuotaError> {
+    Client::builder()
+        .danger_accept_invalid_certs(true)
+        .danger_accept_invalid_hostnames(true)
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| QuotaError::Client(format!("failed to build HTTP client: {e}")))
+}
+
+/// `POST https://127.0.0.1:{port}/.../RetrieveUserQuotaSummary` with the CSRF
+/// token. The CSRF token is never logged or persisted.
+pub async fn fetch_quota_summary(
+    port: u16,
+    csrf: &str,
+) -> Result<QuotaSummary, QuotaError> {
+    let client = quota_client()?;
+    let url = format!("https://127.0.0.1:{port}{QUOTA_METHOD}");
+    let response = client
+        .post(&url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header("x-codeium-csrf-token", csrf)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .map_err(QuotaError::Transport)?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(QuotaError::Transport)?;
+    if !status.is_success() {
+        return Err(QuotaError::Http(status, body));
+    }
+    let envelope: QuotaSummaryEnvelope = serde_json::from_str(&body)
+        .map_err(QuotaError::Serialization)?;
+    Ok(envelope.response)
+}
+
+/// Envelope wrapping the real response shape: `{"response": {...}}`.
+#[derive(Deserialize)]
+struct QuotaSummaryEnvelope {
+    response: QuotaSummary,
+}
+
+// ---------------------------------------------------------------------------
+// Data models
+// ---------------------------------------------------------------------------
+
+/// Full quota summary returned by the language server.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaSummary {
+    pub groups: Vec<QuotaGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// One group of quota buckets sharing a limit.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaGroup {
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub buckets: Vec<QuotaBucket>,
+}
+
+/// One time-bounded quota bucket.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaBucket {
+    pub bucket_id: String,
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub window: String,
+    pub remaining_fraction: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_time: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot
+// ---------------------------------------------------------------------------
+
+/// Serialized view returned by `GET /api/antigravity/quota`.
+#[derive(Clone, Debug, Serialize)]
+pub struct QuotaSnapshot {
+    pub available: bool,
+    pub groups: Vec<QuotaGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fetched_at: Option<String>,
+    pub stale: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl QuotaSnapshot {
+    pub fn unavailable() -> Self {
+        Self {
+            available: false,
+            groups: Vec::new(),
+            fetched_at: None,
+            stale: false,
+            error: None,
+        }
+    }
+
+    pub fn unavailable_with_error(error: String) -> Self {
+        Self {
+            available: false,
+            groups: Vec::new(),
+            fetched_at: None,
+            stale: false,
+            error: Some(error),
+        }
+    }
+
+    pub fn from_summary(summary: QuotaSummary, fetched_at: DateTime<Utc>, stale: bool) -> Self {
+        Self {
+            available: true,
+            groups: summary.groups,
+            fetched_at: Some(to_rfc3339_utc(fetched_at)),
+            stale,
+            error: None,
+        }
+    }
+}
+
+/// Render a `DateTime<Utc>` as RFC3339 UTC with a `Z` suffix.
+fn to_rfc3339_utc(dt: DateTime<Utc>) -> String {
+    dt.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+// ---------------------------------------------------------------------------
+// Clock (mockable for cache TTL tests)
+// ---------------------------------------------------------------------------
+
+/// Source of "now" for the quota cache TTL math.
+pub(crate) trait Clock: Send + Sync {
+    fn now(&self) -> DateTime<Utc>;
+}
+
+/// Real wall-clock used in production.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RealClock;
+impl Clock for RealClock {
+    fn now(&self) -> DateTime<Utc> {
+        Utc::now()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// In-process cache
+// ---------------------------------------------------------------------------
+
+struct CacheInner {
+    last_good: Option<QuotaSummary>,
+    fetched_at: Option<DateTime<Utc>>,
+    last_error: Option<String>,
+    last_discovery_attempt: Option<DateTime<Utc>>,
+}
+
+/// In-process, account-wide quota cache with a 60s TTL.
+///
+/// On a successful fetch the value is cached and returned fresh. On a failed
+/// fetch the last-known-good value is returned (with `stale: true`) if one
+/// exists; otherwise the error is returned. Failed discovery is rate-limited
+/// to one attempt per 30s when there is no cached data.
+#[derive(Clone)]
+pub struct AntigravityQuotaCache {
+    inner: Arc<tokio::sync::Mutex<CacheInner>>,
+    clock: Arc<dyn Clock>,
+}
+
+impl AntigravityQuotaCache {
+    pub fn new() -> Self {
+        Self::with_clock(RealClock)
+    }
+
+    pub(crate) fn with_clock(clock: impl Clock + 'static) -> Self {
+        Self {
+            inner: Arc::new(tokio::sync::Mutex::new(CacheInner {
+                last_good: None,
+                fetched_at: None,
+                last_error: None,
+                last_discovery_attempt: None,
+            })),
+            clock: Arc::new(clock),
+        }
+    }
+
+    /// Return the current quota snapshot, refreshing from the language server
+    /// when the cache is stale or empty. Only one discovery+fetch runs at a
+    /// time (the mutex serializes the fetch path).
+    pub async fn get(&self) -> QuotaSnapshot {
+        let mut inner = self.inner.lock().await;
+        let now = self.clock.now();
+
+        // Fresh cache hit.
+        if inner.is_fresh(now) {
+            let summary = inner.last_good.clone().expect("fresh implies last_good");
+            return QuotaSnapshot::from_summary(summary, inner.fetched_at.expect("fresh"), false);
+        }
+
+        // Rate-limit failed discovery when there is no last-known-good to fall back to.
+        if inner.last_good.is_none() {
+            if let Some(last_attempt) = inner.last_discovery_attempt {
+                if now.signed_duration_since(last_attempt)
+                    < chrono::TimeDelta::from_std(DISCOVERY_FAILED_RETRY)
+                        .expect("duration fits")
+                {
+                    return QuotaSnapshot::unavailable_with_error(
+                        inner.last_error.clone().unwrap_or_default(),
+                    );
+                }
+            }
+        }
+
+        inner.last_discovery_attempt = Some(now);
+
+        // Attempt discovery + fetch while holding the lock (one concurrent request).
+        let (port, csrf) = match discover_language_server().await {
+            Some(s) => s,
+            None => {
+                let err = "no Antigravity language_server process found".to_string();
+                inner.last_error = Some(err.clone());
+                return QuotaSnapshot::unavailable_with_error(err);
+            }
+        };
+
+        match fetch_quota_summary(port, &csrf).await {
+            Ok(summary) => {
+                let fetched_at = now;
+                inner.last_good = Some(summary.clone());
+                inner.fetched_at = Some(fetched_at);
+                inner.last_error = None;
+                QuotaSnapshot::from_summary(summary, fetched_at, false)
+            }
+            Err(err) => {
+                let err_str = err.to_string();
+                inner.last_error = Some(err_str.clone());
+                if let Some(good) = inner.last_good.clone() {
+                    let fetched_at = inner.fetched_at.expect("last_good implies fetched_at");
+                    return QuotaSnapshot::from_summary(good, fetched_at, true);
+                }
+                QuotaSnapshot::unavailable_with_error(err_str)
+            }
+        }
+    }
+}
+
+impl CacheInner {
+    fn is_fresh(&self, now: DateTime<Utc>) -> bool {
+        self.last_good.is_some()
+            && self
+                .fetched_at
+                .is_some_and(|fetched_at| now < fetched_at + QUOTA_TTL)
+    }
+}
+
+impl Default for AntigravityQuotaCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+/// Errors from discovering or fetching Antigravity quota data.
+#[derive(Error, Debug)]
+pub enum QuotaError {
+    #[error("transport error: {0}")]
+    Transport(#[from] reqwest::Error),
+    #[error("HTTP {0}: {1}")]
+    Http(StatusCode, String),
+    #[error("serialization error: {0}")]
+    Serialization(#[from] serde_json::Error),
+    #[error("client error: {0}")]
+    Client(String),
+}
+
+#[cfg(test)]
+#[path = "antigravity_quota_tests.rs"]
+mod antigravity_quota_tests;

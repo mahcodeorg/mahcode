@@ -150,10 +150,12 @@ export function SessionView({
   const columnRef = useRef<HTMLDivElement>(null);
   const overview = useSessionOverview({
     api,
+    socket,
     serverId: server.id,
     sessionId,
     items: state.items,
     modelLabel: modelInfo?.name || model,
+    selectedModel: model,
     context: view,
     columnRef,
     onOpenChild: openFromMain,

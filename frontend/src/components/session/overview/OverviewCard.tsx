@@ -10,7 +10,9 @@ import { ContextRing } from '../TelemetryChip';
 import type { ChildRef } from '../tools/subagent';
 import { STATUS_TEXT, SubagentGlyph } from '../tools/SubagentRow';
 import { McpSection } from './McpSection';
+import { QuotaSection } from './QuotaSection';
 import { DiffMeta, OverviewRow } from './parts';
+import type { AntigravityQuotaSnapshot } from '../../../api/types';
 
 export interface OverviewData {
   changes: SessionChanges;
@@ -18,6 +20,10 @@ export interface OverviewData {
   mcp: SessionMcp;
   modelLabel: string | null;
   context: ContextView;
+  /** The session's currently selected model id; gates the Antigravity quota section. */
+  selectedModel: string | null;
+  /** Quota state from `useQuota`; null when polling is disabled. */
+  quota: { snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
 }
 
 const headerButton =
@@ -70,7 +76,7 @@ export function OverviewCard({
   onOpenChild: (ref: ChildRef) => void;
   onCollapse?: () => void;
 }) {
-  const { changes, subagents, mcp, modelLabel, context } = data;
+  const { changes, subagents, mcp, modelLabel, context, quota } = data;
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -141,6 +147,9 @@ export function OverviewCard({
         {agentsOpen && subagents.length > 0 && <SubagentList entries={subagents} onOpen={onOpenChild} />}
         <div className="mx-2.5 my-1 h-px bg-border/70" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
+        {quota && (
+          <QuotaSection snapshot={quota.snapshot} stale={quota.stale} />
+        )}
       </div>
 
       {(modelLabel || context.used !== null) && (

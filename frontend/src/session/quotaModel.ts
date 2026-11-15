@@ -1,0 +1,68 @@
+// Pure view-model helpers for the Antigravity quota meter.
+//
+// - `isAntigravityModel`: detects an Antigravity-selected model in ONE place
+//   (model ids are prefixed `antigravity/` or `agy/` — see the daemon's
+//   `dispatch_external.rs` / `is_external_agent`).
+// - `bucketTone`: good ≥ 0.5 (green), warn 0.2–0.5 (amber), low < 0.2 (red).
+// - `bucketLabel`: short label from the window (`weekly` → Weekly, `5h` → 5-hour).
+// - `quotaRows`: maps an `AntigravityQuotaSnapshot` to display rows.
+
+import type { AntigravityBucket, AntigravityGroup } from '../api/types';
+
+/** One bucket row rendered inside the Quota section. */
+export interface QuotaRow {
+  group: string;
+  /** Short label derived from the window: `weekly` → Weekly, `5h` → 5-hour, else raw window. */
+  label: string;
+  /** Bucket displayName verbatim from the API (e.g. "Weekly Limit Remaining"). */
+  displayName: string;
+  /** Bucket description verbatim from the API (muted line below the name). */
+  description: string | null;
+  fraction: number; // 0..1
+  percent: string; // "62%"
+  tone: 'good' | 'warn' | 'low';
+}
+
+/** True when `modelId` is an Antigravity model (provider/origin `antigravity` / `agy`). */
+export function isAntigravityModel(modelId: string | undefined | null): boolean {
+  if (!modelId) return false;
+  const lower = modelId.toLowerCase();
+  return lower.startsWith('antigravity/') || lower.startsWith('agy/') || lower === 'antigravity' || lower === 'agy';
+}
+
+export function bucketTone(fraction: number): 'good' | 'warn' | 'low' {
+  if (fraction >= 0.5) return 'good';
+  if (fraction >= 0.2) return 'warn';
+  return 'low';
+}
+
+/** Short bucket label derived from the window: `weekly` → Weekly, `5h` → 5-hour, else raw window. */
+export function bucketLabel(windowValue: string): string {
+  const key = windowValue.toLowerCase();
+  if (key === 'weekly') return 'Weekly';
+  if (key === '5h') return '5-hour';
+  return windowValue;
+}
+
+/** Maps a snapshot to per-bucket display rows, skipping groups with no buckets. */
+export function quotaRows(snapshot: { groups: AntigravityGroup[] }): QuotaRow[] {
+  const rows: QuotaRow[] = [];
+  for (const group of snapshot.groups) {
+    if (!group.buckets || group.buckets.length === 0) continue;
+    for (const bucket of group.buckets) {
+      const fraction = Math.min(1, Math.max(0, bucket.remainingFraction));
+      rows.push({
+        group: group.displayName,
+        label: bucketLabel(bucket.window),
+        displayName: bucket.displayName,
+        description: bucket.description ?? null,
+        fraction,
+        percent: `${Math.round(fraction * 100)}%`,
+        tone: bucketTone(fraction),
+      });
+    }
+  }
+  return rows;
+}
+
+export { type AntigravityBucket, type AntigravityGroup };

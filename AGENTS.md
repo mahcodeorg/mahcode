@@ -70,6 +70,7 @@ Use the Codex agents available in the current environment. The role names below 
   - A subagent is a child session with its own isolated message context.
   - Can execute **foreground** (synchronous return of findings) or **background** (asynchronous job reporting back to the parent session inbox upon completion).
   - Subagent sessions in the UI are **view-only/inspectable**: the user can observe logs and tool execution, but direct user input belongs strictly to the parent conversation.
+- **Waiting for background subagents:** When running natively inside mahcode (the session is hosted by the mahcode daemon), background subagent results are delivered automatically to the parent session inbox on completion — just sit tight; do not poll, wait, sleep, or repeatedly inspect child sessions. Periodic polling (`sleep`, `wait_idle`, repeated `get_session_status`) burns context and is forbidden. The completed result arrives on its own.
 
 ### C. Agent Definition & Discovery
 - Specialized agents (e.g. `coder`, `reviewer`, `front-end`, `detective`) are defined as markdown files with YAML frontmatter headers (similar to OpenCode / J-Code).
