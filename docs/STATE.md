@@ -1486,3 +1486,9 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Agent crate: stopped children complete with outcome `cancelled` (Idle + `last_outcome`) instead of `Faulted`; monitor publishes terminal child status. Frontend `session/reducer.ts` applies terminal child status events to the subagent card.
 - Tests: `session_stop_tests.rs` (doc checks a–e, HTTP cancel discards queue, leftover rows settled), watchdog stop-during-lock test, MCP cancel test extended, 5 reducer vitest cases. Gates: check/test (server 423)/clippy -D warnings clean; no .rs > 1000; frontend tsc + vitest (415) pass.
 - Known gaps: tiny pre-existing race before a turn registers its token; a web client that missed the child status event while disconnected can keep a running mark until reload; MCP `send_message` to a busy session still queues rather than steers.
+
+## 2026-11-15 — Shell tool: cancel/timeout kills the whole process group
+
+- Live check of the stop fix showed a cancelled turn's `sh -c` loop kept running ~90 s: the runner drops the tool future on cancel and the child had no `kill_on_drop` / process group; explicit kill paths only killed `sh`.
+- `mahcode-tools/src/process_group.rs` (new): `ProcessGroupGuard` — SIGKILL to the group on drop; `terminate()` = SIGTERM, 2 s grace, SIGKILL, reap. `shell.rs` spawns in its own group (`process_group(0)`) with `kill_on_drop(true)`; cancel/timeout/error paths use `terminate`; read loop re-checks cancel every 10 ms and drains pipes itself. Normal exit leaves detached background jobs alone (old behaviour). `libc` added (unix).
+- Tests: 4 new in `shell_tests.rs` (drop, ctx cancel, timeout kill grandchild; normal capture). Gates: check, tools+agent tests, clippy -D warnings clean.

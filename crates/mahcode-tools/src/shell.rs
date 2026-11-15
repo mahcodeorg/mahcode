@@ -13,6 +13,8 @@ use tokio::io::AsyncReadExt;
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
 use mahcode_core::{ScrubSensitiveEnv, ToolResult};
 
+use crate::process_group::ProcessGroupGuard;
+
 // ---------------------------------------------------------------------------
 // ShellArgs
 // ---------------------------------------------------------------------------
@@ -43,6 +45,12 @@ const READ_BUFFER_SIZE: usize = 8192;
 /// configurable timeout (default 30 seconds) and can be cancelled through
 /// [`ToolContext::cancellation_flag`]. Combined output is truncated at
 /// [`MAX_OUTPUT_BYTES`] bytes.
+///
+/// On unix the command leads its own process group. Cancellation and
+/// timeout send `SIGTERM` then (after a short grace) `SIGKILL` to the whole
+/// group; dropping the execute future (turn cancelled by the runner) sends
+/// `SIGKILL` to the group immediately. A command that exits normally leaves
+/// detached background processes running.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ShellTool;
 
@@ -93,7 +101,12 @@ impl AsyncTool for ShellTool {
 
             let timeout = args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
 
-            let mut child = tokio::process::Command::new("sh")
+            let mut command = tokio::process::Command::new("sh");
+            // Lead a fresh process group so cancellation can kill every
+            // descendant (pipelines, `&` jobs, `sleep`), not just `sh`.
+            #[cfg(unix)]
+            command.process_group(0);
+            let mut child = command
                 .scrub_sensitive_env()
                 .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1")
                 .arg("-c")
@@ -101,10 +114,15 @@ impl AsyncTool for ShellTool {
                 .current_dir(&ctx.workspace_dir)
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
+                .kill_on_drop(true)
                 .spawn()
                 .map_err(|e| {
                     ToolError::ExecutionFailed(format!("failed to spawn shell command: {e}"))
                 })?;
+            // Declared after `child` so it drops first: if the turn is
+            // cancelled and this future is dropped, the group is SIGKILLed
+            // while the unreaped leader still pins the pgid.
+            let mut group = ProcessGroupGuard::new(&child);
 
             let mut stdout = child.stdout.take().ok_or_else(|| {
                 ToolError::ExecutionFailed("failed to capture stdout pipe".to_string())
@@ -121,6 +139,11 @@ impl AsyncTool for ShellTool {
 
             match outcome {
                 Ok(Ok(WaitOutcome::Exited(output))) => {
+                    // Normal exit: leave the group alone. The pipes are
+                    // already drained to EOF, so any surviving member has
+                    // deliberately detached its stdio (e.g. a daemon started
+                    // with `nohup cmd >/dev/null 2>&1 &`) and is kept.
+                    group.disarm();
                     let status = output.status;
                     let mut combined: Vec<u8> = Vec::new();
                     combined.extend_from_slice(&output.stdout);
@@ -152,19 +175,21 @@ impl AsyncTool for ShellTool {
                     })
                 }
                 Ok(Ok(WaitOutcome::Cancelled)) => {
-                    // The child is still running; terminate and reap it.
-                    let _ = child.kill().await;
-                    let _ = child.wait_with_output().await;
+                    // The child is still running; terminate its whole
+                    // process group and reap it.
+                    group.terminate(&mut child).await;
                     Err(ToolError::Cancelled)
                 }
-                Ok(Err(e)) => Err(ToolError::ExecutionFailed(format!(
-                    "failed to wait for shell command: {e}"
-                ))),
+                Ok(Err(e)) => {
+                    group.terminate(&mut child).await;
+                    Err(ToolError::ExecutionFailed(format!(
+                        "failed to wait for shell command: {e}"
+                    )))
+                }
                 Err(_elapsed) => {
-                    // Timeout: terminate the child and reap it so it does not
-                    // linger as a zombie, then report the timeout.
-                    let _ = child.kill().await;
-                    let _ = child.wait_with_output().await;
+                    // Timeout: terminate the whole process group and reap the
+                    // leader so nothing lingers, then report the timeout.
+                    group.terminate(&mut child).await;
                     Ok(ToolResult {
                         call_id: call_id.to_string(),
                         is_error: true,
@@ -200,6 +225,7 @@ async fn wait_for_child(
     let mut stderr_open = true;
     let mut out_temp = [0u8; READ_BUFFER_SIZE];
     let mut err_temp = [0u8; READ_BUFFER_SIZE];
+    let mut exit_status = None;
 
     loop {
         // Honor cooperative cancellation between select iterations.
@@ -207,11 +233,16 @@ async fn wait_for_child(
             return Ok(WaitOutcome::Cancelled);
         }
 
-        // Reap the process if it has already exited.
-        if let Some(status) = child.try_wait()? {
-            // Drain any data still buffered in the pipes after exit.
-            let _ = stdout.read_to_end(&mut out_buf).await;
-            let _ = stderr.read_to_end(&mut err_buf).await;
+        // Reap the leader once it exits, but keep draining until both pipes
+        // reach EOF (a backgrounded descendant may still hold them) so that
+        // cancellation stays responsive during the drain too.
+        if exit_status.is_none() {
+            exit_status = child.try_wait()?;
+        }
+        if let Some(status) = exit_status
+            && !stdout_open
+            && !stderr_open
+        {
             return Ok(WaitOutcome::Exited(std::process::Output {
                 status,
                 stdout: out_buf,
@@ -219,26 +250,24 @@ async fn wait_for_child(
             }));
         }
 
-        if stdout_open || stderr_open {
-            tokio::select! {
-                biased;
-                n = stdout.read(&mut out_temp), if stdout_open => {
-                    match n? {
-                        0 => stdout_open = false,
-                        n => out_buf.extend_from_slice(&out_temp[..n]),
-                    }
+        // The idle tick bounds how long a blocked pipe read (e.g. a
+        // long-running grandchild holding stdout) can delay noticing
+        // cancellation or the leader's exit. Pipe reads are cancel-safe.
+        tokio::select! {
+            biased;
+            n = stdout.read(&mut out_temp), if stdout_open => {
+                match n? {
+                    0 => stdout_open = false,
+                    n => out_buf.extend_from_slice(&out_temp[..n]),
                 }
-                n = stderr.read(&mut err_temp), if stderr_open => {
-                    match n? {
-                        0 => stderr_open = false,
-                        n => err_buf.extend_from_slice(&err_temp[..n]),
-                    }
-                }
-                else => tokio::time::sleep(Duration::from_millis(IDLE_POLL_INTERVAL_MS)).await,
             }
-        } else {
-            // Both pipes are closed; wait briefly and retry the exit check.
-            tokio::time::sleep(Duration::from_millis(IDLE_POLL_INTERVAL_MS)).await;
+            n = stderr.read(&mut err_temp), if stderr_open => {
+                match n? {
+                    0 => stderr_open = false,
+                    n => err_buf.extend_from_slice(&err_temp[..n]),
+                }
+            }
+            () = tokio::time::sleep(Duration::from_millis(IDLE_POLL_INTERVAL_MS)) => {}
         }
     }
 }

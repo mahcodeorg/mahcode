@@ -202,8 +202,143 @@ async fn shell_marks_tool_subprocesses() {
     let workspace = fresh_workspace("tool-process-marker");
     let ctx = test_ctx(&workspace);
     let result = ShellTool
-        .execute(&ctx, "call-marker", json!({ "command": "printf %s \"$MAHCODE_TOOL_PROCESS\"" }))
+        .execute(
+            &ctx,
+            "call-marker",
+            json!({ "command": "printf %s \"$MAHCODE_TOOL_PROCESS\"" }),
+        )
         .await
         .expect("shell should succeed");
     assert_eq!(result.output, "1");
+}
+
+// ---------------------------------------------------------------------------
+// Process-group termination (descendants must not outlive the tool call)
+// ---------------------------------------------------------------------------
+
+/// Backgrounds a long `sleep` grandchild, records its pid, then waits on it.
+#[cfg(unix)]
+const GRANDCHILD_CMD: &str = "sleep 30 & echo $! > pid.tmp && mv pid.tmp pid; wait";
+
+/// Polls until the workspace `pid` file holds a pid.
+#[cfg(unix)]
+async fn wait_for_pid_file(workspace: &Path) -> i32 {
+    let path = workspace.join("pid");
+    for _ in 0..200 {
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && let Ok(pid) = text.trim().parse::<i32>()
+        {
+            return pid;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("grandchild pid file was never written");
+}
+
+/// Whether `pid` still exists (zombies count until reaped by their parent).
+#[cfg(unix)]
+fn pid_alive(pid: i32) -> bool {
+    // SAFETY: signal 0 performs only an existence/permission check.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// Asserts `pid` disappears within ~1 s.
+#[cfg(unix)]
+async fn assert_pid_gone(pid: i32) {
+    for _ in 0..100 {
+        if !pid_alive(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Clean up before failing so a regression does not leak a 30 s sleep.
+    unsafe {
+        libc::kill(pid, libc::SIGKILL);
+    }
+    panic!("grandchild {pid} survived shell termination");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shell_dropping_future_kills_process_group() {
+    let workspace = fresh_workspace("drop-kills-group");
+    let ctx = test_ctx(&workspace);
+    let fut = ShellTool.execute(
+        &ctx,
+        "call-drop",
+        json!({ "command": GRANDCHILD_CMD, "timeout_ms": 60000 }),
+    );
+    // Emulates the runner's select! dropping the tool future on cancel.
+    let outcome = tokio::time::timeout(Duration::from_millis(300), async {
+        tokio::join!(fut, wait_for_pid_file(&workspace))
+    })
+    .await;
+    assert!(outcome.is_err(), "command should still be running");
+
+    let pid = wait_for_pid_file(&workspace).await;
+    assert_pid_gone(pid).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shell_cancellation_kills_grandchild() {
+    let workspace = fresh_workspace("cancel-kills-grandchild");
+    let ctx = test_ctx(&workspace);
+    let fut = ShellTool.execute(
+        &ctx,
+        "call-cancel-gc",
+        json!({ "command": GRANDCHILD_CMD, "timeout_ms": 60000 }),
+    );
+    let canceller = async {
+        let pid = wait_for_pid_file(&workspace).await;
+        ctx.cancel();
+        pid
+    };
+    let (result, pid) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(fut, canceller)
+    })
+    .await
+    .expect("cancelled command must return promptly");
+
+    assert_eq!(result.unwrap_err(), ToolError::Cancelled);
+    assert_pid_gone(pid).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shell_timeout_kills_grandchild() {
+    let workspace = fresh_workspace("timeout-kills-grandchild");
+    let ctx = test_ctx(&workspace);
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        ShellTool.execute(
+            &ctx,
+            "call-timeout-gc",
+            json!({ "command": GRANDCHILD_CMD, "timeout_ms": 300 }),
+        ),
+    )
+    .await
+    .expect("timed-out command must return promptly")
+    .expect("timeout yields a tool result");
+
+    assert!(result.is_error);
+    assert_eq!(result.output, "Command timed out after 300ms");
+    let pid = wait_for_pid_file(&workspace).await;
+    assert_pid_gone(pid).await;
+}
+
+#[tokio::test]
+async fn shell_normal_command_captures_output_with_process_group() {
+    let workspace = fresh_workspace("normal-with-group");
+    let ctx = test_ctx(&workspace);
+    let result = ShellTool
+        .execute(
+            &ctx,
+            "call-normal",
+            json!({ "command": "echo one; sleep 0.05; echo two >&2; true" }),
+        )
+        .await
+        .expect("shell should succeed");
+    assert!(!result.is_error);
+    assert_eq!(result.output, "one\ntwo\n");
 }
