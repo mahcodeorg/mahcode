@@ -239,9 +239,6 @@ pub fn dispatch_external_turn(
         .unwrap_or_else(|| std::path::PathBuf::from("agy"));
     let mut cmd = tokio::process::Command::new(agy_bin);
     cmd.current_dir(workspace_root);
-    cmd.arg("-p").arg(user_prompt);
-    cmd.arg("--output-format").arg("stream-json");
-    cmd.arg("--dangerously-skip-permissions");
 
     // Check if this session is linked to an existing Antigravity conversation
     let existing_conv_id = session_record
@@ -260,12 +257,51 @@ pub fn dispatch_external_turn(
         cmd.arg("--conversation").arg(conv_id);
     }
 
+    let effective_prompt = if existing_conv_id.is_none() {
+        if let Ok(history) = state.db.list_messages(&session_id) {
+            let prior: Vec<_> = history
+                .into_iter()
+                .filter(|m| m.content.trim() != user_prompt.trim())
+                .collect();
+            if !prior.is_empty() {
+                let mut preamble = String::from(
+                    "[System note: The user switched to your model midway through an ongoing session. Below is the prior conversation history from this session for your context.]\n\n",
+                );
+                for m in prior {
+                    let role = match m.role {
+                        mahcode_core::Role::User => "User",
+                        mahcode_core::Role::Assistant => "Assistant",
+                        mahcode_core::Role::System => "System",
+                        mahcode_core::Role::Tool => "Tool",
+                    };
+                    let text = m.content.trim();
+                    if !text.is_empty() {
+                        preamble.push_str(&format!("{role}: {text}\n\n"));
+                    }
+                }
+                preamble.push_str(&format!(
+                    "[End of prior conversation history. Respond to the user's latest message below.]\n\nUser: {user_prompt}"
+                ));
+                preamble
+            } else {
+                user_prompt.to_string()
+            }
+        } else {
+            user_prompt.to_string()
+        }
+    } else {
+        user_prompt.to_string()
+    };
+
+    cmd.arg("-p").arg(effective_prompt);
+    cmd.arg("--output-format").arg("stream-json");
+    cmd.arg("--dangerously-skip-permissions");
+
     if let Some(m) = model {
         let stripped = m.strip_prefix("antigravity/").unwrap_or(m);
         if stripped != "default" && !stripped.is_empty() {
-            if let Some((model_name, effort)) = stripped.split_once(':') {
-                cmd.arg("--model").arg(model_name);
-                cmd.arg("--effort").arg(effort);
+            if let Some((model_name, effort)) = stripped.split_once(':').or_else(|| stripped.split_once('#')) {
+                cmd.arg("--model").arg(format!("{model_name}-{effort}"));
             } else {
                 cmd.arg("--model").arg(stripped);
             }

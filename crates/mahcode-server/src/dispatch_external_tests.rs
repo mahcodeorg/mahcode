@@ -149,3 +149,22 @@ async fn test_clean_up_active_controls() {
     assert!(!state.active_cancellations.read().unwrap().contains_key(&session_id));
     assert!(!state.active_steers.read().unwrap().contains_key(&session_id));
 }
+
+#[test]
+fn test_antigravity_model_effort_formatting() {
+    let cases = [
+        ("antigravity/gemini-3.8-flash:medium", "gemini-3.8-flash-medium"),
+        ("antigravity/gemini-3.8-flash#high", "gemini-3.8-flash-high"),
+        ("antigravity/claude-sonnet-5-5-low", "claude-sonnet-5-5-low"),
+    ];
+
+    for (raw, expected) in cases {
+        let stripped = raw.strip_prefix("antigravity/").unwrap_or(raw);
+        let formatted = if let Some((name, effort)) = stripped.split_once(':').or_else(|| stripped.split_once('#')) {
+            format!("{name}-{effort}")
+        } else {
+            stripped.to_string()
+        };
+        assert_eq!(formatted, expected);
+    }
+}

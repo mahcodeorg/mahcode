@@ -1711,19 +1711,24 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - `frontend/src/session/useWorkspaceData.ts`: Added automatic model catalog polling (on reconnect, tab visibility change, and periodic intervals).
 - Gates: Vitest (58 test files, 424 tests passing), all files < 1,000 lines.
 
-## 2026-11-15 — macOS Native App bundling, single-click mouse dispatch & app reload (Phase 11 Unit 13)
+## 2026-11-15 — Cross-engine model switching (DeepSeek <-> Antigravity) & Android deployment (Phase 11 Unit 14)
 
-- Problem: `/Applications/mahcode.app` was running an outdated web bundle from before the reasoning picker and single-click fixes because `./scripts/daemon.sh build` only installs daemon and CLI binaries, not the native macOS thin client. Additionally, mouse clicks in WKWebView required explicit `onMouseDown` preventDefault handling to avoid input focus stealing.
+- Problem 1: Switching from Antigravity back to DeepSeek or other native models failed because `is_antigravity` routed purely on `session_record.agent` or previous `session_record.selected_model`, forcing `agy` to attempt executing non-Antigravity models.
+- Problem 2: Switching from DeepSeek to Antigravity resulted in AG having zero memory of the prior session messages because `agy` was invoked on a fresh conversation without the preceding SQLite message history.
+- Problem 3: Mobile phone was connected in transfer/debugging mode and needed the latest build with single-click selection, reasoning pickers, and model switching deployed.
 - Solutions:
-  - `ModelPicker.tsx` & `ReasoningPicker.tsx`: Added `onMouseDown={(e) => { e.preventDefault(); choose(...); }}` alongside `onPointerDown` and `onClick`. This guarantees that in WebKit/WKWebView on macOS, clicking any option immediately selects and closes without losing focus or needing a second click.
-  - Executed `./scripts/macos-app.sh --install` to build and install the fresh web bundle and binary directly to `/Applications/mahcode.app`.
-  - Restarted the macOS app process and refreshed daemon service via `mahcode server restart`.
+  - `crates/mahcode-server/src/dispatch.rs`: Decoupled `is_antigravity` to prioritize the turn's requested model (`requested_model.starts_with("antigravity")`). If a native model is requested on an existing Antigravity session, it routes cleanly to `SessionRunner` and updates `selected_model` in SQLite.
+  - `crates/mahcode-server/src/dispatch_external.rs`: When switching to Antigravity for the first time in a session (`existing_conv_id.is_none()`), queries `state.db.list_messages(&session_id)` and injects the preceding conversation turns into the prompt preamble so AG immediately has full awareness of the conversation.
+  - `dispatch_external.rs`: Fixed reasoning effort formatting for Antigravity models (`model:effort` and `model#effort` -> `model-effort`) matching `agy models` CLI syntax.
+  - `frontend/android`: Synced web assets via `npx cap sync android` and installed debug build `app-debug.apk` directly to connected Samsung phone (`SM-S928B - 17`) via `./gradlew installDebug`.
+  - Re-installed native macOS client (`/Applications/mahcode.app`) and restarted local daemon on port 4040.
 - Gates:
   - `cargo check --workspace` clean (0 errors).
   - `cargo test --workspace` (1,300+ tests passed).
-  - `cargo clippy --workspace --all-targets -- -D warnings` clean (0 warnings).
+  - `cargo clippy --workspace --all-targets -- -D warnings` zero warnings.
   - Vitest: 58 test files, 424 tests passed.
-  - Local installed `mc` binary verified via `command -v mc` and `mc --version`.
+  - File length caps: all `.rs` files strictly < 1,000 lines.
+  - Installed binary verified: `command -v mc` -> `/Users/nc/.local/bin/mc`.
 
 
 

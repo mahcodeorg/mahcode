@@ -375,17 +375,18 @@ pub(crate) async fn dispatch_turn_locked(
         return;
     }
 
-    let is_antigravity = crate::dispatch_external::is_external_agent(&session_record.agent)
-        || model.as_deref().is_some_and(|m| m.starts_with("antigravity"))
-        || session_record
-            .selected_model
-            .as_deref()
-            .is_some_and(|m| m.starts_with("antigravity"));
+    let requested_model = model
+        .clone()
+        .or_else(|| session_record.selected_model.clone());
+
+    let is_antigravity = if let Some(ref m) = requested_model {
+        m.starts_with("antigravity")
+    } else {
+        crate::dispatch_external::is_external_agent(&session_record.agent)
+    };
 
     if is_antigravity {
-        let selected_model = model
-            .map(|s| s.to_string())
-            .or_else(|| session_record.selected_model.clone());
+        let selected_model = requested_model;
         if let Some(ref m) = selected_model {
             let _ = state.db.update_session_selected_model(&session_id, Some(m));
         }
@@ -413,7 +414,10 @@ pub(crate) async fn dispatch_turn_locked(
     // is invalid. A later send then sees this unanswered message as part of
     // the conversation history.
     let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
-        Ok(id) => id,
+        Ok(id) => {
+            let _ = state.db.update_session_selected_model(&session_id, Some(&id));
+            id
+        }
         Err(error) => {
             let _ = state
                 .db
