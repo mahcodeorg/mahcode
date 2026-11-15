@@ -98,8 +98,30 @@ export function getAvailableEfforts(modelId: string | null | undefined, models: 
     }
   }
 
-  const order: Record<ReasoningEffort, number> = { low: 0, medium: 1, high: 2, xhigh: 3 };
-  return Array.from(efforts).sort((a, b) => order[a] - order[b]);
+  if (efforts.size > 0) {
+    const order: Record<ReasoningEffort, number> = { low: 0, medium: 1, high: 2, xhigh: 3 };
+    return Array.from(efforts).sort((a, b) => order[a] - order[b]);
+  }
+
+  // Fallback for known reasoning model families if remote catalog is cold/stale
+  const lower = (baseId || modelId).toLowerCase();
+  if (lower.includes('glm-5.3') || lower.includes('deepseek-v4') || lower.includes('kimi-k3')) {
+    return ['low', 'high', 'xhigh'];
+  }
+  if (lower.includes('gemini-3.8') || lower.includes('gemini-4')) {
+    return ['low', 'medium', 'high'];
+  }
+  if (
+    lower.includes('claude-haiku-5-5') ||
+    lower.includes('grok-4.7') ||
+    lower.includes('beam-free') ||
+    lower.includes('reasoner') ||
+    lower.includes('thinking')
+  ) {
+    return ['low', 'medium', 'high', 'xhigh'];
+  }
+
+  return [];
 }
 
 /** Switches the reasoning effort for the current model. */

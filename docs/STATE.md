@@ -1,8 +1,20 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.11 delivered; OpenCode Go Reasoning Effort Discovery & Model Suffix Normalization (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.12 delivered; Instant Single-Click Model Selection, Dynamic Reasoning Fallbacks & Automatic Catalog Polling (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.11 resolves OpenCode Go model selection, reasoning effort picker integration, and hyphenated effort suffix validation:
+**Latest Update (2026-11-15):** Unit 11.12 addresses instant model selection, reasoning picker availability guarantees, and live model revalidation:
+- **Instant Single-Click Model Selection (`frontend`)**:
+  - Bound `onPointerDown={(e) => { e.preventDefault(); choose(model.id); }}` on `ModelPicker` options.
+  - Fixes blur layout shift between `mousedown` and `mouseup` caused by the search `<input>` losing focus, ensuring options are chosen on the very first click without requiring a double-click.
+- **Reasoning Picker Availability Guarantee (`frontend`)**:
+  - Extended `getAvailableEfforts` in `models.ts` with known reasoning model family fallbacks (`glm-5.3*`, `deepseek-v4*`, `kimi-k3*` -> `['low', 'high', 'xhigh']`; `gemini*` -> `['low', 'medium', 'high']`).
+  - Ensures `ReasoningPicker` renders reliably even if the catalog is cold, lagging, or cached before remote capability hydration.
+- **Automatic Multi-Trigger Catalog Polling (`frontend`)**:
+  - Added multi-trigger model revalidation in `useWorkspaceData.ts`: refreshes on WebSocket reconnect (`socket.onState('open')`), document visibility/focus changes, and on a 30s background interval.
+  - Guarantees the browser's model catalog stays in sync with daemon updates without needing manual browser reloads.
+- **Verification**:
+  - Frontend vitest: 58 test files, 424 tests passing.
+  - Built bundle and reinstalled `mc` via `./scripts/daemon.sh build`, restarted daemon on PID 31506.
 - **Model Effort Normalization & Availability (`mahcode-server`)**:
   - Updated `strip_model_effort_suffix` in `routes.rs` to strip hyphenated reasoning effort suffixes (`-high`, `-low`, `-medium`, `-xhigh`, `-max`, `-none`) in addition to `#` and `:`.
   - Fixed `model_is_available`, `discovered_model`, and `model_context_window` rejecting valid models with effort suffixes (e.g. `opencode-go/glm-5.3-flash-medium` or `opencode-go/deepseek-v4.1-flash-medium` returning `bad request: model '...' is not configured`).

@@ -54,6 +54,13 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey
   const [error, setError] = useState<string | null>(null);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const refreshModels = useCallback(() => {
+    api
+      .listModels()
+      .then(setModels)
+      .catch(() => undefined);
+  }, [api]);
+
   const refresh = useCallback(() => {
     Promise.all([api.listProjects(), api.listSessions()])
       .then(([p, s]) => {
@@ -63,15 +70,26 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [api]);
+    refreshModels();
+  }, [api, refreshModels]);
 
   useEffect(() => {
     refresh();
-    api
-      .listModels()
-      .then(setModels)
-      .catch(() => setModels([]));
-  }, [api, refresh]);
+  }, [refresh]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refresh();
+      }
+    };
+    const interval = setInterval(refreshModels, 30_000);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [refresh, refreshModels]);
 
   useEffect(() => {
     const scheduleRefresh = () => {
@@ -91,7 +109,10 @@ export function useWorkspaceData(api: ApiClient, socket: MahcodeSocket, cacheKey
     // Catch up on anything missed while disconnected.
     let first = true;
     const offState = socket.onState((state) => {
-      if (state === 'open' && !first) refresh();
+      if (state === 'open') {
+        if (!first) refresh();
+        else refreshModels();
+      }
       first = false;
     });
     return () => {
