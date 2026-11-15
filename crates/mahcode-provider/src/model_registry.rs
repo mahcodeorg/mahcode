@@ -93,7 +93,7 @@ struct RawReasoningOption {
     #[serde(rename = "type")]
     option_type: Option<String>,
     #[serde(default)]
-    values: Vec<String>,
+    values: Vec<Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -107,7 +107,7 @@ impl RawModelEntry {
         let mut reasoning_efforts = Vec::new();
         for opt in &self.reasoning_options {
             if opt.option_type.as_deref() == Some("effort") || opt.option_type.is_none() {
-                for val in &opt.values {
+                for val in opt.values.iter().flatten() {
                     let trimmed = val.trim();
                     if !trimmed.is_empty() && !reasoning_efforts.contains(&trimmed.to_string()) {
                         reasoning_efforts.push(trimmed.to_string());
@@ -225,13 +225,28 @@ impl ModelRegistry {
 
 /// Strip reasoning variant or effort suffix from a model identifier.
 pub fn strip_effort_suffix(s: &str) -> &str {
-    if let Some((base, _)) = s.split_once('#') {
-        return base;
+    let trimmed = s.trim();
+    if let Some((base, _)) = trimmed.split_once('#') {
+        return base.trim();
     }
-    if let Some((base, _)) = s.split_once(':') {
-        return base;
+    if let Some((base, _)) = trimmed.split_once(':') {
+        return base.trim();
     }
-    s
+    for suffix in &[
+        "-high",
+        "-low",
+        "-medium",
+        "-xhigh",
+        "-max",
+        "-none",
+        "-thinking",
+        "-reasoning",
+    ] {
+        if let Some(base) = trimmed.strip_suffix(suffix) {
+            return base.trim();
+        }
+    }
+    trimmed
 }
 
 /// Generate candidate keys for looking up `model_id` in the registry.

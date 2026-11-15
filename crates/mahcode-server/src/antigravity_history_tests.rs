@@ -73,7 +73,7 @@ fn test_sync_history_into_database() {
     assert_eq!(turns.len(), 1);
 
     // Directly test the insertion logic as done in sync
-    for (_turn_idx, turn) in turns.into_iter().enumerate() {
+    for turn in turns {
         let existing = db.list_messages(&session_id).unwrap();
         let assistant_exists = existing.iter().any(|m| m.role == Role::Assistant);
         assert!(!assistant_exists);

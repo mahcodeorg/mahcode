@@ -110,7 +110,11 @@ async fn model_is_available_matches_base_when_effort_suffix_present() {
     assert!(harness.state.model_is_available("opencode-go/deepseek-v4.1-flash"));
     assert!(harness.state.model_is_available("opencode-go/deepseek-v4.1-flash#high"));
     assert!(harness.state.model_is_available("opencode-go/deepseek-v4.1-flash:medium"));
+    assert!(harness.state.model_is_available("opencode-go/deepseek-v4.1-flash-medium"));
+    assert!(harness.state.model_is_available("opencode-go/deepseek-v4.1-flash-high"));
+    assert!(harness.state.model_is_available("opencode-go/deepseek-v4.1-flash-max"));
     assert!(!harness.state.model_is_available("opencode-go/nonexistent#high"));
+    assert!(!harness.state.model_is_available("opencode-go/nonexistent-medium"));
 }
 
 #[test]

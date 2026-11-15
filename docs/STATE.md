@@ -1,8 +1,26 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.7 delivered; Provider-Agnostic, Reusable Model Capability Discovery & Reasoning Effort Integration (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.11 delivered; OpenCode Go Reasoning Effort Discovery & Model Suffix Normalization (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.7 delivers dynamic, provider-agnostic model capability discovery, reasoning effort integration, and dynamic catalog enrichment:
+**Latest Update (2026-11-15):** Unit 11.11 resolves OpenCode Go model selection, reasoning effort picker integration, and hyphenated effort suffix validation:
+- **Model Effort Normalization & Availability (`mahcode-server`)**:
+  - Updated `strip_model_effort_suffix` in `routes.rs` to strip hyphenated reasoning effort suffixes (`-high`, `-low`, `-medium`, `-xhigh`, `-max`, `-none`) in addition to `#` and `:`.
+  - Fixed `model_is_available`, `discovered_model`, and `model_context_window` rejecting valid models with effort suffixes (e.g. `opencode-go/glm-5.3-flash-medium` or `opencode-go/deepseek-v4.1-flash-medium` returning `bad request: model '...' is not configured`).
+  - Added unit test coverage in `routes_model_metadata_tests.rs`.
+- **Structured Reasoning Capabilities & Catalog Enrichment (`mahcode-provider`)**:
+  - Updated `OpenAiModelCapabilities` in `model_catalog.rs` to support structured `reasoning: { "supported": true, "effort": [...] }` returned by OpenCode Go inference endpoints.
+  - Resolved `RawReasoningOption` parsing `values: Vec<Option<String>>` in `model_registry.rs` to gracefully handle `null` entries in `models.json` (e.g. `sarvam-30b`), enabling full catalog indexing without deserialization failures.
+  - Added unit test in `model_catalog_tests.rs` for structured OpenCode reasoning capability discovery.
+- **Frontend Effort Resolution & Picker Filtering (`frontend`)**:
+  - In `ModelPicker.tsx`, guarded `choose` so effort is only carried over to models that support reasoning (`getAvailableEfforts(id, models).length > 0`), choosing best/first available effort when transitioning models.
+  - In `models.ts`, updated `resolveModelForEffort` to map `xhigh` to provider-native `max` when supported.
+- **Verification**:
+  - `cargo check --workspace` (0 errors)
+  - `cargo test --workspace` (1,300+ tests passing)
+  - `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings)
+  - Line count audit: all `.rs` files strictly < 1,000 lines
+  - Frontend vitest: 58 test files, 424 tests passing.
+  - Built and installed local `mc` via `./scripts/daemon.sh build`, restarted daemon via `mahcode server restart`.
 - **Dynamic Model Metadata Registry (`mahcode-provider`)**:
   - Implemented `model_registry.rs` (+ `model_registry_tests.rs`): resolves capabilities without hardcoding model names or providers.
   - Checks local cache (`~/.cache/mahcode/models.json` or `~/.cache/opencode/models.json`) or remote `https://models.opencode.ai/api.json` with local persistence.

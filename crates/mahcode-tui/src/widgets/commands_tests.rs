@@ -110,10 +110,11 @@ fn suggestions_widget_renders_all_commands_with_top_selected() {
     let area = Rect::new(0, 0, 60, 12);
     let mut buf = Buffer::empty(area);
 
-    let mut state = CommandSuggestionState::default();
-    state.active = true;
-    state.matches = filter_commands(COMMAND_CATALOG, "");
-    state.selected = 0;
+    let state = CommandSuggestionState {
+        active: true,
+        matches: filter_commands(COMMAND_CATALOG, ""),
+        selected: 0,
+    };
 
     CommandSuggestionsWidget {
         state: &state,
@@ -152,10 +153,11 @@ fn suggestions_widget_highlights_selected_row() {
     let area = Rect::new(0, 0, 60, 10);
     let mut buf = Buffer::empty(area);
 
-    let mut state = CommandSuggestionState::default();
-    state.active = true;
-    state.matches = vec![model(), sessions()];
-    state.selected = 1;
+    let state = CommandSuggestionState {
+        active: true,
+        matches: vec![model(), sessions()],
+        selected: 1,
+    };
 
     CommandSuggestionsWidget {
         state: &state,
@@ -191,15 +193,16 @@ fn suggestions_widget_truncates_long_descriptions() {
     let area = Rect::new(0, 0, 20, 6);
     let mut buf = Buffer::empty(area);
 
-    let mut state = CommandSuggestionState::default();
-    state.active = true;
-    state.matches = vec![CommandSuggestion {
-        command: "/model",
-        aliases: &[],
-        description: "Select active LLM model",
-        prefill_on_enter: false,
-    }];
-    state.selected = 0;
+    let state = CommandSuggestionState {
+        active: true,
+        matches: vec![CommandSuggestion {
+            command: "/model",
+            aliases: &[],
+            description: "Select active LLM model",
+            prefill_on_enter: false,
+        }],
+        selected: 0,
+    };
 
     CommandSuggestionsWidget {
         state: &state,

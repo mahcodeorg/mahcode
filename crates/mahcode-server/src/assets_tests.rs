@@ -51,7 +51,7 @@ async fn get(path: &str) -> Response {
     static_handler(Method::GET, path.parse::<Uri>().expect("valid URI")).await
 }
 
-fn header<'a>(response: &'a Response, name: axum::http::HeaderName) -> Option<&'a str> {
+fn header(response: &Response, name: axum::http::HeaderName) -> Option<&str> {
     response
         .headers()
         .get(name)

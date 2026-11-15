@@ -89,3 +89,31 @@ fn openai_model_list_deserializes_with_capabilities_and_limit() {
     );
     assert_eq!(entry.limit.as_ref().unwrap().context, Some(200_000));
 }
+
+#[test]
+fn openai_model_list_deserializes_opencode_structured_reasoning_capabilities() {
+    let raw = serde_json::json!({
+        "data": [{
+            "id": "glm-5.3-flash",
+            "name": "GLM-5.3-Flash",
+            "capabilities": {
+                "tools": { "supported": true },
+                "reasoning": {
+                    "supported": true,
+                    "effort": ["low", "high", "max"]
+                }
+            },
+            "limit": {
+                "context": 1000000
+            }
+        }]
+    });
+    let list: OpenAiModelList = serde_json::from_value(raw).unwrap();
+    assert_eq!(list.data.len(), 1);
+    let entry = &list.data[0];
+    assert_eq!(entry.id, "glm-5.3-flash");
+    assert!(entry.capabilities.is_some());
+    let caps = entry.capabilities.as_ref().unwrap();
+    let is_structured = matches!(caps.reasoning, Some(ReasoningField::Structured(_)));
+    assert!(is_structured);
+}

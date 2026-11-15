@@ -497,9 +497,9 @@ fn ordinary_tool_kinds_collapse_while_subagents_keep_their_card() {
             renderer: &renderer(),
         };
         let lines = widget.render_lines(80);
-        let expected_rows = if matches!(state.tool_name.as_str(), "subagent" | "spawn_agent") {
-            4
-        } else if state.tool_name == "write" && state.arguments.get("content").is_some() {
+        let expected_rows = if matches!(state.tool_name.as_str(), "subagent" | "spawn_agent")
+            || (state.tool_name == "write" && state.arguments.get("content").is_some())
+        {
             4
         } else if state.tool_name == "write" {
             2

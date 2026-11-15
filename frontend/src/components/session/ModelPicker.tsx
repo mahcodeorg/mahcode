@@ -6,6 +6,7 @@ import { formatTokens } from '../../lib/format';
 import {
   cleanModelName,
   deduplicateModels,
+  getAvailableEfforts,
   parseModelEffort,
   resolveModelForEffort,
 } from '../../lib/models';
@@ -85,8 +86,17 @@ export function ModelPicker({
   }, [open]);
 
   const choose = (id: string) => {
-    const { effort } = parseModelEffort(value);
-    const resolved = effort ? resolveModelForEffort(id, effort, models) : id;
+    const available = getAvailableEfforts(id, models);
+    let resolved = id;
+    if (available.length > 0) {
+      const { effort } = parseModelEffort(value);
+      if (effort && available.includes(effort)) {
+        resolved = resolveModelForEffort(id, effort, models);
+      } else if (effort) {
+        const fallback = available.includes('high') ? 'high' : (available[0] ?? 'medium');
+        resolved = resolveModelForEffort(id, fallback, models);
+      }
+    }
     onChange(resolved);
     close();
     triggerRef.current?.focus();

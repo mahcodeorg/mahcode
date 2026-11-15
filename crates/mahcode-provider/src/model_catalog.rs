@@ -204,11 +204,30 @@ struct OpenAiModelEntry {
 #[derive(Deserialize)]
 struct OpenAiModelCapabilities {
     #[serde(default)]
-    reasoning: Option<bool>,
+    reasoning: Option<ReasoningField>,
     #[serde(default)]
     reasoning_efforts: Vec<String>,
     #[serde(default)]
     reasoning_options: Vec<OpenAiReasoningOption>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(untagged)]
+enum ReasoningField {
+    Bool(bool),
+    Structured(ReasoningDetails),
+}
+
+#[derive(Deserialize, Debug, Default)]
+struct ReasoningDetails {
+    #[serde(default)]
+    supported: Option<bool>,
+    #[serde(default)]
+    effort: Vec<Option<String>>,
+    #[serde(default)]
+    efforts: Vec<Option<String>>,
+    #[serde(default)]
+    toggle: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -216,7 +235,7 @@ struct OpenAiReasoningOption {
     #[serde(rename = "type")]
     option_type: Option<String>,
     #[serde(default)]
-    values: Vec<String>,
+    values: Vec<Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -400,15 +419,36 @@ pub async fn discover_gateway_provider_models(
                 let mut efforts = caps.reasoning_efforts;
                 for opt in caps.reasoning_options {
                     if opt.option_type.as_deref() == Some("effort") || opt.option_type.is_none() {
-                        for val in opt.values {
-                            if !efforts.contains(&val) {
-                                efforts.push(val);
+                        for val in opt.values.into_iter().flatten() {
+                            let trimmed = val.trim();
+                            if !trimmed.is_empty() && !efforts.contains(&trimmed.to_string()) {
+                                efforts.push(trimmed.to_string());
                             }
                         }
                     }
                 }
+                let reasoning_from_field = match caps.reasoning {
+                    Some(ReasoningField::Bool(b)) => b,
+                    Some(ReasoningField::Structured(details)) => {
+                        for val in details.effort.into_iter().chain(details.efforts).flatten() {
+                            let trimmed = val.trim();
+                            if !trimmed.is_empty() && !efforts.contains(&trimmed.to_string()) {
+                                efforts.push(trimmed.to_string());
+                            }
+                        }
+                        details.supported.unwrap_or(true) || details.toggle.unwrap_or(false)
+                    }
+                    None => false,
+                };
+                if efforts.is_empty() {
+                    if let Some(ref m) = meta {
+                        efforts.extend(m.reasoning_efforts.clone());
+                    }
+                }
                 crate::model_registry::sort_reasoning_efforts(&mut efforts);
-                let reasoning = caps.reasoning.unwrap_or(false) || !efforts.is_empty();
+                let reasoning = reasoning_from_field
+                    || !efforts.is_empty()
+                    || meta.as_ref().is_some_and(|m| m.reasoning);
                 (reasoning, efforts)
             } else if let Some(ref m) = meta {
                 (m.reasoning, m.reasoning_efforts.clone())

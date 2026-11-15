@@ -119,14 +119,22 @@ export function resolveModelForEffort(
 
   if (match) return match.id;
 
+  const targetModel = models.find(
+    (m) => m.id === currentModelId || m.id === baseId || parseModelEffort(m.id).baseId === baseId,
+  );
+  const rawEffort =
+    targetEffort === 'xhigh' && targetModel?.reasoningEfforts?.some((e) => e.toLowerCase() === 'max')
+      ? 'max'
+      : targetEffort;
+
   const hasHyphenVariant = models.some((m) => {
     const parsed = parseModelEffort(m.id);
     return parsed.baseId === baseId && m.id.endsWith(`-${parsed.effort}`);
   });
   if (hasHyphenVariant) {
-    return `${baseId}-${targetEffort}`;
+    return `${baseId}-${rawEffort}`;
   }
 
   // Fallback to synthesizing ID with hash
-  return `${baseId}#${targetEffort}`;
+  return `${baseId}#${rawEffort}`;
 }

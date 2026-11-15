@@ -28,7 +28,7 @@ const SAMPLE_REGISTRY_JSON: &str = r#"{
         "models": {
             "vendor/reasoner-pro": {
                 "id": "vendor/reasoner-pro",
-                "name": "Reasoner Pro",
+                "name": "Reasoner Pro Ultra",
                 "reasoning": true,
                 "reasoning_options": [
                     { "type": "effort", "values": ["high", "max"] }

@@ -169,13 +169,19 @@ impl AppState {
 
 /// Strip reasoning variant or effort suffix from a model identifier.
 pub fn strip_model_effort_suffix(model_id: &str) -> &str {
-    if let Some((base, _)) = model_id.split_once('#') {
-        return base;
+    let trimmed = model_id.trim();
+    if let Some((base, _)) = trimmed.split_once('#') {
+        return base.trim();
     }
-    if let Some((base, _)) = model_id.split_once(':') {
-        return base;
+    if let Some((base, _)) = trimmed.split_once(':') {
+        return base.trim();
     }
-    model_id
+    for suffix in &["-high", "-low", "-medium", "-xhigh", "-max", "-none"] {
+        if let Some(base) = trimmed.strip_suffix(suffix) {
+            return base.trim();
+        }
+    }
+    trimmed
 }
 
 fn static_context_window_for_model(id: &str) -> Option<u64> {
