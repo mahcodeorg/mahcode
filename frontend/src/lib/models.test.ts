@@ -27,6 +27,10 @@ describe('models reasoning helpers', () => {
       baseId: 'antigravity/gemini-3.8-flash',
       effort: 'low',
     });
+    expect(parseModelEffort('opencode-go/deepseek-v4.1-flash#high')).toEqual({
+      baseId: 'opencode-go/deepseek-v4.1-flash',
+      effort: 'high',
+    });
     expect(parseModelEffort('wirellm/smart')).toEqual({
       baseId: 'wirellm/smart',
       effort: null,
@@ -36,6 +40,8 @@ describe('models reasoning helpers', () => {
   it('cleans model names by removing effort label in parentheses', () => {
     expect(cleanModelName('Gemini 3.8 Flash (High)')).toBe('Gemini 3.8 Flash');
     expect(cleanModelName('Claude Sonnet 5.5 (Medium)')).toBe('Claude Sonnet 5.5');
+    expect(cleanModelName('DeepSeek V4.1 Flash #high')).toBe('DeepSeek V4.1 Flash');
+    expect(cleanModelName('DeepSeek V4.1 Flash:low')).toBe('DeepSeek V4.1 Flash');
     expect(cleanModelName('WireLLM Smart (550B Ultra Head)')).toBe('WireLLM Smart (550B Ultra Head)');
   });
 
@@ -55,6 +61,20 @@ describe('models reasoning helpers', () => {
     const claudeEfforts = getAvailableEfforts('antigravity/claude-sonnet-5-5-low', MOCK_MODELS);
     expect(claudeEfforts).toEqual(['low', 'high']);
 
+    const dynamicModel: ModelInfo[] = [
+      {
+        id: 'opencode-go/deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        provider: 'opencode-go',
+        status: 'discovered',
+        isActive: false,
+        reasoning: true,
+        reasoningEfforts: ['low', 'high', 'max'],
+      },
+    ];
+    const dynamicEfforts = getAvailableEfforts('opencode-go/deepseek-v4.1-flash', dynamicModel);
+    expect(dynamicEfforts).toEqual(['low', 'high', 'xhigh']);
+
     const wirellmEfforts = getAvailableEfforts('wirellm/smart', MOCK_MODELS);
     expect(wirellmEfforts).toEqual([]);
   });
@@ -65,5 +85,19 @@ describe('models reasoning helpers', () => {
 
     const med = resolveModelForEffort('antigravity/gemini-3.8-flash-high', 'medium', MOCK_MODELS);
     expect(med).toBe('antigravity/gemini-3.8-flash-medium');
+
+    const dynamicModel: ModelInfo[] = [
+      {
+        id: 'opencode-go/deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        provider: 'opencode-go',
+        status: 'discovered',
+        isActive: false,
+        reasoning: true,
+        reasoningEfforts: ['low', 'high'],
+      },
+    ];
+    const resolvedHash = resolveModelForEffort('opencode-go/deepseek-v4.1-flash', 'high', dynamicModel);
+    expect(resolvedHash).toBe('opencode-go/deepseek-v4.1-flash#high');
   });
 });

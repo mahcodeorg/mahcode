@@ -17,17 +17,24 @@ use mahcode_core::{Message, Role, SessionId, TokenUsage};
 fn thinking_config_default_budget_is_none() {
     let config = ThinkingConfig {
         budget_tokens: None,
+        effort: None,
     };
     assert_eq!(config.budget_tokens, None);
+    assert_eq!(config.effort, None);
 }
 
 #[test]
 fn thinking_config_serializes_as_expected() {
     let config = ThinkingConfig {
         budget_tokens: Some(2048),
+        effort: None,
     };
     let serialized = serde_json::to_value(&config).expect("must serialize");
     assert_eq!(serialized, json!({"budget_tokens": 2048}));
+
+    let effort_config = ThinkingConfig::for_effort("high");
+    let serialized_effort = serde_json::to_value(&effort_config).expect("must serialize");
+    assert_eq!(serialized_effort, json!({"effort": "high"}));
 }
 
 #[test]
@@ -35,9 +42,16 @@ fn thinking_config_deserializes_as_expected() {
     let deserialized: ThinkingConfig =
         serde_json::from_value(json!({"budget_tokens": 1024})).expect("must deserialize");
     assert_eq!(deserialized.budget_tokens, Some(1024));
+    assert_eq!(deserialized.effort, None);
+
+    let with_effort: ThinkingConfig =
+        serde_json::from_value(json!({"effort": "max"})).expect("must deserialize");
+    assert_eq!(with_effort.effort.as_deref(), Some("max"));
+    assert_eq!(with_effort.budget_tokens, None);
 
     let absent: ThinkingConfig = serde_json::from_value(json!({})).expect("must deserialize");
     assert_eq!(absent.budget_tokens, None);
+    assert_eq!(absent.effort, None);
 }
 
 // ---------------------------------------------------------------------------
@@ -94,11 +108,13 @@ fn request_with_max_tokens() {
 fn request_with_thinking() {
     let req = CompletionRequest::new("model", Vec::new()).with_thinking(ThinkingConfig {
         budget_tokens: Some(4096),
+        effort: None,
     });
     assert_eq!(
         req.thinking,
         Some(ThinkingConfig {
-            budget_tokens: Some(4096)
+            budget_tokens: Some(4096),
+            effort: None,
         })
     );
 }
@@ -110,6 +126,7 @@ fn request_builder_chain() {
         .with_max_tokens(1024)
         .with_thinking(ThinkingConfig {
             budget_tokens: Some(512),
+            effort: None,
         });
 
     assert_eq!(req.temperature, Some(0.2));
@@ -128,6 +145,7 @@ fn request_serializes_with_all_fields() {
         .with_max_tokens(256)
         .with_thinking(ThinkingConfig {
             budget_tokens: Some(128),
+            effort: None,
         });
 
     let value = serde_json::to_value(&req).expect("must serialize");
@@ -144,6 +162,7 @@ fn request_deserializes_round_trip() {
         .with_temperature(0.5)
         .with_thinking(ThinkingConfig {
             budget_tokens: Some(128),
+            effort: None,
         });
 
     let round_tripped: CompletionRequest =

@@ -51,7 +51,7 @@ export function ReasoningPicker({
 
   const close = useCallback(() => setOpen(false), []);
 
-  if (availableEfforts.length <= 1) {
+  if (availableEfforts.length <= 0) {
     return null;
   }
 

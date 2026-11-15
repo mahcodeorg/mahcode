@@ -64,6 +64,8 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
         api_key: None,
         headers: BTreeMap::new(),
         context_window_tokens: Some(1_000_000),
+        reasoning: false,
+        reasoning_efforts: Vec::new(),
     });
 
     for line in raw.lines() {
@@ -96,6 +98,20 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
             1_000_000
         };
 
+        let meta = mahcode_provider::model_registry::lookup_model_metadata(slug);
+        let reasoning = meta.as_ref().map_or_else(
+            || {
+                slug.contains("thinking")
+                    || slug.ends_with("-high")
+                    || slug.ends_with("-low")
+                    || slug.ends_with("-medium")
+            },
+            |m| m.reasoning,
+        );
+        let reasoning_efforts = meta
+            .as_ref()
+            .map_or_else(Vec::new, |m| m.reasoning_efforts.clone());
+
         models.push(DiscoveredModel {
             id: format!("antigravity/{slug}"),
             name,
@@ -103,6 +119,8 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
             api_key: None,
             headers: BTreeMap::new(),
             context_window_tokens: Some(ctx),
+            reasoning,
+            reasoning_efforts,
         });
     }
 

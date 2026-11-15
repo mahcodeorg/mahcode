@@ -192,6 +192,7 @@ fn request_serializes_temperature_max_tokens_and_thinking() {
         .with_max_tokens(1024)
         .with_thinking(ThinkingConfig {
             budget_tokens: Some(2048),
+            effort: None,
         });
     let body = provider.build_request_body(&req);
 

@@ -26,6 +26,8 @@ fn persist_and_load_cached_models() {
             api_key: None,
             headers: std::collections::BTreeMap::new(),
             context_window_tokens: Some(200_000),
+            reasoning: false,
+            reasoning_efforts: Vec::new(),
         },
     );
     models.insert(
@@ -37,6 +39,8 @@ fn persist_and_load_cached_models() {
             api_key: None,
             headers: std::collections::BTreeMap::new(),
             context_window_tokens: Some(1_000_000),
+            reasoning: false,
+            reasoning_efforts: Vec::new(),
         },
     );
     // Legacy CLI entries are filtered out when loading the cache
@@ -49,6 +53,8 @@ fn persist_and_load_cached_models() {
             api_key: None,
             headers: std::collections::BTreeMap::new(),
             context_window_tokens: None,
+            reasoning: false,
+            reasoning_efforts: Vec::new(),
         },
     );
 

@@ -105,12 +105,19 @@ impl AppState {
 
     /// Whether a model ID is configured locally or present in a discovered catalog.
     pub fn model_is_available(&self, id: &str) -> bool {
+        let base_id = strip_model_effort_suffix(id);
         self.models.contains_key(id)
+            || self.models.contains_key(base_id)
             || self
                 .discovered_models
                 .read()
                 .expect("discovered model catalog lock poisoned")
                 .contains_key(id)
+            || self
+                .discovered_models
+                .read()
+                .expect("discovered model catalog lock poisoned")
+                .contains_key(base_id)
     }
 
     /// Return every configured and discovered model ID, sorted and deduplicated.
@@ -130,29 +137,45 @@ impl AppState {
 
     /// Look up a discovered OpenCode model by its public `opencode/<id>` ID.
     pub fn discovered_model(&self, id: &str) -> Option<DiscoveredModel> {
-        self.discovered_models
+        let base_id = strip_model_effort_suffix(id);
+        let guard = self
+            .discovered_models
             .read()
-            .expect("discovered model catalog lock poisoned")
-            .get(id)
-            .cloned()
+            .expect("discovered model catalog lock poisoned");
+        guard.get(id).cloned().or_else(|| guard.get(base_id).cloned())
     }
 
     /// Return context-window metadata only when the selected model catalog reports it.
     pub fn model_context_window(&self, id: &str) -> Option<usize> {
+        let base_id = strip_model_effort_suffix(id);
         self.models
             .get(id)
+            .or_else(|| self.models.get(base_id))
             .and_then(|model| model.context_window_tokens)
             .and_then(|tokens| usize::try_from(tokens).ok())
             .or_else(|| {
                 self.discovered_model(id)
+                    .or_else(|| self.discovered_model(base_id))
                     .and_then(|model| model.context_window_tokens)
                     .and_then(|tokens| usize::try_from(tokens).ok())
                     .or_else(|| {
                         static_context_window_for_model(id)
+                            .or_else(|| static_context_window_for_model(base_id))
                             .and_then(|tokens| usize::try_from(tokens).ok())
                     })
             })
     }
+}
+
+/// Strip reasoning variant or effort suffix from a model identifier.
+pub fn strip_model_effort_suffix(model_id: &str) -> &str {
+    if let Some((base, _)) = model_id.split_once('#') {
+        return base;
+    }
+    if let Some((base, _)) = model_id.split_once(':') {
+        return base;
+    }
+    model_id
 }
 
 fn static_context_window_for_model(id: &str) -> Option<u64> {
@@ -596,36 +619,61 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
     let mut models: Vec<ModelInfo> = state
         .models
         .iter()
-        .map(|(id, model)| ModelInfo {
-            id: id.clone(),
-            provider: id
-                .split_once('/')
-                .map_or("", |(provider, _)| provider)
-                .to_string(),
-            name: model.name.clone().unwrap_or_else(|| id.clone()),
-            status: "configured".to_string(),
-            is_active: state.default_model.as_deref() == Some(id.as_str()),
-            context_window_tokens: state
-                .model_context_window(id)
-                .and_then(|tokens| u64::try_from(tokens).ok()),
+        .map(|(id, model)| {
+            let meta = mahcode_provider::model_registry::lookup_model_metadata(id);
+            let reasoning = meta.as_ref().is_some_and(|m| m.reasoning);
+            let reasoning_efforts = meta
+                .as_ref()
+                .map_or_else(Vec::new, |m| m.reasoning_efforts.clone());
+            ModelInfo {
+                id: id.clone(),
+                provider: id
+                    .split_once('/')
+                    .map_or("", |(provider, _)| provider)
+                    .to_string(),
+                name: model.name.clone().unwrap_or_else(|| id.clone()),
+                status: "configured".to_string(),
+                is_active: state.default_model.as_deref() == Some(id.as_str()),
+                context_window_tokens: state
+                    .model_context_window(id)
+                    .and_then(|tokens| u64::try_from(tokens).ok()),
+                reasoning,
+                reasoning_efforts,
+            }
         })
         .collect();
     models.extend(
         discovered_models
             .iter()
             .filter(|(id, _)| !state.models.contains_key(*id))
-            .map(|(id, model)| ModelInfo {
-                id: id.clone(),
-                provider: id
-                    .split_once('/')
-                    .map_or("discovered", |(provider, _)| provider)
-                    .to_string(),
-                name: model.name.clone(),
-                status: "discovered".to_string(),
-                is_active: state.default_model.as_deref() == Some(id.as_str()),
-                context_window_tokens: state
-                    .model_context_window(id)
-                    .and_then(|tokens| u64::try_from(tokens).ok()),
+            .map(|(id, model)| {
+                let meta = if !model.reasoning && model.reasoning_efforts.is_empty() {
+                    mahcode_provider::model_registry::lookup_model_metadata(id)
+                } else {
+                    None
+                };
+                let reasoning = model.reasoning || meta.as_ref().is_some_and(|m| m.reasoning);
+                let reasoning_efforts = if !model.reasoning_efforts.is_empty() {
+                    model.reasoning_efforts.clone()
+                } else {
+                    meta.as_ref()
+                        .map_or_else(Vec::new, |m| m.reasoning_efforts.clone())
+                };
+                ModelInfo {
+                    id: id.clone(),
+                    provider: id
+                        .split_once('/')
+                        .map_or("discovered", |(provider, _)| provider)
+                        .to_string(),
+                    name: model.name.clone(),
+                    status: "discovered".to_string(),
+                    is_active: state.default_model.as_deref() == Some(id.as_str()),
+                    context_window_tokens: state
+                        .model_context_window(id)
+                        .and_then(|tokens| u64::try_from(tokens).ok()),
+                    reasoning,
+                    reasoning_efforts,
+                }
             }),
     );
 
@@ -670,7 +718,7 @@ pub struct ConfiguredModel {
     pub context_window_tokens: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub id: String,
@@ -680,6 +728,10 @@ pub struct ModelInfo {
     pub is_active: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reasoning: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning_efforts: Vec<String>,
 }
 
 /// `GET /api/sessions/{id}/skills` — effective skill metadata for a session.

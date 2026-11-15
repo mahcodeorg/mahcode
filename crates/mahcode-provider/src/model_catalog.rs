@@ -22,6 +22,10 @@ pub struct DiscoveredModel {
     pub headers: BTreeMap<String, String>,
     /// Context window reported by the provider catalog, when available.
     pub context_window_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reasoning: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning_efforts: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -111,13 +115,25 @@ fn discovered_models(catalog: ModelCatalog) -> Vec<DiscoveredModel> {
             {
                 return None;
             }
+            let meta = crate::model_registry::lookup_model_metadata(&id);
+            let reasoning = meta.as_ref().is_some_and(|m| m.reasoning);
+            let reasoning_efforts = meta
+                .as_ref()
+                .map_or_else(Vec::new, |m| m.reasoning_efforts.clone());
+            let context_window_tokens = model
+                .limit
+                .and_then(|limit| limit.context)
+                .or_else(|| meta.as_ref().and_then(|m| m.context_window_tokens));
+
             Some(DiscoveredModel {
                 id,
                 name,
                 base_url: OPENCODE_CHAT_BASE_URL.to_string(),
                 api_key: None,
                 headers: BTreeMap::new(),
-                context_window_tokens: model.limit.and_then(|limit| limit.context),
+                context_window_tokens,
+                reasoning,
+                reasoning_efforts,
             })
         })
         .collect()
@@ -177,10 +193,45 @@ struct OpenAiModelList {
 #[derive(Deserialize)]
 struct OpenAiModelEntry {
     id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    capabilities: Option<OpenAiModelCapabilities>,
+    #[serde(default)]
+    limit: Option<OpenAiModelLimit>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiModelCapabilities {
+    #[serde(default)]
+    reasoning: Option<bool>,
+    #[serde(default)]
+    reasoning_efforts: Vec<String>,
+    #[serde(default)]
+    reasoning_options: Vec<OpenAiReasoningOption>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiReasoningOption {
+    #[serde(rename = "type")]
+    option_type: Option<String>,
+    #[serde(default)]
+    values: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiModelLimit {
+    #[serde(default)]
+    context: Option<u64>,
 }
 
 /// Derive a human-readable display name for a model slug.
 pub fn friendly_name_for_model(model_id: &str) -> String {
+    if let Some(meta) = crate::model_registry::lookup_model_metadata(model_id) {
+        if let Some(display) = meta.display_name {
+            return display;
+        }
+    }
     let suffix = model_id
         .split_once('/')
         .map_or(model_id, |(_, slug)| slug)
@@ -211,6 +262,11 @@ pub fn friendly_name_for_model(model_id: &str) -> String {
 
 /// Returns the known context window size in tokens for a model identifier, if known.
 pub fn context_window_for_model(model_id: &str) -> Option<u64> {
+    if let Some(meta) = crate::model_registry::lookup_model_metadata(model_id) {
+        if let Some(ctx) = meta.context_window_tokens {
+            return Some(ctx);
+        }
+    }
     let norm = model_id
         .trim()
         .split_once('/')
@@ -274,13 +330,31 @@ pub async fn discover_gateway_provider_models(
                             .models
                             .into_iter()
                             .filter(|m| !m.trim().is_empty())
-                            .map(|model_id| DiscoveredModel {
-                                id: format!("{provider_name}/{model_id}"),
-                                name: friendly_name_for_model(&model_id),
-                                base_url: normalized_base.to_string(),
-                                api_key: api_key.map(str::to_string),
-                                headers: headers.cloned().unwrap_or_default(),
-                                context_window_tokens: context_window_for_model(&model_id),
+                            .map(|model_id| {
+                                let meta = crate::model_registry::lookup_model_metadata(&model_id);
+                                let name = meta
+                                    .as_ref()
+                                    .and_then(|m| m.display_name.clone())
+                                    .unwrap_or_else(|| friendly_name_for_model(&model_id));
+                                let context_window_tokens = meta
+                                    .as_ref()
+                                    .and_then(|m| m.context_window_tokens)
+                                    .or_else(|| context_window_for_model(&model_id));
+                                let reasoning = meta.as_ref().is_some_and(|m| m.reasoning);
+                                let reasoning_efforts = meta
+                                    .as_ref()
+                                    .map_or_else(Vec::new, |m| m.reasoning_efforts.clone());
+
+                                DiscoveredModel {
+                                    id: format!("{provider_name}/{model_id}"),
+                                    name,
+                                    base_url: normalized_base.to_string(),
+                                    api_key: api_key.map(str::to_string),
+                                    headers: headers.cloned().unwrap_or_default(),
+                                    context_window_tokens,
+                                    reasoning,
+                                    reasoning_efforts,
+                                }
                             })
                             .collect();
                         if !discovered.is_empty() {
@@ -310,13 +384,47 @@ pub async fn discover_gateway_provider_models(
         .filter(|entry| !entry.id.trim().is_empty())
         .map(|entry| {
             let model_id = entry.id;
+            let meta = crate::model_registry::lookup_model_metadata(&model_id);
+            let name = entry
+                .name
+                .filter(|n| !n.trim().is_empty())
+                .or_else(|| meta.as_ref().and_then(|m| m.display_name.clone()))
+                .unwrap_or_else(|| friendly_name_for_model(&model_id));
+            let context_window_tokens = entry
+                .limit
+                .and_then(|l| l.context)
+                .or_else(|| meta.as_ref().and_then(|m| m.context_window_tokens))
+                .or_else(|| context_window_for_model(&model_id));
+
+            let (reasoning, reasoning_efforts) = if let Some(caps) = entry.capabilities {
+                let mut efforts = caps.reasoning_efforts;
+                for opt in caps.reasoning_options {
+                    if opt.option_type.as_deref() == Some("effort") || opt.option_type.is_none() {
+                        for val in opt.values {
+                            if !efforts.contains(&val) {
+                                efforts.push(val);
+                            }
+                        }
+                    }
+                }
+                crate::model_registry::sort_reasoning_efforts(&mut efforts);
+                let reasoning = caps.reasoning.unwrap_or(false) || !efforts.is_empty();
+                (reasoning, efforts)
+            } else if let Some(ref m) = meta {
+                (m.reasoning, m.reasoning_efforts.clone())
+            } else {
+                (false, Vec::new())
+            };
+
             DiscoveredModel {
                 id: format!("{provider_name}/{model_id}"),
-                name: friendly_name_for_model(&model_id),
+                name,
                 base_url: normalized_base.to_string(),
                 api_key: api_key.map(str::to_string),
                 headers: headers.cloned().unwrap_or_default(),
-                context_window_tokens: context_window_for_model(&model_id),
+                context_window_tokens,
+                reasoning,
+                reasoning_efforts,
             }
         })
         .collect())

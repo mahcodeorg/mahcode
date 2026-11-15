@@ -157,6 +157,7 @@ fn runner(
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(vec![mahcode_core::Message::user(id, "prior history")]);
@@ -909,6 +910,7 @@ fn interrupted_calls_in_restored_context_history_are_closed() {
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(vec![Message::user(child, "old task"), assistant]);

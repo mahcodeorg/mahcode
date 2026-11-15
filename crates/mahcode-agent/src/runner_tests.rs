@@ -254,6 +254,7 @@ fn test_runner_with_config(
         workspace_root: workspace_root.to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
+        thinking: None,
         opencode_session_id: None,
     };
     let context_assembler = ContextAssembler::new(context_config);

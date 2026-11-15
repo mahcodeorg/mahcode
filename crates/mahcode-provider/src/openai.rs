@@ -160,11 +160,21 @@ impl OpenAiProvider {
             })
             .collect();
 
-        let reasoning_effort = req
-            .thinking
-            .as_ref()
-            .and_then(|tc| tc.budget_tokens)
-            .map(reasoning_effort_for_budget);
+        let reasoning_effort = req.thinking.as_ref().and_then(|tc| {
+            if let Some(effort) = tc.effort.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+                let lower = effort.to_ascii_lowercase();
+                let normalized = match lower.as_str() {
+                    "low" => "low",
+                    "medium" => "medium",
+                    "high" => "high",
+                    "xhigh" | "max" => "high",
+                    _ => effort,
+                };
+                Some(normalized.to_string())
+            } else {
+                tc.budget_tokens.map(reasoning_effort_for_budget)
+            }
+        });
 
         serde_json::to_value(ChatCompletionRequest {
             model: req.model.clone(),

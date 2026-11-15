@@ -41,6 +41,8 @@ fn discovered_gateway_model_resolves_to_openai_provider() {
         api_key: None,
         headers: std::collections::BTreeMap::new(),
         context_window_tokens: Some(200_000),
+        reasoning: true,
+        reasoning_efforts: vec!["low".to_string(), "high".to_string()],
     };
     state
         .discovered_models
@@ -50,6 +52,9 @@ fn discovered_gateway_model_resolves_to_openai_provider() {
 
     let provider = resolve_provider_for_model(&state, "opencode-free/deepseek-v4.1-flash-free");
     assert_eq!(provider.provider_name(), "openai");
+
+    let provider_effort = resolve_provider_for_model(&state, "opencode-free/deepseek-v4.1-flash-free#high");
+    assert_eq!(provider_effort.provider_name(), "openai");
 }
 
 #[test]
@@ -77,6 +82,8 @@ fn discovered_model_precedes_state_injected_provider() {
         api_key: None,
         headers: std::collections::BTreeMap::new(),
         context_window_tokens: Some(1_048_576),
+        reasoning: false,
+        reasoning_efforts: Vec::new(),
     };
     state
         .discovered_models
@@ -101,6 +108,8 @@ fn opencode_go_resolves_to_openai_provider_when_discovered() {
         api_key: None,
         headers: std::collections::BTreeMap::new(),
         context_window_tokens: None,
+        reasoning: false,
+        reasoning_efforts: Vec::new(),
     };
     state
         .discovered_models

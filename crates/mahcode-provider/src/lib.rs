@@ -20,6 +20,7 @@ pub mod chatgpt_auth;
 pub mod error;
 pub mod gemini;
 pub mod model_catalog;
+pub mod model_registry;
 pub mod openai;
 pub mod traits;
 pub mod types;
@@ -33,6 +34,7 @@ pub use model_catalog::{
     DiscoveredModel, context_window_for_model, discover_gateway_provider_models,
     friendly_name_for_model,
 };
+pub use model_registry::{ModelMetadata, lookup_model_metadata};
 pub use openai::{OpenAiConfig, OpenAiProvider};
 pub use traits::{BoxStreamChunk, LlmProvider};
 pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};

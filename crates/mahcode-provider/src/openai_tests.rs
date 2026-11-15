@@ -255,26 +255,44 @@ fn request_serializes_temperature_and_max_tokens() {
 fn request_serializes_thinking_as_reasoning_effort() {
     let provider = test_provider();
 
-    let low = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
-        budget_tokens: Some(1024),
-    });
+    let low = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_budget(1024));
     assert_eq!(provider.build_request_body(&low)["reasoning_effort"], "low");
 
-    let medium = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
-        budget_tokens: Some(4096),
-    });
+    let medium = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_budget(4096));
     assert_eq!(
         provider.build_request_body(&medium)["reasoning_effort"],
         "medium"
     );
 
-    let high = CompletionRequest::new("o1", vec![]).with_thinking(ThinkingConfig {
-        budget_tokens: Some(20_000),
-    });
+    let high = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_budget(20_000));
     assert_eq!(
         provider.build_request_body(&high)["reasoning_effort"],
         "high"
     );
+
+    // Named reasoning effort
+    let effort_low = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_effort("low"));
+    assert_eq!(provider.build_request_body(&effort_low)["reasoning_effort"], "low");
+
+    let effort_med = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_effort("medium"));
+    assert_eq!(provider.build_request_body(&effort_med)["reasoning_effort"], "medium");
+
+    let effort_high = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_effort("high"));
+    assert_eq!(provider.build_request_body(&effort_high)["reasoning_effort"], "high");
+
+    let effort_xhigh = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_effort("xhigh"));
+    assert_eq!(provider.build_request_body(&effort_xhigh)["reasoning_effort"], "high");
+
+    let effort_max = CompletionRequest::new("o1", vec![])
+        .with_thinking(ThinkingConfig::for_effort("max"));
+    assert_eq!(provider.build_request_body(&effort_max)["reasoning_effort"], "high");
 }
 
 #[test]

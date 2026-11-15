@@ -248,6 +248,7 @@ fn request_serializes_thinking_mode() {
     let provider = test_provider();
     let req = CompletionRequest::new("claude-3-7-sonnet", vec![]).with_thinking(ThinkingConfig {
         budget_tokens: Some(1024),
+        effort: None,
     });
     let body = provider.build_request_body(&req);
 
@@ -266,6 +267,7 @@ fn request_thinking_keeps_larger_user_max_tokens() {
         .with_max_tokens(20_000)
         .with_thinking(ThinkingConfig {
             budget_tokens: Some(1024),
+            effort: None,
         });
     let body = provider.build_request_body(&req);
     assert_eq!(body["max_tokens"], 20_000);
@@ -277,6 +279,7 @@ fn request_thinking_without_budget_omits_thinking_block() {
     let req = CompletionRequest::new("claude-3-5-sonnet-20241022", vec![]).with_thinking(
         ThinkingConfig {
             budget_tokens: None,
+            effort: None,
         },
     );
     let body = provider.build_request_body(&req);

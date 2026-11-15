@@ -67,6 +67,7 @@ fn runner(
             workspace_root: std::env::temp_dir(),
             max_context_tokens: usize::MAX,
             model: Some("wirellm/main".into()),
+            thinking: None,
             opencode_session_id: None,
         })
         .with_messages(history),

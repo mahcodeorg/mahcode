@@ -15,12 +15,32 @@ use mahcode_core::{Message, TokenUsage, ToolDefinition};
 // ---------------------------------------------------------------------------
 
 /// Optional reasoning/budget configuration forwarded to the provider.
-///
-/// Serializes as `{"budget_tokens": <n>}` when present.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ThinkingConfig {
     /// Maximum tokens the model may spend on its internal reasoning trace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_tokens: Option<u32>,
+    /// Reasoning effort level (e.g. `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+impl ThinkingConfig {
+    /// Thinking config with a specific token budget.
+    pub fn for_budget(budget_tokens: u32) -> Self {
+        Self {
+            budget_tokens: Some(budget_tokens),
+            effort: None,
+        }
+    }
+
+    /// Thinking config with a named reasoning effort level.
+    pub fn for_effort(effort: impl Into<String>) -> Self {
+        Self {
+            budget_tokens: None,
+            effort: Some(effort.into()),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

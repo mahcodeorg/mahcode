@@ -11,7 +11,39 @@ use mahcode_provider::{
 };
 use tracing::debug;
 
-use crate::AppState;
+use crate::{AppState, ServerError};
+
+/// Resolve a requested/default model against the explicit configuration
+/// registry and return the bare model name expected by the provider.
+pub(crate) fn resolve_configured_model(
+    state: &AppState,
+    requested: Option<&str>,
+) -> Result<String, ServerError> {
+    let id = requested
+        .or(state.default_model.as_deref())
+        .ok_or_else(|| {
+            ServerError::BadRequest(
+                "no model configured; add a model under [models] or pass a configured model ID"
+                    .to_string(),
+            )
+        })?;
+    if !state.model_is_available(id) {
+        return Err(ServerError::BadRequest(format!(
+            "model '{id}' is not configured"
+        )));
+    }
+    let (_, model_id) = id.split_once('/').ok_or_else(|| {
+        ServerError::BadRequest(format!(
+            "configured model ID '{id}' must be provider/model-id"
+        ))
+    })?;
+    if model_id.is_empty() {
+        return Err(ServerError::BadRequest(format!(
+            "configured model ID '{id}' has no model name"
+        )));
+    }
+    Ok(id.to_string())
+}
 
 // ---------------------------------------------------------------------------
 // EchoProvider — built-in fallback when no external credentials exist
@@ -166,11 +198,39 @@ pub(crate) fn resolve_provider(state: &AppState) -> Arc<dyn LlmProvider> {
     Arc::new(EchoProvider)
 }
 
+/// Parse a model identifier into `(base_model_id, Option<effort>)`.
+///
+/// Recognizes `#effort`, `:effort`, and trailing `-effort` (`-high`, `-low`,
+/// `-medium`, `-xhigh`, `-max`, `-none`).
+pub(crate) fn parse_model_and_effort(model_id: &str) -> (String, Option<String>) {
+    let trimmed = model_id.trim();
+    if let Some((base, effort)) = trimmed.split_once('#') {
+        let eff = effort.trim();
+        if !eff.is_empty() {
+            return (base.trim().to_string(), Some(eff.to_string()));
+        }
+    }
+    if let Some((base, effort)) = trimmed.split_once(':') {
+        let eff = effort.trim();
+        if !eff.is_empty() {
+            return (base.trim().to_string(), Some(eff.to_string()));
+        }
+    }
+    for suffix in &["-high", "-low", "-medium", "-xhigh", "-max", "-none"] {
+        if let Some(base) = trimmed.strip_suffix(suffix) {
+            let effort = suffix.trim_start_matches('-');
+            return (base.to_string(), Some(effort.to_string()));
+        }
+    }
+    (trimmed.to_string(), None)
+}
+
 /// Resolve the provider selected by an explicitly configured `provider/model`
 /// identifier. ChatGPT subscription inference is opt-in through the
 /// `chatgpt/` provider prefix and never changes the configured model list.
 pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Arc<dyn LlmProvider> {
-    if let Some(model) = state.discovered_model(model_id) {
+    let base_id = crate::routes::strip_model_effort_suffix(model_id);
+    if let Some(model) = state.discovered_model(model_id).or_else(|| state.discovered_model(base_id)) {
         let key = model.api_key.as_deref().unwrap_or("public");
         let mut config = OpenAiConfig::new(key)
             .with_base_url(model.base_url.clone())
@@ -182,14 +242,14 @@ pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Ar
             config = config.with_request_header(header_name, header_value);
         }
         if model.base_url.contains("opencode.ai")
-            || model_id.starts_with("opencode")
+            || base_id.starts_with("opencode")
             || model.headers.contains_key("x-opencode-session")
         {
             config = config.with_opencode_compatibility();
         }
         return Arc::new(OpenAiProvider::new(config));
     }
-    if model_id
+    if base_id
         .split_once('/')
         .is_some_and(|(provider, slug)| provider == "chatgpt" && !slug.is_empty())
     {

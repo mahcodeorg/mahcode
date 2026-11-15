@@ -9,7 +9,7 @@ export const REASONING_EFFORTS: { id: ReasoningEffort; label: string; iconLabel:
   { id: 'xhigh', label: 'Max / X-High', iconLabel: 'Max' },
 ];
 
-const EFFORT_SUFFIX_RE = /[-:](low|medium|high|xhigh|max)$/i;
+const EFFORT_SUFFIX_RE = /[-:#](low|medium|high|xhigh|max)$/i;
 const EFFORT_NAME_RE = /\s*\((Low|Medium|High|XHigh|Max)\)$/i;
 
 export function parseModelEffort(modelId: string | null | undefined): {
@@ -27,7 +27,10 @@ export function parseModelEffort(modelId: string | null | undefined): {
 }
 
 export function cleanModelName(name: string): string {
-  return name.replace(EFFORT_NAME_RE, '').trim();
+  return name
+    .replace(/\s*[#:-](low|medium|high|xhigh|max)$/i, '')
+    .replace(EFFORT_NAME_RE, '')
+    .trim();
 }
 
 /**
@@ -64,8 +67,30 @@ export function deduplicateModels(models: ModelInfo[]): ModelInfo[] {
 export function getAvailableEfforts(modelId: string | null | undefined, models: ModelInfo[]): ReasoningEffort[] {
   if (!modelId) return [];
   const { baseId } = parseModelEffort(modelId);
-  const efforts = new Set<ReasoningEffort>();
+  const targetModel = models.find(
+    (m) => m.id === modelId || m.id === baseId || parseModelEffort(m.id).baseId === baseId,
+  );
 
+  if (targetModel?.reasoningEfforts && targetModel.reasoningEfforts.length > 0) {
+    const valid: ReasoningEffort[] = [];
+    for (const raw of targetModel.reasoningEfforts) {
+      const lower = raw.toLowerCase();
+      if (lower === 'low' || lower === 'medium' || lower === 'high' || lower === 'xhigh' || lower === 'max') {
+        const effort: ReasoningEffort = lower === 'max' ? 'xhigh' : (lower as ReasoningEffort);
+        if (!valid.includes(effort)) valid.push(effort);
+      }
+    }
+    if (valid.length > 0) {
+      const order: Record<ReasoningEffort, number> = { low: 0, medium: 1, high: 2, xhigh: 3 };
+      return valid.sort((a, b) => order[a] - order[b]);
+    }
+  }
+
+  if (targetModel?.reasoning) {
+    return ['low', 'medium', 'high', 'xhigh'];
+  }
+
+  const efforts = new Set<ReasoningEffort>();
   for (const model of models) {
     const parsed = parseModelEffort(model.id);
     if (parsed.baseId === baseId && parsed.effort) {
@@ -73,10 +98,8 @@ export function getAvailableEfforts(modelId: string | null | undefined, models: 
     }
   }
 
-  return Array.from(efforts).sort((a, b) => {
-    const order: Record<ReasoningEffort, number> = { low: 0, medium: 1, high: 2, xhigh: 3 };
-    return order[a] - order[b];
-  });
+  const order: Record<ReasoningEffort, number> = { low: 0, medium: 1, high: 2, xhigh: 3 };
+  return Array.from(efforts).sort((a, b) => order[a] - order[b]);
 }
 
 /** Switches the reasoning effort for the current model. */
@@ -96,6 +119,14 @@ export function resolveModelForEffort(
 
   if (match) return match.id;
 
-  // Fallback to synthesizing ID with hyphen
-  return `${baseId}-${targetEffort}`;
+  const hasHyphenVariant = models.some((m) => {
+    const parsed = parseModelEffort(m.id);
+    return parsed.baseId === baseId && m.id.endsWith(`-${parsed.effort}`);
+  });
+  if (hasHyphenVariant) {
+    return `${baseId}-${targetEffort}`;
+  }
+
+  // Fallback to synthesizing ID with hash
+  return `${baseId}#${targetEffort}`;
 }

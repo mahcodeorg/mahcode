@@ -28,6 +28,7 @@ async fn steer_skips_tool_execution_when_steer_arrived_during_generation() {
             workspace_root: dir.path().to_path_buf(),
             max_context_tokens: usize::MAX,
             model: Some("test-model".to_string()),
+            thinking: None,
             opencode_session_id: None,
         };
         let mut tools = mahcode_core::tool::ToolRegistry::new();
@@ -128,6 +129,7 @@ async fn steer_interrupts_in_flight_tool_execution() {
             workspace_root: dir.path().to_path_buf(),
             max_context_tokens: usize::MAX,
             model: Some("test-model".to_string()),
+            thinking: None,
             opencode_session_id: None,
         };
         let mut tools = mahcode_core::tool::ToolRegistry::new();
@@ -222,6 +224,7 @@ async fn steer_queues_and_does_not_interrupt_subagent_tool_execution() {
             workspace_root: dir.path().to_path_buf(),
             max_context_tokens: usize::MAX,
             model: Some("test-model".to_string()),
+            thinking: None,
             opencode_session_id: None,
         };
         let mut tools = mahcode_core::tool::ToolRegistry::new();

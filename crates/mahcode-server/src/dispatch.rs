@@ -71,37 +71,7 @@ pub(crate) use history::load_session_history;
 ///    `Idle` (or `Faulted` on failure), emit the status change, and release the
 ///    cancellation token.
 ///
-/// Resolve a requested/default model against the explicit configuration
-/// registry and return the bare model name expected by the provider.
-pub(crate) fn resolve_configured_model(
-    state: &AppState,
-    requested: Option<&str>,
-) -> Result<String, ServerError> {
-    let id = requested
-        .or(state.default_model.as_deref())
-        .ok_or_else(|| {
-            ServerError::BadRequest(
-                "no model configured; add a model under [models] or pass a configured model ID"
-                    .to_string(),
-            )
-        })?;
-    if !state.model_is_available(id) {
-        return Err(ServerError::BadRequest(format!(
-            "model '{id}' is not configured"
-        )));
-    }
-    let (_, model_id) = id.split_once('/').ok_or_else(|| {
-        ServerError::BadRequest(format!(
-            "configured model ID '{id}' must be provider/model-id"
-        ))
-    })?;
-    if model_id.is_empty() {
-        return Err(ServerError::BadRequest(format!(
-            "configured model ID '{id}' has no model name"
-        )));
-    }
-    Ok(id.to_string())
-}
+pub(crate) use crate::dispatch_provider::resolve_configured_model;
 
 /// Returns the id of a default project to attach lazily-created sessions to.
 ///
@@ -456,12 +426,14 @@ pub(crate) async fn dispatch_turn_locked(
             return;
         }
     };
+    let (base_model_id, effort) =
+        crate::dispatch_provider::parse_model_and_effort(&selected_model_id);
 
     let _ = state.event_bus.publish(
         crate::watchdog_runtime::compaction_settings_event_for_model(
             &state,
             session_id,
-            Some(&selected_model_id),
+            Some(&base_model_id),
         ),
     );
 
@@ -504,7 +476,7 @@ pub(crate) async fn dispatch_turn_locked(
             state: state.clone(),
             session_id,
             workspace_root: workspace_root.clone(),
-            model_id: selected_model_id.clone(),
+            model_id: base_model_id.clone(),
             runner_cancellation: cancel_token.clone(),
             turn_finished: watchdog_finished.clone(),
             updates: watchdog_updates,
@@ -549,9 +521,9 @@ pub(crate) async fn dispatch_turn_locked(
     }
 
     // --- 8. Provider + context assembler ------------------------------------
-    let provider = resolve_provider_for_model(&state, &selected_model_id);
+    let provider = resolve_provider_for_model(&state, &base_model_id);
     let opencode_session_id = session_record.opencode_session_id.clone();
-    let normalized_model = selected_model_id
+    let normalized_model = base_model_id
         .split_once('/')
         .expect("configured model IDs were validated")
         .1
@@ -600,7 +572,7 @@ pub(crate) async fn dispatch_turn_locked(
     .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
-    .with_default_model(selected_model_id.clone())
+    .with_default_model(base_model_id.clone())
     .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state.clone();
@@ -627,7 +599,7 @@ pub(crate) async fn dispatch_turn_locked(
     .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
     .with_max_provider_retries(state.max_provider_retries)
-    .with_default_model(selected_model_id.clone())
+    .with_default_model(base_model_id.clone())
     .with_available_models(state.available_model_ids())
     .with_provider_resolver({
         let state = subagent_provider_state;
@@ -646,13 +618,27 @@ pub(crate) async fn dispatch_turn_locked(
     let system_instructions = manager_system_prompt();
     let env_context = mahcode_agent::system_prompts::environment_context(&workspace_root);
     let selected_skills = skills.selected_context(&skill_selection_input);
-    let model_context_window = state.model_context_window(&selected_model_id);
+    let model_context_window = state.model_context_window(&base_model_id);
+    let thinking = effort.map(|eff| {
+        let budget_tokens = match eff.to_ascii_lowercase().as_str() {
+            "low" => Some(2048),
+            "medium" => Some(8192),
+            "high" => Some(16384),
+            "xhigh" | "max" => Some(32768),
+            _ => None,
+        };
+        mahcode_provider::ThinkingConfig {
+            budget_tokens,
+            effort: Some(eff),
+        }
+    });
     let config = ContextConfig {
         system_prompt: Some(format!("{system_instructions}\n\n{env_context}{selected_skills}")),
         instruction_files: instruction_files(&workspace_root, false),
         workspace_root: workspace_root.clone(),
         max_context_tokens: model_context_window.unwrap_or(usize::MAX),
         model: Some(normalized_model.clone()),
+        thinking,
         opencode_session_id,
     };
     let assembler = ContextAssembler::new(config).with_messages(history);

@@ -23,7 +23,7 @@ fn discovered_model_keeps_provider_context_limit() {
 fn discovered_model_context_limit_is_optional() {
     let catalog: ModelCatalog = serde_json::from_value(serde_json::json!({
         "data": [{
-            "id": "free-model",
+            "id": "free-model-unregistered",
             "name": "Free model",
             "type": "chat",
             "cost": {"text": {"input": {"price": 0.0}, "output": {"price": 0.0}}},
@@ -35,4 +35,57 @@ fn discovered_model_context_limit_is_optional() {
     let models = discovered_models(catalog);
     assert_eq!(models.len(), 1);
     assert_eq!(models[0].context_window_tokens, None);
+}
+
+#[test]
+fn discovered_model_enriches_from_registry_when_available() {
+    let test_json = r#"{
+        "p": {
+            "id": "p",
+            "models": {
+                "dynamic-reasoner": {
+                    "id": "dynamic-reasoner",
+                    "name": "Dynamic Reasoner Pro",
+                    "reasoning": true,
+                    "reasoning_options": [{ "type": "effort", "values": ["low", "high"] }],
+                    "limit": { "context": 300000 }
+                }
+            }
+        }
+    }"#;
+    let reg = crate::model_registry::ModelRegistry::from_json_str(test_json).unwrap();
+    crate::model_registry::set_global_registry_for_test(reg);
+
+    assert_eq!(
+        friendly_name_for_model("dynamic-reasoner"),
+        "Dynamic Reasoner Pro"
+    );
+    assert_eq!(context_window_for_model("dynamic-reasoner"), Some(300_000));
+}
+
+#[test]
+fn openai_model_list_deserializes_with_capabilities_and_limit() {
+    let raw = serde_json::json!({
+        "data": [{
+            "id": "endpoint-reasoner",
+            "name": "Endpoint Reasoner 14B",
+            "capabilities": {
+                "reasoning": true,
+                "reasoning_efforts": ["low", "medium", "high"]
+            },
+            "limit": {
+                "context": 200000
+            }
+        }]
+    });
+    let list: OpenAiModelList = serde_json::from_value(raw).unwrap();
+    assert_eq!(list.data.len(), 1);
+    let entry = &list.data[0];
+    assert_eq!(entry.id, "endpoint-reasoner");
+    assert_eq!(entry.name.as_deref(), Some("Endpoint Reasoner 14B"));
+    assert_eq!(
+        entry.capabilities.as_ref().unwrap().reasoning_efforts,
+        vec!["low", "medium", "high"]
+    );
+    assert_eq!(entry.limit.as_ref().unwrap().context, Some(200_000));
 }

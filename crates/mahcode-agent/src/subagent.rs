@@ -422,6 +422,7 @@ impl SubagentTool {
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: context_window.unwrap_or(UNLIMITED_CONTEXT_TOKENS),
             model: provider_model_name(profile.model.as_deref()),
+            thinking: None,
             opencode_session_id: Some(mahcode_core::opencode_session_id()),
         };
         let context_assembler = ContextAssembler::new(context_config);

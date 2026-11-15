@@ -111,6 +111,8 @@ export interface ModelInfo {
   status: 'configured' | 'discovered' | string;
   isActive: boolean;
   contextWindowTokens?: number;
+  reasoning?: boolean;
+  reasoningEfforts?: string[];
 }
 
 export interface CreateSessionRequest {

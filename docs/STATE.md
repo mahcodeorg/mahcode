@@ -1,8 +1,36 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.5 delivered; External engine steering, instant cancellation lifecycle with partial work preservation, reasoning effort deduplication & dedicated reasoning selector (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.7 delivered; Provider-Agnostic, Reusable Model Capability Discovery & Reasoning Effort Integration (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.5 fixes external turn steering and cancellation, auto-focus in model search, and introduces dedicated reasoning effort controls:
+**Latest Update (2026-11-15):** Unit 11.7 delivers dynamic, provider-agnostic model capability discovery, reasoning effort integration, and dynamic catalog enrichment:
+- **Dynamic Model Metadata Registry (`mahcode-provider`)**:
+  - Implemented `model_registry.rs` (+ `model_registry_tests.rs`): resolves capabilities without hardcoding model names or providers.
+  - Checks local cache (`~/.cache/mahcode/models.json` or `~/.cache/opencode/models.json`) or remote `https://models.opencode.ai/api.json` with local persistence.
+  - Exposes `lookup_model_metadata(model_id: &str) -> Option<ModelMetadata>` with `reasoning`, `reasoning_efforts`, `context_window_tokens`, and `display_name`.
+  - Normalizes queries by stripping provider prefixes, effort suffixes (`#high`, `:high`, `-high`), and canonical model IDs.
+- **Dynamic Catalog Enrichment & Discovery (`mahcode-provider`)**:
+  - Extended `DiscoveredModel` with `reasoning: bool` and `reasoning_efforts: Vec<String>`.
+  - Updated `discover_gateway_provider_models` to deserialize endpoint capabilities (e.g. `opencode-go`) and fallback to `lookup_model_metadata`.
+  - Updated `friendly_name_for_model` and `context_window_for_model` to dynamically consult `lookup_model_metadata` before static fallbacks.
+  - Extended `ThinkingConfig` with `pub effort: Option<String>`.
+  - In `OpenAiProvider::build_request_body`: forwards `tc.effort` (`low`, `medium`, `high`, `xhigh`/`max` -> `high`) or falls back to budget token mapping.
+- **Server Dispatch & Routing (`mahcode-server` & `mahcode-agent`)**:
+  - Extended `ModelInfo` with `reasoning: bool` and `reasoning_efforts: Vec<String>` (camelCase).
+  - In `list_models`, populates reasoning and effort options from `DiscoveredModel` and `lookup_model_metadata`.
+  - In `model_is_available` and `resolve_provider_for_model`, strips `#effort` and `:effort` suffixes to match base models.
+  - In `dispatch.rs`, parses `(base_model_id, effort)` and forwards `ThinkingConfig { effort, budget_tokens }` via `ContextConfig` to `SessionRunner` / `CompletionRequest`.
+- **Reasoning Controls & Vitest Suite (`frontend`)**:
+  - Added `reasoning` and `reasoningEfforts` to `ModelInfo` in `types.ts`.
+  - Updated `models.ts`: `getAvailableEfforts` checks model capabilities first; `resolveModelForEffort` supports hash and hyphen variants; `cleanModelName` and `parseModelEffort` support `#`, `:`, and `-`.
+  - `ReasoningPicker.tsx`: renders for models with reasoning efforts.
+- **Verification**:
+  - `cargo check --workspace` (0 errors)
+  - `cargo test --workspace` (all tests passing)
+  - `cargo clippy --workspace -- -D warnings` (0 warnings)
+  - Line count audit: all `.rs` files strictly < 1,000 lines
+  - Frontend vitest: 57 test files, 420 tests passing.
+
+**Previous Update (2026-11-15):** Unit 11.5 fixes external turn steering and cancellation, auto-focus in model search, and introduces dedicated reasoning effort controls:
 - **External Engine Steering & Cancellation (`mahcode-server`)**:
   - Registered `active_steers` in `dispatch_external.rs`. When a user steers an external engine session, the active runner receives the steer, acknowledges and persists it into the session, terminates the superseded CLI turn, preserves the accumulated tools and partial transcript, publishes `TurnCompleted` and `SessionStatusChanged { status: Idle }`, and immediately chains into the new turn with the user's steered prompt.
   - Fixed cancellation handling: when stopped, the partial assistant message with all completed tool calls is persisted to SQLite, `TurnCompleted` is emitted, and `active_cancellations` and `active_steers` are cleaned up.

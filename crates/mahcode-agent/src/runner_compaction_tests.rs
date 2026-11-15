@@ -17,6 +17,7 @@ async fn unknown_model_context_skips_automatic_compaction_without_error_event() 
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("custom/model".into()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(vec![Message::user(session.id, "x".repeat(4_000))]);
@@ -70,6 +71,7 @@ async fn automatic_compaction_persists_checkpoint_and_injects_continuation() {
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".into()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(history);
@@ -190,6 +192,7 @@ async fn system_only_reloaded_checkpoint_gets_ephemeral_provider_turn() {
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".into()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(vec![checkpoint, continuation]);
@@ -243,6 +246,7 @@ async fn reloaded_checkpoint_inserts_ephemeral_user_before_assistant_tool_histor
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".into()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(vec![
@@ -327,6 +331,7 @@ async fn automatic_continuation_marker_is_sent_once_across_tool_steps() {
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".into()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(history);
@@ -449,6 +454,7 @@ async fn automatic_compaction_stays_disabled_when_model_limit_is_unknown() {
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".into()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(history);
@@ -489,6 +495,7 @@ async fn automatic_compaction_bounds_huge_tool_output_before_synthesis() {
         workspace_root: workspace.path().to_path_buf(),
         max_context_tokens: usize::MAX,
         model: Some("test-model".into()),
+        thinking: None,
         opencode_session_id: None,
     })
     .with_messages(vec![Message::tool(
