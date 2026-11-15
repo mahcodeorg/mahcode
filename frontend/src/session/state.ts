@@ -163,11 +163,13 @@ export function backgroundChildId(toolName: string, output: string | null | unde
       return parsed.conversationId;
     }
   } catch {
-    /* try matching embedded JSON */
-    const match = /"conversationId":\s*"([^"]+)"/.exec(output);
-    if (match?.[1]) return match[1];
-    const childMatch = /"child_session_id":\s*"([^"]+)"/.exec(output);
-    if (childMatch?.[1]) return childMatch[1];
+    /* try matching embedded JSON or UUID */
   }
+  const convMatch = /"conversationId":\s*"([^"]+)"/.exec(output);
+  if (convMatch?.[1]) return convMatch[1];
+  const childMatch = /"child_session_id":\s*"([^"]+)"/.exec(output);
+  if (childMatch?.[1]) return childMatch[1];
+  const uuidMatch = /([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i.exec(output);
+  if (uuidMatch?.[1]) return uuidMatch[1];
   return null;
 }

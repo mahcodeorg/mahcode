@@ -2,6 +2,7 @@
 // crates/mahcode-cli/src/transcript_hydration.rs.
 
 import type { MessageRecord, SessionRecord } from '../api/types';
+import { parseArgs } from '../components/session/tools/fileChanges';
 import {
   addUsage,
   backgroundChildId,
@@ -50,10 +51,10 @@ export function parseWatchdogNote(content: string): { kind: string; body: string
 }
 
 function agentFromArgs(args: unknown): string | undefined {
-  if (args && typeof args === 'object') {
-    const record = args as Record<string, unknown>;
-    for (const key of ['display_name', 'agent', 'subagent_type', 'name']) {
-      if (typeof record[key] === 'string') return record[key] as string;
+  const record = parseArgs(args);
+  if (record) {
+    for (const key of ['Role', 'role', 'display_name', 'name', 'agent', 'subagent_type', 'TypeName', 'type_name']) {
+      if (typeof record[key] === 'string' && record[key]) return record[key] as string;
     }
   }
   return undefined;

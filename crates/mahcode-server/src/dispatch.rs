@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use chrono::Utc;
-use futures_util::StreamExt;
 use mahcode_agent::{
     AgentRegistry, AgentTool, SkillRegistry, SkillTool, SubagentTool,
     context::{ContextAssembler, ContextConfig},
@@ -24,7 +23,6 @@ use mahcode_agent::{
     system_prompts::manager_system_prompt,
 };
 use mahcode_core::{EventBus, Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
-use mahcode_provider::{CompletionRequest, StreamChunk};
 use mahcode_tools::{
     edit::EditTool, glob::GlobTool, grep::GrepTool, patch::PatchTool, question::QuestionTool,
     read::ReadTool, shell::ShellTool, todo::TodoTool, write::WriteTool,
@@ -98,15 +96,9 @@ fn default_project_id(db: &Database) -> Result<String, ServerError> {
     Ok(project.id)
 }
 
-/// Provisional title for a lazily created session: the first 50 characters of
-/// the user prompt, trimmed.
+/// Provisional title for a lazily created session derived from prompt content.
 fn provisional_title(user_content: &str) -> String {
-    user_content
-        .chars()
-        .take(50)
-        .collect::<String>()
-        .trim()
-        .to_string()
+    crate::session_titler::smart_provisional_title(user_content)
 }
 
 /// Load `session_id`, creating it (and a default project if the store is
@@ -397,6 +389,14 @@ pub(crate) async fn dispatch_turn_locked(
         if let Some(ref m) = selected_model {
             let _ = state.db.update_session_selected_model(&session_id, Some(m));
         }
+        if needs_auto_title {
+            crate::session_titler::spawn_auto_title_task(
+                state.clone(),
+                session_id,
+                user_content.clone(),
+                selected_model.clone(),
+            );
+        }
         crate::dispatch_external::dispatch_external_turn(
             state,
             session_id,
@@ -655,7 +655,6 @@ pub(crate) async fn dispatch_turn_locked(
         updated_at: session_record.updated_at,
     };
 
-    let title_provider = Arc::clone(&provider);
     let persistence = live_persistence::LivePersistence::new(state.db.clone(), session_id);
     let observer = persistence.observer();
     let mut runner = SessionRunner::new(
@@ -744,51 +743,12 @@ pub(crate) async fn dispatch_turn_locked(
     // finishes the title is persisted and a `SessionRenamed` event is emitted
     // so clients (including the TUI) can refresh the session title.
     if needs_auto_title {
-        let state = state.clone();
-        let user_prompt = user_content.clone();
-        let title_model = normalized_model;
-        tokio::spawn(async move {
-            let provider = title_provider;
-            let prompt = format!(
-                "Generate a concise 3 to 5 word title for a conversation starting with: {user_prompt}. Output ONLY the title."
-            );
-            let request =
-                CompletionRequest::new(title_model, vec![Message::user(session_id, prompt)]);
-            let fallback = provisional_title(&user_prompt);
-            let mut title = String::new();
-            if let Ok(mut stream) = provider.stream(&request).await {
-                while let Some(chunk) = stream.next().await {
-                    match chunk {
-                        Ok(StreamChunk::Content(delta)) => title.push_str(&delta),
-                        Ok(StreamChunk::Done(_)) => break,
-                        Ok(_) => {}
-                        Err(_) => break,
-                    }
-                }
-            }
-            let mut clean_title = title
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .trim_matches('"')
-                .trim_matches('\'')
-                .trim()
-                .to_string();
-            if clean_title.is_empty() {
-                clean_title = fallback;
-            }
-            if clean_title.is_empty() {
-                return;
-            }
-            let _ = state
-                .db
-                .update_session_title(&session_id, Some(clean_title.clone()));
-            let _ = state.event_bus.publish(SystemEvent::SessionRenamed {
-                session_id,
-                title: clean_title,
-            });
-        });
+        crate::session_titler::spawn_auto_title_task(
+            state.clone(),
+            session_id,
+            user_content.clone(),
+            Some(normalized_model),
+        );
     }
 
     // Terminal events are published once, after persistence and active-token

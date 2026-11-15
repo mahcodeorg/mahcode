@@ -271,7 +271,7 @@ async fn unknown_session_is_lazily_created_with_provisional_title() {
         .get_session(&missing)
         .expect("session loads")
         .expect("session exists");
-    assert_eq!(session.title.as_deref(), Some("hello world"));
+    assert_eq!(session.title.as_deref(), Some("Hello World"));
     assert_eq!(session.status, SessionStatus::Idle);
     assert!(
         state

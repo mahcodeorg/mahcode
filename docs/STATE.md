@@ -1647,5 +1647,22 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - Added unit test suite `ModelPicker.test.tsx` (4 tests).
 - Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, vitest (58 test files, 424 tests) all passing. All files < 1,000 lines.
 
+## 2026-11-15 — Smart session auto-naming & subagent extraction across external engines (Phase 11 Unit 10)
+
+- Problem 1: Session auto-naming produced broken cut-off sentences (e.g. `now that's probably a wirellm bug right? whh doesn`) because it sliced the first 50 characters of user prompt mid-word, and for external engines (Antigravity/Claude), background auto-titling was skipped entirely.
+- Problem 2: Subagents from external engines weren't displayed in the transcript or subagent cards after hydration because `agentFromArgs` in `hydrate.ts` assumed arguments were pre-parsed objects rather than JSON strings and only looked for lowercase `agent`/`name` rather than `Role`/`role`, and `backgroundChildId` required JSON rather than raw UUIDs.
+- Solutions:
+  - `session_titler.rs` (new): Implemented `smart_provisional_title` to clean leading XML tags, strip conversational fillers, omit stop words, truncate strictly at word boundaries, and title-case. Added `spawn_auto_title_task` supporting both external `agy` one-shot titling and standard LLM streaming to persist concise 3-5 word titles to SQLite and emit `SessionRenamed`.
+  - `dispatch.rs`: Integrated `smart_provisional_title` and wired `spawn_auto_title_task` for external Antigravity sessions as well as standard provider sessions.
+  - `frontend/src/session/hydrate.ts`: Updated `agentFromArgs` to use `parseArgs` (handling stringified JSON) and recognize `Role`, `role`, `TypeName`, `type_name`.
+  - `frontend/src/session/state.ts`: Added UUID fallback regex in `backgroundChildId` so external subagent IDs are extracted from free-form text.
+- Tests & Verification:
+  - Added unit test suite `session_titler_tests.rs` (single-case filler stripping, boundary truncation, title-casing).
+  - All 453 `mahcode-server` tests passed.
+  - Full frontend vitest (58 test files, 424 tests) passed.
+  - All files strictly < 1,000 lines.
+  - Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings` clean with zero warnings.
+
+
 
 
