@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Brain, Check, ChevronDown, Flame, Sparkles, Zap } from 'lucide-react';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ModelInfo } from '../../api/types';
 import {
   getAvailableEfforts,
@@ -45,17 +45,33 @@ export function ReasoningPicker({
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const availableEfforts = getAvailableEfforts(value, models);
   const { effort: currentEffort } = parseModelEffort(value);
 
   const close = useCallback(() => setOpen(false), []);
 
+  const effectiveEffort: ReasoningEffort = currentEffort ?? availableEfforts[0] ?? 'medium';
+
+  // Auto-focus selected effort option when opened
+  useEffect(() => {
+    if (open) {
+      requestAnimationFrame(() => {
+        const selected = listRef.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
+        const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
+        const target = selected ?? first;
+        if (target) {
+          target.focus();
+          target.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    }
+  }, [open]);
+
   if (availableEfforts.length <= 0) {
     return null;
   }
-
-  const effectiveEffort: ReasoningEffort = currentEffort ?? availableEfforts[0] ?? 'medium';
 
   const choose = (effort: ReasoningEffort) => {
     const nextModelId = resolveModelForEffort(value, effort, models);
@@ -64,6 +80,22 @@ export function ReasoningPicker({
     }
     close();
     triggerRef.current?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
+    if (options.length === 0) return;
+    event.preventDefault();
+    const index = options.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === 'ArrowDown'
+        ? (index + 1) % options.length
+        : index <= 0
+          ? options.length - 1
+          : index - 1;
+    options[next]?.focus();
+    options[next]?.scrollIntoView({ block: 'nearest' });
   };
 
   return (
@@ -91,7 +123,7 @@ export function ReasoningPicker({
           width={240}
           label="Choose reasoning effort"
         >
-          <div className="p-1" role="listbox" aria-label="Reasoning effort">
+          <div ref={listRef} className="p-1" role="listbox" aria-label="Reasoning effort" onKeyDown={onKeyDown}>
             <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">
               Reasoning Effort
             </div>

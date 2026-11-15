@@ -67,12 +67,19 @@ export function ModelPicker({
     setQuery('');
   }, [setOpen]);
 
-  // Ensure focus is immediately on the search input / models when opened
+  // Focus the currently selected model (or first option) when opened so keyboard navigation works immediately
   useEffect(() => {
     if (open) {
       requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
+        const selected = listRef.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
+        const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
+        const target = selected ?? first;
+        if (target) {
+          target.focus();
+          target.scrollIntoView({ block: 'nearest' });
+        } else {
+          inputRef.current?.focus();
+        }
       });
     }
   }, [open]);
@@ -85,16 +92,48 @@ export function ModelPicker({
     triggerRef.current?.focus();
   };
 
-  // Arrow keys move between the search field and the options.
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
+      if (first) {
+        first.click();
+      }
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
+      if (first) {
+        first.focus();
+        first.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  };
+
+  // Arrow keys move between options; typing printable keys routes to the search input
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
-    if (options.length === 0) return;
-    event.preventDefault();
-    const index = options.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === 'ArrowDown' ? (index + 1) % options.length : index <= 0 ? options.length - 1 : index - 1;
-    options[next]?.focus();
-    options[next]?.scrollIntoView({ block: 'nearest' });
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
+      if (options.length === 0) return;
+      event.preventDefault();
+      const index = options.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        event.key === 'ArrowDown'
+          ? (index + 1) % options.length
+          : index <= 0
+            ? options.length - 1
+            : index - 1;
+      options[next]?.focus();
+      options[next]?.scrollIntoView({ block: 'nearest' });
+    } else if (
+      document.activeElement !== inputRef.current &&
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      inputRef.current?.focus();
+      setQuery((prev) => prev + event.key);
+    }
   };
 
   const isCurrentModelSelected = (modelId: string) => {
@@ -131,9 +170,9 @@ export function ModelPicker({
               <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
               <input
                 ref={inputRef}
-                autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={onInputKeyDown}
                 placeholder="Search models"
                 aria-label="Search models"
                 className="min-h-[40px] w-full rounded-lg bg-bg pl-9 pr-3 text-[16px] placeholder:text-faint focus:outline-none sm:text-sm"

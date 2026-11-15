@@ -1636,4 +1636,16 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - Frontend vitest: all 57 test files, 420 tests passing.
   - Line count check: `db.rs` (982), `antigravity_history.rs` (259), `state.ts` (173), `subagent.ts` (76) — all strictly < 1,000 lines.
 
+## 2026-11-15 — Model selector focus, reasoning picker keyboard UX & active subagent working status (Phase 11 Unit 9)
+
+- Problem 1: Opening the model selector focused the search input and trapped the cursor rather than focusing the models list, requiring extra clicks and preventing immediate arrow navigation or Enter selection.
+- Problem 2: When an external session had background subagents actively executing (`activeSubagents > 0`), the header displayed `Idle` because the parent turn had completed, misleading the user into thinking the session was dead or stopped.
+- Solutions:
+  - `ModelPicker.tsx`: On popover open, immediately focuses and scrolls into view the currently selected model option (or first option). ArrowUp/ArrowDown navigates models; Enter chooses the active model. Typing printable characters seamlessly routes to the search input. Pressing Enter in the search input picks the first filtered match.
+  - `ReasoningPicker.tsx`: Added option auto-focus on open and ArrowUp/Down/Enter keyboard navigation.
+  - `SessionHeader.tsx`: Changed status indicator to display `Working` with active accent pulse dot whenever `running || activeSubagents > 0`, displaying `Working (N subagents)` when background subagents are active instead of `Idle`.
+  - Added unit test suite `ModelPicker.test.tsx` (4 tests).
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, vitest (58 test files, 424 tests) all passing. All files < 1,000 lines.
+
+
 

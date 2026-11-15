@@ -74,15 +74,15 @@ export function SessionHeader({
             <h1 className="truncate text-[15px] font-semibold">{title}</h1>
           </div>
           <div className="flex items-center gap-2 truncate text-xs text-muted">
-            {running ? (
+            {running || activeSubagents > 0 ? (
               <span className="flex items-center gap-1.5 text-accent">
                 <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-accent" />
-                Running {turnStartedAt !== null && <Elapsed since={turnStartedAt} />}
+                {running ? 'Running' : 'Working'} {turnStartedAt !== null && <Elapsed since={turnStartedAt} />}
+                {activeSubagents > 0 && <span>({activeSubagents} subagent{activeSubagents > 1 ? 's' : ''})</span>}
               </span>
             ) : (
               <span>Idle</span>
             )}
-            {activeSubagents > 0 && <span>· {activeSubagents} subagent{activeSubagents > 1 ? 's' : ''}</span>}
             {automation && (
               <button
                 type="button"
