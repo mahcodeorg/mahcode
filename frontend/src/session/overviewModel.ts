@@ -40,6 +40,7 @@ export function mcpRow(status: McpServerStatus): McpRow {
   if (lower === 'not started' || lower === 'idle') return { ...base, kind: 'idle', meta: 'not started' };
   if (lower.startsWith('blocked')) return { ...base, kind: 'blocked', meta: 'needs trust' };
   if (lower.startsWith('shadowed')) return { ...base, kind: 'disabled', meta: 'shadowed' };
+  if (lower.startsWith('skipped')) return { ...base, kind: 'disabled', meta: lower.includes('this mahcode daemon') ? 'this daemon' : 'skipped' };
   if (lower === 'disabled' || lower.includes('discovery is disabled')) return { ...base, kind: 'disabled', meta: 'disabled' };
   if (lower.startsWith('connecting')) return { ...base, kind: 'connecting', meta: 'connecting' };
   return { ...base, kind: 'failed', meta: 'failed' };

@@ -182,3 +182,11 @@ describe('collapse persistence', () => {
     expect(() => writeCollapsed(broken, true)).not.toThrow();
   });
 });
+
+describe('skipped servers', () => {
+  it('maps a self-reference skip to a grey disabled row, not failed', () => {
+    const row = mcpRow({ name: 'local-mahcode', source: 'claude user', status: 'skipped: points at this mahcode daemon' });
+    expect(row.kind).toBe('disabled');
+    expect(row.meta).toBe('this daemon');
+  });
+});
