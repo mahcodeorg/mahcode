@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import type { ModelInfo } from '../api/types';
+import {
+  cleanModelName,
+  deduplicateModels,
+  getAvailableEfforts,
+  parseModelEffort,
+  resolveModelForEffort,
+} from './models';
+
+const MOCK_MODELS: ModelInfo[] = [
+  { id: 'antigravity/gemini-3.8-flash-low', name: 'Gemini 3.8 Flash (Low)', provider: 'antigravity', status: 'discovered', isActive: false },
+  { id: 'antigravity/gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)', provider: 'antigravity', status: 'discovered', isActive: false },
+  { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)', provider: 'antigravity', status: 'discovered', isActive: false },
+  { id: 'antigravity/claude-sonnet-5-5-high', name: 'Claude Sonnet 5.5 (High)', provider: 'antigravity', status: 'discovered', isActive: false },
+  { id: 'antigravity/claude-sonnet-5-5-low', name: 'Claude Sonnet 5.5 (Low)', provider: 'antigravity', status: 'discovered', isActive: false },
+  { id: 'wirellm/smart', name: 'WireLLM Smart (550B Ultra Head)', provider: 'wirellm', status: 'configured', isActive: true },
+];
+
+describe('models reasoning helpers', () => {
+  it('parses base ID and reasoning effort from hyphen and colon patterns', () => {
+    expect(parseModelEffort('antigravity/gemini-3.8-flash-high')).toEqual({
+      baseId: 'antigravity/gemini-3.8-flash',
+      effort: 'high',
+    });
+    expect(parseModelEffort('antigravity/gemini-3.8-flash:low')).toEqual({
+      baseId: 'antigravity/gemini-3.8-flash',
+      effort: 'low',
+    });
+    expect(parseModelEffort('wirellm/smart')).toEqual({
+      baseId: 'wirellm/smart',
+      effort: null,
+    });
+  });
+
+  it('cleans model names by removing effort label in parentheses', () => {
+    expect(cleanModelName('Gemini 3.8 Flash (High)')).toBe('Gemini 3.8 Flash');
+    expect(cleanModelName('Claude Sonnet 5.5 (Medium)')).toBe('Claude Sonnet 5.5');
+    expect(cleanModelName('WireLLM Smart (550B Ultra Head)')).toBe('WireLLM Smart (550B Ultra Head)');
+  });
+
+  it('deduplicates variants in model catalog list', () => {
+    const deduped = deduplicateModels(MOCK_MODELS);
+    expect(deduped.length).toBe(3); // gemini flash, claude sonnet, wirellm smart
+    const names = deduped.map((m) => m.name);
+    expect(names).toContain('Gemini 3.8 Flash');
+    expect(names).toContain('Claude Sonnet 5.5');
+    expect(names).toContain('WireLLM Smart (550B Ultra Head)');
+  });
+
+  it('finds all available reasoning efforts for a model', () => {
+    const efforts = getAvailableEfforts('antigravity/gemini-3.8-flash-high', MOCK_MODELS);
+    expect(efforts).toEqual(['low', 'medium', 'high']);
+
+    const claudeEfforts = getAvailableEfforts('antigravity/claude-sonnet-5-5-low', MOCK_MODELS);
+    expect(claudeEfforts).toEqual(['low', 'high']);
+
+    const wirellmEfforts = getAvailableEfforts('wirellm/smart', MOCK_MODELS);
+    expect(wirellmEfforts).toEqual([]);
+  });
+
+  it('resolves model ID when switching reasoning effort', () => {
+    const high = resolveModelForEffort('antigravity/gemini-3.8-flash-low', 'high', MOCK_MODELS);
+    expect(high).toBe('antigravity/gemini-3.8-flash-high');
+
+    const med = resolveModelForEffort('antigravity/gemini-3.8-flash-high', 'medium', MOCK_MODELS);
+    expect(med).toBe('antigravity/gemini-3.8-flash-medium');
+  });
+});

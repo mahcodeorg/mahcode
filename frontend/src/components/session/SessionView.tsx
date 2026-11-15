@@ -18,6 +18,7 @@ import { composeWithAttachments } from '../../session/sendAttachments';
 import { AttachmentFetcherContext } from './Attachments';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
+import { ReasoningPicker } from './ReasoningPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink } from './SessionHeader';
 import { TelemetryChip } from './TelemetryChip';
@@ -291,7 +292,12 @@ export function SessionView({
           onStop={session.cancel}
           onCommand={runCommand}
           loadMentions={loadMentions}
-          toolbar={<ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} />}
+          toolbar={
+            <div className="flex items-center gap-1.5">
+              <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} />
+              <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
+            </div>
+          }
         />
       )}
       </div>

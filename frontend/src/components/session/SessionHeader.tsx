@@ -5,6 +5,7 @@ import { formatDuration } from '../../lib/format';
 import { AntigravityIcon } from '../ui/AntigravityIcon';
 import { IconButton } from '../ui/primitives';
 import { ModelPicker } from './ModelPicker';
+import { ReasoningPicker } from './ReasoningPicker';
 
 export interface AutomationLink {
   name: string;
@@ -97,7 +98,10 @@ export function SessionHeader({
         </div>
         {overview}
         {telemetry}
-        <ModelPicker models={models} value={model} onChange={onModelChange} placement="down" className="hidden max-w-[220px] md:block" />
+        <div className="hidden items-center gap-1.5 md:flex">
+          <ModelPicker models={models} value={model} onChange={onModelChange} placement="down" className="max-w-[220px]" />
+          <ReasoningPicker models={models} value={model} onChange={onModelChange} placement="down" />
+        </div>
         {running && (
           <IconButton label="Stop" onClick={onStop}>
             <Square className="h-4 w-4 fill-current" />

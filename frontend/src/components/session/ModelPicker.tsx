@@ -1,8 +1,14 @@
 import { clsx } from 'clsx';
 import { Check, ChevronDown, Cpu, Search } from 'lucide-react';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { formatTokens } from '../../lib/format';
+import {
+  cleanModelName,
+  deduplicateModels,
+  parseModelEffort,
+  resolveModelForEffort,
+} from '../../lib/models';
 import { AntigravityIcon } from '../ui/AntigravityIcon';
 import { Popover } from '../ui/Popover';
 
@@ -20,8 +26,10 @@ export function groupModels(models: ModelInfo[], query: string): [string, ModelI
 export function shortModelName(id: string | null, models: ModelInfo[]): string {
   if (!id) return 'Default model';
   const model = models.find((m) => m.id === id);
-  if (model && model.name !== model.id) return model.name;
-  return id.split('/').slice(1).join('/') || id;
+  if (model && model.name !== model.id) return cleanModelName(model.name);
+  const parsed = parseModelEffort(id);
+  const base = parsed.baseId || id;
+  return cleanModelName(base.split('/').slice(1).join('/') || base);
 }
 
 export function ModelPicker({
@@ -47,15 +55,32 @@ export function ModelPicker({
   const setOpen = useCallback((next: boolean) => (onOpenChange ? onOpenChange(next) : setInnerOpen(next)), [onOpenChange]);
   const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const groups = useMemo(() => groupModels(models, query), [models, query]);
+
+  // Group models deduplicated by reasoning effort
+  const dedupedModels = useMemo(() => deduplicateModels(models), [models]);
+  const groups = useMemo(() => groupModels(dedupedModels, query), [dedupedModels, query]);
+
   const close = useCallback(() => {
     setOpen(false);
     setQuery('');
   }, [setOpen]);
 
+  // Ensure focus is immediately on the search input / models when opened
+  useEffect(() => {
+    if (open) {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
+    }
+  }, [open]);
+
   const choose = (id: string) => {
-    onChange(id);
+    const { effort } = parseModelEffort(value);
+    const resolved = effort ? resolveModelForEffort(id, effort, models) : id;
+    onChange(resolved);
     close();
     triggerRef.current?.focus();
   };
@@ -70,6 +95,14 @@ export function ModelPicker({
     const next = event.key === 'ArrowDown' ? (index + 1) % options.length : index <= 0 ? options.length - 1 : index - 1;
     options[next]?.focus();
     options[next]?.scrollIntoView({ block: 'nearest' });
+  };
+
+  const isCurrentModelSelected = (modelId: string) => {
+    if (!value) return false;
+    if (modelId === value) return true;
+    const currentBase = parseModelEffort(value).baseId;
+    const targetBase = parseModelEffort(modelId).baseId;
+    return Boolean(currentBase && targetBase && currentBase === targetBase);
   };
 
   return (
@@ -97,6 +130,7 @@ export function ModelPicker({
             <div className="relative shrink-0 border-b border-border p-2">
               <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
               <input
+                ref={inputRef}
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -115,7 +149,7 @@ export function ModelPicker({
                       key={model.id}
                       type="button"
                       role="option"
-                      aria-selected={model.id === value}
+                      aria-selected={isCurrentModelSelected(model.id)}
                       onClick={() => choose(model.id)}
                       className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
                     >
@@ -130,7 +164,7 @@ export function ModelPicker({
                           {model.isActive ? ' · default' : ''}
                         </span>
                       </span>
-                      {model.id === value && <Check className="h-4 w-4 shrink-0 text-accent" />}
+                      {isCurrentModelSelected(model.id) && <Check className="h-4 w-4 shrink-0 text-accent" />}
                     </button>
                   ))}
                 </div>

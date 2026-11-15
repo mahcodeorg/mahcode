@@ -103,3 +103,49 @@ fn test_parse_result_with_cache_usage() {
         }
     );
 }
+
+#[tokio::test]
+async fn test_clean_up_active_controls() {
+    let state = AppState {
+        db: std::sync::Arc::new(crate::db::Database::open_in_memory().unwrap()),
+        transcript_mgr: std::sync::Arc::new(crate::TranscriptManager::new(std::path::PathBuf::from("/tmp"))),
+        active_cancellations: std::sync::Arc::default(),
+        child_controls: Default::default(),
+        todo_tools: std::sync::Arc::default(),
+        active_steers: std::sync::Arc::default(),
+        permission_service: std::sync::Arc::new(crate::PermissionCoordinator::new()),
+        provider: None,
+        wirellm_url: None,
+        wirellm_key: None,
+        models: Default::default(),
+        discovered_models: std::sync::Arc::default(),
+        default_model: None,
+        max_provider_retries: 10,
+        event_bus: Default::default(),
+        relay: Default::default(),
+        web_provider: std::sync::Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+    };
+    let session_id = SessionId::new();
+    let cancel = CancellationToken::new();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    state
+        .active_cancellations
+        .write()
+        .unwrap()
+        .insert(session_id, cancel);
+    state.active_steers.write().unwrap().insert(
+        session_id,
+        crate::routes::ActiveSteerSession {
+            sender: tx,
+            skills: SkillRegistry::default(),
+        },
+    );
+
+    assert!(state.active_cancellations.read().unwrap().contains_key(&session_id));
+    assert!(state.active_steers.read().unwrap().contains_key(&session_id));
+
+    super::clean_up_active_controls(&state, session_id);
+
+    assert!(!state.active_cancellations.read().unwrap().contains_key(&session_id));
+    assert!(!state.active_steers.read().unwrap().contains_key(&session_id));
+}

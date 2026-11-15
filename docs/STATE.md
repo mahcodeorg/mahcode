@@ -1,8 +1,21 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.4 delivered; Multi-turn conversation persistence, session caching (`cache_read_tokens`), Antigravity session linking (`--conversation <uuid>`), and desktop app bundle refresh (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.5 delivered; External engine steering, instant cancellation lifecycle with partial work preservation, reasoning effort deduplication & dedicated reasoning selector (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.4 completes multi-turn session caching, prompt cache token telemetry, and external AG session linking:
+**Latest Update (2026-11-15):** Unit 11.5 fixes external turn steering and cancellation, auto-focus in model search, and introduces dedicated reasoning effort controls:
+- **External Engine Steering & Cancellation (`mahcode-server`)**:
+  - Registered `active_steers` in `dispatch_external.rs`. When a user steers an external engine session, the active runner receives the steer, acknowledges and persists it into the session, terminates the superseded CLI turn, preserves the accumulated tools and partial transcript, publishes `TurnCompleted` and `SessionStatusChanged { status: Idle }`, and immediately chains into the new turn with the user's steered prompt.
+  - Fixed cancellation handling: when stopped, the partial assistant message with all completed tool calls is persisted to SQLite, `TurnCompleted` is emitted, and `active_cancellations` and `active_steers` are cleaned up.
+- **Instant Client Stop & Queue Unblocking (`frontend`)**:
+  - Updated `useSession.ts` to dispatch optimistic `session_status_changed` (idle) immediately upon clicking Stop alongside WebSocket command and REST fallback.
+  - Ensures queued messages are unblocked and transition out of "Queued" without requiring manual reload.
+- **Model Selector Focus & Reasoning Effort Selector (`frontend`)**:
+  - Fixed focus in `ModelPicker.tsx`: opening the popover immediately focuses and selects the search input via `requestAnimationFrame`.
+  - Added `frontend/src/lib/models.ts` (+ `models.test.ts`): groups model variants by base ID, cleaning duplicate reasoning levels from the main picker (e.g. `Gemini 3.8 Flash` instead of 3 separate rows).
+  - Added `ReasoningPicker.tsx`: an easy, dedicated reasoning effort selector in the composer toolbar (`Low`, `Medium`, `High`, `Max`) with visual icons (`Zap`, `Brain`, `Sparkles`, `Flame`).
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (447 server tests passing), `cargo clippy --workspace -- -D warnings`, line caps (<1,000 lines), frontend vitest (420 tests passing), web bundle built, macos app installed and refreshed.
+
+**Previous Update (2026-11-15):** Unit 11.4 completes multi-turn session caching, prompt cache token telemetry, and external AG session linking:
 - **Session Caching & Conversation Continuity (`mahcode-server`)**:
   - Extended SQLite session schema with `update_session_opencode_id` in `db.rs` to persist external conversation identifiers (`agy:<uuid>`).
   - Updated `dispatch_external.rs` to detect existing session bindings: uses `--conversation <uuid>` on subsequent turns instead of global `--continue`, ensuring strict per-session conversation isolation and multi-turn context retention.

@@ -14,10 +14,13 @@
 //! 4. Persists the final assistant turn with full thinking and tool call history
 //!    into SQLite so Desktop, Mobile, and TUI apps have instant, durable history.
 
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::time::Instant;
 
-use mahcode_agent::runner::CancellationToken;
+use mahcode_agent::runner::{CancellationToken, SteerInput};
+use mahcode_agent::SkillRegistry;
 use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage, ToolCall};
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -177,14 +180,22 @@ pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
 }
 
 /// Execute a turn using an external engine CLI (`agy`).
-pub async fn dispatch_external_turn(
+pub fn dispatch_external_turn(
     state: AppState,
     session_id: SessionId,
     session_record: &SessionRecord,
     workspace_root: &Path,
     user_prompt: &str,
     model: Option<&str>,
-) {
+) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    let session_record = session_record.clone();
+    let workspace_root = workspace_root.to_path_buf();
+    let user_prompt = user_prompt.to_string();
+    let model = model.map(str::to_string);
+    Box::pin(async move {
+        let model = model.as_deref();
+        let workspace_root = workspace_root.as_path();
+        let user_prompt = user_prompt.as_str();
     let cancel_token = CancellationToken::new();
     {
         let mut map = state
@@ -192,6 +203,22 @@ pub async fn dispatch_external_turn(
             .write()
             .expect("cancellation map lock poisoned");
         map.insert(session_id, cancel_token.clone());
+    }
+
+    let (steer_tx, mut steer_rx) = tokio::sync::mpsc::unbounded_channel::<SteerInput>();
+    {
+        let skills = SkillRegistry::discover(workspace_root);
+        let mut map = state
+            .active_steers
+            .write()
+            .expect("steer map lock poisoned");
+        map.insert(
+            session_id,
+            crate::routes::ActiveSteerSession {
+                sender: steer_tx,
+                skills,
+            },
+        );
     }
 
     // 1. Mark session Running
@@ -264,7 +291,7 @@ pub async fn dispatch_external_turn(
                 session_id,
                 format!("failed to start external agent 'agy': {err}. Make sure 'agy' is installed in your PATH."),
             );
-            clean_up_cancellation(&state, session_id);
+            clean_up_active_controls(&state, session_id);
             return;
         }
     };
@@ -278,18 +305,70 @@ pub async fn dispatch_external_turn(
     let mut recorded_usage: Option<TokenUsage> = None;
     let mut turn_succeeded = false;
 
-    // 4. Stream loop with cancellation check
+    // 4. Stream loop with cancellation check and live steer support
     loop {
         tokio::select! {
             _ = cancel_token.cancelled() => {
                 tracing::info!(%session_id, "external engine turn cancelled by user");
                 let _ = child.kill().await;
+                if !accumulated_content.is_empty() || !recorded_tool_calls.is_empty() {
+                    let mut assistant = Message::assistant(session_id, &accumulated_content);
+                    assistant.id = message_id;
+                    if !accumulated_thinking.is_empty() {
+                        assistant.thinking = Some(accumulated_thinking);
+                    }
+                    assistant.tool_calls = recorded_tool_calls;
+                    assistant.token_usage = recorded_usage;
+                    let _ = state.db.insert_message(&assistant);
+                }
+                let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
+                    session_id,
+                    duration_ms: start_time.elapsed().as_millis() as u64,
+                });
                 let _ = state.db.finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
                 let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
                     session_id,
                     status: SessionStatus::Idle,
                 });
-                clean_up_cancellation(&state, session_id);
+                clean_up_active_controls(&state, session_id);
+                return;
+            }
+            Some(steer) = steer_rx.recv() => {
+                tracing::info!(%session_id, "external engine turn received steer; interrupting active process to apply new instruction");
+                let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
+                let _ = steer.persistence_request.send(persisted_tx);
+                let persisted = persisted_rx.await.unwrap_or(false);
+                let _ = steer.acknowledgment.send(persisted);
+
+                let _ = child.kill().await;
+                if !accumulated_content.is_empty() || !recorded_tool_calls.is_empty() {
+                    let mut assistant = Message::assistant(session_id, &accumulated_content);
+                    assistant.id = message_id;
+                    if !accumulated_thinking.is_empty() {
+                        assistant.thinking = Some(accumulated_thinking);
+                    }
+                    assistant.tool_calls = recorded_tool_calls;
+                    assistant.token_usage = recorded_usage;
+                    let _ = state.db.insert_message(&assistant);
+                }
+                let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
+                    session_id,
+                    duration_ms: start_time.elapsed().as_millis() as u64,
+                });
+                let _ = state.db.finish_session_run(&session_id, SessionStatus::Idle, "steered");
+                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                    session_id,
+                    status: SessionStatus::Idle,
+                });
+                clean_up_active_controls(&state, session_id);
+
+                if persisted {
+                    let state_clone = state.clone();
+                    let model_clone = model.map(str::to_string);
+                    tokio::spawn(async move {
+                        Box::pin(crate::dispatch::dispatch_turn(state_clone, session_id, steer.content, model_clone)).await;
+                    });
+                }
                 return;
             }
             line_res = async {
@@ -307,7 +386,7 @@ pub async fn dispatch_external_turn(
                                     if let Some(ref cid) = conversation_id {
                                         let _ = state
                                             .db
-                                            .update_session_opencode_id(&session_id, &format!("agy:{cid}"));
+                                             .update_session_opencode_id(&session_id, &format!("agy:{cid}"));
                                     }
                                 }
                                 ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
@@ -405,6 +484,10 @@ pub async fn dispatch_external_turn(
         SessionStatus::Faulted
     };
 
+    let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
+        session_id,
+        duration_ms: start_time.elapsed().as_millis() as u64,
+    });
     let _ = state.db.finish_session_run(&session_id, status, outcome);
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
@@ -418,11 +501,15 @@ pub async fn dispatch_external_turn(
         "external engine turn finished"
     );
 
-    clean_up_cancellation(&state, session_id);
+    clean_up_active_controls(&state, session_id);
+    })
 }
 
-fn clean_up_cancellation(state: &AppState, session_id: SessionId) {
+fn clean_up_active_controls(state: &AppState, session_id: SessionId) {
     if let Ok(mut map) = state.active_cancellations.write() {
+        map.remove(&session_id);
+    }
+    if let Ok(mut map) = state.active_steers.write() {
         map.remove(&session_id);
     }
 }

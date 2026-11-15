@@ -119,9 +119,13 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   }, [queued?.key, queued?.text, state.loaded, sendNow]);
 
   const cancel = useCallback(() => {
-    if (!socket.send({ command: 'cancel', session_id: sessionId })) {
-      void api.cancelSession(sessionId).catch(() => undefined);
-    }
+    socket.send({ command: 'cancel', session_id: sessionId });
+    void api.cancelSession(sessionId).catch(() => undefined);
+    dispatch({
+      type: 'server',
+      message: { kind: 'event', type: 'session_status_changed', session_id: sessionId, status: 'idle' },
+      now: Date.now(),
+    });
   }, [api, socket, sessionId]);
 
   const answerQuestion = useCallback(
