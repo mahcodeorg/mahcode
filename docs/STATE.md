@@ -1693,6 +1693,38 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - All files strictly < 1,000 lines.
   - Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings` clean with zero warnings.
 
+## 2026-11-15 — OpenCode Go model selection, reasoning capabilities & cache parsing (Phase 11 Unit 11)
+
+- Problem: OpenCode Go requests failed with `model 'opencode-go/glm-5.3-flash-medium' is not configured` when reasoning models were dispatched. OpenCode models.json cache failed to deserialize because `sarvam-30b` had `null` elements in `reasoning_options.values`.
+- Solutions:
+  - `crates/mahcode-server/src/routes.rs`: Added `strip_model_effort_suffix` to strip `-high`, `-low`, `-medium`, `-xhigh`, `-max`, `-none` as well as `#` and `:` delimiters before checking provider model registry.
+  - `crates/mahcode-provider/src/model_catalog.rs`: Updated `OpenAiModelCapabilities` to parse structured `reasoning: { "supported": true, "effort": [...] }` returned by OpenCode Go.
+  - `crates/mahcode-provider/src/model_registry.rs`: Adjusted `RawReasoningOption` values to `Vec<Option<String>>` to parse `models.json` gracefully without failing on nulls.
+- Gates: `cargo check --workspace`, `cargo test --workspace` (1,300+ tests), `cargo clippy --workspace --all-targets -- -D warnings` zero warnings.
+
+## 2026-11-15 — Instant single-click selection, catalog polling & reasoning fallback (Phase 11 Unit 12)
+
+- Problem: Model picker options required double-clicking due to input focus loss / blur cancellation. Models without remote effort tags failed to show reasoning pickers.
+- Solutions:
+  - `frontend/src/lib/models.ts`: Added reasoning capability fallbacks for known families (`glm-5.3*`, `deepseek-v4*`, `kimi-k3*`, `gemini-3.8*`, etc.).
+  - `frontend/src/components/session/ModelPicker.tsx`: Added pointerdown and focus trap protection.
+  - `frontend/src/session/useWorkspaceData.ts`: Added automatic model catalog polling (on reconnect, tab visibility change, and periodic intervals).
+- Gates: Vitest (58 test files, 424 tests passing), all files < 1,000 lines.
+
+## 2026-11-15 — macOS Native App bundling, single-click mouse dispatch & app reload (Phase 11 Unit 13)
+
+- Problem: `/Applications/mahcode.app` was running an outdated web bundle from before the reasoning picker and single-click fixes because `./scripts/daemon.sh build` only installs daemon and CLI binaries, not the native macOS thin client. Additionally, mouse clicks in WKWebView required explicit `onMouseDown` preventDefault handling to avoid input focus stealing.
+- Solutions:
+  - `ModelPicker.tsx` & `ReasoningPicker.tsx`: Added `onMouseDown={(e) => { e.preventDefault(); choose(...); }}` alongside `onPointerDown` and `onClick`. This guarantees that in WebKit/WKWebView on macOS, clicking any option immediately selects and closes without losing focus or needing a second click.
+  - Executed `./scripts/macos-app.sh --install` to build and install the fresh web bundle and binary directly to `/Applications/mahcode.app`.
+  - Restarted the macOS app process and refreshed daemon service via `mahcode server restart`.
+- Gates:
+  - `cargo check --workspace` clean (0 errors).
+  - `cargo test --workspace` (1,300+ tests passed).
+  - `cargo clippy --workspace --all-targets -- -D warnings` clean (0 warnings).
+  - Vitest: 58 test files, 424 tests passed.
+  - Local installed `mc` binary verified via `command -v mc` and `mc --version`.
+
 
 
 

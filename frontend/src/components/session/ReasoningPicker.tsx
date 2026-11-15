@@ -133,6 +133,16 @@ export function ReasoningPicker({
                 type="button"
                 role="option"
                 aria-selected={effort === effectiveEffort}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(effort);
+                }}
+                onPointerDown={(e) => {
+                  if (e.pointerType !== 'mouse') {
+                    e.preventDefault();
+                    choose(effort);
+                  }
+                }}
                 onClick={() => choose(effort)}
                 className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
               >

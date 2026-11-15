@@ -199,9 +199,15 @@ export function ModelPicker({
                       type="button"
                       role="option"
                       aria-selected={isCurrentModelSelected(model.id)}
-                      onPointerDown={(e) => {
+                      onMouseDown={(e) => {
                         e.preventDefault();
                         choose(model.id);
+                      }}
+                      onPointerDown={(e) => {
+                        if (e.pointerType !== 'mouse') {
+                          e.preventDefault();
+                          choose(model.id);
+                        }
                       }}
                       onClick={() => choose(model.id)}
                       className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
