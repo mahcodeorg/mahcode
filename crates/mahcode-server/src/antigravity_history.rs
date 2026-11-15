@@ -49,6 +49,7 @@ pub struct ParsedTurn {
     pub assistant_thinking: Option<String>,
     pub tool_calls: Vec<ParsedToolCall>,
     pub created_at: DateTime<Utc>,
+    pub completed_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone)]
@@ -61,17 +62,22 @@ pub struct ParsedToolCall {
 }
 
 /// Locate the transcript file for a given Antigravity conversation ID.
+/// Prefers `transcript_full.jsonl` for complete, untruncated content.
 pub fn transcript_path(conv_id: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    let path = PathBuf::from(home)
+    let base = PathBuf::from(home)
         .join(".gemini")
         .join("antigravity-cli")
         .join("brain")
         .join(conv_id)
         .join(".system_generated")
-        .join("logs")
-        .join("transcript.jsonl");
-    path.exists().then_some(path)
+        .join("logs");
+    let full = base.join("transcript_full.jsonl");
+    if full.exists() {
+        return Some(full);
+    }
+    let compact = base.join("transcript.jsonl");
+    compact.exists().then_some(compact)
 }
 
 fn parse_step_timestamp(created_at: Option<&str>) -> DateTime<Utc> {
@@ -115,6 +121,7 @@ pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
                 assistant_thinking: None,
                 tool_calls: Vec::new(),
                 created_at: step_time,
+                completed_at: step_time,
             });
             continue;
         }
@@ -125,7 +132,9 @@ pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
             assistant_thinking: None,
             tool_calls: Vec::new(),
             created_at: step_time,
+            completed_at: step_time,
         });
+        turn.completed_at = step_time;
 
         match step_type {
             "PLANNER_RESPONSE" => {
@@ -190,10 +199,9 @@ pub fn sync_antigravity_history(
     }
 
     let existing_messages = db.list_messages(session_id)?;
-    let mut assistant_messages: Vec<MessageId> = existing_messages
-        .iter()
+    let assistant_messages: Vec<crate::db::MessageRecord> = existing_messages
+        .into_iter()
         .filter(|m| m.role == Role::Assistant)
-        .map(|m| m.id)
         .collect();
 
     let mut synced_count = 0;
@@ -206,15 +214,22 @@ pub fn sync_antigravity_history(
             continue;
         }
 
-        let assistant_id = if let Some(&existing_id) = assistant_messages.get(turn_idx) {
-            existing_id
+        let assistant_id = if let Some(existing) = assistant_messages.get(turn_idx) {
+            if existing.content.is_empty() && !turn.assistant_content.is_empty() {
+                let _ = db.update_message_content(
+                    &existing.id,
+                    &turn.assistant_content,
+                    turn.assistant_thinking.as_deref().or(existing.thinking.as_deref()),
+                    Some(turn.completed_at),
+                );
+            }
+            existing.id
         } else {
             let mut assistant = Message::assistant(*session_id, &turn.assistant_content);
             assistant.id = MessageId::new();
             assistant.thinking = turn.assistant_thinking;
-            assistant.created_at = turn.created_at;
+            assistant.created_at = turn.completed_at;
             db.insert_message(&assistant)?;
-            assistant_messages.push(assistant.id);
             synced_count += 1;
             assistant.id
         };

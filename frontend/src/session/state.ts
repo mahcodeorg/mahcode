@@ -140,9 +140,15 @@ export function addUsage(total: TokenUsage, step: TokenUsage): TokenUsage {
   };
 }
 
-export const SUBAGENT_TOOLS = new Set(['subagent', 'spawn_agent']);
+export const SUBAGENT_TOOLS = new Set([
+  'subagent',
+  'spawn_agent',
+  'invoke_subagent',
+  'Agent',
+  'Task',
+]);
 
-/** Child id from a background `subagent`/`spawn_agent` result: `{"status":"spawned","mode":"background",...}`. */
+/** Child id from a background `subagent`/`spawn_agent` or Antigravity/Claude subagent result. */
 export function backgroundChildId(toolName: string, output: string | null | undefined): string | null {
   if (!SUBAGENT_TOOLS.has(toolName) || !output) return null;
   try {
@@ -150,8 +156,18 @@ export function backgroundChildId(toolName: string, output: string | null | unde
     if (parsed.status === 'spawned' && parsed.mode === 'background' && typeof parsed.child_session_id === 'string') {
       return parsed.child_session_id;
     }
+    if (typeof parsed.child_session_id === 'string') {
+      return parsed.child_session_id;
+    }
+    if (typeof parsed.conversationId === 'string') {
+      return parsed.conversationId;
+    }
   } catch {
-    /* foreground results are plain text */
+    /* try matching embedded JSON */
+    const match = /"conversationId":\s*"([^"]+)"/.exec(output);
+    if (match?.[1]) return match[1];
+    const childMatch = /"child_session_id":\s*"([^"]+)"/.exec(output);
+    if (childMatch?.[1]) return childMatch[1];
   }
   return null;
 }

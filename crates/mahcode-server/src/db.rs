@@ -851,6 +851,29 @@ impl Database {
         Ok(result)
     }
 
+    /// Update an existing message's content, thinking, and optional timestamp.
+    pub fn update_message_content(
+        &self,
+        id: &MessageId,
+        content: &str,
+        thinking: Option<&str>,
+        created_at: Option<DateTime<Utc>>,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        if let Some(created_at) = created_at {
+            conn.execute(
+                "UPDATE messages SET content = ?1, thinking = ?2, created_at = ?3 WHERE id = ?4",
+                params![content, thinking, created_at.timestamp_micros(), id.0],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE messages SET content = ?1, thinking = ?2 WHERE id = ?3",
+                params![content, thinking, id.0],
+            )?;
+        }
+        Ok(())
+    }
+
     /// List every message of a session, oldest first, with any associated
     /// tool calls attached to their assistant message.
     pub fn list_messages(&self, session_id: &SessionId) -> Result<Vec<MessageRecord>, ServerError> {

@@ -26,8 +26,11 @@ function firstString(record: Record<string, unknown> | null, keys: string[]): st
 /** Agent display name and a one-line task description. */
 export function subagentLabel(card: ToolCard): { agent: string; task: string } {
   const record = parseArgs(card.args);
-  const agent = card.child?.agent || firstString(record, ['display_name', 'name', 'agent', 'subagent_type']) || 'agent';
-  const task = firstString(record, ['description', 'prompt', 'task']);
+  const agent =
+    card.child?.agent ||
+    firstString(record, ['Role', 'role', 'display_name', 'name', 'agent', 'subagent_type', 'TypeName', 'type_name']) ||
+    'agent';
+  const task = firstString(record, ['description', 'prompt', 'task', 'Prompt']);
   return { agent, task };
 }
 

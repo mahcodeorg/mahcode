@@ -1611,3 +1611,29 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
   - File length check: all files strictly < 1,000 lines.
   - Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings` all clean with zero warnings.
 
+## 2026-11-15 — Provider-agnostic model discovery & reasoning effort integration (Phase 11 Unit 7)
+
+- Dynamic model capability discovery without hardcoded names:
+  - `crates/mahcode-provider/src/model_registry.rs`: Reads OpenCode model cache (`~/.cache/opencode/models.json`) and parses provider definitions. Exposes `DiscoveredModel` with reasoning effort metadata.
+  - `crates/mahcode-server/src/routes_models.rs`: Exposes `reasoning: bool` and `reasoning_efforts: Vec<String>` on `/api/models`.
+  - `crates/mahcode-provider/src/dispatch_provider.rs`: Bridges user-selected `ThinkingConfig` to underlying provider options (OpenAI/Gemini/Anthropic).
+  - Frontend `ModelPicker.tsx` & `ReasoningPicker.tsx`: Separates base model selection from reasoning effort levels, displaying dedicated controls and provider icons.
+- Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, vitest all passed.
+
+## 2026-11-15 — Untruncated external history hydration & subagent tracking (Phase 11 Unit 8)
+
+- Problem 1: Compact `transcript.jsonl` truncates tool outputs and planner content with `truncated_fields`, causing assistant messages on external sessions to hydrate as empty text `""`. Timestamps taken from turn start sorted empty responses before earlier assistant messages.
+- Problem 2: External engine subagents (e.g. Antigravity's `invoke_subagent` and Claude Code's `Agent`/`Task`) were ignored by the frontend subagent tracker, showing "Subagents None" in the Overview sidebar instead of live subagent cards.
+- Solutions:
+  - `antigravity_history.rs`: Prefers `transcript_full.jsonl` when available so all content and tool execution outputs are untruncated; records `completed_at` timestamp on `ParsedTurn` and uses it for `assistant.created_at` to guarantee strictly monotonic chronological ordering in SQLite.
+  - `db.rs`: Added `update_message_content` to update existing empty or truncated message rows with final content, thinking, and completed timestamp.
+  - `frontend/src/session/state.ts` & `frontend/src/components/session/tools/subagent.ts`: Added `invoke_subagent`, `Agent`, and `Task` to `SUBAGENT_TOOLS`. Enhanced `backgroundChildId` to extract `conversationId` and UUID patterns from external outputs. Enabled click-to-open subagent overlay inspector.
+- Tests & Verification:
+  - `antigravity_history_tests.rs`: Single-turn and multi-turn tests passing.
+  - `cargo check --workspace` clean.
+  - `cargo test --workspace` all passed.
+  - `cargo clippy --workspace -- -D warnings` zero warnings.
+  - Frontend vitest: all 57 test files, 420 tests passing.
+  - Line count check: `db.rs` (982), `antigravity_history.rs` (259), `state.ts` (173), `subagent.ts` (76) — all strictly < 1,000 lines.
+
+
