@@ -1,0 +1,389 @@
+//! MCP `send_message` delivery: steering a busy session, starting or queueing
+//! turns, and falling back when a steer cannot be taken.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::Utc;
+use futures_util::stream;
+use mahcode_agent::SkillRegistry;
+use mahcode_core::{Role, Session, SessionId, SessionStatus};
+use mahcode_provider::{
+    BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk,
+};
+use serde_json::Value;
+use tempfile::TempDir;
+use tokio::sync::Semaphore;
+
+use crate::db::{Database, ProjectRecord, SessionStopSource};
+use crate::mcp::JsonRpcRequest;
+use crate::routes::ActiveSteerSession;
+use crate::{AppState, TranscriptManager};
+
+/// Replies `reply N`; the first call blocks until [`Fixture::release`] when
+/// gated, or forever when hanging.
+struct GatedProvider {
+    calls: AtomicUsize,
+    gate: Option<Arc<Semaphore>>,
+    hang: bool,
+}
+
+#[async_trait]
+impl LlmProvider for GatedProvider {
+    fn provider_name(&self) -> &'static str {
+        "send-message-test"
+    }
+
+    async fn stream(&self, _: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+        let index = self.calls.fetch_add(1, Ordering::SeqCst);
+        if index == 0 {
+            if self.hang {
+                return Ok(Box::pin(stream::pending()));
+            }
+            if let Some(gate) = &self.gate {
+                gate.acquire().await.unwrap().forget();
+            }
+        }
+        let chunks = [
+            StreamChunk::Content(format!("reply {index}")),
+            StreamChunk::Done(None),
+        ];
+        Ok(Box::pin(stream::iter(chunks.map(Ok))))
+    }
+}
+
+struct Fixture {
+    _dir: TempDir,
+    state: AppState,
+    id: SessionId,
+    provider: Arc<GatedProvider>,
+    gate: Arc<Semaphore>,
+}
+
+impl Fixture {
+    fn calls(&self) -> usize {
+        self.provider.calls.load(Ordering::SeqCst)
+    }
+
+    fn release(&self) {
+        self.gate.add_permits(1);
+    }
+}
+
+fn fixture(gated: bool, hang: bool) -> Fixture {
+    let dir = TempDir::new().unwrap();
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    db.insert_project(&ProjectRecord {
+        id: "send-project".into(),
+        path: dir.path().to_string_lossy().into_owned(),
+        name: "send".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let id = db
+        .insert_session(&Session::new("test-agent", "send-project", None))
+        .unwrap();
+    let gate = Arc::new(Semaphore::new(0));
+    let provider = Arc::new(GatedProvider {
+        calls: AtomicUsize::new(0),
+        gate: gated.then(|| gate.clone()),
+        hang,
+    });
+    let state = AppState {
+        db,
+        transcript_mgr: Arc::new(TranscriptManager::new(dir.path().join("transcripts"))),
+        active_cancellations: Arc::default(),
+        child_controls: Default::default(),
+        todo_tools: Arc::default(),
+        active_steers: Arc::default(),
+        permission_service: Arc::new(crate::PermissionCoordinator::new()),
+        provider: Some(provider.clone()),
+        wirellm_url: None,
+        wirellm_key: None,
+        models: [(
+            "wirellm/main".to_string(),
+            crate::routes::ConfiguredModel {
+                name: Some("Main".to_string()),
+                context_window_tokens: None,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        discovered_models: Arc::default(),
+        default_model: Some("wirellm/main".into()),
+        max_provider_retries: 0,
+        event_bus: Default::default(),
+        relay: Default::default(),
+        web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+    };
+    Fixture {
+        _dir: dir,
+        state,
+        id,
+        provider,
+        gate,
+    }
+}
+
+async fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+}
+
+fn turn_idle(state: &AppState, id: SessionId) -> bool {
+    state.db.turn_lock(id).try_lock().is_ok()
+        && state.db.get_session(&id).unwrap().unwrap().status != SessionStatus::Running
+}
+
+/// Raw `tools/call` result (with `isError`).
+async fn call(state: &AppState, name: &str, arguments: Value) -> Value {
+    let response = crate::handle_mcp_request(
+        state,
+        JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(Value::from(1)),
+            method: "tools/call".into(),
+            params: Some(serde_json::json!({ "name": name, "arguments": arguments })),
+        },
+    )
+    .await;
+    response.result.expect("tools/call returns a result")
+}
+
+async fn send(state: &AppState, id: SessionId, content: &str, extra: Value) -> Value {
+    let mut args = serde_json::json!({ "session_id": id.to_string(), "content": content });
+    if let Value::Object(extra) = extra {
+        args.as_object_mut().unwrap().extend(extra);
+    }
+    let result = call(state, "send_message", args).await;
+    assert_eq!(
+        result["isError"],
+        Value::Bool(false),
+        "send failed: {result}"
+    );
+    result["structuredContent"].clone()
+}
+
+fn user_messages(state: &AppState, id: SessionId) -> Vec<String> {
+    state
+        .db
+        .list_messages(&id)
+        .unwrap()
+        .into_iter()
+        .filter(|message| message.role == Role::User)
+        .map(|message| message.content)
+        .collect()
+}
+
+fn id_count(state: &AppState, id: SessionId, message_id: &Value) -> usize {
+    state
+        .db
+        .list_messages(&id)
+        .unwrap()
+        .iter()
+        .filter(|message| Value::String(message.id.to_string()) == *message_id)
+        .count()
+}
+
+/// Start the first turn and wait until it is blocked in the provider.
+async fn busy(fixture: &Fixture) {
+    let reply = send(&fixture.state, fixture.id, "first", Value::Null).await;
+    assert_eq!(reply["delivery"], "started");
+    wait_until("the first turn to reach the provider", || {
+        fixture.calls() == 1
+    })
+    .await;
+    wait_until("the turn to accept steers", || {
+        fixture
+            .state
+            .active_steers
+            .read()
+            .unwrap()
+            .contains_key(&fixture.id)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn idle_session_starts_a_turn() {
+    let fixture = fixture(false, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    let reply = send(state, id, "hello", serde_json::json!({ "wait": true })).await;
+    assert_eq!(reply["delivery"], "started");
+    assert_eq!(reply["processing"], Value::Bool(false));
+    assert_eq!(fixture.calls(), 1);
+    assert_eq!(user_messages(state, id), vec!["hello".to_string()]);
+    assert_eq!(id_count(state, id, &reply["message_id"]), 1);
+}
+
+#[tokio::test]
+async fn busy_session_is_steered_into_the_running_turn() {
+    let fixture = fixture(true, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    busy(&fixture).await;
+
+    let reply = send(state, id, "correction", Value::Null).await;
+    assert_eq!(reply["delivery"], "steered");
+    assert_eq!(reply["status"], "accepted");
+    fixture.release();
+    wait_until("the turn to finish", || {
+        turn_idle(state, id) && fixture.calls() == 2
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    assert_eq!(
+        fixture.calls(),
+        2,
+        "no extra turn runs after the steered one"
+    );
+    assert_eq!(
+        user_messages(state, id),
+        vec!["first".to_string(), "correction".to_string()]
+    );
+    assert_eq!(
+        id_count(state, id, &reply["message_id"]),
+        1,
+        "persisted once"
+    );
+}
+
+#[tokio::test]
+async fn steered_wait_returns_after_the_running_turn_finishes() {
+    let fixture = fixture(true, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    busy(&fixture).await;
+
+    let waiter = {
+        let state = state.clone();
+        tokio::spawn(async move {
+            send(&state, id, "also this", serde_json::json!({ "wait": true })).await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    fixture.release();
+    let reply = waiter.await.unwrap();
+    assert_eq!(reply["delivery"], "steered");
+    assert_eq!(reply["processing"], Value::Bool(false));
+    assert_eq!(reply["timed_out"], Value::Bool(false));
+    assert_eq!(fixture.calls(), 2);
+    assert_eq!(id_count(state, id, &reply["message_id"]), 1);
+}
+
+#[tokio::test]
+async fn queue_mode_runs_a_separate_turn_afterwards() {
+    let fixture = fixture(true, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    busy(&fixture).await;
+
+    let reply = send(state, id, "later", serde_json::json!({ "mode": "queue" })).await;
+    assert_eq!(reply["delivery"], "queued");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        user_messages(state, id),
+        vec!["first".to_string()],
+        "not steered"
+    );
+    fixture.release();
+    wait_until("both turns to finish", || {
+        turn_idle(state, id) && fixture.calls() == 2
+    })
+    .await;
+    assert_eq!(
+        user_messages(state, id),
+        vec!["first".to_string(), "later".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn steer_mode_on_idle_session_is_a_tool_error() {
+    let fixture = fixture(false, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    let args = serde_json::json!({ "session_id": id.to_string(), "content": "x", "mode": "steer" });
+    let result = call(state, "send_message", args).await;
+    assert_eq!(result["isError"], Value::Bool(true));
+    assert!(
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no running turn")
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(fixture.calls(), 0);
+    assert!(user_messages(state, id).is_empty(), "nothing was sent");
+
+    let args = serde_json::json!({ "session_id": id.to_string(), "content": "x", "mode": "bogus" });
+    assert_eq!(
+        call(state, "send_message", args).await["isError"],
+        Value::Bool(true)
+    );
+}
+
+#[tokio::test]
+async fn steer_refused_by_a_finishing_turn_falls_back_to_a_new_turn() {
+    let fixture = fixture(false, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    // A turn that is ending: it receives the steer but its final drain
+    // acknowledges `false` without persisting it.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    state.active_steers.write().unwrap().insert(
+        id,
+        ActiveSteerSession {
+            sender: tx,
+            skills: SkillRegistry::discover(fixture._dir.path()),
+        },
+    );
+    let ending = {
+        let state = state.clone();
+        tokio::spawn(async move {
+            let input: mahcode_agent::SteerInput = rx.recv().await.unwrap();
+            state.active_steers.write().unwrap().remove(&id);
+            let _ = input.acknowledgment.send(false);
+        })
+    };
+
+    let reply = send(state, id, "not lost", serde_json::json!({ "wait": true })).await;
+    ending.await.unwrap();
+    assert_eq!(reply["delivery"], "started");
+    assert_eq!(reply["processing"], Value::Bool(false));
+    assert_eq!(fixture.calls(), 1);
+    assert_eq!(user_messages(state, id), vec!["not lost".to_string()]);
+    assert_eq!(
+        id_count(state, id, &reply["message_id"]),
+        1,
+        "same id, persisted once"
+    );
+}
+
+#[tokio::test]
+async fn stop_discards_a_steer_still_waiting_for_the_turn() {
+    let fixture = fixture(false, true);
+    let (state, id) = (&fixture.state, fixture.id);
+    busy(&fixture).await;
+
+    let reply = send(state, id, "pending steer", Value::Null).await;
+    assert_eq!(reply["delivery"], "steered");
+    let args = serde_json::json!({ "session_id": id.to_string() });
+    let stop = call(state, "debug_cancel_subagent", args).await["structuredContent"].clone();
+    assert_eq!(stop["sessions"][0]["discarded_turns"], Value::from(1));
+
+    wait_until("the session to settle", || turn_idle(state, id)).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        turn_idle(state, id),
+        "no fallback turn resurrects the session"
+    );
+    assert_eq!(fixture.calls(), 1);
+    assert_eq!(user_messages(state, id), vec!["first".to_string()]);
+    assert_eq!(
+        state.db.stop_latch_source(&id).unwrap(),
+        Some(SessionStopSource::ManualUser)
+    );
+}

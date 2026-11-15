@@ -1,0 +1,232 @@
+//! MCP `send_message`: deliver a user message to a session.
+//!
+//! A message to a busy session is injected into the running turn (the
+//! runner sees it at its next step boundary) instead of being queued as a
+//! separate turn, so an external orchestrator's corrections land while the
+//! agent is still working. If the turn finishes before it can take the
+//! message, it falls back to a new turn so nothing is lost.
+
+use std::str::FromStr;
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use mahcode_core::{MessageId, SessionId};
+use serde_json::Value;
+
+use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
+use crate::routes::AppState;
+use crate::session_launch::spawn_user_turn_with_ticket;
+use crate::session_steer::{SteerOutcome, SteerStart, begin_steer};
+use crate::turn_queue::QueuedTurn;
+
+/// Tool description shown to MCP clients.
+pub(crate) const DESCRIPTION: &str = "Send a user message or prompt to a session. If the session is idle this starts an agent turn. If the session is busy (mid-turn), the message is by default injected into the RUNNING turn: the agent sees it at its next step (after the current model response / tool calls), so corrections take effect immediately instead of being queued as a separate turn that runs afterwards. If the turn ends before it can take the message, a new turn is started with it (same message_id) so the message is never lost; a stop issued meanwhile discards it. The response's `delivery` says what happened: \"steered\" (injected into the running turn), \"started\" (new turn started) or \"queued\" (new turn waiting for another turn to release the session). Set wait=true to block until the session is idle again, or call wait_for_session afterwards; do not poll get_session_status.";
+
+/// JSON schema for the tool's arguments.
+pub(crate) fn input_schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "session_id": { "type": "string", "description": "Session UUID to send the prompt to." },
+            "content": { "type": "string", "description": "User prompt or instruction content." },
+            "model": { "type": "string", "description": "Optional model override for a newly started turn (ignored when the message steers a running turn)." },
+            "mode": {
+                "type": "string",
+                "enum": ["auto", "steer", "queue"],
+                "description": "Delivery mode. \"auto\" (default): inject into the running turn if the session is busy, else start a new turn. \"steer\": only inject into a running turn; returns an error (and sends nothing) if no turn is running. As in auto, a steer that the turn ends before taking is started as a new turn. \"queue\": always start a separate new turn, which waits for any running turn to finish first."
+            },
+            "wait": { "type": "boolean", "description": "Block until the agent turn finishes (idle) or asks a question, like wait_for_session (defaults to false). For a steered message this waits for the running turn that received it." },
+            "timeout_ms": { "type": "number", "description": "Maximum timeout in milliseconds if wait is true (defaults to 60000, max 600000)." },
+            "timeout_seconds": { "type": "number", "description": "Maximum timeout in seconds if wait is true (defaults to 60, max 600)." }
+        },
+        "required": ["session_id", "content"]
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Auto,
+    Steer,
+    Queue,
+}
+
+fn parse_mode(arguments: &serde_json::Map<String, Value>) -> Result<Mode, MethodError> {
+    match arguments.get("mode").and_then(Value::as_str) {
+        None | Some("auto") => Ok(Mode::Auto),
+        Some("steer") => Ok(Mode::Steer),
+        Some("queue") => Ok(Mode::Queue),
+        Some(other) => Err((
+            ERR_INVALID_PARAMS,
+            format!("invalid mode `{other}`: expected \"auto\", \"steer\" or \"queue\""),
+            None,
+        )),
+    }
+}
+
+pub(crate) async fn handle_send_message(
+    state: &AppState,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<Value, MethodError> {
+    let session_id_str = require_str(arguments, "session_id")?;
+    let session_id = SessionId::from_str(session_id_str).map_err(|_| {
+        (
+            ERR_INVALID_PARAMS,
+            format!("invalid session_id: {session_id_str}"),
+            None,
+        )
+    })?;
+    if state
+        .db
+        .get_session(&session_id)
+        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
+        .is_none()
+    {
+        return Err((
+            ERR_INVALID_PARAMS,
+            format!("session not found: {session_id}"),
+            None,
+        ));
+    }
+
+    let content = require_str(arguments, "content")?.to_string();
+    let mode = parse_mode(arguments)?;
+    let model = arguments
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let wait = arguments
+        .get("wait")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let timeout_ms = arguments
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            arguments
+                .get("timeout_seconds")
+                .or_else(|| arguments.get("timeout"))
+                .and_then(Value::as_u64)
+                .map(|s| s.saturating_mul(1000))
+        })
+        .unwrap_or(60_000)
+        .min(600_000);
+
+    let message_id = MessageId::new();
+    let started = Instant::now();
+    let wait_budget = wait.then(|| Duration::from_millis(timeout_ms));
+    let delivery = deliver(
+        state,
+        session_id,
+        message_id,
+        content,
+        model,
+        mode,
+        wait_budget,
+    )
+    .await?;
+
+    if wait {
+        if delivery != "steered" {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let remaining_ms = timeout_ms.saturating_sub(elapsed);
+        let mut report =
+            crate::mcp_tools::wait_session_until_idle(state, session_id, remaining_ms).await?;
+        if let Some(object) = report.as_object_mut() {
+            object.insert("message_id".into(), serde_json::json!(message_id));
+            object.insert("delivery".into(), Value::from(delivery));
+        }
+        return Ok(report);
+    }
+
+    Ok(serde_json::json!({
+        "session_id": session_id,
+        "message_id": message_id,
+        "status": "accepted",
+        "delivery": delivery,
+    }))
+}
+
+/// Deliver the message per `mode`; returns `steered`, `started` or `queued`.
+/// `wait` is the caller's wait budget, if it waits.
+///
+/// A steer handed to the running turn is settled in a background task: the
+/// runner only takes it at its next step boundary, which can be minutes away
+/// (a long tool call), and the caller must not block on that unless it asked
+/// to wait. If the turn ends without taking it, the task starts it as a new
+/// turn under the same message id. The queue ticket is taken *before* the
+/// hand-off, so a stop issued meanwhile discards that fallback turn too.
+async fn deliver(
+    state: &AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    content: String,
+    model: Option<String>,
+    mode: Mode,
+    wait: Option<Duration>,
+) -> Result<&'static str, MethodError> {
+    let ticket = QueuedTurn::enter(&state.db, session_id);
+    if mode != Mode::Queue {
+        match begin_steer(state, session_id, message_id, content.clone()) {
+            SteerStart::Done(SteerOutcome::Accepted) => return Ok("steered"),
+            SteerStart::Done(_) if mode == Mode::Steer => {
+                return Err((
+                    ERR_INVALID_PARAMS,
+                    format!(
+                        "session {session_id} has no running turn to steer; use mode \"auto\" or \"queue\" to start a new turn"
+                    ),
+                    None,
+                ));
+            }
+            SteerStart::Done(_) => {}
+            SteerStart::Pending(pending) => {
+                let state = state.clone();
+                let settle = tokio::spawn(async move {
+                    match pending.finish().await {
+                        SteerOutcome::Accepted => "steered",
+                        SteerOutcome::NoActiveTurn | SteerOutcome::Rejected(_) => {
+                            start_turn(&state, session_id, message_id, content, model, ticket)
+                        }
+                    }
+                });
+                let Some(budget) = wait else {
+                    return Ok("steered");
+                };
+                // Learn the real delivery when the caller waits; past the
+                // budget the steer keeps settling in the background.
+                return match tokio::time::timeout(budget, settle).await {
+                    Ok(Ok(delivery)) => Ok(delivery),
+                    Ok(Err(error)) => Err((
+                        ERR_INTERNAL_ERROR,
+                        format!("steer delivery failed: {error}"),
+                        None,
+                    )),
+                    Err(_) => Ok("steered"),
+                };
+            }
+        }
+    }
+    Ok(start_turn(
+        state, session_id, message_id, content, model, ticket,
+    ))
+}
+
+/// Start `content` as a new turn; `queued` when another turn holds the lock.
+fn start_turn(
+    state: &AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    content: String,
+    model: Option<String>,
+    ticket: QueuedTurn,
+) -> &'static str {
+    let busy = state.db.turn_lock(session_id).try_lock().is_err();
+    spawn_user_turn_with_ticket(state, session_id, message_id, content, model, ticket);
+    if busy { "queued" } else { "started" }
+}
+
+#[cfg(test)]
+#[path = "mcp_send_message_tests.rs"]
+mod tests;

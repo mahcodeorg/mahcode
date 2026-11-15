@@ -618,89 +618,17 @@ fn process_command(
             steer_id,
             content,
         } => {
-            let content_for_persistence = content.clone();
-            let active = state
-                .active_steers
-                .read()
-                .expect("steer map lock poisoned")
-                .get(&session_id)
-                .map(|active| {
-                    (
-                        active.sender.clone(),
-                        active.skills.selected_context(&content),
-                    )
-                });
-            let (persistence_tx, persistence_rx) = tokio::sync::oneshot::channel();
-            let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
-            let result = active.map(|(sender, skill_context)| {
-                sender.send(mahcode_agent::SteerInput {
-                    id: steer_id,
-                    content: content.clone(),
-                    skill_context,
-                    persistence_request: persistence_tx,
-                    acknowledgment: ack_tx,
-                })
-            });
-            match result {
-                Some(Ok(())) => {
+            use crate::session_steer::{SteerStart, begin_steer};
+            match begin_steer(state, session_id, steer_id, content) {
+                SteerStart::Pending(pending) => {
                     let out_tx = out_tx.clone();
-                    let state = state.clone();
                     tokio::spawn(async move {
-                        let persisted = match persistence_rx.await {
-                            Ok(persisted_tx) => {
-                                let mut message = mahcode_core::Message::user(
-                                    session_id,
-                                    content_for_persistence,
-                                );
-                                message.id = steer_id;
-                                let persisted = matches!(
-                                    state.db.insert_message_once(&message),
-                                    Ok(crate::db::MessageInsertResult::Inserted
-                                        | crate::db::MessageInsertResult::AlreadyPresent)
-                                );
-                                let _ = persisted_tx.send(persisted);
-                                persisted
-                            }
-                            Err(_) => false,
-                        };
-                        if persisted {
-                            let _ = state.db.clear_stop_latch(&session_id);
-                            // Persistence happened before runner consumption.
-                            // Await its post-record acknowledgement before
-                            // releasing the client outbox; never reject a
-                            // durable steer that may already be in history.
-                            let _ = ack_rx.await;
-                            send_json(&out_tx, ServerMessage::SteerAccepted { steer_id });
-                        } else {
-                            let _ = ack_rx.await;
-                            send_json(
-                                &out_tx,
-                                ServerMessage::SteerRejected {
-                                    steer_id,
-                                    reason: "the active turn has finished accepting input or persistence failed".to_string(),
-                                },
-                            );
-                        }
+                        let outcome = pending.finish().await;
+                        send_steer_outcome(&out_tx, steer_id, outcome);
                     });
                 }
-                _ => {
-                    let already_persisted =
-                        state.db.list_messages(&session_id).is_ok_and(|messages| {
-                            messages.iter().any(|message| message.id == steer_id)
-                        });
-                    if already_persisted {
-                        send_json(out_tx, ServerMessage::SteerAccepted { steer_id });
-                    } else {
-                        send_json(
-                            out_tx,
-                            ServerMessage::SteerRejected {
-                                steer_id,
-                                reason: "the active turn has finished accepting input".to_string(),
-                            },
-                        );
-                    }
-                }
-            };
+                SteerStart::Done(outcome) => send_steer_outcome(out_tx, steer_id, outcome),
+            }
         }
         ClientCommand::Compact { session_id, model } => {
             if subscribed_session.is_some() {
@@ -800,4 +728,22 @@ pub(super) fn send_message_accepted(out_tx: &mpsc::UnboundedSender<String>, mess
 
 pub(super) fn send_messages_accepted(out_tx: &mpsc::UnboundedSender<String>, batch_id: MessageId) {
     send_json(out_tx, ServerMessage::MessagesAccepted { batch_id });
+}
+
+/// Report a settled steer to the client that sent it.
+fn send_steer_outcome(
+    out_tx: &mpsc::UnboundedSender<String>,
+    steer_id: MessageId,
+    outcome: crate::session_steer::SteerOutcome,
+) {
+    use crate::session_steer::{NO_ACTIVE_TURN, SteerOutcome};
+    let message = match outcome {
+        SteerOutcome::Accepted => ServerMessage::SteerAccepted { steer_id },
+        SteerOutcome::NoActiveTurn => ServerMessage::SteerRejected {
+            steer_id,
+            reason: NO_ACTIVE_TURN.to_string(),
+        },
+        SteerOutcome::Rejected(reason) => ServerMessage::SteerRejected { steer_id, reason },
+    };
+    send_json(out_tx, message);
 }

@@ -70,19 +70,8 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "send_message",
-            "description": "Send a user message or prompt to a session and trigger agent turn execution. Set wait=true to block until the turn finishes, or call wait_for_session afterwards; do not poll get_session_status.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "session_id": { "type": "string", "description": "Session UUID to send the prompt to." },
-                    "content": { "type": "string", "description": "User prompt or instruction content." },
-                    "model": { "type": "string", "description": "Optional model override for this turn." },
-                    "wait": { "type": "boolean", "description": "Block until the agent turn finishes (idle) or asks a question, like wait_for_session (defaults to false)." },
-                    "timeout_ms": { "type": "number", "description": "Maximum timeout in milliseconds if wait is true (defaults to 60000, max 600000)." },
-                    "timeout_seconds": { "type": "number", "description": "Maximum timeout in seconds if wait is true (defaults to 60, max 600)." }
-                },
-                "required": ["session_id", "content"]
-            }
+            "description": crate::mcp_send_message::DESCRIPTION,
+            "inputSchema": crate::mcp_send_message::input_schema()
         }),
         serde_json::json!({
             "name": "wait_for_session",
@@ -526,69 +515,6 @@ pub async fn handle_wait_for_session(
         .min(600_000);
 
     wait_session_until_idle(state, session_id, timeout_ms).await
-}
-
-pub async fn handle_send_message(
-    state: &AppState,
-    arguments: &serde_json::Map<String, Value>,
-) -> Result<Value, MethodError> {
-    let session_id_str = require_str(arguments, "session_id")?;
-    let session_id = SessionId::from_str(session_id_str).map_err(|_| {
-        (
-            ERR_INVALID_PARAMS,
-            format!("invalid session_id: {session_id_str}"),
-            None,
-        )
-    })?;
-
-    if state
-        .db
-        .get_session(&session_id)
-        .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
-        .is_none()
-    {
-        return Err((
-            ERR_INVALID_PARAMS,
-            format!("session not found: {session_id}"),
-            None,
-        ));
-    }
-
-    let content = require_str(arguments, "content")?;
-    let model = arguments
-        .get("model")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let wait = arguments
-        .get("wait")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let timeout_ms = arguments
-        .get("timeout_ms")
-        .and_then(Value::as_u64)
-        .or_else(|| {
-            arguments
-                .get("timeout_seconds")
-                .or_else(|| arguments.get("timeout"))
-                .and_then(Value::as_u64)
-                .map(|s| s.saturating_mul(1000))
-        })
-        .unwrap_or(60_000)
-        .min(600_000);
-
-    let (message_id, _) =
-        crate::session_launch::spawn_user_turn(state, session_id, content.to_string(), model);
-
-    if wait {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        return wait_session_until_idle(state, session_id, timeout_ms).await;
-    }
-
-    Ok(serde_json::json!({
-        "session_id": session_id,
-        "message_id": message_id,
-        "status": "accepted"
-    }))
 }
 
 pub fn handle_get_session_status(

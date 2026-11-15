@@ -58,8 +58,23 @@ pub(crate) fn spawn_user_turn(
     // Take the queue ticket now, not inside the task: a stop issued right
     // after this call must discard the turn even if the task has not started.
     let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+    let handle = spawn_user_turn_with_ticket(state, session_id, message_id, content, model, ticket);
+    (message_id, handle)
+}
+
+/// [`spawn_user_turn`] with a caller-chosen stable message id and a queue
+/// ticket taken earlier (for example when a steer was handed to a running
+/// turn): a stop since `ticket` was taken discards the turn.
+pub(crate) fn spawn_user_turn_with_ticket(
+    state: &AppState,
+    session_id: SessionId,
+    message_id: MessageId,
+    content: String,
+    model: Option<String>,
+    ticket: crate::turn_queue::QueuedTurn,
+) -> tokio::task::JoinHandle<()> {
     let state = state.clone();
-    let handle = tokio::spawn(async move {
+    tokio::spawn(async move {
         crate::turn_queue::dispatch_turn_queued(
             state,
             session_id,
@@ -70,6 +85,5 @@ pub(crate) fn spawn_user_turn(
             ticket,
         )
         .await;
-    });
-    (message_id, handle)
+    })
 }

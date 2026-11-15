@@ -1492,3 +1492,11 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - Live check of the stop fix showed a cancelled turn's `sh -c` loop kept running ~90 s: the runner drops the tool future on cancel and the child had no `kill_on_drop` / process group; explicit kill paths only killed `sh`.
 - `mahcode-tools/src/process_group.rs` (new): `ProcessGroupGuard` — SIGKILL to the group on drop; `terminate()` = SIGTERM, 2 s grace, SIGKILL, reap. `shell.rs` spawns in its own group (`process_group(0)`) with `kill_on_drop(true)`; cancel/timeout/error paths use `terminate`; read loop re-checks cancel every 10 ms and drains pipes itself. Normal exit leaves detached background jobs alone (old behaviour). `libc` added (unix).
 - Tests: 4 new in `shell_tests.rs` (drop, ctx cancel, timeout kill grandchild; normal capture). Gates: check, tools+agent tests, clippy -D warnings clean.
+
+## 2026-11-15 — MCP `send_message` steers a busy session
+
+- Before: `send_message` to a busy session queued a separate turn behind the lock, so orchestrator corrections arrived late, one turn each. The websocket already steered via `active_steers`.
+- `session_steer.rs` (new): shared `begin_steer` (sync) + `PendingSteer::finish()` (async) → `SteerOutcome {Accepted, NoActiveTurn, Rejected}`; replay of already-persisted id counts Accepted; refuses hand-over to a turn whose token already fired, and persistence after a stop (latch kept). ws.rs Steer uses it (same client messages).
+- `mcp_send_message.rs` (new): `mode` = `auto` (default: steer if busy, else new turn) | `steer` (error if idle) | `queue` (old). Response `delivery` = `steered|started|queued`. Steer not taken by the turn falls back to a new turn with the same message_id. Queue ticket taken before hand-over, so a stop discards pending steers too.
+- Tests: `session_steer_tests.rs` (7), `mcp_send_message_tests.rs` (7). Gates: check, test (server lib 437), clippy -D warnings clean; no .rs > 1000. Docs: mcp-interoperability.md "Sending to a busy session", session-api.md.
+- Gaps: wait=false steer fallback is in-memory (lost if daemon restarts before the turn takes it); steering only for top-level sessions; HTTP v1 messages endpoint still 409 when busy (documented).

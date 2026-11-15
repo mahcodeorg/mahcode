@@ -318,7 +318,7 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
         "get_session_logs" => crate::mcp_tools::handle_get_session_logs(state, &arguments),
         "create_session" => crate::mcp_tools::handle_create_session(state, &arguments),
         "set_session_ttl" => crate::session_ttl::handle_set_session_ttl(state, &arguments),
-        "send_message" => crate::mcp_tools::handle_send_message(state, &arguments).await,
+        "send_message" => crate::mcp_send_message::handle_send_message(state, &arguments).await,
         "wait_for_session" | "wait_idle" => {
             crate::mcp_tools::handle_wait_for_session(state, &arguments).await
         }

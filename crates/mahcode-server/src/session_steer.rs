@@ -1,0 +1,182 @@
+//! Shared "inject a user message into the running turn" path used by the
+//! websocket `Steer` command and the MCP `send_message` tool.
+//!
+//! A steer is handed to the live runner through
+//! [`crate::routes::AppState::active_steers`]. The runner asks for the
+//! message to be persisted at its next safe step boundary; only then is it
+//! inserted into the transcript and, once the runner acknowledges it, the
+//! session's stop latch is cleared. A steer that reaches a turn which was
+//! stopped (its cancellation token fired) is refused, so it can never clear
+//! the latch of a stopped session or vanish into a run that is aborting.
+
+use mahcode_agent::{CancellationToken, SteerInput};
+use mahcode_core::{Message, MessageId, SessionId};
+use tokio::sync::oneshot;
+
+use crate::AppState;
+use crate::db::MessageInsertResult;
+
+/// Reason reported when a running turn received the steer but did not take it.
+pub(crate) const REJECTED_BY_TURN: &str =
+    "the active turn has finished accepting input or persistence failed";
+/// Reason reported when no live turn could receive the steer.
+pub(crate) const NO_ACTIVE_TURN: &str = "the active turn has finished accepting input";
+
+/// Final result of a steer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SteerOutcome {
+    /// The message is durably in the transcript and the running turn saw it
+    /// (or it was already persisted by an earlier delivery of the same id).
+    Accepted,
+    /// No live turn could receive it; nothing was persisted.
+    NoActiveTurn,
+    /// A live turn received it but refused it; nothing was persisted.
+    Rejected(String),
+}
+
+/// First, synchronous half of a steer.
+pub(crate) enum SteerStart {
+    /// The runner holds the steer; await [`PendingSteer::finish`].
+    Pending(Box<PendingSteer>),
+    /// Settled without reaching a runner.
+    Done(SteerOutcome),
+}
+
+/// A steer handed to a live runner, awaiting persistence and acknowledgement.
+pub(crate) struct PendingSteer {
+    state: AppState,
+    session_id: SessionId,
+    steer_id: MessageId,
+    content: String,
+    cancel: Option<CancellationToken>,
+    persistence_rx: oneshot::Receiver<oneshot::Sender<bool>>,
+    ack_rx: oneshot::Receiver<bool>,
+}
+
+/// Hand `content` to the session's running turn, if there is a live one.
+///
+/// Runs inline so callers that must order the steer against later commands
+/// on the same connection (the websocket) can do so, then await
+/// [`PendingSteer::finish`] elsewhere.
+pub(crate) fn begin_steer(
+    state: &AppState,
+    session_id: SessionId,
+    steer_id: MessageId,
+    content: String,
+) -> SteerStart {
+    let active = state
+        .active_steers
+        .read()
+        .expect("steer map lock poisoned")
+        .get(&session_id)
+        .map(|active| {
+            (
+                active.sender.clone(),
+                active.skills.selected_context(&content),
+            )
+        });
+    let cancel = state
+        .active_cancellations
+        .read()
+        .expect("cancellation map lock poisoned")
+        .get(&session_id)
+        .cloned();
+    let stopped = cancel.as_ref().is_some_and(CancellationToken::is_cancelled);
+    let (persistence_tx, persistence_rx) = oneshot::channel();
+    let (ack_tx, ack_rx) = oneshot::channel();
+    let sent = match active {
+        Some((sender, skill_context)) if !stopped => sender
+            .send(SteerInput {
+                id: steer_id,
+                content: content.clone(),
+                skill_context,
+                persistence_request: persistence_tx,
+                acknowledgment: ack_tx,
+            })
+            .is_ok(),
+        _ => false,
+    };
+    if !sent {
+        return SteerStart::Done(settle_unsent(state, session_id, steer_id));
+    }
+    SteerStart::Pending(Box::new(PendingSteer {
+        state: state.clone(),
+        session_id,
+        steer_id,
+        content,
+        cancel,
+        persistence_rx,
+        ack_rx,
+    }))
+}
+
+/// No runner took the steer: it is still accepted when an earlier delivery
+/// of the same id already reached the transcript (client replay).
+fn settle_unsent(state: &AppState, session_id: SessionId, steer_id: MessageId) -> SteerOutcome {
+    let already_persisted = state
+        .db
+        .list_messages(&session_id)
+        .is_ok_and(|messages| messages.iter().any(|message| message.id == steer_id));
+    if already_persisted {
+        SteerOutcome::Accepted
+    } else {
+        SteerOutcome::NoActiveTurn
+    }
+}
+
+impl PendingSteer {
+    /// Persist the steer when the runner asks for it, clear the stop latch
+    /// and wait for the runner's acknowledgement.
+    pub(crate) async fn finish(self: Box<Self>) -> SteerOutcome {
+        let Self {
+            state,
+            session_id,
+            steer_id,
+            content,
+            cancel,
+            persistence_rx,
+            ack_rx,
+        } = *self;
+        let persisted = match persistence_rx.await {
+            Ok(persisted_tx) => {
+                // A stop that landed after the hand-off must win: refusing
+                // here keeps the message out of history and the latch set.
+                let stopped = cancel.as_ref().is_some_and(CancellationToken::is_cancelled);
+                let persisted = !stopped && insert_steer(&state, session_id, steer_id, content);
+                let _ = persisted_tx.send(persisted);
+                persisted
+            }
+            Err(_) => false,
+        };
+        if persisted {
+            let _ = state.db.clear_stop_latch(&session_id);
+        }
+        // Persistence happens before runner consumption. Await its
+        // post-record acknowledgement before reporting; never reject a
+        // durable steer that may already be in history.
+        let _ = ack_rx.await;
+        if persisted {
+            SteerOutcome::Accepted
+        } else {
+            SteerOutcome::Rejected(REJECTED_BY_TURN.to_string())
+        }
+    }
+}
+
+fn insert_steer(
+    state: &AppState,
+    session_id: SessionId,
+    steer_id: MessageId,
+    content: String,
+) -> bool {
+    let mut message = Message::user(session_id, content);
+    message.id = steer_id;
+    matches!(
+        state.db.insert_message_once(&message),
+        Ok(MessageInsertResult::Inserted | MessageInsertResult::AlreadyPresent)
+    )
+}
+
+#[cfg(test)]
+#[path = "session_steer_tests.rs"]
+mod tests;

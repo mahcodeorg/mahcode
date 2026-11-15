@@ -203,7 +203,12 @@ async fn running_root_with_queue(fixture: &Fixture) {
     })
     .await;
     for content in ["queued 1", "queued 2", "queued 3"] {
-        mcp_send(state, *root, content).await;
+        let args = serde_json::json!({
+            "session_id": root.to_string(),
+            "content": content,
+            "mode": "queue",
+        });
+        mcp_tool(state, "send_message", args).await;
     }
     // Let the spawned turns reach the turn lock.
     tokio::time::sleep(Duration::from_millis(50)).await;
