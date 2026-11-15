@@ -3,6 +3,7 @@ import { Check, ChevronDown, Cpu, Search } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { formatTokens } from '../../lib/format';
+import { AntigravityIcon } from '../ui/AntigravityIcon';
 import { Popover } from '../ui/Popover';
 
 export function groupModels(models: ModelInfo[], query: string): [string, ModelInfo[]][] {
@@ -82,7 +83,11 @@ export function ModelPicker({
         className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-raised hover:text-fg"
         title={value ?? 'Default model'}
       >
-        <Cpu className="h-3.5 w-3.5 shrink-0" />
+        {value?.startsWith('antigravity') ? (
+          <AntigravityIcon className="h-3.5 w-3.5 shrink-0" />
+        ) : (
+          <Cpu className="h-3.5 w-3.5 shrink-0" />
+        )}
         <span className="truncate">{shortModelName(value, models)}</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0" />
       </button>
@@ -114,6 +119,9 @@ export function ModelPicker({
                       onClick={() => choose(model.id)}
                       className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
                     >
+                      {model.provider === 'antigravity' ? (
+                        <AntigravityIcon className="h-4 w-4 shrink-0" />
+                      ) : null}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm">{model.name}</span>
                         <span className="block truncate font-mono text-[11px] text-faint">

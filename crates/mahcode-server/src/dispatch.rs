@@ -413,14 +413,27 @@ pub(crate) async fn dispatch_turn_locked(
         return;
     }
 
-    if crate::dispatch_external::is_external_agent(&session_record.agent) {
+    let is_antigravity = crate::dispatch_external::is_external_agent(&session_record.agent)
+        || model.as_deref().is_some_and(|m| m.starts_with("antigravity"))
+        || session_record
+            .selected_model
+            .as_deref()
+            .is_some_and(|m| m.starts_with("antigravity"));
+
+    if is_antigravity {
+        let selected_model = model
+            .map(|s| s.to_string())
+            .or_else(|| session_record.selected_model.clone());
+        if let Some(ref m) = selected_model {
+            let _ = state.db.update_session_selected_model(&session_id, Some(m));
+        }
         crate::dispatch_external::dispatch_external_turn(
             state,
             session_id,
             &session_record,
             &workspace_root,
             &user_content,
-            model.as_deref(),
+            selected_model.as_deref(),
         )
         .await;
         return;

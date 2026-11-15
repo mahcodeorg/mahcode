@@ -111,7 +111,9 @@ export function SessionRow({
             )}
           >
             {session.automation_id && <AutomationBadge name={handlers.automationName?.(session.automation_id)} />}
-            {session.agent === 'antigravity' && <AntigravityIcon className="h-3.5 w-3.5 shrink-0 self-center" />}
+            {(session.agent?.toLowerCase().includes('antigravity') || session.selected_model?.toLowerCase().includes('antigravity') || session.title?.toLowerCase().includes('antigravity')) && (
+              <AntigravityIcon className="h-3.5 w-3.5 shrink-0 self-center" />
+            )}
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
               <span className={clsx('truncate text-[13px]', active || unread ? 'text-fg' : 'text-fg/85', unread && 'font-medium')}>
                 {sessionTitle(session.title)}

@@ -196,7 +196,10 @@ pub async fn dispatch_external_turn(
     cmd.arg("--continue");
 
     if let Some(m) = model {
-        cmd.arg("--model").arg(m);
+        let stripped = m.strip_prefix("antigravity/").unwrap_or(m);
+        if stripped != "default" && !stripped.is_empty() {
+            cmd.arg("--model").arg(stripped);
+        }
     }
 
     cmd.stdout(std::process::Stdio::piped());

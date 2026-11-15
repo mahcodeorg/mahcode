@@ -628,6 +628,26 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
                     .and_then(|tokens| u64::try_from(tokens).ok()),
             }),
     );
+
+    let agy_models = [
+        ("antigravity/default", "Antigravity (Default)", 1_000_000),
+        ("antigravity/gemini-3.8-flash", "Antigravity Gemini 3.8 Flash", 1_000_000),
+        ("antigravity/gemini-4-argon", "Antigravity Gemini 4 Argon", 1_000_000),
+        ("antigravity/claude-sonnet-5-5", "Antigravity Claude Sonnet 5.5", 200_000),
+    ];
+    for (id, name, ctx) in agy_models {
+        if !models.iter().any(|m| m.id == id) {
+            models.push(ModelInfo {
+                id: id.to_string(),
+                provider: "antigravity".to_string(),
+                name: name.to_string(),
+                status: "available".to_string(),
+                is_active: false,
+                context_window_tokens: Some(ctx),
+            });
+        }
+    }
+
     models.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(Json(models))
 }

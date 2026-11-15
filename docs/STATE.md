@@ -1,8 +1,22 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.1 delivered; External Engine Integration for Antigravity with live streaming thinking, action cards, and Desktop/Mobile gradient arch icon (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.2 delivered; Antigravity model discovery, MCP `get_models` integration, and native vector icon in ModelPicker and Sidebar (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.1 adds external engine execution (`agy stream-json`) and the official Antigravity rainbow gradient arch icon in Desktop and Mobile UI:
+**Latest Update (2026-11-15):** Unit 11.2 completes Antigravity integration across REST, MCP, and Web/macOS UI:
+- **Model Discovery & Catalog (`mahcode-server`)**:
+  - Registered Antigravity models (`antigravity/default`, `antigravity/gemini-3.8-flash`, `antigravity/gemini-4-argon`, `antigravity/claude-sonnet-5-5`) in `GET /api/models` (`routes.rs`) and `get_models` MCP tool (`mcp_tools.rs`).
+  - Allows UI selectors and picker popovers to filter and match models when typing "ant" with full metadata (context window, provider, model ID).
+  - Updated `routes_tests.rs` to verify that when no third-party API providers are configured, external Antigravity models are correctly exposed.
+- **Frontend & App Bundling (`frontend` & `macos`)**:
+  - Connected `AntigravityIcon` in `ModelPicker.tsx` (trigger button and option rows with provider badge).
+  - Wired `AntigravityIcon` in `SessionRow.tsx` (sidebar session list) and `SessionHeader.tsx` (session top bar) when `session.agent`, `session.selected_model`, or `session.title` includes "antigravity".
+  - Rebuilt web assets and re-installed `/Applications/mahcode.app` via `./scripts/macos-app.sh --install`.
+- **Live Self-Test via MCP**:
+  - Dispatched test prompt to Antigravity session (`f27d5a39-cd4e-4beb-8848-35b3827f19b5`) via `local-mahcode` MCP `send_message`.
+  - Verified live streaming execution through external `agy` process, prompt persistence, and assistant message completion.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (442 server tests passing), `cargo clippy --workspace -- -D warnings`, line caps (<1,000 lines), and 415 frontend vitest tests passing.
+
+**Previous Update (2026-11-15):** Unit 11.1 adds external engine execution (`agy stream-json`) and the official Antigravity rainbow gradient arch icon in Desktop and Mobile UI:
 - **Server Dispatcher (`mahcode-server`)**:
   - Added `crates/mahcode-server/src/dispatch_external.rs` (+ `dispatch_external_tests.rs`) to dispatch sessions where `agent == "antigravity"` (or `agy`) directly to the external engine process.
   - Spawns `agy` in `stream-json` mode anchored to the session's canonical `workspace_root`, passing the user prompt without polluting or conflicting with mahcode's internal manager system prompts.

@@ -67,7 +67,9 @@ export function SessionHeader({
         )}
         <div className="min-w-0 flex-1 px-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            {agent === 'antigravity' && <AntigravityIcon className="h-4 w-4 shrink-0" />}
+            {(agent?.toLowerCase().includes('antigravity') || model?.toLowerCase().includes('antigravity') || title.toLowerCase().includes('antigravity')) && (
+              <AntigravityIcon className="h-4 w-4 shrink-0" />
+            )}
             <h1 className="truncate text-[15px] font-semibold">{title}</h1>
           </div>
           <div className="flex items-center gap-2 truncate text-xs text-muted">

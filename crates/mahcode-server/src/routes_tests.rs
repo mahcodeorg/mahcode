@@ -730,7 +730,10 @@ async fn models_endpoint_returns_configured_providers() {
     let harness = harness().await;
     let body = response_json(&harness.router, Method::GET, "/api/models", None).await;
     let list = body.as_array().expect("models response is an array");
-    assert!(list.is_empty(), "no provider configured => empty list");
+    assert!(
+        list.iter().all(|m| m["provider"] == "antigravity"),
+        "no provider configured => only external antigravity models"
+    );
 }
 
 #[tokio::test]
