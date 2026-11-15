@@ -7,6 +7,7 @@
 //! All external commands go through the [`Runner`] trait so the managers can
 //! be unit-tested without touching `launchctl` / `systemctl`.
 
+pub mod bundle;
 pub mod cmd;
 pub mod env_file;
 pub mod launchd;
@@ -111,6 +112,8 @@ pub struct ServicePaths {
     pub plist: PathBuf,
     /// `~/.config/systemd/user/mahcode.service`.
     pub unit: PathBuf,
+    /// macOS: `~/Library/Application Support/mahcode/mahcode Agent.app`.
+    pub agent_bundle: PathBuf,
 }
 
 impl ServicePaths {
@@ -122,6 +125,9 @@ impl ServicePaths {
                 .join("Library/LaunchAgents")
                 .join(format!("{}.plist", launchd::LABEL)),
             unit: home.join(".config/systemd/user").join(systemd::UNIT),
+            agent_bundle: home
+                .join("Library/Application Support/mahcode")
+                .join(format!("{}.app", bundle::AGENT_NAME)),
         }
     }
 
@@ -140,6 +146,19 @@ impl ServicePaths {
             .unwrap_or_else(|| self.home.join(".local/share/mahcode"))
     }
 
+    /// Existing `AppIcon.icns` files the agent bundle can reuse (Mac app installs, build output).
+    pub fn icon_candidates(&self, cwd: Option<&Path>) -> Vec<PathBuf> {
+        let icon = "Contents/Resources/AppIcon.icns";
+        let mut out = vec![
+            PathBuf::from("/Applications/mahcode.app").join(icon),
+            self.home.join("Applications/mahcode.app").join(icon),
+        ];
+        if let Some(cwd) = cwd {
+            out.push(cwd.join("target/macos/mahcode.app").join(icon));
+        }
+        out
+    }
+
     /// Service log file (launchd stdout/stderr target).
     pub fn log_file(&self, env: &[(String, String)]) -> PathBuf {
         self.data_dir(env).join("logs/daemon.log")
@@ -156,6 +175,8 @@ pub struct ServiceSpec {
     /// Extra environment (daemon.env contents).
     pub env: Vec<(String, String)>,
     pub log_file: PathBuf,
+    /// Bundle identifier when `binary` runs inside an app bundle (macOS).
+    pub bundle_id: Option<String>,
 }
 
 impl ServiceSpec {

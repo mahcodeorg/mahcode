@@ -54,3 +54,20 @@ async fn default_and_rate_limited_refresh_reads_serve_the_turn_cache() {
         recorded
     );
 }
+
+#[tokio::test]
+async fn auto_read_serves_a_fresh_cache_without_discovering() {
+    let h = harness();
+    let session = Session::new("main", PROJECT, None);
+    h.state.db.insert_session(&session).unwrap();
+    let router = build_unprotected_router(h.state.clone(), false);
+    let recorded = vec![McpServerStatus {
+        name: "browser".into(),
+        source: "claude global".into(),
+        status: "connected; discovered 2 tools".into(),
+    }];
+    McpStatusCache::global().record(h.dir.path(), &recorded);
+
+    let uri = format!("/api/sessions/{}/mcp?auto=1", session.id);
+    assert_eq!(get_statuses(&router, &uri).await, recorded);
+}

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use super::bundle::AgentBundle;
 use super::env_file::{self, Source};
 use super::sync::{LOG_ROTATE_BYTES, SyncInput, SyncMode, SyncOutcome, rotate_log, sync};
 use super::{
@@ -39,6 +40,8 @@ pub struct StatusReport {
     pub definition: PathBuf,
     pub env_file: PathBuf,
     pub logs: String,
+    /// macOS agent bundle and its `codesign` summary, when the service uses one.
+    pub bundle: Option<(PathBuf, Option<String>)>,
 }
 
 /// Render a [`StatusReport`] for the terminal.
@@ -74,6 +77,11 @@ pub fn format_status(r: &StatusReport) -> String {
         .map(|b| b.display().to_string())
         .unwrap_or_else(|| "-".into());
     out.push_str(&format!("  binary:     {binary}\n"));
+    if let Some((path, signature)) = &r.bundle {
+        out.push_str(&format!("  bundle:     {}\n", path.display()));
+        let signature = signature.as_deref().unwrap_or("unsigned / unreadable");
+        out.push_str(&format!("  signature:  {signature}\n"));
+    }
     out.push_str(&format!("  definition: {}\n", r.definition.display()));
     out.push_str(&format!("  env file:   {}\n", r.env_file.display()));
     out.push_str(&format!("  logs:       {}\n", r.logs));
@@ -92,6 +100,14 @@ pub async fn handle_server(action: ServerAction, config: &MahcodeConfig) -> Resu
     let local_env_path = std::env::var_os("MAHCODE_LOCAL_ENV")
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok().map(|d| d.join("local.env")));
+    let cwd = std::env::current_dir().ok();
+    let agent = cfg!(target_os = "macos").then(|| {
+        AgentBundle::new(
+            &runner,
+            paths.agent_bundle.clone(),
+            paths.icon_candidates(cwd.as_deref()),
+        )
+    });
     let local_env = local_env_path
         .and_then(|p| std::fs::read_to_string(p).ok())
         .map(|t| env_file::expand_entries(&env_file::parse(&t), &process_env))
@@ -105,6 +121,7 @@ pub async fn handle_server(action: ServerAction, config: &MahcodeConfig) -> Resu
             .and_then(|p| std::fs::canonicalize(p).ok()),
         default_host: config.server_host(),
         default_port: config.server_port(),
+        bundle: agent.as_ref(),
     };
     let mgr = mgr.as_ref();
     match action {
@@ -127,6 +144,12 @@ pub async fn handle_server(action: ServerAction, config: &MahcodeConfig) -> Resu
                     cfg!(target_os = "macos")
                 )
             );
+            if running
+                && !outcome.definition_changed
+                && outcome.bundle.as_ref().is_some_and(|b| b.rebuilt)
+            {
+                println!("Agent bundle updated; run `mahcode server restart` to load it.");
+            }
             Ok(())
         }
         ServerAction::Uninstall => {
@@ -146,7 +169,12 @@ pub async fn handle_server(action: ServerAction, config: &MahcodeConfig) -> Resu
             Ok(())
         }
         ServerAction::Status => {
-            let report = status_report(mgr, &runner, &paths, config).await?;
+            let mut report = status_report(mgr, &runner, &paths, config).await?;
+            if let Some(agent) = agent.as_ref()
+                && report.binary.as_deref().is_some_and(|b| agent.contains(b))
+            {
+                report.bundle = Some((agent.root().to_path_buf(), agent.signature_summary()));
+            }
             print!("{}", format_status(&report));
             Ok(())
         }
@@ -180,6 +208,23 @@ fn report_install(paths: &ServicePaths, outcome: &SyncOutcome) {
     if outcome.env_written {
         println!("Updated {}", paths.env_file.display());
     }
+    if let Some(bundle) = &outcome.bundle {
+        if bundle.rebuilt {
+            let signer = bundle.identity.as_deref().unwrap_or("ad-hoc");
+            println!(
+                "Rebuilt agent bundle {} (signed: {signer})",
+                paths.agent_bundle.display()
+            );
+        }
+        if bundle.identity.is_none() {
+            eprintln!(
+                "warning: the agent bundle is ad-hoc signed; macOS will re-request Privacy & Security \
+                 permissions (Accessibility, Automation) after every update. Run \
+                 ./scripts/macos-signing-setup.sh once and set MAHCODE_CODESIGN_IDENTITY / \
+                 MAHCODE_CODESIGN_KEYCHAIN in local.env."
+            );
+        }
+    }
     for (key, source) in &outcome.sources {
         let from = match source {
             Source::Process => "process env",
@@ -202,7 +247,10 @@ async fn start_or_restart(
     restart: bool,
 ) -> Result<(), CliError> {
     let outcome = sync(mgr, input, SyncMode::Refresh)?;
-    if outcome.env_written || outcome.definition_changed {
+    if outcome.env_written
+        || outcome.definition_changed
+        || outcome.bundle.as_ref().is_some_and(|b| b.rebuilt)
+    {
         report_install(input.paths, &outcome);
     }
     let spec = &outcome.spec;
@@ -215,7 +263,9 @@ async fn start_or_restart(
             spec.port, spec.port
         )));
     }
-    if !restart && before.state == ServiceState::Running && !outcome.definition_changed {
+    let rebuilt = outcome.bundle.as_ref().is_some_and(|b| b.rebuilt);
+    if !restart && before.state == ServiceState::Running && !outcome.definition_changed && !rebuilt
+    {
         println!(
             "Already running (pid {}).",
             before.pid.map_or("?".into(), |p| p.to_string())
@@ -225,7 +275,7 @@ async fn start_or_restart(
     if rotate_log(&spec.log_file, LOG_ROTATE_BYTES)? {
         println!("Rotated {} to .1", spec.log_file.display());
     }
-    if restart {
+    if restart || (rebuilt && before.state == ServiceState::Running) {
         mgr.restart(outcome.definition_changed)?;
     } else {
         mgr.start(outcome.definition_changed)?;
@@ -301,6 +351,7 @@ async fn status_report(
         definition: mgr.definition_path().to_path_buf(),
         env_file: paths.env_file.clone(),
         logs: log_display(mgr, &paths.log_file(&env)),
+        bundle: None,
     })
 }
 

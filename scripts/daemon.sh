@@ -107,6 +107,7 @@ build() {
     echo "==> Installing to $CARGO_BIN..."
     cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force
     sign_installed_binary
+    refresh_agent_bundle
 
     setup_alias "$alias_name" "$bin_dir"
     echo "==> Built and installed."
@@ -131,6 +132,15 @@ sign_installed_binary() {
     fi
     echo "==> Code-signing $CARGO_BIN with \"$MAHCODE_CODESIGN_IDENTITY\"..."
     codesign --force "${kc_flag[@]}" -s "$MAHCODE_CODESIGN_IDENTITY" "$CARGO_BIN"
+}
+
+refresh_agent_bundle() {
+    # macOS: an installed service runs from ~/Library/Application Support/mahcode/
+    # mahcode Agent.app (stable identity for Privacy & Security grants). `server
+    # install` re-copies + re-signs it only when the binary changed.
+    [[ "$(uname)" == "Darwin" && -f "$HOME/Library/LaunchAgents/dev.mahcode.daemon.plist" ]] || return 0
+    echo "==> Refreshing the mahcode Agent.app bundle..."
+    "$CARGO_BIN" server install
 }
 
 # Service control is delegated to the installed binary (`mahcode server ...`),

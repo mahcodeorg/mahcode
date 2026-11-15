@@ -19,6 +19,7 @@ fn report(state: ServiceState, pid: Option<u32>, healthy: bool) -> StatusReport 
         definition: PathBuf::from("/Users/me/Library/LaunchAgents/dev.mahcode.daemon.plist"),
         env_file: PathBuf::from("/Users/me/.config/mahcode/daemon.env"),
         logs: "/Users/me/.local/share/mahcode/logs/daemon.log".to_string(),
+        bundle: None,
     }
 }
 
@@ -65,4 +66,21 @@ fn install_hint_reflects_state_and_platform() {
     assert!(install_hint(true, false, true).contains("unchanged"));
     assert!(install_hint(true, true, true).contains("reloaded"));
     assert!(install_hint(true, true, false).contains("server restart"));
+}
+
+#[test]
+fn status_shows_agent_bundle_and_signature() {
+    let mut r = report(ServiceState::Running, Some(42), true);
+    r.bundle = Some((
+        PathBuf::from("/Users/me/Library/Application Support/mahcode/mahcode Agent.app"),
+        Some("dev.mahcode.agent, signed by mahcode Local Signing".to_string()),
+    ));
+    let text = format_status(&r);
+    assert!(
+        text.contains(
+            "bundle:     /Users/me/Library/Application Support/mahcode/mahcode Agent.app"
+        )
+    );
+    assert!(text.contains("signature:  dev.mahcode.agent, signed by mahcode Local Signing"));
+    assert!(!format_status(&report(ServiceState::Running, Some(42), true)).contains("bundle:"));
 }

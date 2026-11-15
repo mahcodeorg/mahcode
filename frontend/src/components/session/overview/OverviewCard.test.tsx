@@ -78,4 +78,21 @@ describe('OverviewCard', () => {
     expect(html).toContain('Check now');
     expect(html).not.toContain('connected</span>');
   });
+
+  it('shows a checking state instead of Check now while a live check runs', () => {
+    const html = render(
+      data({
+        mcp: {
+          data: [{ name: 'yab-browser', source: 'claude global', status: 'not started' }],
+          loading: true,
+          checking: true,
+          error: null,
+          reload: () => undefined,
+          refresh: () => undefined,
+        },
+      }),
+    );
+    expect(html).toContain('Checking…');
+    expect(html).not.toContain('Check now');
+  });
 });

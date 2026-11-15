@@ -353,6 +353,7 @@ pub async fn start_server(
         .map_or_else(default_data_dir, Path::to_path_buf)
         .join("relay");
     let bound = listener.local_addr()?;
+    crate::mcp_client::set_listen_port(bound.port());
     state
         .relay
         .configure(Arc::clone(&state.db), relay_dir, loopback_authority(bound));

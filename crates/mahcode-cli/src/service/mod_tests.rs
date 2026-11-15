@@ -63,6 +63,7 @@ pub fn spec(home: &Path) -> ServiceSpec {
             "mahcode-app://app".to_string(),
         )],
         log_file: home.join(".local/share/mahcode/logs/daemon.log"),
+        bundle_id: None,
     }
 }
 
@@ -80,6 +81,10 @@ fn paths_follow_documented_locations() {
     assert_eq!(
         paths.unit,
         PathBuf::from("/Users/me/.config/systemd/user/mahcode.service")
+    );
+    assert_eq!(
+        paths.agent_bundle,
+        PathBuf::from("/Users/me/Library/Application Support/mahcode/mahcode Agent.app")
     );
     assert_eq!(
         paths.log_file(&[]),

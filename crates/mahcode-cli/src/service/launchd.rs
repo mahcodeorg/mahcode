@@ -73,6 +73,16 @@ pub fn render_plist(spec: &ServiceSpec) -> String {
         .map(|(k, v)| format!("\t\t<key>{}</key>\n\t\t{}\n", xml_escape(k), string(v)))
         .collect::<String>();
     let log = spec.log_file.display().to_string();
+    let associated = spec
+        .bundle_id
+        .as_deref()
+        .map(|id| {
+            format!(
+                "\t<key>AssociatedBundleIdentifiers</key>\n\t<array>\n\t\t{}\n\t</array>\n",
+                string(id)
+            )
+        })
+        .unwrap_or_default();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -106,7 +116,7 @@ pub fn render_plist(spec: &ServiceSpec) -> String {
 	{log}
 	<key>StandardErrorPath</key>
 	{log}
-	<key>EnvironmentVariables</key>
+{associated}	<key>EnvironmentVariables</key>
 	<dict>
 {env}	</dict>
 </dict>

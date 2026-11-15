@@ -48,7 +48,13 @@ describe('ApiClient.listSessionMcp', () => {
 
   it('asks for real discovery only when refresh is requested', async () => {
     fetchMock.mockResolvedValue(ok());
-    await new ApiClient(SERVER).listSessionMcp('s1', true);
+    await new ApiClient(SERVER).listSessionMcp('s1', 'refresh');
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://127.0.0.1:4040/api/sessions/s1/mcp?refresh=1');
+  });
+
+  it('sends auto=1 so the daemon discovers only without a fresh cache', async () => {
+    fetchMock.mockResolvedValue(ok());
+    await new ApiClient(SERVER).listSessionMcp('s1', 'auto');
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://127.0.0.1:4040/api/sessions/s1/mcp?auto=1');
   });
 });

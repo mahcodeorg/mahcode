@@ -717,6 +717,8 @@ async fn list_session_skills(
 struct McpStatusQuery {
     /// `1`/`true`: run real discovery (connects to and spawns servers).
     refresh: Option<String>,
+    /// `1`/`true`: discover only when nothing is cached or the cache is stale.
+    auto: Option<String>,
 }
 
 /// `GET /api/sessions/{id}/mcp` — MCP servers and statuses for a session.
@@ -726,7 +728,9 @@ struct McpStatusQuery {
 /// or, before any discovery, from configuration parsing alone with enabled
 /// servers reported as `not started`. Never connects or spawns a server.
 /// `?refresh=1` runs real discovery, rate-limited per workspace to once per
-/// [`crate::mcp_client::REFRESH_WINDOW`].
+/// [`crate::mcp_client::REFRESH_WINDOW`]. `?auto=1` (sent by clients when a
+/// session is opened) discovers only when there is no cached result for the
+/// workspace or it is older than [`crate::mcp_client::AUTO_MAX_AGE`].
 async fn list_session_mcp(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -738,17 +742,24 @@ async fn list_session_mcp(
         .and_then(|sess| state.db.get_project_by_id(&sess.project_id).ok().flatten())
         .map(|proj| std::path::PathBuf::from(proj.path))
         .or_else(|| std::env::current_dir().ok());
-    let refresh = query
-        .refresh
-        .as_deref()
-        .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+    let flag = |v: &Option<String>| {
+        v.as_deref()
+            .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+    };
+    let mode = if flag(&query.refresh) {
+        crate::mcp_client::ReadMode::Refresh
+    } else if flag(&query.auto) {
+        crate::mcp_client::ReadMode::Auto
+    } else {
+        crate::mcp_client::ReadMode::Cached
+    };
 
     let statuses = match workspace {
         Some(path) => {
             crate::mcp_client::McpStatusCache::global()
                 .statuses(
                     &path,
-                    refresh,
+                    mode,
                     |path| async move { crate::mcp_client::discover_tools(&path).await.1 },
                     crate::mcp_client::configured_statuses,
                 )

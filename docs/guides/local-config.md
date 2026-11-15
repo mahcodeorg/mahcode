@@ -89,16 +89,39 @@ are not visible to the daemon or the tools its agents run. Put provider keys in
 
 ## macOS: privacy prompts under launchd
 
-macOS attributes privacy prompts ("would like to control this Mac", Files & Folders,
-Automation, ...) to the responsible process. Under launchd that is the mahcode binary
-itself, so prompts name **mahcode** — not the terminal or coding agent that ran
-`mahcode server start` — and the grants attach to mahcode. No terminal hand-off is needed.
+macOS attributes privacy prompts ("would like to control this Mac", Accessibility,
+Automation, Files & Folders, ...) to the *responsible process*. Under launchd that is
+the daemon itself — and MCP servers it spawns (e.g. `macos-mcp`, `yab-browser`) inherit
+it. No terminal hand-off is needed.
 
-Grants are tied to the binary's code signature. Ad-hoc signatures change on every
-rebuild, which makes macOS ask again. Create a stable identity once with
+On macOS `mahcode server install` therefore runs the daemon from its own app bundle,
+`~/Library/Application Support/mahcode/mahcode Agent.app` (bundle id
+`dev.mahcode.agent`, background-only, no Dock icon). The launchd plist points at
+`mahcode Agent.app/Contents/MacOS/mahcode serve ...`, and System Settings lists the
+daemon as **mahcode Agent** — distinct from the **mahcode** Mac app. `install`
+(also run by `./scripts/daemon.sh build` and `deploy`) copies `~/.cargo/bin/mahcode`
+into the bundle and re-signs it only when the binary's SHA-256, the icon or the
+signing identity changed, so the signature stays identical otherwise.
+`mahcode server status` shows the bundle path and its signature.
+
+Grants are tied to the bundle's code signature. Create a stable identity once with
 `scripts/macos-signing-setup.sh` (it writes `MAHCODE_CODESIGN_IDENTITY` and
-`MAHCODE_CODESIGN_KEYCHAIN` to `local.env`); `./scripts/daemon.sh build` then signs
-`~/.cargo/bin/mahcode` with it (unlocking that keychain first) so grants survive rebuilds.
+`MAHCODE_CODESIGN_KEYCHAIN` to `local.env`); the bundle is then signed with it
+(hardened runtime, Apple Events entitlement; the keychain is unlocked with its `kc-pass`
+file first), and grants persist across updates. The identity used is remembered next to
+the bundle (`mahcode Agent.signing`), so `mahcode server restart` from any directory
+keeps it. Without an identity the bundle is ad-hoc signed and `install` warns that macOS
+will ask again after every update.
+
+Grant the permission once to **mahcode Agent**:
+
+1. **System Settings → Privacy & Security → Accessibility**: enable **mahcode Agent**
+   (use **+** and pick `~/Library/Application Support/mahcode/mahcode Agent.app` if it is
+   not listed yet; ⇧⌘G in the file picker accepts the path).
+2. **Privacy & Security → Automation**: when prompted, allow **mahcode Agent** to control
+   the apps your tools drive (System Events, the browser, ...).
+3. Older builds ran the daemon as the bare `mahcode` binary. Its stale **mahcode** entry
+   (the one with a terminal icon, not the Mac app) can be removed with **—**.
 
 ### Troubleshooting: macOS Sequoia TCC code requirement mismatch
 
@@ -112,6 +135,6 @@ even though the toggle in **System Settings → Privacy & Security → Accessibi
    (or ad-hoc CDHash). macOS detects a signature mismatch against its cached TCC entry (`Failed
    to match existing code requirement for subject ...`). Flipping the toggle does not update
    the cached code requirement in TCC.db.
-2. **Resolution:** Select **mahcode** in **System Settings → Privacy & Security → Accessibility**,
+2. **Resolution:** Select **mahcode Agent** (or the stale **mahcode** CLI entry) in **System Settings → Privacy & Security → Accessibility**,
    click the **`—` (minus)** button to remove the stale entry, and re-launch. Approving the
    prompt once saves the current stable signature into TCC permanently.

@@ -133,6 +133,15 @@ Behaviour:
 - **Binary:** the service runs `~/.cargo/bin/mahcode` (never a `target/` build directory
   unless you pass `--binary`). Rebuilding replaces that file, but the running daemon keeps
   the old one until `mahcode server restart` / `./scripts/daemon.sh deploy`.
+- **macOS app bundle:** on macOS the service runs a signed copy of that binary inside
+  `~/Library/Application Support/mahcode/mahcode Agent.app` (bundle id `dev.mahcode.agent`),
+  refreshed by `server install` / `restart` and `./scripts/daemon.sh build|deploy` only when
+  the binary changed. Privacy prompts caused by tools and MCP servers (Accessibility,
+  Automation) name **mahcode Agent**: grant that entry once in **System Settings → Privacy &
+  Security** (not the **mahcode** Mac app). With `MAHCODE_CODESIGN_IDENTITY` configured
+  (`scripts/macos-signing-setup.sh`) grants persist across updates; ad-hoc signed bundles are
+  asked again after each update. A leftover **mahcode** entry from older builds (the bare CLI
+  binary) can be removed. See [Local configuration](local-config.md#macos-privacy-prompts-under-launchd).
 - **`mc` auto-start:** when the service is installed for the configured port, `mc` starts it
   through launchd/systemd instead of spawning a child daemon.
 - **Linux:** needs a systemd user session. Containers (for example the Kubernetes pod,
@@ -154,7 +163,7 @@ See [Local configuration](local-config.md).
 
 ### Important File Paths
 
-- **Binary**: `~/.cargo/bin/mahcode`
+- **Binary**: `~/.cargo/bin/mahcode` (macOS service copy: `~/Library/Application Support/mahcode/mahcode Agent.app`)
 - **Data directory**: `~/.local/share/mahcode/`
   - SQLite database: `mahcode.db`
   - Service log (macOS): `logs/daemon.log` (rotated to `daemon.log.1` above 10 MB on start)

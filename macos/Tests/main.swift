@@ -114,5 +114,39 @@ do {
     print("FAIL: keychain threw \(error)")
 }
 
+// MARK: Keychain migration + per-launch memo
+
+let suiteName = "dev.mahcode.app.tests.\(UUID().uuidString)"
+let testDefaults = UserDefaults(suiteName: suiteName)!
+defer { testDefaults.removePersistentDomain(forName: suiteName) }
+let migrationService = "dev.mahcode.app.tests.\(UUID().uuidString)"
+do {
+    let writer = Keychain(service: migrationService, defaults: UserDefaults(suiteName: suiteName + ".writer")!, identity: "old")
+    try writer.set("mahcode.m", "secret-value")
+
+    let launch1 = Keychain(service: migrationService, defaults: testDefaults, identity: "id-A")
+    check((try? launch1.get("mahcode.m")) == "secret-value", "value readable before migration")
+    check(launch1.migrations == 1, "first read under a new identity re-creates the item")
+    let map = testDefaults.dictionary(forKey: Keychain.migratedKey) as? [String: String]
+    check(map?["\(migrationService)/mahcode.m"] == "id-A", "migration recorded per identity")
+    check((try? launch1.get("mahcode.m")) == "secret-value", "memoised read")
+    check(launch1.migrations == 1, "no second migration in one launch")
+
+    let launch2 = Keychain(service: migrationService, defaults: testDefaults, identity: "id-A")
+    check((try? launch2.get("mahcode.m")) == "secret-value", "value survives migration")
+    check(launch2.migrations == 0, "same identity does not migrate again")
+
+    let launch3 = Keychain(service: migrationService, defaults: testDefaults, identity: "id-B")
+    check((try? launch3.get("mahcode.m")) == "secret-value", "value readable under a new identity")
+    check(launch3.migrations == 1, "new identity migrates once")
+    try launch3.remove("mahcode.m")
+    check((try? launch3.get("mahcode.m")) == .some(nil), "remove clears the memo")
+    check(!Keychain.signingFingerprint().isEmpty, "fingerprint is non-empty")
+} catch {
+    failures += 1
+    print("FAIL: keychain migration threw \(error)")
+}
+UserDefaults().removePersistentDomain(forName: suiteName + ".writer")
+
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

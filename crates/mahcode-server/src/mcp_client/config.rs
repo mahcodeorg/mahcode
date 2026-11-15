@@ -51,7 +51,7 @@ pub(super) fn discover_configs(workspace: &Path) -> (Vec<McpServerConfig>, Vec<M
         )
     }
     #[cfg(not(test))]
-    discover_configs_from_sources(workspace)
+    super::self_ref::without_self(discover_configs_from_sources(workspace))
 }
 
 /// Whether the canonical workspace root has an explicit per-user trust entry.

@@ -30,6 +30,7 @@ fn input<'a>(
         current_exe: Some(PathBuf::from("/w/target/release/mahcode")),
         default_host: "127.0.0.1".to_string(),
         default_port: 4040,
+        bundle: None,
     }
 }
 

@@ -18,6 +18,22 @@ use super::McpServerStatus;
 /// Minimum interval between explicit refreshes of one workspace.
 pub const REFRESH_WINDOW: Duration = Duration::from_secs(10);
 
+/// `?auto=1` reads re-run discovery once the cached result is older than this.
+pub const AUTO_MAX_AGE: Duration = Duration::from_secs(10 * 60);
+
+/// How a status read may use discovery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadMode {
+    /// Cache or config only; never connects or spawns a server.
+    Cached,
+    /// Discover once when nothing is cached or the cache is older than
+    /// [`AUTO_MAX_AGE`]; otherwise answer from the cache. Used when a client
+    /// opens a session so the list loads without respawning servers per open.
+    Auto,
+    /// Explicit "Check now": discover unless refreshed within the window.
+    Refresh,
+}
+
 /// Status reported for an enabled server that has not been started yet.
 pub const NOT_STARTED: &str = "not started";
 
@@ -30,6 +46,7 @@ struct Entry {
 pub struct McpStatusCache {
     entries: Mutex<HashMap<PathBuf, Entry>>,
     window: Duration,
+    auto_max_age: Duration,
 }
 
 impl McpStatusCache {
@@ -39,7 +56,14 @@ impl McpStatusCache {
         Self {
             entries: Mutex::new(HashMap::new()),
             window,
+            auto_max_age: AUTO_MAX_AGE,
         }
+    }
+
+    /// Override the age after which [`ReadMode::Auto`] rediscovers (tests).
+    pub fn with_auto_max_age(mut self, age: Duration) -> Self {
+        self.auto_max_age = age;
+        self
     }
 
     /// The process-wide cache shared by session turns and the HTTP route.
@@ -66,23 +90,25 @@ impl McpStatusCache {
             .map(|entry| entry.statuses.clone())
     }
 
-    fn fresh(&self, workspace: &Path) -> Option<Vec<McpServerStatus>> {
+    fn younger_than(&self, workspace: &Path, age: Duration) -> Option<Vec<McpServerStatus>> {
         self.lock()
             .get(&key(workspace))
-            .filter(|entry| entry.at.elapsed() < self.window)
+            .filter(|entry| entry.at.elapsed() < age)
             .map(|entry| entry.statuses.clone())
     }
 
     /// Answer a status read.
     ///
-    /// Without `refresh`, returns cached statuses or, when nothing has been
+    /// [`ReadMode::Cached`] returns cached statuses or, when nothing has been
     /// discovered yet, `configured(workspace)` (config parsing only); neither
-    /// path calls `discover`. With `refresh`, runs `discover` unless the cache
-    /// was filled within the rate-limit window, and records the result.
+    /// path calls `discover`. [`ReadMode::Auto`] answers from a cache younger
+    /// than the auto max age and otherwise discovers. [`ReadMode::Refresh`]
+    /// runs `discover` unless the cache was filled within the rate-limit
+    /// window. Discovery results are recorded.
     pub async fn statuses<D, Fut, C>(
         &self,
         workspace: &Path,
-        refresh: bool,
+        mode: ReadMode,
         discover: D,
         configured: C,
     ) -> Vec<McpServerStatus>
@@ -91,12 +117,16 @@ impl McpStatusCache {
         Fut: Future<Output = Vec<McpServerStatus>>,
         C: FnOnce(&Path) -> Vec<McpServerStatus>,
     {
-        if !refresh {
-            return self
-                .cached(workspace)
-                .unwrap_or_else(|| configured(workspace));
-        }
-        if let Some(statuses) = self.fresh(workspace) {
+        let max_age = match mode {
+            ReadMode::Cached => {
+                return self
+                    .cached(workspace)
+                    .unwrap_or_else(|| configured(workspace));
+            }
+            ReadMode::Auto => self.auto_max_age.max(self.window),
+            ReadMode::Refresh => self.window,
+        };
+        if let Some(statuses) = self.younger_than(workspace, max_age) {
             return statuses;
         }
         let statuses = discover(workspace.to_path_buf()).await;

@@ -73,12 +73,15 @@ function ServerRow({ row, open, onToggle }: { row: McpRow; open: boolean; onTogg
 export function McpSection({
   data,
   loading,
+  checking = false,
   error,
   onRetry,
   onCheck,
 }: {
   data: McpServerStatus[] | null;
   loading: boolean;
+  /** A live check is running (auto on open, or Check now). */
+  checking?: boolean;
   error: string | null;
   /** Re-read cached statuses after a failed load. */
   onRetry: () => void;
@@ -91,7 +94,11 @@ export function McpSection({
 
   const meta: ReactNode =
     data && view.total > 0 ? (
-      view.idle > 0 ? (
+      checking && view.idle > 0 ? (
+        <span className="text-faint" role="status">
+          Checking…
+        </span>
+      ) : view.idle > 0 ? (
         <button
           type="button"
           onClick={onCheck}

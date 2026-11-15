@@ -7,7 +7,8 @@ use tempfile::TempDir;
 use super::config::{McpServerConfig, ServerTransport};
 use super::transport::McpConnection;
 use super::{
-    McpServerStatus, McpStatusCache, NOT_STARTED, classify_configured, configured_statuses,
+    McpServerStatus, McpStatusCache, NOT_STARTED, ReadMode, classify_configured,
+    configured_statuses,
 };
 
 fn status(name: &str, text: &str) -> McpServerStatus {
@@ -25,13 +26,13 @@ fn configured(_: &Path) -> Vec<McpServerStatus> {
 async fn read(
     cache: &McpStatusCache,
     workspace: &Path,
-    refresh: bool,
+    mode: ReadMode,
     calls: &AtomicUsize,
 ) -> Vec<McpServerStatus> {
     cache
         .statuses(
             workspace,
-            refresh,
+            mode,
             |_| async {
                 calls.fetch_add(1, Ordering::SeqCst);
                 vec![status("browser", "connected; discovered 3 tools")]
@@ -47,7 +48,7 @@ async fn default_read_without_cache_uses_config_only_and_never_discovers() {
     let cache = McpStatusCache::new(Duration::from_secs(10));
     let calls = AtomicUsize::new(0);
 
-    let statuses = read(&cache, dir.path(), false, &calls).await;
+    let statuses = read(&cache, dir.path(), ReadMode::Cached, &calls).await;
 
     assert_eq!(statuses, vec![status("browser", NOT_STARTED)]);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -63,12 +64,15 @@ async fn refresh_discovers_and_later_default_reads_reuse_the_cache() {
     let cache = McpStatusCache::new(Duration::from_secs(10));
     let calls = AtomicUsize::new(0);
 
-    let fresh = read(&cache, dir.path(), true, &calls).await;
+    let fresh = read(&cache, dir.path(), ReadMode::Refresh, &calls).await;
     assert_eq!(fresh[0].status, "connected; discovered 3 tools");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     for _ in 0..3 {
-        assert_eq!(read(&cache, dir.path(), false, &calls).await, fresh);
+        assert_eq!(
+            read(&cache, dir.path(), ReadMode::Cached, &calls).await,
+            fresh
+        );
     }
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
@@ -80,15 +84,15 @@ async fn refresh_is_rate_limited_per_workspace() {
     let cache = McpStatusCache::new(Duration::from_secs(10));
     let calls = AtomicUsize::new(0);
 
-    read(&cache, first.path(), true, &calls).await;
-    read(&cache, first.path(), true, &calls).await;
+    read(&cache, first.path(), ReadMode::Refresh, &calls).await;
+    read(&cache, first.path(), ReadMode::Refresh, &calls).await;
     assert_eq!(
         calls.load(Ordering::SeqCst),
         1,
         "second refresh inside window is cached"
     );
 
-    read(&cache, second.path(), true, &calls).await;
+    read(&cache, second.path(), ReadMode::Refresh, &calls).await;
     assert_eq!(
         calls.load(Ordering::SeqCst),
         2,
@@ -102,8 +106,8 @@ async fn refresh_runs_again_after_the_window() {
     let cache = McpStatusCache::new(Duration::ZERO);
     let calls = AtomicUsize::new(0);
 
-    read(&cache, dir.path(), true, &calls).await;
-    read(&cache, dir.path(), true, &calls).await;
+    read(&cache, dir.path(), ReadMode::Refresh, &calls).await;
+    read(&cache, dir.path(), ReadMode::Refresh, &calls).await;
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
@@ -116,9 +120,49 @@ async fn statuses_recorded_by_a_turn_are_served_to_default_reads() {
 
     cache.record(dir.path(), &turn);
 
-    assert_eq!(read(&cache, dir.path(), false, &calls).await, turn);
+    assert_eq!(
+        read(&cache, dir.path(), ReadMode::Cached, &calls).await,
+        turn
+    );
     // A refresh right after a turn's discovery stays inside the window.
-    assert_eq!(read(&cache, dir.path(), true, &calls).await, turn);
+    assert_eq!(
+        read(&cache, dir.path(), ReadMode::Refresh, &calls).await,
+        turn
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn auto_discovers_once_then_serves_the_cache_until_it_is_stale() {
+    let dir = TempDir::new().unwrap();
+    let cache = McpStatusCache::new(Duration::from_secs(10));
+    let calls = AtomicUsize::new(0);
+
+    let first = read(&cache, dir.path(), ReadMode::Auto, &calls).await;
+    assert_eq!(first[0].status, "connected; discovered 3 tools");
+    for _ in 0..3 {
+        assert_eq!(
+            read(&cache, dir.path(), ReadMode::Auto, &calls).await,
+            first
+        );
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "fresh cache is reused");
+
+    let stale = McpStatusCache::new(Duration::ZERO).with_auto_max_age(Duration::ZERO);
+    stale.record(dir.path(), &[status("browser", NOT_STARTED)]);
+    let again = read(&stale, dir.path(), ReadMode::Auto, &calls).await;
+    assert_eq!(again[0].status, "connected; discovered 3 tools");
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "stale cache rediscovers");
+}
+
+#[tokio::test]
+async fn auto_uses_a_turn_recorded_cache_without_discovering() {
+    let dir = TempDir::new().unwrap();
+    let cache = McpStatusCache::new(Duration::from_secs(10));
+    let calls = AtomicUsize::new(0);
+    let turn = vec![status("github", "connected; discovered 1 tools")];
+    cache.record(dir.path(), &turn);
+    assert_eq!(read(&cache, dir.path(), ReadMode::Auto, &calls).await, turn);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 

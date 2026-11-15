@@ -42,6 +42,9 @@ export { wsUrlFor } from './transport';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+/** How `listSessionMcp` may trigger live MCP discovery. */
+export type McpReadMode = 'cached' | 'auto' | 'refresh';
+
 export class ApiClient {
   private readonly authKey: string;
   private readonly transport: Transport;
@@ -195,10 +198,12 @@ export class ApiClient {
    * answers from its last discovery (or config parsing, `not started`) and
    * never starts a server. `refresh` runs real discovery — it connects to and
    * spawns every enabled server (rate-limited daemon-side to once per 10 s),
-   * so only call it on an explicit user action.
+   * so only call it on an explicit user action. `auto` (sent when a session
+   * is opened) discovers only when the daemon has no cached result for the
+   * workspace or it is older than 10 minutes.
    */
-  listSessionMcp(sessionId: string, refresh = false): Promise<McpServerStatus[]> {
-    const query = refresh ? '?refresh=1' : '';
+  listSessionMcp(sessionId: string, mode: McpReadMode = 'cached'): Promise<McpServerStatus[]> {
+    const query = mode === 'refresh' ? '?refresh=1' : mode === 'auto' ? '?auto=1' : '';
     return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/mcp${query}`, undefined, 60_000);
   }
 

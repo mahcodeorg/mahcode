@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::bundle::{AGENT_BUNDLE_ID, AgentBundle, Prepared, SigningConfig};
 use super::env_file::{self, Entries, Source};
 use super::{ServiceManager, ServicePaths, ServiceSpec, resolve_binary};
 use crate::error::CliError;
@@ -28,6 +29,8 @@ pub struct SyncInput<'a> {
     pub current_exe: Option<PathBuf>,
     pub default_host: String,
     pub default_port: u16,
+    /// macOS: wrap the binary in the signed agent app bundle.
+    pub bundle: Option<&'a AgentBundle<'a>>,
 }
 
 /// Result of a sync.
@@ -40,6 +43,8 @@ pub struct SyncOutcome {
     pub sources: Vec<(&'static str, Source)>,
     /// daemon.env keys whose names suggest a secret value.
     pub secret_like: Vec<String>,
+    /// Agent bundle state when the service runs from one.
+    pub bundle: Option<Prepared>,
 }
 
 fn read_opt(path: &Path) -> Result<Option<String>, CliError> {
@@ -93,14 +98,28 @@ pub fn sync(
         write_file(&paths.env_file, &rendered_env, 0o600)?;
     }
 
-    let binary = match mode {
+    let in_bundle = |p: &Path| input.bundle.is_some_and(|b| b.contains(p));
+    let source = match mode {
         SyncMode::Install { binary } => {
             resolve_binary(binary, &paths.home, input.current_exe.clone())?
         }
         SyncMode::Refresh => match existing_def.as_deref().and_then(|d| mgr.parse_binary(d)) {
-            Some(path) if path.is_file() => path,
+            Some(path) if path.is_file() && !in_bundle(&path) => path,
+            Some(path) if path.is_file() => {
+                resolve_binary(None, &paths.home, input.current_exe.clone()).unwrap_or(path)
+            }
             _ => resolve_binary(None, &paths.home, input.current_exe.clone())?,
         },
+    };
+    let (binary, bundle) = match input.bundle {
+        Some(agent) => {
+            let local = |k: &str| env_file::get(&input.local_env, k).map(str::to_string);
+            let daemon = |k: &str| env_file::get(&env, k).map(str::to_string);
+            let signing = SigningConfig::resolve(&[input.process_env, &local, &daemon]);
+            let prepared = agent.prepare(&source, &signing)?;
+            (prepared.executable.clone(), Some(prepared))
+        }
+        None => (source, None),
     };
     let host = env_file::get(&env, "HOST")
         .map(str::to_string)
@@ -124,6 +143,7 @@ pub fn sync(
         home: paths.home.clone(),
         env,
         log_file,
+        bundle_id: bundle.as_ref().map(|_| AGENT_BUNDLE_ID.to_string()),
     };
 
     let definition = mgr.render(&spec);
@@ -137,6 +157,7 @@ pub fn sync(
         env_written,
         sources,
         secret_like,
+        bundle,
     })
 }
 
