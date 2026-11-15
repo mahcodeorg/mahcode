@@ -3,6 +3,7 @@ import type { MessageRecord, ServerMessage, SystemEvent } from '../api/types';
 import { composeAnswer } from './answer';
 import { nextQueued, sessionReducer, type SessionAction } from './reducer';
 import { initialSessionState, type AssistantItem, type SessionViewState } from './state';
+import { subagentEntries } from './overviewModel';
 
 const S = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -147,6 +148,53 @@ describe('subagents', () => {
     card = assistants(s)[0]!.tools[0]!;
     expect(card).toMatchObject({ completed: true, isError: true });
     expect(card.child).toMatchObject({ status: 'failed', summary: 'failed hard' });
+  });
+});
+
+describe('child status events', () => {
+  const spawnForeground = (): SessionViewState =>
+    run([
+      { type: 'tool_started', session_id: S, message_id: M1, call_id: 'sa', tool_name: 'subagent', arguments: { agent: 'reviewer', prompt: 'review' } },
+      { type: 'subagent_spawned', parent_session_id: S, child_session_id: CHILD, call_id: 'sa', agent: 'reviewer', model_id: 'm/x' },
+    ]);
+
+  it.each([
+    ['idle', 'completed'],
+    ['faulted', 'failed'],
+    ['completed', 'completed'],
+  ] as const)('a %s child status stops the subagent spinner', (status, expected) => {
+    let s = spawnForeground();
+    expect(subagentEntries(s.items)[0]!.state).toBe('running');
+    // The parent turn was stopped mid-tool: no tool_completed or subagent_completed arrives.
+    s = run([{ type: 'session_status_changed', session_id: CHILD, status }], s);
+    expect(s.subagents[CHILD]!.status).toBe(expected);
+    expect(subagentEntries(s.items)[0]!.state).toBe(expected);
+    expect(s.running).toBe(false);
+  });
+
+  it('ignores running and unrelated session status events', () => {
+    let s = spawnForeground();
+    s = run(
+      [
+        { type: 'session_status_changed', session_id: CHILD, status: 'running' },
+        { type: 'session_status_changed', session_id: OTHER, status: 'idle' },
+      ],
+      s,
+    );
+    expect(subagentEntries(s.items)[0]!.state).toBe('running');
+    expect(s.subagents[OTHER]).toBeUndefined();
+  });
+
+  it('does not overwrite a reported completion', () => {
+    let s = spawnForeground();
+    s = run(
+      [
+        { type: 'subagent_completed', parent_session_id: S, child_session_id: CHILD, success: false, summary: 'boom' },
+        { type: 'session_status_changed', session_id: CHILD, status: 'idle' },
+      ],
+      s,
+    );
+    expect(s.subagents[CHILD]!.status).toBe('failed');
   });
 });
 

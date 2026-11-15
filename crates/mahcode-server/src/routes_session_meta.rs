@@ -10,6 +10,7 @@ use mahcode_core::{SessionId, SystemEvent};
 use tokio::sync::OwnedMutexGuard;
 
 use crate::routes::parse_session_id;
+use crate::session_stop::cancel_tree;
 use crate::{AppState, ServerError, SessionRecord};
 
 /// How long `DELETE` waits for cancelled runners to wind down.
@@ -94,30 +95,6 @@ pub(crate) async fn delete_session(
         });
     }
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Fire every cancellation handle owned by the tree: root/main runner tokens
-/// and live child-control runners.
-async fn cancel_tree(state: &AppState, root: SessionId, tree: &[SessionRecord]) {
-    let tokens = {
-        let map = state
-            .active_cancellations
-            .read()
-            .expect("cancellation lock poisoned");
-        tree.iter()
-            .filter_map(|session| map.get(&session.id).cloned())
-            .collect::<Vec<_>>()
-    };
-    for token in tokens {
-        token.cancel();
-    }
-    if let Ok(children) = state.child_controls.list_authorized(root) {
-        for handle in children {
-            if child_is_active(handle.state()) {
-                let _ = handle.cancel().await;
-            }
-        }
-    }
 }
 
 pub(crate) fn child_is_active(state: ChildRunState) -> bool {

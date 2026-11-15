@@ -493,25 +493,21 @@ fn process_command(
                 debug!(%session_id, "ignored cancellation for unknown session");
                 return Ok(());
             }
-            if let Err(error) = state
-                .db
-                .set_stop_latch(&session_id, crate::db::SessionStopSource::ManualUser)
-            {
-                debug!(%session_id, %error, "failed to persist user interrupt latch");
-                return Ok(());
-            }
-            let token = {
-                let map = state
-                    .active_cancellations
-                    .read()
-                    .expect("cancellation lock poisoned");
-                map.get(&session_id).cloned()
-            };
-            if let Some(token) = token {
-                token.cancel();
-                debug!(%session_id, "cancellation requested via websocket");
-            } else {
-                debug!(%session_id, "manual stop latch recorded without active root cancellation token");
+            // Latch and epoch bump run inline so a SendMessage that follows
+            // this Cancel on the same socket is not discarded by it.
+            match crate::session_stop::begin_stop(state, session_id) {
+                Ok(pending) => {
+                    let state = state.clone();
+                    tokio::spawn(async move {
+                        let outcome = crate::session_stop::finish_stop(&state, pending).await;
+                        debug!(
+                            %session_id,
+                            cancelled = outcome.cancelled(),
+                            "session stopped via websocket"
+                        );
+                    });
+                }
+                Err(error) => debug!(%session_id, %error, "failed to stop session"),
             }
         }
         ClientCommand::SendMessage {
@@ -528,14 +524,16 @@ fn process_command(
             // bus as [`SystemEvent`]s.
             let state = state.clone();
             let ack_tx = out_tx.clone();
+            let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
             tokio::spawn(async move {
-                crate::dispatch::dispatch_turn_with_message_id(
+                crate::turn_queue::dispatch_turn_queued(
                     state,
                     session_id,
-                    content,
+                    vec![(content, message_id)],
                     model,
-                    message_id,
                     Some(ack_tx),
+                    None,
+                    ticket,
                 )
                 .await;
             });
@@ -551,8 +549,9 @@ fn process_command(
             }
             let state = state.clone();
             let ack_tx = out_tx.clone();
+            let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
             tokio::spawn(async move {
-                crate::dispatch::dispatch_turn_with_messages(
+                crate::turn_queue::dispatch_turn_queued(
                     state,
                     session_id,
                     messages
@@ -562,6 +561,7 @@ fn process_command(
                     model,
                     Some(ack_tx),
                     Some(batch_id),
+                    ticket,
                 )
                 .await;
             });

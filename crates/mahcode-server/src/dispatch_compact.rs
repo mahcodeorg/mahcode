@@ -61,8 +61,14 @@ async fn wait_for_watchdog_compact_change(
 /// start from the compacted checkpoint while the user's visual scrollback
 /// history remains intact), and emits compaction start and completion events.
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
+    let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
+    if !ticket.is_current() {
+        tracing::info!(%session_id, "discarding queued compaction: session was stopped");
+        return;
+    }
+    drop(ticket);
     dispatch_compact_locked(state, session_id, model, None, None).await;
 }
 

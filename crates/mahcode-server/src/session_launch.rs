@@ -55,15 +55,19 @@ pub(crate) fn spawn_user_turn(
     model: Option<String>,
 ) -> (MessageId, tokio::task::JoinHandle<()>) {
     let message_id = MessageId::new();
+    // Take the queue ticket now, not inside the task: a stop issued right
+    // after this call must discard the turn even if the task has not started.
+    let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
     let state = state.clone();
     let handle = tokio::spawn(async move {
-        crate::dispatch::dispatch_turn_with_message_id(
+        crate::turn_queue::dispatch_turn_queued(
             state,
             session_id,
-            content,
+            vec![(content, Some(message_id))],
             model,
-            Some(message_id),
             None,
+            None,
+            ticket,
         )
         .await;
     });

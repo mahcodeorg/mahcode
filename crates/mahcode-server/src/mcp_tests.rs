@@ -522,6 +522,16 @@ fn tools_call_debug_cancel_subagent() {
         token.is_cancelled(),
         "the shared CancellationToken observes cancellation"
     );
+    let sessions = result
+        .get("sessions")
+        .and_then(Value::as_array)
+        .expect("cancel reports the stopped session tree");
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(
+        harness.state.db.stop_latch_source(&session_id).unwrap(),
+        Some(crate::db::SessionStopSource::ManualUser),
+        "an MCP cancel latches the session like the HTTP and websocket stops"
+    );
 
     // an unknown session reports not cancelled without erroring.
     let unknown = SessionId::new();

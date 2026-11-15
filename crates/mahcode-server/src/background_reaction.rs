@@ -8,6 +8,10 @@ pub(crate) async fn dispatch_background_reaction(state: AppState, session_id: Se
     }
     let lock = state.db.turn_lock(session_id);
     let Ok(_guard) = lock.try_lock() else { return };
+    // A stop may have landed between the latch check and the lock.
+    if state.db.has_stop_latch(&session_id).unwrap_or(true) {
+        return;
+    }
     match state.db.pending_question_call(&session_id) {
         Ok(None) => {}
         Ok(Some(_)) => return,

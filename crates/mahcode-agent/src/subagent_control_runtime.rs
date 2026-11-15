@@ -7,6 +7,7 @@ use std::time::Duration;
 use mahcode_core::tool::ToolError;
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus, SystemEvent, ToolResult};
 
+use super::result_sink::child_terminal_status;
 use crate::SessionRunner;
 use crate::child_control::{
     ChildControlHandle, ChildControlRegistry, ChildRunOutcome, ChildRunState,
@@ -61,12 +62,11 @@ pub(super) async fn run_foreground_registered(
         .map_err(ToolError::ExecutionFailed)?;
     if let Some(sink) = &sink {
         let _ = sink.store_child_transcript(child_id, &messages);
-        let status = if snapshot.state == ChildRunState::Completed {
-            SessionStatus::Completed
-        } else {
-            SessionStatus::Faulted
-        };
-        let _ = sink.complete_child_session(child_id, status);
+        let (status, outcome) = child_terminal_status(
+            snapshot.state == ChildRunState::Completed,
+            snapshot.state == ChildRunState::Stopped,
+        );
+        let _ = sink.complete_child_session_with_outcome(child_id, status, outcome);
     }
     let (success, result) = match snapshot.outcome {
         Some(ChildRunOutcome::Completed { .. }) => (true, completion_text(&handle)),
@@ -271,7 +271,9 @@ pub(super) fn monitor_child(
             let status = match snapshot.state {
                 ChildRunState::Running | ChildRunState::Restarting => Some(SessionStatus::Running),
                 ChildRunState::Completed => Some(SessionStatus::Completed),
-                ChildRunState::Stopped | ChildRunState::Failed => Some(SessionStatus::Faulted),
+                // A user/parent cancel stops the child; it is not a fault.
+                ChildRunState::Stopped => Some(SessionStatus::Idle),
+                ChildRunState::Failed => Some(SessionStatus::Faulted),
                 ChildRunState::Starting | ChildRunState::Retired => None,
             };
             let terminal = matches!(
@@ -304,14 +306,29 @@ pub(super) fn monitor_child(
                 && persisted_status != Some((snapshot.run_generation, status))
                 && (!report_persists_terminal || reported_generation >= snapshot.run_generation)
             {
+                let outcome = terminal.then_some(match status {
+                    SessionStatus::Completed => "completed",
+                    SessionStatus::Idle => "cancelled",
+                    _ => "failed",
+                });
                 let saved = match &sink {
                     Some(sink) => sink
-                        .complete_child_session(handle.child_session_id(), status)
+                        .complete_child_session_with_outcome(
+                            handle.child_session_id(),
+                            status,
+                            outcome,
+                        )
                         .is_ok(),
                     None => true,
                 };
                 if saved {
                     persisted_status = Some((snapshot.run_generation, status));
+                    if terminal {
+                        let _ = event_bus.publish(SystemEvent::SessionStatusChanged {
+                            session_id: handle.child_session_id(),
+                            status,
+                        });
+                    }
                     if snapshot.state == ChildRunState::Running
                         && snapshot.run_generation > announced_generation
                     {

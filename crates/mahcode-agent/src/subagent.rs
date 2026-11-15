@@ -26,8 +26,9 @@ mod result_sink;
 use mahcode_core::tool::{
     AsyncTool, BoxFuture, ToolContext, ToolError, ToolPermissionService, ToolRegistry,
 };
-use mahcode_core::{EventBus, Session, SessionStatus, SystemEvent, ToolResult};
+use mahcode_core::{EventBus, Session, SystemEvent, ToolResult};
 use mahcode_provider::LlmProvider;
+use result_sink::child_terminal_status;
 pub use result_sink::{BackgroundSubagentResult, BackgroundSubagentResultSink};
 use serde_json::json;
 
@@ -523,12 +524,11 @@ impl SubagentTool {
                     "failed to persist foreground subagent transcript",
                 );
             }
-            let status = if success {
-                SessionStatus::Completed
-            } else {
-                SessionStatus::Faulted
-            };
-            if let Err(error) = sink.complete_child_session(child_session_id, status) {
+            let cancelled = matches!(result, Err(crate::AgentError::Cancelled));
+            let (status, outcome) = child_terminal_status(success, cancelled);
+            if let Err(error) =
+                sink.complete_child_session_with_outcome(child_session_id, status, outcome)
+            {
                 warn!(
                     child_session_id = %child_session_id,
                     error = %error,

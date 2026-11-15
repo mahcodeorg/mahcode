@@ -443,6 +443,19 @@ impl BackgroundSubagentResultSink for Database {
             .map_err(|error| error.to_string())
     }
 
+    fn complete_child_session_with_outcome(
+        &self,
+        child_session_id: SessionId,
+        status: SessionStatus,
+        outcome: Option<&str>,
+    ) -> Result<(), String> {
+        match outcome {
+            Some(outcome) => self.finish_session_run(&child_session_id, status, outcome),
+            None => self.update_session_status(&child_session_id, status),
+        }
+        .map_err(|error| error.to_string())
+    }
+
     fn store(&self, result: BackgroundSubagentResult) -> Result<(), String> {
         self.store_pending_subagent_result(&PendingSubagentResult {
             parent_session_id: result.parent_session_id,

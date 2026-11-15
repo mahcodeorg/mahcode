@@ -70,6 +70,8 @@ mod routes_catalog;
 mod routes_projects;
 mod routes_automations;
 mod session_launch;
+mod session_stop;
+mod turn_queue;
 mod routes_relay;
 mod routes_session_meta;
 mod session_delete;

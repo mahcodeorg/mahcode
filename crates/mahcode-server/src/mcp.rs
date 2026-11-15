@@ -276,7 +276,7 @@ fn handle_tools_list() -> Value {
         }),
         serde_json::json!({
             "name": "debug_cancel_subagent",
-            "description": "Cancel the active subagent turn for a session.",
+            "description": "Stops the session and all its subagents, discards queued messages, and blocks the watchdog until a new message arrives.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -313,7 +313,7 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
     let tool_result = match name {
         "debug_inspect_session" => handle_tool_inspect_session(state, &arguments),
         "debug_inject_message" => handle_tool_inject_message(state, &arguments),
-        "debug_cancel_subagent" => handle_tool_cancel_subagent(state, &arguments),
+        "debug_cancel_subagent" => handle_tool_cancel_subagent(state, &arguments).await,
         "search_sessions" => crate::mcp_tools::handle_search_sessions(state, &arguments),
         "get_session_logs" => crate::mcp_tools::handle_get_session_logs(state, &arguments),
         "create_session" => crate::mcp_tools::handle_create_session(state, &arguments),
@@ -512,7 +512,7 @@ fn handle_tool_inject_message(
     }))
 }
 
-fn handle_tool_cancel_subagent(
+async fn handle_tool_cancel_subagent(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
 ) -> Result<Value, MethodError> {
@@ -525,23 +525,17 @@ fn handle_tool_cancel_subagent(
         )
     })?;
 
-    let cancelled = {
-        let map = state
-            .active_cancellations
-            .read()
-            .expect("cancellation map lock poisoned");
-        match map.get(&session_id) {
-            Some(token) => {
-                token.cancel();
-                true
-            }
-            None => false,
-        }
+    // Unknown sessions keep the historical `cancelled: false` answer.
+    let outcome = match crate::session_stop::stop_session(state, session_id).await {
+        Ok(outcome) => outcome,
+        Err(crate::ServerError::NotFoundSession(_)) => Default::default(),
+        Err(error) => return Err(sqlite_error(error)),
     };
 
     Ok(serde_json::json!({
-        "cancelled": cancelled,
+        "cancelled": outcome.cancelled(),
         "session_id": session_id,
+        "sessions": outcome.sessions,
     }))
 }
 

@@ -49,6 +49,8 @@ mod session_timestamp_tests;
 mod subagent_results;
 #[path = "db_watchdog.rs"]
 mod watchdog;
+#[path = "db_turn_epoch.rs"]
+mod turn_epoch;
 #[cfg(test)]
 #[path = "db_watchdog_tests.rs"]
 mod watchdog_tests;
@@ -458,6 +460,7 @@ pub struct Database {
     /// `pub(crate)` so sibling tests can assert PRAGMAs directly.
     pub(crate) conn: Mutex<Connection>,
     turn_locks: Mutex<std::collections::HashMap<SessionId, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+    turn_epochs: Mutex<std::collections::HashMap<SessionId, turn_epoch::TurnQueueState>>,
 }
 
 impl Database {
@@ -508,6 +511,7 @@ impl Database {
         Ok(Database {
             conn: Mutex::new(conn),
             turn_locks: Mutex::new(std::collections::HashMap::new()),
+            turn_epochs: Mutex::new(std::collections::HashMap::new()),
         })
     }
 

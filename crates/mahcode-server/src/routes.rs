@@ -559,8 +559,8 @@ async fn get_transcript(
 // Session control
 // ---------------------------------------------------------------------------
 
-/// `POST /api/sessions/:id/cancel` — request cancellation of the active
-/// [`CancellationToken`] for the session, if one is registered.
+/// `POST /api/sessions/:id/cancel` — stop the session and its subagents and
+/// discard queued turns (see [`crate::session_stop::stop_session`]).
 async fn cancel_session(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -569,19 +569,7 @@ async fn cancel_session(
     if state.db.get_session(&session_id)?.is_none() {
         return Err(ServerError::NotFoundSession(id));
     }
-    state
-        .db
-        .set_stop_latch(&session_id, crate::db::SessionStopSource::ManualUser)?;
-    let token = {
-        let map = state
-            .active_cancellations
-            .read()
-            .expect("cancellation lock poisoned");
-        map.get(&session_id).cloned()
-    };
-    if let Some(token) = token {
-        token.cancel();
-    }
+    crate::session_stop::stop_session(&state, session_id).await?;
     Ok(Json(CancelResponse {
         cancelled: true,
         session_id: id,

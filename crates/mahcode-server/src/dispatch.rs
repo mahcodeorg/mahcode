@@ -222,9 +222,11 @@ pub async fn dispatch_turn_with_messages(
     ack_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     batch_id: Option<MessageId>,
 ) {
-    let lock = state.db.turn_lock(session_id);
-    let _guard = lock.lock().await;
-    dispatch_turn_locked(state, session_id, messages, model, ack_tx, batch_id).await;
+    let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+    crate::turn_queue::dispatch_turn_queued(
+        state, session_id, messages, model, ack_tx, batch_id, ticket,
+    )
+    .await;
 }
 
 pub(crate) async fn dispatch_turn_locked(

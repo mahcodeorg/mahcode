@@ -560,6 +560,48 @@ async fn stop_handoff_is_claimed_before_root_turn_lock_release() {
 }
 
 #[tokio::test]
+async fn stop_landing_while_stop_reaction_waits_for_lock_suppresses_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let project_root = directory.path().join("stop-race");
+    std::fs::create_dir_all(project_root.join(".mc")).unwrap();
+    std::fs::write(project_root.join(".mc/watchdog.md"), "---\nenabled: true\n---\nReview.\n").unwrap();
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&ProjectRecord {
+        id: "stop-race-project".into(),
+        path: project_root.to_string_lossy().into_owned(),
+        name: "stop race".into(),
+        created_at: Utc::now(),
+    }).unwrap();
+    let session = Session::new("Code", "stop-race-project", None);
+    let session_id = session.id;
+    db.insert_session(&session).unwrap();
+    db.update_session_status(&session_id, SessionStatus::Idle).unwrap();
+    assert!(db.reserve_watchdog_stop(&session_id).unwrap());
+    let provider = Arc::new(CountingProvider(AtomicUsize::new(0)));
+    let state = app_state(db, &directory, provider.clone());
+    let lock = state.db.turn_lock(session_id);
+    let guard = lock.lock().await;
+    let updates = register_turn_updates(session_id, &project_root);
+    let owner = updates.owner;
+    let (reaction_state, reaction_root) = (state.clone(), project_root.clone());
+    let reaction = tokio::spawn(async move {
+        react_to_stop_with_updates(
+            reaction_state, session_id, &reaction_root, "test/test-model", true, updates.receiver,
+        ).await;
+    });
+    tokio::task::yield_now().await;
+
+    // The user stops the session while the reaction waits on the turn lock.
+    crate::session_stop::stop_session(&state, session_id).await.unwrap();
+    drop(guard);
+    tokio::time::timeout(std::time::Duration::from_secs(1), reaction)
+        .await.expect("the stop reaction gives up").unwrap();
+    assert_eq!(provider.0.load(Ordering::SeqCst), 0, "the watchdog never runs after a stop");
+    assert!(!state.db.watchdog_processing(&session_id).unwrap());
+    unregister_turn_updates(session_id, owner);
+}
+
+#[tokio::test]
 async fn periodic_tick_evaluates_while_stop_reservation_is_pending() {
     let directory = tempfile::tempdir().unwrap();
     let project_root = directory.path().join("project");

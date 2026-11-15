@@ -70,6 +70,33 @@ pub trait BackgroundSubagentResultSink: Send + Sync {
         Ok(())
     }
 
+    /// Update the durable lifecycle status and, when known, the run outcome
+    /// label (`"cancelled"` for a user stop). Legacy sinks only store status.
+    fn complete_child_session_with_outcome(
+        &self,
+        child_session_id: SessionId,
+        status: SessionStatus,
+        _outcome: Option<&str>,
+    ) -> Result<(), String> {
+        self.complete_child_session(child_session_id, status)
+    }
+
     /// Durably store a completed child report for later parent delivery.
     fn store(&self, result: BackgroundSubagentResult) -> Result<(), String>;
+}
+
+/// Durable status and outcome label for a finished child run. A cancelled
+/// child is stopped, not broken: it becomes `Idle` with outcome `cancelled`
+/// so status reports show `cancelled` instead of `faulted`.
+pub(crate) fn child_terminal_status(
+    success: bool,
+    cancelled: bool,
+) -> (SessionStatus, Option<&'static str>) {
+    if success {
+        (SessionStatus::Completed, Some("completed"))
+    } else if cancelled {
+        (SessionStatus::Idle, Some("cancelled"))
+    } else {
+        (SessionStatus::Faulted, Some("failed"))
+    }
 }
