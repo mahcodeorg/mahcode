@@ -413,6 +413,19 @@ pub(crate) async fn dispatch_turn_locked(
         return;
     }
 
+    if crate::dispatch_external::is_external_agent(&session_record.agent) {
+        crate::dispatch_external::dispatch_external_turn(
+            state,
+            session_id,
+            &session_record,
+            &workspace_root,
+            &user_content,
+            model.as_deref(),
+        )
+        .await;
+        return;
+    }
+
     // Keep the user's input in the transcript even when model configuration
     // is invalid. A later send then sees this unanswered message as part of
     // the conversation history.

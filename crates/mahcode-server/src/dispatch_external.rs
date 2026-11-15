@@ -1,0 +1,376 @@
+//! External autonomous engine dispatcher for `mahcode-server`.
+//!
+//! Handles sessions whose agent engine lives outside mahcode's standard
+//! runner loop (such as Google DeepMind Antigravity `agy`). Instead of
+//! injecting mahcode's internal manager system prompts or native tools,
+//! this dispatcher:
+//! 1. Spawns the external engine CLI anchored to the session's `workspace_root`.
+//! 2. Feeds the user prompt and streams line-delimited JSON events.
+//! 3. Translates engine events into native [`SystemEvent`]s:
+//!    - Thinking deltas -> [`SystemEvent::ThinkingDelta`]
+//!    - Tool starts -> [`SystemEvent::ToolCallStarted`]
+//!    - Tool results -> [`SystemEvent::ToolCallCompleted`]
+//!    - Content deltas -> [`SystemEvent::ContentDelta`]
+//! 4. Persists the final assistant turn with full thinking and tool call history
+//!    into SQLite so Desktop, Mobile, and TUI apps have instant, durable history.
+
+use std::path::Path;
+use std::time::Instant;
+
+use mahcode_agent::runner::CancellationToken;
+use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, ToolCall};
+use serde::Deserialize;
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+use crate::AppState;
+use crate::db::SessionRecord;
+
+/// Returns true if the given agent name should be dispatched via an external engine.
+pub fn is_external_agent(agent: &str) -> bool {
+    let lower = agent.to_ascii_lowercase();
+    lower == "antigravity" || lower == "agy" || lower.starts_with("antigravity-")
+}
+
+/// Parsed event from an external engine's NDJSON stream.
+#[derive(Debug, PartialEq, Clone)]
+pub enum ExternalEngineEvent {
+    Init {
+        conversation_id: Option<String>,
+    },
+    ToolStarted {
+        step_index: usize,
+        tool_name: String,
+        parameters: serde_json::Value,
+    },
+    ToolCompleted {
+        step_index: usize,
+        tool_name: String,
+        output: String,
+        duration_seconds: Option<f64>,
+    },
+    ThinkingDelta {
+        delta: String,
+    },
+    ContentDelta {
+        delta: String,
+    },
+    Result {
+        response: String,
+        status: String,
+    },
+}
+
+#[derive(Deserialize)]
+struct RawEvent {
+    event: Option<String>,
+    conversation_id: Option<String>,
+    step_update: Option<RawStepUpdate>,
+    result: Option<RawResult>,
+}
+
+#[derive(Deserialize)]
+struct RawStepUpdate {
+    step_index: Option<usize>,
+    step_type: Option<String>,
+    state: Option<String>,
+    tool_name: Option<String>,
+    tool_info: Option<RawToolInfo>,
+    text_delta: Option<String>,
+    thought: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawToolInfo {
+    parameters: Option<serde_json::Value>,
+    output: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawResult {
+    response: Option<String>,
+    status: Option<String>,
+}
+
+/// Parse a single line of NDJSON from `agy --output-format stream-json`.
+pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let parsed: RawEvent = serde_json::from_str(trimmed).ok()?;
+    let event_type = parsed.event.as_deref().unwrap_or("");
+
+    match event_type {
+        "init" => Some(ExternalEngineEvent::Init {
+            conversation_id: parsed.conversation_id,
+        }),
+        "step_update" => {
+            let update = parsed.step_update?;
+            let step_type = update.step_type.as_deref().unwrap_or("");
+            let state = update.state.as_deref().unwrap_or("");
+            let step_index = update.step_index.unwrap_or(0);
+
+            if step_type == "tool" {
+                let tool_name = update.tool_name.unwrap_or_else(|| "tool".to_string());
+                let tool_info = update.tool_info.unwrap_or(RawToolInfo {
+                    parameters: None,
+                    output: None,
+                });
+
+                if state == "ACTIVE" {
+                    return Some(ExternalEngineEvent::ToolStarted {
+                        step_index,
+                        tool_name,
+                        parameters: tool_info.parameters.unwrap_or_else(|| serde_json::json!({})),
+                    });
+                } else if state == "DONE" {
+                    return Some(ExternalEngineEvent::ToolCompleted {
+                        step_index,
+                        tool_name,
+                        output: tool_info.output.unwrap_or_default(),
+                        duration_seconds: None,
+                    });
+                }
+            } else if step_type == "agent_response" {
+                if let Some(thought) = update.thought {
+                    if !thought.is_empty() {
+                        return Some(ExternalEngineEvent::ThinkingDelta { delta: thought });
+                    }
+                }
+                if let Some(delta) = update.text_delta {
+                    if !delta.is_empty() {
+                        return Some(ExternalEngineEvent::ContentDelta { delta });
+                    }
+                }
+            }
+            None
+        }
+        "result" => {
+            let res = parsed.result?;
+            Some(ExternalEngineEvent::Result {
+                response: res.response.unwrap_or_default(),
+                status: res.status.unwrap_or_else(|| "SUCCESS".to_string()),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Execute a turn using an external engine CLI (`agy`).
+pub async fn dispatch_external_turn(
+    state: AppState,
+    session_id: SessionId,
+    _session_record: &SessionRecord,
+    workspace_root: &Path,
+    user_prompt: &str,
+    model: Option<&str>,
+) {
+    let cancel_token = CancellationToken::new();
+    {
+        let mut map = state
+            .active_cancellations
+            .write()
+            .expect("cancellation map lock poisoned");
+        map.insert(session_id, cancel_token.clone());
+    }
+
+    // 1. Mark session Running
+    let _ = state
+        .db
+        .update_session_status(&session_id, SessionStatus::Running);
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id,
+        status: SessionStatus::Running,
+    });
+
+    let message_id = MessageId::new();
+    let start_time = Instant::now();
+
+    // 2. Prepare command
+    let mut cmd = tokio::process::Command::new("agy");
+    cmd.current_dir(workspace_root);
+    cmd.arg("-p").arg(user_prompt);
+    cmd.arg("--output-format").arg("stream-json");
+    cmd.arg("--dangerously-skip-permissions");
+    cmd.arg("--continue");
+
+    if let Some(m) = model {
+        cmd.arg("--model").arg(m);
+    }
+
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+
+    // 3. Spawn child process
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            tracing::error!(%session_id, error = %err, "failed to spawn external engine 'agy'");
+            let _ = state
+                .db
+                .finish_session_run(&session_id, SessionStatus::Faulted, "spawn_failed");
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                session_id,
+                status: SessionStatus::Faulted,
+            });
+            crate::dispatch::publish_error(
+                &state.event_bus,
+                session_id,
+                format!("failed to start external agent 'agy': {err}. Make sure 'agy' is installed in your PATH."),
+            );
+            clean_up_cancellation(&state, session_id);
+            return;
+        }
+    };
+
+    let stdout = child.stdout.take();
+    let mut reader = stdout.map(|s| BufReader::new(s).lines());
+
+    let mut accumulated_content = String::new();
+    let mut accumulated_thinking = String::new();
+    let mut recorded_tool_calls: Vec<ToolCall> = Vec::new();
+    let mut turn_succeeded = false;
+
+    // 4. Stream loop with cancellation check
+    loop {
+        tokio::select! {
+            _ = cancel_token.cancelled() => {
+                tracing::info!(%session_id, "external engine turn cancelled by user");
+                let _ = child.kill().await;
+                let _ = state.db.finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
+                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                    session_id,
+                    status: SessionStatus::Idle,
+                });
+                clean_up_cancellation(&state, session_id);
+                return;
+            }
+            line_res = async {
+                if let Some(r) = &mut reader {
+                    r.next_line().await
+                } else {
+                    Ok(None)
+                }
+            } => {
+                match line_res {
+                    Ok(Some(line)) => {
+                        if let Some(event) = parse_external_stream_line(&line) {
+                            match event {
+                                ExternalEngineEvent::Init { .. } => {}
+                                ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
+                                    let tool_call_id = format!("agy-{step_index}");
+                                    recorded_tool_calls.push(ToolCall {
+                                        id: tool_call_id.clone(),
+                                        name: tool_name.clone(),
+                                        arguments: parameters.clone(),
+                                    });
+                                    let _ = state.event_bus.publish(SystemEvent::ToolStarted {
+                                        session_id,
+                                        message_id,
+                                        call_id: tool_call_id,
+                                        tool_name,
+                                        arguments: Some(parameters),
+                                    });
+                                }
+                                ExternalEngineEvent::ToolCompleted { step_index, tool_name: _, output, duration_seconds: _ } => {
+                                    let tool_call_id = format!("agy-{step_index}");
+                                    let _ = state.event_bus.publish(SystemEvent::ToolCompleted {
+                                        session_id,
+                                        message_id,
+                                        call_id: tool_call_id,
+                                        is_error: false,
+                                        output: Some(output),
+                                    });
+                                }
+                                ExternalEngineEvent::ThinkingDelta { delta } => {
+                                    accumulated_thinking.push_str(&delta);
+                                    let _ = state.event_bus.publish(SystemEvent::ThinkingDelta {
+                                        session_id,
+                                        message_id,
+                                        delta,
+                                    });
+                                }
+                                ExternalEngineEvent::ContentDelta { delta } => {
+                                    accumulated_content.push_str(&delta);
+                                    let _ = state.event_bus.publish(SystemEvent::TokenDelta {
+                                        session_id,
+                                        message_id,
+                                        delta,
+                                    });
+                                }
+                                ExternalEngineEvent::Result { response, status } => {
+                                    if !response.is_empty() && accumulated_content.is_empty() {
+                                        accumulated_content = response;
+                                    }
+                                    if status == "SUCCESS" {
+                                        turn_succeeded = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(None) => {
+                        // EOF reached
+                        break;
+                    }
+                    Err(err) => {
+                        tracing::warn!(%session_id, error = %err, "read error from external engine stdout");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    let _ = child.wait().await;
+
+    // 5. Persist assistant turn if content was received
+    if !accumulated_content.is_empty() || !recorded_tool_calls.is_empty() {
+        let mut assistant = Message::assistant(session_id, &accumulated_content);
+        assistant.id = message_id;
+        if !accumulated_thinking.is_empty() {
+            assistant.thinking = Some(accumulated_thinking);
+        }
+        assistant.tool_calls = recorded_tool_calls;
+        let _ = state.db.insert_message(&assistant);
+    }
+
+    // 6. Complete the turn
+    let outcome = if turn_succeeded || !accumulated_content.is_empty() {
+        "completed"
+    } else {
+        "failed"
+    };
+
+    let status = if outcome == "completed" {
+        SessionStatus::Idle
+    } else {
+        SessionStatus::Faulted
+    };
+
+    let _ = state.db.finish_session_run(&session_id, status, outcome);
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id,
+        status,
+    });
+
+    tracing::info!(
+        %session_id,
+        duration_ms = start_time.elapsed().as_millis(),
+        outcome,
+        "external engine turn finished"
+    );
+
+    clean_up_cancellation(&state, session_id);
+}
+
+fn clean_up_cancellation(state: &AppState, session_id: SessionId) {
+    if let Ok(mut map) = state.active_cancellations.write() {
+        map.remove(&session_id);
+    }
+}
+
+#[cfg(test)]
+#[path = "dispatch_external_tests.rs"]
+mod dispatch_external_tests;

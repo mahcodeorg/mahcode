@@ -1,8 +1,20 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 10 complete — Unit 10.40 delivered; MCP `tools/call` content wrapping conforming to MCP CallToolResult (2026-11-14).
+**Current Status:** Phase 11 in progress — Unit 11.1 delivered; External Engine Integration for Antigravity with live streaming thinking, action cards, and Desktop/Mobile gradient arch icon (2026-11-15).
 
-**Latest Update (2026-11-15):** macOS permission + MCP auto-load fixes (uncommitted, pending user commit):
+**Latest Update (2026-11-15):** Unit 11.1 adds external engine execution (`agy stream-json`) and the official Antigravity rainbow gradient arch icon in Desktop and Mobile UI:
+- **Server Dispatcher (`mahcode-server`)**:
+  - Added `crates/mahcode-server/src/dispatch_external.rs` (+ `dispatch_external_tests.rs`) to dispatch sessions where `agent == "antigravity"` (or `agy`) directly to the external engine process.
+  - Spawns `agy` in `stream-json` mode anchored to the session's canonical `workspace_root`, passing the user prompt without polluting or conflicting with mahcode's internal manager system prompts.
+  - Parses incoming NDJSON streams into native `SystemEvent`s: maps `agent_response` text/thought to `SystemEvent::TokenDelta` and `SystemEvent::ThinkingDelta`, and maps `tool` events (`state: ACTIVE` / `DONE`) to `SystemEvent::ToolStarted` and `SystemEvent::ToolCompleted`.
+  - Integrates cancellation via `CancellationToken` and persists the completed assistant turn into SQLite.
+  - Wired into `crates/mahcode-server/src/dispatch.rs` so external engines bypass standard provider resolution and manager prompt injection.
+- **Frontend Vector Badge (`frontend`)**:
+  - Added `frontend/src/components/ui/AntigravityIcon.tsx` rendering the official Antigravity curved arch with its 5-stop rainbow linear gradient (`#2979FF` -> `#00E5FF` -> `#76FF03` -> `#FFD600` -> `#FF3D00`).
+  - Updated `SessionRow.tsx` and `SessionHeader.tsx` to conditionally render the vector badge when `session.agent === "antigravity"`.
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (442 server tests passing), `cargo clippy --workspace -- -D warnings`, line caps (<1,000 lines), and 415 frontend vitest tests passing.
+
+**Previous Update (2026-11-15):** macOS permission + MCP auto-load fixes (uncommitted, pending user commit):
 - **CLI (`mahcode-cli`)**: new `service/bundle.rs` (+ `bundle_tests.rs`). On macOS `mahcode server install|start|restart` wrap `~/.cargo/bin/mahcode` in `~/Library/Application Support/mahcode/mahcode Agent.app` (`dev.mahcode.agent`, LSUIElement/LSBackgroundOnly, usage strings, optional AppIcon.icns reused from the Mac app), signed with `MAHCODE_CODESIGN_IDENTITY` (hardened runtime, Apple Events entitlement; keychain unlocked via `kc-pass`) or ad-hoc with a warning. Re-copied/re-signed only when the source SHA-256 (recorded in Info.plist), icon, identity (stamp `mahcode Agent.signing`) or signature validity changed; swapped in by rename. launchd ProgramArguments point into the bundle; `AssociatedBundleIdentifiers` added; `server status` shows bundle + signature. `daemon.sh build` refreshes the bundle when the service is installed.
 - **Server**: `McpStatusCache` read modes `Cached | Auto | Refresh`; `GET /api/sessions/{id}/mcp?auto=1` discovers only without a cache younger than `AUTO_MAX_AGE` (10 min). New `mcp_client/self_ref.rs` skips imported HTTP servers that point at this daemon's own loopback `/api/mcp` (port recorded at bind).
 - **Frontend**: `useSessionMcp` loads cached then `auto` on open (shows "Checking…"), focus re-reads cache, Check now/Refresh send `refresh`.

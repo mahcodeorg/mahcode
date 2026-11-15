@@ -1,0 +1,84 @@
+use super::*;
+
+#[test]
+fn test_is_external_agent() {
+    assert!(is_external_agent("antigravity"));
+    assert!(is_external_agent("Antigravity"));
+    assert!(is_external_agent("agy"));
+    assert!(is_external_agent("antigravity-review"));
+    assert!(!is_external_agent("coder"));
+    assert!(!is_external_agent("rust-coder"));
+    assert!(!is_external_agent("claude"));
+}
+
+#[test]
+fn test_parse_init_event() {
+    let line = r#"{"event":"init","conversation_id":"eaa85412-3345-4779-aa2e-93f0352f602b","init":{"cwd":"/tmp"}}"#;
+    let event = parse_external_stream_line(line).expect("must parse");
+    assert_eq!(
+        event,
+        ExternalEngineEvent::Init {
+            conversation_id: Some("eaa85412-3345-4779-aa2e-93f0352f602b".to_string())
+        }
+    );
+}
+
+#[test]
+fn test_parse_tool_events() {
+    let active_line = r#"{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"ls -la"}}}}"#;
+    let active_event = parse_external_stream_line(active_line).expect("must parse");
+    assert_eq!(
+        active_event,
+        ExternalEngineEvent::ToolStarted {
+            step_index: 2,
+            tool_name: "run_command".to_string(),
+            parameters: serde_json::json!({"CommandLine": "ls -la"}),
+        }
+    );
+
+    let done_line = r#"{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","duration_seconds":0.15,"tool_info":{"name":"run_command","parameters":{"CommandLine":"ls -la"},"output":"file1.txt\n"}}}"#;
+    let done_event = parse_external_stream_line(done_line).expect("must parse");
+    assert_eq!(
+        done_event,
+        ExternalEngineEvent::ToolCompleted {
+            step_index: 2,
+            tool_name: "run_command".to_string(),
+            output: "file1.txt\n".to_string(),
+            duration_seconds: None,
+        }
+    );
+}
+
+#[test]
+fn test_parse_agent_response_events() {
+    let delta_line = r#"{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hello there!"}}"#;
+    let delta_event = parse_external_stream_line(delta_line).expect("must parse");
+    assert_eq!(
+        delta_event,
+        ExternalEngineEvent::ContentDelta {
+            delta: "Hello there!".to_string()
+        }
+    );
+
+    let thought_line = r#"{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"ACTIVE","step_type":"agent_response","thought":"Let me inspect the directory first"}}"#;
+    let thought_event = parse_external_stream_line(thought_line).expect("must parse");
+    assert_eq!(
+        thought_event,
+        ExternalEngineEvent::ThinkingDelta {
+            delta: "Let me inspect the directory first".to_string()
+        }
+    );
+}
+
+#[test]
+fn test_parse_result_event() {
+    let result_line = r#"{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Done!","duration_seconds":2.5}}"#;
+    let result_event = parse_external_stream_line(result_line).expect("must parse");
+    assert_eq!(
+        result_event,
+        ExternalEngineEvent::Result {
+            response: "Done!".to_string(),
+            status: "SUCCESS".to_string(),
+        }
+    );
+}

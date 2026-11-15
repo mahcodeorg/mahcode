@@ -221,6 +221,7 @@ export function SessionView({
     <div className="flex min-h-0 flex-1 flex-col">
       <SessionHeader
         title={title}
+        agent={record?.agent}
         running={state.running}
         turnStartedAt={state.turnStartedAt}
         activeSubagents={activeSubagents}

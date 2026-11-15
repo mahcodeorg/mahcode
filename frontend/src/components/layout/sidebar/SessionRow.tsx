@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, CalendarClock, MoreHorizontal, Pin } from 'luc
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SessionRecord } from '../../../api/types';
 import { compactTime, sessionTitle } from '../../../lib/sessionLabels';
+import { AntigravityIcon } from '../../ui/AntigravityIcon';
 import type { RowHandlers } from './rowHandlers';
 import { DeleteSessionDialog, SessionMenu } from './SessionMenu';
 
@@ -110,6 +111,7 @@ export function SessionRow({
             )}
           >
             {session.automation_id && <AutomationBadge name={handlers.automationName?.(session.automation_id)} />}
+            {session.agent === 'antigravity' && <AntigravityIcon className="h-3.5 w-3.5 shrink-0 self-center" />}
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
               <span className={clsx('truncate text-[13px]', active || unread ? 'text-fg' : 'text-fg/85', unread && 'font-medium')}>
                 {sessionTitle(session.title)}
