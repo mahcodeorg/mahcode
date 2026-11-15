@@ -1566,3 +1566,20 @@ Latest Unit 9.41 verification: `cargo check --workspace`, `cargo test --workspac
 - `mcp_send_message.rs` (new): `mode` = `auto` (default: steer if busy, else new turn) | `steer` (error if idle) | `queue` (old). Response `delivery` = `steered|started|queued`. Steer not taken by the turn falls back to a new turn with the same message_id. Queue ticket taken before hand-over, so a stop discards pending steers too.
 - Tests: `session_steer_tests.rs` (7), `mcp_send_message_tests.rs` (7). Gates: check, test (server lib 437), clippy -D warnings clean; no .rs > 1000. Docs: mcp-interoperability.md "Sending to a busy session", session-api.md.
 - Gaps: wait=false steer fallback is in-memory (lost if daemon restarts before the turn takes it); steering only for top-level sessions; HTTP v1 messages endpoint still 409 when busy (documented).
+
+## 2026-11-15 — External engine history sync & steering fix (Phase 11 Unit 6)
+
+- Problem 1: History wasn't pulled after restart for sessions using external engines (e.g. Antigravity `agy`). Tool calls, thinking traces, and assistant messages were streamed live over websocket events but never inserted into SQLite `tool_calls` table; and if a turn was stopped, cancelled, or the app restarted, `messages` in SQLite had only user prompts.
+- Problem 2: Steering an active external turn failed or became stuck in `Queued` because the steer handler did not pass the persisted `steer.id` when dispatching the follow-up turn, leading to turn drop and lock contention.
+- Solutions:
+  - `antigravity_history.rs` (new): Implemented `sync_antigravity_history` to parse `~/.gemini/antigravity-cli/brain/<conv_id>/.system_generated/logs/transcript.jsonl`. Reads user turns, planner responses, thinking traces, and pairs tool calls with generic outputs; hydrates missing assistant messages and `ToolCallRecord`s into SQLite `messages` and `tool_calls`.
+  - `routes_messages.rs`: `GET /api/sessions/:id/messages` automatically triggers `sync_antigravity_history` when loading an external session (`agy:<conv_id>`), restoring past transcripts seamlessly.
+  - `dispatch_external.rs`: Added live SQLite persistence of `ToolCallRecord`s on `ToolStarted` and `ToolCompleted` so history is durable in real time; fixed steering handoff to pass `Some(steer.id)` to `dispatch_turn_with_message_id`, cleanly executing the steer instruction without lock contention or duplicated messages.
+- Tests & Verification:
+  - Added unit tests in `antigravity_history_tests.rs` (single-turn parsing, multi-turn parsing, database hydration).
+  - All 450 `mahcode-server` tests passed.
+  - Full workspace tests: `mahcode-agent` (175), `mahcode-cli` (208), `mahcode-server` (450), `mahcode-tui` (598) — all passed.
+  - Full frontend tests: all 57 test files, 420 tests passed.
+  - File length check: all files strictly < 1,000 lines.
+  - Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings` all clean with zero warnings.
+

@@ -55,6 +55,7 @@ pub mod dispatch;
 pub mod dispatch_compact;
 pub mod dispatch_external;
 pub mod antigravity_discovery;
+pub mod antigravity_history;
 mod dispatch_provider;
 pub mod error;
 pub mod mcp;

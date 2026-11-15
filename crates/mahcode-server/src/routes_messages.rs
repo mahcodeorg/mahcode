@@ -14,9 +14,30 @@ pub(super) async fn list_messages(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let session_id = parse_session_id(&id)?;
-    if state.db.get_session(&session_id)?.is_none() {
-        return Err(ServerError::NotFoundSession(id));
+    let session = state
+        .db
+        .get_session(&session_id)?
+        .ok_or_else(|| ServerError::NotFoundSession(id))?;
+
+    // If this session is linked to an Antigravity engine conversation, sync any missing history
+    let conv_id = session
+        .opencode_session_id
+        .as_deref()
+        .and_then(|ext_id| ext_id.strip_prefix("agy:"))
+        .or_else(|| {
+            session
+                .title
+                .as_deref()
+                .filter(|t| uuid::Uuid::parse_str(t).is_ok())
+        });
+    if let Some(conv_id) = conv_id {
+        let _ = crate::antigravity_history::sync_antigravity_history(
+            &state.db,
+            &session_id,
+            conv_id,
+        );
     }
+
     // Deliver before taking the history snapshot. This makes a completion
     // that arrived while the TUI was viewing another session visible in the
     // very first response when the parent is reopened.

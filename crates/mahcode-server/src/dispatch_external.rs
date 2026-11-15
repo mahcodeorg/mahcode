@@ -19,6 +19,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::time::Instant;
 
+use chrono::Utc;
 use mahcode_agent::runner::{CancellationToken, SteerInput};
 use mahcode_agent::SkillRegistry;
 use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage, ToolCall};
@@ -26,7 +27,7 @@ use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::AppState;
-use crate::db::SessionRecord;
+use crate::db::{SessionRecord, ToolCallRecord};
 
 /// Returns true if the given agent name should be dispatched via an external engine.
 pub fn is_external_agent(agent: &str) -> bool {
@@ -365,8 +366,17 @@ pub fn dispatch_external_turn(
                 if persisted {
                     let state_clone = state.clone();
                     let model_clone = model.map(str::to_string);
+                    let steer_id = steer.id;
                     tokio::spawn(async move {
-                        Box::pin(crate::dispatch::dispatch_turn(state_clone, session_id, steer.content, model_clone)).await;
+                        Box::pin(crate::dispatch::dispatch_turn_with_message_id(
+                            state_clone,
+                            session_id,
+                            steer.content,
+                            model_clone,
+                            Some(steer_id),
+                            None,
+                        ))
+                        .await;
                     });
                 }
                 return;
@@ -396,6 +406,18 @@ pub fn dispatch_external_turn(
                                         name: tool_name.clone(),
                                         arguments: parameters.clone(),
                                     });
+                                    let record = ToolCallRecord {
+                                        id: tool_call_id.clone(),
+                                        session_id,
+                                        message_id: Some(message_id),
+                                        tool_name: tool_name.clone(),
+                                        arguments: parameters.clone(),
+                                        result: None,
+                                        is_error: false,
+                                        duration_ms: None,
+                                        created_at: Utc::now(),
+                                    };
+                                    let _ = state.db.insert_tool_call(&record);
                                     let _ = state.event_bus.publish(SystemEvent::ToolStarted {
                                         session_id,
                                         message_id,
@@ -404,8 +426,25 @@ pub fn dispatch_external_turn(
                                         arguments: Some(parameters),
                                     });
                                 }
-                                ExternalEngineEvent::ToolCompleted { step_index, tool_name: _, output, duration_seconds: _ } => {
+                                ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
                                     let tool_call_id = format!("agy-{step_index}");
+                                    let args = recorded_tool_calls
+                                        .iter()
+                                        .find(|t| t.id == tool_call_id)
+                                        .map(|t| t.arguments.clone())
+                                        .unwrap_or(serde_json::Value::Null);
+                                    let record = ToolCallRecord {
+                                        id: tool_call_id.clone(),
+                                        session_id,
+                                        message_id: Some(message_id),
+                                        tool_name: tool_name.clone(),
+                                        arguments: args,
+                                        result: Some(output.clone()),
+                                        is_error: false,
+                                        duration_ms: duration_seconds.map(|s| (s * 1000.0) as u64),
+                                        created_at: Utc::now(),
+                                    };
+                                    let _ = state.db.insert_tool_call(&record);
                                     let _ = state.event_bus.publish(SystemEvent::ToolCompleted {
                                         session_id,
                                         message_id,
