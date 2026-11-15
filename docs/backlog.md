@@ -53,3 +53,44 @@ Source: user report and screenshot from 2026-10-29; Codex documentation at
 [Subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents),
 [Configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference),
 and [Skills](https://developers.openai.com/api/docs/guides/tools-skills).
+
+## Provider retries: idle timeout, counter never resets on progress, linear backoff
+
+**Status:** Open
+
+Seen on 2026-11-15 with the llm_trading workers (wirellm/smart and wirellm/main, `golang-code` subagents).
+
+**Symptoms.**
+- Long steps keep failing with "provider stream sent no event for 60 seconds", most often while the model writes a
+  big file in one `write` tool call.
+- "Provider error, retry N/10" climbs across a step even though several stream attempts in between delivered events.
+- Retries come back after only a few seconds. Several briefs died with "timed out" after about 20 minutes.
+
+**Causes** (from reading `crates/mahcode-agent/src/runner.rs`):
+1. **A 60s idle timeout kills working streams.**
+   - `PROVIDER_STREAM_IDLE_TIMEOUT = 60s` (line 44).
+   - Providers and gateways often buffer tool-call arguments and send no events while the model writes them. A large
+     file write easily goes past 60s of silence, so the request is cut off even though the model is working.
+   - The retry then restarts the whole generation from scratch, which can loop forever on the same large write.
+2. **The retry counter is never reset on progress.**
+   - `retry_count` is declared once per `run_step()` (line 729) and goes up on every stream error (line 810).
+   - A stream that delivered minutes of tokens and then stalled counts the same as one that never answered.
+   - So a long step uses up its `max_provider_retries` budget even though the provider is mostly healthy.
+3. **The backoff is linear and short.**
+   - `delay_seconds = retry_count + 2` (line 842) gives 3, 4, 5 … 12s, about 75s for all 10 retries.
+   - It ignores `Retry-After` and is too short to ride out an upstream overload or restart.
+
+**Proposed fix.**
+- Make the idle timeout configurable, with a longer default of 180–300s. Or extend it while a tool call is
+  streaming, and/or accept heartbeat or ping events from the provider.
+- Reset `retry_count` whenever the failed stream received at least one event. Only consecutive no-progress failures
+  count against the budget.
+- Use exponential backoff with jitter (e.g. 5 → 10 → 20 → 40 → 60s cap), and honour `Retry-After`.
+- Check with WireLLM whether tool-call argument deltas are streamed as they arrive or buffered. If they are
+  buffered, that is the upstream cause of the 60s silences.
+
+**Acceptance criteria.**
+- A stream that emits events and then stalls does not consume a retry slot when the next attempt makes progress.
+- The idle timeout is configurable, and a 3-minute tool-call stream with no deltas is not cut off at the default.
+- The retry delays grow exponentially and are capped. A `Retry-After` header is respected.
+- `runner_retry_tests.rs` covers progress-resets-counter, the configured timeout, and the backoff sequence.

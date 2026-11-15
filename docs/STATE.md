@@ -1,8 +1,20 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 in progress — Unit 11.3 delivered; Dynamic Antigravity detection, non-blocking model discovery from `agy models` (effort levels), and real official SVG icon asset (2026-11-15).
+**Current Status:** Phase 11 in progress — Unit 11.4 delivered; Multi-turn conversation persistence, session caching (`cache_read_tokens`), Antigravity session linking (`--conversation <uuid>`), and desktop app bundle refresh (2026-11-15).
 
-**Latest Update (2026-11-15):** Unit 11.3 delivers automatic Antigravity detection, non-blocking dynamic model & effort discovery, and the official Google Antigravity SVG asset:
+**Latest Update (2026-11-15):** Unit 11.4 completes multi-turn session caching, prompt cache token telemetry, and external AG session linking:
+- **Session Caching & Conversation Continuity (`mahcode-server`)**:
+  - Extended SQLite session schema with `update_session_opencode_id` in `db.rs` to persist external conversation identifiers (`agy:<uuid>`).
+  - Updated `dispatch_external.rs` to detect existing session bindings: uses `--conversation <uuid>` on subsequent turns instead of global `--continue`, ensuring strict per-session conversation isolation and multi-turn context retention.
+  - Intercepts the engine `init` event and records newly initialized AG session UUIDs.
+  - Parses engine execution usage telemetry (`input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`) from the `result` event and persists it on `TokenUsage` for accurate session accounting.
+- **Desktop & Web Integration Refresh (`macos` & `frontend`)**:
+  - Rebuilt web UI bundle and installed fresh `/Applications/mahcode.app` thin client with the official Google Antigravity vector asset.
+  - Restarted live daemon and client; verified model search for "ant" dynamically lists all 19 discovered Antigravity models and reasoning effort variants.
+  - Multi-turn live verification with `local-mahcode` MCP `send_message`: confirmed Turn 1 message dispatch and Turn 2 context recall ("What was the exact phrase you just replied with?").
+- **Verification**: `cargo check --workspace`, `cargo test --workspace` (1,225+ tests passing across all crates), `cargo clippy --workspace -- -D warnings`, line caps (<1,000 lines), daemon reload, and live multi-turn execution.
+
+**Previous Update (2026-11-15):** Unit 11.3 delivers automatic Antigravity detection, non-blocking dynamic model & effort discovery, and the official Google Antigravity SVG asset:
 - **Automatic Detection & Dynamic Discovery (`mahcode-server`)**:
   - Added `crates/mahcode-server/src/antigravity_discovery.rs` (+ `antigravity_discovery_tests.rs`).
   - Detects if `agy` is installed by searching `$PATH`, `~/.local/bin/agy`, `/usr/local/bin/agy`, and `/opt/homebrew/bin/agy`.

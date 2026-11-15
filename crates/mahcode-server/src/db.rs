@@ -695,6 +695,23 @@ impl Database {
         Ok(())
     }
 
+    /// Update the session's underlying external engine or OpenCode session ID.
+    pub fn update_session_opencode_id(
+        &self,
+        id: &SessionId,
+        opencode_session_id: &str,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET opencode_session_id = ?1, updated_at = ?2 WHERE id = ?3",
+            params![opencode_session_id, Utc::now().timestamp_micros(), id.0],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+
     /// Delete a session and its owned records; running sessions are rejected.
     pub fn delete_session(&self, id: &SessionId) -> Result<(), ServerError> {
         let conn = self.lock();

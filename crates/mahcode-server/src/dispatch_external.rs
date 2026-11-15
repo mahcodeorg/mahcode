@@ -18,7 +18,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use mahcode_agent::runner::CancellationToken;
-use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, ToolCall};
+use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage, ToolCall};
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -57,6 +57,7 @@ pub enum ExternalEngineEvent {
     Result {
         response: String,
         status: String,
+        usage: Option<TokenUsage>,
     },
 }
 
@@ -89,6 +90,16 @@ struct RawToolInfo {
 struct RawResult {
     response: Option<String>,
     status: Option<String>,
+    usage: Option<RawUsage>,
+}
+
+#[derive(Deserialize)]
+struct RawUsage {
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    thinking_tokens: Option<u64>,
+    cache_read_tokens: Option<u64>,
+    cache_write_tokens: Option<u64>,
 }
 
 /// Parse a single line of NDJSON from `agy --output-format stream-json`.
@@ -148,9 +159,17 @@ pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
         }
         "result" => {
             let res = parsed.result?;
+            let usage = res.usage.map(|u| TokenUsage {
+                input_tokens: u.input_tokens.unwrap_or(0),
+                output_tokens: u.output_tokens.unwrap_or(0),
+                reasoning_tokens: u.thinking_tokens.unwrap_or(0),
+                cache_read_tokens: u.cache_read_tokens.unwrap_or(0),
+                cache_write_tokens: u.cache_write_tokens.unwrap_or(0),
+            });
             Some(ExternalEngineEvent::Result {
                 response: res.response.unwrap_or_default(),
                 status: res.status.unwrap_or_else(|| "SUCCESS".to_string()),
+                usage,
             })
         }
         _ => None,
@@ -161,7 +180,7 @@ pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
 pub async fn dispatch_external_turn(
     state: AppState,
     session_id: SessionId,
-    _session_record: &SessionRecord,
+    session_record: &SessionRecord,
     workspace_root: &Path,
     user_prompt: &str,
     model: Option<&str>,
@@ -195,7 +214,23 @@ pub async fn dispatch_external_turn(
     cmd.arg("-p").arg(user_prompt);
     cmd.arg("--output-format").arg("stream-json");
     cmd.arg("--dangerously-skip-permissions");
-    cmd.arg("--continue");
+
+    // Check if this session is linked to an existing Antigravity conversation
+    let existing_conv_id = session_record
+        .opencode_session_id
+        .as_deref()
+        .and_then(|id| id.strip_prefix("agy:"))
+        .or_else(|| {
+            // Also allow matching if session title is a valid UUID
+            session_record
+                .title
+                .as_deref()
+                .filter(|t| uuid::Uuid::parse_str(t).is_ok())
+        });
+
+    if let Some(conv_id) = existing_conv_id {
+        cmd.arg("--conversation").arg(conv_id);
+    }
 
     if let Some(m) = model {
         let stripped = m.strip_prefix("antigravity/").unwrap_or(m);
@@ -240,6 +275,7 @@ pub async fn dispatch_external_turn(
     let mut accumulated_content = String::new();
     let mut accumulated_thinking = String::new();
     let mut recorded_tool_calls: Vec<ToolCall> = Vec::new();
+    let mut recorded_usage: Option<TokenUsage> = None;
     let mut turn_succeeded = false;
 
     // 4. Stream loop with cancellation check
@@ -267,7 +303,13 @@ pub async fn dispatch_external_turn(
                     Ok(Some(line)) => {
                         if let Some(event) = parse_external_stream_line(&line) {
                             match event {
-                                ExternalEngineEvent::Init { .. } => {}
+                                ExternalEngineEvent::Init { conversation_id } => {
+                                    if let Some(ref cid) = conversation_id {
+                                        let _ = state
+                                            .db
+                                            .update_session_opencode_id(&session_id, &format!("agy:{cid}"));
+                                    }
+                                }
                                 ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
                                     let tool_call_id = format!("agy-{step_index}");
                                     recorded_tool_calls.push(ToolCall {
@@ -309,9 +351,12 @@ pub async fn dispatch_external_turn(
                                         delta,
                                     });
                                 }
-                                ExternalEngineEvent::Result { response, status } => {
+                                ExternalEngineEvent::Result { response, status, usage } => {
                                     if !response.is_empty() && accumulated_content.is_empty() {
                                         accumulated_content = response;
+                                    }
+                                    if let Some(u) = usage {
+                                        recorded_usage = Some(u);
                                     }
                                     if status == "SUCCESS" {
                                         turn_succeeded = true;
@@ -343,6 +388,7 @@ pub async fn dispatch_external_turn(
             assistant.thinking = Some(accumulated_thinking);
         }
         assistant.tool_calls = recorded_tool_calls;
+        assistant.token_usage = recorded_usage;
         let _ = state.db.insert_message(&assistant);
     }
 

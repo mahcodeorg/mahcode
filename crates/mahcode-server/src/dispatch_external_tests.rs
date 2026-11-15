@@ -79,6 +79,27 @@ fn test_parse_result_event() {
         ExternalEngineEvent::Result {
             response: "Done!".to_string(),
             status: "SUCCESS".to_string(),
+            usage: None,
+        }
+    );
+}
+
+#[test]
+fn test_parse_result_with_cache_usage() {
+    let result_line = r#"{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Done!","duration_seconds":2.5,"usage":{"input_tokens":16540,"output_tokens":131,"thinking_tokens":106,"cache_read_tokens":12143,"total_tokens":16671}}}"#;
+    let result_event = parse_external_stream_line(result_line).expect("must parse");
+    assert_eq!(
+        result_event,
+        ExternalEngineEvent::Result {
+            response: "Done!".to_string(),
+            status: "SUCCESS".to_string(),
+            usage: Some(TokenUsage {
+                input_tokens: 16540,
+                output_tokens: 131,
+                reasoning_tokens: 106,
+                cache_read_tokens: 12143,
+                cache_write_tokens: 0,
+            }),
         }
     );
 }
