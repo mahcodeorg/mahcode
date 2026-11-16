@@ -61,6 +61,20 @@ function agentFromArgs(args: unknown): string | undefined {
   return undefined;
 }
 
+function recordedChildStatus(status: string | undefined): ChildStatus | undefined {
+  switch (status) {
+    case 'running':
+      return 'running';
+    case 'failed':
+      return 'failed';
+    case 'completed':
+    case 'idle':
+      return 'completed';
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Build a fresh view state from persisted history. `previous` contributes
  * live-only data that history does not contain: unacknowledged local user
@@ -137,7 +151,16 @@ export function hydrateSession(
       if (childId) {
         const report = reports.get(childId);
         const live = previous.subagents[childId];
-        const status = report ? (report.success ? 'completed' : 'failed') : (live?.status ?? 'unknown');
+        const recorded = recordedChildStatus(call.child_status);
+        // A terminal persisted status beats a stale live "running" (missed
+        // completion while disconnected); otherwise live state wins.
+        const status: ChildStatus = report
+          ? report.success
+            ? 'completed'
+            : 'failed'
+          : recorded && recorded !== 'running'
+            ? recorded
+            : (live?.status ?? recorded ?? 'unknown');
         const link: ChildLink = {
           sessionId: childId,
           agent: report?.agent ?? live?.agent ?? agentFromArgs(call.arguments),

@@ -1,33 +1,31 @@
 //! External autonomous engine dispatcher for `mahcode-server`.
 //!
-//! Handles sessions whose agent engine lives outside mahcode's standard
-//! runner loop (such as Google DeepMind Antigravity `agy`). Instead of
-//! injecting mahcode's internal manager system prompts or native tools,
-//! this dispatcher:
-//! 1. Spawns the external engine CLI anchored to the session's `workspace_root`.
-//! 2. Feeds the user prompt and streams line-delimited JSON events.
-//! 3. Translates engine events into native [`SystemEvent`]s:
-//!    - Thinking deltas -> [`SystemEvent::ThinkingDelta`]
-//!    - Tool starts -> [`SystemEvent::ToolCallStarted`]
-//!    - Tool results -> [`SystemEvent::ToolCallCompleted`]
-//!    - Content deltas -> [`SystemEvent::ContentDelta`]
-//! 4. Persists the final assistant turn with full thinking and tool call history
-//!    into SQLite so Desktop, Mobile, and TUI apps have instant, durable history.
+//! Handles sessions whose agent engine lives outside mahcode's runner loop
+//! (Antigravity `agy`, Claude Code `claude`). The engine CLI runs in
+//! stream-json print mode anchored to the session's workspace root:
+//! - prompts and steering messages are NDJSON lines on stdin
+//!   ([`crate::external_stream`]),
+//! - stdout NDJSON is translated to native [`SystemEvent`]s (thinking,
+//!   content, tool cards) and persisted per assistant message
+//!   ([`crate::external_turn`]),
+//! - engine-native subagents become real child sessions with live status and
+//!   transcripts ([`crate::external_subagents`]).
 
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::time::Instant;
 
-use chrono::Utc;
 use mahcode_agent::runner::{CancellationToken, SteerInput};
 use mahcode_agent::SkillRegistry;
-use mahcode_core::{Message, MessageId, SessionId, SessionStatus, SystemEvent, TokenUsage, ToolCall};
-use serde::Deserialize;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use mahcode_core::{SessionId, SessionStatus, SystemEvent};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::AppState;
-use crate::db::{SessionRecord, ToolCallRecord};
+use crate::db::SessionRecord;
+pub use crate::external_stream::{ExternalChild, ExternalEngineEvent, encode_user_message, engine_call_id, parse_external_stream_line};
+use crate::external_subagents::ExternalSubagentTracker;
+use crate::external_turn::{TurnAccum, build_command, call_id, elapsed_ms, subagent_arguments, subagent_output};
 
 /// Supported external CLI autonomous engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,152 +131,12 @@ pub fn is_external_agent(agent: &str) -> bool {
         || lower.starts_with("claude-code-")
 }
 
-/// Parsed event from an external engine's NDJSON stream.
-#[derive(Debug, PartialEq, Clone)]
-pub enum ExternalEngineEvent {
-    Init {
-        conversation_id: Option<String>,
-    },
-    ToolStarted {
-        step_index: usize,
-        tool_name: String,
-        parameters: serde_json::Value,
-    },
-    ToolCompleted {
-        step_index: usize,
-        tool_name: String,
-        output: String,
-        duration_seconds: Option<f64>,
-    },
-    ThinkingDelta {
-        delta: String,
-    },
-    ContentDelta {
-        delta: String,
-    },
-    Result {
-        response: String,
-        status: String,
-        usage: Option<TokenUsage>,
-    },
-}
-
-#[derive(Deserialize)]
-struct RawEvent {
-    event: Option<String>,
-    conversation_id: Option<String>,
-    step_update: Option<RawStepUpdate>,
-    result: Option<RawResult>,
-}
-
-#[derive(Deserialize)]
-struct RawStepUpdate {
-    step_index: Option<usize>,
-    step_type: Option<String>,
-    state: Option<String>,
-    tool_name: Option<String>,
-    tool_info: Option<RawToolInfo>,
-    text_delta: Option<String>,
-    thought: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RawToolInfo {
-    parameters: Option<serde_json::Value>,
-    output: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RawResult {
-    response: Option<String>,
-    status: Option<String>,
-    usage: Option<RawUsage>,
-}
-
-#[derive(Deserialize)]
-struct RawUsage {
-    input_tokens: Option<u64>,
-    output_tokens: Option<u64>,
-    thinking_tokens: Option<u64>,
-    cache_read_tokens: Option<u64>,
-    cache_write_tokens: Option<u64>,
-}
-
-/// Parse a single line of NDJSON from `agy --output-format stream-json`.
-pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    let parsed: RawEvent = serde_json::from_str(trimmed).ok()?;
-    let event_type = parsed.event.as_deref().unwrap_or("");
-
-    match event_type {
-        "init" => Some(ExternalEngineEvent::Init {
-            conversation_id: parsed.conversation_id,
-        }),
-        "step_update" => {
-            let update = parsed.step_update?;
-            let step_type = update.step_type.as_deref().unwrap_or("");
-            let state = update.state.as_deref().unwrap_or("");
-            let step_index = update.step_index.unwrap_or(0);
-
-            if step_type == "tool" {
-                let tool_name = update.tool_name.unwrap_or_else(|| "tool".to_string());
-                let tool_info = update.tool_info.unwrap_or(RawToolInfo {
-                    parameters: None,
-                    output: None,
-                });
-
-                if state == "ACTIVE" {
-                    return Some(ExternalEngineEvent::ToolStarted {
-                        step_index,
-                        tool_name,
-                        parameters: tool_info.parameters.unwrap_or_else(|| serde_json::json!({})),
-                    });
-                } else if state == "DONE" {
-                    return Some(ExternalEngineEvent::ToolCompleted {
-                        step_index,
-                        tool_name,
-                        output: tool_info.output.unwrap_or_default(),
-                        duration_seconds: None,
-                    });
-                }
-            } else if step_type == "agent_response" {
-                if let Some(thought) = update.thought {
-                    if !thought.is_empty() {
-                        return Some(ExternalEngineEvent::ThinkingDelta { delta: thought });
-                    }
-                }
-                if let Some(delta) = update.text_delta {
-                    if !delta.is_empty() {
-                        return Some(ExternalEngineEvent::ContentDelta { delta });
-                    }
-                }
-            }
-            None
-        }
-        "result" => {
-            let res = parsed.result?;
-            let usage = res.usage.map(|u| TokenUsage {
-                input_tokens: u.input_tokens.unwrap_or(0),
-                output_tokens: u.output_tokens.unwrap_or(0),
-                reasoning_tokens: u.thinking_tokens.unwrap_or(0),
-                cache_read_tokens: u.cache_read_tokens.unwrap_or(0),
-                cache_write_tokens: u.cache_write_tokens.unwrap_or(0),
-            });
-            Some(ExternalEngineEvent::Result {
-                response: res.response.unwrap_or_default(),
-                status: res.status.unwrap_or_else(|| "SUCCESS".to_string()),
-                usage,
-            })
-        }
-        _ => None,
-    }
-}
-
 /// Execute a turn using an external engine CLI (`agy` or `claude`).
+///
+/// The engine runs as one print-mode process fed NDJSON prompts on stdin.
+/// Steering messages are written to the same stdin instead of killing the
+/// process, so engine-side background work (subagents, tasks) survives.
+/// Stdin is closed once every prompt sent has produced its `result`.
 pub fn dispatch_external_turn(
     state: AppState,
     session_id: SessionId,
@@ -293,154 +151,109 @@ pub fn dispatch_external_turn(
     let user_prompt = user_prompt.to_string();
     let model = model.map(str::to_string);
     Box::pin(async move {
-        let model = model.as_deref();
-        let workspace_root = workspace_root.as_path();
-        let user_prompt = user_prompt.as_str();
-    let cancel_token = CancellationToken::new();
-    {
-        let mut map = state
-            .active_cancellations
-            .write()
-            .expect("cancellation map lock poisoned");
-        map.insert(session_id, cancel_token.clone());
-    }
+        let bin = match engine {
+            ExternalEngineKind::Antigravity => crate::antigravity_discovery::find_agy_binary()
+                .unwrap_or_else(|| std::path::PathBuf::from("agy")),
+            ExternalEngineKind::ClaudeCode => find_claude_binary().unwrap_or_else(|| std::path::PathBuf::from("claude")),
+        };
+        run_external_turn(state, session_id, session_record, workspace_root, user_prompt, model, engine, bin).await;
+    })
+}
 
-    let (steer_tx, mut steer_rx) = tokio::sync::mpsc::unbounded_channel::<SteerInput>();
-    {
-        let skills = SkillRegistry::discover(workspace_root);
-        let mut map = state
-            .active_steers
-            .write()
-            .expect("steer map lock poisoned");
-        map.insert(
-            session_id,
-            crate::routes::ActiveSteerSession {
-                sender: steer_tx,
-                skills,
-            },
-        );
-    }
-
-    // 1. Mark session Running
-    let _ = state
-        .db
-        .update_session_status(&session_id, SessionStatus::Running);
-    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-        session_id,
-        status: SessionStatus::Running,
-    });
-
-    let message_id = MessageId::new();
-    let start_time = Instant::now();
-
-    // 2. Prepare command
-    let bin = match engine {
-        ExternalEngineKind::Antigravity => crate::antigravity_discovery::find_agy_binary()
-            .unwrap_or_else(|| std::path::PathBuf::from("agy")),
-        ExternalEngineKind::ClaudeCode => find_claude_binary()
-            .unwrap_or_else(|| std::path::PathBuf::from("claude")),
-    };
-    let mut cmd = tokio::process::Command::new(bin);
-    cmd.current_dir(workspace_root);
-
-    // Check if this session is linked to an existing external conversation
-    let existing_conv_id = session_record
+fn existing_conversation(record: &SessionRecord, engine: ExternalEngineKind) -> Option<String> {
+    record
         .opencode_session_id
         .as_deref()
         .and_then(|id| id.strip_prefix(engine.prefix()))
-        .or_else(|| {
-            // Also allow matching if session title is a valid UUID
-            session_record
-                .title
-                .as_deref()
-                .filter(|t| uuid::Uuid::parse_str(t).is_ok())
-        });
+        .or_else(|| record.title.as_deref().filter(|t| uuid::Uuid::parse_str(t).is_ok()))
+        .map(str::to_string)
+}
 
-    if let Some(conv_id) = existing_conv_id {
-        match engine {
-            ExternalEngineKind::Antigravity => {
-                cmd.arg("--conversation").arg(conv_id);
-            }
-            ExternalEngineKind::ClaudeCode => {
-                cmd.arg("--resume").arg(conv_id);
-            }
-        }
-    }
-
-    let effective_prompt = if existing_conv_id.is_none() {
-        if let Ok(history) = state.db.list_messages(&session_id) {
-            let prior: Vec<_> = history
-                .into_iter()
-                .filter(|m| m.content.trim() != user_prompt.trim())
-                .collect();
-            if !prior.is_empty() {
-                let mut preamble = String::from(
-                    "[System note: The user switched to your model midway through an ongoing session. Below is the prior conversation history from this session for your context.]\n\n",
-                );
-                for m in prior {
-                    let role = match m.role {
-                        mahcode_core::Role::User => "User",
-                        mahcode_core::Role::Assistant => "Assistant",
-                        mahcode_core::Role::System => "System",
-                        mahcode_core::Role::Tool => "Tool",
-                    };
-                    let text = m.content.trim();
-                    if !text.is_empty() {
-                        preamble.push_str(&format!("{role}: {text}\n\n"));
-                    }
-                }
-                preamble.push_str(&format!(
-                    "[End of prior conversation history. Respond to the user's latest message below.]\n\nUser: {user_prompt}"
-                ));
-                preamble
-            } else {
-                user_prompt.to_string()
-            }
-        } else {
-            user_prompt.to_string()
-        }
-    } else {
-        user_prompt.to_string()
+/// First prompt for a conversation the engine has never seen: replay the
+/// session's prior mahcode history so a mid-session model switch keeps context.
+fn prompt_with_history(state: &AppState, session_id: SessionId, user_prompt: &str) -> String {
+    let Ok(history) = state.db.list_messages(&session_id) else {
+        return user_prompt.to_string();
     };
-
-    cmd.arg("-p").arg(effective_prompt);
-    cmd.arg("--output-format").arg("stream-json");
-    cmd.arg("--dangerously-skip-permissions");
-
-    if let Some(m) = model {
-        let stripped = match engine {
-            ExternalEngineKind::Antigravity => {
-                m.strip_prefix("antigravity/").or_else(|| m.strip_prefix("agy/")).unwrap_or(m)
-            }
-            ExternalEngineKind::ClaudeCode => {
-                m.strip_prefix("claude-code/").or_else(|| m.strip_prefix("claude-cli/")).unwrap_or(m)
-            }
-        };
-        if stripped != "default" && !stripped.is_empty() {
-            if let Some((model_name, effort)) = stripped.split_once(':').or_else(|| stripped.split_once('#')) {
-                cmd.arg("--model").arg(format!("{model_name}-{effort}"));
-            } else {
-                cmd.arg("--model").arg(stripped);
-            }
-        }
+    let prior: Vec<_> = history
+        .into_iter()
+        .filter(|m| m.content.trim() != user_prompt.trim() && !m.content.trim().is_empty())
+        .collect();
+    if prior.is_empty() {
+        return user_prompt.to_string();
     }
+    let mut preamble = String::from(
+        "[System note: The user switched to your model midway through an ongoing session. Below is the prior conversation history from this session for your context.]\n\n",
+    );
+    for m in prior {
+        let role = match m.role {
+            mahcode_core::Role::User => "User",
+            mahcode_core::Role::Assistant => "Assistant",
+            mahcode_core::Role::System => "System",
+            mahcode_core::Role::Tool => "Tool",
+        };
+        preamble.push_str(&format!("{role}: {}\n\n", m.content.trim()));
+    }
+    preamble.push_str(&format!(
+        "[End of prior conversation history. Respond to the user's latest message below.]\n\nUser: {user_prompt}"
+    ));
+    preamble
+}
 
-    cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::piped());
+fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &Path) -> (CancellationToken, tokio::sync::mpsc::UnboundedReceiver<SteerInput>) {
+    let cancel_token = CancellationToken::new();
+    state
+        .active_cancellations
+        .write()
+        .expect("cancellation map lock poisoned")
+        .insert(session_id, cancel_token.clone());
+    let (steer_tx, steer_rx) = tokio::sync::mpsc::unbounded_channel::<SteerInput>();
+    let skills = SkillRegistry::discover(workspace_root);
+    state
+        .active_steers
+        .write()
+        .expect("steer map lock poisoned")
+        .insert(session_id, crate::routes::ActiveSteerSession { sender: steer_tx, skills });
+    (cancel_token, steer_rx)
+}
 
-    // 3. Spawn child process
+fn set_status(state: &AppState, session_id: SessionId, status: SessionStatus, outcome: Option<&str>) {
+    let _ = match outcome {
+        Some(outcome) => state.db.finish_session_run(&session_id, status, outcome),
+        None => state.db.update_session_status(&session_id, status),
+    };
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status });
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_external_turn(
+    state: AppState,
+    session_id: SessionId,
+    session_record: SessionRecord,
+    workspace_root: std::path::PathBuf,
+    user_prompt: String,
+    model: Option<String>,
+    engine: ExternalEngineKind,
+    bin: std::path::PathBuf,
+) {
+    let (cancel_token, mut steer_rx) = register_controls(&state, session_id, &workspace_root);
+    set_status(&state, session_id, SessionStatus::Running, None);
+    let start_time = Instant::now();
+
+    let mut conversation_id = existing_conversation(&session_record, engine);
+    let first_prompt = if conversation_id.is_none() {
+        prompt_with_history(&state, session_id, &user_prompt)
+    } else {
+        user_prompt.clone()
+    };
+    let mut cmd = build_command(engine, &bin, &workspace_root, conversation_id.as_deref(), model.as_deref());
+
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => {
             let bin_name = engine.binary_name();
             tracing::error!(%session_id, error = %err, binary = %bin_name, "failed to spawn external engine");
-            let _ = state
-                .db
-                .finish_session_run(&session_id, SessionStatus::Faulted, "spawn_failed");
-            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-                session_id,
-                status: SessionStatus::Faulted,
-            });
+            set_status(&state, session_id, SessionStatus::Faulted, Some("spawn_failed"));
             crate::dispatch::publish_error(
                 &state.event_bus,
                 session_id,
@@ -451,251 +264,165 @@ pub fn dispatch_external_turn(
         }
     };
 
-    let stdout = child.stdout.take();
-    let mut reader = stdout.map(|s| BufReader::new(s).lines());
+    let mut stdin = child.stdin.take();
+    let mut prompts_sent = 0usize;
+    if let Some(pipe) = stdin.as_mut()
+        && pipe.write_all(encode_user_message(engine, &first_prompt).as_bytes()).await.is_ok()
+    {
+        let _ = pipe.flush().await;
+        prompts_sent = 1;
+    }
+    let mut reader = child.stdout.take().map(|s| BufReader::new(s).lines());
 
-    let mut accumulated_content = String::new();
-    let mut accumulated_thinking = String::new();
-    let mut recorded_tool_calls: Vec<ToolCall> = Vec::new();
-    let mut recorded_usage: Option<TokenUsage> = None;
+    let mut tracker = ExternalSubagentTracker::new(engine, session_id);
+    if let Some(conv) = conversation_id.as_deref() {
+        tracker.watch_parent(conv);
+    }
+    let mut ticker = tokio::time::interval(std::time::Duration::from_millis(1500));
+    let mut accum = TurnAccum::default();
+    let mut results = 0usize;
     let mut turn_succeeded = false;
+    let mut deferred_steer: Option<(mahcode_core::MessageId, String, tokio::sync::oneshot::Sender<bool>)> = None;
 
-    // 4. Stream loop with cancellation check and live steer support
     loop {
         tokio::select! {
             _ = cancel_token.cancelled() => {
                 tracing::info!(%session_id, "external engine turn cancelled by user");
                 let _ = child.kill().await;
-                if !accumulated_content.is_empty() || !recorded_tool_calls.is_empty() {
-                    let mut assistant = Message::assistant(session_id, &accumulated_content);
-                    assistant.id = message_id;
-                    if !accumulated_thinking.is_empty() {
-                        assistant.thinking = Some(accumulated_thinking);
-                    }
-                    assistant.tool_calls = recorded_tool_calls;
-                    assistant.token_usage = recorded_usage;
-                    let _ = state.db.insert_message(&assistant);
-                }
-                let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
-                    session_id,
-                    duration_ms: start_time.elapsed().as_millis() as u64,
-                });
-                let _ = state.db.finish_session_run(&session_id, SessionStatus::Idle, "cancelled");
-                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-                    session_id,
-                    status: SessionStatus::Idle,
-                });
+                accum.flush(&state, session_id);
+                tracker.finish_all(&state, false, Some("Stopped: the parent session was cancelled."));
+                let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
+                set_status(&state, session_id, SessionStatus::Idle, Some("cancelled"));
                 clean_up_active_controls(&state, session_id);
                 return;
             }
             Some(steer) = steer_rx.recv() => {
-                tracing::info!(%session_id, "external engine turn received steer; interrupting active process to apply new instruction");
                 let (persisted_tx, persisted_rx) = tokio::sync::oneshot::channel();
                 let _ = steer.persistence_request.send(persisted_tx);
                 let persisted = persisted_rx.await.unwrap_or(false);
-                let _ = steer.acknowledgment.send(persisted);
-
-                let _ = child.kill().await;
-                if !accumulated_content.is_empty() || !recorded_tool_calls.is_empty() {
-                    let mut assistant = Message::assistant(session_id, &accumulated_content);
-                    assistant.id = message_id;
-                    if !accumulated_thinking.is_empty() {
-                        assistant.thinking = Some(accumulated_thinking);
-                    }
-                    assistant.tool_calls = recorded_tool_calls;
-                    assistant.token_usage = recorded_usage;
-                    let _ = state.db.insert_message(&assistant);
+                if !persisted {
+                    let _ = steer.acknowledgment.send(false);
+                    continue;
                 }
-                let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
-                    session_id,
-                    duration_ms: start_time.elapsed().as_millis() as u64,
-                });
-                let _ = state.db.finish_session_run(&session_id, SessionStatus::Idle, "steered");
-                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-                    session_id,
-                    status: SessionStatus::Idle,
-                });
-                clean_up_active_controls(&state, session_id);
-
-                if persisted {
-                    let state_clone = state.clone();
-                    let model_clone = model.map(str::to_string);
-                    let steer_id = steer.id;
-                    tokio::spawn(async move {
-                        Box::pin(crate::dispatch::dispatch_turn_with_message_id(
-                            state_clone,
-                            session_id,
-                            steer.content,
-                            model_clone,
-                            Some(steer_id),
-                            None,
-                        ))
-                        .await;
-                    });
+                let line = encode_user_message(engine, &steer.content);
+                let written = match stdin.as_mut() {
+                    Some(pipe) => pipe.write_all(line.as_bytes()).await.is_ok() && pipe.flush().await.is_ok(),
+                    None => false,
+                };
+                if written {
+                    tracing::info!(%session_id, "external engine steer forwarded to running process");
+                    prompts_sent += 1;
+                    let _ = steer.acknowledgment.send(true);
+                } else {
+                    // Stdin already closed (final result seen): run it as a
+                    // fresh turn once this process exits.
+                    deferred_steer = Some((steer.id, steer.content, steer.acknowledgment));
                 }
-                return;
+            }
+            _ = ticker.tick(), if tracker.has_running() => {
+                tracker.poll(&state);
             }
             line_res = async {
-                if let Some(r) = &mut reader {
-                    r.next_line().await
-                } else {
-                    Ok(None)
+                match reader.as_mut() {
+                    Some(r) => r.next_line().await,
+                    None => Ok(None),
                 }
             } => {
-                match line_res {
-                    Ok(Some(line)) => {
-                        if let Some(event) = parse_external_stream_line(&line) {
-                            match event {
-                                ExternalEngineEvent::Init { conversation_id } => {
-                                    if let Some(ref cid) = conversation_id {
-                                        let _ = state
-                                            .db
-                                             .update_session_opencode_id(&session_id, &format!("{}{cid}", engine.prefix()));
-                                    }
-                                }
-                                ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
-                                    let tool_call_id = format!("{}-{step_index}", engine.binary_name());
-                                    recorded_tool_calls.push(ToolCall {
-                                        id: tool_call_id.clone(),
-                                        name: tool_name.clone(),
-                                        arguments: parameters.clone(),
-                                    });
-                                    let record = ToolCallRecord {
-                                        id: tool_call_id.clone(),
-                                        session_id,
-                                        message_id: Some(message_id),
-                                        tool_name: tool_name.clone(),
-                                        arguments: parameters.clone(),
-                                        result: None,
-                                        is_error: false,
-                                        duration_ms: None,
-                                        created_at: Utc::now(),
-                                    };
-                                    let _ = state.db.insert_tool_call(&record);
-                                    let _ = state.event_bus.publish(SystemEvent::ToolStarted {
-                                        session_id,
-                                        message_id,
-                                        call_id: tool_call_id,
-                                        tool_name,
-                                        arguments: Some(parameters),
-                                    });
-                                }
-                                ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
-                                    let tool_call_id = format!("{}-{step_index}", engine.binary_name());
-                                    let args = recorded_tool_calls
-                                        .iter()
-                                        .find(|t| t.id == tool_call_id)
-                                        .map(|t| t.arguments.clone())
-                                        .unwrap_or(serde_json::Value::Null);
-                                    let record = ToolCallRecord {
-                                        id: tool_call_id.clone(),
-                                        session_id,
-                                        message_id: Some(message_id),
-                                        tool_name: tool_name.clone(),
-                                        arguments: args,
-                                        result: Some(output.clone()),
-                                        is_error: false,
-                                        duration_ms: duration_seconds.map(|s| (s * 1000.0) as u64),
-                                        created_at: Utc::now(),
-                                    };
-                                    let _ = state.db.insert_tool_call(&record);
-                                    let _ = state.event_bus.publish(SystemEvent::ToolCompleted {
-                                        session_id,
-                                        message_id,
-                                        call_id: tool_call_id,
-                                        is_error: false,
-                                        output: Some(output),
-                                    });
-                                }
-                                ExternalEngineEvent::ThinkingDelta { delta } => {
-                                    accumulated_thinking.push_str(&delta);
-                                    let _ = state.event_bus.publish(SystemEvent::ThinkingDelta {
-                                        session_id,
-                                        message_id,
-                                        delta,
-                                    });
-                                }
-                                ExternalEngineEvent::ContentDelta { delta } => {
-                                    accumulated_content.push_str(&delta);
-                                    let _ = state.event_bus.publish(SystemEvent::TokenDelta {
-                                        session_id,
-                                        message_id,
-                                        delta,
-                                    });
-                                }
-                                ExternalEngineEvent::Result { response, status, usage } => {
-                                    if !response.is_empty() && accumulated_content.is_empty() {
-                                        accumulated_content = response;
-                                    }
-                                    if let Some(u) = usage {
-                                        recorded_usage = Some(u);
-                                    }
-                                    if status == "SUCCESS" {
-                                        turn_succeeded = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Ok(None) => {
-                        // EOF reached
-                        break;
-                    }
+                let line = match line_res {
+                    Ok(Some(line)) => line,
+                    Ok(None) => break,
                     Err(err) => {
                         tracing::warn!(%session_id, error = %err, "read error from external engine stdout");
                         break;
                     }
+                };
+                let Some(event) = parse_external_stream_line(&line) else { continue };
+                let conv = conversation_id.as_deref();
+                match event {
+                    ExternalEngineEvent::Init { conversation_id: Some(cid) } => {
+                        let _ = state.db.update_session_opencode_id(&session_id, &format!("{}{cid}", engine.prefix()));
+                        tracker.watch_parent(&cid);
+                        conversation_id = Some(cid);
+                    }
+                    ExternalEngineEvent::Init { conversation_id: None } => {}
+                    ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
+                        let id = call_id(engine, conv, session_id, step_index);
+                        accum.tool_started(&state, session_id, id, tool_name, parameters);
+                    }
+                    ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
+                        let id = call_id(engine, conv, session_id, step_index);
+                        accum.tool_finished(&state, session_id, id, tool_name, output, false, duration_seconds);
+                    }
+                    ExternalEngineEvent::ToolFailed { step_index, tool_name, error } => {
+                        let id = call_id(engine, conv, session_id, step_index);
+                        accum.tool_finished(&state, session_id, id, tool_name, error, true, None);
+                    }
+                    ExternalEngineEvent::SubagentStarted { step_index, tool_name, children } => {
+                        let id = call_id(engine, conv, session_id, step_index);
+                        accum.tool_started(&state, session_id, id, tool_name, subagent_arguments(&children));
+                    }
+                    ExternalEngineEvent::SubagentLaunched { step_index, tool_name, children, duration_seconds } => {
+                        let id = call_id(engine, conv, session_id, step_index);
+                        if !accum.tool_calls.iter().any(|t| t.id == id) {
+                            accum.tool_started(&state, session_id, id.clone(), tool_name.clone(), subagent_arguments(&children));
+                        }
+                        accum.tool_finished(&state, session_id, id.clone(), tool_name, subagent_output(&children), false, duration_seconds);
+                        tracker.register(&state, &id, &children, None);
+                    }
+                    ExternalEngineEvent::SystemMessage { .. } => tracker.poll(&state),
+                    ExternalEngineEvent::ThinkingDelta { delta } => {
+                        accum.thinking.push_str(&delta);
+                        let _ = state.event_bus.publish(SystemEvent::ThinkingDelta { session_id, message_id: accum.message_id, delta });
+                    }
+                    ExternalEngineEvent::ContentDelta { delta } => {
+                        accum.content.push_str(&delta);
+                        let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: accum.message_id, delta });
+                    }
+                    ExternalEngineEvent::Result { response, status, usage } => {
+                        if !response.is_empty() && accum.content.is_empty() {
+                            accum.content = response;
+                        }
+                        if usage.is_some() {
+                            accum.usage = usage;
+                        }
+                        turn_succeeded |= status == "SUCCESS";
+                        accum.flush(&state, session_id);
+                        let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
+                        results += 1;
+                        if results >= prompts_sent {
+                            // Every prompt answered: EOF lets the engine exit.
+                            stdin = None;
+                        }
+                    }
                 }
             }
         }
     }
 
+    drop(stdin);
     let _ = child.wait().await;
+    let had_output = !accum.is_empty();
+    accum.flush(&state, session_id);
+    // The engine keeps a print turn open until its subagents report back, so
+        // children still unresolved here finished with the turn (or died with
+        // a failed one).
+        tracker.finish_all(&state, turn_succeeded, (!turn_succeeded).then_some("Stopped: the parent engine process exited."));
 
-    // 5. Persist assistant turn if content was received
-    if !accumulated_content.is_empty() || !recorded_tool_calls.is_empty() {
-        let mut assistant = Message::assistant(session_id, &accumulated_content);
-        assistant.id = message_id;
-        if !accumulated_thinking.is_empty() {
-            assistant.thinking = Some(accumulated_thinking);
-        }
-        assistant.tool_calls = recorded_tool_calls;
-        assistant.token_usage = recorded_usage;
-        let _ = state.db.insert_message(&assistant);
+    let succeeded = turn_succeeded || had_output || results > 0;
+    if results == 0 {
+        let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
     }
-
-    // 6. Complete the turn
-    let outcome = if turn_succeeded || !accumulated_content.is_empty() {
-        "completed"
-    } else {
-        "failed"
-    };
-
-    let status = if outcome == "completed" {
-        SessionStatus::Idle
-    } else {
-        SessionStatus::Faulted
-    };
-
-    let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
-        session_id,
-        duration_ms: start_time.elapsed().as_millis() as u64,
-    });
-    let _ = state.db.finish_session_run(&session_id, status, outcome);
-    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-        session_id,
-        status,
-    });
-
-    tracing::info!(
-        %session_id,
-        duration_ms = start_time.elapsed().as_millis(),
-        outcome,
-        "external engine turn finished"
-    );
-
+    let (status, outcome) = if succeeded { (SessionStatus::Idle, "completed") } else { (SessionStatus::Faulted, "failed") };
+    set_status(&state, session_id, status, Some(outcome));
+    tracing::info!(%session_id, duration_ms = elapsed_ms(start_time), outcome, "external engine turn finished");
     clean_up_active_controls(&state, session_id);
-    })
+
+    if let Some((steer_id, content, acknowledgment)) = deferred_steer {
+        let _ = acknowledgment.send(true);
+        tokio::spawn(async move {
+            Box::pin(crate::dispatch::dispatch_turn_with_message_id(state, session_id, content, model, Some(steer_id), None)).await;
+        });
+    }
 }
 
 fn clean_up_active_controls(state: &AppState, session_id: SessionId) {
@@ -710,3 +437,7 @@ fn clean_up_active_controls(state: &AppState, session_id: SessionId) {
 #[cfg(test)]
 #[path = "dispatch_external_tests.rs"]
 mod dispatch_external_tests;
+
+#[cfg(test)]
+#[path = "dispatch_external_e2e_tests.rs"]
+mod dispatch_external_e2e_tests;

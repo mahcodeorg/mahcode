@@ -26,7 +26,7 @@ pub struct ChildSpawn {
     pub initial_prompt: Option<String>,
 }
 
-const SUBAGENT_TOOLS: [&str; 2] = ["subagent", "spawn_agent"];
+const SUBAGENT_TOOLS: [&str; 3] = ["subagent", "spawn_agent", "invoke_subagent"];
 
 impl Database {
     /// Direct children of `parent_session_id`, oldest first, with their
@@ -135,4 +135,34 @@ pub fn messages_with_child_links(
         }
     }
     Ok(value)
+}
+
+/// Add `child_status` (`running` / `completed` / `failed` / `idle`) to every
+/// tool call carrying a `child_session_id`, so a reloaded client shows the
+/// child's real state instead of "unknown".
+pub fn annotate_child_status(db: &Database, body: &mut serde_json::Value) {
+    let Some(messages) = body.as_array_mut() else { return };
+    for message in messages {
+        let Some(calls) = message.get_mut("tool_calls").and_then(serde_json::Value::as_array_mut) else {
+            continue;
+        };
+        for call in calls {
+            let Some(object) = call.as_object_mut() else { continue };
+            let Some(child) = object
+                .get("child_session_id")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|id| Uuid::parse_str(id).ok())
+            else {
+                continue;
+            };
+            let Ok(Some(record)) = db.get_session(&SessionId(child)) else { continue };
+            let status = match record.status {
+                mahcode_core::SessionStatus::Running => "running",
+                mahcode_core::SessionStatus::Completed => "completed",
+                mahcode_core::SessionStatus::Faulted => "failed",
+                mahcode_core::SessionStatus::Idle => "idle",
+            };
+            object.insert("child_status".into(), serde_json::Value::String(status.into()));
+        }
+    }
 }

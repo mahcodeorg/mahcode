@@ -1,4 +1,7 @@
 use super::*;
+use mahcode_agent::runner::CancellationToken;
+use mahcode_agent::SkillRegistry;
+use mahcode_core::TokenUsage;
 
 #[test]
 fn test_is_external_agent() {
@@ -92,7 +95,7 @@ fn test_parse_tool_events() {
             step_index: 2,
             tool_name: "run_command".to_string(),
             output: "file1.txt\n".to_string(),
-            duration_seconds: None,
+            duration_seconds: Some(0.15),
         }
     );
 }

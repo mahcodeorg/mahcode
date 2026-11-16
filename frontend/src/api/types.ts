@@ -75,6 +75,8 @@ export interface ToolCallRecord {
   created_at: Timestamp;
   /** Child session spawned by a `subagent`/`spawn_agent` call, when the daemon could link it. */
   child_session_id?: Uuid;
+  /** Persisted status of the linked child session, when the daemon knows it. */
+  child_status?: 'running' | 'completed' | 'failed' | 'idle';
 }
 
 export interface MessageRecord {

@@ -3,6 +3,36 @@
 use super::*;
 
 impl Database {
+    /// Insert a message, or replace the content, thinking and token usage of
+    /// an existing row with the same id (streamed external-engine turns write
+    /// the row early so their tool calls can reference it).
+    pub fn upsert_message_body(&self, message: &Message) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let token_usage: Option<String> = message
+            .token_usage
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        conn.execute(
+            "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET
+                content = excluded.content,
+                thinking = excluded.thinking,
+                token_usage = COALESCE(excluded.token_usage, messages.token_usage)",
+            params![
+                message.id.0,
+                message.session_id.0,
+                role_to_string(message.role),
+                message.content,
+                message.thinking,
+                token_usage,
+                message.created_at.timestamp_micros(),
+            ],
+        )?;
+        Ok(())
+    }
+
     /// Look up a session by its id.
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();

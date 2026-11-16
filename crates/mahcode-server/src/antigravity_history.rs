@@ -58,6 +58,7 @@ pub struct ParsedToolCall {
     pub name: String,
     pub arguments: Value,
     pub result: Option<String>,
+    pub is_error: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -88,7 +89,15 @@ fn parse_step_timestamp(created_at: Option<&str>) -> DateTime<Utc> {
 }
 
 /// Parse `transcript.jsonl` lines into structured turns with tool calls and outputs.
+/// Tool-call ids are not namespaced; see [`parse_transcript_reader_for`].
 pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
+    parse_transcript_reader_for(reader, "")
+}
+
+/// Parse transcript lines with tool-call ids matching the live stream
+/// dispatcher: a call `i` of planner step `n` is executed as step `n + 1 + i`,
+/// and ids are namespaced by `conversation_id` (empty = legacy `agy-<n>`).
+pub fn parse_transcript_reader_for<R: BufRead>(reader: R, conversation_id: &str) -> Vec<ParsedTurn> {
     let mut turns: Vec<ParsedTurn> = Vec::new();
     let mut current_turn: Option<ParsedTurn> = None;
 
@@ -147,26 +156,38 @@ pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
                 }
                 if let Some(calls) = step.tool_calls {
                     for (idx, tc) in calls.into_iter().enumerate() {
-                        let id = if idx == 0 {
-                            format!("agy-{}", step.step_index)
-                        } else {
-                            format!("agy-{}-{}", step.step_index, idx)
-                        };
+                        let id = crate::external_stream::engine_call_id(
+                            crate::dispatch_external::ExternalEngineKind::Antigravity,
+                            conversation_id,
+                            step.step_index + 1 + idx,
+                        );
                         turn.tool_calls.push(ParsedToolCall {
                             id,
                             name: tc.name,
                             arguments: tc.args,
                             result: None,
+                            is_error: false,
                             created_at: step_time,
                         });
                     }
                 }
             }
             "GENERIC" => {
-                // Attach output to the latest tool call that doesn't have a result yet
+                // Results arrive in call order: attach to the call executed as
+                // this step, else to the oldest call still without a result.
                 if let Some(content) = step.content {
-                    if let Some(target) = turn.tool_calls.iter_mut().rev().find(|t| t.result.is_none()) {
-                        target.result = Some(content);
+                    let own_id = crate::external_stream::engine_call_id(
+                        crate::dispatch_external::ExternalEngineKind::Antigravity,
+                        conversation_id,
+                        step.step_index,
+                    );
+                    let target = match turn.tool_calls.iter().position(|t| t.id == own_id) {
+                        Some(pos) => Some(pos),
+                        None => turn.tool_calls.iter().position(|t| t.result.is_none()),
+                    };
+                    if let Some(pos) = target {
+                        turn.tool_calls[pos].result = Some(content);
+                        turn.tool_calls[pos].is_error = step.status.as_deref() == Some("ERROR");
                     }
                 }
             }
@@ -182,75 +203,95 @@ pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
 }
 
 /// Synchronize Antigravity transcript history into the database for the given session.
-/// Returns the number of assistant messages inserted or updated.
+/// Returns the number of assistant messages inserted.
+///
+/// Idempotent: transcript turns map in order onto the assistant messages
+/// written since the conversation began, and tool calls map by position, so
+/// ids from older schemes never duplicate.
 pub fn sync_antigravity_history(
     db: &Database,
     session_id: &SessionId,
     conv_id: &str,
 ) -> Result<usize, ServerError> {
-    let path = match transcript_path(conv_id) {
-        Some(p) => p,
-        None => return Ok(0),
-    };
+    let Some(path) = transcript_path(conv_id) else { return Ok(0) };
+    sync_antigravity_history_from_path(db, session_id, conv_id, &path)
+}
 
-    let file = match File::open(&path) {
-        Ok(f) => f,
-        Err(_) => return Ok(0),
-    };
-
-    let turns = parse_transcript_reader(BufReader::new(file));
+/// [`sync_antigravity_history`] for an explicit transcript file.
+pub fn sync_antigravity_history_from_path(
+    db: &Database,
+    session_id: &SessionId,
+    conv_id: &str,
+    path: &Path,
+) -> Result<usize, ServerError> {
+    let Ok(file) = File::open(path) else { return Ok(0) };
+    let turns: Vec<ParsedTurn> = parse_transcript_reader_for(BufReader::new(file), conv_id)
+        .into_iter()
+        .filter(|t| !t.assistant_content.is_empty() || t.assistant_thinking.is_some() || !t.tool_calls.is_empty())
+        .collect();
     if turns.is_empty() {
         return Ok(0);
     }
 
-    let existing_messages = db.list_messages(session_id)?;
-    let assistant_messages: Vec<crate::db::MessageRecord> = existing_messages
+    // Only messages written since the engine conversation began belong to
+    // it; earlier ones come from a native model used before a switch.
+    // (Transcript timestamps are second-truncated, so they never postdate the
+    // live-persisted copy of the same turn.)
+    let conversation_start = turns[0].created_at;
+    let assistant_messages: Vec<MessageRecord> = db
+        .list_messages(session_id)?
         .into_iter()
-        .filter(|m| m.role == Role::Assistant)
+        .filter(|m| m.role == Role::Assistant && m.created_at >= conversation_start)
         .collect();
-
     let mut synced_count = 0;
 
     for (turn_idx, turn) in turns.into_iter().enumerate() {
-        if turn.assistant_content.is_empty()
-            && turn.assistant_thinking.is_none()
-            && turn.tool_calls.is_empty()
-        {
-            continue;
-        }
-
-        let assistant_id = if let Some(existing) = assistant_messages.get(turn_idx) {
-            if existing.content.is_empty() && !turn.assistant_content.is_empty() {
-                let _ = db.update_message_content(
-                    &existing.id,
-                    &turn.assistant_content,
-                    turn.assistant_thinking.as_deref().or(existing.thinking.as_deref()),
-                    Some(turn.completed_at),
-                );
+        let existing = assistant_messages.get(turn_idx);
+        let (assistant_id, known_calls) = match existing {
+            Some(existing) => {
+                let grew = turn.assistant_content.len() > existing.content.len()
+                    && turn.assistant_content.starts_with(existing.content.as_str());
+                if existing.content.is_empty() && !turn.assistant_content.is_empty() || grew {
+                    let _ = db.update_message_content(
+                        &existing.id,
+                        &turn.assistant_content,
+                        turn.assistant_thinking.as_deref().or(existing.thinking.as_deref()),
+                        Some(turn.completed_at),
+                    );
+                }
+                (existing.id, existing.tool_calls.clone())
             }
-            existing.id
-        } else {
-            let mut assistant = Message::assistant(*session_id, &turn.assistant_content);
-            assistant.id = MessageId::new();
-            assistant.thinking = turn.assistant_thinking;
-            assistant.created_at = turn.completed_at;
-            db.insert_message(&assistant)?;
-            synced_count += 1;
-            assistant.id
+            None => {
+                let mut assistant = Message::assistant(*session_id, &turn.assistant_content);
+                assistant.thinking = turn.assistant_thinking.clone();
+                assistant.created_at = turn.completed_at;
+                db.insert_message(&assistant)?;
+                synced_count += 1;
+                (assistant.id, Vec::new())
+            }
         };
 
-        // Populate any missing tool call records
-        for tc in turn.tool_calls {
-            let record = ToolCallRecord {
-                id: tc.id,
-                session_id: *session_id,
-                message_id: Some(assistant_id),
-                tool_name: tc.name,
-                arguments: tc.arguments,
-                result: tc.result,
-                is_error: false,
-                duration_ms: None,
-                created_at: tc.created_at,
+        for (pos, tc) in turn.tool_calls.into_iter().enumerate() {
+            let record = match known_calls.get(pos) {
+                // Already persisted (possibly under a legacy id): only fill in
+                // a result that arrived since.
+                Some(known) if known.result.is_some() || tc.result.is_none() => continue,
+                Some(known) => ToolCallRecord {
+                    result: tc.result,
+                    is_error: tc.is_error,
+                    ..known.clone()
+                },
+                None => ToolCallRecord {
+                    id: tc.id,
+                    session_id: *session_id,
+                    message_id: Some(assistant_id),
+                    tool_name: tc.name,
+                    arguments: tc.arguments,
+                    result: tc.result,
+                    is_error: tc.is_error,
+                    duration_ms: None,
+                    created_at: tc.created_at,
+                },
             };
             let _ = db.insert_tool_call(&record);
         }
@@ -313,7 +354,7 @@ pub fn read_antigravity_subagent_messages_from_path(
     path: &Path,
 ) -> Option<Vec<MessageRecord>> {
     let file = File::open(path).ok()?;
-    let turns = parse_transcript_reader(BufReader::new(file));
+    let turns = parse_transcript_reader_for(BufReader::new(file), &session_id.to_string());
     let mut messages = Vec::new();
 
     for turn in turns {
@@ -345,7 +386,7 @@ pub fn read_antigravity_subagent_messages_from_path(
                     tool_name: tc.name,
                     arguments: tc.arguments,
                     result: tc.result,
-                    is_error: false,
+                    is_error: tc.is_error,
                     duration_ms: None,
                     created_at: tc.created_at,
                 })

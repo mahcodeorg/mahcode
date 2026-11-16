@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.22 delivered (2026-11-16). Reversed Antigravity quota meter to `% used` with >=60% warn / >=85% red color progression.
-**Working tree:** clean on `main` (Phase 11 Unit 22).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 60 files / 469 tests pass · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 11 — Unit 11.23 delivered (2026-11-16). Antigravity engine subagents are live child sessions (cards, spinners, overlay, completion); steering no longer kills the engine.
+**Working tree:** clean on `main` (Phase 11 Unit 23).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 61 files / 473 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,16 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.23 — Antigravity subagents as live child sessions; non-destructive steering
+- Root causes: `agy` streams `invoke_subagent` as `step_type:"subagent"` (dropped by the parser → no live card/spinner); steering killed the `agy` process, which kills its running subagents; live tool-call rows were inserted before their assistant message (FK) and silently lost; `agy-<step>` tool-call ids are a global PK and collided across sessions; transcript sync used planner-step ids (live uses result-step `planner+1+i`) and attached parallel results in reverse.
+- `external_stream.rs` (new): engine wire protocol — parses `subagent` ACTIVE/DONE/ERROR, tool `ERROR`, `system_message`, durations; `encode_user_message` (agy `{"event":"user",…}`, Claude `{"type":"user",…}`); `engine_call_id` = `agy-<conv8>-<step>`.
+- `external_turn.rs` (new): `build_command` (`--input-format stream-json --output-format stream-json`, prompt on stdin, `kill_on_drop`), `TurnAccum` (assistant row written on first tool event via new `Database::upsert_message_body`, one message per engine `result`).
+- `dispatch_external.rs`: one long-lived engine process per turn; steering is written to the same stdin (no kill), stdin closed once every prompt has its `result`; 1.5 s ticker polls running children.
+- `external_subagents.rs` (new): `ExternalSubagentTracker` persists each engine child as a real child session (`parent_session_id`, `agy:<conv>`), publishes `SubagentSpawned` + child `Running`, tails the child transcript into live child events (overlay), completes children from the parent's "Subagent <id> has gone idle" notice (`SubagentCompleted` with summary), stops leftovers on cancel/exit.
+- `antigravity_history.rs`: ids match live dispatch, in-order result attachment (incl. `ERROR`), idempotent sync scoped to messages since the conversation began (no duplicates with legacy ids, late results/content filled in). `routes_messages.rs`: no transcript sync for a running top-level turn; tool calls carry `child_status` (`annotate_child_status`).
+- Frontend `hydrate.ts`: uses `child_status` so reloaded cards show running/completed/failed instead of "Status unknown".
+- Verified `agy 1.5.9` stream-json protocol manually (multi-turn stdin, subagent events, idle notice); e2e test drives the dispatcher with a fake `agy` replaying those shapes.
 
 ### Unit 11.22 — Reverse Antigravity quota meter to `% used`
 - `frontend/src/session/quotaModel.ts` & `QuotaSection.tsx`: reversed `fraction` to `1 - remainingFraction` (`used`), formatted `percent` as `${Math.round(used * 100)}% used`, and updated `bucketTone` (`< 60%` accent, `>= 60%` warn, `>= 85%` danger/red).
