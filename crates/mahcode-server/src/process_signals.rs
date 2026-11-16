@@ -28,12 +28,23 @@ pub(crate) fn pid_alive(_pid: u32) -> bool {
     false
 }
 
+/// Whether the native process `pid` or any member of the process group it
+/// led is still alive (the leader may be gone while `cmd &` children run).
+pub(crate) fn process_or_group_alive(pid: u32) -> bool {
+    pid_alive(pid) || i32::try_from(pid).is_ok_and(|pgid| pgid > 1 && group_alive(pgid))
+}
+
 /// Whether any member of process group `pgid` still exists.
 #[cfg(unix)]
 fn group_alive(pgid: i32) -> bool {
     // SAFETY: signal 0 performs only the existence/permission check.
     let result = unsafe { libc::killpg(pgid, 0) };
     result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(not(unix))]
+fn group_alive(_pgid: i32) -> bool {
+    false
 }
 
 #[cfg(unix)]

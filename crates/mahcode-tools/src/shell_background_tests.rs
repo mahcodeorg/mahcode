@@ -54,6 +54,8 @@ async fn foreground_timeout_promotes_and_keeps_pumping_output() {
     assert!(result.output.contains(&process.id));
     assert!(result.output.contains("first"));
     assert!(result.output.contains("process_output"));
+    assert!(result.output.contains("may stop if the daemon restarts"));
+    assert!(result.output.contains("background: true"));
     assert!(process.is_running());
     assert_eq!(process.command, command);
     assert_eq!(process.tool_call_id.as_deref(), Some("call-promote"));
@@ -98,6 +100,10 @@ async fn background_returns_quickly_and_records_exit_code() {
     )));
     assert!(result.output.contains("It is still running."));
     assert!(result.output.contains("hello"));
+    // Output goes straight to the log file, followed by the host watcher.
+    assert!(host.watched.lock().unwrap().contains(&process.id));
+    assert_eq!(host.log(&process.id), "hello\n");
+    assert_eq!(process.log_path, host.log_path_for(&process.id));
 
     let finished = host
         .wait_finished(&process.id, Duration::from_secs(5))

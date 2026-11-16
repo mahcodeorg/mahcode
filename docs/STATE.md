@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 2).
+**Working tree:** clean on `main` (Phase 12 Unit 2b).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 65 files / 510 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,12 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.2b — Background processes survive daemon restart
+- `background:true` writes stdout/stderr straight to the registry log file (no pipes → no SIGPIPE on daemon exit); `watch_log` streams it; waiter finishes once leader + group are gone.
+- Recovery keeps native rows whose pid **or process group** is alive, re-attaches `watch_log`, finishes as Exited (exit code unknown — new daemon is not the parent).
+- Promoted foreground commands still pipe through the daemon; tool result advises `background:true` for anything that must outlive it.
+- Test `process_restart_tests.rs`: process outlives registry runtime, new registry streams post-restart output and finishes it. Gates: clippy clean, 1891 tests pass, no `.rs` > 1000.
 
 ### Unit 12.2 — Native shell: LLM-chosen timeout, background mode, promotion, leftovers, wake-up
 - `shell` args `{command, timeout_ms?, background?, description?}`; default timeout 120 s (max 2 h). With a process host, an overrunning foreground command is **promoted** to a background process (not killed); `background:true` returns an id after ≤1 s of output; leftover process-group members after the leader exits are registered (`<cmd> (leftover)`). No host → old kill-on-timeout behaviour. stdin now null.

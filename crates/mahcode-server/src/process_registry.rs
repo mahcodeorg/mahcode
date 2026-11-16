@@ -128,8 +128,10 @@ impl ProcessRegistry {
 
     /// Startup recovery: `running` rows whose pid is gone (or that have no
     /// pid to check, e.g. engine tasks) become `lost`; native rows whose pid
-    /// is still alive are tracked again and watched until the pid exits.
-    /// Returns the records marked lost.
+    /// or process group is still alive are tracked again: their log file
+    /// (written directly by `background: true` processes) is followed with
+    /// [`ProcessHost::watch_log`] and they are finished once the group is
+    /// gone. Returns the records marked lost.
     pub fn recover(&self) -> Vec<BackgroundProcess> {
         let Some(db) = &self.inner.db else {
             return Vec::new();
@@ -144,10 +146,13 @@ impl ProcessRegistry {
         let mut lost = Vec::new();
         for mut process in rows {
             let alive = process.engine == ProcessEngine::Native
-                && process.pid.is_some_and(process_signals::pid_alive);
+                && process
+                    .pid
+                    .is_some_and(process_signals::process_or_group_alive);
             if alive {
                 let id = process.id.clone();
                 self.insert(process);
+                self.watch_log(&id);
                 self.spawn_pid_watch(id);
                 continue;
             }
@@ -290,7 +295,7 @@ impl ProcessRegistry {
             else {
                 return false;
             };
-            if process_signals::pid_alive(pid) {
+            if process_signals::process_or_group_alive(pid) {
                 return true;
             }
             registry.finish(&id, ProcessStatus::Exited, None);
@@ -580,3 +585,7 @@ pub(crate) fn read_tail(path: &Path, max_bytes: usize) -> (String, bool) {
 #[cfg(test)]
 #[path = "process_registry_tests.rs"]
 mod process_registry_tests;
+
+#[cfg(all(test, unix))]
+#[path = "process_restart_tests.rs"]
+mod process_restart_tests;

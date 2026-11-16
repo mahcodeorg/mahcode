@@ -132,7 +132,12 @@ impl AsyncTool for ShellTool {
 }
 
 /// Spawn `sh -c command` as the leader of a fresh process group.
-fn spawn_shell(ctx: &ToolContext, command_text: &str) -> Result<tokio::process::Child, ToolError> {
+fn spawn_shell(
+    ctx: &ToolContext,
+    command_text: &str,
+    stdout: std::process::Stdio,
+    stderr: std::process::Stdio,
+) -> Result<tokio::process::Child, ToolError> {
     let mut command = tokio::process::Command::new("sh");
     // Lead a fresh process group so cancellation can kill every descendant
     // (pipelines, `&` jobs, `sleep`), not just `sh`.
@@ -145,8 +150,8 @@ fn spawn_shell(ctx: &ToolContext, command_text: &str) -> Result<tokio::process::
         .arg(command_text)
         .current_dir(&ctx.workspace_dir)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stdout(stdout)
+        .stderr(stderr)
         // On unix the `ProcessGroupGuard` kills the whole group on drop;
         // leaving `kill_on_drop` off lets promoted processes survive the
         // daemon dropping their pump task. Elsewhere it is the only guard.
@@ -188,7 +193,12 @@ async fn run_foreground(
         .min(MAX_TIMEOUT_MS);
     let host = ctx.process_host.clone();
     let started = Instant::now();
-    let mut child = spawn_shell(ctx, &args.command)?;
+    let mut child = spawn_shell(
+        ctx,
+        &args.command,
+        std::process::Stdio::piped(),
+        std::process::Stdio::piped(),
+    )?;
     let pid = child.id();
     // Kills the group if this future is dropped (turn cancelled) before the
     // command finishes or is handed to the host.
@@ -241,7 +251,7 @@ async fn run_foreground(
                         started.elapsed(),
                         &tail_text(&cap.combined(), RESULT_TAIL_BYTES),
                     );
-                    bg::spawn_pump(host, process.id, child, Some(stdout), Some(stderr), None);
+                    bg::spawn_pump(host, process.id, child, Some(stdout), Some(stderr));
                     Ok(result(call_id, text, false))
                 }
                 Err(error) => {
@@ -303,24 +313,32 @@ async fn run_background(
             "background: true needs the mahcode daemon to track the process, and none is available here; run the command in the foreground (set timeout_ms to fit it) instead".to_string(),
         )
     })?;
-    let mut child = spawn_shell(ctx, &args.command)?;
+    // The child writes straight into the host log file (no pipes to the
+    // daemon), so it keeps running and logging across a daemon restart.
+    let mut process = bg::native_record(ctx, call_id, args.command.clone(), None);
+    let (log_path, log) = bg::open_log(host.as_ref(), &process.id).map_err(|error| {
+        ToolError::ExecutionFailed(format!("failed to open background process log: {error}"))
+    })?;
+    let log_err = log.try_clone().map_err(|error| {
+        ToolError::ExecutionFailed(format!("failed to open background process log: {error}"))
+    })?;
+    let child = spawn_shell(ctx, &args.command, log.into(), log_err.into())?;
     let pid = child.id();
-    // Kills the group if registration fails or this future is dropped
-    // before the child is handed to the pump task.
+    // Kills the group if registration fails.
     let mut group = ProcessGroupGuard::new(&child);
-    let (stdout, stderr) = take_pipes(&mut child)?;
-    let process = bg::register_native(host.as_ref(), ctx, call_id, args.command.clone(), pid)
-        .map_err(|error| {
-            ToolError::ExecutionFailed(format!("failed to register background process: {error}"))
-        })?;
+    process.pid = pid;
+    process.log_path = log_path;
+    let process = host.register(process).map_err(|error| {
+        ToolError::ExecutionFailed(format!("failed to register background process: {error}"))
+    })?;
     group.disarm();
+    host.watch_log(&process.id);
     let (tx, mut rx) = oneshot::channel();
-    bg::spawn_pump(
+    bg::spawn_waiter(
         Arc::clone(&host),
         process.id.clone(),
         child,
-        Some(stdout),
-        Some(stderr),
+        pid.and_then(|pid| i32::try_from(pid).ok()),
         Some(tx),
     );
     let exit = match tokio::time::timeout(INITIAL_WINDOW, &mut rx).await {

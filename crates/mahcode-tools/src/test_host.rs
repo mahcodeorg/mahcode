@@ -1,44 +1,53 @@
 //! In-memory [`ProcessHost`] for unit tests (mahcode-tools must not depend
-//! on the server crate that owns the real registry).
+//! on the server crate that owns the real registry). Like the real registry
+//! it keeps logs in files under a unique temp dir, so commands may write
+//! them directly.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::Utc;
 use mahcode_core::{BackgroundProcess, ProcessHost, ProcessStatus};
 
-#[derive(Default)]
 pub(crate) struct FakeHost {
-    processes: Mutex<HashMap<String, (BackgroundProcess, Vec<u8>)>>,
+    dir: PathBuf,
+    processes: Mutex<HashMap<String, BackgroundProcess>>,
     reported: Mutex<HashSet<String>>,
+    /// Ids passed to `watch_log`.
+    pub(crate) watched: Mutex<HashSet<String>>,
     /// Ids in the order `finish` moved them to a terminal state.
     pub(crate) finished: Mutex<Vec<String>>,
 }
 
 impl FakeHost {
     pub(crate) fn shared() -> Arc<Self> {
-        Arc::new(Self::default())
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "mahcode-fake-host-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create fake host dir");
+        Arc::new(Self {
+            dir,
+            processes: Mutex::default(),
+            reported: Mutex::default(),
+            watched: Mutex::default(),
+            finished: Mutex::default(),
+        })
     }
 
     pub(crate) fn log(&self, id: &str) -> String {
-        self.processes
-            .lock()
-            .unwrap()
-            .get(id)
-            .map(|(_, log)| String::from_utf8_lossy(log).into_owned())
-            .unwrap_or_default()
+        std::fs::read_to_string(self.log_path_for(id)).unwrap_or_default()
     }
 
     pub(crate) fn all(&self) -> Vec<BackgroundProcess> {
-        let mut all: Vec<_> = self
-            .processes
-            .lock()
-            .unwrap()
-            .values()
-            .map(|(process, _)| process.clone())
-            .collect();
+        let mut all: Vec<_> = self.processes.lock().unwrap().values().cloned().collect();
         all.sort_by_key(|p| p.started_at);
         all
     }
@@ -67,20 +76,31 @@ impl FakeHost {
 impl ProcessHost for FakeHost {
     fn register(&self, mut process: BackgroundProcess) -> Result<BackgroundProcess, String> {
         process.log_path = self.log_path_for(&process.id);
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&process.log_path)
+            .map_err(|e| e.to_string())?;
         self.processes
             .lock()
             .unwrap()
-            .insert(process.id.clone(), (process.clone(), Vec::new()));
+            .insert(process.id.clone(), process.clone());
         Ok(process)
     }
 
     fn append_output(&self, id: &str, bytes: &[u8]) {
-        if let Some((_, log)) = self.processes.lock().unwrap().get_mut(id) {
-            log.extend_from_slice(bytes);
+        if self.processes.lock().unwrap().contains_key(id) {
+            let mut file = std::fs::OpenOptions::new()
+                .append(true)
+                .open(self.log_path_for(id))
+                .expect("open fake log");
+            file.write_all(bytes).expect("append fake log");
         }
     }
 
-    fn watch_log(&self, _id: &str) {}
+    fn watch_log(&self, id: &str) {
+        self.watched.lock().unwrap().insert(id.to_string());
+    }
 
     fn finish(
         &self,
@@ -89,7 +109,7 @@ impl ProcessHost for FakeHost {
         exit_code: Option<i32>,
     ) -> Option<BackgroundProcess> {
         let mut processes = self.processes.lock().unwrap();
-        let (process, _) = processes.get_mut(id)?;
+        let process = processes.get_mut(id)?;
         if process.is_running() {
             process.status = status;
             process.exit_code = exit_code;
@@ -102,11 +122,7 @@ impl ProcessHost for FakeHost {
     }
 
     fn get(&self, id: &str) -> Option<BackgroundProcess> {
-        self.processes
-            .lock()
-            .unwrap()
-            .get(id)
-            .map(|(p, _)| p.clone())
+        self.processes.lock().unwrap().get(id).cloned()
     }
 
     fn list(&self, session_id: mahcode_core::SessionId) -> Vec<BackgroundProcess> {
@@ -120,8 +136,8 @@ impl ProcessHost for FakeHost {
     }
 
     fn tail(&self, id: &str, max_bytes: usize) -> Option<String> {
-        let processes = self.processes.lock().unwrap();
-        let (_, log) = processes.get(id)?;
+        self.get(id)?;
+        let log = std::fs::read(self.log_path_for(id)).unwrap_or_default();
         let start = log.len().saturating_sub(max_bytes);
         Some(String::from_utf8_lossy(&log[start..]).into_owned())
     }
@@ -145,7 +161,7 @@ impl ProcessHost for FakeHost {
     }
 
     fn log_path_for(&self, id: &str) -> PathBuf {
-        PathBuf::from(format!("/nonexistent/{id}.log"))
+        self.dir.join(format!("{id}.log"))
     }
 
     fn mark_reported(&self, id: &str) {
