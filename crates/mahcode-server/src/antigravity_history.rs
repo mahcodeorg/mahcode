@@ -6,15 +6,15 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::db::{Database, ToolCallRecord};
+use crate::db::{Database, MessageRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
-use mahcode_core::{Message, MessageId, Role, SessionId};
+use mahcode_core::{Message, MessageId, Role, SessionId, SessionStatus};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TranscriptStep {
@@ -146,9 +146,14 @@ pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
                     acc.push_str(&thinking);
                 }
                 if let Some(calls) = step.tool_calls {
-                    for tc in calls {
+                    for (idx, tc) in calls.into_iter().enumerate() {
+                        let id = if idx == 0 {
+                            format!("agy-{}", step.step_index)
+                        } else {
+                            format!("agy-{}-{}", step.step_index, idx)
+                        };
                         turn.tool_calls.push(ParsedToolCall {
-                            id: format!("agy-{}", step.step_index),
+                            id,
                             name: tc.name,
                             arguments: tc.args,
                             result: None,
@@ -252,6 +257,114 @@ pub fn sync_antigravity_history(
     }
 
     Ok(synced_count)
+}
+
+/// Read a synthetic read-only [`SessionRecord`] for an Antigravity `invoke_subagent`
+/// child conversation whose transcript lives on disk rather than in SQLite.
+pub fn read_antigravity_subagent_session(session_id: SessionId) -> Option<SessionRecord> {
+    let path = transcript_path(&session_id.to_string())?;
+    read_antigravity_subagent_session_from_path(session_id, &path)
+}
+
+/// Read a synthetic read-only [`SessionRecord`] from a specific transcript file path.
+pub fn read_antigravity_subagent_session_from_path(
+    session_id: SessionId,
+    path: &Path,
+) -> Option<SessionRecord> {
+    let file = File::open(path).ok()?;
+    let turns = parse_transcript_reader(BufReader::new(file));
+    let created_at = turns.first().map(|t| t.created_at).unwrap_or_else(Utc::now);
+    let updated_at = turns
+        .last()
+        .map(|t| t.completed_at)
+        .unwrap_or_else(Utc::now);
+
+    Some(SessionRecord {
+        id: session_id,
+        project_id: "antigravity".to_string(),
+        parent_session_id: None,
+        agent: "subagent".to_string(),
+        title: None,
+        status: SessionStatus::Idle,
+        selected_model: None,
+        model_selected_at: None,
+        last_outcome: None,
+        opencode_session_id: Some(format!("agy:{session_id}")),
+        created_at,
+        updated_at,
+        status_changed_at: None,
+        pinned_at: None,
+        archived_at: None,
+        ttl_seconds: None,
+        automation_id: None,
+    })
+}
+
+/// Read persisted-style [`MessageRecord`]s for an Antigravity `invoke_subagent`
+/// child conversation whose transcript lives on disk rather than in SQLite.
+pub fn read_antigravity_subagent_messages(session_id: SessionId) -> Option<Vec<MessageRecord>> {
+    let path = transcript_path(&session_id.to_string())?;
+    read_antigravity_subagent_messages_from_path(session_id, &path)
+}
+
+/// Read [`MessageRecord`]s from a specific Antigravity transcript file path.
+pub fn read_antigravity_subagent_messages_from_path(
+    session_id: SessionId,
+    path: &Path,
+) -> Option<Vec<MessageRecord>> {
+    let file = File::open(path).ok()?;
+    let turns = parse_transcript_reader(BufReader::new(file));
+    let mut messages = Vec::new();
+
+    for turn in turns {
+        if let Some(prompt) = turn.user_prompt {
+            messages.push(MessageRecord {
+                id: MessageId::new(),
+                session_id,
+                role: Role::User,
+                content: prompt,
+                thinking: None,
+                token_usage: None,
+                created_at: turn.created_at,
+                tool_calls: Vec::new(),
+            });
+        }
+
+        if !turn.assistant_content.is_empty()
+            || turn.assistant_thinking.is_some()
+            || !turn.tool_calls.is_empty()
+        {
+            let assistant_id = MessageId::new();
+            let tool_calls = turn
+                .tool_calls
+                .into_iter()
+                .map(|tc| ToolCallRecord {
+                    id: tc.id,
+                    session_id,
+                    message_id: Some(assistant_id),
+                    tool_name: tc.name,
+                    arguments: tc.arguments,
+                    result: tc.result,
+                    is_error: false,
+                    duration_ms: None,
+                    created_at: tc.created_at,
+                })
+                .collect();
+
+            messages.push(MessageRecord {
+                id: assistant_id,
+                session_id,
+                role: Role::Assistant,
+                content: turn.assistant_content,
+                thinking: turn.assistant_thinking,
+                token_usage: None,
+                created_at: turn.completed_at,
+                tool_calls,
+            });
+        }
+    }
+
+    Some(messages)
 }
 
 #[cfg(test)]

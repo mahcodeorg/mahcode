@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.20 delivered (2026-11-16). Condensed Antigravity quota meter with slim line bars and compact refresh time.
-**Working tree:** clean on `main` (Phase 11 Unit 20).
+**Current Status:** Phase 11 — Unit 11.21 delivered (2026-11-16). Serve Antigravity `invoke_subagent` transcripts from disk in `GET /api/sessions/:id` and `/messages`.
+**Working tree:** clean on `main` (Phase 11 Unit 21).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 60 files / 469 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.21 — Antigravity `invoke_subagent` transcript fallback for SubagentOverlay
+- `crates/mahcode-server/src/antigravity_history.rs`: added `read_antigravity_subagent_session` and `read_antigravity_subagent_messages` (plus `_from_path` testable helpers) and disambiguated multi-tool-call IDs (`agy-{step_index}-{idx}`).
+- `crates/mahcode-server/src/routes.rs` (`get_session`) & `routes_messages.rs` (`list_messages`): fall back to Antigravity's on-disk `transcript_full.jsonl` / `transcript.jsonl` when a session ID is not in SQLite, eliminating `404 session not found` when opening Antigravity subagents in `SubagentOverlay`.
+- Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` all pass.
 
 ### Unit 11.20 — Condensed Antigravity quota meter (line bars + refresh time)
 - `frontend/src/session/quotaModel.ts`: added `formatResetIn` (`5d 6h`, `4h 50m`, `12m`, `<1m`, `now`) and `resetIn` on `QuotaRow`.

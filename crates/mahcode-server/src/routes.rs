@@ -511,7 +511,10 @@ async fn get_session(
     let session_id = parse_session_id(&id)?;
     match state.db.get_session(&session_id)? {
         Some(session) => Ok(Json(session)),
-        None => Err(ServerError::NotFoundSession(id)),
+        None => match crate::antigravity_history::read_antigravity_subagent_session(session_id) {
+            Some(session) => Ok(Json(session)),
+            None => Err(ServerError::NotFoundSession(id)),
+        },
     }
 }
 

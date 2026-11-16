@@ -14,10 +14,15 @@ pub(super) async fn list_messages(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
     let session_id = parse_session_id(&id)?;
-    let session = state
-        .db
-        .get_session(&session_id)?
-        .ok_or_else(|| ServerError::NotFoundSession(id))?;
+    let Some(session) = state.db.get_session(&session_id)? else {
+        if let Some(messages) =
+            crate::antigravity_history::read_antigravity_subagent_messages(session_id)
+        {
+            let body = messages_with_child_links(&messages, &[])?;
+            return Ok(Json(body));
+        }
+        return Err(ServerError::NotFoundSession(id));
+    };
 
     // If this session is linked to an Antigravity engine conversation, sync any missing history
     let conv_id = session

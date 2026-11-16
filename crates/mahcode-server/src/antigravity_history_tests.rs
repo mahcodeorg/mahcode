@@ -110,3 +110,78 @@ fn test_sync_history_into_database() {
     assert_eq!(messages[1].tool_calls[0].tool_name, "bash");
     assert_eq!(messages[1].tool_calls[0].result.as_deref(), Some("42"));
 }
+
+#[test]
+fn test_read_antigravity_subagent_session_from_path() {
+    let session_id = SessionId::new();
+    let path = std::env::temp_dir().join(format!("agy-subagent-session-{session_id}.jsonl"));
+    let raw = r#"
+{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-15T18:00:00Z","content":"investigate issue"}
+{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-15T18:00:05Z","content":"done"}
+"#;
+    std::fs::write(&path, raw).unwrap();
+
+    let session = read_antigravity_subagent_session_from_path(session_id, &path)
+        .expect("should synthesize session record");
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(session.id, session_id);
+    assert_eq!(session.status, SessionStatus::Idle);
+    assert_eq!(session.agent, "subagent");
+    assert_eq!(session.project_id, "antigravity");
+    assert_eq!(
+        session.opencode_session_id.as_deref(),
+        Some(format!("agy:{session_id}").as_str())
+    );
+    assert_eq!(session.created_at.to_rfc3339(), "2026-11-15T18:00:00+00:00");
+    assert_eq!(session.updated_at.to_rfc3339(), "2026-11-15T18:00:05+00:00");
+    assert!(session.parent_session_id.is_none());
+    assert!(session.title.is_none());
+
+    let missing = std::env::temp_dir().join(format!("agy-missing-{session_id}.jsonl"));
+    assert!(read_antigravity_subagent_session_from_path(session_id, &missing).is_none());
+}
+
+#[test]
+fn test_read_antigravity_subagent_messages_from_path() {
+    let session_id = SessionId::new();
+    let path = std::env::temp_dir().join(format!("agy-subagent-msgs-{session_id}.jsonl"));
+    let raw = r#"
+{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-15T18:00:00Z","content":"check two files"}
+{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-15T18:00:01Z","thinking":"reading both files","tool_calls":[{"name":"read_file","args":{"path":"a.rs"}},{"name":"read_file","args":{"path":"b.rs"}}]}
+{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-15T18:00:02Z","content":"contents of b"}
+{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-15T18:00:03Z","content":"contents of a"}
+{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-15T18:00:04Z","content":"Both files checked."}
+"#;
+    std::fs::write(&path, raw).unwrap();
+
+    let messages = read_antigravity_subagent_messages_from_path(session_id, &path)
+        .expect("should parse messages");
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(messages.len(), 2);
+
+    assert_eq!(messages[0].session_id, session_id);
+    assert_eq!(messages[0].role, Role::User);
+    assert_eq!(messages[0].content, "check two files");
+    assert!(messages[0].thinking.is_none());
+    assert!(messages[0].tool_calls.is_empty());
+
+    assert_eq!(messages[1].session_id, session_id);
+    assert_eq!(messages[1].role, Role::Assistant);
+    assert_eq!(messages[1].content, "Both files checked.");
+    assert_eq!(
+        messages[1].thinking.as_deref(),
+        Some("reading both files")
+    );
+    assert_eq!(messages[1].tool_calls.len(), 2);
+    assert_eq!(messages[1].tool_calls[0].id, "agy-1");
+    assert_eq!(messages[1].tool_calls[0].tool_name, "read_file");
+    assert_eq!(messages[1].tool_calls[0].message_id, Some(messages[1].id));
+    assert_eq!(messages[1].tool_calls[1].id, "agy-1-1");
+    assert_eq!(messages[1].tool_calls[1].tool_name, "read_file");
+    assert_eq!(messages[1].tool_calls[1].message_id, Some(messages[1].id));
+
+    let missing = std::env::temp_dir().join(format!("agy-missing-msgs-{session_id}.jsonl"));
+    assert!(read_antigravity_subagent_messages_from_path(session_id, &missing).is_none());
+}
