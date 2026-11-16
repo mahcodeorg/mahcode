@@ -878,6 +878,7 @@ async fn test_cancelling_parent_token_cancels_child() {
         cancellation_flag: token.flag(),
         permission_service: None,
         permission_prompt_session_id: None,
+        process_host: None,
     };
 
     let err = tool.execute(&ctx, "call-9", params).await.unwrap_err();

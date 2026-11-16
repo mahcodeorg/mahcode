@@ -23,10 +23,9 @@ use crate::compaction_config::CompactionSettings;
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
 use mahcode_core::{
-    EventBus, Message, MessageId, Session, SystemEvent, TokenUsage, ToolCall, ToolDefinition,
-    ToolResult,
-    tool::ToolPermissionService,
-    tool::{ToolContext, ToolError, ToolRegistry},
+    EventBus, Message, MessageId, ProcessHost, Session, SystemEvent, TokenUsage, ToolCall,
+    ToolDefinition, ToolResult,
+    tool::{ToolContext, ToolError, ToolPermissionService, ToolRegistry},
 };
 use mahcode_provider::{
     CompletionRequest, LlmProvider, ProviderError, StreamAccumulator, StreamChunk, ToolCallDelta,
@@ -156,6 +155,8 @@ pub struct SessionRunner {
     config: RunnerConfig,
     /// Host-side approval service for out-of-workspace filesystem access.
     permission_service: Option<Arc<dyn ToolPermissionService>>,
+    /// Host registry for background processes started by tools.
+    process_host: Option<Arc<dyn ProcessHost>>,
     /// Message transcript appended turn by turn.
     messages: Vec<Message>,
     /// Optional shared live transcript for supervisors inspecting this run.
@@ -193,6 +194,7 @@ impl SessionRunner {
             context_assembler,
             config,
             permission_service: None,
+            process_host: None,
             messages: Vec::new(),
             transcript_observer: None,
             message_observer: None,
@@ -212,6 +214,12 @@ impl SessionRunner {
         permission_service: Arc<dyn ToolPermissionService>,
     ) -> Self {
         self.permission_service = Some(permission_service);
+        self
+    }
+
+    /// Attach the host background-process registry used by tools.
+    pub fn with_process_host(mut self, process_host: Option<Arc<dyn ProcessHost>>) -> Self {
+        self.process_host = process_host;
         self
     }
 
@@ -907,17 +915,11 @@ impl SessionRunner {
             cancellation_flag: tool_cancel.flag(),
             permission_service: self.permission_service.as_ref().map(Arc::clone),
             permission_prompt_session_id: self.session.parent_session_id,
+            process_host: self.process_host.clone(),
         };
 
         let execute_one = |index: usize, call: ToolCall| {
-            let ctx = ToolContext {
-                session_id: base_ctx.session_id,
-                message_id: base_ctx.message_id,
-                workspace_dir: base_ctx.workspace_dir.clone(),
-                cancellation_flag: base_ctx.cancellation_flag.clone(),
-                permission_service: base_ctx.permission_service.as_ref().map(Arc::clone),
-                permission_prompt_session_id: base_ctx.permission_prompt_session_id,
-            };
+            let ctx = base_ctx.clone();
             let results = Arc::clone(&completed_results);
             async move {
                 let exec_result = tokio::select! {

@@ -71,6 +71,7 @@ fn fixture() -> Fixture {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     Fixture {
         router: build_router(state),

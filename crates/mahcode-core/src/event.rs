@@ -29,6 +29,7 @@ use thiserror::Error;
 use tokio::sync::broadcast;
 
 use crate::model::{MessageId, SessionId, SessionStatus, TokenUsage};
+use crate::process::BackgroundProcess;
 
 /// A selectable option in an interactive question presented by the agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -329,6 +330,30 @@ pub enum SystemEvent {
         status: String,
         /// Session produced by the run, when one was created.
         session_id: Option<String>,
+    },
+    /// A background process started (or was discovered) for a session.
+    ProcessStarted {
+        /// Session that owns the process.
+        session_id: SessionId,
+        /// Full record as registered.
+        process: BackgroundProcess,
+    },
+    /// New output for a running background process. Throttled to at most
+    /// two events per second per process; clients replace their tail.
+    ProcessOutput {
+        /// Session that owns the process.
+        session_id: SessionId,
+        /// Process the output belongs to.
+        process_id: String,
+        /// Last <= 4 KB of the process log (lossy UTF-8).
+        tail: String,
+    },
+    /// A background process reached a terminal status.
+    ProcessFinished {
+        /// Session that owns the process.
+        session_id: SessionId,
+        /// Final record.
+        process: BackgroundProcess,
     },
 }
 

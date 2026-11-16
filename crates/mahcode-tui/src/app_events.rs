@@ -30,7 +30,10 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionCreated { session_id }
         | SystemEvent::SessionMetadataChanged { session_id, .. }
         | SystemEvent::SessionDeleted { session_id }
-        | SystemEvent::SessionStatusChanged { session_id, .. } => Some(*session_id),
+        | SystemEvent::SessionStatusChanged { session_id, .. }
+        | SystemEvent::ProcessStarted { session_id, .. }
+        | SystemEvent::ProcessOutput { session_id, .. }
+        | SystemEvent::ProcessFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
             parent_session_id, ..
         }

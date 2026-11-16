@@ -576,6 +576,7 @@ pub(crate) async fn dispatch_turn_locked(
     .with_result_sink(state.db.clone())
     .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
+    .with_process_host(Arc::new(state.processes.clone()))
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(base_model_id.clone())
     .with_available_models(state.available_model_ids())
@@ -603,6 +604,7 @@ pub(crate) async fn dispatch_turn_locked(
     .with_result_sink(state.db.clone())
     .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
+    .with_process_host(Arc::new(state.processes.clone()))
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(base_model_id.clone())
     .with_available_models(state.available_model_ids())
@@ -674,6 +676,7 @@ pub(crate) async fn dispatch_turn_locked(
         },
     )
     .with_permission_service(state.permission_service.clone())
+    .with_process_host(Some(Arc::new(state.processes.clone())))
     .with_message_observer(observer)
     .with_checkpoint_persister(persistence.checkpoint_persister())
     .with_model_context_window(model_context_window)

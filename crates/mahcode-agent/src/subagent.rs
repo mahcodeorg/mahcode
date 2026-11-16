@@ -147,6 +147,8 @@ pub struct SubagentTool {
     result_sink: Option<Arc<dyn BackgroundSubagentResultSink>>,
     /// Host-side permission broker inherited by child sessions.
     permission_service: Option<Arc<dyn ToolPermissionService>>,
+    /// Host background-process registry inherited by child sessions.
+    process_host: Option<Arc<dyn mahcode_core::ProcessHost>>,
     /// Optional runtime supervisor used by the server to expose live controls.
     child_controls: Option<ChildControlRegistry>,
 }
@@ -177,6 +179,7 @@ impl SubagentTool {
             available_models: HashSet::new(),
             result_sink: None,
             permission_service: None,
+            process_host: None,
             child_controls: None,
         }
     }
@@ -239,6 +242,12 @@ impl SubagentTool {
         permission_service: Arc<dyn ToolPermissionService>,
     ) -> Self {
         self.permission_service = Some(permission_service);
+        self
+    }
+
+    /// Attach the host background-process registry inherited by children.
+    pub fn with_process_host(mut self, host: Arc<dyn mahcode_core::ProcessHost>) -> Self {
+        self.process_host = Some(host);
         self
     }
 
@@ -449,7 +458,9 @@ impl SubagentTool {
                 sink.store_child_checkpoint(child_session_id, messages)
             }));
         }
-        runner = runner.with_model_context_window(context_window);
+        runner = runner
+            .with_model_context_window(context_window)
+            .with_process_host(self.process_host.clone());
         match &self.permission_service {
             Some(service) => runner.with_permission_service(Arc::clone(service)),
             None => runner,

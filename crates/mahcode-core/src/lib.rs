@@ -35,6 +35,9 @@ pub use event::*;
 pub mod tool;
 pub use tool::*;
 
+pub mod process;
+pub use process::{BackgroundProcess, ProcessEngine, ProcessHost, ProcessStatus};
+
 pub mod hook;
 pub use hook::*;
 

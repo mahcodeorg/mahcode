@@ -41,6 +41,9 @@ croner = "=4.0.3"
 chrono-tz = "=0.10.4"
 iana-time-zone = "=0.1.65"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = { workspace = true }
 tower = { workspace = true }

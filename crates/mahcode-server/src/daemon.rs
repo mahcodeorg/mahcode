@@ -318,6 +318,16 @@ pub async fn start_server(
     });
 
     crate::model_cache::spawn_hourly_model_refresh(Arc::clone(&discovered_models), cache_path);
+    let event_bus = mahcode_core::EventBus::default();
+    let processes = crate::process_registry::ProcessRegistry::new(
+        Arc::clone(&db),
+        event_bus.clone(),
+        config
+            .db_path
+            .parent()
+            .map_or_else(default_data_dir, Path::to_path_buf)
+            .join("processes"),
+    );
     let state = AppState {
         db,
         transcript_mgr,
@@ -333,7 +343,7 @@ pub async fn start_server(
         max_provider_retries: config.max_provider_retries,
         wirellm_url,
         wirellm_key,
-        event_bus: Default::default(),
+        event_bus,
         relay: Default::default(),
         web_provider: Arc::new(if web_tools_enabled(&config.host, api_token) {
             WebProvider::start_background(default_data_dir().join("web-provider"))
@@ -343,6 +353,7 @@ pub async fn start_server(
             )
         }),
         antigravity_quota: AntigravityQuotaCache::new(),
+        processes,
     };
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;

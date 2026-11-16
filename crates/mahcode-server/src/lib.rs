@@ -76,6 +76,11 @@ pub mod mcp_relay_tools;
 pub mod mcp_automation_tools;
 pub mod model_cache;
 pub mod permissions;
+pub mod process_registry;
+mod process_signals;
+pub(crate) mod routes_processes;
+#[cfg(test)]
+mod routes_processes_tests;
 pub mod routes;
 pub mod routes_attachments;
 #[cfg(test)]

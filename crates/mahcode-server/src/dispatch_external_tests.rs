@@ -176,6 +176,7 @@ async fn test_clean_up_active_controls() {
         relay: Default::default(),
         web_provider: std::sync::Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     let session_id = SessionId::new();
     let cancel = CancellationToken::new();

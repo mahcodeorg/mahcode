@@ -92,6 +92,8 @@ pub struct AppState {
     pub relay: crate::relay_client::RelayHandle,
     /// Antigravity quota cache (in-process, account-wide, 60s TTL).
     pub antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache,
+    /// Background processes started by agents (native and engine tasks).
+    pub processes: crate::process_registry::ProcessRegistry,
 }
 
 impl AppState {
@@ -292,7 +294,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         // Non-API requests (e.g. the Web UI's client-router paths such as
         // `/sessions/123`) are served by the static asset handler.
         .merge(crate::routes_relay::relay_routes())
-        .merge(crate::routes_automations::automation_routes());
+        .merge(crate::routes_automations::automation_routes())
+        .merge(crate::routes_processes::process_routes());
     if web_ui {
         router.fallback(static_handler).with_state(state)
     } else {

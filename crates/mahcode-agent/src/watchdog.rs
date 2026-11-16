@@ -151,6 +151,7 @@ impl WatchdogEvaluator {
                     cancellation_flag: cancel_token.flag(),
                     permission_service: None,
                     permission_prompt_session_id: None,
+                    process_host: None,
                 };
                 let executed = tokio::select! {
                     _ = cancel_token.cancelled() => return Err(AgentError::Cancelled),

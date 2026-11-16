@@ -29,6 +29,8 @@ use tracing::debug;
 use uuid::Uuid;
 
 use crate::error::ServerError;
+#[path = "db_processes.rs"]
+mod processes;
 #[path = "db_relay_devices.rs"]
 mod relay_devices;
 pub use relay_devices::RelayDeviceRecord;
@@ -508,6 +510,7 @@ impl Database {
         db_migrations::migrate_reaction_markers(&conn)?;
         db_migrations::migrate_relay_devices(&conn)?;
         automations::migrate_automations(&conn)?;
+        processes::migrate_background_processes(&conn)?;
         Ok(Database {
             conn: Mutex::new(conn),
             turn_locks: Mutex::new(std::collections::HashMap::new()),

@@ -138,6 +138,19 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             session_id,
             title: "A short title".to_string(),
         },
+        SystemEvent::ProcessStarted {
+            session_id,
+            process: crate::BackgroundProcess::native(session_id, "npm run dev"),
+        },
+        SystemEvent::ProcessOutput {
+            session_id,
+            process_id: "bp_1".to_string(),
+            tail: "ready".to_string(),
+        },
+        SystemEvent::ProcessFinished {
+            session_id,
+            process: crate::BackgroundProcess::native(session_id, "make"),
+        },
     ]
 }
 // ---------------------------------------------------------------------------

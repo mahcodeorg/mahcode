@@ -34,6 +34,7 @@ async fn local_versioned_api_is_protected_while_legacy_api_and_static_routes_wor
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     let router = build_router_with_api_security(state, Some("a-secure-token".into()), false);
     let unauthorized = router
@@ -172,6 +173,7 @@ async fn unconfigured_loopback_api_token_disables_only_the_versioned_api() {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     let router = build_router_with_api_security(state, None, false);
     let protected = router
@@ -219,6 +221,7 @@ async fn remote_policy_protects_legacy_api_routes_as_well() {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     let router = build_router_with_api_security(state, Some("remote-token".into()), true);
     let unauthorized = router

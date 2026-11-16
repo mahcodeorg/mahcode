@@ -96,6 +96,7 @@ fn queued_watchdog_compact_rejects_stale_epoch_config_and_manual_stop() {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
 
     assert!(watchdog_compact_is_current(&state, session_id, &validation));
@@ -183,6 +184,7 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
     let generation = crate::watchdog_runtime::project_config_generation(&project_root);
@@ -277,6 +279,7 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
     let generation = crate::watchdog_runtime::project_config_generation(&project_root);

@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::model::{MessageId, SessionId, ToolCall, ToolResult};
+use crate::process::ProcessHost;
 
 // ---------------------------------------------------------------------------
 // ToolError
@@ -145,6 +146,9 @@ impl PermissionGrant {
 /// Carries the session and message identifiers, the working directory the
 /// tool may operate within, and a shared cancellation flag the tool should
 /// poll via [`ToolContext::is_cancelled`].
+///
+/// Cloning is cheap and shares the cancellation flag and host services.
+#[derive(Clone)]
 pub struct ToolContext {
     /// Session the invoking message belongs to.
     pub session_id: SessionId,
@@ -160,6 +164,9 @@ pub struct ToolContext {
     /// Parent session that should receive permission prompts for work
     /// delegated from this context. `None` means prompt this context's session.
     pub permission_prompt_session_id: Option<SessionId>,
+    /// Host registry for long-running background processes. `None` in tests
+    /// and TUI-only harnesses, where tools keep their foreground behavior.
+    pub process_host: Option<Arc<dyn ProcessHost>>,
 }
 
 impl ToolContext {
@@ -173,7 +180,14 @@ impl ToolContext {
             cancellation_flag: Arc::new(AtomicBool::new(false)),
             permission_service: None,
             permission_prompt_session_id: None,
+            process_host: None,
         }
+    }
+
+    /// Attach the host background-process registry.
+    pub fn with_process_host(mut self, process_host: Arc<dyn ProcessHost>) -> Self {
+        self.process_host = Some(process_host);
+        self
     }
 
     /// Attach a host permission coordinator to this execution context.

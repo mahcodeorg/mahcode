@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 11 Unit 29).
+**Working tree:** clean on `main` (Phase 12 Unit 1).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 65 files / 510 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,13 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.1 — Background processes: core record, events, registry, REST
+- Design: `docs/background-processes.md` (one concept for native / Antigravity / Claude Code long-running commands, shown in the right panel).
+- `mahcode-core::process`: `BackgroundProcess`, `ProcessEngine`, `ProcessStatus`, object-safe `ProcessHost` trait; `ToolContext.process_host`; `SystemEvent::{ProcessStarted, ProcessOutput, ProcessFinished}` (output throttled ≤2/s, 4 KB tail).
+- `mahcode-server::process_registry` (`AppState.processes`): in-memory + `background_processes` table (`db_processes.rs`), native logs `<data>/processes/<id>.log`, generic `watch_log` file tailer for engine logs, group kill (SIGTERM → 3 s → SIGKILL, `process_signals.rs`), startup recovery (dead pid → `lost`).
+- REST (`routes_processes.rs`): `GET /api/sessions/{id}/processes`, `GET /api/processes/{id}/log?tail_bytes=`, `POST /api/processes/{id}/kill` (409 when not killable/running).
+- Tests: 15 new (core serde, registry incl. real group kill + recovery, REST). Gates: clippy `--all-targets` clean, workspace tests 1873 pass, no `.rs` > 1000 lines (`runner.rs` 999 — next change must split it).
 
 ### Unit 11.29 — Fix: Antigravity edits lost their diff arguments
 - Root cause: AG streams tool parameters progressively; live persistence stored whatever had arrived at `ToolStarted` (e.g. `edit_file` → `{"Path": …}` only), and `sync_antigravity_history` never repaired stored rows — split live step messages were skipped outright, matched rows only got results filled in (`..known.clone()` kept the truncated args). Claude Code sends complete arguments in one event, which is why it worked.

@@ -57,6 +57,7 @@ async fn cancelled_turn_sets_status_to_idle_and_publishes_idle_status() {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
 
     let mut event_rx = bus.subscribe();
