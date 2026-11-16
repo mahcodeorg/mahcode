@@ -11,6 +11,7 @@ export function SessionMenu({
   session,
   anchorRef,
   unread,
+  selectedCount,
   handlers,
   onClose,
   onRename,
@@ -19,6 +20,7 @@ export function SessionMenu({
   session: SessionRecord;
   anchorRef: RefObject<HTMLElement>;
   unread: boolean;
+  selectedCount?: number;
   handlers: RowHandlers;
   onClose: () => void;
   onRename: () => void;
@@ -62,7 +64,7 @@ export function SessionMenu({
         {archived ? 'Unarchive' : 'Archive'}
       </MenuItem>
       <MenuItem danger icon={<Trash2 className="h-4 w-4" />} onSelect={run(onDelete, false)}>
-        Delete
+        {selectedCount && selectedCount > 1 ? `Delete ${selectedCount} sessions` : 'Delete'}
       </MenuItem>
     </Menu>
   );
@@ -87,6 +89,37 @@ export function DeleteSessionDialog({ session, onCancel, onConfirm }: { session:
       <p className="text-sm">
         Delete <span className="font-medium">&lsquo;{sessionTitle(session.title)}&rsquo;</span>? This permanently removes the session and its
         subagent history.
+      </p>
+    </Sheet>
+  );
+}
+
+export function BulkDeleteSessionsDialog({
+  count,
+  onCancel,
+  onConfirm,
+}: {
+  count: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Sheet
+      title={`Delete ${count} ${count === 1 ? 'session' : 'sessions'}`}
+      onClose={onCancel}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={onConfirm} autoFocus>
+            <Trash2 className="h-4 w-4" /> Delete {count}
+          </Button>
+        </div>
+      }
+    >
+      <p className="text-sm">
+        Permanently delete <span className="font-medium">{count}</span> selected {count === 1 ? 'session' : 'sessions'} and their subagent history?
       </p>
     </Sheet>
   );

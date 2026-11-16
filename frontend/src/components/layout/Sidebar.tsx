@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
-import { Archive, FolderPlus, ListFilter, PanelLeftClose, Pin, RefreshCw, Settings } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Archive, FolderPlus, ListFilter, PanelLeftClose, Pin, RefreshCw, Settings, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
 import type { ConnectionState } from '../../api/ws';
 import { copyText } from '../../lib/clipboard';
@@ -18,6 +18,8 @@ import { navRowClass, PrimaryNav } from './sidebar/PrimaryNav';
 import { visibleNavItems } from './sidebar/navItems';
 import { ProjectGroup } from './sidebar/ProjectGroup';
 import type { RowHandlers } from './sidebar/rowHandlers';
+import { applyRowClickSelection, EMPTY_SELECTION, type SelectionState } from './sidebar/selection';
+import { BulkDeleteSessionsDialog } from './sidebar/SessionMenu';
 import { SessionRow } from './sidebar/SessionRow';
 
 export function Sidebar({
@@ -90,6 +92,8 @@ export function Sidebar({
   const [seeAll, setSeeAll] = useState<ReadonlySet<string>>(() => new Set());
   const [sortOpen, setSortOpen] = useState(false);
   const sortRef = useRef<HTMLButtonElement>(null);
+  const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [, setTick] = useState(0);
 
   // Re-render periodically so relative times stay current.
@@ -107,6 +111,83 @@ export function Sidebar({
     () => buildSidebarModel({ sessions, projects, query, sort: prefs.sort, showArchived: prefs.showArchived, seeAll }),
     [sessions, projects, query, prefs.sort, prefs.showArchived, seeAll],
   );
+
+  const orderedIds = useMemo(() => {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const push = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      ids.push(id);
+    };
+    if (model.kind === 'search') {
+      for (const r of model.results) push(r.session.id);
+    } else {
+      for (const p of model.pinned) push(p.session.id);
+      for (const g of model.groups) {
+        if (prefs.collapsed.includes(g.project.id)) continue;
+        for (const s of g.visible) push(s.id);
+      }
+      for (const a of model.archived) push(a.session.id);
+    }
+    return ids;
+  }, [model, prefs.collapsed]);
+
+  // Prune selection when sessions are removed.
+  useEffect(() => {
+    if (selection.selected.size === 0) return;
+    const existing = new Set(sessions.map((s) => s.id));
+    let changed = false;
+    const next = new Set<string>();
+    for (const id of selection.selected) {
+      if (existing.has(id)) next.add(id);
+      else changed = true;
+    }
+    if (changed) setSelection((prev) => ({ ...prev, selected: next }));
+  }, [sessions, selection.selected.size]);
+
+  // Escape clears multi-selection.
+  useEffect(() => {
+    if (selection.selected.size === 0) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelection((prev) => ({ ...prev, selected: new Set() }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selection.selected.size]);
+
+  const onRowClick = useCallback(
+    (id: string, event: MouseEvent) => {
+      const next = applyRowClickSelection(
+        selection,
+        id,
+        orderedIds,
+        { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey },
+        activeId,
+      );
+      if (next !== null) {
+        event.preventDefault();
+        setSelection(next);
+        return;
+      }
+      setSelection({ selected: new Set(), anchor: id });
+      handlers.select(id);
+    },
+    [selection, orderedIds, activeId, handlers],
+  );
+
+  const selectedSessions = useMemo(
+    () => sessions.filter((s) => selection.selected.has(s.id)),
+    [sessions, selection.selected],
+  );
+
+  const confirmBulkRemove = () => {
+    for (const s of selectedSessions) handlers.remove(s);
+    setConfirmBulkDelete(false);
+    setSelection(EMPTY_SELECTION);
+  };
 
   const toggleSeeAll = (projectId: string) =>
     setSeeAll((current) => {
@@ -193,6 +274,10 @@ export function Sidebar({
                     key={session.id}
                     session={session}
                     active={session.id === activeId}
+                    selected={selection.selected.has(session.id)}
+                    selectedCount={selection.selected.size}
+                    onRowClick={onRowClick}
+                    onBulkDelete={() => setConfirmBulkDelete(true)}
                     handlers={handlers}
                     suffix={projectName}
                     dimmed={!!session.archived_at}
@@ -209,7 +294,17 @@ export function Sidebar({
                 <SectionLabel icon={<Pin className="h-3.5 w-3.5" />}>Pinned</SectionLabel>
                 <ul className="space-y-px">
                   {model.pinned.map(({ session, projectName }) => (
-                    <SessionRow key={session.id} session={session} active={session.id === activeId} handlers={handlers} suffix={projectName} />
+                    <SessionRow
+                      key={session.id}
+                      session={session}
+                      active={session.id === activeId}
+                      selected={selection.selected.has(session.id)}
+                      selectedCount={selection.selected.size}
+                      onRowClick={onRowClick}
+                      onBulkDelete={() => setConfirmBulkDelete(true)}
+                      handlers={handlers}
+                      suffix={projectName}
+                    />
                   ))}
                 </ul>
               </li>
@@ -220,6 +315,9 @@ export function Sidebar({
                 group={group}
                 collapsed={prefs.collapsed.includes(group.project.id)}
                 activeId={activeId}
+                selectedIds={selection.selected}
+                onRowClick={onRowClick}
+                onBulkDelete={() => setConfirmBulkDelete(true)}
                 handlers={handlers}
                 creating={creatingIn === group.project.id}
                 onToggleCollapsed={() => updatePrefs(toggleCollapsed(prefs, group.project.id))}
@@ -235,7 +333,18 @@ export function Sidebar({
                 <SectionLabel icon={<Archive className="h-3.5 w-3.5" />}>Archived</SectionLabel>
                 <ul className="space-y-px">
                   {model.archived.map(({ session, projectName }) => (
-                    <SessionRow key={session.id} session={session} active={session.id === activeId} handlers={handlers} suffix={projectName} dimmed />
+                    <SessionRow
+                      key={session.id}
+                      session={session}
+                      active={session.id === activeId}
+                      selected={selection.selected.has(session.id)}
+                      selectedCount={selection.selected.size}
+                      onRowClick={onRowClick}
+                      onBulkDelete={() => setConfirmBulkDelete(true)}
+                      handlers={handlers}
+                      suffix={projectName}
+                      dimmed
+                    />
                   ))}
                 </ul>
               </li>
@@ -246,6 +355,36 @@ export function Sidebar({
           </ul>
         )}
       </nav>
+
+      {selectedSessions.length > 0 && (
+        <div className="flex items-center justify-between gap-2 border-t border-border bg-raised/70 px-3 py-2 text-xs">
+          <span className="font-medium text-fg">{selectedSessions.length} selected</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelection((prev) => ({ ...prev, selected: new Set() }))}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted transition-colors hover:bg-raised hover:text-fg"
+              title="Clear selection (Esc)"
+            >
+              <X className="h-3.5 w-3.5" /> Clear
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmBulkDelete(true)}
+              className="inline-flex h-7 items-center gap-1 rounded-md bg-danger/15 px-2.5 font-medium text-danger transition-colors hover:bg-danger/25"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          </div>
+        </div>
+      )}
+      {confirmBulkDelete && (
+        <BulkDeleteSessionsDialog
+          count={selectedSessions.length}
+          onCancel={() => setConfirmBulkDelete(false)}
+          onConfirm={confirmBulkRemove}
+        />
+      )}
 
       <div className="pb-safe flex items-center gap-1 border-t border-border px-2 py-1.5">
         <button type="button" onClick={onSwitchServer} className={clsx(navRowClass, 'flex-1')} title={version ? `Settings and servers · ${server.name} v${version}` : 'Settings and servers'}>

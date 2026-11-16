@@ -1,5 +1,6 @@
 import { Menu, MessageSquarePlus } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { MahcodeLogo } from '../ui/MahcodeLogo';
 import { Button, IconButton } from '../ui/primitives';
 
 /** Main pane when no session is open: menu buttons, an optional notice, and "New session". */
@@ -29,8 +30,9 @@ export function EmptyState({
         </div>
       )}
       {notice}
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="text-lg font-medium">What are we building?</p>
+      <div className="mahcode-hero-enter flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+        <MahcodeLogo size={60} className="mb-1" />
+        <p className="text-lg font-medium tracking-tight">What are we building?</p>
         <p className="max-w-sm text-sm text-muted">Pick a session from the list or start a new one in a project.</p>
         <Button variant="primary" onClick={onNew}>
           <MessageSquarePlus className="h-4 w-4" /> New session

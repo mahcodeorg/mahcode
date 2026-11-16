@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { ChevronsDownUp, ChevronsUpDown, Copy, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import type { ProjectSessionStats } from '../../../session/projectActions';
 import { GROUP_LIMIT, type ProjectGroupModel } from '../../../session/sidebarModel';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
@@ -13,6 +13,9 @@ export function ProjectGroup({
   group,
   collapsed,
   activeId,
+  selectedIds,
+  onRowClick,
+  onBulkDelete,
   handlers,
   creating,
   onToggleCollapsed,
@@ -25,6 +28,9 @@ export function ProjectGroup({
   group: ProjectGroupModel;
   collapsed: boolean;
   activeId: string | null;
+  selectedIds?: ReadonlySet<string>;
+  onRowClick?: (id: string, event: MouseEvent) => void;
+  onBulkDelete?: () => void;
   handlers: RowHandlers;
   creating: boolean;
   onToggleCollapsed: () => void;
@@ -111,7 +117,16 @@ export function ProjectGroup({
       {!collapsed && (
         <ul id={listId} className="mt-0.5 space-y-px">
           {group.visible.map((session) => (
-            <SessionRow key={session.id} session={session} active={session.id === activeId} handlers={handlers} />
+            <SessionRow
+              key={session.id}
+              session={session}
+              active={session.id === activeId}
+              selected={selectedIds?.has(session.id)}
+              selectedCount={selectedIds?.size ?? 0}
+              onRowClick={onRowClick}
+              onBulkDelete={onBulkDelete}
+              handlers={handlers}
+            />
           ))}
           {group.total === 0 && <li className="py-1 pl-9 text-[13px] text-faint">No sessions</li>}
           {(group.hidden > 0 || (group.showingAll && group.total > GROUP_LIMIT)) && (

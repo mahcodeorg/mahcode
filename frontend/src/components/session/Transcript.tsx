@@ -11,6 +11,7 @@ import { SentImage } from './Attachments';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
+import { MahcodeLogo } from '../ui/MahcodeLogo';
 
 export function Transcript({
   items,
@@ -74,13 +75,23 @@ export function Transcript({
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain" style={insetRight ? { paddingRight: insetRight } : undefined}>
-        <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+        <div className={clsx('mx-auto w-full max-w-3xl px-4 py-6 sm:px-6', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
           {!loaded && items.length === 0 && (
             <div className="flex justify-center py-10 text-muted">
               <Spinner className="h-5 w-5" />
             </div>
           )}
-          {loaded && items.length === 0 && <p className="py-16 text-center text-sm text-muted">{emptyText}</p>}
+          {loaded && items.length === 0 && !running && (
+            <div className="mahcode-hero-enter flex flex-col items-center justify-center py-10 text-center">
+              <MahcodeLogo size={58} className="mb-5" />
+              <p className="text-lg font-medium tracking-tight text-fg">Ready when you are</p>
+              <p className="mt-1.5 max-w-sm text-sm text-muted">{emptyText}</p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-faint">
+                <span className="rounded-md border border-border bg-surface px-2 py-1 font-mono">@ file</span>
+                <span className="rounded-md border border-border bg-surface px-2 py-1 font-mono">/ command</span>
+              </div>
+            </div>
+          )}
           <div className="space-y-5">
             {items.map((item) => (
               <Row key={item.key} item={item} />

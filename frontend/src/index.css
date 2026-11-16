@@ -26,13 +26,13 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: 17 17 19;
-    --surface: 24 24 27;
-    --raised: 34 34 38;
-    --border: 46 46 52;
-    --fg: 236 236 240;
-    --muted: 160 160 170;
-    --faint: 110 110 120;
+    --bg: 7 7 9;
+    --surface: 14 15 18;
+    --raised: 26 28 33;
+    --border: 38 40 46;
+    --fg: 244 245 248;
+    --muted: 164 168 178;
+    --faint: 112 116 126;
     --accent: 139 128 255;
     --accent-fg: 255 255 255;
     --danger: 244 98 98;
@@ -114,7 +114,16 @@ body {
 .markdown ol { list-style: decimal; padding-left: 1.4em; }
 .markdown li { margin: 0.2em 0; }
 .markdown li > p { margin: 0.2em 0; }
-.markdown a { color: rgb(var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+.markdown a {
+  color: rgb(var(--accent));
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--accent) / 0.45);
+  text-underline-offset: 3px;
+  transition: color 120ms ease, text-decoration-color 120ms ease;
+}
+.markdown a:hover {
+  text-decoration-color: rgb(var(--accent));
+}
 .markdown blockquote {
   border-left: 3px solid rgb(var(--border));
   padding-left: 0.9em;
@@ -247,4 +256,44 @@ body {
 .jump-flash { animation: jump-flash 1.6s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .jump-flash { animation: none; }
+}
+
+/* ------------------------------------------------- Mahcode logo & empty hero */
+@keyframes logo-draw {
+  from { stroke-dashoffset: 160; opacity: 0.25; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes logo-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes logo-glow {
+  0%, 100% { opacity: 0.45; transform: scale(0.96); }
+  50% { opacity: 0.85; transform: scale(1.04); }
+}
+@keyframes hero-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.mahcode-logo-path {
+  stroke-dasharray: 160;
+  stroke-dashoffset: 0;
+  animation: logo-draw 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mahcode-logo-float {
+  animation: logo-float 4.8s ease-in-out infinite;
+}
+.mahcode-logo-glow {
+  animation: logo-glow 4.8s ease-in-out infinite;
+}
+.mahcode-hero-enter {
+  animation: hero-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mahcode-logo-path,
+  .mahcode-logo-float,
+  .mahcode-logo-glow,
+  .mahcode-hero-enter {
+    animation: none;
+  }
 }

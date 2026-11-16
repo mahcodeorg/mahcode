@@ -5,7 +5,16 @@ import remarkGfm from 'remark-gfm';
 import { safeUrlTransform } from '../../lib/safeUrl';
 
 const components: Components = {
-  a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
+  a: ({ node: _node, href, children, ...props }) => {
+    if (!href) {
+      return <span className="rounded bg-raised px-1.5 py-0.5 font-mono text-[0.86em] text-fg/90">{children}</span>;
+    }
+    return (
+      <a {...props} href={href} target="_blank" rel="noreferrer noopener">
+        {children}
+      </a>
+    );
+  },
   table: ({ node: _node, ...props }) => (
     <div className="table-wrap">
       <table {...props} />

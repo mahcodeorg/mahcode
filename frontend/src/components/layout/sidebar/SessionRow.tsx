@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Archive, ArchiveRestore, CalendarClock, MoreHorizontal, Pin } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SessionRecord } from '../../../api/types';
 import { compactTime, sessionTitle } from '../../../lib/sessionLabels';
 import { EngineIcon, externalEngine } from '../../ui/EngineIcon';
@@ -13,6 +13,10 @@ const LONG_PRESS_MS = 500;
 export function SessionRow({
   session,
   active,
+  selected = false,
+  selectedCount = 0,
+  onRowClick,
+  onBulkDelete,
   handlers,
   suffix,
   dimmed,
@@ -20,6 +24,10 @@ export function SessionRow({
 }: {
   session: SessionRecord;
   active: boolean;
+  selected?: boolean;
+  selectedCount?: number;
+  onRowClick?: (id: string, event: MouseEvent) => void;
+  onBulkDelete?: () => void;
   handlers: RowHandlers;
   /** Subtle trailing label, e.g. the project name in Pinned/search lists. */
   suffix?: string;
@@ -69,7 +77,13 @@ export function SessionRow({
       <div
         className={clsx(
           'relative flex items-center rounded-md transition-colors',
-          active ? 'bg-raised' : menuOpen ? 'bg-raised/60' : 'hover:bg-raised/60',
+          selected
+            ? 'bg-accent/15 ring-1 ring-inset ring-accent/50'
+            : active
+              ? 'bg-raised'
+              : menuOpen
+                ? 'bg-raised/60'
+                : 'hover:bg-raised/60',
           dimmed && 'opacity-60',
         )}
       >
@@ -98,7 +112,8 @@ export function SessionRow({
                 longPressed.current = false;
                 return;
               }
-              handlers.select(session.id);
+              if (onRowClick) onRowClick(session.id, event);
+              else handlers.select(session.id);
             }}
             onPointerDown={onPointerDown}
             onPointerUp={clearPress}
@@ -167,10 +182,14 @@ export function SessionRow({
           session={session}
           anchorRef={moreRef}
           unread={unread}
+          selectedCount={selected ? selectedCount : undefined}
           handlers={handlers}
           onClose={() => setMenuOpen(false)}
           onRename={() => setRenaming(true)}
-          onDelete={() => setConfirmDelete(true)}
+          onDelete={() => {
+            if (selected && selectedCount > 1 && onBulkDelete) onBulkDelete();
+            else setConfirmDelete(true);
+          }}
         />
       )}
       {confirmDelete && (
