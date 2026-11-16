@@ -146,16 +146,33 @@ function stopRunning(state: SessionViewState, now: number): SessionViewState {
 }
 
 /**
- * A child session reached a terminal status (`idle` after a stop, `faulted`,
- * `completed`). Status events are broadcast globally, so the parent sees
- * them even when no `subagent_completed` follows (a cancelled foreground
- * child, a parent stopped mid-tool). Clears the child's running spinner.
+ * Apply a child session's `session_status_changed` event to the parent view.
+ * Status events are broadcast globally, so the parent sees them for known
+ * children: `'running'` revives a hydrated `'unknown'`/`'completed'` card, while
+ * terminal statuses (`'idle'`, `'faulted'`, `'completed'`) clear the spinner.
  */
 function applyChildStatus(state: SessionViewState, childId: string, status: SessionStatus, now: number): SessionViewState {
-  if (status === 'running') return state;
   const prior = state.subagents[childId];
   const known = prior || state.items.some((item) => item.kind === 'assistant' && item.tools.some((t) => t.child?.sessionId === childId));
-  if (!known || (prior && prior.status !== 'running' && prior.status !== 'unknown')) return state;
+  if (!known) return state;
+
+  if (status === 'running') {
+    const link: ChildLink = {
+      ...(prior ?? { sessionId: childId }),
+      status: 'running',
+      startedAt: prior?.startedAt ?? now,
+      endedAt: undefined,
+    };
+    const next = { ...state, subagents: { ...state.subagents, [childId]: link } };
+    return updateChild(next, childId, (card) => ({
+      ...card,
+      child: { ...card.child, ...link },
+      completed: false,
+      isError: false,
+    }));
+  }
+
+  if (prior && prior.status !== 'running' && prior.status !== 'unknown') return state;
   const childStatus: ChildStatus = status === 'faulted' ? 'failed' : 'completed';
   const link: ChildLink = { ...(prior ?? { sessionId: childId }), status: childStatus, endedAt: prior?.endedAt ?? now };
   const next = { ...state, subagents: { ...state.subagents, [childId]: link } };

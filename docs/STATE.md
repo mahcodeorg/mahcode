@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.18 delivered (2026-11-16). Fixed macOS Antigravity `language_server` port discovery in quota meter.
-**Working tree:** clean on `main` (Phase 11 Unit 18).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 11 — Unit 11.19 delivered (2026-11-16). Fixed subagent spinners freezing on session switch + sidebar running spinner.
+**Working tree:** clean on `main` (Phase 11 Unit 19).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 60 files / 456 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,12 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.19 — Fix subagent spinners freezing on session switch + sidebar running spinner
+- `crates/mahcode-server/src/ws.rs`: on `ClientCommand::Subscribe`, re-emits `SystemEvent::SessionStatusChanged { session_id, status: Running }` for any currently-running descendant sessions right after `Subscribed`.
+- `frontend/src/session/hydrate.ts` & `reducer.ts`: `hydrateSession` keeps in-flight foreground subagent calls (`result: null`) as `running` when the parent or live link is running; `applyChildStatus` now handles `status === 'running'` for known children so buffered/replayed `session_status_changed` events revive hydrated `unknown`/`completed` subagent cards.
+- `frontend/src/components/layout/sidebar/SessionRow.tsx`: upgraded running session indicator from `pulse-dot` to `<Spinner className="h-3.5 w-3.5 text-accent" />` (preserving `role="img"` + `aria-label="Running"`).
+- Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, frontend `npm test` (60 files / 456 tests), `npm run build` all pass.
 
 ### Unit 11.18 — Fix macOS Antigravity `language_server` port discovery in quota meter
 - `crates/mahcode-server/src/antigravity_quota.rs`: `resolve_real_port_macos` now passes `-a` to `lsof` (`-nP -a -iTCP -sTCP:LISTEN -p <pid> -FpPn`) so filters are AND'd instead of OR'd; extracted `parse_lsof_listen_ports` which skips non-socket `n` records (e.g. `n/`, `n->(none)`) instead of aborting via `?`, and prefers loopback (`127.0.0.1` / `[::1]`) listeners over wildcard/other hosts; added `QuotaSource` trait so offline cache tests in `antigravity_quota_tests.rs` remain deterministic when a live `language_server` is running.

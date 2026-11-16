@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import type { SessionRecord } from '../../../api/types';
 import { compactTime, sessionTitle } from '../../../lib/sessionLabels';
 import { AntigravityIcon } from '../../ui/AntigravityIcon';
+import { Spinner } from '../../ui/primitives';
 import type { RowHandlers } from './rowHandlers';
 import { DeleteSessionDialog, SessionMenu } from './SessionMenu';
 
@@ -55,7 +56,13 @@ export function SessionRow({
   const running = session.status === 'running';
 
   let status: ReactNode = <span className="tabular-nums">{compactTime(session.updated_at)}</span>;
-  if (running) status = <span className="pulse-dot inline-block h-2 w-2 rounded-full bg-accent" role="img" aria-label="Running" />;
+  if (running) {
+    status = (
+      <span className="inline-flex items-center" role="img" aria-label="Running">
+        <Spinner className="h-3.5 w-3.5 text-accent" />
+      </span>
+    );
+  }
 
   return (
     <li className="group/row relative">

@@ -489,6 +489,13 @@ async fn subscribe_restores_persisted_child_event_routing_and_clears_old_childre
         serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
         ServerMessage::Event(SystemEvent::ProjectCompactionSettings { session_id, .. }) if session_id == parent.id
     ));
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Event(SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Running,
+        }) if session_id == child.id
+    ));
 
     bus.publish(SystemEvent::ThinkingDelta {
         session_id: child.id,
@@ -864,4 +871,78 @@ async fn send_message_to_unknown_session_receives_error() {
         panic!("expected a session_created event, got {frame}");
     };
     assert_eq!(session_id, ghost);
+}
+
+#[tokio::test]
+async fn subscribe_reannounces_running_descendant_sessions() {
+    let (state, _bus) = test_state();
+    let project = ProjectRecord {
+        id: "running-child-subscribe-project".into(),
+        path: "/tmp/running-child-subscribe-project".into(),
+        name: "running-child-subscribe-project".into(),
+        created_at: Utc::now(),
+    };
+    state.db.insert_project(&project).unwrap();
+    let parent = Session::new("manager", &project.id, None);
+    state.db.insert_session(&parent).unwrap();
+
+    let running_child = Session::new("coder", "subagent", Some(parent.id));
+    state
+        .db
+        .store_background_child_session(&running_child, Some("test/test-model"))
+        .unwrap();
+    state
+        .db
+        .update_session_status(&running_child.id, SessionStatus::Running)
+        .unwrap();
+
+    let idle_child = Session::new("reviewer", "subagent", Some(parent.id));
+    state
+        .db
+        .store_background_child_session(&idle_child, Some("test/test-model"))
+        .unwrap();
+    state
+        .db
+        .update_session_status(&idle_child.id, SessionStatus::Idle)
+        .unwrap();
+
+    let url = serve(state).await;
+    let (mut write, mut read) = connect(&url).await.split();
+    send_frame(
+        &mut write,
+        &serde_json::to_string(&ClientCommand::Subscribe {
+            session_id: Some(parent.id),
+        })
+        .unwrap(),
+    )
+    .await;
+
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Subscribed { session_id: Some(id) } if id == parent.id
+    ));
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Event(SystemEvent::WatchdogStatus { session_id, .. }) if session_id == parent.id
+    ));
+    assert!(matches!(
+        serde_json::from_str::<ServerMessage>(&read_text(&mut read).await).unwrap(),
+        ServerMessage::Event(SystemEvent::ProjectCompactionSettings { session_id, .. }) if session_id == parent.id
+    ));
+
+    let status_event: ServerMessage = serde_json::from_str(&read_text(&mut read).await).unwrap();
+    assert!(matches!(
+        status_event,
+        ServerMessage::Event(SystemEvent::SessionStatusChanged {
+            session_id,
+            status: SessionStatus::Running,
+        }) if session_id == running_child.id
+    ));
+
+    assert!(
+        timeout(Duration::from_millis(60), read_text(&mut read))
+            .await
+            .is_err(),
+        "idle child should not have running status re-announced"
+    );
 }

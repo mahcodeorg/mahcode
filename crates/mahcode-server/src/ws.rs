@@ -34,7 +34,7 @@ use tracing::{debug, warn};
 
 use crate::AppState;
 use crate::permissions::PermissionPrompt;
-use mahcode_core::{MessageId, SessionId, SystemEvent};
+use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent};
 
 // ---------------------------------------------------------------------------
 // Wire protocol
@@ -486,6 +486,19 @@ fn process_command(
                         *session_id,
                     )),
                 );
+                for child_id in child_sessions.iter() {
+                    if let Ok(Some(child)) = state.db.get_session(child_id)
+                        && child.status == SessionStatus::Running
+                    {
+                        send_json(
+                            out_tx,
+                            ServerMessage::Event(SystemEvent::SessionStatusChanged {
+                                session_id: *child_id,
+                                status: SessionStatus::Running,
+                            }),
+                        );
+                    }
+                }
             }
         }
         ClientCommand::Cancel { session_id } => {

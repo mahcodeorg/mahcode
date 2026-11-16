@@ -9,6 +9,7 @@ import {
   initialSessionState,
   SUBAGENT_TOOLS,
   type ChildLink,
+  type ChildStatus,
   type SessionViewState,
   type ToolCard,
   type TranscriptItem,
@@ -117,14 +118,20 @@ export function hydrateSession(
       if (foregroundId) {
         // Foreground spawns: the daemon links the child by its initial prompt.
         const live = previous.subagents[foregroundId];
+        const status: ChildStatus = call.is_error
+          ? 'failed'
+          : call.result == null && (live?.status === 'running' || session?.status === 'running')
+            ? 'running'
+            : 'completed';
         const link: ChildLink = {
           ...live,
           sessionId: foregroundId,
           agent: live?.agent ?? agentFromArgs(call.arguments),
-          status: call.is_error ? 'failed' : 'completed',
+          status,
           durationMs: call.duration_ms ?? undefined,
         };
         card.child = link;
+        card.completed = status !== 'running';
         subagents[foregroundId] = link;
       }
       if (childId) {

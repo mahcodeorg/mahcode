@@ -172,17 +172,71 @@ describe('child status events', () => {
     expect(s.running).toBe(false);
   });
 
-  it('ignores running and unrelated session status events', () => {
+  it('ignores unrelated session status events', () => {
     let s = spawnForeground();
     s = run(
       [
         { type: 'session_status_changed', session_id: CHILD, status: 'running' },
         { type: 'session_status_changed', session_id: OTHER, status: 'idle' },
+        { type: 'session_status_changed', session_id: OTHER, status: 'running' },
       ],
       s,
     );
     expect(subagentEntries(s.items)[0]!.state).toBe('running');
     expect(s.subagents[OTHER]).toBeUndefined();
+  });
+
+  it('revives a hydrated unknown or completed subagent card when child status becomes running', () => {
+    const base = { session_id: S, thinking: null, token_usage: null, created_at: '2026-01-01T00:00:00Z' };
+    const bgMessages: MessageRecord[] = [
+      {
+        ...base,
+        id: 'm2',
+        role: 'assistant',
+        content: '',
+        tool_calls: [{
+          id: 'c1',
+          session_id: S,
+          message_id: 'm2',
+          tool_name: 'spawn_agent',
+          arguments: { agent: 'coder' },
+          result: JSON.stringify({ status: 'spawned', mode: 'background', child_session_id: CHILD }),
+          is_error: false,
+          duration_ms: 3,
+          created_at: base.created_at,
+        }],
+      },
+    ];
+    let bg = sessionReducer(initialSessionState(S), {
+      type: 'hydrate',
+      messages: bgMessages,
+      now: 50,
+      session: { id: S, project_id: 'p', parent_session_id: null, agent: 'Code', title: null, status: 'idle', created_at: '', updated_at: '' },
+    });
+    expect(bg.subagents[CHILD]!.status).toBe('unknown');
+    expect(assistants(bg)[0]!.tools[0]!.completed).toBe(true);
+
+    bg = run([{ type: 'session_status_changed', session_id: CHILD, status: 'running' }], bg);
+    expect(bg.subagents[CHILD]).toMatchObject({ status: 'running', startedAt: 1000, endedAt: undefined });
+    expect(assistants(bg)[0]!.tools[0]).toMatchObject({
+      completed: false,
+      isError: false,
+      child: { sessionId: CHILD, status: 'running' },
+    });
+
+    // Also revives a completed subagent card back to running.
+    let fg = spawnForeground();
+    fg = run([{ type: 'session_status_changed', session_id: CHILD, status: 'completed' }], fg);
+    expect(fg.subagents[CHILD]!.status).toBe('completed');
+    expect(assistants(fg)[0]!.tools[0]!.completed).toBe(true);
+
+    fg = run([{ type: 'session_status_changed', session_id: CHILD, status: 'running' }], fg);
+    expect(fg.subagents[CHILD]).toMatchObject({ status: 'running', endedAt: undefined });
+    expect(assistants(fg)[0]!.tools[0]).toMatchObject({
+      completed: false,
+      isError: false,
+      child: { sessionId: CHILD, status: 'running' },
+    });
   });
 
   it('does not overwrite a reported completion', () => {
@@ -290,6 +344,39 @@ describe('hydrate', () => {
     });
     expect(s.running).toBe(true);
     expect(s.turnStartedAt).toBe(Date.parse('2026-01-01T00:00:00Z'));
+  });
+
+  it('preserves running state for in-flight foreground subagent calls with null result', () => {
+    const fgMessages: MessageRecord[] = [
+      {
+        ...base,
+        id: 'm2',
+        role: 'assistant',
+        content: '',
+        tool_calls: [{
+          id: 'c1',
+          session_id: S,
+          message_id: 'm2',
+          tool_name: 'subagent',
+          arguments: { agent: 'reviewer' },
+          result: null,
+          is_error: false,
+          duration_ms: null,
+          child_session_id: CHILD,
+          created_at: base.created_at,
+        }],
+      },
+    ];
+    const s = sessionReducer(initialSessionState(S), {
+      type: 'hydrate',
+      messages: fgMessages,
+      now: 99,
+      session: { id: S, project_id: 'p', parent_session_id: null, agent: 'Code', title: null, status: 'running', created_at: '', updated_at: '' },
+    });
+    const card = assistants(s)[0]!.tools[0]!;
+    expect(card.completed).toBe(false);
+    expect(card.child).toMatchObject({ sessionId: CHILD, status: 'running', agent: 'reviewer' });
+    expect(s.subagents[CHILD]).toMatchObject({ sessionId: CHILD, status: 'running' });
   });
 });
 
