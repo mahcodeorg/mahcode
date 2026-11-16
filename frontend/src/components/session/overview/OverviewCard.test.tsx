@@ -122,7 +122,7 @@ describe('OverviewCard', () => {
               description: 'You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours.',
               window: 'weekly',
               remainingFraction: 0.62386996,
-              resetTime: '2026-11-21T14:45:20Z',
+              resetTime: new Date(Date.now() + (5 * 24 + 17) * 3_600_000 + 30_000).toISOString(),
             },
             {
               bucketId: 'gemini-5h',
@@ -130,7 +130,7 @@ describe('OverviewCard', () => {
               description: '...refresh in 1 hour, 38 minutes.',
               window: '5h',
               remainingFraction: 0.19619854,
-              resetTime: '2026-11-15T22:47:13Z',
+              resetTime: new Date(Date.now() + 98 * 60_000 + 30_000).toISOString(),
             },
           ],
         },
@@ -149,15 +149,25 @@ describe('OverviewCard', () => {
       expect(html).not.toContain('Couldn’t');
     });
 
-    it('shows per-bucket rows for an antigravity model', () => {
+    it('shows condensed line bars and compact reset times for an antigravity model', () => {
       const html = render(antigravityData(quotaSnapshot()));
       expect(html).toContain('Antigravity quota');
       expect(html).toContain('Gemini Models');
-      expect(html).toContain('Weekly Limit Remaining');
-      expect(html).toContain('Five Hour Limit Remaining');
-      expect(html).toContain('You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours.');
+      expect(html).toContain('>Weekly<');
+      expect(html).toContain('>5-hour<');
+      expect(html).toContain('5d 17h');
+      expect(html).toContain('1h 38m');
       expect(html).toContain('62%');
       expect(html).toContain('20%');
+      expect(html).toContain('role="progressbar"');
+      expect(html).toContain('aria-valuenow="62"');
+      expect(html).toContain('aria-valuenow="20"');
+      expect(html).toContain('aria-label="Weekly Limit Remaining"');
+      expect(html).toContain('aria-label="Five Hour Limit Remaining"');
+      expect(html).toContain('title="You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours."');
+      expect(html).not.toContain('>You have used some of your weekly limit');
+      expect(html).not.toContain('>...refresh in 1 hour, 38 minutes.<');
+      expect(html).not.toContain('<svg width="16" height="16"');
       expect(html).not.toContain('cached');
     });
 

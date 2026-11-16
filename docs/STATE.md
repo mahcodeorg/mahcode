@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.19 delivered (2026-11-16). Fixed subagent spinners freezing on session switch + sidebar running spinner.
-**Working tree:** clean on `main` (Phase 11 Unit 19).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 60 files / 456 tests pass · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 11 — Unit 11.20 delivered (2026-11-16). Condensed Antigravity quota meter with slim line bars and compact refresh time.
+**Working tree:** clean on `main` (Phase 11 Unit 20).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 60 files / 469 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.20 — Condensed Antigravity quota meter (line bars + refresh time)
+- `frontend/src/session/quotaModel.ts`: added `formatResetIn` (`5d 6h`, `4h 50m`, `12m`, `<1m`, `now`) and `resetIn` on `QuotaRow`.
+- `frontend/src/components/session/overview/QuotaSection.tsx`: replaced circular `Ring` SVGs with slim `h-1` horizontal `LineBar` progress bars (`role="progressbar"`), removed verbose multi-line descriptions (kept in `title` tooltip), and condensed each bucket to `label` + `resetIn` + `percent` over the bar; removed post-early-return `useMemo`.
+- Gates: frontend `npm test` (60 files / 469 tests) and `npm run build` pass.
 
 ### Unit 11.19 — Fix subagent spinners freezing on session switch + sidebar running spinner
 - `crates/mahcode-server/src/ws.rs`: on `ClientCommand::Subscribe`, re-emits `SystemEvent::SessionStatusChanged { session_id, status: Running }` for any currently-running descendant sessions right after `Subscribed`.

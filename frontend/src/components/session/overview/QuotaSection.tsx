@@ -1,61 +1,45 @@
 import { clsx } from 'clsx';
-import { useMemo } from 'react';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
 import { AntigravityIcon } from '../../../components/ui/AntigravityIcon';
 import { OverviewRow } from './parts';
 import { quotaRows, type QuotaRow } from '../../../session/quotaModel';
 
-const TONE_COLOR: Record<QuotaRow['tone'], string> = {
-  good: 'stroke-success',
-  warn: 'stroke-warn',
-  low: 'stroke-danger',
+const TONE_BG: Record<QuotaRow['tone'], string> = {
+  good: 'bg-success',
+  warn: 'bg-warn',
+  low: 'bg-danger',
 };
 
-/** Compact ring gauge (SVG circle with stroke-dasharray) colored by remaining fraction. */
-function Ring({ fraction, tone }: { fraction: number; tone: QuotaRow['tone'] }) {
-  const size = 16;
-  const r = size / 2 - 2;
-  const c = 2 * Math.PI * r;
-  const filled = Math.min(1, Math.max(0, fraction)) * c;
-  const mid = size / 2;
+/** Slim horizontal progress bar colored by remaining fraction. */
+function LineBar({ fraction, tone, label }: { fraction: number; tone: QuotaRow['tone']; label: string }) {
+  const pct = Math.round(Math.min(1, Math.max(0, fraction)) * 100);
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0">
-      <circle cx={mid} cy={mid} r={r} fill="none" strokeWidth={2} className="stroke-border/50" />
-      <circle
-        cx={mid}
-        cy={mid}
-        r={r}
-        fill="none"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeDasharray={`${filled} ${c}`}
-        transform={`rotate(-90 ${mid} ${mid})`}
-        className={clsx(TONE_COLOR[tone], 'transition-[stroke-dasharray] duration-300')}
+    <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-border/50">
+      <div
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label}
+        style={{ width: `${pct}%` }}
+        className={clsx('h-full rounded-full transition-[width] duration-300', TONE_BG[tone])}
       />
-    </svg>
+    </div>
   );
 }
 
 function BucketRow({ row }: { row: QuotaRow }) {
   return (
-    <li className="px-2.5 pt-0.5 pb-1">
-      <div className="flex items-start gap-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-medium text-fg truncate" title={row.displayName}>
-            {row.displayName}
-          </div>
-          {row.description && (
-            <div className="text-[11px] leading-[16px] text-muted" title={row.description}>
-              {row.description}
-            </div>
-          )}
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-0.5">
+    <div className="py-0.5" title={row.description ?? row.displayName}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 truncate text-[11px] font-medium text-fg">{row.label}</span>
+        <span className="flex shrink-0 items-baseline gap-1.5">
+          {row.resetIn && <span className="text-[10px] tabular-nums text-muted">{row.resetIn}</span>}
           <span className="text-[11px] font-mono tabular-nums text-fg">{row.percent}</span>
-          <Ring fraction={row.fraction} tone={row.tone} />
-        </div>
+        </span>
       </div>
-    </li>
+      <LineBar fraction={row.fraction} tone={row.tone} label={row.displayName} />
+    </div>
   );
 }
 
@@ -71,10 +55,7 @@ interface QuotaSectionProps {
 export function QuotaSection({ snapshot, stale }: QuotaSectionProps) {
   if (!snapshot?.available || snapshot.groups.length === 0) return null;
 
-  const meta = useMemo(() => {
-    if (stale) return <span className="text-[11px] text-muted">cached</span>;
-    return <span className="text-[11px] text-muted">fresh</span>;
-  }, [stale]);
+  const meta = <span className="text-[11px] text-muted">{stale ? 'cached' : 'fresh'}</span>;
 
   return (
     <div>
@@ -84,7 +65,7 @@ export function QuotaSection({ snapshot, stale }: QuotaSectionProps) {
           const rows = quotaRows({ groups: [group] });
           if (rows.length === 0) return null;
           return (
-            <li key={group.displayName} className="px-2.5 pt-0.5 pb-0.5">
+            <li key={group.displayName} className="px-2.5 py-0.5">
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-faint">
                 {group.displayName}
               </span>

@@ -3,6 +3,7 @@ import type { AntigravityGroup } from '../api/types';
 import {
   bucketLabel,
   bucketTone,
+  formatResetIn,
   isAntigravityModel,
   quotaRows,
   type QuotaRow,
@@ -55,8 +56,31 @@ describe('quotaModel', () => {
     });
   });
 
+  describe('formatResetIn', () => {
+    const now = Date.parse('2026-11-16T12:00:00Z');
+
+    it.each([
+      [null, null],
+      [undefined, null],
+      ['', null],
+      ['not-a-date', null],
+      ['2026-11-16T12:00:00Z', 'now'],
+      ['2026-11-16T11:55:00Z', 'now'],
+      ['2026-11-16T12:00:30Z', '<1m'],
+      ['2026-11-16T12:01:00Z', '1m'],
+      ['2026-11-16T12:45:00Z', '45m'],
+      ['2026-11-16T13:00:00Z', '1h'],
+      ['2026-11-16T13:38:00Z', '1h 38m'],
+      ['2026-11-18T12:00:00Z', '2d'],
+      ['2026-11-22T05:00:00Z', '5d 17h'],
+    ])('formats %s -> %s', (resetTime, expected) => {
+      expect(formatResetIn(resetTime, now)).toBe(expected);
+    });
+  });
+
   describe('quotaRows', () => {
     it('maps groups and buckets to rows, skipping empty groups', () => {
+      const now = Date.parse('2026-11-16T12:00:00Z');
       const rows: QuotaRow[] = quotaRows(
         snap([
           group('Gemini Models', [
@@ -66,7 +90,7 @@ describe('quotaModel', () => {
               description: 'You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours.',
               window: 'weekly',
               remainingFraction: 0.6238,
-              resetTime: new Date(Date.now() + 5 * 24 * 60 * 60_000).toISOString(),
+              resetTime: '2026-11-21T12:00:00Z',
             },
             {
               bucketId: 'gemini-5h',
@@ -74,11 +98,12 @@ describe('quotaModel', () => {
               description: '...refresh in 1 hour, 38 minutes.',
               window: '5h',
               remainingFraction: 0.1962,
-              resetTime: new Date(Date.now() + 98 * 60_000).toISOString(),
+              resetTime: '2026-11-16T13:38:00Z',
             },
           ]),
           group('Empty Group', []),
         ]),
+        now,
       );
       expect(rows).toHaveLength(2);
       expect(rows[0]).toMatchObject({
@@ -88,6 +113,7 @@ describe('quotaModel', () => {
         fraction: 0.6238,
         percent: '62%',
         tone: 'good',
+        resetIn: '5d',
       });
       expect(rows[1]).toMatchObject({
         group: 'Gemini Models',
@@ -96,6 +122,7 @@ describe('quotaModel', () => {
         fraction: 0.1962,
         percent: '20%',
         tone: 'low',
+        resetIn: '1h 38m',
       });
     });
 

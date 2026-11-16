@@ -21,6 +21,36 @@ export interface QuotaRow {
   fraction: number; // 0..1
   percent: string; // "62%"
   tone: 'good' | 'warn' | 'low';
+  /** Compact relative time until reset (e.g. "5d 17h", "1h 38m", "now"), or null if invalid. */
+  resetIn: string | null;
+}
+
+const MS_PER_MIN = 60_000;
+const MINS_PER_HOUR = 60;
+const MINS_PER_DAY = 24 * MINS_PER_HOUR;
+
+/** Formats an ISO reset timestamp into a compact relative duration (e.g. "5d 17h", "1h 38m", "now"). */
+export function formatResetIn(resetTime: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!resetTime) return null;
+  const targetMs = Date.parse(resetTime);
+  if (!Number.isFinite(targetMs)) return null;
+
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return 'now';
+  if (diffMs < MS_PER_MIN) return '<1m';
+
+  const totalMins = Math.floor(diffMs / MS_PER_MIN);
+  if (totalMins >= MINS_PER_DAY) {
+    const days = Math.floor(totalMins / MINS_PER_DAY);
+    const hours = Math.floor((totalMins % MINS_PER_DAY) / MINS_PER_HOUR);
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (totalMins >= MINS_PER_HOUR) {
+    const hours = Math.floor(totalMins / MINS_PER_HOUR);
+    const mins = totalMins % MINS_PER_HOUR;
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return `${totalMins}m`;
 }
 
 /** True when `modelId` is an Antigravity model (provider/origin `antigravity` / `agy`). */
@@ -45,7 +75,7 @@ export function bucketLabel(windowValue: string): string {
 }
 
 /** Maps a snapshot to per-bucket display rows, skipping groups with no buckets. */
-export function quotaRows(snapshot: { groups: AntigravityGroup[] }): QuotaRow[] {
+export function quotaRows(snapshot: { groups: AntigravityGroup[] }, nowMs = Date.now()): QuotaRow[] {
   const rows: QuotaRow[] = [];
   for (const group of snapshot.groups) {
     if (!group.buckets || group.buckets.length === 0) continue;
@@ -59,6 +89,7 @@ export function quotaRows(snapshot: { groups: AntigravityGroup[] }): QuotaRow[] 
         fraction,
         percent: `${Math.round(fraction * 100)}%`,
         tone: bucketTone(fraction),
+        resetIn: formatResetIn(bucket.resetTime, nowMs),
       });
     }
   }
