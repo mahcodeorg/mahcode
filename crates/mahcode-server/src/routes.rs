@@ -710,12 +710,11 @@ pub struct ModelRefreshResult {
     pub warning: Option<String>,
 }
 
-/// `POST /api/models/refresh` — refresh discovered chat models from configured gateway providers.
+/// `POST /api/models/refresh` — refresh discovered chat models (gateways plus local CLI engines).
 async fn refresh_models(
     State(state): State<AppState>,
 ) -> Result<Json<ModelRefreshResult>, ServerError> {
-    let discovered: BTreeMap<String, DiscoveredModel> =
-        crate::model_cache::discover_configured_gateway_models().await;
+    let discovered: BTreeMap<String, DiscoveredModel> = crate::model_cache::run_discovery().await;
     let count = discovered.len();
     *state
         .discovered_models

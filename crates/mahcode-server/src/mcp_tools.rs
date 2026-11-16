@@ -728,7 +728,7 @@ pub fn handle_register_model(
     // Trigger background discovery refresh
     let refresh_state = state.clone();
     tokio::spawn(async move {
-        let discovered = crate::model_cache::discover_configured_gateway_models().await;
+        let discovered = crate::model_cache::run_discovery().await;
         if !discovered.is_empty() {
             let mut guard = refresh_state
                 .discovered_models

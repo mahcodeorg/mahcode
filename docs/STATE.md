@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.25 delivered (2026-11-16). Claude Code (`claude-code/*`) runs as an external engine with live inline subagents, on the same framework as Antigravity.
-**Working tree:** clean on `main` (Phase 11 Unit 25).
+**Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
+**Working tree:** clean on `main` (Phase 11 Unit 26).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 62 files / 475 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
