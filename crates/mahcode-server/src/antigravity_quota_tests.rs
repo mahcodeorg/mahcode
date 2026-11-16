@@ -83,6 +83,89 @@ async fn resolve_real_port_with_impossible_pid_returns_none() {
 }
 
 // ---------------------------------------------------------------------------
+// parse_lsof_listen_ports
+// ---------------------------------------------------------------------------
+
+#[test]
+fn parse_lsof_listen_ports_returns_first_loopback_port() {
+    let output = "\
+p97940
+f7
+PTCP
+n127.0.0.1:59555
+f8
+PTCP
+n127.0.0.1:59556
+f9
+PTCP
+n127.0.0.1:59581
+";
+    assert_eq!(parse_lsof_listen_ports(output, 97940), Some(59555));
+}
+
+#[test]
+fn parse_lsof_listen_ports_skips_other_pids_and_non_socket_lines() {
+    let output = "\
+p11111
+f5
+PTCP
+n127.0.0.1:44444
+p97940
+fcwd
+n/
+ftxt
+n/Applications/Antigravity.app/Contents/Resources/bin/language_server
+f0
+n->(none)
+f3
+ncount=0, state=0xa
+f7
+PTCP
+n127.0.0.1:59555
+";
+    assert_eq!(parse_lsof_listen_ports(output, 97940), Some(59555));
+}
+
+#[test]
+fn parse_lsof_listen_ports_prefers_ipv4_loopback_over_wildcard() {
+    let output = "\
+p97940
+f6
+PTCP
+n*:50553
+f7
+PTCP
+n127.0.0.1:59555
+";
+    assert_eq!(parse_lsof_listen_ports(output, 97940), Some(59555));
+}
+
+#[test]
+fn parse_lsof_listen_ports_treats_ipv6_loopback_as_loopback() {
+    let output = "\
+p97940
+f6
+PTCP
+n*:50553
+f7
+PTCP
+n[::1]:6985
+";
+    assert_eq!(parse_lsof_listen_ports(output, 97940), Some(6985));
+}
+
+#[test]
+fn parse_lsof_listen_ports_falls_back_to_wildcard_when_no_loopback() {
+    let output = "\
+p97940
+f6
+PTCP
+n*:50553
+";
+    assert_eq!(parse_lsof_listen_ports(output, 97940), Some(50553));
+}
+
+// ---------------------------------------------------------------------------
 // JSON deserialization of real response shape
 // ---------------------------------------------------------------------------
 
@@ -218,8 +301,24 @@ fn deserialize_tolerates_missing_fields() {
 // Cache TTL / stale logic
 // ---------------------------------------------------------------------------
 
+struct OfflineSource;
+
+impl QuotaSource for OfflineSource {
+    fn discover(&self) -> BoxFuture<'_, Option<DiscoveredServer>> {
+        Box::pin(async { None })
+    }
+
+    fn fetch<'a>(
+        &'a self,
+        _port: u16,
+        _csrf: &'a str,
+    ) -> BoxFuture<'a, Result<QuotaSummary, QuotaError>> {
+        Box::pin(async { Err(QuotaError::Client("offline test".into())) })
+    }
+}
+
 fn make_cache_at(now: DateTime<Utc>) -> AntigravityQuotaCache {
-    AntigravityQuotaCache::with_clock(FakeClock(now))
+    AntigravityQuotaCache::with_clock_and_source(FakeClock(now), OfflineSource)
 }
 
 #[tokio::test]
@@ -258,7 +357,7 @@ async fn cache_allows_retry_after_failed_discovery_window() {
     let _ = cache.get().await; // records attempt at base
     // A fresh cache at a later time (past the 30s window) again attempts discovery
     // and fails offline (no server), returning an error.
-    let cache2 = AntigravityQuotaCache::with_clock(FakeClock(base + Duration::from_secs(31)));
+    let cache2 = make_cache_at(base + Duration::from_secs(31));
     let snapshot = cache2.get().await;
     assert!(!snapshot.available);
     assert!(snapshot.error.is_some());

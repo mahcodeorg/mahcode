@@ -73,11 +73,12 @@ async fn resolve_real_port(pid: u32) -> Option<u16> {
     resolve_real_port_linux(pid).await
 }
 
-/// macOS: parse `lsof -nP -iTCP -sTCP:LISTEN -p <pid> -FpPn`.
+/// macOS: parse `lsof -nP -a -iTCP -sTCP:LISTEN -p <pid> -FpPn`.
 async fn resolve_real_port_macos(pid: u32) -> Option<u16> {
     let output = tokio::process::Command::new("lsof")
         .args([
             "-nP",
+            "-a",
             "-iTCP",
             "-sTCP:LISTEN",
             "-p",
@@ -88,8 +89,13 @@ async fn resolve_real_port_macos(pid: u32) -> Option<u16> {
         .await
         .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
+    parse_lsof_listen_ports(&text, pid)
+}
+
+/// Parse `lsof -FpPn` output for TCP LISTEN ports belonging to `pid`.
+pub(crate) fn parse_lsof_listen_ports(text: &str, pid: u32) -> Option<u16> {
     let mut current_pid: Option<u32> = None;
-    let mut ports: Vec<u16> = Vec::new();
+    let mut ports: Vec<(bool, u16)> = Vec::new();
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix('p') {
             current_pid = rest.parse().ok();
@@ -104,11 +110,14 @@ async fn resolve_real_port_macos(pid: u32) -> Option<u16> {
                 continue;
             }
             // `n` records look like `127.0.0.1:59555`, `[::1]:6985`, or `*:50553`.
-            let port_str = rest.rsplit_once(':')?.1;
-            if let Ok(port) = port_str.parse::<u16>() {
-                if port != 0 {
-                    ports.push(port);
-                }
+            // Non-socket records (e.g. `n/`, `n->(none)`) lack `:` and must be skipped.
+            let Some((host, port_str)) = rest.rsplit_once(':') else {
+                continue;
+            };
+            if let Ok(port) = port_str.parse::<u16>()
+                && port != 0
+            {
+                ports.push((is_loopback_host(host), port));
             }
         }
     }
@@ -123,7 +132,7 @@ async fn resolve_real_port_linux(pid: u32) -> Option<u16> {
         .await
         .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut ports: Vec<u16> = Vec::new();
+    let mut ports: Vec<(bool, u16)> = Vec::new();
     for line in text.lines() {
         // `ss -ltnp` example: `LISTEN 0 127.0.0.1:59555 0.0.0.0:* users:(("language_server",pid=97940,fd=7))`
         if !line.contains(&format!("pid={pid}")) {
@@ -135,26 +144,34 @@ async fn resolve_real_port_linux(pid: u32) -> Option<u16> {
         for _ in 0..4 {
             local_addr = fields.next();
         }
-        let addr = local_addr?;
-        let port_str = addr.rsplit_once(':')?.1;
+        let Some(addr) = local_addr else {
+            continue;
+        };
+        let Some((host, port_str)) = addr.rsplit_once(':') else {
+            continue;
+        };
         // Strip any trailing `)` or characters after the port.
         let port_str = port_str.trim_end_matches(|c: char| !c.is_ascii_digit());
-        if let Ok(port) = port_str.parse::<u16>() {
-            if port != 0 {
-                ports.push(port);
-            }
+        if let Ok(port) = port_str.parse::<u16>()
+            && port != 0
+        {
+            ports.push((is_loopback_host(host), port));
         }
     }
     prefer_loopback(ports)
 }
 
-/// Prefer a loopback listener (`127.0.0.1` or `[::1]`), fall back to any.
-fn prefer_loopback(ports: Vec<u16>) -> Option<u16> {
-    if ports.is_empty() {
-        return None;
-    }
-    // `ports` lost address info, so just return the first non-zero port.
-    ports.into_iter().next()
+fn is_loopback_host(host: &str) -> bool {
+    host == "127.0.0.1" || host == "[::1]" || host == "::1"
+}
+
+/// Prefer a loopback listener (`127.0.0.1` or `[::1]`), fall back to the first non-zero port.
+fn prefer_loopback(candidates: Vec<(bool, u16)>) -> Option<u16> {
+    candidates
+        .iter()
+        .find(|(is_loopback, _)| *is_loopback)
+        .or_else(|| candidates.first())
+        .map(|(_, port)| *port)
 }
 
 /// Discover the Antigravity `language_server` and return its real port + CSRF.
@@ -355,6 +372,35 @@ struct CacheInner {
     last_discovery_attempt: Option<DateTime<Utc>>,
 }
 
+pub(crate) type BoxFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+pub(crate) trait QuotaSource: Send + Sync {
+    fn discover(&self) -> BoxFuture<'_, Option<DiscoveredServer>>;
+    fn fetch<'a>(
+        &'a self,
+        port: u16,
+        csrf: &'a str,
+    ) -> BoxFuture<'a, Result<QuotaSummary, QuotaError>>;
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RealQuotaSource;
+
+impl QuotaSource for RealQuotaSource {
+    fn discover(&self) -> BoxFuture<'_, Option<DiscoveredServer>> {
+        Box::pin(discover_language_server())
+    }
+
+    fn fetch<'a>(
+        &'a self,
+        port: u16,
+        csrf: &'a str,
+    ) -> BoxFuture<'a, Result<QuotaSummary, QuotaError>> {
+        Box::pin(fetch_quota_summary(port, csrf))
+    }
+}
+
 /// In-process, account-wide quota cache with a 60s TTL.
 ///
 /// On a successful fetch the value is cached and returned fresh. On a failed
@@ -365,6 +411,7 @@ struct CacheInner {
 pub struct AntigravityQuotaCache {
     inner: Arc<tokio::sync::Mutex<CacheInner>>,
     clock: Arc<dyn Clock>,
+    source: Arc<dyn QuotaSource>,
 }
 
 impl AntigravityQuotaCache {
@@ -373,6 +420,13 @@ impl AntigravityQuotaCache {
     }
 
     pub(crate) fn with_clock(clock: impl Clock + 'static) -> Self {
+        Self::with_clock_and_source(clock, RealQuotaSource)
+    }
+
+    pub(crate) fn with_clock_and_source(
+        clock: impl Clock + 'static,
+        source: impl QuotaSource + 'static,
+    ) -> Self {
         Self {
             inner: Arc::new(tokio::sync::Mutex::new(CacheInner {
                 last_good: None,
@@ -381,6 +435,7 @@ impl AntigravityQuotaCache {
                 last_discovery_attempt: None,
             })),
             clock: Arc::new(clock),
+            source: Arc::new(source),
         }
     }
 
@@ -414,7 +469,7 @@ impl AntigravityQuotaCache {
         inner.last_discovery_attempt = Some(now);
 
         // Attempt discovery + fetch while holding the lock (one concurrent request).
-        let (port, csrf) = match discover_language_server().await {
+        let (port, csrf) = match self.source.discover().await {
             Some(s) => s,
             None => {
                 let err = "no Antigravity language_server process found".to_string();
@@ -423,7 +478,7 @@ impl AntigravityQuotaCache {
             }
         };
 
-        match fetch_quota_summary(port, &csrf).await {
+        match self.source.fetch(port, &csrf).await {
             Ok(summary) => {
                 let fetched_at = now;
                 inner.last_good = Some(summary.clone());

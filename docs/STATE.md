@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.16 delivered (2026-11-15). Cross-device session model hydration & validation.
-**Working tree:** clean on `main` at `2f495c9` (fix(frontend): cross-device session model effort normalization, Phase 11 Unit 16).
-**Latest gates (2026-11-15):** `cargo check --workspace` clean · `cargo test --workspace` (1,300+ tests) pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 58 files / 424 tests pass · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 11 — Unit 11.18 delivered (2026-11-16). Fixed macOS Antigravity `language_server` port discovery in quota meter.
+**Working tree:** clean on `main` (Phase 11 Unit 18).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -37,7 +37,11 @@
 
 ---
 
-## 3. Recent Iterations (Phase 11, 2026-11-15)
+## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.18 — Fix macOS Antigravity `language_server` port discovery in quota meter
+- `crates/mahcode-server/src/antigravity_quota.rs`: `resolve_real_port_macos` now passes `-a` to `lsof` (`-nP -a -iTCP -sTCP:LISTEN -p <pid> -FpPn`) so filters are AND'd instead of OR'd; extracted `parse_lsof_listen_ports` which skips non-socket `n` records (e.g. `n/`, `n->(none)`) instead of aborting via `?`, and prefers loopback (`127.0.0.1` / `[::1]`) listeners over wildcard/other hosts; added `QuotaSource` trait so offline cache tests in `antigravity_quota_tests.rs` remain deterministic when a live `language_server` is running.
+- Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` all pass.
 
 ### Unit 11.16 — Cross-device session model hydration & validation
 - `frontend/src/components/session/SessionView.tsx`: `pickDefaultModel`'s `isAvailable` now parses effort suffixes (`parseModelEffort(id).baseId`), so a session stored with `opencode-go/glm-5.3-flash#high` no longer gets rejected on other devices (Android previously fell back to its own local default). `modelInfo`/`modelWindow` resolve base IDs too; `ModelPicker.tsx` `shortModelName` checks the base model.
