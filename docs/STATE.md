@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 11 Unit 27).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 62 files / 484 tests pass · all `.rs` files < 1,000 lines.
+**Working tree:** clean on `main` (Phase 11 Unit 28).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 65 files / 510 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,13 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.28 — Native tool cards for Claude Code / Antigravity tool calls
+- Root cause: external engines keep their own tool vocabulary (Claude `Edit`/`Write`/`MultiEdit`/`Bash`/`Read`…, AG `edit_file`/`replace_file_content`/`write_to_file`/`write_file`/`run_command`/`view_file`/`read_file`/`grep_search`/`find_by_name`/`list_dir`…, PascalCase args) while card/label selection keyed on lowercase mahcode names → generic JSON cards, no diffs, overview "No edits yet".
+- Frontend `tools/canonical.ts`: `canonicalTool(name, args)` maps names + argument keys to mahcode shape (idempotent, unknown passthrough); applied in `selectRenderer`, `toolSummary`, `quietLabel`, overview change stats, activity subject. Expanded generic view still shows raw args. Works on persisted history (no data migration).
+- TUI `widgets/tool_canonical.rs`: same mapping applied at all four `ToolCardState` construction sites (live events, subagent modal, CLI history hydration ×2); multi-edits flattened into one `edit` (TUI diff card takes one old/new pair).
+- Caveat: `Write`/`write_to_file` over an existing file renders as all-added (no prior content), same as native `write`.
+- Tests: `canonical.test.ts` (web, Claude + AG cards/labels), `tool_canonical_tests.rs` (9, incl. TUI render of AG edit diff and Claude write panel).
 
 ### Unit 11.27 — Claude subscription quota meter
 - New `mahcode-server::claude_quota`: reads Claude Code OAuth token (macOS Keychain `Claude Code-credentials`, else `$CLAUDE_CONFIG_DIR|~/.claude/.credentials.json`), calls `GET api.anthropic.com/api/oauth/usage` (`anthropic-beta: oauth-2025-04-20`), maps `limits[]` → `QuotaSummary` groups ("All models": 5-hour + Weekly; "<Model> only" for scoped weekly). Token never logged/refreshed; expired → unavailable. 60s TTL, stale-on-error, 30s failure backoff. Route `GET /api/claude/quota` (process-wide `OnceLock` cache, no `AppState` churn).

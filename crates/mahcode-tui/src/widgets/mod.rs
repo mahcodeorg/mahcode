@@ -20,6 +20,7 @@ pub mod input;
 pub mod skills;
 mod terminal_text;
 pub mod thinking;
+pub mod tool_canonical;
 pub mod tool_card;
 pub mod transcript;
 
@@ -32,5 +33,6 @@ pub use commands::{
 pub use input::{InputState, InputWidget};
 pub use skills::{SkillSuggestion, SkillSuggestionState, SkillSuggestionsWidget, filter_skills};
 pub use thinking::{ThinkingState, ThinkingWidget};
+pub use tool_canonical::canonical_tool;
 pub use tool_card::{ToolCardState, ToolCardWidget};
 pub use transcript::{TranscriptItem, TranscriptState, TranscriptWidget};

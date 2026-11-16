@@ -74,8 +74,8 @@ function displayName(name: string): string {
 }
 
 function toolSubject(card: ToolCard): string {
-  const name = card.name.toLowerCase();
-  const subject = quietLabel(name, card.args, true).subject || summarizeToolArgs(card.args, 72);
+  // quietLabel canonicalizes engine names (Bash, edit_file, …) itself.
+  const subject = quietLabel(card.name, card.args, true).subject || summarizeToolArgs(card.args, 72);
   return subject.length > 72 ? `${subject.slice(0, 71)}…` : subject;
 }
 

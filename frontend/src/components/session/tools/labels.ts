@@ -3,6 +3,7 @@
 
 import { summarizeToolArgs } from '../../../lib/format';
 import { argPath, parseArgs, shortPath } from './fileChanges';
+import { canonicalTool } from './canonical';
 import { toolSummary } from './registry';
 
 export interface QuietLabel {
@@ -85,7 +86,8 @@ function subjectFor(name: string, args: unknown): string {
 }
 
 /** Label for a quiet tool row. Unknown tools show their raw name as the verb. */
-export function quietLabel(name: string, args: unknown, running: boolean): QuietLabel {
+export function quietLabel(rawName: string, rawArgs: unknown, running: boolean): QuietLabel {
+  const { name, args } = canonicalTool(rawName, rawArgs);
   const verbs = VERBS[name];
   const verb = verbs ? verbs[running ? 1 : 0] : name;
   const subject = verbs ? subjectFor(name, args) : summarizeToolArgs(args);

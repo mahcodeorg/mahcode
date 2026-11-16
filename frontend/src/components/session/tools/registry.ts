@@ -2,6 +2,7 @@
 
 import { summarizeToolArgs } from '../../../lib/format';
 import { SUBAGENT_TOOLS } from '../../../session/state';
+import { canonicalTool } from './canonical';
 import { argPath, parseArgs, toolDiffFor, type ToolDiff } from './fileChanges';
 
 export type ToolRenderer = { kind: 'diff'; diff: ToolDiff } | { kind: 'shell'; command: string } | { kind: 'generic' };
@@ -9,8 +10,9 @@ export type ToolRenderer = { kind: 'diff'; diff: ToolDiff } | { kind: 'shell'; c
 const SHELL_TOOLS = new Set(['shell', 'bash']);
 
 /** Picks the body renderer for a tool call; anything unrecognized uses the generic JSON view. */
-export function selectRenderer(name: string, args: unknown): ToolRenderer {
-  if (SUBAGENT_TOOLS.has(name)) return { kind: 'generic' };
+export function selectRenderer(rawName: string, rawArgs: unknown): ToolRenderer {
+  if (SUBAGENT_TOOLS.has(rawName)) return { kind: 'generic' };
+  const { name, args } = canonicalTool(rawName, rawArgs);
   const diff = toolDiffFor(name, args);
   if (diff) return { kind: 'diff', diff };
   if (SHELL_TOOLS.has(name)) {
@@ -25,7 +27,8 @@ function num(value: unknown): number | null {
 }
 
 /** One-line header summary; read/grep/glob get richer labels than the generic key scan. */
-export function toolSummary(name: string, args: unknown): string {
+export function toolSummary(rawName: string, rawArgs: unknown): string {
+  const { name, args } = canonicalTool(rawName, rawArgs);
   const record = parseArgs(args);
   if (record) {
     if (name === 'read') {

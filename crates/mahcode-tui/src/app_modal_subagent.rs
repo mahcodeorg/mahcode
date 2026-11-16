@@ -170,10 +170,12 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
                 };
                 pending.tools.push(crate::app::PendingTool {
                     call_id: call_id.clone(),
-                    card: crate::widgets::ToolCardState {
-                        tool_name: tool_name.clone(),
-                        arguments: arguments.clone().unwrap_or(serde_json::Value::Null),
-                        ..Default::default()
+                    card: {
+                        let (tool_name, arguments) = crate::widgets::canonical_tool(
+                            tool_name.clone(),
+                            arguments.clone().unwrap_or(serde_json::Value::Null),
+                        );
+                        crate::widgets::ToolCardState { tool_name, arguments, ..Default::default() }
                     },
                 });
             }

@@ -3,6 +3,7 @@
 
 import type { McpServerStatus } from '../api/types';
 import type { DiffStats } from '../lib/diff';
+import { canonicalTool } from '../components/session/tools/canonical';
 import { toolDiffFor } from '../components/session/tools/fileChanges';
 import { childRefFor, subagentLabel, subagentState, type ChildRef } from '../components/session/tools/subagent';
 import { SUBAGENT_TOOLS, type ChildStatus, type ToolCard, type TranscriptItem } from './state';
@@ -97,7 +98,8 @@ const statsCache = new WeakMap<ToolCard, DiffStats | null>();
 
 function cardStats(card: ToolCard): DiffStats | null {
   if (statsCache.has(card)) return statsCache.get(card) ?? null;
-  const diff = toolDiffFor(card.name, card.args);
+  const tool = canonicalTool(card.name, card.args);
+  const diff = toolDiffFor(tool.name, tool.args);
   const stats = diff ? diff.stats : null;
   statsCache.set(card, stats);
   return stats;

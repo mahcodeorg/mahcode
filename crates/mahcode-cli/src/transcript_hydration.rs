@@ -164,9 +164,11 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
                         let (model_id, started_at, elapsed) = child_id
                             .and_then(|id| child_metadata.get(&id).cloned())
                             .unwrap_or((None, None, None));
+                        let (tool_name, arguments) =
+                            mahcode_tui::widgets::canonical_tool(tc.tool_name, tc.arguments);
                         let card = ToolCardState {
-                            tool_name: tc.tool_name,
-                            arguments: tc.arguments,
+                            tool_name,
+                            arguments,
                             output: tc.result,
                             is_error: tc.is_error || failed,
                             // Unknown after a cold restart is shown statically;
@@ -366,11 +368,16 @@ pub(crate) fn populate_child_view_from_messages(
                 let tools: Vec<ToolCardState> = message
                     .tool_calls
                     .into_iter()
-                    .map(|tool| ToolCardState {
-                        tool_name: tool.tool_name,
-                        arguments: tool.arguments,
-                        output: tool.result,
-                        is_error: tool.is_error,
+                    .map(|tool| {
+                        let (tool_name, arguments) =
+                            mahcode_tui::widgets::canonical_tool(tool.tool_name, tool.arguments);
+                        (tool_name, arguments, tool.result, tool.is_error)
+                    })
+                    .map(|(tool_name, arguments, result, is_error)| ToolCardState {
+                        tool_name,
+                        arguments,
+                        output: result,
+                        is_error,
                         completed: true,
                         is_expanded: false,
                         subagent_session_id: None,

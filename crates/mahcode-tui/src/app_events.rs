@@ -212,9 +212,13 @@ impl App {
                             other => other,
                         };
                         let is_subagent = matches!(tool_name.as_str(), "subagent" | "spawn_agent");
+                        let (tool_name, arguments) = crate::widgets::canonical_tool(
+                            tool_name,
+                            arguments.unwrap_or(serde_json::Value::Null),
+                        );
                         let mut card = ToolCardState {
                             tool_name,
-                            arguments: arguments.unwrap_or(serde_json::Value::Null),
+                            arguments,
                             ..Default::default()
                         };
                         if is_subagent {
