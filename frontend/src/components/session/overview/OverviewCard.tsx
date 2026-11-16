@@ -13,6 +13,7 @@ import { McpSection } from './McpSection';
 import { QuotaSection } from './QuotaSection';
 import { DiffMeta, OverviewRow } from './parts';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
+import type { QuotaProvider } from '../../../session/quotaModel';
 
 export interface OverviewData {
   changes: SessionChanges;
@@ -23,7 +24,7 @@ export interface OverviewData {
   /** The session's currently selected model id; gates the Antigravity quota section. */
   selectedModel: string | null;
   /** Quota state from `useQuota`; null when polling is disabled. */
-  quota: { snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
+  quota: { provider?: QuotaProvider; snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
 }
 
 const headerButton =
@@ -148,7 +149,7 @@ export function OverviewCard({
         <div className="mx-2.5 my-1 h-px bg-border/70" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
         {quota && (
-          <QuotaSection snapshot={quota.snapshot} stale={quota.stale} />
+          <QuotaSection provider={quota.provider ?? 'antigravity'} snapshot={quota.snapshot} stale={quota.stale} />
         )}
       </div>
 

@@ -60,6 +60,22 @@ export function isAntigravityModel(modelId: string | undefined | null): boolean 
   return lower.startsWith('antigravity/') || lower.startsWith('agy/') || lower === 'antigravity' || lower === 'agy';
 }
 
+/** True when `modelId` routes to the Claude Code engine (`claude-code/…` or `claude-cli/…`). */
+export function isClaudeCodeModel(modelId: string | undefined | null): boolean {
+  if (!modelId) return false;
+  const lower = modelId.toLowerCase();
+  return lower.startsWith('claude-code/') || lower.startsWith('claude-cli/') || lower === 'claude-code' || lower === 'claude-cli';
+}
+
+/** Which quota meter (if any) applies to the selected model. */
+export type QuotaProvider = 'antigravity' | 'claude';
+
+export function quotaProvider(modelId: string | undefined | null): QuotaProvider | null {
+  if (isAntigravityModel(modelId)) return 'antigravity';
+  if (isClaudeCodeModel(modelId)) return 'claude';
+  return null;
+}
+
 /** Maps used fraction (0..1) to a severity tone: >= 85% -> low, >= 60% -> warn, else good. */
 export function bucketTone(usedFraction: number): 'good' | 'warn' | 'low' {
   if (usedFraction >= 0.85) return 'low';

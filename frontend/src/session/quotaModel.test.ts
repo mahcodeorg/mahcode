@@ -5,6 +5,8 @@ import {
   bucketTone,
   formatResetIn,
   isAntigravityModel,
+  isClaudeCodeModel,
+  quotaProvider,
   quotaRows,
   type QuotaRow,
 } from './quotaModel';
@@ -14,6 +16,26 @@ const group = (name: string, buckets: any[]): AntigravityGroup => ({ displayName
 const snap = (groups: AntigravityGroup[]): { groups: AntigravityGroup[] } => ({ groups });
 
 describe('quotaModel', () => {
+  describe('isClaudeCodeModel / quotaProvider', () => {
+    it.each([
+      ['claude-code/opus', true],
+      ['claude-cli/sonnet', true],
+      ['Claude-Code/default', true],
+      ['claude-sonnet-5-5', false],
+      ['anthropic/claude-opus-5-5', false],
+      [null, false],
+    ])('isClaudeCodeModel(%s) = %s', (id, expected) => {
+      expect(isClaudeCodeModel(id as string | null)).toBe(expected);
+    });
+
+    it('maps models to the right quota provider', () => {
+      expect(quotaProvider('antigravity/gemini-3.8-flash-high')).toBe('antigravity');
+      expect(quotaProvider('claude-code/opus')).toBe('claude');
+      expect(quotaProvider('openai/gpt-5')).toBeNull();
+      expect(quotaProvider(undefined)).toBeNull();
+    });
+  });
+
   describe('isAntigravityModel', () => {
     it.each([
       ['antigravity/gemini-3.8-flash-high', true],

@@ -1,8 +1,14 @@
 import { clsx } from 'clsx';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
 import { AntigravityIcon } from '../../../components/ui/AntigravityIcon';
+import { ClaudeCodeIcon } from '../../../components/ui/ClaudeCodeIcon';
 import { OverviewRow } from './parts';
-import { quotaRows, type QuotaRow } from '../../../session/quotaModel';
+import { quotaRows, type QuotaProvider, type QuotaRow } from '../../../session/quotaModel';
+
+const PROVIDER_META: Record<QuotaProvider, { label: string; Icon: typeof AntigravityIcon }> = {
+  antigravity: { label: 'Antigravity quota', Icon: AntigravityIcon },
+  claude: { label: 'Claude quota', Icon: ClaudeCodeIcon },
+};
 
 const TONE_BG: Record<QuotaRow['tone'], string> = {
   good: 'bg-accent',
@@ -44,23 +50,26 @@ function BucketRow({ row }: { row: QuotaRow }) {
 }
 
 interface QuotaSectionProps {
+  /** Which provider the snapshot belongs to (title + icon). Defaults to Antigravity. */
+  provider?: QuotaProvider;
   snapshot: AntigravityQuotaSnapshot | null;
   /** True when the last snapshot was served from cache / is older than the poll interval. */
   stale: boolean;
 }
 
-/** Antigravity quota section. Renders nothing when the meter is unavailable. Fully data-driven:
+/** Provider quota section (Antigravity or Claude). Renders nothing when the meter is unavailable. Fully data-driven:
  * renders exactly the groups/buckets the API returns (1..N groups, 1..N buckets per group);
  * nothing is hardcoded. */
-export function QuotaSection({ snapshot, stale }: QuotaSectionProps) {
+export function QuotaSection({ provider = 'antigravity', snapshot, stale }: QuotaSectionProps) {
   if (!snapshot?.available || snapshot.groups.length === 0) return null;
 
+  const { label, Icon } = PROVIDER_META[provider];
   const meta = <span className="text-[11px] text-muted">{stale ? 'cached' : 'fresh'}</span>;
 
   return (
     <div>
-      <OverviewRow icon={<AntigravityIcon className="h-4 w-4 shrink-0" />} label="Antigravity quota" meta={meta} />
-      <ul className="pb-0.5" aria-label="Antigravity quota buckets">
+      <OverviewRow icon={<Icon className="h-4 w-4 shrink-0" />} label={label} meta={meta} />
+      <ul className="pb-0.5" aria-label={`${label} buckets`}>
         {snapshot.groups.map((group) => {
           const rows = quotaRows({ groups: [group] });
           if (rows.length === 0) return null;

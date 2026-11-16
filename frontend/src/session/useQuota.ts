@@ -1,20 +1,21 @@
-// Antigravity quota polling.
+// Quota polling (Antigravity or Claude, picked from the selected model).
 //
-// Polls `GET /api/antigravity/quota` every 120 s while the session's selected
-// model is an Antigravity model, and refetches when the tab regains focus or
-// the websocket reconnects. Stops polling and clears state when the model is
-// not antigravity. Failures are silent: the last snapshot is kept and marked
-// stale.
+// Polls the provider's quota route every 120 s while the session's selected
+// model maps to a quota provider (`quotaProvider`), and refetches when the tab
+// regains focus or the websocket reconnects. Stops polling and clears state
+// when no provider applies. Failures are silent: the last snapshot is kept and
+// marked stale.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
 import type { MahcodeSocket } from '../api/ws';
 import type { AntigravityQuotaSnapshot } from '../api/types';
-import { isAntigravityModel, quotaRows, type QuotaRow } from './quotaModel';
+import { quotaProvider, quotaRows, type QuotaProvider, type QuotaRow } from './quotaModel';
 
 const POLL_MS = 120_000;
 
 export interface QuotaState {
+  provider: QuotaProvider | null;
   snapshot: AntigravityQuotaSnapshot | null;
   /** True when the last snapshot was served from cache / is older than the poll interval. */
   stale: boolean;
@@ -28,8 +29,12 @@ export interface UseQuota {
   refresh: () => void;
 }
 
+function fetchQuota(api: ApiClient, provider: QuotaProvider): Promise<AntigravityQuotaSnapshot> {
+  return provider === 'claude' ? api.getClaudeQuota() : api.getAntigravityQuota();
+}
+
 export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socket?: MahcodeSocket; selectedModel: string | null | undefined }): UseQuota {
-  const antigravity = isAntigravityModel(selectedModel);
+  const provider = quotaProvider(selectedModel);
   const [snapshot, setSnapshot] = useState<AntigravityQuotaSnapshot | null>(null);
   const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -39,11 +44,10 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
   const rows = quotaRows(snapshot ?? { groups: [] });
 
   const load = useCallback(() => {
-    if (!isAntigravityModel(selectedModel)) return;
+    if (!provider) return;
     const id = ++token.current;
     setLoading(true);
-    api
-      .getAntigravityQuota()
+    fetchQuota(api, provider)
       .then((next) => {
         if (id !== token.current) return;
         setSnapshot(next);
@@ -56,16 +60,16 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
         setStale(true);
         setLoading(false);
       });
-  }, [api, selectedModel]);
+  }, [api, provider]);
 
   const schedule = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
-    if (!isAntigravityModel(selectedModel)) return;
+    if (!provider) return;
     timer.current = setTimeout(() => {
       load();
       schedule();
     }, POLL_MS);
-  }, [load, selectedModel]);
+  }, [load, provider]);
 
   // Refetch on focus and on websocket reconnect.
   useEffect(() => {
@@ -86,13 +90,14 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
   }, [load, socket]);
 
   useEffect(() => {
-    // Only poll while an Antigravity model is selected.
-    if (!antigravity) {
+    // Switching providers (or to none) drops the previous provider's data.
+    token.current++;
+    setSnapshot(null);
+    setStale(false);
+    setLoading(false);
+    if (!provider) {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
-      setSnapshot(null);
-      setStale(false);
-      setLoading(false);
       return;
     }
     load();
@@ -101,15 +106,15 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
     };
-  }, [antigravity, load, schedule]);
+  }, [provider, load, schedule]);
 
   const refresh = useCallback(() => {
-    if (!isAntigravityModel(selectedModel)) return;
+    if (!provider) return;
     load();
-  }, [load, selectedModel]);
+  }, [load, provider]);
 
   return {
-    state: { snapshot, stale, loading, rows },
+    state: { provider, snapshot, stale, loading, rows },
     refresh,
   };
 }

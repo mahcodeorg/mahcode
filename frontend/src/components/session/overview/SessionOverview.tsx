@@ -80,7 +80,7 @@ export function useSessionOverview({
   sessionId: string;
   items: TranscriptItem[];
   modelLabel: string | null;
-  /** Currently selected model id (used to gate the Antigravity quota section). */
+  /** Currently selected model id (used to pick the Antigravity / Claude quota section). */
   selectedModel: string | null | undefined;
   context: ContextView;
   columnRef: RefObject<HTMLElement>;
@@ -105,7 +105,9 @@ export function useSessionOverview({
     modelLabel,
     context,
     selectedModel: selectedModel ?? null,
-    quota: { snapshot: quota.state.snapshot, stale: quota.state.stale },
+    quota: quota.state.provider
+      ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
+      : null,
   };
   const running = subagents.some((s) => s.state === 'running');
   const mcpFailed = (mcp.data ?? []).some((s) => mcpRow(s).kind === 'failed');

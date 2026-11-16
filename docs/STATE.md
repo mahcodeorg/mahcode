@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 11 Unit 26).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 62 files / 475 tests pass · all `.rs` files < 1,000 lines.
+**Working tree:** clean on `main` (Phase 11 Unit 27).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 62 files / 484 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.27 — Claude subscription quota meter
+- New `mahcode-server::claude_quota`: reads Claude Code OAuth token (macOS Keychain `Claude Code-credentials`, else `$CLAUDE_CONFIG_DIR|~/.claude/.credentials.json`), calls `GET api.anthropic.com/api/oauth/usage` (`anthropic-beta: oauth-2025-04-20`), maps `limits[]` → `QuotaSummary` groups ("All models": 5-hour + Weekly; "<Model> only" for scoped weekly). Token never logged/refreshed; expired → unavailable. 60s TTL, stale-on-error, 30s failure backoff. Route `GET /api/claude/quota` (process-wide `OnceLock` cache, no `AppState` churn).
+- Frontend: `quotaProvider(model)` picks `antigravity` | `claude` (`claude-code/*`, `claude-cli/*`); `useQuota` polls the matching route; `QuotaSection` takes `provider` for title/icon ("Claude quota" + Claude Code icon). Same bars, `% used`, reset times, 60/85% tones.
+- Tests: `claude_quota_tests.rs` (8), quotaModel + OverviewCard Claude cases.
 
 ### Unit 11.25 — Claude Code engine integration
 - `claude_stream.rs` (new): parser for `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages` (verified against Claude Code 2.1.325; recorded fixture `testdata/claude_subagent_stream.jsonl`). Session text from partials; `tool_use`/`tool_result` with engine ids; child events scoped by `parent_tool_use_id`; `task_started`/`task_notification` for background `Agent` runs.

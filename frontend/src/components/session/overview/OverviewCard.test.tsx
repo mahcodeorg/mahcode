@@ -98,6 +98,50 @@ describe('OverviewCard', () => {
     expect(html).not.toContain('Check now');
   });
 
+  describe('Claude quota section', () => {
+    const claudeSnapshot: any = {
+      available: true,
+      stale: false,
+      fetchedAt: '2026-11-16T17:00:00Z',
+      error: null,
+      groups: [
+        {
+          displayName: 'All models',
+          buckets: [
+            { bucketId: 'session', displayName: '5-hour session limit', window: '5h', remainingFraction: 0.42, resetTime: new Date(Date.now() + 120 * 60_000 + 30_000).toISOString() },
+            { bucketId: 'weekly_all', displayName: 'Weekly limit', window: 'weekly', remainingFraction: 0.51, resetTime: new Date(Date.now() + (4 * 24 + 8) * 3_600_000 + 30_000).toISOString() },
+          ],
+        },
+        { displayName: 'Fable only', buckets: [{ bucketId: 'weekly_scoped', displayName: 'Weekly limit', window: 'weekly', remainingFraction: 1, resetTime: null }] },
+      ],
+    };
+
+    it('renders Claude title and limits for a claude-code model', () => {
+      const html = render(
+        data({ selectedModel: 'claude-code/opus', quota: { provider: 'claude', snapshot: claudeSnapshot, stale: false } }),
+      );
+      expect(html).toContain('Claude quota');
+      expect(html).not.toContain('Antigravity quota');
+      expect(html).toContain('All models');
+      expect(html).toContain('Fable only');
+      expect(html).toContain('58% used');
+      expect(html).toContain('49% used');
+      expect(html).toContain('0% used');
+      expect(html).toContain('2h');
+      expect(html).toContain('aria-label="Claude quota buckets"');
+    });
+
+    it('is hidden when the Claude snapshot is unavailable', () => {
+      const html = render(
+        data({
+          selectedModel: 'claude-code/opus',
+          quota: { provider: 'claude', snapshot: { ...claudeSnapshot, available: false, groups: [] }, stale: false },
+        }),
+      );
+      expect(html).not.toContain('Claude quota');
+    });
+  });
+
   describe('Antigravity quota section', () => {
     const antigravityData = (snapshot: any, stale = false) =>
       data({

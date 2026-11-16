@@ -284,6 +284,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/web/crawl", post(routes_web::web_crawl))
         .route("/api/web/screenshot", post(routes_web::web_screenshot))
         .route("/api/antigravity/quota", get(get_antigravity_quota))
+        .route("/api/claude/quota", get(get_claude_quota))
         .route("/api/agents", get(crate::routes_catalog::list_agents))
         .route("/api/skills", get(crate::routes_catalog::list_skills))
         .route("/api/ws", get(ws_handler))
@@ -379,6 +380,12 @@ async fn get_antigravity_quota(
     State(state): State<AppState>,
 ) -> Result<Json<QuotaSnapshot>, ServerError> {
     let snapshot = state.antigravity_quota.get().await;
+    Ok(Json(snapshot))
+}
+
+/// `GET /api/claude/quota` — Claude subscription usage (5-hour / weekly limits).
+async fn get_claude_quota() -> Result<Json<QuotaSnapshot>, ServerError> {
+    let snapshot = crate::claude_quota::ClaudeQuotaCache::shared().get().await;
     Ok(Json(snapshot))
 }
 

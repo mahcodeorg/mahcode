@@ -271,4 +271,9 @@ export class ApiClient {
   getAntigravityQuota(): Promise<AntigravityQuotaSnapshot> {
     return this.request('GET', '/api/antigravity/quota');
   }
+
+  /** Current Claude subscription usage (5-hour / weekly limits), same snapshot shape as Antigravity. */
+  getClaudeQuota(): Promise<AntigravityQuotaSnapshot> {
+    return this.request('GET', '/api/claude/quota');
+  }
 }
