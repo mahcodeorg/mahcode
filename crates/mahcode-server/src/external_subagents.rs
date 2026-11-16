@@ -212,32 +212,8 @@ impl ExternalSubagentTracker {
             if self.running.contains_key(&child_id) {
                 continue;
             }
-            let mut session = Session::new(child.type_name.clone().unwrap_or_else(|| "subagent".into()), "", Some(self.parent));
-            session.id = child_id;
-            session.title = Some(child.label());
-            let prompt = child.prompt.as_deref().map(str::trim).unwrap_or("");
-            let stored = if prompt.is_empty() {
-                state.db.store_background_child_session(&session, model)
-            } else {
-                state.db.store_background_child_session_with_prompt(&session, model, prompt)
-            };
-            if let Err(error) = stored {
-                tracing::warn!(%child_id, %error, "failed to persist external subagent session");
-            }
-            let _ = state
-                .db
-                .update_session_opencode_id(&child_id, &format!("{}{conv}", self.engine.prefix()));
-            let _ = state.event_bus.publish(SystemEvent::SubagentSpawned {
-                parent_session_id: self.parent,
-                child_session_id: child_id,
-                call_id: (idx == 0).then(|| call_id.to_string()),
-                agent: child.label(),
-                model_id: model.map(str::to_string),
-            });
-            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-                session_id: child_id,
-                status: SessionStatus::Running,
-            });
+            let external_id = format!("{}{conv}", self.engine.prefix());
+            start_child_session(state, self.parent, child_id, child, model, Some(&external_id), (idx == 0).then_some(call_id));
             self.running.insert(
                 child_id,
                 RunningChild {
@@ -284,17 +260,61 @@ impl ExternalSubagentTracker {
     fn complete(&mut self, state: &AppState, child_id: SessionId, success: bool, summary: Option<String>) {
         let Some(child) = self.running.remove(&child_id) else { return };
         let _ = crate::antigravity_history::sync_antigravity_history(&state.db, &child_id, &child.conversation_id);
-        let status = if success { SessionStatus::Completed } else { SessionStatus::Faulted };
-        let outcome = if success { "completed" } else { "stopped" };
-        let _ = state.db.finish_session_run(&child_id, status, outcome);
-        let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id: child_id, status });
-        let _ = state.event_bus.publish(SystemEvent::SubagentCompleted {
-            parent_session_id: self.parent,
-            child_session_id: child_id,
-            success,
-            summary: summary.filter(|s| !s.is_empty()),
-        });
+        finish_child_session(state, self.parent, child_id, success, summary);
     }
+}
+
+/// Persist an engine subagent as a running child session of `parent` and
+/// announce it (`SubagentSpawned` + `Running`), linking it to `call_id`'s card.
+pub fn start_child_session(
+    state: &AppState,
+    parent: SessionId,
+    child_id: SessionId,
+    child: &ExternalChild,
+    model: Option<&str>,
+    external_id: Option<&str>,
+    call_id: Option<&str>,
+) {
+    let mut session = Session::new(child.type_name.clone().unwrap_or_else(|| "subagent".into()), "", Some(parent));
+    session.id = child_id;
+    session.title = Some(child.label());
+    let prompt = child.prompt.as_deref().map(str::trim).unwrap_or("");
+    let stored = if prompt.is_empty() {
+        state.db.store_background_child_session(&session, model)
+    } else {
+        state.db.store_background_child_session_with_prompt(&session, model, prompt)
+    };
+    if let Err(error) = stored {
+        tracing::warn!(%child_id, %error, "failed to persist external subagent session");
+    }
+    if let Some(external_id) = external_id {
+        let _ = state.db.update_session_opencode_id(&child_id, external_id);
+    }
+    let _ = state.event_bus.publish(SystemEvent::SubagentSpawned {
+        parent_session_id: parent,
+        child_session_id: child_id,
+        call_id: call_id.map(str::to_string),
+        agent: child.label(),
+        model_id: model.map(str::to_string),
+    });
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id: child_id,
+        status: SessionStatus::Running,
+    });
+}
+
+/// Mark an engine subagent child finished and notify the parent view.
+pub fn finish_child_session(state: &AppState, parent: SessionId, child_id: SessionId, success: bool, summary: Option<String>) {
+    let status = if success { SessionStatus::Completed } else { SessionStatus::Faulted };
+    let outcome = if success { "completed" } else { "stopped" };
+    let _ = state.db.finish_session_run(&child_id, status, outcome);
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id: child_id, status });
+    let _ = state.event_bus.publish(SystemEvent::SubagentCompleted {
+        parent_session_id: parent,
+        child_session_id: child_id,
+        success,
+        summary: summary.filter(|s| !s.is_empty()),
+    });
 }
 
 /// Untruncated transcript path to tail. The file may not exist yet when a

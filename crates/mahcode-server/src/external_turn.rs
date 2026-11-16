@@ -32,14 +32,14 @@ pub fn build_command(
     cmd.arg("--input-format").arg("stream-json");
     cmd.arg("--output-format").arg("stream-json");
     cmd.arg("--dangerously-skip-permissions");
-    if let Some(model) = engine_model_arg(engine, model) {
-        cmd.arg("--model").arg(model);
-    }
+    cmd.args(engine_model_args(engine, model));
     match engine {
         // `agy -p` consumes the next argv token as its prompt; `-p=` selects
         // print mode with prompts read from stdin.
         ExternalEngineKind::Antigravity => cmd.arg("-p="),
-        ExternalEngineKind::ClaudeCode => cmd.arg("-p").arg("--verbose"),
+        // Partial messages give live text; --verbose is required for
+        // stream-json output in print mode.
+        ExternalEngineKind::ClaudeCode => cmd.arg("-p").arg("--verbose").arg("--include-partial-messages"),
     };
     cmd.stdin(std::process::Stdio::piped());
     cmd.stdout(std::process::Stdio::piped());
@@ -48,21 +48,37 @@ pub fn build_command(
     cmd
 }
 
-/// Engine `--model` value: provider prefix stripped, `:effort`/`#effort`
-/// rewritten to the CLI's `model-effort` form, `default` omitted.
-pub fn engine_model_arg(engine: ExternalEngineKind, model: Option<&str>) -> Option<String> {
-    let m = model?;
+/// Engine model flags. The provider prefix is stripped and a `:effort` /
+/// `#effort` suffix becomes `agy --model name-effort` or
+/// `claude --model name --effort effort`; `default` keeps the CLI's own model.
+pub fn engine_model_args(engine: ExternalEngineKind, model: Option<&str>) -> Vec<String> {
+    let Some(m) = model else { return Vec::new() };
     let stripped = match engine {
         ExternalEngineKind::Antigravity => m.strip_prefix("antigravity/").or_else(|| m.strip_prefix("agy/")).unwrap_or(m),
         ExternalEngineKind::ClaudeCode => m.strip_prefix("claude-code/").or_else(|| m.strip_prefix("claude-cli/")).unwrap_or(m),
     };
-    if stripped.is_empty() || stripped == "default" {
-        return None;
+    let (name, effort) = match stripped.split_once(':').or_else(|| stripped.split_once('#')) {
+        Some((name, effort)) => (name, Some(effort)),
+        None => (stripped, None),
+    };
+    let mut args = Vec::new();
+    match engine {
+        ExternalEngineKind::Antigravity => {
+            if !name.is_empty() && name != "default" {
+                let value = effort.map_or_else(|| name.to_string(), |e| format!("{name}-{e}"));
+                args.extend(["--model".to_string(), value]);
+            }
+        }
+        ExternalEngineKind::ClaudeCode => {
+            if !name.is_empty() && name != "default" {
+                args.extend(["--model".to_string(), name.to_string()]);
+            }
+            if let Some(effort) = effort.filter(|e| !e.is_empty()) {
+                args.extend(["--effort".to_string(), effort.to_string()]);
+            }
+        }
     }
-    Some(match stripped.split_once(':').or_else(|| stripped.split_once('#')) {
-        Some((name, effort)) => format!("{name}-{effort}"),
-        None => stripped.to_string(),
-    })
+    args
 }
 
 /// Tool-card arguments for a subagent launch step.

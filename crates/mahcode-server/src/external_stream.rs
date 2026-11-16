@@ -84,6 +84,47 @@ pub enum ExternalEngineEvent {
         status: String,
         usage: Option<TokenUsage>,
     },
+    /// A tool call with an engine-assigned id. `scope` is the id of the
+    /// subagent call whose child produced it (`None` = the session itself).
+    CallStarted {
+        call_id: String,
+        tool_name: String,
+        parameters: serde_json::Value,
+        scope: Option<String>,
+    },
+    CallFinished {
+        call_id: String,
+        output: String,
+        is_error: bool,
+        scope: Option<String>,
+    },
+    /// Assistant text / thinking produced inside a subagent child.
+    ScopedContent {
+        scope: String,
+        delta: String,
+    },
+    ScopedThinking {
+        scope: String,
+        delta: String,
+    },
+    /// The subagent started by `call_id` runs in the background.
+    TaskStarted {
+        call_id: String,
+    },
+    /// The subagent started by `call_id` finished.
+    TaskFinished {
+        call_id: String,
+        success: bool,
+        summary: Option<String>,
+    },
+}
+
+/// Parse one stdout line of `engine` into zero or more events.
+pub fn parse_engine_line(engine: ExternalEngineKind, line: &str) -> Vec<ExternalEngineEvent> {
+    match engine {
+        ExternalEngineKind::Antigravity => parse_external_stream_line(line).into_iter().collect(),
+        ExternalEngineKind::ClaudeCode => crate::claude_stream::parse_claude_line(line),
+    }
 }
 
 #[derive(Deserialize)]

@@ -2,7 +2,7 @@ import { CalendarClock, Menu, PanelLeftOpen, Square } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { formatDuration } from '../../lib/format';
-import { AntigravityIcon } from '../ui/AntigravityIcon';
+import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { IconButton } from '../ui/primitives';
 import { ModelPicker } from './ModelPicker';
 import { ReasoningPicker } from './ReasoningPicker';
@@ -68,9 +68,7 @@ export function SessionHeader({
         )}
         <div className="min-w-0 flex-1 px-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            {(agent?.toLowerCase().includes('antigravity') || model?.toLowerCase().includes('antigravity') || title.toLowerCase().includes('antigravity')) && (
-              <AntigravityIcon className="h-4 w-4 shrink-0" />
-            )}
+            <EngineIcon engine={externalEngine(agent, model, title)} className="h-4 w-4 shrink-0" />
             <h1 className="truncate text-[15px] font-semibold">{title}</h1>
           </div>
           <div className="flex items-center gap-2 truncate text-xs text-muted">

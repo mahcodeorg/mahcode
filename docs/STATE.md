@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.24 delivered (2026-11-16). External-engine turns persist one message per step so reloaded history keeps execution order.
-**Working tree:** clean on `main` (Phase 11 Unit 24).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 61 files / 473 tests pass · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 11 — Unit 11.25 delivered (2026-11-16). Claude Code (`claude-code/*`) runs as an external engine with live inline subagents, on the same framework as Antigravity.
+**Working tree:** clean on `main` (Phase 11 Unit 25).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 62 files / 475 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,14 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.25 — Claude Code engine integration
+- `claude_stream.rs` (new): parser for `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages` (verified against Claude Code 2.1.325; recorded fixture `testdata/claude_subagent_stream.jsonl`). Session text from partials; `tool_use`/`tool_result` with engine ids; child events scoped by `parent_tool_use_id`; `task_started`/`task_notification` for background `Agent` runs.
+- `external_inline_subagents.rs` (new): each `Agent`/`Task` call becomes a real child session (live text/tool events, per-step persistence, completion from the foreground tool result or the task notification); card output uses the native spawned-JSON shape so clients link the child.
+- `external_events.rs` (new): `TurnState` applies events for both engines; stdin stays open while a background Claude subagent runs (Claude starts a follow-up turn itself) and closes after the follow-up `result`, or after 20 s of quiet.
+- `external_subagents.rs`: shared `start_child_session` / `finish_child_session`. `external_turn.rs`: `engine_model_args` (`claude --model <alias> --effort <level>`).
+- `claude_code_discovery.rs` (new): catalog `claude-code/{default,opus,sonnet,haiku}` with efforts low…max when `claude` is installed; cache retention. `session_titler.rs`: titles via `claude -p --model haiku --tools ""`.
+- Frontend: `ClaudeCodeIcon` (`assets/claude-code-icon.svg`) + `EngineIcon`/`externalEngine` used by the sidebar, session header and model picker (ships in the daemon-embedded UI used by the macOS app).
 
 ### Unit 11.24 — Execution order of external-engine history after reload
 - Bug: a whole engine turn was persisted as one assistant message, so after a session switch the subagent card rendered below all of the turn's text.

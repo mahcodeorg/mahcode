@@ -134,6 +134,28 @@ pub fn spawn_auto_title_task(
             }
         }
 
+        let is_claude_code = model_id.as_deref().is_some_and(|m| m.starts_with("claude-code") || m.starts_with("claude-cli"));
+        if is_claude_code && let Some(claude_bin) = crate::dispatch_external::find_claude_binary() {
+            let prompt = format!(
+                "Generate a concise 3 to 5 word title for a conversation starting with: {user_prompt}. Output ONLY the title, no quotes or prefixes."
+            );
+            let output = tokio::process::Command::new(claude_bin)
+                .arg("-p")
+                .arg(&prompt)
+                .arg("--model")
+                .arg("haiku")
+                .arg("--tools")
+                .arg("")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .await;
+            if let Ok(res) = output
+                && res.status.success()
+            {
+                title = String::from_utf8_lossy(&res.stdout).to_string();
+            }
+        }
+
         if title.trim().is_empty() {
             let model = model_id.as_deref().unwrap_or("default");
             let provider = resolve_provider_for_model(&state, model);

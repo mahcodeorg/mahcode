@@ -23,9 +23,11 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::AppState;
 use crate::db::SessionRecord;
-pub use crate::external_stream::{ExternalChild, ExternalEngineEvent, encode_user_message, engine_call_id, parse_external_stream_line};
-use crate::external_subagents::ExternalSubagentTracker;
-use crate::external_turn::{TurnAccum, build_command, call_id, elapsed_ms, subagent_arguments, subagent_output};
+pub use crate::external_stream::{
+    ExternalChild, ExternalEngineEvent, encode_user_message, engine_call_id, parse_engine_line, parse_external_stream_line,
+};
+use crate::external_events::TurnState;
+use crate::external_turn::{build_command, elapsed_ms};
 
 /// Supported external CLI autonomous engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,7 +242,7 @@ pub(crate) async fn run_external_turn(
     set_status(&state, session_id, SessionStatus::Running, None);
     let start_time = Instant::now();
 
-    let mut conversation_id = existing_conversation(&session_record, engine);
+    let conversation_id = existing_conversation(&session_record, engine);
     let first_prompt = if conversation_id.is_none() {
         prompt_with_history(&state, session_id, &user_prompt)
     } else {
@@ -265,23 +267,15 @@ pub(crate) async fn run_external_turn(
     };
 
     let mut stdin = child.stdin.take();
-    let mut prompts_sent = 0usize;
+    let mut turn = TurnState::new(engine, session_id, conversation_id);
     if let Some(pipe) = stdin.as_mut()
         && pipe.write_all(encode_user_message(engine, &first_prompt).as_bytes()).await.is_ok()
     {
         let _ = pipe.flush().await;
-        prompts_sent = 1;
+        turn.prompts_sent = 1;
     }
     let mut reader = child.stdout.take().map(|s| BufReader::new(s).lines());
-
-    let mut tracker = ExternalSubagentTracker::new(engine, session_id);
-    if let Some(conv) = conversation_id.as_deref() {
-        tracker.watch_parent(conv);
-    }
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(1500));
-    let mut accum = TurnAccum::default();
-    let mut results = 0usize;
-    let mut turn_succeeded = false;
     let mut deferred_steer: Option<(mahcode_core::MessageId, String, tokio::sync::oneshot::Sender<bool>)> = None;
 
     loop {
@@ -289,8 +283,8 @@ pub(crate) async fn run_external_turn(
             _ = cancel_token.cancelled() => {
                 tracing::info!(%session_id, "external engine turn cancelled by user");
                 let _ = child.kill().await;
-                accum.flush(&state, session_id);
-                tracker.finish_all(&state, false, Some("Stopped: the parent session was cancelled."));
+                turn.accum.flush(&state, session_id);
+                turn.finish_children(&state, false, Some("Stopped: the parent session was cancelled."));
                 let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
                 set_status(&state, session_id, SessionStatus::Idle, Some("cancelled"));
                 clean_up_active_controls(&state, session_id);
@@ -311,7 +305,7 @@ pub(crate) async fn run_external_turn(
                 };
                 if written {
                     tracing::info!(%session_id, "external engine steer forwarded to running process");
-                    prompts_sent += 1;
+                    turn.prompts_sent += 1;
                     let _ = steer.acknowledgment.send(true);
                 } else {
                     // Stdin already closed (final result seen): run it as a
@@ -319,8 +313,10 @@ pub(crate) async fn run_external_turn(
                     deferred_steer = Some((steer.id, steer.content, steer.acknowledgment));
                 }
             }
-            _ = ticker.tick(), if tracker.has_running() => {
-                tracker.poll(&state);
+            _ = ticker.tick() => {
+                if turn.tick(&state) {
+                    stdin = None;
+                }
             }
             line_res = async {
                 match reader.as_mut() {
@@ -336,65 +332,11 @@ pub(crate) async fn run_external_turn(
                         break;
                     }
                 };
-                let Some(event) = parse_external_stream_line(&line) else { continue };
-                let conv = conversation_id.as_deref();
-                match event {
-                    ExternalEngineEvent::Init { conversation_id: Some(cid) } => {
-                        let _ = state.db.update_session_opencode_id(&session_id, &format!("{}{cid}", engine.prefix()));
-                        tracker.watch_parent(&cid);
-                        conversation_id = Some(cid);
-                    }
-                    ExternalEngineEvent::Init { conversation_id: None } => {}
-                    ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
-                        let id = call_id(engine, conv, session_id, step_index);
-                        accum.tool_started(&state, session_id, id, tool_name, parameters);
-                    }
-                    ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
-                        let id = call_id(engine, conv, session_id, step_index);
-                        accum.tool_finished(&state, session_id, id, tool_name, output, false, duration_seconds);
-                    }
-                    ExternalEngineEvent::ToolFailed { step_index, tool_name, error } => {
-                        let id = call_id(engine, conv, session_id, step_index);
-                        accum.tool_finished(&state, session_id, id, tool_name, error, true, None);
-                    }
-                    ExternalEngineEvent::SubagentStarted { step_index, tool_name, children } => {
-                        let id = call_id(engine, conv, session_id, step_index);
-                        accum.tool_started(&state, session_id, id, tool_name, subagent_arguments(&children));
-                    }
-                    ExternalEngineEvent::SubagentLaunched { step_index, tool_name, children, duration_seconds } => {
-                        let id = call_id(engine, conv, session_id, step_index);
-                        if !accum.tool_calls.iter().any(|t| t.id == id) {
-                            accum.tool_started(&state, session_id, id.clone(), tool_name.clone(), subagent_arguments(&children));
-                        }
-                        accum.tool_finished(&state, session_id, id.clone(), tool_name, subagent_output(&children), false, duration_seconds);
-                        tracker.register(&state, &id, &children, None);
-                    }
-                    ExternalEngineEvent::SystemMessage { .. } => tracker.poll(&state),
-                    ExternalEngineEvent::ThinkingDelta { delta } => {
-                        accum.split_after_tools(&state, session_id, &delta);
-                        accum.thinking.push_str(&delta);
-                        let _ = state.event_bus.publish(SystemEvent::ThinkingDelta { session_id, message_id: accum.message_id, delta });
-                    }
-                    ExternalEngineEvent::ContentDelta { delta } => {
-                        accum.split_after_tools(&state, session_id, &delta);
-                        accum.content.push_str(&delta);
-                        let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: accum.message_id, delta });
-                    }
-                    ExternalEngineEvent::Result { response, status, usage } => {
-                        if !response.is_empty() && accum.content.is_empty() {
-                            accum.content = response;
-                        }
-                        if usage.is_some() {
-                            accum.usage = usage;
-                        }
-                        turn_succeeded |= status == "SUCCESS";
-                        accum.flush(&state, session_id);
-                        let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
-                        results += 1;
-                        if results >= prompts_sent {
-                            // Every prompt answered: EOF lets the engine exit.
-                            stdin = None;
-                        }
+                for event in parse_engine_line(engine, &line) {
+                    if turn.apply(&state, event) {
+                        // Every prompt answered and no subagent still working:
+                        // EOF lets the engine exit.
+                        stdin = None;
                     }
                 }
             }
@@ -403,15 +345,15 @@ pub(crate) async fn run_external_turn(
 
     drop(stdin);
     let _ = child.wait().await;
-    let had_output = !accum.is_empty();
-    accum.flush(&state, session_id);
-    // The engine keeps a print turn open until its subagents report back, so
-        // children still unresolved here finished with the turn (or died with
-        // a failed one).
-        tracker.finish_all(&state, turn_succeeded, (!turn_succeeded).then_some("Stopped: the parent engine process exited."));
+    let had_output = !turn.accum.is_empty();
+    turn.accum.flush(&state, session_id);
+    // Engines report subagents before exiting, so children still unresolved
+    // here finished with the turn (or died with a failed one).
+    let succeeded_turn = turn.turn_succeeded;
+    turn.finish_children(&state, succeeded_turn, (!succeeded_turn).then_some("Stopped: the parent engine process exited."));
 
-    let succeeded = turn_succeeded || had_output || results > 0;
-    if results == 0 {
+    let succeeded = succeeded_turn || had_output || turn.results > 0;
+    if turn.results == 0 {
         let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
     }
     let (status, outcome) = if succeeded { (SessionStatus::Idle, "completed") } else { (SessionStatus::Faulted, "failed") };
@@ -443,3 +385,7 @@ mod dispatch_external_tests;
 #[cfg(test)]
 #[path = "dispatch_external_e2e_tests.rs"]
 mod dispatch_external_e2e_tests;
+
+#[cfg(test)]
+#[path = "dispatch_external_claude_e2e_tests.rs"]
+mod dispatch_external_claude_e2e_tests;

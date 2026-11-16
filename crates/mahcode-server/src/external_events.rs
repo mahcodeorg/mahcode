@@ -1,0 +1,181 @@
+//! Applies parsed engine events to one external-engine turn: transcript
+//! accumulation, tool cards, subagent children (Antigravity transcript-based
+//! and Claude-style inline) and turn accounting.
+
+use std::time::{Duration, Instant};
+
+use mahcode_core::{SessionId, SystemEvent};
+
+use crate::AppState;
+use crate::claude_stream::is_claude_subagent_tool;
+use crate::dispatch_external::ExternalEngineKind;
+use crate::external_inline_subagents::InlineSubagents;
+use crate::external_stream::ExternalEngineEvent;
+use crate::external_subagents::ExternalSubagentTracker;
+use crate::external_turn::{TurnAccum, call_id, elapsed_ms, subagent_arguments, subagent_output};
+
+/// How long a finished engine may stay quiet before its stdin is closed
+/// (covers a background subagent finishing without a follow-up turn).
+pub const QUIET_CLOSE_AFTER: Duration = Duration::from_secs(20);
+
+pub struct TurnState {
+    pub engine: ExternalEngineKind,
+    pub session_id: SessionId,
+    pub conversation_id: Option<String>,
+    pub accum: TurnAccum,
+    pub tracker: ExternalSubagentTracker,
+    pub inline: InlineSubagents,
+    pub prompts_sent: usize,
+    pub results: usize,
+    pub turn_succeeded: bool,
+    pub started: Instant,
+    pub last_activity: Instant,
+}
+
+impl TurnState {
+    pub fn new(engine: ExternalEngineKind, session_id: SessionId, conversation_id: Option<String>) -> Self {
+        let mut tracker = ExternalSubagentTracker::new(engine, session_id);
+        if engine == ExternalEngineKind::Antigravity
+            && let Some(conv) = conversation_id.as_deref()
+        {
+            tracker.watch_parent(conv);
+        }
+        Self {
+            engine,
+            session_id,
+            conversation_id,
+            accum: TurnAccum::default(),
+            tracker,
+            inline: InlineSubagents::new(session_id),
+            prompts_sent: 0,
+            results: 0,
+            turn_succeeded: false,
+            started: Instant::now(),
+            last_activity: Instant::now(),
+        }
+    }
+
+    /// Every prompt has been answered and no engine subagent is still
+    /// working: closing stdin lets the engine exit. Antigravity only emits a
+    /// `result` once its subagents reported back, so only inline (background
+    /// Claude) children keep the engine alive.
+    pub fn done(&self) -> bool {
+        self.results >= self.prompts_sent && !self.inline.has_running()
+    }
+
+    /// Periodic housekeeping. Returns `true` when stdin should be closed.
+    pub fn tick(&mut self, state: &AppState) -> bool {
+        if self.tracker.has_running() {
+            self.tracker.poll(state);
+        }
+        self.results > 0 && self.done() && self.last_activity.elapsed() >= QUIET_CLOSE_AFTER
+    }
+
+    /// Stop every child (cancel, crash, exit).
+    pub fn finish_children(&mut self, state: &AppState, success: bool, reason: Option<&str>) {
+        self.tracker.finish_all(state, success, reason);
+        self.inline.finish_all(state, success, reason);
+    }
+
+    /// Apply one event. Returns `true` when stdin should be closed now.
+    pub fn apply(&mut self, state: &AppState, event: ExternalEngineEvent) -> bool {
+        self.last_activity = Instant::now();
+        let (session_id, engine) = (self.session_id, self.engine);
+        let step_id = |conv: Option<&str>, step: usize| call_id(engine, conv, session_id, step);
+        match event {
+            ExternalEngineEvent::Init { conversation_id: Some(cid) } => {
+                if self.conversation_id.as_deref() != Some(cid.as_str()) {
+                    let _ = state.db.update_session_opencode_id(&session_id, &format!("{}{cid}", engine.prefix()));
+                }
+                if engine == ExternalEngineKind::Antigravity {
+                    self.tracker.watch_parent(&cid);
+                }
+                self.conversation_id = Some(cid);
+            }
+            ExternalEngineEvent::Init { conversation_id: None } => {}
+            ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
+                let id = step_id(self.conversation_id.as_deref(), step_index);
+                self.accum.tool_started(state, session_id, id, tool_name, parameters);
+            }
+            ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
+                let id = step_id(self.conversation_id.as_deref(), step_index);
+                self.accum.tool_finished(state, session_id, id, tool_name, output, false, duration_seconds);
+            }
+            ExternalEngineEvent::ToolFailed { step_index, tool_name, error } => {
+                let id = step_id(self.conversation_id.as_deref(), step_index);
+                self.accum.tool_finished(state, session_id, id, tool_name, error, true, None);
+            }
+            ExternalEngineEvent::SubagentStarted { step_index, tool_name, children } => {
+                let id = step_id(self.conversation_id.as_deref(), step_index);
+                self.accum.tool_started(state, session_id, id, tool_name, subagent_arguments(&children));
+            }
+            ExternalEngineEvent::SubagentLaunched { step_index, tool_name, children, duration_seconds } => {
+                let id = step_id(self.conversation_id.as_deref(), step_index);
+                if !self.accum.tool_calls.iter().any(|t| t.id == id) {
+                    self.accum.tool_started(state, session_id, id.clone(), tool_name.clone(), subagent_arguments(&children));
+                }
+                self.accum.tool_finished(state, session_id, id.clone(), tool_name, subagent_output(&children), false, duration_seconds);
+                self.tracker.register(state, &id, &children, None);
+            }
+            ExternalEngineEvent::SystemMessage { .. } => self.tracker.poll(state),
+            ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope: Some(scope) } => {
+                self.inline.tool_started(state, &scope, call_id, tool_name, parameters);
+            }
+            ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope: None } => {
+                let spawns = is_claude_subagent_tool(&tool_name);
+                self.accum.tool_started(state, session_id, call_id.clone(), tool_name, parameters.clone());
+                if spawns {
+                    self.inline.spawn(state, &call_id, &parameters, None);
+                }
+            }
+            ExternalEngineEvent::CallFinished { call_id, output, is_error, scope: Some(scope) } => {
+                self.inline.tool_finished(state, &scope, call_id, output, is_error);
+            }
+            ExternalEngineEvent::CallFinished { call_id, output, is_error, scope: None } => {
+                let name = self
+                    .accum
+                    .tool_calls
+                    .iter()
+                    .find(|t| t.id == call_id)
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| "tool".into());
+                let output = self.inline.spawn_result(state, &call_id, &output, is_error).unwrap_or(output);
+                self.accum.tool_finished(state, session_id, call_id, name, output, is_error, None);
+            }
+            ExternalEngineEvent::ScopedContent { scope, delta } => self.inline.content(state, &scope, delta, false),
+            ExternalEngineEvent::ScopedThinking { scope, delta } => self.inline.content(state, &scope, delta, true),
+            ExternalEngineEvent::TaskStarted { call_id } => self.inline.mark_background(&call_id),
+            ExternalEngineEvent::TaskFinished { call_id, success, summary } => {
+                self.inline.finish(state, &call_id, success, summary);
+            }
+            ExternalEngineEvent::ThinkingDelta { delta } => {
+                self.accum.split_after_tools(state, session_id, &delta);
+                self.accum.thinking.push_str(&delta);
+                let _ = state.event_bus.publish(SystemEvent::ThinkingDelta { session_id, message_id: self.accum.message_id, delta });
+            }
+            ExternalEngineEvent::ContentDelta { delta } => {
+                self.accum.split_after_tools(state, session_id, &delta);
+                self.accum.content.push_str(&delta);
+                let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: self.accum.message_id, delta });
+            }
+            ExternalEngineEvent::Result { response, status, usage } => {
+                if !response.is_empty() && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {
+                    self.accum.content = response;
+                }
+                if usage.is_some() {
+                    self.accum.usage = usage;
+                }
+                self.turn_succeeded |= status == "SUCCESS";
+                self.accum.flush(state, session_id);
+                let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(self.started) });
+                self.results += 1;
+                return self.done();
+            }
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+#[path = "external_events_tests.rs"]
+mod external_events_tests;

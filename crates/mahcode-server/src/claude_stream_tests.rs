@@ -1,0 +1,87 @@
+use super::*;
+
+/// Real Claude Code 2.1.325 stream (paths sanitized): one async `Agent`
+/// launch, the child's inline messages, the task notification and the
+/// automatic follow-up turn.
+const RECORDED: &str = include_str!("testdata/claude_subagent_stream.jsonl");
+const AGENT_CALL: &str = "toolu_0196FcgDF1wJXQHs4gL6Zihv";
+
+fn all_events() -> Vec<ExternalEngineEvent> {
+    RECORDED.lines().flat_map(parse_claude_line).collect()
+}
+
+#[test]
+fn recorded_stream_yields_session_id_and_agent_lifecycle() {
+    let events = all_events();
+    assert!(matches!(&events[0], ExternalEngineEvent::Init { conversation_id: Some(id) } if id == "3289fa83-927d-45a1-bbc7-442b46050c96"));
+
+    let started = events
+        .iter()
+        .position(|e| matches!(e, ExternalEngineEvent::CallStarted { call_id, tool_name, scope: None, .. } if call_id == AGENT_CALL && tool_name == "Agent"))
+        .expect("agent call started");
+    let task = events
+        .iter()
+        .position(|e| matches!(e, ExternalEngineEvent::TaskStarted { call_id } if call_id == AGENT_CALL))
+        .expect("task started");
+    let receipt = events
+        .iter()
+        .position(|e| matches!(e, ExternalEngineEvent::CallFinished { call_id, scope: None, output, .. } if call_id == AGENT_CALL && output.starts_with("Async agent launched")))
+        .expect("async receipt");
+    let child_text = events
+        .iter()
+        .position(|e| matches!(e, ExternalEngineEvent::ScopedContent { scope, delta } if scope == AGENT_CALL && delta == "BANANA"))
+        .expect("child text is scoped to the agent call");
+    let finished = events
+        .iter()
+        .position(|e| matches!(e, ExternalEngineEvent::TaskFinished { call_id, success: true, summary: Some(s) } if call_id == AGENT_CALL && s == "BANANA"))
+        .expect("task finished with handback report");
+    assert!(started < task && task < receipt && receipt < child_text && child_text < finished);
+
+    // The child's own tool call is scoped too.
+    assert!(events.iter().any(|e| matches!(e,
+        ExternalEngineEvent::CallStarted { tool_name, scope: Some(scope), .. } if tool_name == "SubagentHandback" && scope == AGENT_CALL)));
+    assert!(events.iter().any(|e| matches!(e,
+        ExternalEngineEvent::CallFinished { scope: Some(scope), is_error: false, .. } if scope == AGENT_CALL)));
+}
+
+#[test]
+fn top_level_text_comes_from_partials_only() {
+    let events = all_events();
+    let text: String = events
+        .iter()
+        .filter_map(|e| match e {
+            ExternalEngineEvent::ContentDelta { delta } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        text,
+        "The subagent is still running. I'll reply with `GOT <its word>` when its completion notification arrives.GOT BANANA"
+    );
+    let results: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            ExternalEngineEvent::Result { response, status, usage } => Some((response.as_str(), status.as_str(), *usage)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[1].0, "GOT BANANA");
+    assert!(results.iter().all(|r| r.1 == "SUCCESS"));
+    assert!(results[0].2.unwrap().cache_read_tokens > 0);
+}
+
+#[test]
+fn errors_and_foreign_lines() {
+    let failed = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":""}"#;
+    assert!(matches!(&parse_claude_line(failed)[..], [ExternalEngineEvent::Result { status, .. }] if status == "ERROR"));
+    let tool_error = r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"denied","is_error":true}]}}"#;
+    assert!(matches!(&parse_claude_line(tool_error)[..],
+        [ExternalEngineEvent::CallFinished { call_id, is_error: true, output, scope: None }] if call_id == "t1" && output == "denied"));
+    assert!(parse_claude_line("not json").is_empty());
+    assert!(parse_claude_line(r#"{"type":"rate_limit_event"}"#).is_empty());
+    // Partials of a subagent are ignored (its complete messages are used).
+    let scoped_partial = r#"{"type":"stream_event","parent_tool_use_id":"x","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}"#;
+    assert!(parse_claude_line(scoped_partial).is_empty());
+    assert!(is_claude_subagent_tool("Agent") && is_claude_subagent_tool("Task") && !is_claude_subagent_tool("Bash"));
+}

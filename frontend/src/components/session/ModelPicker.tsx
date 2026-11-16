@@ -10,7 +10,7 @@ import {
   parseModelEffort,
   resolveModelForEffort,
 } from '../../lib/models';
-import { AntigravityIcon } from '../ui/AntigravityIcon';
+import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { Popover } from '../ui/Popover';
 
 export function groupModels(models: ModelInfo[], query: string): [string, ModelInfo[]][] {
@@ -167,8 +167,8 @@ export function ModelPicker({
         className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-raised hover:text-fg"
         title={value ?? 'Default model'}
       >
-        {value?.startsWith('antigravity') ? (
-          <AntigravityIcon className="h-3.5 w-3.5 shrink-0" />
+        {externalEngine(value) ? (
+          <EngineIcon engine={externalEngine(value)} className="h-3.5 w-3.5 shrink-0" />
         ) : (
           <Cpu className="h-3.5 w-3.5 shrink-0" />
         )}
@@ -204,9 +204,7 @@ export function ModelPicker({
                       onClick={() => choose(model.id)}
                       className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
                     >
-                      {model.provider === 'antigravity' ? (
-                        <AntigravityIcon className="h-4 w-4 shrink-0" />
-                      ) : null}
+                      <EngineIcon engine={externalEngine(model.provider)} className="h-4 w-4 shrink-0" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm">{model.name}</span>
                         <span className="block truncate font-mono text-[11px] text-faint">
