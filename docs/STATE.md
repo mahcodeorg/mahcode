@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 1).
+**Working tree:** clean on `main` (Phase 12 Unit 2).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 65 files / 510 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,13 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.2 — Native shell: LLM-chosen timeout, background mode, promotion, leftovers, wake-up
+- `shell` args `{command, timeout_ms?, background?, description?}`; default timeout 120 s (max 2 h). With a process host, an overrunning foreground command is **promoted** to a background process (not killed); `background:true` returns an id after ≤1 s of output; leftover process-group members after the leader exits are registered (`<cmd> (leftover)`). No host → old kill-on-timeout behaviour. stdin now null.
+- New tools `process_list`, `process_output {id, tail_bytes?}`, `process_kill {id}` (session-scoped); auto-granted alongside `shell` in agent allow-lists.
+- `process_wake.rs`: `ProcessFinished` subscriber delivers `[background process <id> finished: …]` + last 40 lines once per process via MCP send_message auto path (idle → new turn, busy → steer); skips killed / engine / already-reported / child-session processes.
+- Known gaps: promoted/background processes still use pipes → may die of SIGPIPE when the daemon restarts (recovery then tracks by pid); subagent-session processes never wake anything.
+- Tests: +17 (tools 13, server 3, agent 1). Gates: clippy `--all-targets` clean, workspace 1890 tests pass, no `.rs` > 1000.
 
 ### Unit 12.1 — Background processes: core record, events, registry, REST
 - Design: `docs/background-processes.md` (one concept for native / Antigravity / Claude Code long-running commands, shown in the right panel).

@@ -216,6 +216,13 @@ pub trait ProcessHost: Send + Sync {
 
     /// Where the host expects the log of process `id` to live.
     fn log_path_for(&self, id: &str) -> PathBuf;
+
+    /// Note that the tool which started `id` already reported its completion
+    /// in its own result, so the host must not wake the session when it
+    /// finishes. Call before [`ProcessHost::finish`]. Default: no-op.
+    fn mark_reported(&self, id: &str) {
+        let _ = id;
+    }
 }
 
 #[cfg(test)]

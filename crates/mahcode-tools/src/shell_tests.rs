@@ -35,26 +35,29 @@ fn test_ctx(workspace: &Path) -> ToolContext {
 fn shell_tool_name_description_and_schema() {
     let tool = ShellTool;
     assert_eq!(tool.name(), "shell");
-    assert_eq!(
-        tool.description(),
-        "Executes a command in the shell within the workspace directory. Captures stdout and stderr, supports configurable timeouts, and guards against unbounded output."
-    );
-    assert_eq!(
-        tool.parameters_schema(),
-        json!({
-            "type": "object",
-            "properties": {
-                "command": {
-                    "type": "string",
-                    "description": "The shell command to execute."
-                },
-                "timeout_ms": {
-                    "type": "integer",
-                    "description": "Timeout in milliseconds before terminating the command. Defaults to 30000 (30 seconds)."
-                }
-            },
-            "required": ["command"]
-        })
+    let description = tool.description();
+    for needle in [
+        "timeout_ms",
+        "background: true",
+        "process_output",
+        "process_kill",
+        "not killed",
+    ] {
+        assert!(description.contains(needle), "description lacks {needle}");
+    }
+    let schema = tool.parameters_schema();
+    assert_eq!(schema["required"], json!(["command"]));
+    let properties = schema["properties"].as_object().expect("properties");
+    let mut keys: Vec<_> = properties.keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["background", "command", "description", "timeout_ms"]);
+    assert_eq!(properties["timeout_ms"]["type"], "integer");
+    assert_eq!(properties["background"]["type"], "boolean");
+    assert!(
+        properties["timeout_ms"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("120000")
     );
 }
 

@@ -76,3 +76,37 @@ fn profile_tool_resolution_is_case_specific_for_custom_tool_ids() {
         Some(vec!["mcp_custom".to_string()])
     );
 }
+
+#[test]
+fn shell_allowlist_brings_process_tools_but_read_only_does_not() {
+    let available = tool_names(&[
+        "read",
+        "shell",
+        "process_list",
+        "process_output",
+        "process_kill",
+    ]);
+    let allow = tool_names(&["Read", "Bash"]);
+    let effective = effective_tool_names(&available, Some(&allow), None, None).unwrap();
+    assert_eq!(
+        effective,
+        [
+            "read",
+            "shell",
+            "process_list",
+            "process_output",
+            "process_kill"
+        ]
+    );
+
+    let read_only = tool_names(&["Read"]);
+    let effective = effective_tool_names(&available, Some(&read_only), None, None).unwrap();
+    assert_eq!(effective, ["read"]);
+
+    let denied = tool_names(&["process_kill"]);
+    let effective = effective_tool_names(&available, Some(&allow), None, Some(&denied)).unwrap();
+    assert_eq!(
+        effective,
+        ["read", "shell", "process_list", "process_output"]
+    );
+}

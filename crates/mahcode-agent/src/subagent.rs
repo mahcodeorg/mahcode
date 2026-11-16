@@ -751,9 +751,13 @@ fn effective_tool_names(
     denied: Option<&[String]>,
 ) -> Result<Vec<String>, ToolError> {
     let available_set: HashSet<_> = available.iter().cloned().collect();
-    let profile_allowed = resolve_profile_tool_names(profile_allowed, "tools", &available_set)?;
+    let companions =
+        |names| crate::subagent_companions::with_shell_companions(names, &available_set);
+    let profile_allowed =
+        resolve_profile_tool_names(profile_allowed, "tools", &available_set)?.map(companions);
     let requested_allowed =
-        resolve_profile_tool_names(requested_allowed, "tools argument", &available_set)?;
+        resolve_profile_tool_names(requested_allowed, "tools argument", &available_set)?
+            .map(companions);
     let denied = resolve_profile_tool_names(denied, "disallowedTools", &available_set)?;
 
     Ok(available

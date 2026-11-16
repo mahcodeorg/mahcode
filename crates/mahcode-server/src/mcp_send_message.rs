@@ -213,6 +213,27 @@ async fn deliver(
     ))
 }
 
+/// Deliver a daemon-authored message like MCP `send_message` in `auto`
+/// mode: steer it into the running turn, else start (or queue) a new turn.
+/// Returns `steered`, `started` or `queued`.
+pub(crate) async fn deliver_auto(
+    state: &AppState,
+    session_id: SessionId,
+    content: String,
+) -> Result<&'static str, String> {
+    deliver(
+        state,
+        session_id,
+        MessageId::new(),
+        content,
+        None,
+        Mode::Auto,
+        None,
+    )
+    .await
+    .map_err(|(_, message, _)| message)
+}
+
 /// Start `content` as a new turn; `queued` when another turn holds the lock.
 fn start_turn(
     state: &AppState,

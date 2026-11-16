@@ -397,6 +397,7 @@ pub async fn start_server(
     });
     let session_sweeper = crate::session_ttl::spawn_session_ttl_sweeper(state.clone());
     let automation_scheduler = crate::automation_runner::spawn_automation_scheduler(state.clone());
+    let process_wake = crate::process_wake::spawn_process_wake(state.clone());
     let relay = state.relay.clone();
     let router =
         build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins);
@@ -420,6 +421,7 @@ pub async fn start_server(
     reaction_scheduler.abort();
     session_sweeper.abort();
     automation_scheduler.abort();
+    process_wake.abort();
     relay.stop();
     result?;
     Ok(())

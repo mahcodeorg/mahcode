@@ -20,6 +20,7 @@ pub mod error;
 pub mod runner;
 pub mod skill_tool;
 pub mod subagent;
+mod subagent_companions;
 pub mod system_prompts;
 pub mod watchdog;
 pub mod watchdog_config;

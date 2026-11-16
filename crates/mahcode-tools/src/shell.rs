@@ -1,19 +1,26 @@
 //! OpenCode-equivalent `shell` tool.
 //!
 //! Executes a shell command inside the caller's workspace directory,
-//! captures stdout and stderr, supports configurable timeouts, and guards
-//! against unbounded output.
+//! captures stdout and stderr, supports model-chosen timeouts, and guards
+//! against unbounded output. With a daemon [`mahcode_core::ProcessHost`]
+//! commands can run in the background (see [`crate::shell_background`]).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
-use tokio::io::AsyncReadExt;
+use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
-use mahcode_core::{ScrubSensitiveEnv, ToolResult};
+use mahcode_core::{ProcessHost, ScrubSensitiveEnv, ToolResult};
 
 use crate::process_group::ProcessGroupGuard;
+use crate::shell_background::{
+    self as bg, INITIAL_WINDOW, RESULT_TAIL_BYTES, promoted_text, track_leftover,
+};
+use crate::shell_capture::{Capture, WaitOutcome, exited_output, tail_text, wait_for_child};
 
 // ---------------------------------------------------------------------------
 // ShellArgs
@@ -24,15 +31,27 @@ use crate::process_group::ProcessGroupGuard;
 pub struct ShellArgs {
     /// The shell command to execute.
     pub command: String,
-    /// Timeout in milliseconds before terminating the command. Defaults to
-    /// [`DEFAULT_TIMEOUT_MS`] (30 seconds).
+    /// Foreground timeout in milliseconds. Defaults to [`DEFAULT_TIMEOUT_MS`],
+    /// clamped to [`MAX_TIMEOUT_MS`].
     pub timeout_ms: Option<u64>,
+    /// Start the command as a background process (needs the daemon).
+    #[serde(default)]
+    pub background: bool,
+    /// Optional short label for the process.
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
-const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+/// Default foreground timeout (2 minutes).
+pub const DEFAULT_TIMEOUT_MS: u64 = 120_000;
+/// Largest accepted foreground timeout (2 hours).
+pub const MAX_TIMEOUT_MS: u64 = 7_200_000;
 const MAX_OUTPUT_BYTES: usize = 100_000;
-const IDLE_POLL_INTERVAL_MS: u64 = 10;
-const READ_BUFFER_SIZE: usize = 8192;
+/// After the leader exits, how long to wait for descendants to release the
+/// pipes before treating them as leftovers (daemon mode only).
+const LEFTOVER_DRAIN_GRACE: Duration = Duration::from_millis(250);
+
+const DESCRIPTION: &str = "Executes a command with `sh -c` in the workspace directory and returns its combined stdout/stderr (truncated when very large). Choose `timeout_ms` to fit the command (default 120000 = 2 min, max 7200000 = 2 h): short for quick checks, longer for builds and test suites. Use `background: true` for servers, watchers, dev servers and long deploys — the call returns a process id and the first output after about a second while the command keeps running. A foreground command that outlives its timeout is moved to a background process (not killed) when the daemon is available; processes left running in the command's process group (`cmd &`) are tracked the same way. Follow up with process_output (read the log), process_kill (stop it) and process_list; the session receives a message when a background process finishes.";
 
 // ---------------------------------------------------------------------------
 // ShellTool
@@ -41,16 +60,15 @@ const READ_BUFFER_SIZE: usize = 8192;
 /// OpenCode-equivalent `shell` tool.
 ///
 /// Executes `command` with `sh -c` inside the tool context's workspace
-/// directory, capturing stdout and stderr. Execution is bounded by a
-/// configurable timeout (default 30 seconds) and can be cancelled through
-/// [`ToolContext::cancellation_flag`]. Combined output is truncated at
+/// directory, capturing stdout and stderr. Combined output is truncated at
 /// [`MAX_OUTPUT_BYTES`] bytes.
 ///
-/// On unix the command leads its own process group. Cancellation and
-/// timeout send `SIGTERM` then (after a short grace) `SIGKILL` to the whole
-/// group; dropping the execute future (turn cancelled by the runner) sends
-/// `SIGKILL` to the group immediately. A command that exits normally leaves
-/// detached background processes running.
+/// On unix the command leads its own process group. Cancellation sends
+/// `SIGTERM` then (after a short grace) `SIGKILL` to the whole group;
+/// dropping the execute future (turn cancelled by the runner) sends
+/// `SIGKILL` to the group immediately. Promoted and background processes are
+/// owned by the process host and survive turn cancellation. Without a host a
+/// timeout kills the group as before.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ShellTool;
 
@@ -60,7 +78,7 @@ impl AsyncTool for ShellTool {
     }
 
     fn description(&self) -> &str {
-        "Executes a command in the shell within the workspace directory. Captures stdout and stderr, supports configurable timeouts, and guards against unbounded output."
+        DESCRIPTION
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
@@ -73,7 +91,15 @@ impl AsyncTool for ShellTool {
                 },
                 "timeout_ms": {
                     "type": "integer",
-                    "description": "Timeout in milliseconds before terminating the command. Defaults to 30000 (30 seconds)."
+                    "description": "Foreground timeout in milliseconds, chosen to fit the command. Defaults to 120000 (2 minutes); maximum 7200000 (2 hours). When it elapses the command is moved to a background process (not killed) if the daemon is available, otherwise it is terminated."
+                },
+                "background": {
+                    "type": "boolean",
+                    "description": "Run as a background process (servers, watchers, long deploys): returns the process id and initial output after about 1 second. Defaults to false."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Optional short label describing what the command does."
                 }
             },
             "required": ["command"]
@@ -90,186 +116,228 @@ impl AsyncTool for ShellTool {
             if ctx.is_cancelled() {
                 return Err(ToolError::Cancelled);
             }
-
             let args: ShellArgs = serde_json::from_value(params).map_err(|e| {
                 ToolError::InvalidArguments(format!("failed to parse shell arguments: {e}"))
             })?;
-
             if ctx.is_cancelled() {
                 return Err(ToolError::Cancelled);
             }
-
-            let timeout = args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
-
-            let mut command = tokio::process::Command::new("sh");
-            // Lead a fresh process group so cancellation can kill every
-            // descendant (pipelines, `&` jobs, `sleep`), not just `sh`.
-            #[cfg(unix)]
-            command.process_group(0);
-            let mut child = command
-                .scrub_sensitive_env()
-                .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1")
-                .arg("-c")
-                .arg(&args.command)
-                .current_dir(&ctx.workspace_dir)
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .kill_on_drop(true)
-                .spawn()
-                .map_err(|e| {
-                    ToolError::ExecutionFailed(format!("failed to spawn shell command: {e}"))
-                })?;
-            // Declared after `child` so it drops first: if the turn is
-            // cancelled and this future is dropped, the group is SIGKILLed
-            // while the unreaped leader still pins the pgid.
-            let mut group = ProcessGroupGuard::new(&child);
-
-            let mut stdout = child.stdout.take().ok_or_else(|| {
-                ToolError::ExecutionFailed("failed to capture stdout pipe".to_string())
-            })?;
-            let mut stderr = child.stderr.take().ok_or_else(|| {
-                ToolError::ExecutionFailed("failed to capture stderr pipe".to_string())
-            })?;
-
-            let outcome = tokio::time::timeout(
-                Duration::from_millis(timeout),
-                wait_for_child(ctx, &mut child, &mut stdout, &mut stderr),
-            )
-            .await;
-
-            match outcome {
-                Ok(Ok(WaitOutcome::Exited(output))) => {
-                    // Normal exit: leave the group alone. The pipes are
-                    // already drained to EOF, so any surviving member has
-                    // deliberately detached its stdio (e.g. a daemon started
-                    // with `nohup cmd >/dev/null 2>&1 &`) and is kept.
-                    group.disarm();
-                    let status = output.status;
-                    let mut combined: Vec<u8> = Vec::new();
-                    combined.extend_from_slice(&output.stdout);
-                    combined.extend_from_slice(&output.stderr);
-
-                    let mut output_text = if combined.len() > MAX_OUTPUT_BYTES {
-                        let truncated = String::from_utf8_lossy(&combined[..MAX_OUTPUT_BYTES]);
-                        format!("{truncated}\n... [output truncated]")
-                    } else {
-                        String::from_utf8_lossy(&combined).to_string()
-                    };
-
-                    // Non-zero exit codes with empty output still need a clear
-                    // indicator of what went wrong.
-                    if !status.success() && output_text.trim().is_empty() {
-                        output_text = match status.code() {
-                            Some(code) => {
-                                format!("Command exited with code {code} and produced no output")
-                            }
-                            None => "Command was terminated by a signal and produced no output"
-                                .to_string(),
-                        }
-                    };
-
-                    Ok(ToolResult {
-                        call_id: call_id.to_string(),
-                        output: output_text,
-                        is_error: !status.success(),
-                    })
-                }
-                Ok(Ok(WaitOutcome::Cancelled)) => {
-                    // The child is still running; terminate its whole
-                    // process group and reap it.
-                    group.terminate(&mut child).await;
-                    Err(ToolError::Cancelled)
-                }
-                Ok(Err(e)) => {
-                    group.terminate(&mut child).await;
-                    Err(ToolError::ExecutionFailed(format!(
-                        "failed to wait for shell command: {e}"
-                    )))
-                }
-                Err(_elapsed) => {
-                    // Timeout: terminate the whole process group and reap the
-                    // leader so nothing lingers, then report the timeout.
-                    group.terminate(&mut child).await;
-                    Ok(ToolResult {
-                        call_id: call_id.to_string(),
-                        is_error: true,
-                        output: format!("Command timed out after {timeout}ms"),
-                    })
-                }
+            if args.background {
+                run_background(ctx, call_id, &args).await
+            } else {
+                run_foreground(ctx, call_id, &args).await
             }
         })
     }
 }
 
-/// Terminal outcome of waiting for the child process.
-enum WaitOutcome {
-    /// The process exited with the given captured output.
-    Exited(std::process::Output),
-    /// Cancellation was requested; the caller must still kill and reap the child.
-    Cancelled,
+/// Spawn `sh -c command` as the leader of a fresh process group.
+fn spawn_shell(ctx: &ToolContext, command_text: &str) -> Result<tokio::process::Child, ToolError> {
+    let mut command = tokio::process::Command::new("sh");
+    // Lead a fresh process group so cancellation can kill every descendant
+    // (pipelines, `&` jobs, `sleep`), not just `sh`.
+    #[cfg(unix)]
+    command.process_group(0);
+    command
+        .scrub_sensitive_env()
+        .env(mahcode_core::env_scrub::TOOL_PROCESS_ENV, "1")
+        .arg("-c")
+        .arg(command_text)
+        .current_dir(&ctx.workspace_dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        // On unix the `ProcessGroupGuard` kills the whole group on drop;
+        // leaving `kill_on_drop` off lets promoted processes survive the
+        // daemon dropping their pump task. Elsewhere it is the only guard.
+        .kill_on_drop(!cfg!(unix))
+        .spawn()
+        .map_err(|e| ToolError::ExecutionFailed(format!("failed to spawn shell command: {e}")))
 }
 
-/// Waits for `child` to exit while capturing its stdout and stderr pipes,
-/// until either the process exits or cancellation is requested. The child
-/// handle is only borrowed here (never moved), so the caller can kill and
-/// reap it on either exit path.
-async fn wait_for_child(
-    ctx: &ToolContext,
+fn take_pipes(
     child: &mut tokio::process::Child,
-    stdout: &mut tokio::process::ChildStdout,
-    stderr: &mut tokio::process::ChildStderr,
-) -> Result<WaitOutcome, std::io::Error> {
-    let mut out_buf = Vec::new();
-    let mut err_buf = Vec::new();
-    let mut stdout_open = true;
-    let mut stderr_open = true;
-    let mut out_temp = [0u8; READ_BUFFER_SIZE];
-    let mut err_temp = [0u8; READ_BUFFER_SIZE];
-    let mut exit_status = None;
+) -> Result<(tokio::process::ChildStdout, tokio::process::ChildStderr), ToolError> {
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| ToolError::ExecutionFailed("failed to capture stdout pipe".to_string()))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| ToolError::ExecutionFailed("failed to capture stderr pipe".to_string()))?;
+    Ok((stdout, stderr))
+}
 
-    loop {
-        // Honor cooperative cancellation between select iterations.
-        if ctx.is_cancelled() {
-            return Ok(WaitOutcome::Cancelled);
-        }
+fn result(call_id: &str, output: String, is_error: bool) -> ToolResult {
+    ToolResult {
+        call_id: call_id.to_string(),
+        output,
+        is_error,
+    }
+}
 
-        // Reap the leader once it exits, but keep draining until both pipes
-        // reach EOF (a backgrounded descendant may still hold them) so that
-        // cancellation stays responsive during the drain too.
-        if exit_status.is_none() {
-            exit_status = child.try_wait()?;
+async fn run_foreground(
+    ctx: &ToolContext,
+    call_id: &str,
+    args: &ShellArgs,
+) -> Result<ToolResult, ToolError> {
+    let timeout = args
+        .timeout_ms
+        .unwrap_or(DEFAULT_TIMEOUT_MS)
+        .min(MAX_TIMEOUT_MS);
+    let host = ctx.process_host.clone();
+    let started = Instant::now();
+    let mut child = spawn_shell(ctx, &args.command)?;
+    let pid = child.id();
+    // Kills the group if this future is dropped (turn cancelled) before the
+    // command finishes or is handed to the host.
+    let mut group = ProcessGroupGuard::new(&child);
+    let (mut stdout, mut stderr) = take_pipes(&mut child)?;
+    let mut cap = Capture::default();
+    let outcome = wait_for_child(
+        ctx,
+        &mut child,
+        &mut stdout,
+        &mut stderr,
+        &mut cap,
+        started + Duration::from_millis(timeout),
+        host.as_ref().map(|_| LEFTOVER_DRAIN_GRACE),
+    )
+    .await;
+
+    match (outcome, host) {
+        (Ok(WaitOutcome::Exited), host) => {
+            // Normal exit: never signal the group. Surviving members (e.g.
+            // `nohup cmd >/dev/null 2>&1 &`) become a tracked leftover.
+            group.disarm();
+            let note =
+                host.and_then(|host| track_leftover(&host, ctx, call_id, &args.command, pid, None));
+            Ok(exited_result(call_id, &cap, note))
         }
-        if let Some(status) = exit_status
-            && !stdout_open
-            && !stderr_open
+        (Ok(WaitOutcome::LeaderExitedPipesOpen | WaitOutcome::TimedOut), Some(host))
+            if cap.exit_status.is_some() =>
         {
-            return Ok(WaitOutcome::Exited(std::process::Output {
-                status,
-                stdout: out_buf,
-                stderr: err_buf,
-            }));
+            // The leader is done but descendants still hold the pipes.
+            group.disarm();
+            let note = track_leftover(
+                &host,
+                ctx,
+                call_id,
+                &args.command,
+                pid,
+                Some((stdout, stderr)),
+            );
+            Ok(exited_result(call_id, &cap, note))
         }
-
-        // The idle tick bounds how long a blocked pipe read (e.g. a
-        // long-running grandchild holding stdout) can delay noticing
-        // cancellation or the leader's exit. Pipe reads are cancel-safe.
-        tokio::select! {
-            biased;
-            n = stdout.read(&mut out_temp), if stdout_open => {
-                match n? {
-                    0 => stdout_open = false,
-                    n => out_buf.extend_from_slice(&out_temp[..n]),
+        (Ok(WaitOutcome::TimedOut), Some(host)) => {
+            match bg::register_native(host.as_ref(), ctx, call_id, args.command.clone(), pid) {
+                Ok(process) => {
+                    group.disarm();
+                    host.append_output(&process.id, &cap.combined());
+                    let text = promoted_text(
+                        &process.id,
+                        pid,
+                        started.elapsed(),
+                        &tail_text(&cap.combined(), RESULT_TAIL_BYTES),
+                    );
+                    bg::spawn_pump(host, process.id, child, Some(stdout), Some(stderr), None);
+                    Ok(result(call_id, text, false))
+                }
+                Err(error) => {
+                    group.terminate(&mut child).await;
+                    Ok(result(
+                        call_id,
+                        format!(
+                            "Command timed out after {timeout}ms (could not move it to the background: {error})"
+                        ),
+                        true,
+                    ))
                 }
             }
-            n = stderr.read(&mut err_temp), if stderr_open => {
-                match n? {
-                    0 => stderr_open = false,
-                    n => err_buf.extend_from_slice(&err_temp[..n]),
-                }
-            }
-            () = tokio::time::sleep(Duration::from_millis(IDLE_POLL_INTERVAL_MS)) => {}
+        }
+        (Ok(WaitOutcome::TimedOut | WaitOutcome::LeaderExitedPipesOpen), None) => {
+            // No host: terminate the whole group and reap the leader.
+            group.terminate(&mut child).await;
+            Ok(result(
+                call_id,
+                format!("Command timed out after {timeout}ms"),
+                true,
+            ))
+        }
+        (Ok(WaitOutcome::LeaderExitedPipesOpen), Some(_)) => {
+            unreachable!("leader exit is recorded before the drain grace elapses")
+        }
+        (Ok(WaitOutcome::Cancelled), _) => {
+            group.terminate(&mut child).await;
+            Err(ToolError::Cancelled)
+        }
+        (Err(e), _) => {
+            group.terminate(&mut child).await;
+            Err(ToolError::ExecutionFailed(format!(
+                "failed to wait for shell command: {e}"
+            )))
         }
     }
+}
+
+fn exited_result(call_id: &str, cap: &Capture, leftover_note: Option<String>) -> ToolResult {
+    let status = cap.exit_status.expect("exited results carry a status");
+    let mut output = exited_output(cap, status, MAX_OUTPUT_BYTES);
+    if let Some(note) = leftover_note {
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str(&note);
+    }
+    result(call_id, output, !status.success())
+}
+
+async fn run_background(
+    ctx: &ToolContext,
+    call_id: &str,
+    args: &ShellArgs,
+) -> Result<ToolResult, ToolError> {
+    let host: Arc<dyn ProcessHost> = ctx.process_host.clone().ok_or_else(|| {
+        ToolError::InvalidArguments(
+            "background: true needs the mahcode daemon to track the process, and none is available here; run the command in the foreground (set timeout_ms to fit it) instead".to_string(),
+        )
+    })?;
+    let mut child = spawn_shell(ctx, &args.command)?;
+    let pid = child.id();
+    // Kills the group if registration fails or this future is dropped
+    // before the child is handed to the pump task.
+    let mut group = ProcessGroupGuard::new(&child);
+    let (stdout, stderr) = take_pipes(&mut child)?;
+    let process = bg::register_native(host.as_ref(), ctx, call_id, args.command.clone(), pid)
+        .map_err(|error| {
+            ToolError::ExecutionFailed(format!("failed to register background process: {error}"))
+        })?;
+    group.disarm();
+    let (tx, mut rx) = oneshot::channel();
+    bg::spawn_pump(
+        Arc::clone(&host),
+        process.id.clone(),
+        child,
+        Some(stdout),
+        Some(stderr),
+        Some(tx),
+    );
+    let exit = match tokio::time::timeout(INITIAL_WINDOW, &mut rx).await {
+        Ok(received) => received.ok(),
+        // Stop the pump from reporting from now on, but keep an exit it sent
+        // just as the window closed (it then suppressed the wake-up).
+        Err(_) => {
+            rx.close();
+            rx.try_recv().ok()
+        }
+    };
+    let output = host
+        .tail(&process.id, RESULT_TAIL_BYTES)
+        .unwrap_or_default();
+    let is_error = exit.is_some_and(|exit| !exit.success());
+    let text = bg::background_text(&process, args.description.as_deref(), exit, &output);
+    Ok(result(call_id, text, is_error))
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@
 //! Native logs live at `<log_dir>/<id>.log`; engine processes point at their
 //! own log file and are followed with [`ProcessHost::watch_log`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -64,6 +64,8 @@ struct Inner {
     log_dir: PathBuf,
     config: ProcessRegistryConfig,
     entries: Mutex<HashMap<String, Entry>>,
+    /// Ids whose completion the starting tool already reported inline.
+    reported: Mutex<HashSet<String>>,
 }
 
 /// Shared, cheaply cloneable background-process registry.
@@ -98,6 +100,7 @@ impl ProcessRegistry {
                 log_dir,
                 config,
                 entries: Mutex::new(HashMap::new()),
+                reported: Mutex::new(HashSet::new()),
             }),
         };
         registry.recover();
@@ -162,6 +165,16 @@ impl ProcessRegistry {
     pub fn read_log_tail(&self, id: &str, max_bytes: usize) -> Option<(String, bool)> {
         let process = self.get(id)?;
         Some(read_tail(&process.log_path, max_bytes))
+    }
+
+    /// Whether the tool that started `id` already reported its completion
+    /// (see [`ProcessHost::mark_reported`]); consumes the mark.
+    pub fn take_reported(&self, id: &str) -> bool {
+        self.inner
+            .reported
+            .lock()
+            .expect("process registry reported lock poisoned")
+            .remove(id)
     }
 
     fn insert(&self, process: BackgroundProcess) {
@@ -475,6 +488,14 @@ impl ProcessHost for ProcessRegistry {
             })
             .collect();
         self.inner.log_dir.join(format!("{safe}.log"))
+    }
+
+    fn mark_reported(&self, id: &str) {
+        self.inner
+            .reported
+            .lock()
+            .expect("process registry reported lock poisoned")
+            .insert(id.to_string());
     }
 }
 

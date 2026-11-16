@@ -495,6 +495,9 @@ pub(crate) async fn dispatch_turn_locked(
     tools.register(Arc::new(EditTool));
     tools.register(Arc::new(PatchTool));
     tools.register(Arc::new(ShellTool));
+    for tool in mahcode_tools::process_tools() {
+        tools.register(tool);
+    }
     tools.register(Arc::new(GlobTool));
     tools.register(Arc::new(GrepTool));
     tools.register(Arc::new(state.todo_tool_for_session(&session_id)));
@@ -546,6 +549,9 @@ pub(crate) async fn dispatch_turn_locked(
         reg.register(Arc::new(EditTool));
         reg.register(Arc::new(PatchTool));
         reg.register(Arc::new(ShellTool));
+        for tool in mahcode_tools::process_tools() {
+            reg.register(tool);
+        }
         reg.register(Arc::new(GlobTool));
         reg.register(Arc::new(GrepTool));
         reg.register(Arc::new(TodoTool::default()));

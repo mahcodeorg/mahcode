@@ -78,6 +78,7 @@ pub mod model_cache;
 pub mod permissions;
 pub mod process_registry;
 mod process_signals;
+mod process_wake;
 pub(crate) mod routes_processes;
 #[cfg(test)]
 mod routes_processes_tests;
