@@ -5,12 +5,12 @@ import { OverviewRow } from './parts';
 import { quotaRows, type QuotaRow } from '../../../session/quotaModel';
 
 const TONE_BG: Record<QuotaRow['tone'], string> = {
-  good: 'bg-success',
+  good: 'bg-accent',
   warn: 'bg-warn',
   low: 'bg-danger',
 };
 
-/** Slim horizontal progress bar colored by remaining fraction. */
+/** Slim horizontal progress bar colored by used fraction. */
 function LineBar({ fraction, tone, label }: { fraction: number; tone: QuotaRow['tone']; label: string }) {
   const pct = Math.round(Math.min(1, Math.max(0, fraction)) * 100);
   return (

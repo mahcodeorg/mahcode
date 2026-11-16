@@ -157,11 +157,11 @@ describe('OverviewCard', () => {
       expect(html).toContain('>5-hour<');
       expect(html).toContain('5d 17h');
       expect(html).toContain('1h 38m');
-      expect(html).toContain('62%');
-      expect(html).toContain('20%');
+      expect(html).toContain('38% used');
+      expect(html).toContain('80% used');
       expect(html).toContain('role="progressbar"');
-      expect(html).toContain('aria-valuenow="62"');
-      expect(html).toContain('aria-valuenow="20"');
+      expect(html).toContain('aria-valuenow="38"');
+      expect(html).toContain('aria-valuenow="80"');
       expect(html).toContain('aria-label="Weekly Limit Remaining"');
       expect(html).toContain('aria-label="Five Hour Limit Remaining"');
       expect(html).toContain('title="You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours."');

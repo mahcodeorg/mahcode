@@ -35,14 +35,14 @@ describe('quotaModel', () => {
 
   describe('bucketTone', () => {
     it.each([
-      [1, 'good'],
-      [0.5, 'good'],
-      [0.49, 'warn'],
-      [0.2, 'warn'],
-      [0.19, 'low'],
-      [0, 'low'],
-    ])('fraction %s -> %s', (fraction, expected) => {
-      expect(bucketTone(fraction)).toBe(expected);
+      [0, 'good'],
+      [0.59, 'good'],
+      [0.6, 'warn'],
+      [0.84, 'warn'],
+      [0.85, 'low'],
+      [1, 'low'],
+    ])('usedFraction %s -> %s', (usedFraction, expected) => {
+      expect(bucketTone(usedFraction)).toBe(expected);
     });
   });
 
@@ -79,7 +79,7 @@ describe('quotaModel', () => {
   });
 
   describe('quotaRows', () => {
-    it('maps groups and buckets to rows, skipping empty groups', () => {
+    it('maps groups and buckets to used-percentage rows, skipping empty groups', () => {
       const now = Date.parse('2026-11-16T12:00:00Z');
       const rows: QuotaRow[] = quotaRows(
         snap([
@@ -89,7 +89,7 @@ describe('quotaModel', () => {
               displayName: 'Weekly Limit Remaining',
               description: 'You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours.',
               window: 'weekly',
-              remainingFraction: 0.6238,
+              remainingFraction: 0.94,
               resetTime: '2026-11-21T12:00:00Z',
             },
             {
@@ -97,33 +97,50 @@ describe('quotaModel', () => {
               displayName: 'Five Hour Limit Remaining',
               description: '...refresh in 1 hour, 38 minutes.',
               window: '5h',
-              remainingFraction: 0.1962,
+              remainingFraction: 0.35,
               resetTime: '2026-11-16T13:38:00Z',
+            },
+            {
+              bucketId: 'gemini-daily',
+              displayName: 'Daily Limit Remaining',
+              description: '...refresh in 45 minutes.',
+              window: 'daily',
+              remainingFraction: 0.1,
+              resetTime: '2026-11-16T12:45:00Z',
             },
           ]),
           group('Empty Group', []),
         ]),
         now,
       );
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(3);
       expect(rows[0]).toMatchObject({
         group: 'Gemini Models',
         label: 'Weekly',
         displayName: 'Weekly Limit Remaining',
-        fraction: 0.6238,
-        percent: '62%',
+        percent: '6% used',
         tone: 'good',
         resetIn: '5d',
       });
+      expect(rows[0]?.fraction).toBeCloseTo(0.06, 5);
       expect(rows[1]).toMatchObject({
         group: 'Gemini Models',
         label: '5-hour',
         displayName: 'Five Hour Limit Remaining',
-        fraction: 0.1962,
-        percent: '20%',
-        tone: 'low',
+        percent: '65% used',
+        tone: 'warn',
         resetIn: '1h 38m',
       });
+      expect(rows[1]?.fraction).toBeCloseTo(0.65, 5);
+      expect(rows[2]).toMatchObject({
+        group: 'Gemini Models',
+        label: 'daily',
+        displayName: 'Daily Limit Remaining',
+        percent: '90% used',
+        tone: 'low',
+        resetIn: '45m',
+      });
+      expect(rows[2]?.fraction).toBeCloseTo(0.9, 5);
     });
 
     it('verbatim description', () => {

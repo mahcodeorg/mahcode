@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.21 delivered (2026-11-16). Serve Antigravity `invoke_subagent` transcripts from disk in `GET /api/sessions/:id` and `/messages`.
-**Working tree:** clean on `main` (Phase 11 Unit 21).
+**Current Status:** Phase 11 — Unit 11.22 delivered (2026-11-16). Reversed Antigravity quota meter to `% used` with >=60% warn / >=85% red color progression.
+**Working tree:** clean on `main` (Phase 11 Unit 22).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 60 files / 469 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,10 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.22 — Reverse Antigravity quota meter to `% used`
+- `frontend/src/session/quotaModel.ts` & `QuotaSection.tsx`: reversed `fraction` to `1 - remainingFraction` (`used`), formatted `percent` as `${Math.round(used * 100)}% used`, and updated `bucketTone` (`< 60%` accent, `>= 60%` warn, `>= 85%` danger/red).
+- Gates: frontend `npm test` (60 files / 469 tests) and `npm run build` pass.
 
 ### Unit 11.21 — Antigravity `invoke_subagent` transcript fallback for SubagentOverlay
 - `crates/mahcode-server/src/antigravity_history.rs`: added `read_antigravity_subagent_session` and `read_antigravity_subagent_messages` (plus `_from_path` testable helpers) and disambiguated multi-tool-call IDs (`agy-{step_index}-{idx}`).

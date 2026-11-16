@@ -3,7 +3,7 @@
 // - `isAntigravityModel`: detects an Antigravity-selected model in ONE place
 //   (model ids are prefixed `antigravity/` or `agy/` — see the daemon's
 //   `dispatch_external.rs` / `is_external_agent`).
-// - `bucketTone`: good ≥ 0.5 (green), warn 0.2–0.5 (amber), low < 0.2 (red).
+// - `bucketTone`: good < 0.6 (normal), warn 0.6–0.85 (amber), low ≥ 0.85 (red).
 // - `bucketLabel`: short label from the window (`weekly` → Weekly, `5h` → 5-hour).
 // - `quotaRows`: maps an `AntigravityQuotaSnapshot` to display rows.
 
@@ -18,8 +18,8 @@ export interface QuotaRow {
   displayName: string;
   /** Bucket description verbatim from the API (muted line below the name). */
   description: string | null;
-  fraction: number; // 0..1
-  percent: string; // "62%"
+  fraction: number; // 0..1 (used fraction)
+  percent: string; // "6% used"
   tone: 'good' | 'warn' | 'low';
   /** Compact relative time until reset (e.g. "5d 17h", "1h 38m", "now"), or null if invalid. */
   resetIn: string | null;
@@ -60,10 +60,11 @@ export function isAntigravityModel(modelId: string | undefined | null): boolean 
   return lower.startsWith('antigravity/') || lower.startsWith('agy/') || lower === 'antigravity' || lower === 'agy';
 }
 
-export function bucketTone(fraction: number): 'good' | 'warn' | 'low' {
-  if (fraction >= 0.5) return 'good';
-  if (fraction >= 0.2) return 'warn';
-  return 'low';
+/** Maps used fraction (0..1) to a severity tone: >= 85% -> low, >= 60% -> warn, else good. */
+export function bucketTone(usedFraction: number): 'good' | 'warn' | 'low' {
+  if (usedFraction >= 0.85) return 'low';
+  if (usedFraction >= 0.6) return 'warn';
+  return 'good';
 }
 
 /** Short bucket label derived from the window: `weekly` → Weekly, `5h` → 5-hour, else raw window. */
@@ -80,15 +81,16 @@ export function quotaRows(snapshot: { groups: AntigravityGroup[] }, nowMs = Date
   for (const group of snapshot.groups) {
     if (!group.buckets || group.buckets.length === 0) continue;
     for (const bucket of group.buckets) {
-      const fraction = Math.min(1, Math.max(0, bucket.remainingFraction));
+      const remaining = Math.min(1, Math.max(0, bucket.remainingFraction));
+      const used = 1 - remaining;
       rows.push({
         group: group.displayName,
         label: bucketLabel(bucket.window),
         displayName: bucket.displayName,
         description: bucket.description ?? null,
-        fraction,
-        percent: `${Math.round(fraction * 100)}%`,
-        tone: bucketTone(fraction),
+        fraction: used,
+        percent: `${Math.round(used * 100)}% used`,
+        tone: bucketTone(used),
         resetIn: formatResetIn(bucket.resetTime, nowMs),
       });
     }
