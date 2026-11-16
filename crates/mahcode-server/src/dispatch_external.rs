@@ -371,10 +371,12 @@ pub(crate) async fn run_external_turn(
                     }
                     ExternalEngineEvent::SystemMessage { .. } => tracker.poll(&state),
                     ExternalEngineEvent::ThinkingDelta { delta } => {
+                        accum.split_after_tools(&state, session_id, &delta);
                         accum.thinking.push_str(&delta);
                         let _ = state.event_bus.publish(SystemEvent::ThinkingDelta { session_id, message_id: accum.message_id, delta });
                     }
                     ExternalEngineEvent::ContentDelta { delta } => {
+                        accum.split_after_tools(&state, session_id, &delta);
                         accum.content.push_str(&delta);
                         let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: accum.message_id, delta });
                     }

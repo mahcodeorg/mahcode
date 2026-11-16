@@ -247,3 +247,85 @@ fn sync_is_idempotent_and_fills_late_results_without_duplicates() {
     assert_eq!(last.tool_calls.len(), 2);
     assert_eq!(last.tool_calls[1].result.as_deref(), Some("file"));
 }
+
+#[test]
+fn sync_leaves_live_persisted_step_messages_alone() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "p".into(),
+        path: "/tmp".into(),
+        name: "p".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let session_id = db.insert_session(&mahcode_core::Session::new("antigravity", "p", None)).unwrap();
+    // Live dispatch: prompt, then a tool step message, then the text after it.
+    db.insert_message(&Message::user(session_id, "launch a subagent")).unwrap();
+    let tool_step = Message::assistant(session_id, "");
+    db.insert_message(&tool_step).unwrap();
+    db.insert_tool_call(&ToolCallRecord {
+        id: "agy-0bca0c21-2".into(),
+        session_id,
+        message_id: Some(tool_step.id),
+        tool_name: "invoke_subagent".into(),
+        arguments: serde_json::json!({}),
+        result: Some("{}".into()),
+        is_error: false,
+        duration_ms: None,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    db.insert_message(&Message::assistant(session_id, "Launched.")).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript_full.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":0,"type":"USER_INPUT","created_at":"2020-01-01T00:00:00Z","content":"<USER_REQUEST>launch a subagent</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:01Z","tool_calls":[{"name":"invoke_subagent","args":{}}]}
+{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2020-01-01T00:00:02Z","content":"{}"}
+{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:03Z","content":"Launched."}
+"#,
+    )
+    .unwrap();
+
+    let before = db.list_messages(&session_id).unwrap();
+    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, "0bca0c21-5aca", &path).unwrap(), 0);
+    let after = db.list_messages(&session_id).unwrap();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after[1].tool_calls.len(), 1);
+    assert_eq!(after[2].content, "Launched.");
+}
+
+#[test]
+fn sync_writes_child_turn_below_its_prompt() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "p".into(),
+        path: "/tmp".into(),
+        name: "p".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let session_id = db.insert_session(&mahcode_core::Session::new("general", "p", None)).unwrap();
+    // The prompt row is written a little after the engine's (second-truncated) step time.
+    let mut prompt = Message::user(session_id, "Reply BANANA");
+    prompt.created_at = "2020-01-01T00:00:00.400Z".parse().unwrap();
+    db.insert_message(&prompt).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript_full.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":0,"type":"USER_INPUT","created_at":"2020-01-01T00:00:00Z","content":"Reply BANANA"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:00Z","content":"BANANA"}
+"#,
+    )
+    .unwrap();
+    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, "c", &path).unwrap(), 1);
+    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, "c", &path).unwrap(), 0);
+    let messages = db.list_messages(&session_id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].role, Role::User);
+    assert_eq!(messages[1].content, "BANANA");
+}

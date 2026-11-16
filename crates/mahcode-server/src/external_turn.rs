@@ -145,6 +145,14 @@ impl TurnAccum {
         }
     }
 
+    /// Text or thinking after tool calls starts a new step message, so
+    /// history replays in execution order (text, tools, text, ...).
+    pub fn split_after_tools(&mut self, state: &AppState, session_id: SessionId, delta: &str) {
+        if !self.tool_calls.is_empty() && !delta.trim().is_empty() {
+            self.flush(state, session_id);
+        }
+    }
+
     /// Persist the assistant message (if any) and start a fresh one.
     pub fn flush(&mut self, state: &AppState, session_id: SessionId) {
         let done = std::mem::take(self);

@@ -55,7 +55,7 @@ fn fake_agy(dir: &TempDir) -> std::path::PathBuf {
         step(0, r#""state":"DONE","step_type":"user_input""#),
         step(2, r#""state":"ACTIVE","step_type":"subagent","tool_name":"invoke_subagent","subagent_info":{"subagents":[{"type_name":"general","role":"Echo tester","initial_prompt":"Reply BANANA"}]}"#),
         step(2, &format!(r#""state":"DONE","step_type":"subagent","tool_name":"invoke_subagent","duration_seconds":0.07,{child}"#)),
-        step(3, r#""state":"ACTIVE","step_type":"agent_response","text_delta":"Launched."#),
+        step(3, r#""state":"ACTIVE","step_type":"agent_response","text_delta":"Launched.""#),
     ];
     let first: String = lines.iter().map(|l| format!("printf '%s\\n' '{l}'\n")).collect();
     let script = format!(
@@ -147,12 +147,15 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
         .into_iter()
         .filter(|m| m.role == mahcode_core::Role::Assistant)
         .collect();
-    assert_eq!(assistants.len(), 2);
-    assert_eq!(assistants[0].content, "Launched.");
+    // Execution order is preserved: the subagent card, then the text after it.
+    assert_eq!(assistants.len(), 3);
+    assert_eq!(assistants[0].content, "");
+    assert_eq!(assistants[1].content, "Launched.");
+    assert!(assistants[1].tool_calls.is_empty());
     let call = &assistants[0].tool_calls[0];
     assert_eq!((call.id.as_str(), call.tool_name.as_str()), ("agy-f81bedb5-2", "invoke_subagent"));
     assert!(call.result.as_deref().unwrap().contains(CHILD_CONV));
-    assert_eq!(assistants[1].content, "Noted.");
+    assert_eq!(assistants[2].content, "Noted.");
 
     let parent = state.db.get_session(&session_id).unwrap().unwrap();
     assert_eq!(parent.status, SessionStatus::Idle);

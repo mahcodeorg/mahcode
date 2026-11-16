@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.23 delivered (2026-11-16). Antigravity engine subagents are live child sessions (cards, spinners, overlay, completion); steering no longer kills the engine.
-**Working tree:** clean on `main` (Phase 11 Unit 23).
+**Current Status:** Phase 11 — Unit 11.24 delivered (2026-11-16). External-engine turns persist one message per step so reloaded history keeps execution order.
+**Working tree:** clean on `main` (Phase 11 Unit 24).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 61 files / 473 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.24 — Execution order of external-engine history after reload
+- Bug: a whole engine turn was persisted as one assistant message, so after a session switch the subagent card rendered below all of the turn's text.
+- `external_turn.rs`: `TurnAccum::split_after_tools` flushes a step message when text/thinking follows tool calls (matches native per-step persistence).
+- `antigravity_history.rs`: sync matches each transcript turn to the user prompt it answers (newest-first, so a history-replay preamble binds to its trigger); live-persisted multi-step turns are left alone; sync-written rows are re-found by a stable timestamp key placed just after their prompt.
 
 ### Unit 11.23 — Antigravity subagents as live child sessions; non-destructive steering
 - Root causes: `agy` streams `invoke_subagent` as `step_type:"subagent"` (dropped by the parser → no live card/spinner); steering killed the `agy` process, which kills its running subagents; live tool-call rows were inserted before their assistant message (FK) and silently lost; `agy-<step>` tool-call ids are a global PK and collided across sessions; transcript sync used planner-step ids (live uses result-step `planner+1+i`) and attached parallel results in reverse.

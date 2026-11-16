@@ -205,9 +205,10 @@ pub fn parse_transcript_reader_for<R: BufRead>(reader: R, conversation_id: &str)
 /// Synchronize Antigravity transcript history into the database for the given session.
 /// Returns the number of assistant messages inserted.
 ///
-/// Idempotent: transcript turns map in order onto the assistant messages
-/// written since the conversation began, and tool calls map by position, so
-/// ids from older schemes never duplicate.
+/// Idempotent: each transcript turn is matched to the mahcode user message
+/// it answers; turns already persisted live are left alone, sync-written rows
+/// are found again by their stable timestamp, and tool calls map by position
+/// so ids from older schemes never duplicate.
 pub fn sync_antigravity_history(
     db: &Database,
     session_id: &SessionId,
@@ -233,20 +234,39 @@ pub fn sync_antigravity_history_from_path(
         return Ok(0);
     }
 
-    // Only messages written since the engine conversation began belong to
-    // it; earlier ones come from a native model used before a switch.
-    // (Transcript timestamps are second-truncated, so they never postdate the
-    // live-persisted copy of the same turn.)
-    let conversation_start = turns[0].created_at;
-    let assistant_messages: Vec<MessageRecord> = db
-        .list_messages(session_id)?
-        .into_iter()
-        .filter(|m| m.role == Role::Assistant && m.created_at >= conversation_start)
-        .collect();
+    let messages = db.list_messages(session_id)?;
+    let users = match_turn_prompts(&turns, &messages);
     let mut synced_count = 0;
 
-    for (turn_idx, turn) in turns.into_iter().enumerate() {
-        let existing = assistant_messages.get(turn_idx);
+    for (turn, user_pos) in turns.into_iter().zip(users) {
+        // Sync-written rows are keyed by a stable timestamp: the turn start,
+        // nudged just after the prompt it answers so it always lists below it.
+        let key = match user_pos {
+            Some(pos) => turn.created_at.max(messages[pos].created_at + chrono::Duration::microseconds(1)),
+            None => turn.created_at,
+        };
+        // Assistant rows answering the matched prompt (live-persisted turns
+        // may be split into several step messages).
+        let group: Vec<&MessageRecord> = user_pos
+            .map(|pos| {
+                messages[pos + 1..]
+                    .iter()
+                    .take_while(|m| m.role != Role::User)
+                    .filter(|m| m.role == Role::Assistant)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let existing = messages
+            .iter()
+            .find(|m| m.role == Role::Assistant && m.created_at == key)
+            .or(match group.as_slice() {
+                [single] => Some(*single),
+                _ => None,
+            });
+        if existing.is_none() && group.len() > 1 {
+            // Persisted live, step by step: already authoritative.
+            continue;
+        }
         let (assistant_id, known_calls) = match existing {
             Some(existing) => {
                 let grew = turn.assistant_content.len() > existing.content.len()
@@ -256,7 +276,7 @@ pub fn sync_antigravity_history_from_path(
                         &existing.id,
                         &turn.assistant_content,
                         turn.assistant_thinking.as_deref().or(existing.thinking.as_deref()),
-                        Some(turn.completed_at),
+                        None,
                     );
                 }
                 (existing.id, existing.tool_calls.clone())
@@ -264,7 +284,7 @@ pub fn sync_antigravity_history_from_path(
             None => {
                 let mut assistant = Message::assistant(*session_id, &turn.assistant_content);
                 assistant.thinking = turn.assistant_thinking.clone();
-                assistant.created_at = turn.completed_at;
+                assistant.created_at = key;
                 db.insert_message(&assistant)?;
                 synced_count += 1;
                 (assistant.id, Vec::new())
@@ -298,6 +318,31 @@ pub fn sync_antigravity_history_from_path(
     }
 
     Ok(synced_count)
+}
+
+/// For each turn, the index in `messages` of the user message it answers.
+/// Matched newest-first so a history-replay preamble (which quotes earlier
+/// prompts) binds to the prompt that triggered it, not to older ones.
+fn match_turn_prompts(turns: &[ParsedTurn], messages: &[MessageRecord]) -> Vec<Option<usize>> {
+    let user_positions: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.role == Role::User && !m.content.trim().is_empty())
+        .map(|(i, _)| i)
+        .collect();
+    let mut matched = vec![None; turns.len()];
+    let mut cursor = user_positions.len();
+    for (t, turn) in turns.iter().enumerate().rev() {
+        let Some(prompt) = turn.user_prompt.as_deref() else { continue };
+        if let Some(k) = (0..cursor)
+            .rev()
+            .find(|&k| prompt.contains(messages[user_positions[k]].content.trim()))
+        {
+            matched[t] = Some(user_positions[k]);
+            cursor = k;
+        }
+    }
+    matched
 }
 
 /// Read a synthetic read-only [`SessionRecord`] for an Antigravity `invoke_subagent`
