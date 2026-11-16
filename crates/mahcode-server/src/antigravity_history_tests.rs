@@ -329,3 +329,103 @@ fn sync_writes_child_turn_below_its_prompt() {
     assert_eq!(messages[0].role, Role::User);
     assert_eq!(messages[1].content, "BANANA");
 }
+
+#[test]
+fn sync_repairs_truncated_live_args_from_transcript() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "p".into(),
+        path: "/tmp".into(),
+        name: "p".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let session_id = db.insert_session(&mahcode_core::Session::new("antigravity", "p", None)).unwrap();
+    db.insert_message(&Message::user(session_id, "fix the sidebar")).unwrap();
+    // Live dispatch persisted the edit call while only `Path` had streamed.
+    let tool_step = Message::assistant(session_id, "");
+    db.insert_message(&tool_step).unwrap();
+    db.insert_tool_call(&ToolCallRecord {
+        id: "agy-062604b3-2".into(),
+        session_id,
+        message_id: Some(tool_step.id),
+        tool_name: "edit_file".into(),
+        arguments: serde_json::json!({ "Path": "/r/Sidebar.tsx" }),
+        result: Some("Made 1 replacement".into()),
+        is_error: false,
+        duration_ms: None,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    db.insert_message(&Message::assistant(session_id, "Done.")).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript_full.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":0,"type":"USER_INPUT","created_at":"2020-01-01T00:00:00Z","content":"fix the sidebar"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:01Z","tool_calls":[{"name":"edit_file","args":{"Path":"/r/Sidebar.tsx","Target":"old","Replacement":"new"}}]}
+{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2020-01-01T00:00:02Z","content":"Made 1 replacement"}
+{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:03Z","content":"Done."}
+"#,
+    )
+    .unwrap();
+
+    sync_antigravity_history_from_path(&db, &session_id, "062604b3", &path).unwrap();
+    let calls = db.list_tool_calls(&session_id).unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].arguments,
+        serde_json::json!({ "Path": "/r/Sidebar.tsx", "Target": "old", "Replacement": "new" })
+    );
+    assert_eq!(calls[0].result.as_deref(), Some("Made 1 replacement"));
+    // The repair must not duplicate messages.
+    assert_eq!(db.list_messages(&session_id).unwrap().len(), 3);
+}
+
+#[test]
+fn sync_never_downgrades_full_live_args() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "p".into(),
+        path: "/tmp".into(),
+        name: "p".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let session_id = db.insert_session(&mahcode_core::Session::new("antigravity", "p", None)).unwrap();
+    db.insert_message(&Message::user(session_id, "hi")).unwrap();
+    let tool_step = Message::assistant(session_id, "");
+    db.insert_message(&tool_step).unwrap();
+    db.insert_tool_call(&ToolCallRecord {
+        id: "agy-062604b3-2".into(),
+        session_id,
+        message_id: Some(tool_step.id),
+        tool_name: "run_command".into(),
+        arguments: serde_json::json!({ "CommandLine": "ls", "WaitMsBeforeAsync": 5000, "Extra": true }),
+        result: Some("ok".into()),
+        is_error: false,
+        duration_ms: None,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    db.insert_message(&Message::assistant(session_id, "done")).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript_full.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":0,"type":"USER_INPUT","created_at":"2020-01-01T00:00:00Z","content":"hi"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:01Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}}]}
+{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2020-01-01T00:00:02Z","content":"ok"}
+{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:03Z","content":"done"}
+"#,
+    )
+    .unwrap();
+
+    sync_antigravity_history_from_path(&db, &session_id, "062604b3", &path).unwrap();
+    let calls = db.list_tool_calls(&session_id).unwrap();
+    assert_eq!(calls.len(), 1);
+    // Live args were richer than the transcript summary: untouched.
+    assert_eq!(calls[0].arguments["Extra"], true);
+}

@@ -4,6 +4,7 @@
 //! `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
 //! into the SQLite `messages` and `tool_calls` tables.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -202,6 +203,50 @@ pub fn parse_transcript_reader_for<R: BufRead>(reader: R, conversation_id: &str)
     turns
 }
 
+/// Repair tool calls persisted live with truncated arguments.
+///
+/// Antigravity streams tool parameters progressively; the live dispatcher
+/// persists whatever has arrived at `ToolStarted`, so `edit_file` may end up
+/// stored as `{"Path": ...}` without `Target`/`Replacement`. The transcript on
+/// disk is authoritative: when a stored call has the same id, and its
+/// arguments are a strict subset of the transcript's arguments, the stored
+/// record is replaced wholesale (including the fuller arguments).
+fn repair_truncated_tool_calls(
+    db: &Database,
+    session_id: &SessionId,
+    turns: &[ParsedTurn],
+) {
+    let transcript_args: HashMap<String, &Value> = turns
+        .iter()
+        .flat_map(|t| &t.tool_calls)
+        .map(|tc| (tc.id.clone(), &tc.arguments))
+        .collect();
+    if transcript_args.is_empty() {
+        return;
+    }
+    let Ok(stored) = db.list_tool_calls(session_id) else { return };
+    for call in stored {
+        let Some(transcript) = transcript_args.get(&call.id) else { continue };
+        if !args_are_strict_subset(&call.arguments, transcript) {
+            continue;
+        }
+        let repaired = ToolCallRecord { arguments: (*transcript).clone(), ..call.clone() };
+        let _ = db.insert_tool_call(&repaired);
+    }
+}
+
+/// True when `partial` is an object whose entries all equal the entries under
+/// the same keys in `full`, and `full` has at least one extra key.
+fn args_are_strict_subset(partial: &Value, full: &Value) -> bool {
+    let (Some(partial), Some(full)) = (partial.as_object(), full.as_object()) else {
+        return false;
+    };
+    if partial.len() >= full.len() {
+        return false;
+    }
+    partial.iter().all(|(key, value)| full.get(key) == Some(value))
+}
+
 /// Synchronize Antigravity transcript history into the database for the given session.
 /// Returns the number of assistant messages inserted.
 ///
@@ -233,6 +278,7 @@ pub fn sync_antigravity_history_from_path(
     if turns.is_empty() {
         return Ok(0);
     }
+    repair_truncated_tool_calls(db, session_id, &turns);
 
     let messages = db.list_messages(session_id)?;
     let users = match_turn_prompts(&turns, &messages);

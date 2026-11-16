@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 11 Unit 28).
+**Working tree:** clean on `main` (Phase 11 Unit 29).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 65 files / 510 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 11.29 — Fix: Antigravity edits lost their diff arguments
+- Root cause: AG streams tool parameters progressively; live persistence stored whatever had arrived at `ToolStarted` (e.g. `edit_file` → `{"Path": …}` only), and `sync_antigravity_history` never repaired stored rows — split live step messages were skipped outright, matched rows only got results filled in (`..known.clone()` kept the truncated args). Claude Code sends complete arguments in one event, which is why it worked.
+- Fix: `repair_truncated_tool_calls` in `antigravity_history.rs` — on every sync, stored calls whose id matches the transcript and whose args are a strict object subset of the transcript's args are replaced wholesale (id-keyed; live ids equal transcript ids via `engine_call_id`). Full live args are never downgraded; runs before turn matching so it also covers skipped split turns.
+- Tests: `sync_repairs_truncated_live_args_from_transcript`, `sync_never_downgrades_full_live_args`.
 
 ### Unit 11.28 — Native tool cards for Claude Code / Antigravity tool calls
 - Root cause: external engines keep their own tool vocabulary (Claude `Edit`/`Write`/`MultiEdit`/`Bash`/`Read`…, AG `edit_file`/`replace_file_content`/`write_to_file`/`write_file`/`run_command`/`view_file`/`read_file`/`grep_search`/`find_by_name`/`list_dir`…, PascalCase args) while card/label selection keyed on lowercase mahcode names → generic JSON cards, no diffs, overview "No edits yet".
