@@ -288,6 +288,7 @@ export function SessionView({
             loaded={state.loaded}
             footer={hasPrompts ? prompts : undefined}
             insetRight={overview.inset}
+            activity={state}
           />
         </OpenChildContext.Provider>
         {overview.floating}

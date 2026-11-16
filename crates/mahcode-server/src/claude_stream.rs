@@ -4,7 +4,8 @@
 //! Shape (Claude Code 2.x):
 //! - `{"type":"system","subtype":"init","session_id":…}` — conversation id.
 //! - `{"type":"stream_event","event":{content_block_delta…},"parent_tool_use_id":null}`
-//!   — live text/thinking of the session itself.
+//!   — live text/thinking of the session itself; `content_block_start` of a
+//!   `tool_use` block marks a tool call whose input is still being generated.
 //! - `{"type":"assistant","message":{"content":[…]},"parent_tool_use_id":…}` —
 //!   complete blocks; `tool_use` starts a call. Text of the session itself
 //!   already streamed as partials, so only scoped (subagent) text is taken here.
@@ -110,6 +111,15 @@ fn parse_system(value: &Value) -> Vec<ExternalEngineEvent> {
 }
 
 fn parse_partial(event: &Value) -> Vec<ExternalEngineEvent> {
+    if str_field(event, "type") == Some("content_block_start") {
+        let block = event.get("content_block").unwrap_or(&Value::Null);
+        return match (str_field(block, "type"), str_field(block, "id"), str_field(block, "name")) {
+            (Some("tool_use"), Some(id), Some(name)) => {
+                vec![ExternalEngineEvent::CallPending { call_id: id.to_string(), tool_name: name.to_string() }]
+            }
+            _ => Vec::new(),
+        };
+    }
     if str_field(event, "type") != Some("content_block_delta") {
         return Vec::new();
     }

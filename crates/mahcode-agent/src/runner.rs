@@ -29,7 +29,7 @@ use mahcode_core::{
     tool::{ToolContext, ToolError, ToolRegistry},
 };
 use mahcode_provider::{
-    CompletionRequest, LlmProvider, ProviderError, StreamAccumulator, StreamChunk,
+    CompletionRequest, LlmProvider, ProviderError, StreamAccumulator, StreamChunk, ToolCallDelta,
 };
 
 #[path = "runner_compaction.rs"]
@@ -799,6 +799,18 @@ impl SessionRunner {
                             session_id: self.session.id,
                             message_id,
                             delta: delta.clone(),
+                        });
+                    }
+                    StreamChunk::ToolCall(ToolCallDelta {
+                        id: Some(id),
+                        name: Some(name),
+                        ..
+                    }) => {
+                        let _ = self.event_bus.publish(SystemEvent::ToolCallPending {
+                            session_id: self.session.id,
+                            message_id,
+                            call_id: id.clone(),
+                            tool_name: name.clone(),
                         });
                     }
                     StreamChunk::ToolCall(_) | StreamChunk::Usage(_) | StreamChunk::Done(_) => {}

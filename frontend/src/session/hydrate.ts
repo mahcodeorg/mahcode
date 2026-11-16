@@ -211,6 +211,8 @@ export function hydrateSession(
     subagents: { ...previous.subagents, ...subagents },
     running,
     turnStartedAt: running ? (Number.isNaN(changedAt) ? now : changedAt) : null,
+    phase: running ? (previous.phase ?? { kind: 'model', since: now }) : null,
+    lastEventAt: running ? (previous.lastEventAt ?? now) : null,
     title: session?.title ?? previous.title,
     parentSessionId: session?.parent_session_id ?? previous.parentSessionId,
     // Pending questions and permission prompts are re-sent by the daemon on

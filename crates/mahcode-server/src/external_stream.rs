@@ -84,6 +84,12 @@ pub enum ExternalEngineEvent {
         status: String,
         usage: Option<TokenUsage>,
     },
+    /// The session's model began generating a tool call (arguments still
+    /// streaming); `CallStarted` with the same id follows.
+    CallPending {
+        call_id: String,
+        tool_name: String,
+    },
     /// A tool call with an engine-assigned id. `scope` is the id of the
     /// subagent call whose child produced it (`None` = the session itself).
     CallStarted {

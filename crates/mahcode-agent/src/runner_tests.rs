@@ -936,6 +936,18 @@ async fn test_event_bus_receives_streaming_and_tool_lifecycle_events() {
         "exactly one ToolCompleted"
     );
 
+    // The native stream announces the call before its arguments complete.
+    let pending = events.iter().position(|e| {
+        matches!(e, SystemEvent::ToolCallPending { tool_name, call_id, .. } if tool_name == "read" && call_id == "call-1")
+    });
+    let started = events
+        .iter()
+        .position(|e| matches!(e, SystemEvent::ToolStarted { .. }));
+    assert!(
+        pending.is_some() && pending < started,
+        "pending before started: {types:?}"
+    );
+
     // Tool lifecycle carries the call id and tool name.
     assert!(events.iter().any(|e| {
         matches!(

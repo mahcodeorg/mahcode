@@ -31,6 +31,8 @@ export interface ToolCard {
   isError: boolean;
   completed: boolean;
   child?: ChildLink;
+  /** Wall-clock time the call started executing, when seen live (ms). */
+  startedAt?: number;
 }
 
 export type Delivery = 'sending' | 'steering' | 'queued';
@@ -78,6 +80,19 @@ export interface RetryNotice {
   at: number;
 }
 
+/**
+ * What the model is doing between visible transcript changes, tracked for the
+ * live activity line. Running tools are read from the tool cards instead.
+ */
+export type StreamPhase =
+  /** Waiting for the model's next output (after a send or a tool result). */
+  | { kind: 'model'; since: number }
+  | { kind: 'thinking'; since: number }
+  | { kind: 'writing'; since: number }
+  /** A tool call is being generated (`tool_call_pending`), arguments not yet complete. */
+  | { kind: 'preparing'; since: number; callId: string; tool: string }
+  | { kind: 'compacting'; since: number };
+
 export interface PendingQuestion {
   messageId: string;
   callId: string;
@@ -105,6 +120,10 @@ export interface SessionViewState {
   parentSessionId: string | null;
   subagents: Record<string, ChildLink>;
   compacting: boolean;
+  /** Current stream phase while a turn runs (see `session/activity.ts`). */
+  phase: StreamPhase | null;
+  /** Time of the latest event routed to this session (ms), for quiet detection. */
+  lastEventAt: number | null;
   /** Monotonic counter for deterministic notice keys. */
   seq: number;
 }
@@ -126,6 +145,8 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     parentSessionId: null,
     subagents: {},
     compacting: false,
+    phase: null,
+    lastEventAt: null,
     seq: 0,
   };
 }

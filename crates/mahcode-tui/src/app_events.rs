@@ -17,6 +17,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ProviderRetry { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
+        | SystemEvent::ToolCallPending { session_id, .. }
         | SystemEvent::ToolCompleted { session_id, .. }
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }

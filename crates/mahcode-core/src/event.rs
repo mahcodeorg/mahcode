@@ -81,6 +81,19 @@ pub enum SystemEvent {
         /// Countdown duration before the next attempt, in seconds.
         retry_in_seconds: u64,
     },
+    /// The model began generating a tool call whose arguments are still
+    /// streaming. Purely informational (not persisted): a `ToolStarted` with
+    /// the same `call_id` follows once the call is complete.
+    ToolCallPending {
+        /// Session owning the invocation.
+        session_id: SessionId,
+        /// Assistant message requesting the invocation.
+        message_id: MessageId,
+        /// Provider-assigned invocation identifier.
+        call_id: String,
+        /// Tool name, e.g. `"edit"`, `"Write"`.
+        tool_name: String,
+    },
     /// A tool invocation started executing.
     ToolStarted {
         /// Session owning the invocation.

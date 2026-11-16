@@ -118,6 +118,10 @@ impl TurnState {
                 self.tracker.register(state, &id, &children, None);
             }
             ExternalEngineEvent::SystemMessage { .. } => self.tracker.poll(state),
+            ExternalEngineEvent::CallPending { call_id, tool_name } => {
+                let message_id = self.accum.message_id;
+                let _ = state.event_bus.publish(SystemEvent::ToolCallPending { session_id, message_id, call_id, tool_name });
+            }
             ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope: Some(scope) } => {
                 self.inline.tool_started(state, &scope, call_id, tool_name, parameters);
             }

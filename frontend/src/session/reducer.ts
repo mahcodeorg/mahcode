@@ -2,6 +2,7 @@
 // transcript. Behavior mirrors crates/mahcode-tui/src/app_events.rs.
 
 import type { MessageRecord, ServerMessage, SessionRecord, SessionStatus, SystemEvent } from '../api/types';
+import { nextPhase } from './activity';
 import { hydrateSession } from './hydrate';
 import {
   addUsage,
@@ -189,6 +190,11 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
     return applyChildStatus(state, event.session_id, event.status, now);
   }
   if (!state.sessionId || eventSessionId(event) !== state.sessionId) return state;
+  const next = applyRoutedEvent(state, event, now);
+  return { ...next, lastEventAt: now, phase: nextPhase(next.phase, event, next.running, now) };
+}
+
+function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: number): SessionViewState {
   switch (event.type) {
     case 'thinking_delta': {
       const [next, pending] = withPending(state, event.message_id, now, (p) => p.content.length > 0 || p.tools.length > 0);
@@ -208,9 +214,10 @@ export function applyEvent(state: SessionViewState, event: SystemEvent, now: num
         output: null,
         isError: false,
         completed: false,
+        startedAt: now,
       };
       const exists = pending.tools.some((tool) => tool.callId === event.call_id);
-      const tools = exists ? pending.tools.map((t) => (t.callId === event.call_id ? { ...t, ...card, child: t.child } : t)) : [...pending.tools, card];
+      const tools = exists ? pending.tools.map((t) => (t.callId === event.call_id ? { ...t, ...card, child: t.child, startedAt: t.startedAt ?? now } : t)) : [...pending.tools, card];
       return updatePending(next, { ...pending, tools, thinkingDone: true });
     }
     case 'tool_completed':
@@ -338,6 +345,11 @@ function applyServerMessage(state: SessionViewState, message: ServerMessage, now
   }
 }
 
+/** A locally started turn: the model has been asked and nothing has streamed yet. */
+function awaitingModel(now: number): Pick<SessionViewState, 'phase' | 'lastEventAt'> {
+  return { phase: { kind: 'model', since: now }, lastEventAt: now };
+}
+
 export function sessionReducer(state: SessionViewState, action: SessionAction): SessionViewState {
   switch (action.type) {
     case 'reset':
@@ -356,6 +368,7 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
         running: true,
         turnStartedAt: action.now,
         question: null,
+        ...awaitingModel(action.now),
       };
     case 'local_steer':
       return { ...state, items: [...state.items, { kind: 'user', key: action.steerId, text: action.text, delivery: 'steering' }] };
@@ -365,10 +378,10 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
       const item = state.items[index] as TranscriptItem & { kind: 'user' };
       const items = state.items.filter((_, i) => i !== index);
       items.push({ ...item, delivery: 'sending' });
-      return { ...state, items, running: true, turnStartedAt: action.now };
+      return { ...state, items, running: true, turnStartedAt: action.now, ...awaitingModel(action.now) };
     }
     case 'question_answered':
-      return { ...state, question: null, running: true, turnStartedAt: action.now };
+      return { ...state, question: null, running: true, turnStartedAt: action.now, ...awaitingModel(action.now) };
     case 'permission_resolved':
       return { ...state, permissions: state.permissions.filter((p) => p.request_id !== action.requestId) };
     case 'local_notice':
@@ -376,7 +389,7 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
     case 'local_clear':
       return { ...state, items: [], pendingIndex: null };
     case 'local_compact':
-      return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? action.now };
+      return { ...state, running: true, turnStartedAt: state.turnStartedAt ?? action.now, ...awaitingModel(action.now) };
     default:
       return state;
   }

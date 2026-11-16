@@ -371,6 +371,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::WatchdogThinkingDelta { session_id, .. }
         | SystemEvent::WatchdogMessage { session_id, .. }
         | SystemEvent::ToolStarted { session_id, .. }
+        | SystemEvent::ToolCallPending { session_id, .. }
         | SystemEvent::ToolCompleted { session_id, .. }
         | SystemEvent::ThinkingDelta { session_id, .. }
         | SystemEvent::StepProgress { session_id, .. }

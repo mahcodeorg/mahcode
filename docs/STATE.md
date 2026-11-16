@@ -166,3 +166,11 @@ Every completed unit must pass before commit:
 ---
 
 *Full per-unit history (Phases 0–10 and pre-2026-11-15) is in git history (`git log`) and prior revisions of this file.*
+
+## 2026-11-16 — Live activity line in the web transcript + `tool_call_pending` event
+
+- Problem: during a long turn the web transcript showed nothing below the last row (only the header "Running 1m 24s"), e.g. while Claude Code generated a large Write/Edit input.
+- Frontend: `session/activity.ts` (pure `nextPhase` / `deriveActivity`), `components/session/ActivityLine.tsx` — one 13px grey line after the last transcript item while running: approval, question, compacting, retrying (reason + attempt), running tool(s) with elapsed, foreground/background subagent, preparing tool call, thinking (~tokens), writing, quiet fallback "Working · no output for 45s" after 20 s. Reduced-motion respected. Used in SessionView and SubagentOverlay. state/reducer/hydrate track phase, `lastEventAt`, `ToolCard.startedAt`.
+- Server: `SystemEvent::ToolCallPending` (informational, not persisted). Claude Code stream: `content_block_start` tool_use → `ExternalEngineEvent::CallPending` → event. Native runner publishes it on the first tool-call chunk with id+name.
+- Tests: activity.test.ts (11), ActivityLine.test.tsx (4), claude_stream/external_events/runner tests. Gates: clippy -D warnings, workspace tests, tsc, vitest 500 pass. `runner.rs` at 997 lines — split before its next change.
+- Gaps: no live tool-argument progress (input_json_delta not forwarded); Gemini/Antigravity have no pending signal (quiet fallback covers); mid-turn reload resets the quiet timer.

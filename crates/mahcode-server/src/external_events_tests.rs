@@ -105,3 +105,19 @@ fn result_text_does_not_duplicate_streamed_text_into_a_tool_step() {
     assert_eq!(messages[0].content, "Looking.");
     assert_eq!(messages[0].tool_calls[0].tool_name, "Bash");
 }
+
+#[test]
+fn pending_call_is_published_without_touching_the_transcript() {
+    let (state, _dir, session) = setup();
+    let mut events = state.event_bus.subscribe();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, ExternalEngineEvent::CallPending { call_id: "toolu_3".into(), tool_name: "Edit".into() });
+    match events.try_recv().unwrap() {
+        SystemEvent::ToolCallPending { session_id, call_id, tool_name, .. } => {
+            assert_eq!((session_id, call_id.as_str(), tool_name.as_str()), (session, "toolu_3", "Edit"));
+        }
+        other => panic!("unexpected event {other:?}"),
+    }
+    assert!(turn.accum.tool_calls.is_empty(), "pending calls are not recorded");
+}

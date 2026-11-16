@@ -85,3 +85,15 @@ fn errors_and_foreign_lines() {
     assert!(parse_claude_line(scoped_partial).is_empty());
     assert!(is_claude_subagent_tool("Agent") && is_claude_subagent_tool("Task") && !is_claude_subagent_tool("Bash"));
 }
+
+#[test]
+fn tool_use_block_start_reports_a_pending_call() {
+    let start = r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_9","name":"Write","input":{}}}}"#;
+    assert!(matches!(&parse_claude_line(start)[..],
+        [ExternalEngineEvent::CallPending { call_id, tool_name }] if call_id == "toolu_9" && tool_name == "Write"));
+    let text_start = r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}"#;
+    assert!(parse_claude_line(text_start).is_empty());
+    // A subagent's partials stay ignored.
+    let scoped = start.replace(r#""parent_tool_use_id":null"#, r#""parent_tool_use_id":"x""#);
+    assert!(parse_claude_line(&scoped).is_empty());
+}

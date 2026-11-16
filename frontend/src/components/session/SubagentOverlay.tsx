@@ -5,7 +5,8 @@ import type { ApiClient } from '../../api/http';
 import type { MahcodeSocket } from '../../api/ws';
 import { formatDuration } from '../../lib/format';
 import type { ChildEventLog } from '../../session/childEventLog';
-import type { ChildStatus, SessionViewState } from '../../session/state';
+import type { ActivitySource } from '../../session/activity';
+import { initialSessionState, type ChildStatus, type SessionViewState } from '../../session/state';
 import { useChildSession } from '../../session/useChildSession';
 import { IconButton } from '../ui/primitives';
 import { STATUS_TEXT, SubagentGlyph, useNow } from './tools/SubagentRow';
@@ -105,7 +106,7 @@ export function SubagentOverlayPanel({
   title: string | null;
   depth: number;
   loadError: string | null;
-  state: Pick<SessionViewState, 'items' | 'retry' | 'loaded'>;
+  state: Pick<SessionViewState, 'items' | 'retry' | 'loaded'> & Partial<ActivitySource>;
   onBack: () => void;
   onCloseAll: () => void;
   onOpenNested: (ref: ChildRef) => void;
@@ -149,7 +150,7 @@ export function SubagentOverlayPanel({
           <div className="border-b border-danger/30 bg-danger/5 px-3 py-2 text-center text-xs text-danger">Failed to load subagent: {loadError}</div>
         )}
         <OpenChildContext.Provider value={onOpenNested}>
-          <Transcript items={state.items} running={status === 'running'} retry={state.retry} loaded={state.loaded} emptyText="No activity yet." />
+          <Transcript items={state.items} running={status === 'running'} retry={state.retry} loaded={state.loaded} emptyText="No activity yet." activity={{ ...initialSessionState(), ...state }} />
         </OpenChildContext.Provider>
         <p className="pb-safe flex shrink-0 items-center justify-center gap-1.5 border-t border-border px-4 py-2.5 text-center text-xs text-muted">
           <Eye className="h-3.5 w-3.5" /> Subagent sessions are view-only. Input goes to the parent conversation.

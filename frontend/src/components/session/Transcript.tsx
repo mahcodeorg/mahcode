@@ -3,8 +3,10 @@ import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, RotateCw } from 'lu
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
+import type { ActivitySource } from '../../session/activity';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
 import { Spinner } from '../ui/primitives';
+import { ActivityLine } from './ActivityLine';
 import { SentImage } from './Attachments';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -18,6 +20,7 @@ export function Transcript({
   footer,
   emptyText = 'Send a message to get started.',
   insetRight = 0,
+  activity,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -27,6 +30,8 @@ export function Transcript({
   emptyText?: string;
   /** Right padding that keeps content clear of a floating card in the gutter. */
   insetRight?: number;
+  /** Session state for the live activity line shown while `running`. */
+  activity?: ActivitySource;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -82,7 +87,8 @@ export function Transcript({
             ))}
           </div>
           {retry && <RetryRow retry={retry} />}
-          {running && !streamingVisible && !retry && (
+          {activity && <ActivityLine source={activity} running={running} />}
+          {!activity && running && !streamingVisible && !retry && (
             <div className="mt-5 flex items-center gap-2 text-sm text-muted">
               <span className="pulse-dot h-2 w-2 rounded-full bg-accent" /> Working…
             </div>

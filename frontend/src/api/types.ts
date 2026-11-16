@@ -162,6 +162,8 @@ export type SystemEvent =
       error: string;
       retry_in_seconds: number;
     }
+  /** The model began generating a tool call; `tool_started` follows. */
+  | { type: 'tool_call_pending'; session_id: Uuid; message_id: Uuid; call_id: string; tool_name: string }
   | {
       type: 'tool_started';
       session_id: Uuid;
