@@ -170,16 +170,24 @@ fn test_read_antigravity_subagent_messages_from_path() {
     assert_eq!(messages[1].session_id, session_id);
     assert_eq!(messages[1].role, Role::Assistant);
     assert_eq!(messages[1].content, "Both files checked.");
-    assert_eq!(
-        messages[1].thinking.as_deref(),
-        Some("reading both files")
-    );
+    assert_eq!(messages[1].thinking.as_deref(), Some("reading both files"));
     assert_eq!(messages[1].tool_calls.len(), 2);
-    let ns: String = session_id.to_string().chars().filter(|c| *c != '-').take(8).collect();
+    let ns: String = session_id
+        .to_string()
+        .chars()
+        .filter(|c| *c != '-')
+        .take(8)
+        .collect();
     assert_eq!(messages[1].tool_calls[0].id, format!("agy-{ns}-2"));
-    assert_eq!(messages[1].tool_calls[0].result.as_deref(), Some("contents of a"));
+    assert_eq!(
+        messages[1].tool_calls[0].result.as_deref(),
+        Some("contents of a")
+    );
     assert!(!messages[1].tool_calls[0].is_error);
-    assert_eq!(messages[1].tool_calls[1].result.as_deref(), Some("contents of b"));
+    assert_eq!(
+        messages[1].tool_calls[1].result.as_deref(),
+        Some("contents of b")
+    );
     assert!(messages[1].tool_calls[1].is_error);
     assert_eq!(messages[1].tool_calls[0].tool_name, "read_file");
     assert_eq!(messages[1].tool_calls[0].message_id, Some(messages[1].id));
@@ -220,8 +228,14 @@ fn sync_is_idempotent_and_fills_late_results_without_duplicates() {
     )
     .unwrap();
 
-    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, conv, &path).unwrap(), 1);
-    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, conv, &path).unwrap(), 0);
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, conv, &path).unwrap(),
+        1
+    );
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, conv, &path).unwrap(),
+        0
+    );
     let assistants: Vec<_> = db
         .list_messages(&session_id)
         .unwrap()
@@ -258,9 +272,12 @@ fn sync_leaves_live_persisted_step_messages_alone() {
         created_at: Utc::now(),
     })
     .unwrap();
-    let session_id = db.insert_session(&mahcode_core::Session::new("antigravity", "p", None)).unwrap();
+    let session_id = db
+        .insert_session(&mahcode_core::Session::new("antigravity", "p", None))
+        .unwrap();
     // Live dispatch: prompt, then a tool step message, then the text after it.
-    db.insert_message(&Message::user(session_id, "launch a subagent")).unwrap();
+    db.insert_message(&Message::user(session_id, "launch a subagent"))
+        .unwrap();
     let tool_step = Message::assistant(session_id, "");
     db.insert_message(&tool_step).unwrap();
     db.insert_tool_call(&ToolCallRecord {
@@ -275,7 +292,8 @@ fn sync_leaves_live_persisted_step_messages_alone() {
         created_at: Utc::now(),
     })
     .unwrap();
-    db.insert_message(&Message::assistant(session_id, "Launched.")).unwrap();
+    db.insert_message(&Message::assistant(session_id, "Launched."))
+        .unwrap();
 
     let dir = tempfile::TempDir::new().unwrap();
     let path = dir.path().join("transcript_full.jsonl");
@@ -290,7 +308,10 @@ fn sync_leaves_live_persisted_step_messages_alone() {
     .unwrap();
 
     let before = db.list_messages(&session_id).unwrap();
-    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, "0bca0c21-5aca", &path).unwrap(), 0);
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, "0bca0c21-5aca", &path).unwrap(),
+        0
+    );
     let after = db.list_messages(&session_id).unwrap();
     assert_eq!(after.len(), before.len());
     assert_eq!(after[1].tool_calls.len(), 1);
@@ -307,7 +328,9 @@ fn sync_writes_child_turn_below_its_prompt() {
         created_at: Utc::now(),
     })
     .unwrap();
-    let session_id = db.insert_session(&mahcode_core::Session::new("general", "p", None)).unwrap();
+    let session_id = db
+        .insert_session(&mahcode_core::Session::new("general", "p", None))
+        .unwrap();
     // The prompt row is written a little after the engine's (second-truncated) step time.
     let mut prompt = Message::user(session_id, "Reply BANANA");
     prompt.created_at = "2020-01-01T00:00:00.400Z".parse().unwrap();
@@ -322,8 +345,14 @@ fn sync_writes_child_turn_below_its_prompt() {
 "#,
     )
     .unwrap();
-    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, "c", &path).unwrap(), 1);
-    assert_eq!(sync_antigravity_history_from_path(&db, &session_id, "c", &path).unwrap(), 0);
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, "c", &path).unwrap(),
+        1
+    );
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, "c", &path).unwrap(),
+        0
+    );
     let messages = db.list_messages(&session_id).unwrap();
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0].role, Role::User);
@@ -340,8 +369,11 @@ fn sync_repairs_truncated_live_args_from_transcript() {
         created_at: Utc::now(),
     })
     .unwrap();
-    let session_id = db.insert_session(&mahcode_core::Session::new("antigravity", "p", None)).unwrap();
-    db.insert_message(&Message::user(session_id, "fix the sidebar")).unwrap();
+    let session_id = db
+        .insert_session(&mahcode_core::Session::new("antigravity", "p", None))
+        .unwrap();
+    db.insert_message(&Message::user(session_id, "fix the sidebar"))
+        .unwrap();
     // Live dispatch persisted the edit call while only `Path` had streamed.
     let tool_step = Message::assistant(session_id, "");
     db.insert_message(&tool_step).unwrap();
@@ -357,7 +389,8 @@ fn sync_repairs_truncated_live_args_from_transcript() {
         created_at: Utc::now(),
     })
     .unwrap();
-    db.insert_message(&Message::assistant(session_id, "Done.")).unwrap();
+    db.insert_message(&Message::assistant(session_id, "Done."))
+        .unwrap();
 
     let dir = tempfile::TempDir::new().unwrap();
     let path = dir.path().join("transcript_full.jsonl");
@@ -393,7 +426,9 @@ fn sync_never_downgrades_full_live_args() {
         created_at: Utc::now(),
     })
     .unwrap();
-    let session_id = db.insert_session(&mahcode_core::Session::new("antigravity", "p", None)).unwrap();
+    let session_id = db
+        .insert_session(&mahcode_core::Session::new("antigravity", "p", None))
+        .unwrap();
     db.insert_message(&Message::user(session_id, "hi")).unwrap();
     let tool_step = Message::assistant(session_id, "");
     db.insert_message(&tool_step).unwrap();
@@ -409,7 +444,8 @@ fn sync_never_downgrades_full_live_args() {
         created_at: Utc::now(),
     })
     .unwrap();
-    db.insert_message(&Message::assistant(session_id, "done")).unwrap();
+    db.insert_message(&Message::assistant(session_id, "done"))
+        .unwrap();
 
     let dir = tempfile::TempDir::new().unwrap();
     let path = dir.path().join("transcript_full.jsonl");
@@ -428,4 +464,127 @@ fn sync_never_downgrades_full_live_args() {
     assert_eq!(calls.len(), 1);
     // Live args were richer than the transcript summary: untouched.
     assert_eq!(calls[0].arguments["Extra"], true);
+}
+
+#[test]
+fn parse_splits_background_task_continuation_into_new_assistant_segment() {
+    let raw = r#"
+{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-16T10:00:00Z","content":"all deployed to cloud?"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-16T10:00:01Z","content":"The previous deploy was interrupted ...","tool_calls":[{"name":"run_command","args":{"CommandLine":"deploy --all"}}]}
+{"step_index":2,"type":"GENERIC","status":"RUNNING","created_at":"2026-11-16T10:00:02Z","content":"background task started"}
+{"step_index":3,"type":"SYSTEM_MESSAGE","created_at":"2026-11-16T10:00:04Z","content":"[Message] sender=062604b3-2bc6-4772-bef4-0ebe825e86ea/task-229 ... content=Task id \"task-229\" finished with result: ..."}
+{"step_index":4,"type":"PLANNER_RESPONSE","created_at":"2026-11-16T10:00:05Z","content":"All deployed everywhere: yes"}
+"#;
+
+    let turns = parse_transcript_reader(Cursor::new(raw));
+    assert_eq!(turns.len(), 2);
+
+    // First turn: the user prompt with the interrupted reply.
+    assert_eq!(
+        turns[0].user_prompt.as_deref(),
+        Some("all deployed to cloud?")
+    );
+    assert_eq!(
+        turns[0].assistant_content,
+        "The previous deploy was interrupted ..."
+    );
+    assert!(!turns[0].system_triggered);
+    assert_eq!(turns[0].tool_calls.len(), 1);
+    assert_eq!(turns[0].tool_calls[0].name, "run_command");
+    assert_eq!(
+        turns[0].tool_calls[0].result.as_deref(),
+        Some("background task started")
+    );
+
+    // Second turn: the background-task continuation, no user prompt.
+    assert_eq!(turns[1].user_prompt, None);
+    assert!(turns[1].system_triggered);
+    assert_eq!(turns[1].assistant_content, "All deployed everywhere: yes");
+    assert_eq!(turns[1].tool_calls.len(), 0);
+}
+
+#[test]
+fn sync_inserts_background_task_continuation_once() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "p".into(),
+        path: "/tmp".into(),
+        name: "p".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let session_id = db
+        .insert_session(&mahcode_core::Session::new("antigravity", "p", None))
+        .unwrap();
+    // Pin the prompt well before the transcript times so turn keys sort in step order.
+    let mut user_msg = Message::user(session_id, "all deployed to cloud?");
+    user_msg.created_at = "2026-11-16T09:00:00Z".parse().unwrap();
+    db.insert_message(&user_msg).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript_full.jsonl");
+
+    let truncated = r#"
+{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-16T10:00:00Z","content":"all deployed to cloud?"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-16T10:00:01Z","content":"The previous deploy was interrupted ...","tool_calls":[{"name":"run_command","args":{"CommandLine":"deploy --all"}}]}
+{"step_index":2,"type":"GENERIC","status":"RUNNING","created_at":"2026-11-16T10:00:02Z","content":"background task started"}
+"#;
+
+    let system_message = r#"{"step_index":3,"type":"SYSTEM_MESSAGE","created_at":"2026-11-16T10:00:04Z","content":"[Message] sender=062604b3-2bc6-4772-bef4-0ebe825e86ea/task-229 ... content=Task id \"task-229\" finished with result: ..."}"#;
+    let continuation = r#"{"step_index":4,"type":"PLANNER_RESPONSE","created_at":"2026-11-16T10:00:05Z","content":"All deployed everywhere: yes"}"#;
+
+    let full = format!(
+        "{}\n{}\n{}\n",
+        truncated.trim_end(),
+        system_message,
+        continuation
+    );
+
+    std::fs::write(&path, truncated).unwrap();
+
+    // First sync: only the interrupted reply exists.
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, "062604b3-2bc6", &path).unwrap(),
+        1
+    );
+    let messages = db.list_messages(&session_id).unwrap();
+    let assistants: Vec<_> = messages
+        .iter()
+        .filter(|m| m.role == Role::Assistant)
+        .collect();
+    assert_eq!(assistants.len(), 1);
+    assert_eq!(
+        assistants[0].content,
+        "The previous deploy was interrupted ..."
+    );
+
+    // Second sync: the full transcript adds the continuation as a new assistant message.
+    std::fs::write(&path, &full).unwrap();
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, "062604b3-2bc6", &path).unwrap(),
+        1
+    );
+    let messages = db.list_messages(&session_id).unwrap();
+    let assistants: Vec<_> = messages
+        .iter()
+        .filter(|m| m.role == Role::Assistant)
+        .collect();
+    assert_eq!(assistants.len(), 2);
+    assert_eq!(
+        assistants[0].content,
+        "The previous deploy was interrupted ..."
+    );
+    assert_eq!(assistants[1].content, "All deployed everywhere: yes");
+
+    // Third sync: idempotent, adds nothing.
+    assert_eq!(
+        sync_antigravity_history_from_path(&db, &session_id, "062604b3-2bc6", &path).unwrap(),
+        0
+    );
+    let messages = db.list_messages(&session_id).unwrap();
+    let assistants: Vec<_> = messages
+        .iter()
+        .filter(|m| m.role == Role::Assistant)
+        .collect();
+    assert_eq!(assistants.len(), 2);
 }

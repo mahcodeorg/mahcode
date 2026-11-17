@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 3).
+**Working tree:** clean on `main` (Phase 12 Unit 4b).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,16 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.4b — Antigravity history keeps self-woken continuations
+- Root cause: transcript sync grouped every step after a USER_INPUT into one turn; when AG woke itself after a background task (`SYSTEM_MESSAGE sender=<conv>/task-N`) the continuation's assistant text was merged into a turn whose message already existed and was dropped (e.g. "All deployed everywhere").
+- `antigravity_history`: a task-completion SYSTEM_MESSAGE after assistant content starts a `system_triggered` turn (no user prompt) keyed by its `created_at`; sync inserts it as a new assistant message (idempotent, grows content if partial). Regression tests: parse + truncated-then-full sync, third sync no-op.
+- Implemented by a mahcode GLM-5.3-Flash session; manager reverted its crate-wide rustfmt churn (81 format-only files).
+
+### Unit 12.4a — Antigravity background tasks in the process registry
+- `antigravity_tasks.rs`: parses `Tool is running as a background task with task id: <conv>/task-N` notices (description, `Task logs are available at:` path), `sender=<conv>/task-N … Command exited with code N` completions (exit code scoped per message), and the AG server-restart notice; process id `agy-<conv8>-task-N`.
+- `external_events.rs`: AG `ToolCompleted` registers the task (non-killable, `Cwd`, `tool_call_id`) + `watch_log`; completions / restart notice in tool output, content deltas and results finish processes (Exited / Lost).
+- Tests: parser + registration + log-path anchoring + exit-code scoping + watch attached. Manager review fixed missing `watch_log`, `Cwd` key, log-path anchoring, exit-code bleed.
 
 ### Unit 12.3 — Background processes UI (web)
 - Overview card section "Background processes" (`ProcessesSection.tsx`): running-first rows with status glyph, mono command, live elapsed / `exit N · dur`, engine icon (AG / Claude Code), last log line (ANSI + `\r` progress stripped); ≤5 rows + "See all".

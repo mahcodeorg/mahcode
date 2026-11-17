@@ -51,6 +51,11 @@ pub struct ParsedTurn {
     pub tool_calls: Vec<ParsedToolCall>,
     pub created_at: DateTime<Utc>,
     pub completed_at: DateTime<Utc>,
+    /// Set when a `SYSTEM_MESSAGE` step whose content carries `sender=.../task-...`
+    /// (an Antigravity background-task completion) appears after the turn already has
+    /// assistant content. The turn is a continuation with no user prompt; sync inserts
+    /// it as a fresh assistant message keyed by this step's `created_at`.
+    pub system_triggered: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +94,20 @@ fn parse_step_timestamp(created_at: Option<&str>) -> DateTime<Utc> {
         .unwrap_or_else(Utc::now)
 }
 
+/// True when `content` reports the completion of an Antigravity background task:
+/// a `sender=` marker followed somewhere by `/task-` (e.g. `sender=<conv>/task-229`).
+fn is_background_task_completion(content: &str) -> bool {
+    let mut search_from = 0;
+    while let Some(start) = content[search_from..].find("sender=") {
+        let after = &content[search_from + start + "sender=".len()..];
+        if after.contains("/task-") {
+            return true;
+        }
+        search_from += start + "sender=".len();
+    }
+    false
+}
+
 /// Parse `transcript.jsonl` lines into structured turns with tool calls and outputs.
 /// Tool-call ids are not namespaced; see [`parse_transcript_reader_for`].
 pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
@@ -98,7 +117,10 @@ pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
 /// Parse transcript lines with tool-call ids matching the live stream
 /// dispatcher: a call `i` of planner step `n` is executed as step `n + 1 + i`,
 /// and ids are namespaced by `conversation_id` (empty = legacy `agy-<n>`).
-pub fn parse_transcript_reader_for<R: BufRead>(reader: R, conversation_id: &str) -> Vec<ParsedTurn> {
+pub fn parse_transcript_reader_for<R: BufRead>(
+    reader: R,
+    conversation_id: &str,
+) -> Vec<ParsedTurn> {
     let mut turns: Vec<ParsedTurn> = Vec::new();
     let mut current_turn: Option<ParsedTurn> = None;
 
@@ -132,8 +154,45 @@ pub fn parse_transcript_reader_for<R: BufRead>(reader: R, conversation_id: &str)
                 tool_calls: Vec::new(),
                 created_at: step_time,
                 completed_at: step_time,
+                system_triggered: false,
             });
             continue;
+        }
+
+        if step_type == "SYSTEM_MESSAGE" {
+            // An Antigravity background-task completion: content looks like
+            // `[Message] ... sender=<conv>/task-229 ... content=Task id "..." finished with result: ...`.
+            // When it appears after the turn already has assistant content, close the
+            // turn so the next PLANNER_RESPONSE starts a new assistant segment (a
+            // continuation with no user prompt).
+            if let Some(content) = &step.content {
+                if is_background_task_completion(content) {
+                    let should_split = current_turn
+                        .as_ref()
+                        .map(|turn| !turn.assistant_content.is_empty())
+                        .unwrap_or(false);
+                    if should_split {
+                        if let Some(turn) = current_turn.take() {
+                            turns.push(turn);
+                        }
+                        // Start a new assistant segment (the continuation after the
+                        // background task wakes the model). It carries no user prompt
+                        // and is keyed by this SYSTEM_MESSAGE's created_at so sync can
+                        // insert it as a fresh assistant message ordered after the
+                        // previous turn.
+                        current_turn = Some(ParsedTurn {
+                            user_prompt: None,
+                            assistant_content: String::new(),
+                            assistant_thinking: None,
+                            tool_calls: Vec::new(),
+                            created_at: step_time,
+                            completed_at: step_time,
+                            system_triggered: true,
+                        });
+                        continue;
+                    }
+                }
+            }
         }
 
         let turn = current_turn.get_or_insert_with(|| ParsedTurn {
@@ -143,6 +202,7 @@ pub fn parse_transcript_reader_for<R: BufRead>(reader: R, conversation_id: &str)
             tool_calls: Vec::new(),
             created_at: step_time,
             completed_at: step_time,
+            system_triggered: false,
         });
         turn.completed_at = step_time;
 
@@ -211,11 +271,7 @@ pub fn parse_transcript_reader_for<R: BufRead>(reader: R, conversation_id: &str)
 /// disk is authoritative: when a stored call has the same id, and its
 /// arguments are a strict subset of the transcript's arguments, the stored
 /// record is replaced wholesale (including the fuller arguments).
-fn repair_truncated_tool_calls(
-    db: &Database,
-    session_id: &SessionId,
-    turns: &[ParsedTurn],
-) {
+fn repair_truncated_tool_calls(db: &Database, session_id: &SessionId, turns: &[ParsedTurn]) {
     let transcript_args: HashMap<String, &Value> = turns
         .iter()
         .flat_map(|t| &t.tool_calls)
@@ -224,13 +280,20 @@ fn repair_truncated_tool_calls(
     if transcript_args.is_empty() {
         return;
     }
-    let Ok(stored) = db.list_tool_calls(session_id) else { return };
+    let Ok(stored) = db.list_tool_calls(session_id) else {
+        return;
+    };
     for call in stored {
-        let Some(transcript) = transcript_args.get(&call.id) else { continue };
+        let Some(transcript) = transcript_args.get(&call.id) else {
+            continue;
+        };
         if !args_are_strict_subset(&call.arguments, transcript) {
             continue;
         }
-        let repaired = ToolCallRecord { arguments: (*transcript).clone(), ..call.clone() };
+        let repaired = ToolCallRecord {
+            arguments: (*transcript).clone(),
+            ..call.clone()
+        };
         let _ = db.insert_tool_call(&repaired);
     }
 }
@@ -244,7 +307,9 @@ fn args_are_strict_subset(partial: &Value, full: &Value) -> bool {
     if partial.len() >= full.len() {
         return false;
     }
-    partial.iter().all(|(key, value)| full.get(key) == Some(value))
+    partial
+        .iter()
+        .all(|(key, value)| full.get(key) == Some(value))
 }
 
 /// Synchronize Antigravity transcript history into the database for the given session.
@@ -259,7 +324,9 @@ pub fn sync_antigravity_history(
     session_id: &SessionId,
     conv_id: &str,
 ) -> Result<usize, ServerError> {
-    let Some(path) = transcript_path(conv_id) else { return Ok(0) };
+    let Some(path) = transcript_path(conv_id) else {
+        return Ok(0);
+    };
     sync_antigravity_history_from_path(db, session_id, conv_id, &path)
 }
 
@@ -270,10 +337,16 @@ pub fn sync_antigravity_history_from_path(
     conv_id: &str,
     path: &Path,
 ) -> Result<usize, ServerError> {
-    let Ok(file) = File::open(path) else { return Ok(0) };
+    let Ok(file) = File::open(path) else {
+        return Ok(0);
+    };
     let turns: Vec<ParsedTurn> = parse_transcript_reader_for(BufReader::new(file), conv_id)
         .into_iter()
-        .filter(|t| !t.assistant_content.is_empty() || t.assistant_thinking.is_some() || !t.tool_calls.is_empty())
+        .filter(|t| {
+            !t.assistant_content.is_empty()
+                || t.assistant_thinking.is_some()
+                || !t.tool_calls.is_empty()
+        })
         .collect();
     if turns.is_empty() {
         return Ok(0);
@@ -285,10 +358,87 @@ pub fn sync_antigravity_history_from_path(
     let mut synced_count = 0;
 
     for (turn, user_pos) in turns.into_iter().zip(users) {
+        // A system-triggered continuation (a background task woke the model after
+        // a turn already had assistant content) has no user prompt: it is keyed by
+        // the SYSTEM_MESSAGE step's `created_at` and inserted as a fresh assistant
+        // message ordered after the previous turn.
+        if turn.system_triggered {
+            let key = turn.created_at;
+            let existing = messages
+                .iter()
+                .find(|m| m.role == Role::Assistant && m.created_at == key);
+            match existing {
+                Some(existing) => {
+                    let grew = turn.assistant_content.len() > existing.content.len()
+                        && turn
+                            .assistant_content
+                            .starts_with(existing.content.as_str());
+                    if existing.content.is_empty() && !turn.assistant_content.is_empty() || grew {
+                        let _ = db.update_message_content(
+                            &existing.id,
+                            &turn.assistant_content,
+                            turn.assistant_thinking.as_deref(),
+                            None,
+                        );
+                    }
+                    for (pos, tc) in turn.tool_calls.into_iter().enumerate() {
+                        let record = match existing.tool_calls.get(pos) {
+                            Some(known) if known.result.is_some() || tc.result.is_none() => {
+                                continue
+                            }
+                            Some(known) => ToolCallRecord {
+                                result: tc.result,
+                                is_error: tc.is_error,
+                                ..known.clone()
+                            },
+                            None => ToolCallRecord {
+                                id: tc.id,
+                                session_id: *session_id,
+                                message_id: Some(existing.id),
+                                tool_name: tc.name,
+                                arguments: tc.arguments,
+                                result: tc.result,
+                                is_error: tc.is_error,
+                                duration_ms: None,
+                                created_at: tc.created_at,
+                            },
+                        };
+                        let _ = db.insert_tool_call(&record);
+                    }
+                    continue;
+                }
+                None => {
+                    let mut assistant = Message::assistant(*session_id, &turn.assistant_content);
+                    assistant.thinking = turn.assistant_thinking.clone();
+                    assistant.created_at = key;
+                    db.insert_message(&assistant)?;
+                    synced_count += 1;
+                    let assistant_id = assistant.id;
+                    for tc in turn.tool_calls {
+                        let record = ToolCallRecord {
+                            id: tc.id,
+                            session_id: *session_id,
+                            message_id: Some(assistant_id),
+                            tool_name: tc.name,
+                            arguments: tc.arguments,
+                            result: tc.result,
+                            is_error: tc.is_error,
+                            duration_ms: None,
+                            created_at: tc.created_at,
+                        };
+                        let _ = db.insert_tool_call(&record);
+                    }
+                    continue;
+                }
+            }
+        }
+
         // Sync-written rows are keyed by a stable timestamp: the turn start,
         // nudged just after the prompt it answers so it always lists below it.
         let key = match user_pos {
-            Some(pos) => turn.created_at.max(messages[pos].created_at + chrono::Duration::microseconds(1)),
+            Some(pos) => turn
+                .created_at
+                .max(messages[pos].created_at + chrono::Duration::microseconds(1)),
             None => turn.created_at,
         };
         // Assistant rows answering the matched prompt (live-persisted turns
@@ -316,12 +466,16 @@ pub fn sync_antigravity_history_from_path(
         let (assistant_id, known_calls) = match existing {
             Some(existing) => {
                 let grew = turn.assistant_content.len() > existing.content.len()
-                    && turn.assistant_content.starts_with(existing.content.as_str());
+                    && turn
+                        .assistant_content
+                        .starts_with(existing.content.as_str());
                 if existing.content.is_empty() && !turn.assistant_content.is_empty() || grew {
                     let _ = db.update_message_content(
                         &existing.id,
                         &turn.assistant_content,
-                        turn.assistant_thinking.as_deref().or(existing.thinking.as_deref()),
+                        turn.assistant_thinking
+                            .as_deref()
+                            .or(existing.thinking.as_deref()),
                         None,
                     );
                 }
@@ -379,7 +533,9 @@ fn match_turn_prompts(turns: &[ParsedTurn], messages: &[MessageRecord]) -> Vec<O
     let mut matched = vec![None; turns.len()];
     let mut cursor = user_positions.len();
     for (t, turn) in turns.iter().enumerate().rev() {
-        let Some(prompt) = turn.user_prompt.as_deref() else { continue };
+        let Some(prompt) = turn.user_prompt.as_deref() else {
+            continue;
+        };
         if let Some(k) = (0..cursor)
             .rev()
             .find(|&k| prompt.contains(messages[user_positions[k]].content.trim()))
