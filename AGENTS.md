@@ -36,7 +36,7 @@ For any heavy job (coding a feature, a multi-file fix, a test suite):
    - any other `opencode-go/*` model (list with MCP `get_models`)
 3. **Create the session** via MCP `create_session` with that `model` and `ttl_seconds: 10800` (auto-deletes after 3 h of inactivity). Pass the same `model` again on `send_message`.
 4. **Confirm routing.** Make sure the turns actually reach the chosen provider (it must not silently fall back to the default model).
-5. **Wait without polling.** Use `wait_for_session` or a background watcher. Do not call `get_session_status` repeatedly.
+5. **Wait with the MCP call only.** Call `wait_for_session` with `timeout_seconds: 600`. If it returns `timed_out: true`, call it again. Never use shell loops, `sleep` or background watcher scripts, and do not call `get_session_status` repeatedly.
 6. **Verify the work yourself.** Review the diff, run the gates, check line counts. Then update `docs/STATE.md`, commit and push, and install (see §4).
 
 ### Specialized Codex Agent Roles
