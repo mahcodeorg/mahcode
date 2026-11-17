@@ -387,6 +387,29 @@ pub fn latest_context_tokens_from_path(path: &Path) -> Option<u64> {
         .filter(|&n| n > 0)
 }
 
+/// Look up the decoded arguments for a single tool call id from the
+/// Antigravity transcript on disk (used when live `stream-json` only streamed
+/// partial parameters before `DONE`).
+pub fn lookup_tool_call_args(conv_id: &str, call_id: &str) -> Option<Value> {
+    let path = transcript_path(conv_id)?;
+    lookup_tool_call_args_from_path(&path, conv_id, call_id)
+}
+
+/// [`lookup_tool_call_args`] for an explicit transcript path.
+pub fn lookup_tool_call_args_from_path(
+    path: &Path,
+    conv_id: &str,
+    call_id: &str,
+) -> Option<Value> {
+    let file = File::open(path).ok()?;
+    let turns = parse_transcript_reader_for(BufReader::new(file), conv_id);
+    turns
+        .into_iter()
+        .flat_map(|t| t.tool_calls)
+        .find(|tc| tc.id == call_id)
+        .map(|tc| tc.arguments)
+}
+
 fn repair_turn_token_usage(
     db: &Database,
     msg: &MessageRecord,

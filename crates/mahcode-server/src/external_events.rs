@@ -157,6 +157,16 @@ impl TurnState {
                     self.accum.update_tool_args(state, session_id, &id, &tool_name, params);
                 }
                 if self.engine == ExternalEngineKind::Antigravity {
+                    if needs_transcript_args(&tool_name, self.tool_args.get(&id))
+                        && let Some(full) = self
+                            .conversation_id
+                            .as_deref()
+                            .and_then(|cid| crate::antigravity_history::lookup_tool_call_args(cid, &id))
+                        && self.tool_args.get(&id).is_none_or(|curr| is_fuller_args(&full, curr))
+                    {
+                        self.tool_args.insert(id.clone(), full.clone());
+                        self.accum.update_tool_args(state, session_id, &id, &tool_name, full);
+                    }
                     let args = self.tool_args.get(&id).cloned().unwrap_or_default();
                     let _ = register_from_tool_output(&state.processes, session_id, Some(&id), &args, &output);
                     apply_task_messages(&state.processes, session_id, &output);
@@ -314,6 +324,25 @@ impl TurnState {
             delta.input_tokens = ctx;
         }
         delta
+    }
+}
+
+/// `true` when an Antigravity file-mutation tool's live args are missing
+/// the diff/content keys needed to render its card.
+fn needs_transcript_args(tool_name: &str, args: Option<&serde_json::Value>) -> bool {
+    let missing = |keys: &[&str]| {
+        let Some(obj) = args.and_then(|v| v.as_object()) else {
+            return true;
+        };
+        keys.iter().any(|k| !obj.contains_key(*k))
+    };
+    match tool_name {
+        "edit_file" => missing(&["Target", "Replacement"]),
+        "replace_file_content" => missing(&["TargetContent", "ReplacementContent"]),
+        "multi_replace_file_content" => missing(&["ReplacementChunks"]),
+        "write_file" => missing(&["Content"]),
+        "write_to_file" => missing(&["CodeContent"]),
+        _ => false,
     }
 }
 

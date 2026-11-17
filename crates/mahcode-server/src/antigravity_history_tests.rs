@@ -707,3 +707,22 @@ fn sync_repairs_inflated_cumulative_token_usage() {
     assert_eq!(usage.cache_read_tokens, 512_392);
     assert_eq!(latest_context_tokens_from_path(&path), Some(265_190));
 }
+
+#[test]
+fn lookup_tool_call_args_extracts_decoded_multi_call_args() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":349,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:01Z","tool_calls":[{"name":"edit_file","args":{"Path":"\"/r/a.py\"","Target":"\"old1\"","Replacement":"\"new1\""}},{"name":"edit_file","args":{"Path":"\"/r/a.py\"","Target":"\"old2\"","Replacement":"\"new2\""}}]}
+"#,
+    )
+    .unwrap();
+
+    let first = lookup_tool_call_args_from_path(&path, "d80ddfab-3e7c", "agy-d80ddfab-350")
+        .expect("first call args");
+    let second = lookup_tool_call_args_from_path(&path, "d80ddfab-3e7c", "agy-d80ddfab-351")
+        .expect("second call args");
+    assert_eq!(first, serde_json::json!({"Path": "/r/a.py", "Target": "old1", "Replacement": "new1"}));
+    assert_eq!(second, serde_json::json!({"Path": "/r/a.py", "Target": "old2", "Replacement": "new2"}));
+}
