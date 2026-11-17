@@ -39,6 +39,8 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
   const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(false);
   const token = useRef(0);
+  const snapshotRef = useRef<AntigravityQuotaSnapshot | null>(null);
+  snapshotRef.current = snapshot;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const rows = quotaRows(snapshot ?? { groups: [] });
@@ -50,8 +52,10 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
     fetchQuota(api, provider)
       .then((next) => {
         if (id !== token.current) return;
-        setSnapshot(next);
-        setStale(next.stale ?? false);
+        // A transient failure (e.g. the usage endpoint rate limiting) must not
+        // hide a meter that already has data: keep it and mark it stale.
+        setSnapshot((prev) => keepLastGood(prev, next));
+        setStale((next.stale ?? false) || (!next.available && Boolean(snapshotRef.current?.available)));
         setLoading(false);
       })
       .catch(() => {
@@ -117,6 +121,15 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
     state: { provider, snapshot, stale, loading, rows },
     refresh,
   };
+}
+
+/** Keep the previous snapshot when the new one is unavailable but the old one had data. */
+export function keepLastGood(
+  prev: AntigravityQuotaSnapshot | null,
+  next: AntigravityQuotaSnapshot,
+): AntigravityQuotaSnapshot {
+  if (!next.available && prev?.available) return { ...prev, stale: true };
+  return next;
 }
 
 export { POLL_MS };

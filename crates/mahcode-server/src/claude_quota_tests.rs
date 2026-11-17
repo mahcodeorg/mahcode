@@ -18,11 +18,11 @@ impl Clock for SharedClock {
 
 struct ScriptedSource {
     calls: Arc<AtomicUsize>,
-    results: Mutex<Vec<Result<QuotaSummary, String>>>,
+    results: Mutex<Vec<Result<QuotaSummary, FetchFailure>>>,
 }
 
 impl ClaudeUsageSource for ScriptedSource {
-    fn fetch(&self, _now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, String>> {
+    fn fetch(&self, _now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, FetchFailure>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let next = self.results.lock().unwrap().remove(0);
         Box::pin(async move { next })
@@ -95,7 +95,7 @@ fn token_errors_never_echo_the_token() {
     assert!(!token_from_credentials(&json, now).unwrap_err().contains("sk-secret"));
 }
 
-fn cache_with(results: Vec<Result<QuotaSummary, String>>) -> (ClaudeQuotaCache, Arc<Mutex<DateTime<Utc>>>, Arc<AtomicUsize>) {
+fn cache_with(results: Vec<Result<QuotaSummary, FetchFailure>>) -> (ClaudeQuotaCache, Arc<Mutex<DateTime<Utc>>>, Arc<AtomicUsize>) {
     let now = Arc::new(Mutex::new(utc(12, 0, 0)));
     let calls = Arc::new(AtomicUsize::new(0));
     let cache = ClaudeQuotaCache::with_parts(
@@ -110,10 +110,10 @@ async fn cache_serves_fresh_within_ttl_then_refetches() {
     let (cache, now, calls) = cache_with(vec![Ok(sample_summary()), Ok(sample_summary())]);
     let first = cache.get().await;
     assert!(first.available && !first.stale);
-    *now.lock().unwrap() = utc(12, 0, 59);
+    *now.lock().unwrap() = utc(12, 1, 59);
     cache.get().await;
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    *now.lock().unwrap() = utc(12, 1, 0);
+    *now.lock().unwrap() = utc(12, 2, 0);
     cache.get().await;
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
@@ -140,4 +140,63 @@ async fn cache_rate_limits_failures_without_data() {
     *now.lock().unwrap() = utc(12, 0, 30);
     cache.get().await;
     assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+
+#[tokio::test]
+async fn backs_off_after_failure_even_with_cached_data() {
+    // ok, then fail: later polls inside the backoff must not refetch.
+    let (cache, now, calls) = cache_with(vec![Ok(sample_summary()), Err("HTTP 429".into()), Ok(sample_summary())]);
+    cache.get().await; // 12:00:00 ok
+    *now.lock().unwrap() = utc(12, 2, 0);
+    let stale = cache.get().await; // fails -> stale, backoff 30s
+    assert!(stale.available && stale.stale);
+    *now.lock().unwrap() = utc(12, 2, 20);
+    assert!(cache.get().await.stale);
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "no refetch during backoff");
+    *now.lock().unwrap() = utc(12, 2, 31);
+    let fresh = cache.get().await;
+    assert!(!fresh.stale);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn retry_after_extends_backoff() {
+    let failure = FetchFailure { message: "rate limited".into(), retry_after: Some(Duration::from_secs(300)) };
+    let (cache, now, calls) = cache_with(vec![Err(failure), Ok(sample_summary())]);
+    cache.get().await;
+    *now.lock().unwrap() = utc(12, 4, 0);
+    cache.get().await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "Retry-After 300s respected");
+    *now.lock().unwrap() = utc(12, 5, 1);
+    cache.get().await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn backoff_doubles_and_caps() {
+    assert_eq!(backoff_for(1, None), Duration::from_secs(30));
+    assert_eq!(backoff_for(2, None), Duration::from_secs(60));
+    assert_eq!(backoff_for(20, None), MAX_BACKOFF);
+    assert_eq!(backoff_for(1, Some(Duration::from_secs(120))), Duration::from_secs(120));
+}
+
+#[tokio::test]
+async fn persisted_snapshot_is_served_after_restart() {
+    let dir = std::env::temp_dir().join(format!("mahcode-cq-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cq.json");
+    let (mut first, _, _) = cache_with(vec![Ok(sample_summary())]);
+    first.persist_path = Some(path.clone());
+    first.get().await;
+    assert!(path.exists());
+
+    // New process: the source fails (429) but the saved value is shown stale.
+    let (mut second, now, _) = cache_with(vec![Err("HTTP 429".into())]);
+    second.load_persisted(&path);
+    *now.lock().unwrap() = utc(12, 10, 0);
+    let snap = second.get().await;
+    assert!(snap.available && snap.stale);
+    assert_eq!(snap.groups.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
 }

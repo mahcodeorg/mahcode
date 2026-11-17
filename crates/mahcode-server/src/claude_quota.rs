@@ -24,9 +24,15 @@ use crate::antigravity_quota::{
 };
 
 /// How long a successful usage fetch is considered fresh.
-const QUOTA_TTL: Duration = Duration::from_secs(60);
-/// Minimum spacing between failed attempts when nothing is cached.
+const QUOTA_TTL: Duration = Duration::from_secs(120);
+/// First backoff after a failed fetch; doubles per consecutive failure.
 const FAILED_RETRY: Duration = Duration::from_secs(30);
+/// Upper bound for the failure backoff (the usage endpoint rate-limits with
+/// HTTP 429; hammering it on every client poll keeps the limit tripped).
+const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
+/// File (in the daemon data dir) holding the last good snapshot so a daemon
+/// restart shows cached usage instead of hiding the meter.
+const CACHE_FILE: &str = "claude_quota_cache.json";
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const OAUTH_BETA: &str = "oauth-2025-04-20";
 const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
@@ -164,7 +170,26 @@ pub(crate) fn summary_from_usage(usage: UsageResponse) -> QuotaSummary {
     QuotaSummary { groups, description: None }
 }
 
-async fn fetch_usage(token: &str) -> Result<QuotaSummary, String> {
+/// A failed usage fetch; `retry_after` comes from the server when it says.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FetchFailure {
+    pub message: String,
+    pub retry_after: Option<Duration>,
+}
+
+impl From<String> for FetchFailure {
+    fn from(message: String) -> Self {
+        Self { message, retry_after: None }
+    }
+}
+
+impl From<&str> for FetchFailure {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
+
+async fn fetch_usage(token: &str) -> Result<QuotaSummary, FetchFailure> {
     let client = Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
@@ -178,7 +203,18 @@ async fn fetch_usage(token: &str) -> Result<QuotaSummary, String> {
         .map_err(|e| format!("transport error: {}", e.without_url()))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!("usage endpoint returned HTTP {}", status.as_u16()));
+        let retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(Duration::from_secs);
+        let message = if status.as_u16() == 429 {
+            "Claude usage endpoint is rate limiting (HTTP 429)".to_string()
+        } else {
+            format!("usage endpoint returned HTTP {}", status.as_u16())
+        };
+        return Err(FetchFailure { message, retry_after });
     }
     let usage: UsageResponse = response
         .json()
@@ -192,13 +228,13 @@ async fn fetch_usage(token: &str) -> Result<QuotaSummary, String> {
 // ---------------------------------------------------------------------------
 
 pub(crate) trait ClaudeUsageSource: Send + Sync {
-    fn fetch(&self, now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, String>>;
+    fn fetch(&self, now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, FetchFailure>>;
 }
 
 struct RealSource;
 
 impl ClaudeUsageSource for RealSource {
-    fn fetch(&self, now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, String>> {
+    fn fetch(&self, now: DateTime<Utc>) -> BoxFuture<'_, Result<QuotaSummary, FetchFailure>> {
         Box::pin(async move {
             let json = load_credentials_json()
                 .await
@@ -213,20 +249,49 @@ impl ClaudeUsageSource for RealSource {
 struct CacheInner {
     last_good: Option<(QuotaSummary, DateTime<Utc>)>,
     last_error: Option<String>,
-    last_attempt: Option<DateTime<Utc>>,
+    /// No fetch before this instant (failure backoff), with or without data.
+    next_attempt: Option<DateTime<Utc>>,
+    consecutive_failures: u32,
 }
 
-/// Account-wide Claude usage cache: 60s TTL, stale-while-error fallback.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PersistedSnapshot {
+    summary: QuotaSummary,
+    fetched_at: DateTime<Utc>,
+}
+
+/// Account-wide Claude usage cache: 2 min TTL, stale-while-error fallback,
+/// exponential backoff after failures, last good value persisted to disk.
 #[derive(Clone)]
 pub struct ClaudeQuotaCache {
     inner: Arc<tokio::sync::Mutex<CacheInner>>,
     clock: Arc<dyn Clock>,
     source: Arc<dyn ClaudeUsageSource>,
+    persist_path: Option<PathBuf>,
+}
+
+fn backoff_for(failures: u32, retry_after: Option<Duration>) -> Duration {
+    let exp = FAILED_RETRY.saturating_mul(1u32 << failures.saturating_sub(1).min(5));
+    exp.min(MAX_BACKOFF).max(retry_after.unwrap_or_default().min(MAX_BACKOFF))
 }
 
 impl ClaudeQuotaCache {
     pub fn new() -> Self {
-        Self::with_parts(RealClock, RealSource)
+        let mut cache = Self::with_parts(RealClock, RealSource);
+        let path = crate::daemon::default_data_dir().join(CACHE_FILE);
+        cache.load_persisted(&path);
+        cache.persist_path = Some(path);
+        cache
+    }
+
+    /// Seed the cache from a previously persisted snapshot (served as stale
+    /// until a live fetch succeeds).
+    pub(crate) fn load_persisted(&mut self, path: &std::path::Path) {
+        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let Ok(saved) = serde_json::from_str::<PersistedSnapshot>(&text) else { return };
+        if let Ok(mut inner) = self.inner.try_lock() {
+            inner.last_good = Some((saved.summary, saved.fetched_at));
+        }
     }
 
     /// Process-wide shared instance used by the HTTP route.
@@ -243,6 +308,7 @@ impl ClaudeQuotaCache {
             inner: Arc::new(tokio::sync::Mutex::new(CacheInner::default())),
             clock: Arc::new(clock),
             source: Arc::new(source),
+            persist_path: None,
         }
     }
 
@@ -254,26 +320,44 @@ impl ClaudeQuotaCache {
         {
             return QuotaSnapshot::from_summary(summary.clone(), *at, false);
         }
-        if inner.last_good.is_none()
-            && let Some(last) = inner.last_attempt
-            && now < last + FAILED_RETRY
+        // Backing off after a failure: serve what we have without refetching.
+        if let Some(next) = inner.next_attempt
+            && now < next
         {
-            return QuotaSnapshot::unavailable_with_error(inner.last_error.clone().unwrap_or_default());
+            return match &inner.last_good {
+                Some((summary, at)) => QuotaSnapshot::from_summary(summary.clone(), *at, true),
+                None => QuotaSnapshot::unavailable_with_error(inner.last_error.clone().unwrap_or_default()),
+            };
         }
-        inner.last_attempt = Some(now);
         match self.source.fetch(now).await {
             Ok(summary) => {
                 inner.last_good = Some((summary.clone(), now));
                 inner.last_error = None;
+                inner.next_attempt = None;
+                inner.consecutive_failures = 0;
+                self.persist(&summary, now);
                 QuotaSnapshot::from_summary(summary, now, false)
             }
             Err(err) => {
-                inner.last_error = Some(err.clone());
+                inner.consecutive_failures += 1;
+                let wait = backoff_for(inner.consecutive_failures, err.retry_after);
+                inner.next_attempt = Some(now + wait);
+                inner.last_error = Some(err.message.clone());
                 match &inner.last_good {
                     Some((summary, at)) => QuotaSnapshot::from_summary(summary.clone(), *at, true),
-                    None => QuotaSnapshot::unavailable_with_error(err),
+                    None => QuotaSnapshot::unavailable_with_error(err.message),
                 }
             }
+        }
+    }
+}
+
+impl ClaudeQuotaCache {
+    fn persist(&self, summary: &QuotaSummary, fetched_at: DateTime<Utc>) {
+        let Some(path) = &self.persist_path else { return };
+        let saved = PersistedSnapshot { summary: summary.clone(), fetched_at };
+        if let Ok(text) = serde_json::to_string(&saved) {
+            let _ = std::fs::write(path, text);
         }
     }
 }

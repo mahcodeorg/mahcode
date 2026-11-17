@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 5).
+**Working tree:** clean on `main` (Phase 12 Unit 6b).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,14 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.6b — Claude quota survives rate limiting and restarts
+- Root cause: usage endpoint returned HTTP 429; once the 60 s cache went stale every client poll refetched with no backoff (keeping the limit tripped), and after a daemon restart the empty cache made the first 429 hide the meter.
+- `claude_quota`: TTL 120 s; exponential failure backoff (30 s → 15 min cap) applied with or without cached data, honouring `Retry-After`; last good snapshot persisted to `<data>/claude_quota_cache.json` and served stale after restart. Web `useQuota` keeps the last good snapshot (stale) when a response is unavailable.
+
+### Unit 12.6a — Model routing honours the session model; external-engine /compact
+- **Routing bug:** native dispatch resolved `resolve_configured_model(model)` with only the per-message model, so turns started without one (MCP/API `send_message`, process wake-ups) silently ran on `default_model` (`wirellm/main`) and overwrote the session's selected model. Every GLM-5.3-Flash delegation in Units 4a–5 actually ran on WireLLM. Now uses message model → session selected model → default. Turn start logs the resolved model + endpoint. Regression test (fails on old code: request model `main`).
+- **/compact on Claude Code sessions** failed with `builder error for url (cli://claude/chat/completions)` (mahcode's summariser was pointed at the CLI pseudo-endpoint). Claude Code sessions now forward `/compact` to the engine (verified headless `claude -p /compact` succeeds); Antigravity sessions get a clear unsupported message.
 
 ### Unit 12.5 — Claude Code background shells as processes
 - `claude_tasks.rs`: parses `Command running in background with ID: <id>. Output is being written to: <path>` (Bash `run_in_background`), registers `cc-<id>` (engine claude_code, non-killable, `tool_call_id` = Bash call) + `watch_log` on Claude's output file; `task_notification` for that call finishes it (`exit code N` parsed from summary; killed/stopped → Killed; any other status → Exited) and is consumed before the subagent path.
