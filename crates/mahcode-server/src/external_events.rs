@@ -21,6 +21,11 @@ use crate::external_turn::{TurnAccum, call_id, elapsed_ms, subagent_arguments, s
 /// (covers a background subagent finishing without a follow-up turn).
 pub const QUIET_CLOSE_AFTER: Duration = Duration::from_secs(20);
 
+/// Claude Code folds a steer that arrives mid-turn into the running turn and
+/// emits a single `result` for both prompts. After a `result`, this much
+/// silence with prompts still "unanswered" means they were merged.
+pub const STEER_MERGE_GRACE: Duration = Duration::from_secs(3);
+
 pub struct TurnState {
     pub engine: ExternalEngineKind,
     pub session_id: SessionId,
@@ -39,6 +44,8 @@ pub struct TurnState {
     /// Claude Code tool arguments by call id (`tool_use_id`), captured at
     /// `CallStarted` so `CallFinished` can register Bash background shells.
     pub claude_tool_args: HashMap<String, serde_json::Value>,
+    /// The most recent engine event was a `result` (nothing streamed since).
+    pub quiet_after_result: bool,
 }
 
 impl TurnState {
@@ -63,6 +70,7 @@ impl TurnState {
             last_activity: Instant::now(),
             tool_args: HashMap::new(),
             claude_tool_args: HashMap::new(),
+            quiet_after_result: false,
         }
     }
 
@@ -79,7 +87,29 @@ impl TurnState {
         if self.tracker.has_running() {
             self.tracker.poll(state);
         }
+        if self.steers_were_merged() {
+            self.results = self.prompts_sent;
+            return true;
+        }
         self.results > 0 && self.done() && self.last_activity.elapsed() >= QUIET_CLOSE_AFTER
+    }
+
+    /// A steer forwarded to Claude Code was absorbed by the turn that was
+    /// already running, so it will never get its own `result`.
+    fn steers_were_merged(&self) -> bool {
+        self.engine == ExternalEngineKind::ClaudeCode
+            && self.quiet_after_result
+            && self.results > 0
+            && self.results < self.prompts_sent
+            && !self.inline.has_running()
+            && self.last_activity.elapsed() >= STEER_MERGE_GRACE
+    }
+
+    /// A user message was forwarded to the running engine.
+    pub fn note_prompt_sent(&mut self) {
+        self.prompts_sent += 1;
+        self.quiet_after_result = false;
+        self.last_activity = Instant::now();
     }
 
     /// Stop every child (cancel, crash, exit).
@@ -91,6 +121,7 @@ impl TurnState {
     /// Apply one event. Returns `true` when stdin should be closed now.
     pub fn apply(&mut self, state: &AppState, event: ExternalEngineEvent) -> bool {
         self.last_activity = Instant::now();
+        self.quiet_after_result = matches!(event, ExternalEngineEvent::Result { .. });
         let (session_id, engine) = (self.session_id, self.engine);
         let step_id = |conv: Option<&str>, step: usize| call_id(engine, conv, session_id, step);
         match event {

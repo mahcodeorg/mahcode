@@ -122,3 +122,45 @@ fn pending_call_is_published_without_touching_the_transcript() {
     }
     assert!(turn.accum.tool_calls.is_empty(), "pending calls are not recorded");
 }
+
+#[test]
+fn steer_merged_into_running_claude_turn_still_closes_the_turn() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, ExternalEngineEvent::ContentDelta { delta: "working".into() });
+    // User steers mid-turn; Claude absorbs it and answers both with one result.
+    turn.note_prompt_sent();
+    assert!(!turn.apply(&state, result()), "one result for two prompts");
+    assert!(!turn.tick(&state), "give a queued prompt time to start");
+    turn.last_activity -= STEER_MERGE_GRACE;
+    assert!(turn.tick(&state), "quiet after the result: the steer was merged");
+    assert!(turn.done());
+}
+
+#[test]
+fn steer_after_result_waits_for_its_own_answer() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, result());
+    turn.last_activity -= STEER_MERGE_GRACE;
+    turn.note_prompt_sent();
+    turn.last_activity -= STEER_MERGE_GRACE;
+    assert!(!turn.tick(&state), "a fresh prompt gets its own result");
+    turn.apply(&state, ExternalEngineEvent::ContentDelta { delta: "answer".into() });
+    turn.last_activity -= STEER_MERGE_GRACE;
+    assert!(!turn.tick(&state), "still streaming");
+    assert!(turn.apply(&state, result()));
+}
+
+#[test]
+fn antigravity_never_assumes_merged_steers() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::Antigravity, session, None);
+    turn.prompts_sent = 1;
+    turn.note_prompt_sent();
+    turn.apply(&state, result());
+    turn.last_activity -= STEER_MERGE_GRACE;
+    assert!(!turn.tick(&state));
+}

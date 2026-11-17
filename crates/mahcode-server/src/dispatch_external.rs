@@ -308,7 +308,7 @@ pub(crate) async fn run_external_turn(
                 };
                 if written {
                     tracing::info!(%session_id, "external engine steer forwarded to running process");
-                    turn.prompts_sent += 1;
+                    turn.note_prompt_sent();
                     let _ = steer.acknowledgment.send(true);
                 } else {
                     // Stdin already closed (final result seen): run it as a

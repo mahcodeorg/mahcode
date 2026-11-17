@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 6b).
+**Working tree:** clean on `main` (Phase 12 Unit 6c).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,10 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.6c — Claude Code turn no longer sticks "running" after a mid-turn steer
+- Root cause: the external-engine loop closes Claude's stdin once `results >= prompts_sent`. A steer forwarded mid-turn bumped `prompts_sent`, but Claude Code folds it into the running turn and emits one `result` for both, so the count never caught up: stdin stayed open, the process never exited and the session showed "Working…" indefinitely (every later message went into the same stuck process). Observed live: pid alive from 10:53 across 4 user messages.
+- `TurnState`: tracks `quiet_after_result`; `tick` treats prompts as merged when a Claude Code turn has been silent `STEER_MERGE_GRACE` (3 s) right after a `result`, with no inline child running, and closes stdin. `note_prompt_sent` resets the quiet flag so a steer sent after a result still waits for its own answer. Antigravity unchanged. 3 new tests.
 
 ### Unit 12.6b — Claude quota survives rate limiting and restarts
 - Root cause: usage endpoint returned HTTP 429; once the 60 s cache went stale every client poll refetched with no backoff (keeping the limit tripped), and after a daemon restart the empty cache made the first 429 hide the meter.
