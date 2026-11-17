@@ -107,6 +107,12 @@ impl ProcessRegistry {
         registry
     }
 
+    /// Whether `watch_log` is currently attached to `id` (tests only).
+    #[cfg(test)]
+    pub(crate) fn is_watching(&self, id: &str) -> bool {
+        self.lock().get(id).is_some_and(|entry| entry.watching)
+    }
+
     /// Memory-only registry with its own bus and a unique temp log dir.
     #[cfg(test)]
     pub(crate) fn in_memory_for_tests() -> Self {

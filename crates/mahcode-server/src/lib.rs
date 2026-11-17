@@ -64,6 +64,7 @@ pub mod external_turn;
 pub mod antigravity_discovery;
 pub mod antigravity_history;
 pub mod antigravity_quota;
+pub mod antigravity_tasks;
 pub mod claude_quota;
 pub mod session_titler;
 mod dispatch_provider;

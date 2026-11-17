@@ -2,11 +2,13 @@
 //! accumulation, tool cards, subagent children (Antigravity transcript-based
 //! and Claude-style inline) and turn accounting.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use mahcode_core::{SessionId, SystemEvent};
 
 use crate::AppState;
+use crate::antigravity_tasks::{apply_task_messages, register_from_tool_output};
 use crate::claude_stream::is_claude_subagent_tool;
 use crate::dispatch_external::ExternalEngineKind;
 use crate::external_inline_subagents::InlineSubagents;
@@ -30,6 +32,9 @@ pub struct TurnState {
     pub turn_succeeded: bool,
     pub started: Instant,
     pub last_activity: Instant,
+    /// Tool arguments by call id, captured at `ToolStarted` so `ToolCompleted`
+    /// can register Antigravity background tasks with their `cwd`.
+    pub tool_args: HashMap<String, serde_json::Value>,
 }
 
 impl TurnState {
@@ -52,6 +57,7 @@ impl TurnState {
             turn_succeeded: false,
             started: Instant::now(),
             last_activity: Instant::now(),
+            tool_args: HashMap::new(),
         }
     }
 
@@ -95,10 +101,16 @@ impl TurnState {
             ExternalEngineEvent::Init { conversation_id: None } => {}
             ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
                 let id = step_id(self.conversation_id.as_deref(), step_index);
-                self.accum.tool_started(state, session_id, id, tool_name, parameters);
+                self.accum.tool_started(state, session_id, id.clone(), tool_name, parameters.clone());
+                self.tool_args.insert(id, parameters);
             }
             ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
                 let id = step_id(self.conversation_id.as_deref(), step_index);
+                if self.engine == ExternalEngineKind::Antigravity {
+                    let args = self.tool_args.get(&id).cloned().unwrap_or_default();
+                    let _ = register_from_tool_output(&state.processes, session_id, Some(&id), &args, &output);
+                    apply_task_messages(&state.processes, session_id, &output);
+                }
                 self.accum.tool_finished(state, session_id, id, tool_name, output, false, duration_seconds);
             }
             ExternalEngineEvent::ToolFailed { step_index, tool_name, error } => {
@@ -160,17 +172,23 @@ impl TurnState {
             ExternalEngineEvent::ContentDelta { delta } => {
                 self.accum.split_after_tools(state, session_id, &delta);
                 self.accum.content.push_str(&delta);
+                if self.engine == ExternalEngineKind::Antigravity {
+                    apply_task_messages(&state.processes, session_id, &delta);
+                }
                 let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: self.accum.message_id, delta });
             }
             ExternalEngineEvent::Result { response, status, usage } => {
                 if !response.is_empty() && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {
-                    self.accum.content = response;
+                    self.accum.content = response.clone();
                 }
                 if usage.is_some() {
                     self.accum.usage = usage;
                 }
                 self.turn_succeeded |= status == "SUCCESS";
                 self.accum.flush(state, session_id);
+                if self.engine == ExternalEngineKind::Antigravity {
+                    apply_task_messages(&state.processes, session_id, &response);
+                }
                 let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(self.started) });
                 self.results += 1;
                 return self.done();
