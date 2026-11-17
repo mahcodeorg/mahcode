@@ -165,3 +165,17 @@ fn antigravity_never_assumes_merged_steers() {
     turn.last_activity -= STEER_MERGE_GRACE;
     assert!(!turn.tick(&state));
 }
+
+#[test]
+fn rate_limit_event_does_not_touch_turn_accounting() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.note_prompt_sent();
+    let windows = vec![crate::external_stream::RateLimitWindow { name: "five_hour".into(), utilization: 0.5, resets_at: None }];
+    let close = turn.apply(&state, ExternalEngineEvent::RateLimit { windows });
+    assert!(!close);
+    assert_eq!(turn.results, 0);
+    assert!(!turn.done());
+    assert!(!turn.quiet_after_result);
+    assert!(turn.accum.content.is_empty() && turn.accum.tool_calls.is_empty());
+}

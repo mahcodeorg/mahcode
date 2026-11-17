@@ -22,6 +22,7 @@ use serde::Deserialize;
 use crate::antigravity_quota::{
     BoxFuture, Clock, QuotaBucket, QuotaGroup, QuotaSnapshot, QuotaSummary, RealClock,
 };
+use crate::external_stream::RateLimitWindow;
 
 /// How long a successful usage fetch is considered fresh.
 const QUOTA_TTL: Duration = Duration::from_secs(120);
@@ -359,6 +360,84 @@ impl ClaudeQuotaCache {
         if let Ok(text) = serde_json::to_string(&saved) {
             let _ = std::fs::write(path, text);
         }
+    }
+}
+
+/// Map a live stream window onto the usage-API bucket it mirrors.
+fn live_bucket_meta(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match name {
+        "five_hour" => Some(("session", "5h", "5-hour session limit")),
+        "seven_day" => Some(("weekly_all", "weekly", "Weekly limit")),
+        _ => None,
+    }
+}
+
+/// Merge live windows into `base` (the last HTTP snapshot, if any): matching
+/// buckets are updated in place, missing ones added under "All models", and
+/// buckets the stream does not report are kept.
+pub(crate) fn merge_live_windows(base: Option<QuotaSummary>, windows: &[RateLimitWindow]) -> QuotaSummary {
+    let mut summary = base.unwrap_or(QuotaSummary { groups: Vec::new(), description: None });
+    for w in windows {
+        let Some((id, window, label)) = live_bucket_meta(&w.name) else { continue };
+        let remaining = (1.0 - w.utilization).clamp(0.0, 1.0);
+        let reset = w
+            .resets_at
+            .and_then(|secs| DateTime::<Utc>::from_timestamp(secs, 0))
+            .map(|t| t.to_rfc3339());
+        let existing = summary.groups.iter_mut().flat_map(|g| g.buckets.iter_mut()).find(|b| b.bucket_id == id);
+        if let Some(bucket) = existing {
+            bucket.remaining_fraction = remaining;
+            if reset.is_some() {
+                bucket.reset_time = reset;
+            }
+            continue;
+        }
+        let bucket = QuotaBucket {
+            bucket_id: id.to_string(),
+            display_name: label.to_string(),
+            description: None,
+            window: window.to_string(),
+            remaining_fraction: remaining,
+            reset_time: reset,
+        };
+        match summary.groups.iter_mut().find(|g| g.display_name == "All models") {
+            Some(group) => group.buckets.push(bucket),
+            None => summary.groups.insert(
+                0,
+                QuotaGroup { display_name: "All models".to_string(), description: None, buckets: vec![bucket] },
+            ),
+        }
+    }
+    summary
+}
+
+impl ClaudeQuotaCache {
+    /// Record live usage from a Claude Code `rate_limit_event` as the latest
+    /// good snapshot: fresh for the normal TTL, persisted, failures cleared.
+    pub(crate) async fn record_live_windows(&self, windows: &[RateLimitWindow]) {
+        if !windows.iter().any(|w| live_bucket_meta(&w.name).is_some()) {
+            return;
+        }
+        let mut inner = self.inner.lock().await;
+        let now = self.clock.now();
+        let base = inner.last_good.take().map(|(summary, _)| summary);
+        let summary = merge_live_windows(base, windows);
+        inner.last_good = Some((summary.clone(), now));
+        inner.last_error = None;
+        inner.next_attempt = None;
+        inner.consecutive_failures = 0;
+        self.persist(&summary, now);
+    }
+}
+
+/// Feed live windows into the process-wide cache (no-op in unit tests, which
+/// must not touch the real data dir, and outside a tokio runtime).
+pub(crate) fn record_live_windows_shared(windows: Vec<RateLimitWindow>) {
+    if cfg!(test) || windows.is_empty() {
+        return;
+    }
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move { ClaudeQuotaCache::shared().record_live_windows(&windows).await });
     }
 }
 

@@ -17,7 +17,7 @@
 use mahcode_core::TokenUsage;
 use serde_json::Value;
 
-use crate::external_stream::ExternalEngineEvent;
+use crate::external_stream::{ExternalEngineEvent, RateLimitWindow};
 
 /// Tool names Claude Code uses to launch a subagent.
 pub fn is_claude_subagent_tool(name: &str) -> bool {
@@ -69,6 +69,7 @@ pub fn parse_claude_line(line: &str) -> Vec<ExternalEngineEvent> {
         "stream_event" if scope.is_none() => parse_partial(value.get("event").unwrap_or(&Value::Null)),
         "assistant" => parse_assistant(&value, scope),
         "user" => parse_tool_results(&value, scope),
+        "rate_limit_event" => parse_rate_limit(&value).into_iter().collect(),
         "result" => {
             let failed = value.get("is_error").and_then(Value::as_bool).unwrap_or(false)
                 || str_field(&value, "subtype").is_some_and(|s| s != "success");
@@ -80,6 +81,29 @@ pub fn parse_claude_line(line: &str) -> Vec<ExternalEngineEvent> {
         }
         _ => Vec::new(),
     }
+}
+
+/// `rate_limit_info.unifiedWindows` → windows; malformed entries are skipped
+/// and an event without any usable window is dropped.
+fn parse_rate_limit(value: &Value) -> Option<ExternalEngineEvent> {
+    let mut windows: Vec<RateLimitWindow> = value
+        .pointer("/rate_limit_info/unifiedWindows")
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(name, w)| {
+                    let utilization = w.get("utilization").and_then(Value::as_f64).filter(|u| u.is_finite())?;
+                    Some(RateLimitWindow {
+                        name: name.clone(),
+                        utilization: utilization.clamp(0.0, 1.0),
+                        resets_at: w.get("resetsAt").and_then(Value::as_i64),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    windows.sort_by(|a, b| a.name.cmp(&b.name));
+    (!windows.is_empty()).then_some(ExternalEngineEvent::RateLimit { windows })
 }
 
 fn parse_system(value: &Value) -> Vec<ExternalEngineEvent> {

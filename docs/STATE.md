@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 8).
+**Working tree:** clean on `main` (Phase 12 Unit 9).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,12 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.9 — Claude quota meter fed live from Claude Code turns
+- Root cause of the "stuck" meter: `GET /api/oauth/usage` kept answering HTTP 429 (`Retry-After: 0`), so the cache served the 12:48 snapshot (51% 5h) while real usage was 62%+.
+- Every Claude Code stream-json turn emits `rate_limit_event` with `unifiedWindows.{five_hour,seven_day}.{utilization,resetsAt}`. `claude_stream.rs` parses it into `ExternalEngineEvent::RateLimit`; `TurnState::apply` hands it to `ClaudeQuotaCache::shared().record_live_windows` (spawned, side-channel only: no effect on transcript, `results`, `quiet_after_result` or turn ending). Windows map to the existing `session` / `weekly_all` buckets, other HTTP buckets are kept, stored as last good with `fetched_at = now`, persisted, backoff cleared — so the endpoint is not called while live data is fresh (120 s TTL).
+- Verified end to end on a throwaway daemon (port 4141, temp data dir, endpoint still 429): one `claude-code/haiku` turn → `/api/claude/quota` fresh (`stale: false`), 5h 73% / weekly 73%.
+- Gates: clippy clean; `cargo test --workspace` 1986 passed, 0 failed; no `.rs` file > 1000 lines.
 
 ### Unit 12.8 — OpenCode Go quota meter
 - **Provider** (`openai.rs`): parses `usage.opencode.allowance` / `list_cost` (dollars charged against the Go pool) into new `TokenUsage.cost_nanos` / `list_cost_nanos` (`#[serde(default)]`, old JSON still loads); also now reads `prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens` (were dropped).

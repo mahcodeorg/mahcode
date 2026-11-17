@@ -120,6 +120,10 @@ impl TurnState {
 
     /// Apply one event. Returns `true` when stdin should be closed now.
     pub fn apply(&mut self, state: &AppState, event: ExternalEngineEvent) -> bool {
+        if let ExternalEngineEvent::RateLimit { windows } = event {
+            crate::claude_quota::record_live_windows_shared(windows);
+            return false;
+        }
         self.last_activity = Instant::now();
         self.quiet_after_result = matches!(event, ExternalEngineEvent::Result { .. });
         let (session_id, engine) = (self.session_id, self.engine);
@@ -250,6 +254,7 @@ impl TurnState {
                 }
                 let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: self.accum.message_id, delta });
             }
+            ExternalEngineEvent::RateLimit { .. } => {}
             ExternalEngineEvent::Result { response, status, usage } => {
                 if !response.is_empty() && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {
                     self.accum.content = response.clone();

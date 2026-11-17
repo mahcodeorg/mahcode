@@ -200,3 +200,54 @@ async fn persisted_snapshot_is_served_after_restart() {
     assert_eq!(snap.groups.len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn live_windows() -> Vec<RateLimitWindow> {
+    vec![
+        RateLimitWindow { name: "five_hour".into(), utilization: 0.62, resets_at: Some(1794936000) },
+        RateLimitWindow { name: "seven_day".into(), utilization: 0.73, resets_at: Some(1795222800) },
+        RateLimitWindow { name: "mystery".into(), utilization: 0.5, resets_at: None },
+    ]
+}
+
+fn bucket<'a>(snap: &'a QuotaSnapshot, id: &str) -> &'a QuotaBucket {
+    snap.groups.iter().flat_map(|g| g.buckets.iter()).find(|b| b.bucket_id == id).expect("bucket present")
+}
+
+#[tokio::test]
+async fn live_windows_on_empty_cache_are_fresh() {
+    let (cache, _, calls) = cache_with(vec![]);
+    cache.record_live_windows(&live_windows()).await;
+    let snap = cache.get().await;
+    assert!(snap.available && !snap.stale);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(snap.groups.len(), 1);
+    assert_eq!(snap.groups[0].display_name, "All models");
+    assert_eq!(snap.groups[0].buckets.len(), 2);
+    let session = bucket(&snap, "session");
+    assert!((session.remaining_fraction - 0.38).abs() < 1e-9);
+    assert_eq!(session.window, "5h");
+    assert_eq!(session.reset_time.as_deref(), Some("2026-11-17T17:20:00+00:00"));
+    let weekly = bucket(&snap, "weekly_all");
+    assert!((weekly.remaining_fraction - 0.27).abs() < 1e-9);
+    assert_eq!(weekly.reset_time.as_deref(), Some("2026-11-21T01:00:00+00:00"));
+}
+
+#[tokio::test]
+async fn live_windows_merge_into_http_snapshot_and_clear_backoff() {
+    let (cache, now, calls) = cache_with(vec![Ok(sample_summary()), Err("HTTP 429".into())]);
+    cache.get().await;
+    *now.lock().unwrap() = utc(12, 5, 0);
+    assert!(cache.get().await.stale);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    cache.record_live_windows(&live_windows()).await;
+    *now.lock().unwrap() = utc(12, 6, 0);
+    let snap = cache.get().await;
+    assert!(snap.available && !snap.stale);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(snap.groups.len(), 2);
+    assert!((bucket(&snap, "session").remaining_fraction - 0.38).abs() < 1e-9);
+    assert!((bucket(&snap, "weekly_all").remaining_fraction - 0.27).abs() < 1e-9);
+    let scoped = bucket(&snap, "weekly_scoped");
+    assert!((scoped.remaining_fraction - 1.0).abs() < 1e-9);
+    assert_eq!(snap.groups[1].display_name, "Fable only");
+}

@@ -33,9 +33,22 @@ impl ExternalChild {
     }
 }
 
+/// One live usage window from Claude Code's `rate_limit_event`
+/// (`unifiedWindows.<name>`): used fraction (0..1) and reset unix seconds.
+#[derive(Debug, PartialEq, Clone)]
+pub struct RateLimitWindow {
+    pub name: String,
+    pub utilization: f64,
+    pub resets_at: Option<i64>,
+}
+
 /// Parsed event from an external engine's NDJSON stream.
 #[derive(Debug, PartialEq, Clone)]
 pub enum ExternalEngineEvent {
+    /// Live subscription usage (side information; never touches the turn).
+    RateLimit {
+        windows: Vec<RateLimitWindow>,
+    },
     Init {
         conversation_id: Option<String>,
     },

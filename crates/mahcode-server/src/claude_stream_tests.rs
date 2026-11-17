@@ -97,3 +97,34 @@ fn tool_use_block_start_reports_a_pending_call() {
     let scoped = start.replace(r#""parent_tool_use_id":null"#, r#""parent_tool_use_id":"x""#);
     assert!(parse_claude_line(&scoped).is_empty());
 }
+
+const RATE_LIMIT_LINE: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1794936000,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.62,"resetsAt":1794936000,"status":"allowed"},"seven_day":{"utilization":0.73,"resetsAt":1795222800,"status":"allowed"}}},"uuid":"u","session_id":"s"}"#;
+
+#[test]
+fn rate_limit_event_parses_unified_windows() {
+    let events = parse_claude_line(RATE_LIMIT_LINE);
+    assert_eq!(
+        events,
+        vec![ExternalEngineEvent::RateLimit {
+            windows: vec![
+                RateLimitWindow { name: "five_hour".into(), utilization: 0.62, resets_at: Some(1794936000) },
+                RateLimitWindow { name: "seven_day".into(), utilization: 0.73, resets_at: Some(1795222800) },
+            ],
+        }]
+    );
+}
+
+#[test]
+fn rate_limit_event_tolerates_missing_or_odd_windows() {
+    let missing = parse_claude_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}"#);
+    assert!(missing.is_empty());
+    let odd = parse_claude_line(
+        r#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":"x"},"seven_day":7,"opus":{"utilization":1.5,"resetsAt":"soon"}}}}"#,
+    );
+    assert_eq!(
+        odd,
+        vec![ExternalEngineEvent::RateLimit {
+            windows: vec![RateLimitWindow { name: "opus".into(), utilization: 1.0, resets_at: None }],
+        }]
+    );
+}
