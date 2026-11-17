@@ -5,11 +5,12 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use mahcode_core::{SessionId, SystemEvent};
+use mahcode_core::{ProcessEngine, ProcessHost, SessionId, SystemEvent};
 
 use crate::AppState;
 use crate::antigravity_tasks::{apply_task_messages, register_from_tool_output};
 use crate::claude_stream::is_claude_subagent_tool;
+use crate::claude_tasks::{finish_from_notification, register_from_tool_result};
 use crate::dispatch_external::ExternalEngineKind;
 use crate::external_inline_subagents::InlineSubagents;
 use crate::external_stream::ExternalEngineEvent;
@@ -35,6 +36,9 @@ pub struct TurnState {
     /// Tool arguments by call id, captured at `ToolStarted` so `ToolCompleted`
     /// can register Antigravity background tasks with their `cwd`.
     pub tool_args: HashMap<String, serde_json::Value>,
+    /// Claude Code tool arguments by call id (`tool_use_id`), captured at
+    /// `CallStarted` so `CallFinished` can register Bash background shells.
+    pub claude_tool_args: HashMap<String, serde_json::Value>,
 }
 
 impl TurnState {
@@ -58,6 +62,7 @@ impl TurnState {
             started: Instant::now(),
             last_activity: Instant::now(),
             tool_args: HashMap::new(),
+            claude_tool_args: HashMap::new(),
         }
     }
 
@@ -138,6 +143,9 @@ impl TurnState {
                 self.inline.tool_started(state, &scope, call_id, tool_name, parameters);
             }
             ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope: None } => {
+                if self.engine == ExternalEngineKind::ClaudeCode {
+                    self.claude_tool_args.insert(call_id.clone(), parameters.clone());
+                }
                 let spawns = is_claude_subagent_tool(&tool_name);
                 self.accum.tool_started(state, session_id, call_id.clone(), tool_name, parameters.clone());
                 if spawns {
@@ -148,6 +156,20 @@ impl TurnState {
                 self.inline.tool_finished(state, &scope, call_id, output, is_error);
             }
             ExternalEngineEvent::CallFinished { call_id, output, is_error, scope: None } => {
+                if self.engine == ExternalEngineKind::ClaudeCode {
+                    let args = self
+                        .claude_tool_args
+                        .get(&call_id)
+                        .cloned()
+                        .unwrap_or_default();
+                    let _ = register_from_tool_result(
+                        &state.processes,
+                        session_id,
+                        &call_id,
+                        &args,
+                        &output,
+                    );
+                }
                 let name = self
                     .accum
                     .tool_calls
@@ -160,8 +182,28 @@ impl TurnState {
             }
             ExternalEngineEvent::ScopedContent { scope, delta } => self.inline.content(state, &scope, delta, false),
             ExternalEngineEvent::ScopedThinking { scope, delta } => self.inline.content(state, &scope, delta, true),
-            ExternalEngineEvent::TaskStarted { call_id } => self.inline.mark_background(&call_id),
-            ExternalEngineEvent::TaskFinished { call_id, success, summary } => {
+            ExternalEngineEvent::TaskStarted { call_id } => {
+                // A background Bash shell (not a subagent) also raises
+                // task_started; it is tracked as a process, not a child.
+                if self.engine == ExternalEngineKind::ClaudeCode
+                    && host_has_background_shell(&state.processes, session_id, &call_id)
+                {
+                    return false;
+                }
+                self.inline.mark_background(&call_id);
+            }
+            ExternalEngineEvent::TaskFinished { call_id, success, summary, status } => {
+                if self.engine == ExternalEngineKind::ClaudeCode
+                    && finish_from_notification(
+                        &state.processes,
+                        session_id,
+                        &call_id,
+                        status.as_deref().unwrap_or(""),
+                        summary.as_deref(),
+                    )
+                {
+                    return false;
+                }
                 self.inline.finish(state, &call_id, success, summary);
             }
             ExternalEngineEvent::ThinkingDelta { delta } => {
@@ -196,6 +238,15 @@ impl TurnState {
         }
         false
     }
+}
+
+/// `true` when a running background process of `session_id` was started by the
+/// Claude Code Bash call `call_id` (i.e. it is a background shell, not a
+/// subagent).
+fn host_has_background_shell(host: &dyn ProcessHost, session_id: SessionId, call_id: &str) -> bool {
+    host.list(session_id)
+        .iter()
+        .any(|process| process.engine == ProcessEngine::ClaudeCode && process.tool_call_id.as_deref() == Some(call_id) && process.is_running())
 }
 
 #[cfg(test)]

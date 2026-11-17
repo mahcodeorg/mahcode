@@ -64,7 +64,7 @@ fn stdin_stays_open_while_a_background_subagent_runs() {
     turn.last_activity -= QUIET_CLOSE_AFTER;
     assert!(!turn.tick(&state), "never closes while a child runs");
 
-    turn.apply(&state, ExternalEngineEvent::TaskFinished { call_id: "toolu_1".into(), success: true, summary: None });
+    turn.apply(&state, ExternalEngineEvent::TaskFinished { call_id: "toolu_1".into(), success: true, summary: None, status: None });
     assert!(turn.apply(&state, result()), "follow-up turn answered: close stdin");
 }
 
@@ -81,7 +81,7 @@ fn quiet_engine_is_closed_after_its_last_child_finishes() {
     });
     turn.apply(&state, ExternalEngineEvent::TaskStarted { call_id: "toolu_1".into() });
     assert!(!turn.apply(&state, result()));
-    turn.apply(&state, ExternalEngineEvent::TaskFinished { call_id: "toolu_1".into(), success: true, summary: None });
+    turn.apply(&state, ExternalEngineEvent::TaskFinished { call_id: "toolu_1".into(), success: true, summary: None, status: None });
     assert!(!turn.tick(&state), "recent activity: wait for a follow-up turn");
     turn.last_activity -= QUIET_CLOSE_AFTER;
     assert!(turn.tick(&state));

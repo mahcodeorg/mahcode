@@ -67,6 +67,7 @@ pub mod antigravity_quota;
 pub mod antigravity_tasks;
 pub mod antigravity_followup;
 pub mod claude_quota;
+pub mod claude_tasks;
 pub mod session_titler;
 mod dispatch_provider;
 pub mod error;

@@ -122,6 +122,8 @@ pub enum ExternalEngineEvent {
         call_id: String,
         success: bool,
         summary: Option<String>,
+        /// Raw engine status, e.g. `completed`, `failed`, `killed`.
+        status: Option<String>,
     },
 }
 

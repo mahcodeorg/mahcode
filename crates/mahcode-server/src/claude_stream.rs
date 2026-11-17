@@ -102,6 +102,7 @@ fn parse_system(value: &Value) -> Vec<ExternalEngineEvent> {
                     call_id,
                     success: str_field(value, "status") == Some("completed"),
                     summary,
+                    status: str_field(value, "status").map(str::to_string),
                 }
             })
             .into_iter()

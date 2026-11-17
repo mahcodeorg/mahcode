@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 4c).
+**Working tree:** clean on `main` (Phase 12 Unit 5).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.5 — Claude Code background shells as processes
+- `claude_tasks.rs`: parses `Command running in background with ID: <id>. Output is being written to: <path>` (Bash `run_in_background`), registers `cc-<id>` (engine claude_code, non-killable, `tool_call_id` = Bash call) + `watch_log` on Claude's output file; `task_notification` for that call finishes it (`exit code N` parsed from summary; killed/stopped → Killed; any other status → Exited) and is consumed before the subagent path.
+- `ExternalEngineEvent::TaskFinished` gains raw `status`; `task_started` for a known shell no longer marks an inline subagent as background. Claude continues itself — no mahcode wake.
+- Implemented by a mahcode GLM-5.3-Flash session; manager made matched shells always consume the notification (unknown status previously fell through to the subagent path). Gates: clippy clean, 1920 tests, no `.rs` > 1000.
 
 ### Unit 12.4c — Antigravity post-turn follow-up watcher
 - `antigravity_followup.rs`: after an AG turn ends with running AG processes, one watcher per session tails `transcript_full.jsonl` (2 s poll, byte offset + partial-line remainder, 2 h cap), applies task completions / restart notices to the registry, runs the idempotent history sync and publishes new `SystemEvent::SessionHistoryChanged`; skips ticks while a mahcode turn runs; exits when no AG process runs and 3 idle ticks.

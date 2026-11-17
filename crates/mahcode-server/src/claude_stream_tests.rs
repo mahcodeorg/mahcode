@@ -33,7 +33,7 @@ fn recorded_stream_yields_session_id_and_agent_lifecycle() {
         .expect("child text is scoped to the agent call");
     let finished = events
         .iter()
-        .position(|e| matches!(e, ExternalEngineEvent::TaskFinished { call_id, success: true, summary: Some(s) } if call_id == AGENT_CALL && s == "BANANA"))
+        .position(|e| matches!(e, ExternalEngineEvent::TaskFinished { call_id, success: true, summary: Some(s), .. } if call_id == AGENT_CALL && s == "BANANA"))
         .expect("task finished with handback report");
     assert!(started < task && task < receipt && receipt < child_text && child_text < finished);
 
