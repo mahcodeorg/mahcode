@@ -29,7 +29,8 @@ The **main chat is the Manager / Orchestrator, not a worker.** Its product is *d
 
 For any heavy job (coding a feature, a multi-file fix, a test suite):
 
-1. **Plan first.** Write a comprehensive brief: goal, root cause / design, exact files and functions to touch, contracts, tests to add (sibling `*_tests.rs`), gates to run, and forbidden actions (never `cargo fmt --all` / `rustfmt` on existing files, no commits/pushes, no daemon restarts).
+1. **Plan first.** Write a comprehensive brief: goal, root cause / design, exact files and functions to touch, contracts, tests to add (sibling `*_tests.rs`), gates to run, and forbidden actions (never `cargo fmt --all` / `rustfmt` on existing files, no commits/pushes, no `git stash`/`checkout`/`reset`, no daemon restarts, no `./scripts/daemon.sh` or any other install, no live API probing). Keep each brief to one area (one crate or the frontend); split larger jobs into sequential briefs.
+   - Delegated workers NEVER install or deploy. §4's "install local mc" step is done only by the Manager after it has verified and committed the work.
 2. **Ask the user which model** before creating the session (unless they already chose one for this job). Typical choices:
    - `wirellm/main` — free
    - `opencode-go/glm-5.3-flash#high` — cheap, strong
