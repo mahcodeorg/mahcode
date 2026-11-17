@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::db::{Database, MessageRecord, SessionRecord, ToolCallRecord};
 use crate::error::ServerError;
-use mahcode_core::{Message, MessageId, Role, SessionId, SessionStatus};
+use mahcode_core::{Message, MessageId, Role, SessionId, SessionStatus, TokenUsage};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TranscriptStep {
@@ -34,6 +34,12 @@ pub struct TranscriptStep {
     pub thinking: Option<String>,
     #[serde(default)]
     pub tool_calls: Option<Vec<TranscriptToolCall>>,
+    #[serde(default)]
+    pub input_tokens: Option<u64>,
+    #[serde(default)]
+    pub cache_read_tokens: Option<u64>,
+    #[serde(default)]
+    pub output_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -56,6 +62,10 @@ pub struct ParsedTurn {
     /// assistant content. The turn is a continuation with no user prompt; sync inserts
     /// it as a fresh assistant message keyed by this step's `created_at`.
     pub system_triggered: bool,
+    /// Per-turn token usage derived from `PLANNER_RESPONSE` steps: `input_tokens`
+    /// is the latest step's context size (`input_tokens + cache_read_tokens`),
+    /// while `output_tokens` and `cache_read_tokens` are summed over the turn.
+    pub token_usage: Option<TokenUsage>,
 }
 
 #[derive(Debug, Clone)]
@@ -155,6 +165,7 @@ pub fn parse_transcript_reader_for<R: BufRead>(
                 created_at: step_time,
                 completed_at: step_time,
                 system_triggered: false,
+                token_usage: None,
             });
             continue;
         }
@@ -188,6 +199,7 @@ pub fn parse_transcript_reader_for<R: BufRead>(
                             created_at: step_time,
                             completed_at: step_time,
                             system_triggered: true,
+                            token_usage: None,
                         });
                         continue;
                     }
@@ -203,6 +215,7 @@ pub fn parse_transcript_reader_for<R: BufRead>(
             created_at: step_time,
             completed_at: step_time,
             system_triggered: false,
+            token_usage: None,
         });
         turn.completed_at = step_time;
 
@@ -214,6 +227,25 @@ pub fn parse_transcript_reader_for<R: BufRead>(
                 if let Some(thinking) = step.thinking {
                     let acc = turn.assistant_thinking.get_or_insert_with(String::new);
                     acc.push_str(&thinking);
+                }
+                if step.input_tokens.is_some()
+                    || step.cache_read_tokens.is_some()
+                    || step.output_tokens.is_some()
+                {
+                    let step_ctx = step
+                        .input_tokens
+                        .unwrap_or(0)
+                        .saturating_add(step.cache_read_tokens.unwrap_or(0));
+                    let usage = turn.token_usage.get_or_insert_with(TokenUsage::default);
+                    if step.input_tokens.is_some() || step.cache_read_tokens.is_some() {
+                        usage.input_tokens = step_ctx;
+                    }
+                    usage.output_tokens = usage
+                        .output_tokens
+                        .saturating_add(step.output_tokens.unwrap_or(0));
+                    usage.cache_read_tokens = usage
+                        .cache_read_tokens
+                        .saturating_add(step.cache_read_tokens.unwrap_or(0));
                 }
                 if let Some(calls) = step.tool_calls {
                     for (idx, tc) in calls.into_iter().enumerate() {
@@ -337,6 +369,55 @@ fn args_are_strict_subset(partial: &Value, full: &Value) -> bool {
     })
 }
 
+/// Return the latest context window size (`input_tokens + cache_read_tokens`
+/// of the most recent `PLANNER_RESPONSE`) from the Antigravity transcript on disk.
+pub fn latest_context_tokens(conv_id: &str) -> Option<u64> {
+    let path = transcript_path(conv_id)?;
+    latest_context_tokens_from_path(&path)
+}
+
+/// [`latest_context_tokens`] for an explicit transcript path.
+pub fn latest_context_tokens_from_path(path: &Path) -> Option<u64> {
+    let file = File::open(path).ok()?;
+    let turns = parse_transcript_reader(BufReader::new(file));
+    turns
+        .iter()
+        .rev()
+        .find_map(|t| t.token_usage.as_ref().map(|u| u.input_tokens))
+        .filter(|&n| n > 0)
+}
+
+fn repair_turn_token_usage(
+    db: &Database,
+    msg: &MessageRecord,
+    transcript_usage: &TokenUsage,
+) {
+    if transcript_usage.input_tokens == 0 {
+        return;
+    }
+    let needs_repair = match &msg.token_usage {
+        Some(stored) => {
+            stored.input_tokens != transcript_usage.input_tokens
+                || stored.cache_read_tokens > transcript_usage.cache_read_tokens
+        }
+        None => true,
+    };
+    if !needs_repair {
+        return;
+    }
+    let repaired = match &msg.token_usage {
+        Some(stored) if stored.cache_read_tokens <= transcript_usage.cache_read_tokens => {
+            // Live turn already stored per-turn delta; only fix input_tokens.
+            TokenUsage {
+                input_tokens: transcript_usage.input_tokens,
+                ..*stored
+            }
+        }
+        _ => *transcript_usage,
+    };
+    let _ = db.update_message_token_usage(&msg.id, &repaired);
+}
+
 /// Synchronize Antigravity transcript history into the database for the given session.
 /// Returns the number of assistant messages inserted.
 ///
@@ -437,6 +518,7 @@ pub fn sync_antigravity_history_from_path(
                 None => {
                     let mut assistant = Message::assistant(*session_id, &turn.assistant_content);
                     assistant.thinking = turn.assistant_thinking.clone();
+                    assistant.token_usage = turn.token_usage;
                     assistant.created_at = key;
                     db.insert_message(&assistant)?;
                     synced_count += 1;
@@ -488,7 +570,11 @@ pub fn sync_antigravity_history_from_path(
                 _ => None,
             });
         if existing.is_none() && group.len() > 1 {
-            // Persisted live, step by step: already authoritative.
+            // Persisted live, step by step: repair token_usage on the final
+            // step message if it stored cumulative Antigravity `result.usage`.
+            if let (Some(last_msg), Some(usage)) = (group.last(), turn.token_usage.as_ref()) {
+                repair_turn_token_usage(db, last_msg, usage);
+            }
             continue;
         }
         let (assistant_id, known_calls) = match existing {
@@ -507,11 +593,15 @@ pub fn sync_antigravity_history_from_path(
                         None,
                     );
                 }
+                if let Some(usage) = turn.token_usage.as_ref() {
+                    repair_turn_token_usage(db, existing, usage);
+                }
                 (existing.id, existing.tool_calls.clone())
             }
             None => {
                 let mut assistant = Message::assistant(*session_id, &turn.assistant_content);
                 assistant.thinking = turn.assistant_thinking.clone();
+                assistant.token_usage = turn.token_usage;
                 assistant.created_at = key;
                 db.insert_message(&assistant)?;
                 synced_count += 1;

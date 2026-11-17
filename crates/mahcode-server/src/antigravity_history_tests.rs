@@ -659,3 +659,51 @@ fn sync_repairs_truncated_live_args_from_double_encoded_transcript() {
         serde_json::json!({ "Path": "/r/ingress.yaml", "Content": "kind: Ingress", "Overwrite": true })
     );
 }
+
+#[test]
+fn sync_repairs_inflated_cumulative_token_usage() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "p".into(),
+        path: "/tmp".into(),
+        name: "p".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let session_id = db
+        .insert_session(&mahcode_core::Session::new("antigravity", "p", None))
+        .unwrap();
+    db.insert_message(&Message::user(session_id, "check helm"))
+        .unwrap();
+    let mut reply = Message::assistant(session_id, "Done.");
+    reply.token_usage = Some(mahcode_core::TokenUsage {
+        input_tokens: 2_130_671,
+        output_tokens: 83_000,
+        reasoning_tokens: 36_000,
+        cache_read_tokens: 18_000_000,
+        cache_write_tokens: 0,
+        cost_nanos: 0,
+        list_cost_nanos: 0,
+    });
+    db.insert_message(&reply).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":0,"type":"USER_INPUT","created_at":"2020-01-01T00:00:00Z","content":"check helm"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:01Z","input_tokens":2000,"cache_read_tokens":250000,"output_tokens":100,"tool_calls":[{"name":"read_file","args":{"Path":"\"a\""}}]}
+{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2020-01-01T00:00:02Z","content":"ok"}
+{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:03Z","input_tokens":2798,"cache_read_tokens":262392,"output_tokens":500,"content":"Done."}
+"#,
+    )
+    .unwrap();
+
+    sync_antigravity_history_from_path(&db, &session_id, "d80ddfab-3e7c", &path).unwrap();
+    let messages = db.list_messages(&session_id).unwrap();
+    let usage = messages[1].token_usage.expect("repaired token_usage");
+    assert_eq!(usage.input_tokens, 265_190);
+    assert_eq!(usage.output_tokens, 600);
+    assert_eq!(usage.cache_read_tokens, 512_392);
+    assert_eq!(latest_context_tokens_from_path(&path), Some(265_190));
+}

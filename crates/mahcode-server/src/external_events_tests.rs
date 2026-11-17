@@ -220,3 +220,49 @@ fn antigravity_tool_completed_upgrades_truncated_started_args() {
     assert_eq!(started_args.len(), 2, "upgraded args re-published for live UI");
     assert_eq!(started_args[1]["Replacement"], "new");
 }
+
+#[test]
+fn antigravity_result_converts_cumulative_usage_to_turn_deltas() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::Antigravity, session, None);
+
+    turn.prompts_sent = 1;
+    turn.apply(&state, ExternalEngineEvent::ContentDelta { delta: "First".into() });
+    turn.apply(&state, ExternalEngineEvent::Result {
+        response: "First".into(),
+        status: "SUCCESS".into(),
+        usage: Some(mahcode_core::TokenUsage {
+            input_tokens: 1_000,
+            output_tokens: 100,
+            reasoning_tokens: 20,
+            cache_read_tokens: 5_000,
+            cache_write_tokens: 0,
+            cost_nanos: 0,
+            list_cost_nanos: 0,
+        }),
+    });
+
+    turn.prompts_sent = 2;
+    turn.apply(&state, ExternalEngineEvent::ContentDelta { delta: "Second".into() });
+    turn.apply(&state, ExternalEngineEvent::Result {
+        response: "Second".into(),
+        status: "SUCCESS".into(),
+        usage: Some(mahcode_core::TokenUsage {
+            input_tokens: 2_500,
+            output_tokens: 250,
+            reasoning_tokens: 50,
+            cache_read_tokens: 12_000,
+            cache_write_tokens: 0,
+            cost_nanos: 0,
+            list_cost_nanos: 0,
+        }),
+    });
+
+    let messages = state.db.list_messages(&session).unwrap();
+    assert_eq!(messages.len(), 2);
+    let second = messages[1].token_usage.expect("second turn usage");
+    assert_eq!(second.input_tokens, 1_500);
+    assert_eq!(second.output_tokens, 150);
+    assert_eq!(second.reasoning_tokens, 30);
+    assert_eq!(second.cache_read_tokens, 7_000);
+}

@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 10).
+**Working tree:** clean on `main` (Phase 12 Unit 11).
 **Latest gates (2026-11-17):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,13 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-17)
+
+### Unit 12.11 — Fix: Antigravity context meter & token totals inflated by cumulative `result.usage`
+- Root cause: `agy --output-format stream-json` reports cumulative conversation totals in `result.usage` (e.g. `input_tokens: 2,130,671` across 300+ steps), whereas `mahcode` treats `last_message.token_usage.input_tokens` as the current context window size (causing `213.0% 2.1M`) and sums `message.token_usage` across turns for session totals (`25.7M`). Meanwhile, `transcript.jsonl` records per-step `PLANNER_RESPONSE` counts (`input_tokens + cache_read_tokens` = actual context size, e.g. `265,190`).
+- Fix:
+  - `external_events.rs`: `TurnState::normalize_agy_usage` converts Antigravity's cumulative `result.usage` into per-turn deltas and sets `input_tokens` from `antigravity_history::latest_context_tokens`.
+  - `antigravity_history.rs` + `db_session_api.rs`: parses per-step `input_tokens`/`cache_read_tokens`/`output_tokens` from `PLANNER_RESPONSE` into `ParsedTurn.token_usage` (`input_tokens` = latest step's `input_tokens + cache_read_tokens`), and repairs inflated `token_usage` rows on sync via `repair_turn_token_usage` + `Database::update_message_token_usage`.
+- Tests: `sync_repairs_inflated_cumulative_token_usage`, `antigravity_result_converts_cumulative_usage_to_turn_deltas`.
 
 ### Unit 12.10 — Fix: Antigravity edit/write cards showing "No line changes"
 - Root cause (two parts, both in `mahcode-server`):

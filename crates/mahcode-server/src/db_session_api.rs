@@ -33,6 +33,21 @@ impl Database {
         Ok(())
     }
 
+    /// Replace the persisted `token_usage` of an existing message.
+    pub fn update_message_token_usage(
+        &self,
+        id: &MessageId,
+        usage: &TokenUsage,
+    ) -> Result<(), ServerError> {
+        let token_usage = serde_json::to_string(usage)?;
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE messages SET token_usage = ?1 WHERE id = ?2",
+            params![token_usage, id.0],
+        )?;
+        Ok(())
+    }
+
     /// Look up a session by its id.
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();

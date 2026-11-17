@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use mahcode_core::{ProcessEngine, ProcessHost, SessionId, SystemEvent};
+use mahcode_core::{ProcessEngine, ProcessHost, SessionId, SystemEvent, TokenUsage};
 
 use crate::AppState;
 use crate::antigravity_tasks::{apply_task_messages, register_from_tool_output};
@@ -46,6 +46,9 @@ pub struct TurnState {
     pub claude_tool_args: HashMap<String, serde_json::Value>,
     /// The most recent engine event was a `result` (nothing streamed since).
     pub quiet_after_result: bool,
+    /// Previous cumulative `result.usage` from Antigravity, so subsequent turns
+    /// store per-turn deltas instead of cumulative conversation totals.
+    pub prev_agy_cumulative_usage: Option<TokenUsage>,
 }
 
 impl TurnState {
@@ -71,6 +74,7 @@ impl TurnState {
             tool_args: HashMap::new(),
             claude_tool_args: HashMap::new(),
             quiet_after_result: false,
+            prev_agy_cumulative_usage: None,
         }
     }
 
@@ -265,8 +269,12 @@ impl TurnState {
                 if !response.is_empty() && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {
                     self.accum.content = response.clone();
                 }
-                if usage.is_some() {
-                    self.accum.usage = usage;
+                if let Some(usage) = usage {
+                    self.accum.usage = Some(if self.engine == ExternalEngineKind::Antigravity {
+                        self.normalize_agy_usage(usage)
+                    } else {
+                        usage
+                    });
                 }
                 self.turn_succeeded |= status == "SUCCESS";
                 self.accum.flush(state, session_id);
@@ -279,6 +287,33 @@ impl TurnState {
             }
         }
         false
+    }
+    /// Antigravity's `result.usage` is cumulative across the entire
+    /// conversation; convert it to a per-turn delta and use the latest
+    /// `PLANNER_RESPONSE` context size (`input_tokens + cache_read_tokens`)
+    /// from the transcript on disk for `input_tokens`.
+    fn normalize_agy_usage(&mut self, cumulative: TokenUsage) -> TokenUsage {
+        let mut delta = match self.prev_agy_cumulative_usage.as_ref() {
+            Some(prev) => TokenUsage {
+                input_tokens: cumulative.input_tokens.saturating_sub(prev.input_tokens),
+                output_tokens: cumulative.output_tokens.saturating_sub(prev.output_tokens),
+                reasoning_tokens: cumulative.reasoning_tokens.saturating_sub(prev.reasoning_tokens),
+                cache_read_tokens: cumulative.cache_read_tokens.saturating_sub(prev.cache_read_tokens),
+                cache_write_tokens: cumulative.cache_write_tokens.saturating_sub(prev.cache_write_tokens),
+                cost_nanos: cumulative.cost_nanos.saturating_sub(prev.cost_nanos),
+                list_cost_nanos: cumulative.list_cost_nanos.saturating_sub(prev.list_cost_nanos),
+            },
+            None => cumulative,
+        };
+        self.prev_agy_cumulative_usage = Some(cumulative);
+        if let Some(ctx) = self
+            .conversation_id
+            .as_deref()
+            .and_then(crate::antigravity_history::latest_context_tokens)
+        {
+            delta.input_tokens = ctx;
+        }
+        delta
     }
 }
 
