@@ -459,6 +459,8 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
             session_id: child,
             step_index: 0,
             token_usage: TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 120,
                 output_tokens: 45,
                 ..Default::default()

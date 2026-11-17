@@ -53,6 +53,8 @@ fn usage_from(value: &Value) -> TokenUsage {
             .unwrap_or(0),
         cache_read_tokens: n("cache_read_input_tokens"),
         cache_write_tokens: n("cache_creation_input_tokens"),
+        cost_nanos: 0,
+        list_cost_nanos: 0,
     }
 }
 

@@ -67,12 +67,20 @@ export function isClaudeCodeModel(modelId: string | undefined | null): boolean {
   return lower.startsWith('claude-code/') || lower.startsWith('claude-cli/') || lower === 'claude-code' || lower === 'claude-cli';
 }
 
+/** True when `modelId` routes to OpenCode Go (`opencode-go/…` or `opencode-go`). */
+export function isOpencodeGoModel(modelId: string | undefined | null): boolean {
+  if (!modelId) return false;
+  const lower = modelId.toLowerCase();
+  return lower.startsWith('opencode-go/') || lower === 'opencode-go';
+}
+
 /** Which quota meter (if any) applies to the selected model. */
-export type QuotaProvider = 'antigravity' | 'claude';
+export type QuotaProvider = 'antigravity' | 'claude' | 'opencode';
 
 export function quotaProvider(modelId: string | undefined | null): QuotaProvider | null {
   if (isAntigravityModel(modelId)) return 'antigravity';
   if (isClaudeCodeModel(modelId)) return 'claude';
+  if (isOpencodeGoModel(modelId)) return 'opencode';
   return null;
 }
 

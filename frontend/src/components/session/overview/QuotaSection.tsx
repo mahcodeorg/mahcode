@@ -2,12 +2,14 @@ import { clsx } from 'clsx';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
 import { AntigravityIcon } from '../../../components/ui/AntigravityIcon';
 import { ClaudeCodeIcon } from '../../../components/ui/ClaudeCodeIcon';
+import { OpenCodeIcon } from '../../../components/ui/OpenCodeIcon';
 import { OverviewRow } from './parts';
 import { quotaRows, type QuotaProvider, type QuotaRow } from '../../../session/quotaModel';
 
 const PROVIDER_META: Record<QuotaProvider, { label: string; Icon: typeof AntigravityIcon }> = {
   antigravity: { label: 'Antigravity quota', Icon: AntigravityIcon },
   claude: { label: 'Claude quota', Icon: ClaudeCodeIcon },
+  opencode: { label: 'OpenCode Go', Icon: OpenCodeIcon },
 };
 
 const TONE_BG: Record<QuotaRow['tone'], string> = {

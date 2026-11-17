@@ -88,6 +88,7 @@ fn harness() -> Harness {
             relay: Default::default(),
             web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
         },
         _temp_dir: temp_dir,

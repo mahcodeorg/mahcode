@@ -540,6 +540,8 @@ async fn test_foreground_subagent_returns_completion_text() {
     provider.queue_turn(ScriptedTurn {
         content: vec!["The child says hello.".into()],
         usage: TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 4,
             output_tokens: 3,
             ..Default::default()

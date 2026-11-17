@@ -173,6 +173,8 @@ fn step_progress_serde_roundtrip() {
         reasoning_tokens: 56,
         cache_read_tokens: 16,
         cache_write_tokens: 6,
+        cost_nanos: 0,
+        list_cost_nanos: 0,
     };
     let event = SystemEvent::StepProgress {
         session_id,

@@ -189,6 +189,14 @@ pub struct TokenUsage {
     pub cache_read_tokens: u64,
     /// Prompt tokens written into the provider's cache.
     pub cache_write_tokens: u64,
+    /// Provider-reported spend in nano-dollars (`allowance * 1e9`), when the
+    /// provider bills a dollar pool. Zero when unreported.
+    #[serde(default)]
+    pub cost_nanos: u64,
+    /// Provider-reported list price in nano-dollars, when reported. Zero when
+    /// unreported.
+    #[serde(default)]
+    pub list_cost_nanos: u64,
 }
 
 impl TokenUsage {

@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 7).
+**Working tree:** clean on `main` (Phase 12 Unit 8).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,15 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.8 — OpenCode Go quota meter
+- **Provider** (`openai.rs`): parses `usage.opencode.allowance` / `list_cost` (dollars charged against the Go pool) into new `TokenUsage.cost_nanos` / `list_cost_nanos` (`#[serde(default)]`, old JSON still loads); also now reads `prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens` (were dropped).
+- **Charge ledger**: `provider_charges` table + `db_charges.rs`; `charges_observer.rs` records one row per native step with a positive allowance for `opencode-go/*` models (full model id, effort suffix stripped). The API exposes no per-model remaining, so per-model spend is metered locally from deploy onwards.
+- **Quota backend** (`opencode_quota.rs`, `GET /api/opencode/quota?model=`): `/usage` (rolling/weekly/monthly %) + `/models` per-model cap for plan `go` (default; `plan_cap_dollars` takes the plan). Key and base URL resolved from the discovered `opencode-go` catalog (same source as dispatch). Monthly spend window = monthly `resetsAt` − 1 month. 120 s TTL, failure backoff, last good snapshot persisted. `/models` failures or `monthly_usage: null` entries (4 live models) never hide the account bars. Same snapshot shape as Antigravity/Claude.
+- **Frontend**: `quotaProvider` → `opencode` for `opencode-go/*`; meter "OpenCode Go" with Rolling/Weekly/Monthly + "Monthly model cap: $X of $60.00 this month"; refetches when switching between opencode-go models.
+- Verified live on a throwaway daemon (port 4141, temp data dir): rolling 100% / weekly 41% / monthly 23%, GLM-5.3-Flash $0.00 of $60.00.
+- Process note: first attempt by a GLM-5.3-Flash session never reached the API (key dropped, URL doubled, id mismatches), broke the 1000-line cap and installed its build; redone in two Opus briefs, manager fixed the live `monthly_usage: null` decode failure.
+- Gates: clippy clean; `cargo test --workspace` 1981 passed, 0 failed; frontend tsc clean, vitest 549 passed; no `.rs` file > 1000 lines.
 
 ### Unit 12.7 — mahcode identity note for external engines + missed-turn catch-up
 - **Identity note** (`engine_prompt.rs`): byte-stable note ("running inside a mahcode session through the {engine} CLI", mahcode session id, model, local-mahcode MCP). Engine name comes from `ExternalEngineKind::display_name`, never hard-coded. Claude Code: passed as `--append-system-prompt` on every launch (never written into Claude history; verified live that prompt caching still hits ~99% from the 3rd call). Antigravity (no flag): note at the top of the first stdin message of a NEW conversation only, without the model line. mahcode's own persisted messages never contain any note.

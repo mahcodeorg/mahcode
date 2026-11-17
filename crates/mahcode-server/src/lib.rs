@@ -66,6 +66,7 @@ pub mod external_turn;
 pub mod antigravity_discovery;
 pub mod antigravity_history;
 pub mod antigravity_quota;
+pub mod opencode_quota;
 pub mod antigravity_tasks;
 pub mod antigravity_followup;
 pub mod claude_quota;
@@ -85,6 +86,7 @@ pub mod process_registry;
 mod process_signals;
 mod process_wake;
 pub(crate) mod routes_processes;
+pub(crate) mod charges_observer;
 #[cfg(test)]
 mod routes_processes_tests;
 pub mod routes;

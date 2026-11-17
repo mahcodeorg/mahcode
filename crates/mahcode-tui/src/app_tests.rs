@@ -260,6 +260,8 @@ fn step_progress_accumulates_token_usage() {
         reasoning_tokens: 1_000,
         cache_read_tokens: 500,
         cache_write_tokens: 250,
+        cost_nanos: 0,
+        list_cost_nanos: 0,
     };
     app.handle_server_message(
         WsServerMessage::Event(SystemEvent::StepProgress {
@@ -305,6 +307,8 @@ fn step_progress_accumulates_token_usage() {
             session_id: other,
             step_index: 0,
             token_usage: TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 999_999,
                 ..Default::default()
             },

@@ -293,4 +293,9 @@ export class ApiClient {
   getClaudeQuota(): Promise<AntigravityQuotaSnapshot> {
     return this.request('GET', '/api/claude/quota');
   }
+
+  /** Current OpenCode Go usage windows for `model` (any id form; the server normalises it). */
+  getOpenCodeQuota(model: string): Promise<AntigravityQuotaSnapshot> {
+    return this.request('GET', `/api/opencode/quota?model=${encodeURIComponent(model)}`);
+  }
 }

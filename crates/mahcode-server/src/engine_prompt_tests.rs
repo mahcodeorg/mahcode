@@ -67,6 +67,7 @@ fn model_display_label_uses_catalog_name_and_strips_effort_suffix() {
         relay: Default::default(),
         web_provider: std::sync::Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     // Configured display name + effort suffix stripped.

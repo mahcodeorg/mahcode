@@ -227,6 +227,8 @@ fn stream_chunk_tool_call() {
 #[test]
 fn stream_chunk_usage() {
     let usage = TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         input_tokens: 100,
         output_tokens: 50,
         reasoning_tokens: 25,

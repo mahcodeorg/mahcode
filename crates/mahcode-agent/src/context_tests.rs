@@ -39,6 +39,8 @@ fn assistant_with_thinking(session_id: SessionId) -> Message {
     Message::assistant(session_id, "The answer is 42.")
         .with_thinking("40 + 2 = 42".to_string())
         .with_token_usage(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 12,
             output_tokens: 3,
             reasoning_tokens: 6,
@@ -192,6 +194,8 @@ fn test_translates_session_messages_in_order_preserving_thinking_and_usage() {
     assert_eq!(
         request.messages[1].token_usage,
         Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 12,
             output_tokens: 3,
             reasoning_tokens: 6,

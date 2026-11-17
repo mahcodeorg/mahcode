@@ -249,6 +249,8 @@ fn sse_parses_usage_metadata() {
     let data = r#"{"usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 7, "totalTokenCount": 19}}"#;
     let chunks = parse_gemini_sse(data).unwrap();
     assert_eq!(chunks, vec![StreamChunk::Usage(TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         input_tokens: 12,
         output_tokens: 7,
         reasoning_tokens: 0,
@@ -281,6 +283,8 @@ fn sse_parses_mixed_payload() {
                 arguments_delta: r#"{"x":1}"#.to_string(),
             }),
             StreamChunk::Usage(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 5,
                 output_tokens: 3,
                 reasoning_tokens: 0,

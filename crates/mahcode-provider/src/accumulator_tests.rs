@@ -20,6 +20,8 @@ fn test_usage() -> TokenUsage {
         reasoning_tokens: 7,
         cache_read_tokens: 0,
         cache_write_tokens: 0,
+        cost_nanos: 0,
+        list_cost_nanos: 0,
     }
 }
 
@@ -188,6 +190,8 @@ fn usage_stats_accumulate() {
 fn partial_usage_chunks_merge_without_double_counting_snapshots() {
     let mut acc = StreamAccumulator::new(SessionId::new());
     let input = TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         input_tokens: 50,
         cache_read_tokens: 8,
         ..Default::default()
@@ -195,6 +199,8 @@ fn partial_usage_chunks_merge_without_double_counting_snapshots() {
     acc.process_chunk(StreamChunk::Usage(input)).unwrap();
 
     let output = TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         output_tokens: 24,
         reasoning_tokens: 5,
         ..Default::default()
@@ -208,12 +214,16 @@ fn partial_usage_chunks_merge_without_double_counting_snapshots() {
         reasoning_tokens: 5,
         cache_read_tokens: 8,
         cache_write_tokens: 2,
+        cost_nanos: 0,
+        list_cost_nanos: 0,
     };
     acc.process_chunk(StreamChunk::Usage(cumulative)).unwrap();
 
     assert_eq!(
         acc.token_usage,
         Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 50,
             output_tokens: 24,
             reasoning_tokens: 5,

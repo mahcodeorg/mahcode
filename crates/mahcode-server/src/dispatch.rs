@@ -684,6 +684,18 @@ pub(crate) async fn dispatch_turn_locked(
 
     let persistence = live_persistence::LivePersistence::new(state.db.clone(), session_id);
     let observer = persistence.observer();
+    let charge_observer = crate::charges_observer::charge_observer_for_model(
+        Arc::clone(&state.db),
+        session_id,
+        base_model_id.clone(),
+    );
+    let observer: mahcode_agent::MessageObserver = {
+        let persistence_observer = Arc::clone(&observer);
+        Arc::new(move |message| {
+            charge_observer(message);
+            persistence_observer(message);
+        })
+    };
     let mut runner = SessionRunner::new(
         session,
         provider,

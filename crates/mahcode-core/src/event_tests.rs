@@ -90,6 +90,8 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             session_id,
             step_index: 2,
             token_usage: TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 100,
                 output_tokens: 250,
                 ..TokenUsage::default()

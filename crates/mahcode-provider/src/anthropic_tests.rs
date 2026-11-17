@@ -313,6 +313,8 @@ fn parse_message_start_accepts_legacy_top_level_usage() {
     assert_eq!(
         chunks,
         vec![StreamChunk::Usage(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 42,
             ..Default::default()
         })]
@@ -505,6 +507,8 @@ fn mock_sse_stream_full_conversation() {
         chunks,
         vec![
             StreamChunk::Usage(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 63,
                 output_tokens: 0,
                 reasoning_tokens: 0,
@@ -526,6 +530,8 @@ fn mock_sse_stream_full_conversation() {
             StreamChunk::Thinking("Scanning for TODOs.".to_string()),
             StreamChunk::Content("I found 3 TODOs.".to_string()),
             StreamChunk::Usage(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 0,
                 output_tokens: 24,
                 reasoning_tokens: 0,
@@ -546,6 +552,8 @@ fn mock_sse_stream_full_conversation() {
     assert_eq!(
         accumulator.into_message().token_usage,
         Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 63,
             output_tokens: 24,
             reasoning_tokens: 0,

@@ -215,6 +215,8 @@ fn status_line_shows_session_token_metric() {
             session_id: session,
             step_index: 0,
             token_usage: TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 33_500,
                 ..Default::default()
             },
@@ -260,6 +262,8 @@ fn telemetry_drawer_renders_open_code_readout() {
             session_id: session,
             step_index: 0,
             token_usage: TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 5_000,
                 output_tokens: 3_000,
                 ..Default::default()

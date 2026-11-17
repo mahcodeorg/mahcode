@@ -259,6 +259,8 @@ pub fn parse_external_stream_line(line: &str) -> Option<ExternalEngineEvent> {
                 reasoning_tokens: u.thinking_tokens.unwrap_or(0),
                 cache_read_tokens: u.cache_read_tokens.unwrap_or(0),
                 cache_write_tokens: u.cache_write_tokens.unwrap_or(0),
+                cost_nanos: 0,
+                list_cost_nanos: 0,
             });
             Some(ExternalEngineEvent::Result {
                 response: res.response.unwrap_or_default(),

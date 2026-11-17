@@ -142,6 +142,27 @@ describe('OverviewCard', () => {
     });
   });
 
+  describe('OpenCode Go quota section', () => {
+    it('renders the OpenCode Go label and API groups', () => {
+      const snapshot: any = {
+        available: true,
+        stale: false,
+        fetchedAt: '2026-11-17T12:50:47Z',
+        error: null,
+        groups: [
+          { displayName: 'OpenCode Go', buckets: [{ bucketId: 'weekly', displayName: 'Weekly', window: 'weekly', remainingFraction: 0.59, resetTime: null }] },
+          { displayName: 'GLM-5.3-Flash', buckets: [{ bucketId: 'monthly-model-cap', displayName: 'Monthly model cap', window: 'monthly', remainingFraction: 1 }] },
+        ],
+      };
+      const html = render(
+        data({ selectedModel: 'opencode-go/glm-5.3-flash#high', quota: { provider: 'opencode', snapshot, stale: false } }),
+      );
+      expect(html).toContain('aria-label="OpenCode Go buckets"');
+      expect(html).toContain('GLM-5.3-Flash');
+      expect(html).toContain('41% used');
+    });
+  });
+
   describe('Antigravity quota section', () => {
     const antigravityData = (snapshot: any, stale = false) =>
       data({

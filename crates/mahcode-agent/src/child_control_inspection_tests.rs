@@ -38,6 +38,8 @@ fn bounded_inspection_counts_fields_removed_by_fallback() {
     let mut message = Message::assistant(session_id, "x".repeat(10_000));
     message.thinking = Some("private reasoning".into());
     message.token_usage = Some(TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         input_tokens: 10,
         output_tokens: 2,
         ..TokenUsage::default()

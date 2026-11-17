@@ -175,6 +175,8 @@ fn token_usage_total_is_input_plus_output() {
         reasoning_tokens: 400,
         cache_read_tokens: 50,
         cache_write_tokens: 10,
+        cost_nanos: 0,
+        list_cost_nanos: 0,
     };
     assert_eq!(usage.total(), 350);
 }
@@ -187,6 +189,8 @@ fn token_usage_serde_roundtrip() {
         reasoning_tokens: 78,
         cache_read_tokens: 9,
         cache_write_tokens: 3,
+        cost_nanos: 0,
+        list_cost_nanos: 0,
     };
     let json = serde_json::to_string(&usage).unwrap();
     let back: TokenUsage = serde_json::from_str(&json).unwrap();
@@ -210,6 +214,8 @@ fn message_with_thinking_chains() {
 fn message_with_token_usage_chains() {
     let session_id = SessionId::new();
     let usage = TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         input_tokens: 10,
         output_tokens: 20,
         ..TokenUsage::default()
@@ -226,6 +232,8 @@ fn message_serde_roundtrip_with_thinking_and_usage() {
     let msg = Message::assistant(session_id, "done")
         .with_thinking("hidden chain of thought")
         .with_token_usage(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 7,
             output_tokens: 11,
             ..TokenUsage::default()
@@ -238,6 +246,8 @@ fn message_serde_roundtrip_with_thinking_and_usage() {
     assert_eq!(
         back.token_usage,
         Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 7,
             output_tokens: 11,
             ..TokenUsage::default()

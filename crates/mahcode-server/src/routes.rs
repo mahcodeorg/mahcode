@@ -92,6 +92,8 @@ pub struct AppState {
     pub relay: crate::relay_client::RelayHandle,
     /// Antigravity quota cache (in-process, account-wide, 60s TTL).
     pub antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache,
+    /// OpenCode Go quota cache (in-process, account-wide, 120s TTL).
+    pub opencode_quota: crate::opencode_quota::OpenCodeQuotaCache,
     /// Background processes started by agents (native and engine tasks).
     pub processes: crate::process_registry::ProcessRegistry,
 }
@@ -287,6 +289,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/web/screenshot", post(routes_web::web_screenshot))
         .route("/api/antigravity/quota", get(get_antigravity_quota))
         .route("/api/claude/quota", get(get_claude_quota))
+        .route("/api/opencode/quota", get(get_opencode_quota))
         .route("/api/agents", get(crate::routes_catalog::list_agents))
         .route("/api/skills", get(crate::routes_catalog::list_skills))
         .route("/api/ws", get(ws_handler))
@@ -389,6 +392,19 @@ async fn get_antigravity_quota(
 /// `GET /api/claude/quota` — Claude subscription usage (5-hour / weekly limits).
 async fn get_claude_quota() -> Result<Json<QuotaSnapshot>, ServerError> {
     let snapshot = crate::claude_quota::ClaudeQuotaCache::shared().get().await;
+    Ok(Json(snapshot))
+}
+
+/// `GET /api/opencode/quota?model=<id>` — OpenCode Go account-wide usage
+/// windows plus the selected model's monthly cap group.
+async fn get_opencode_quota(
+    Query(params): Query<std::collections::HashMap<String, String>>,
+    State(state): State<AppState>,
+) -> Result<Json<QuotaSnapshot>, ServerError> {
+    let model = params.get("model").map(String::as_str);
+    let full_id = model.map(|m| crate::opencode_quota::normalize_model_id(m).1);
+    let config = crate::opencode_quota::resolve_config(&state, full_id.as_deref());
+    let snapshot = state.opencode_quota.get_with_model(&state.db, model, config).await;
     Ok(Json(snapshot))
 }
 

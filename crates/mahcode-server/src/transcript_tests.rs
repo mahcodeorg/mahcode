@@ -149,6 +149,8 @@ fn test_optional_fields_survive_jsonl_round_trip() {
             arguments: json!({"path": "README.md"}),
         }],
         token_usage: Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 120,
             output_tokens: 45,
             reasoning_tokens: 80,

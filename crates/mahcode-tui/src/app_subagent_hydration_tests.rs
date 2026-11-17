@@ -50,6 +50,8 @@ fn persisted_child_history_restores_transcript_and_usage() {
             },
         ],
         TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 120,
             output_tokens: 45,
             ..Default::default()
@@ -122,6 +124,8 @@ fn live_usage_survives_hydration_while_child_model_metadata_is_applied() {
             session_id: child_id,
             step_index: 0,
             token_usage: TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 800,
                 output_tokens: 35,
                 ..Default::default()
@@ -135,6 +139,8 @@ fn live_usage_survives_hydration_while_child_model_metadata_is_applied() {
         child_id,
         vec![TranscriptItem::User("stale prompt".into())],
         TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 9_000,
             output_tokens: 2_000,
             ..Default::default()
@@ -172,6 +178,8 @@ fn child_step_progress_tracks_current_prompt_input_tokens() {
             session_id: child_id,
             step_index: 0,
             token_usage: TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 800,
                 output_tokens: 35,
                 ..Default::default()
@@ -264,6 +272,8 @@ fn subagent_completion_finalizes_live_row_before_persisted_history_hydration() {
             },
         ],
         TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 1_200,
             output_tokens: 300,
             ..Default::default()

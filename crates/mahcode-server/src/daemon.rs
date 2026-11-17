@@ -353,6 +353,7 @@ pub async fn start_server(
             )
         }),
         antigravity_quota: AntigravityQuotaCache::new(),
+        opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes,
     };
     // Bind before spawning the scheduler so bind failures leave no tasks behind.

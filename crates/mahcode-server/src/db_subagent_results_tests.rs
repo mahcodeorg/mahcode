@@ -49,6 +49,8 @@ fn background_child_metadata_and_transcript_are_durable_and_idempotent() {
         ..Message::assistant(child.id, "I will inspect the frontend.")
             .with_thinking("Checking existing storage behavior")
             .with_token_usage(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 1200,
                 output_tokens: 34,
                 ..TokenUsage::default()

@@ -599,6 +599,8 @@ fn test_message_persistence() {
     db.insert_session(&session).expect("insert session");
 
     let usage = TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         input_tokens: 1_234,
         output_tokens: 567,
         reasoning_tokens: 89,

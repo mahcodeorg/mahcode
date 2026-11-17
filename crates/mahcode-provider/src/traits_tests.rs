@@ -36,6 +36,8 @@ impl LlmProvider for MockProvider {
                 arguments_delta: "{\"query\":".to_string(),
             })),
             Ok(StreamChunk::Usage(mahcode_core::TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 12,
                 output_tokens: 7,
                 reasoning_tokens: 3,
@@ -99,6 +101,8 @@ async fn mock_stream_emits_expected_chunk_sequence() {
                 arguments_delta: "{\"query\":".to_string(),
             }),
             StreamChunk::Usage(mahcode_core::TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 12,
                 output_tokens: 7,
                 reasoning_tokens: 3,

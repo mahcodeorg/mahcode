@@ -118,6 +118,27 @@ fn session_column_exists(conn: &Connection, column: &str) -> Result<bool, Server
         .any(|name| name == column))
 }
 
+/// Per-model OpenCode Go dollar charges (`provider_charges` table). One row is
+/// recorded per native model step whose usage reported a positive `allowance`
+/// against the plan pool, so per-model monthly spend can be metered where the
+/// API does not expose it.
+pub(super) fn migrate_provider_charges(conn: &Connection) -> Result<(), ServerError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS provider_charges (
+            id INTEGER PRIMARY KEY,
+            session_id TEXT,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            cost_nanos INTEGER NOT NULL,
+            list_cost_nanos INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_provider_charges_spend
+            ON provider_charges(provider, model, created_at);",
+    )?;
+    Ok(())
+}
+
 // Existing reports predate automatic reactions and must not wake old sessions.
 pub(super) fn migrate_reaction_markers(conn: &Connection) -> Result<(), ServerError> {
     let exists = {

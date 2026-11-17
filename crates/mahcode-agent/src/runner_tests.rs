@@ -292,6 +292,8 @@ async fn test_text_only_response_completes_in_one_step() {
         thinking: vec!["Computing ".into(), "40 + 2 = 42.".into()],
         content: vec!["The answer is ".into(), "42.".into()],
         usage: Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 10,
             output_tokens: 4,
             reasoning_tokens: 6,
@@ -582,6 +584,8 @@ async fn test_tool_calling_chain_turn_1_calls_tool_turn_2_answers() {
             arguments: json!({ "path": "README.md" }),
         }],
         usage: Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 5,
             output_tokens: 2,
             ..Default::default()
@@ -591,6 +595,8 @@ async fn test_tool_calling_chain_turn_1_calls_tool_turn_2_answers() {
     provider.queue_turn(ScriptedTurn {
         content: vec!["The file says hello.".into()],
         usage: Some(TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 8,
             output_tokens: 3,
             ..Default::default()

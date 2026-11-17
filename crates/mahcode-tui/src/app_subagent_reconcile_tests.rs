@@ -951,6 +951,8 @@ fn durable_report_finalizes_live_child_stream_before_history_hydration() {
             },
         ],
         TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 2_000,
             output_tokens: 500,
             ..Default::default()

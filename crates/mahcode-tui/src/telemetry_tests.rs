@@ -79,6 +79,8 @@ fn telemetry_lines_renders_session_title() {
 fn telemetry_lines_renders_context_section() {
     let theme = TuiTheme::dark();
     let usage = TokenUsage {
+        cost_nanos: 0,
+        list_cost_nanos: 0,
         input_tokens: 64_000,
         output_tokens: 0,
         ..Default::default()
@@ -251,6 +253,8 @@ fn session_usage_uses_exact_value_and_fits_actual_35_cell_width() {
     let lines = telemetry_lines(
         "Session",
         &TokenUsage {
+            cost_nanos: 0,
+            list_cost_nanos: 0,
             input_tokens: 10_000_000,
             ..Default::default()
         },

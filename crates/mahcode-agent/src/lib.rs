@@ -36,7 +36,8 @@ pub use compactor::{CompactionResult, CompactionTrigger, CompactorConfig, Contex
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
 pub use runner::{
-    CancellationToken, PreparedSteerInput, RunnerConfig, SessionRunner, SteerInput, TurnResult,
+    CancellationToken, MessageObserver, PreparedSteerInput, RunnerConfig, SessionRunner,
+    SteerInput, TurnResult,
 };
 pub use skill_tool::SkillTool;
 pub use subagent::SubagentTool;

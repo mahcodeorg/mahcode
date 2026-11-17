@@ -104,6 +104,7 @@ pub(super) fn test_state() -> (AppState, EventBus) {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     (state, event_bus)
@@ -154,6 +155,7 @@ fn fixture() -> Fixture {
         relay: Default::default(),
         web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
     };
     Fixture {
@@ -502,6 +504,8 @@ async fn tool_call_is_executed_and_persisted() {
                 arguments_delta: r#"{"path": "README.md"}"#.to_string(),
             }),
             StreamChunk::Usage(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 12,
                 output_tokens: 6,
                 ..Default::default()
@@ -641,6 +645,8 @@ async fn step_progress_is_published_to_event_bus() {
         let provider = Arc::new(ScriptedProvider::new(vec![vec![
             StreamChunk::Content("done. ".to_string()),
             StreamChunk::Usage(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 12,
                 output_tokens: 6,
                 ..Default::default()
@@ -658,6 +664,8 @@ async fn step_progress_is_published_to_event_bus() {
                 SystemEvent::StepProgress { token_usage, .. }
                     if *token_usage
                         == TokenUsage {
+                            cost_nanos: 0,
+                            list_cost_nanos: 0,
                             input_tokens: 12,
                             output_tokens: 6,
                             ..Default::default()

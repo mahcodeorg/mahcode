@@ -183,5 +183,7 @@ fn merge_usage(previous: TokenUsage, incoming: TokenUsage) -> TokenUsage {
         reasoning_tokens: previous.reasoning_tokens.max(incoming.reasoning_tokens),
         cache_read_tokens: previous.cache_read_tokens.max(incoming.cache_read_tokens),
         cache_write_tokens: previous.cache_write_tokens.max(incoming.cache_write_tokens),
+        cost_nanos: previous.cost_nanos.max(incoming.cost_nanos),
+        list_cost_nanos: previous.list_cost_nanos.max(incoming.list_cost_nanos),
     }
 }

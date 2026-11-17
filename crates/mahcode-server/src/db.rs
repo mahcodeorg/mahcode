@@ -36,6 +36,11 @@ mod relay_devices;
 pub use relay_devices::RelayDeviceRecord;
 #[path = "db_checkpoints.rs"]
 mod checkpoints;
+#[path = "db_charges.rs"]
+mod charges;
+#[cfg(test)]
+#[path = "db_charges_tests.rs"]
+mod charges_tests;
 #[path = "db_child_links.rs"]
 pub mod child_links;
 #[cfg(test)]
@@ -527,6 +532,7 @@ impl Database {
         db_migrations::migrate_sessions(&conn)?;
         db_migrations::migrate_reaction_markers(&conn)?;
         db_migrations::migrate_relay_devices(&conn)?;
+        db_migrations::migrate_provider_charges(&conn)?;
         automations::migrate_automations(&conn)?;
         processes::migrate_background_processes(&conn)?;
         Ok(Database {

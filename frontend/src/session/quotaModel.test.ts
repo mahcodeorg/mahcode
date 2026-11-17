@@ -31,6 +31,10 @@ describe('quotaModel', () => {
     it('maps models to the right quota provider', () => {
       expect(quotaProvider('antigravity/gemini-3.8-flash-high')).toBe('antigravity');
       expect(quotaProvider('claude-code/opus')).toBe('claude');
+      expect(quotaProvider('opencode-go/glm-5.3-flash')).toBe('opencode');
+      expect(quotaProvider('opencode-go')).toBe('opencode');
+      expect(quotaProvider('opencode-go/glm-5.3-flash#high')).toBe('opencode');
+      expect(quotaProvider('opencode/glm-5.3-flash')).toBeNull();
       expect(quotaProvider('openai/gpt-5')).toBeNull();
       expect(quotaProvider(undefined)).toBeNull();
     });

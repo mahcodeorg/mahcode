@@ -511,7 +511,7 @@ enum StopReason {
 
 enum QueuedInput {
     Legacy(String),
-    Prepared(PreparedSteerInput),
+    Prepared(Box<PreparedSteerInput>),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -552,7 +552,7 @@ async fn supervise_child(
                     {
                         match persist_control_input(runner.session().id, input).await {
                             Ok(prepared) => {
-                                next_input = Some(QueuedInput::Prepared(prepared));
+                                next_input = Some(QueuedInput::Prepared(Box::new(prepared)));
                                 start_reply = Some(reply);
                                 break;
                             }
@@ -618,7 +618,7 @@ async fn supervise_child(
                     runner
                         .run_turn_with_prepared_input(
                             initial_inputs,
-                            input,
+                            *input,
                             cancellation.clone(),
                             steer_rx,
                         )
@@ -656,7 +656,7 @@ async fn supervise_child(
                                 Ok(prepared) => {
                                     stop_reason = Some(StopReason::Interrupt);
                                     stop_reply = Some(reply);
-                                    next_input = Some(QueuedInput::Prepared(prepared));
+                                    next_input = Some(QueuedInput::Prepared(Box::new(prepared)));
                                     cancellation.cancel();
                                 }
                                 Err(()) => {

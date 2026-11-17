@@ -556,12 +556,31 @@ pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk,
     }
 
     if let Some(usage) = chunk.usage {
+        let detail = |field: &Option<TokenDetailCounts>, key: &str| {
+            field
+                .as_ref()
+                .and_then(|d| {
+                    if key == "reasoning_tokens" {
+                        d.reasoning_tokens
+                    } else {
+                        d.cached
+                    }
+                })
+                .unwrap_or_default()
+        };
+        let (allowance, list_cost) = usage
+            .opencode
+            .as_ref()
+            .map(|b| (b.allowance, b.list_cost))
+            .unwrap_or((None, None));
         events.push(Ok(StreamChunk::Usage(TokenUsage {
             input_tokens: usage.prompt_tokens,
             output_tokens: usage.completion_tokens,
-            reasoning_tokens: 0,
-            cache_read_tokens: 0,
+            reasoning_tokens: detail(&usage.completion_tokens_details, "reasoning_tokens"),
+            cache_read_tokens: detail(&usage.prompt_tokens_details, "cached"),
             cache_write_tokens: 0,
+            cost_nanos: allowance.map(nanos).unwrap_or_default(),
+            list_cost_nanos: list_cost.map(nanos).unwrap_or_default(),
         })));
     }
 
@@ -606,10 +625,45 @@ struct ToolFunctionChunk {
 
 #[derive(Deserialize)]
 struct ChunkUsage {
+    #[serde(default)]
     prompt_tokens: u64,
+    #[serde(default)]
     completion_tokens: u64,
     #[allow(dead_code)]
+    #[serde(default)]
     total_tokens: u64,
+    #[serde(default)]
+    prompt_tokens_details: Option<TokenDetailCounts>,
+    #[serde(default)]
+    completion_tokens_details: Option<TokenDetailCounts>,
+    /// OpenCode Go billing: `allowance` is the dollars charged against the
+    /// plan pool; `list_cost` the undiscounted list price.
+    #[serde(default)]
+    opencode: Option<OpenCodeUsageBilling>,
+}
+
+#[derive(Deserialize, Default)]
+struct TokenDetailCounts {
+    #[serde(default, alias = "cached_tokens")]
+    cached: Option<u64>,
+    #[serde(default)]
+    reasoning_tokens: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct OpenCodeUsageBilling {
+    #[serde(default)]
+    allowance: Option<f64>,
+    #[serde(default)]
+    list_cost: Option<f64>,
+}
+
+/// Convert dollars into nano-dollars (`x * 1e9`), rounding; `None`/NaN clamp to 0.
+pub(crate) fn nanos(dollars: f64) -> u64 {
+    if !dollars.is_finite() {
+        return 0;
+    }
+    (dollars * 1e9).round().clamp(0.0, u64::MAX as f64) as u64
 }
 
 /// Map a token budget to an OpenAI `reasoning_effort` value.

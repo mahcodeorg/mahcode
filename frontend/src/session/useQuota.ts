@@ -1,10 +1,9 @@
-// Quota polling (Antigravity or Claude, picked from the selected model).
-//
-// Polls the provider's quota route every 120 s while the session's selected
-// model maps to a quota provider (`quotaProvider`), and refetches when the tab
-// regains focus or the websocket reconnects. Stops polling and clears state
-// when no provider applies. Failures are silent: the last snapshot is kept and
-// marked stale.
+// Quota polling (Antigravity, Claude, or OpenCode Go, picked from the
+// selected model). Polls the provider's quota route every 120 s while the
+// session's selected model maps to a quota provider (`quotaProvider`), and
+// refetches when the tab regains focus or the websocket reconnects. Stops
+// polling and clears state when no provider applies. Failures are silent: the
+// last snapshot is kept and marked stale.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
@@ -29,12 +28,29 @@ export interface UseQuota {
   refresh: () => void;
 }
 
-function fetchQuota(api: ApiClient, provider: QuotaProvider): Promise<AntigravityQuotaSnapshot> {
-  return provider === 'claude' ? api.getClaudeQuota() : api.getAntigravityQuota();
+export function fetchQuota(
+  api: ApiClient,
+  provider: QuotaProvider,
+  selectedModel: string | null | undefined,
+): Promise<AntigravityQuotaSnapshot> {
+  if (provider === 'claude') return api.getClaudeQuota();
+  if (provider === 'opencode') {
+    // Pass the full id; the server normalises prefixes/effort suffixes itself.
+    return api.getOpenCodeQuota(selectedModel ?? '');
+  }
+  return api.getAntigravityQuota();
+}
+
+/** The model id the quota fetch depends on. OpenCode Go quota is per model, so
+ * a model switch there must refetch (full id; the server normalises it); the
+ * other providers are account-wide and ignore the model. */
+export function quotaFetchModel(selectedModel: string | null | undefined): string | null {
+  return quotaProvider(selectedModel) === 'opencode' ? (selectedModel ?? null) : null;
 }
 
 export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socket?: MahcodeSocket; selectedModel: string | null | undefined }): UseQuota {
   const provider = quotaProvider(selectedModel);
+  const quotaModel = quotaFetchModel(selectedModel);
   const [snapshot, setSnapshot] = useState<AntigravityQuotaSnapshot | null>(null);
   const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -49,7 +65,7 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
     if (!provider) return;
     const id = ++token.current;
     setLoading(true);
-    fetchQuota(api, provider)
+    fetchQuota(api, provider, quotaModel)
       .then((next) => {
         if (id !== token.current) return;
         // A transient failure (e.g. the usage endpoint rate limiting) must not
@@ -64,7 +80,7 @@ export function useQuota({ api, socket, selectedModel }: { api: ApiClient; socke
         setStale(true);
         setLoading(false);
       });
-  }, [api, provider]);
+  }, [api, provider, quotaModel]);
 
   const schedule = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);

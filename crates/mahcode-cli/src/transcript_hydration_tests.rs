@@ -304,6 +304,8 @@ fn child_hydration_restores_user_thinking_tool_output_and_context_usage() {
             json!({
                 "thinking": "I inspected the source first.",
                 "token_usage": TokenUsage {
+                    cost_nanos: 0,
+                    list_cost_nanos: 0,
                     input_tokens: 3400,
                     output_tokens: 800,
                     reasoning_tokens: 120,

@@ -105,6 +105,8 @@ fn transcript_hydration_sums_provider_usage_across_hidden_compaction_checkpoints
             Role::Assistant,
             "before compaction",
             Some(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 100,
                 output_tokens: 40,
                 ..Default::default()
@@ -114,6 +116,8 @@ fn transcript_hydration_sums_provider_usage_across_hidden_compaction_checkpoints
             Role::System,
             "<conversation-checkpoint>estimated 500 tokens</conversation-checkpoint>",
             Some(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 500,
                 ..Default::default()
             }),
@@ -122,6 +126,8 @@ fn transcript_hydration_sums_provider_usage_across_hidden_compaction_checkpoints
             Role::Assistant,
             "after compaction",
             Some(TokenUsage {
+                cost_nanos: 0,
+                list_cost_nanos: 0,
                 input_tokens: 70,
                 output_tokens: 25,
                 ..Default::default()

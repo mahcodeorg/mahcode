@@ -433,6 +433,51 @@ fn parse_usage_chunk() {
 }
 
 #[test]
+fn parse_usage_chunk_reads_details_and_opencode_billing() {
+    // Mirrors the live OpenCode Go terminal usage chunk.
+    let data = r#"{"choices":[],"usage":{"prompt_tokens":13,"completion_tokens":20,"total_tokens":33,"prompt_tokens_details":{"cached_tokens":5},"completion_tokens_details":{"reasoning_tokens":20},"cost":0,"opencode":{"billing_source":"go","list_cost":0.00001195,"allowance":0.00001195,"tokens":{"input":13,"output":20,"reasoning":20,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}"#;
+    let events = parse_chat_completion_chunk(data);
+    assert_eq!(events.len(), 1);
+    let Ok(StreamChunk::Usage(u)) = &events[0] else {
+        panic!("expected a Usage chunk");
+    };
+    assert_eq!(u.input_tokens, 13);
+    assert_eq!(u.output_tokens, 20);
+    assert_eq!(u.reasoning_tokens, 20);
+    assert_eq!(u.cache_read_tokens, 5);
+    assert_eq!(u.cost_nanos, 11_950);
+    assert_eq!(u.list_cost_nanos, 11_950);
+    assert_eq!(u.total(), 33, "total() must ignore cost fields");
+}
+
+#[test]
+fn parse_usage_chunk_without_details_defaults_to_zero() {
+    let data = r#"{"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3}}"#;
+    let events = parse_chat_completion_chunk(data);
+    let Ok(StreamChunk::Usage(u)) = &events[0] else {
+        panic!("expected a Usage chunk");
+    };
+    assert_eq!(
+        *u,
+        TokenUsage {
+            input_tokens: 7,
+            output_tokens: 3,
+            ..TokenUsage::default()
+        }
+    );
+}
+
+#[test]
+fn dollars_convert_to_nanos() {
+    use crate::openai::nanos;
+    assert_eq!(nanos(0.00001195), 11_950);
+    assert_eq!(nanos(1.2), 1_200_000_000);
+    assert_eq!(nanos(0.0), 0);
+    assert_eq!(nanos(f64::NAN), 0);
+    assert_eq!(nanos(-1.0), 0);
+}
+
+#[test]
 fn parse_malformed_json_returns_error() {
     let events = parse_chat_completion_chunk("{not valid json");
     assert_eq!(events.len(), 1);
@@ -530,6 +575,8 @@ fn mock_stream_processing_full_conversation() {
                 reasoning_tokens: 0,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
+                cost_nanos: 0,
+                list_cost_nanos: 0,
             }),
             StreamChunk::Done(None),
         ]
