@@ -96,6 +96,7 @@ fn test_parse_tool_events() {
             tool_name: "run_command".to_string(),
             output: "file1.txt\n".to_string(),
             duration_seconds: Some(0.15),
+            parameters: Some(serde_json::json!({"CommandLine": "ls -la"})),
         }
     );
 }

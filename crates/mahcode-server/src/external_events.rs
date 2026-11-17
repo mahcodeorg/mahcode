@@ -15,7 +15,7 @@ use crate::dispatch_external::ExternalEngineKind;
 use crate::external_inline_subagents::InlineSubagents;
 use crate::external_stream::ExternalEngineEvent;
 use crate::external_subagents::ExternalSubagentTracker;
-use crate::external_turn::{TurnAccum, call_id, elapsed_ms, subagent_arguments, subagent_output};
+use crate::external_turn::{TurnAccum, call_id, elapsed_ms, is_fuller_args, subagent_arguments, subagent_output};
 
 /// How long a finished engine may stay quiet before its stdin is closed
 /// (covers a background subagent finishing without a follow-up turn).
@@ -144,8 +144,14 @@ impl TurnState {
                 self.accum.tool_started(state, session_id, id.clone(), tool_name, parameters.clone());
                 self.tool_args.insert(id, parameters);
             }
-            ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds } => {
+            ExternalEngineEvent::ToolCompleted { step_index, tool_name, output, duration_seconds, parameters } => {
                 let id = step_id(self.conversation_id.as_deref(), step_index);
+                if let Some(params) = parameters {
+                    if self.tool_args.get(&id).is_none_or(|curr| is_fuller_args(&params, curr)) {
+                        self.tool_args.insert(id.clone(), params.clone());
+                    }
+                    self.accum.update_tool_args(state, session_id, &id, &tool_name, params);
+                }
                 if self.engine == ExternalEngineKind::Antigravity {
                     let args = self.tool_args.get(&id).cloned().unwrap_or_default();
                     let _ = register_from_tool_output(&state.processes, session_id, Some(&id), &args, &output);

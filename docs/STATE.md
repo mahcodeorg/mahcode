@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 9).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
+**Working tree:** clean on `main` (Phase 12 Unit 10).
+**Latest gates (2026-11-17):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -37,7 +37,14 @@
 
 ---
 
-## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-17)
+
+### Unit 12.10 — Fix: Antigravity edit/write cards showing "No line changes"
+- Root cause (two parts, both in `mahcode-server`):
+  1. Live streaming (`external_stream.rs`, `external_turn.rs`, `external_events.rs`): `ToolCompleted` (`state == "DONE"`) dropped `tool_info.parameters`, and `TurnAccum::tool_started` never updated `self.tool_calls` on subsequent `ToolStarted` updates, so `tool_finished` overwrote the DB with the truncated initial `{"Path": ...}` args.
+  2. Transcript repair (`antigravity_history.rs`): Antigravity's `transcript.jsonl` double-encodes each `tool_calls[].args` value as a JSON string (e.g. `"\"/path\""`, `"true"`), so `args_are_strict_subset` failed to match `"Path"` against the live DB's unquoted `"/path"` and never repaired truncated `edit_file`/`write_file` rows.
+- Fix: `ExternalEngineEvent::ToolCompleted` now carries `parameters: Option<Value>`, `TurnAccum::tool_started` and `update_tool_args` upgrade `self.tool_calls` when fuller args arrive (re-publishing `SystemEvent::ToolStarted` for live UI), and `antigravity_history.rs` decodes double-encoded transcript arg values (`decode_transcript_args`) and allows string-prefix matches in `args_are_strict_subset`.
+- Tests: `tool_done_captures_full_parameters`, `antigravity_tool_completed_upgrades_truncated_started_args`, `sync_repairs_truncated_live_args_from_double_encoded_transcript`.
 
 ### Unit 12.9 — Claude quota meter fed live from Claude Code turns
 - Root cause of the "stuck" meter: `GET /api/oauth/usage` kept answering HTTP 429 (`Retry-After: 0`), so the cache served the 12:48 snapshot (51% 5h) while real usage was 62%+.

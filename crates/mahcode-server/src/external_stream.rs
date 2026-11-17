@@ -62,6 +62,7 @@ pub enum ExternalEngineEvent {
         tool_name: String,
         output: String,
         duration_seconds: Option<f64>,
+        parameters: Option<serde_json::Value>,
     },
     /// A tool or subagent step ended in the engine's `ERROR` state.
     ToolFailed {
@@ -308,6 +309,7 @@ fn parse_step(update: RawStepUpdate) -> Option<ExternalEngineEvent> {
                     tool_name,
                     output: info.output.unwrap_or_default(),
                     duration_seconds: update.duration_seconds,
+                    parameters: info.parameters,
                 }),
                 "ERROR" | "CANCELED" | "CANCELLED" => Some(ExternalEngineEvent::ToolFailed {
                     step_index,

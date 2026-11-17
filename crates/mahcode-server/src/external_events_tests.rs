@@ -179,3 +179,44 @@ fn rate_limit_event_does_not_touch_turn_accounting() {
     assert!(!turn.quiet_after_result);
     assert!(turn.accum.content.is_empty() && turn.accum.tool_calls.is_empty());
 }
+
+#[test]
+fn antigravity_tool_completed_upgrades_truncated_started_args() {
+    let (state, _dir, session) = setup();
+    let mut events = state.event_bus.subscribe();
+    let mut turn = TurnState::new(ExternalEngineKind::Antigravity, session, Some("d80ddfab-3e7c".into()));
+    turn.prompts_sent = 1;
+
+    turn.apply(&state, ExternalEngineEvent::ToolStarted {
+        step_index: 145,
+        tool_name: "edit_file".into(),
+        parameters: serde_json::json!({ "Path": "/r/values.yaml" }),
+    });
+    turn.apply(&state, ExternalEngineEvent::ToolCompleted {
+        step_index: 145,
+        tool_name: "edit_file".into(),
+        output: "Made 1 replacement".into(),
+        duration_seconds: Some(0.1),
+        parameters: Some(serde_json::json!({
+            "Path": "/r/values.yaml",
+            "Target": "old",
+            "Replacement": "new",
+        })),
+    });
+
+    let calls = state.db.list_tool_calls(&session).unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].arguments,
+        serde_json::json!({ "Path": "/r/values.yaml", "Target": "old", "Replacement": "new" })
+    );
+
+    let mut started_args = Vec::new();
+    while let Ok(ev) = events.try_recv() {
+        if let SystemEvent::ToolStarted { arguments: Some(args), .. } = ev {
+            started_args.push(args);
+        }
+    }
+    assert_eq!(started_args.len(), 2, "upgraded args re-published for live UI");
+    assert_eq!(started_args[1]["Replacement"], "new");
+}

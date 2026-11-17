@@ -72,6 +72,22 @@ fn tool_done_keeps_duration() {
             tool_name: "define_subagent".into(),
             output: "ok".into(),
             duration_seconds: Some(0.5),
+            parameters: None,
+        })
+    );
+}
+
+#[test]
+fn tool_done_captures_full_parameters() {
+    let line = r#"{"event":"step_update","step_update":{"step_index":5,"state":"DONE","step_type":"tool","tool_name":"edit_file","duration_seconds":0.2,"tool_info":{"parameters":{"Path":"a.yaml","Target":"old","Replacement":"new"},"output":"ok"}}}"#;
+    assert_eq!(
+        parse_external_stream_line(line),
+        Some(ExternalEngineEvent::ToolCompleted {
+            step_index: 5,
+            tool_name: "edit_file".into(),
+            output: "ok".into(),
+            duration_seconds: Some(0.2),
+            parameters: Some(serde_json::json!({"Path": "a.yaml", "Target": "old", "Replacement": "new"})),
         })
     );
 }

@@ -225,7 +225,7 @@ pub fn parse_transcript_reader_for<R: BufRead>(
                         turn.tool_calls.push(ParsedToolCall {
                             id,
                             name: tc.name,
-                            arguments: tc.args,
+                            arguments: decode_transcript_args(tc.args),
                             result: None,
                             is_error: false,
                             created_at: step_time,
@@ -298,8 +298,29 @@ fn repair_truncated_tool_calls(db: &Database, session_id: &SessionId, turns: &[P
     }
 }
 
-/// True when `partial` is an object whose entries all equal the entries under
-/// the same keys in `full`, and `full` has at least one extra key.
+/// Antigravity's `transcript.jsonl` stores each tool argument value as a
+/// JSON-encoded string (e.g. `"\"/path\""`, `"true"`, `"5000"`). Unwrap those
+/// per-field values back to native JSON while leaving plain strings intact.
+fn decode_transcript_args(args: Value) -> Value {
+    let Value::Object(map) = args else {
+        return args;
+    };
+    let decoded = map
+        .into_iter()
+        .map(|(k, v)| {
+            let v = match v {
+                Value::String(ref s) => serde_json::from_str::<Value>(s).unwrap_or(v),
+                other => other,
+            };
+            (k, v)
+        })
+        .collect();
+    Value::Object(decoded)
+}
+
+/// True when `partial` is an object whose entries all match (or are a string
+/// prefix of) the entries under the same keys in `full`, and `full` has at
+/// least one extra key.
 fn args_are_strict_subset(partial: &Value, full: &Value) -> bool {
     let (Some(partial), Some(full)) = (partial.as_object(), full.as_object()) else {
         return false;
@@ -307,9 +328,13 @@ fn args_are_strict_subset(partial: &Value, full: &Value) -> bool {
     if partial.len() >= full.len() {
         return false;
     }
-    partial
-        .iter()
-        .all(|(key, value)| full.get(key) == Some(value))
+    partial.iter().all(|(key, value)| match full.get(key) {
+        Some(full_val) if full_val == value => true,
+        Some(Value::String(full_s)) => value
+            .as_str()
+            .is_some_and(|partial_s| full_s.starts_with(partial_s)),
+        _ => false,
+    })
 }
 
 /// Synchronize Antigravity transcript history into the database for the given session.

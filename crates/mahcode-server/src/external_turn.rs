@@ -249,7 +249,11 @@ impl TurnAccum {
 
     /// Record and publish a started tool step.
     pub fn tool_started(&mut self, state: &AppState, session_id: SessionId, call_id: String, tool_name: String, arguments: serde_json::Value) {
-        if !self.tool_calls.iter().any(|t| t.id == call_id) {
+        if let Some(existing) = self.tool_calls.iter_mut().find(|t| t.id == call_id) {
+            if is_fuller_args(&arguments, &existing.arguments) {
+                existing.arguments = arguments.clone();
+            }
+        } else {
             self.tool_calls.push(ToolCall { id: call_id.clone(), name: tool_name.clone(), arguments: arguments.clone() });
         }
         self.ensure_row(state, session_id);
@@ -260,6 +264,27 @@ impl TurnAccum {
             call_id,
             tool_name,
             arguments: Some(arguments),
+        });
+    }
+
+    /// Upgrade a tool call's stored arguments if `parameters` carries more
+    /// fields/content than what arrived at `ToolStarted` (e.g. Antigravity
+    /// progressive parameter streaming). Publishes a `ToolStarted` update so
+    /// live UI clients immediately render the full diff before completion.
+    pub fn update_tool_args(&mut self, state: &AppState, session_id: SessionId, call_id: &str, tool_name: &str, parameters: serde_json::Value) {
+        let Some(existing) = self.tool_calls.iter_mut().find(|t| t.id == call_id) else {
+            return;
+        };
+        if !is_fuller_args(&parameters, &existing.arguments) {
+            return;
+        }
+        existing.arguments = parameters.clone();
+        let _ = state.event_bus.publish(SystemEvent::ToolStarted {
+            session_id,
+            message_id: self.message_id,
+            call_id: call_id.to_string(),
+            tool_name: tool_name.to_string(),
+            arguments: Some(parameters),
         });
     }
 
@@ -306,6 +331,19 @@ impl TurnAccum {
 pub fn call_id(engine: ExternalEngineKind, conversation_id: Option<&str>, session_id: SessionId, step_index: usize) -> String {
     let fallback = session_id.to_string();
     engine_call_id(engine, conversation_id.unwrap_or(&fallback), step_index)
+}
+
+/// True when `candidate` carries more tool-call arguments than `current`
+/// (more object keys, or same key count with longer serialized content).
+pub fn is_fuller_args(candidate: &serde_json::Value, current: &serde_json::Value) -> bool {
+    match (candidate.as_object(), current.as_object()) {
+        (Some(cand), Some(curr)) => {
+            cand.len() > curr.len()
+                || (cand.len() == curr.len() && candidate.to_string().len() > current.to_string().len())
+        }
+        (Some(cand), None) => !cand.is_empty(),
+        _ => current.is_null() && !candidate.is_null(),
+    }
 }
 
 /// Turn duration in milliseconds for `TurnCompleted`.

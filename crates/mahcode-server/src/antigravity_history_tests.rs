@@ -588,3 +588,74 @@ fn sync_inserts_background_task_continuation_once() {
         .collect();
     assert_eq!(assistants.len(), 2);
 }
+
+#[test]
+fn sync_repairs_truncated_live_args_from_double_encoded_transcript() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "p".into(),
+        path: "/tmp".into(),
+        name: "p".into(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let session_id = db
+        .insert_session(&mahcode_core::Session::new("antigravity", "p", None))
+        .unwrap();
+    db.insert_message(&Message::user(session_id, "update helm"))
+        .unwrap();
+    let tool_step = Message::assistant(session_id, "");
+    db.insert_message(&tool_step).unwrap();
+    db.insert_tool_call(&ToolCallRecord {
+        id: "agy-d80ddfab-145".into(),
+        session_id,
+        message_id: Some(tool_step.id),
+        tool_name: "edit_file".into(),
+        arguments: serde_json::json!({ "Path": "/r/values.yaml" }),
+        result: Some("Made 1 replacement".into()),
+        is_error: false,
+        duration_ms: None,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    db.insert_tool_call(&ToolCallRecord {
+        id: "agy-d80ddfab-146".into(),
+        session_id,
+        message_id: Some(tool_step.id),
+        tool_name: "write_file".into(),
+        arguments: serde_json::json!({ "Path": "/r/ingress.yaml" }),
+        result: Some("Created file.".into()),
+        is_error: false,
+        duration_ms: None,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    db.insert_message(&Message::assistant(session_id, "Done."))
+        .unwrap();
+
+    // Real Antigravity transcript.jsonl double-encodes each arg value as a JSON string.
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":143,"type":"USER_INPUT","created_at":"2020-01-01T00:00:00Z","content":"update helm"}
+{"step_index":144,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:01Z","tool_calls":[{"name":"edit_file","args":{"Path":"\"/r/values.yaml\"","Target":"\"old\"","Replacement":"\"new\""}},{"name":"write_file","args":{"Path":"\"/r/ingress.yaml\"","Content":"\"kind: Ingress\"","Overwrite":"true"}}]}
+{"step_index":145,"type":"GENERIC","status":"DONE","created_at":"2020-01-01T00:00:02Z","content":"Made 1 replacement"}
+{"step_index":146,"type":"GENERIC","status":"DONE","created_at":"2020-01-01T00:00:03Z","content":"Created file."}
+{"step_index":147,"type":"PLANNER_RESPONSE","created_at":"2020-01-01T00:00:04Z","content":"Done."}
+"#,
+    )
+    .unwrap();
+
+    sync_antigravity_history_from_path(&db, &session_id, "d80ddfab-3e7c", &path).unwrap();
+    let calls = db.list_tool_calls(&session_id).unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        calls[0].arguments,
+        serde_json::json!({ "Path": "/r/values.yaml", "Target": "old", "Replacement": "new" })
+    );
+    assert_eq!(
+        calls[1].arguments,
+        serde_json::json!({ "Path": "/r/ingress.yaml", "Content": "kind: Ingress", "Overwrite": true })
+    );
+}
