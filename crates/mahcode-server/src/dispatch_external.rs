@@ -30,6 +30,7 @@ use crate::external_events::TurnState;
 use crate::external_turn::{build_command, elapsed_ms};
 
 use crate::antigravity_followup::spawn_followup_watcher;
+use crate::engine_prompt::engine_identity_note;
 
 /// Supported external CLI autonomous engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +51,14 @@ impl ExternalEngineKind {
         match self {
             Self::Antigravity => "agy:",
             Self::ClaudeCode => "claude:",
+        }
+    }
+
+    /// Human-readable engine name used in the mahcode identity note.
+    pub fn display_name(&self) -> &str {
+        match self {
+            Self::Antigravity => "Antigravity",
+            Self::ClaudeCode => "Claude Code",
         }
     }
 }
@@ -204,6 +213,24 @@ fn prompt_with_history(state: &AppState, session_id: SessionId, user_prompt: &st
     preamble
 }
 
+/// Compose the very first message written to a NEW engine conversation.
+///
+/// Antigravity has no launch flag to carry the mahcode identity note, so it
+/// travels at the top of the first message, WITHOUT the model line (the
+/// message is baked into AG's history and a model line would go stale).
+/// Claude Code gets its note via `--append-system-prompt` instead, so its
+/// stdin carries only the history preamble and the user's message.
+fn first_message_with_note(state: &AppState, session_id: SessionId, engine: ExternalEngineKind, user_prompt: &str) -> String {
+    let body = prompt_with_history(state, session_id, user_prompt);
+    if !crate::external_turn::identity_note_in_stdin(engine) {
+        return body;
+    }
+    let mut composed = engine_identity_note(engine.display_name(), session_id, None);
+    composed.push_str("\n\n---\n\n");
+    composed.push_str(&body);
+    composed
+}
+
 fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &Path) -> (CancellationToken, tokio::sync::mpsc::UnboundedReceiver<SteerInput>) {
     let cancel_token = CancellationToken::new();
     state
@@ -246,12 +273,34 @@ pub(crate) async fn run_external_turn(
 
     let conversation_id = existing_conversation(&session_record, engine);
     let conversation_id_for_watcher = conversation_id.clone();
+    let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
+    // Decided BEFORE this turn stamps the model (compares to the previous one).
     let first_prompt = if conversation_id.is_none() {
-        prompt_with_history(&state, session_id, &user_prompt)
+        first_message_with_note(&state, session_id, engine, &user_prompt)
     } else {
-        user_prompt.clone()
+        // Messages exchanged while another model was active come first,
+        // then the model-change marker, then the prompt.
+        let catch_up = crate::engine_catch_up::resume_catch_up(
+            &state,
+            session_id,
+            session_record.external_synced_at,
+            &user_prompt,
+        );
+        let prompt = match crate::external_turn::resume_model_catch_up(&state, session_id, engine, model.as_deref()) {
+            Some(marker) => format!("{marker}\n\n{user_prompt}"),
+            None => user_prompt.clone(),
+        };
+        format!("{}{prompt}", catch_up.unwrap_or_default())
     };
-    let mut cmd = build_command(engine, &bin, &workspace_root, conversation_id.as_deref(), model.as_deref());
+    let mut cmd = build_command(
+        engine,
+        &bin,
+        &workspace_root,
+        conversation_id.as_deref(),
+        model.as_deref(),
+        session_id,
+        model_label.as_deref(),
+    );
 
     let mut child = match cmd.spawn() {
         Ok(child) => child,
@@ -356,6 +405,11 @@ pub(crate) async fn run_external_turn(
     turn.finish_children(&state, succeeded_turn, (!succeeded_turn).then_some("Stopped: the parent engine process exited."));
 
     let succeeded = succeeded_turn || had_output || turn.results > 0;
+    // Record the model the engine context now runs under, so the next resume
+    // can detect a model switch.
+    if succeeded_turn || turn.results > 0 {
+        crate::external_turn::sync_external_identity(&state, session_id, model.as_deref());
+    }
     if turn.results == 0 {
         let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
     }

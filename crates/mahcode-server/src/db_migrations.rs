@@ -81,6 +81,18 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
             )?;
         }
     }
+    // External engine identity catch-up columns: the model the engine last
+    // ran under and when mahcode last established its context. Legacy rows
+    // have never established anything, so both stay NULL.
+    for column in ["external_model", "external_synced_at"] {
+        if !session_column_exists(conn, column)? {
+            let kind = if column == "external_model" { "TEXT" } else { "INTEGER" };
+            conn.execute(
+                &format!("ALTER TABLE sessions ADD COLUMN {column} {kind}"),
+                [],
+            )?;
+        }
+    }
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE opencode_session_id IS NULL")?;

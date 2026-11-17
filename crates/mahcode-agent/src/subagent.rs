@@ -426,7 +426,12 @@ impl SubagentTool {
                 .and_then(|resolve| resolve(model))
         });
         let context_config = ContextConfig {
-            system_prompt: Some(subagent_session_prompt(&profile.system_prompt, &self.workspace_root)),
+            system_prompt: Some(subagent_session_prompt(
+                &profile.system_prompt,
+                &self.workspace_root,
+                profile.model.as_deref().or(self.default_model.as_deref()),
+                Some(&child_session_id),
+            )),
             instruction_files: instruction_files(&self.workspace_root, true),
             workspace_root: self.workspace_root.clone(),
             max_context_tokens: context_window.unwrap_or(UNLIMITED_CONTEXT_TOKENS),

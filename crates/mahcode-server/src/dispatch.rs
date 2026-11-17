@@ -639,7 +639,11 @@ pub(crate) async fn dispatch_turn_locked(
     tools.register(Arc::new(subagent_tool));
 
     let system_instructions = manager_system_prompt();
-    let env_context = mahcode_agent::system_prompts::environment_context(&workspace_root);
+    let env_context = mahcode_agent::system_prompts::environment_context(
+        &workspace_root,
+        Some(&selected_model_id),
+        Some(&session_id),
+    );
     let selected_skills = skills.selected_context(&skill_selection_input);
     let model_context_window = state.model_context_window(&base_model_id);
     let thinking = effort.map(|eff| {

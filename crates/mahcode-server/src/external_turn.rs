@@ -10,16 +10,27 @@ use mahcode_core::{Message, MessageId, SessionId, SystemEvent, TokenUsage, ToolC
 use crate::AppState;
 use crate::db::ToolCallRecord;
 use crate::dispatch_external::ExternalEngineKind;
+use crate::engine_prompt::{engine_identity_note, model_change_note, model_display_label};
 use crate::external_stream::{ExternalChild, engine_call_id};
 
 /// Build the engine command for a long-lived stream-json print session.
 /// The prompt itself is written to stdin, never passed on argv.
+///
+/// `model_label` is the human-readable model name for identity notes (see
+/// [`model_display_label`]). Claude Code gets the mahcode identity note as a
+/// launch flag on EVERY launch — a flag is never written into Claude's own
+/// history, so the note is always current even across model switches.
+/// Antigravity has no such flag; its note travels inside the first message
+/// instead (see `prompt_with_history`'s caller in `dispatch_external.rs`).
+#[allow(clippy::too_many_arguments)]
 pub fn build_command(
     engine: ExternalEngineKind,
     bin: &Path,
     workspace_root: &Path,
     conversation_id: Option<&str>,
     model: Option<&str>,
+    session_id: SessionId,
+    model_label: Option<&str>,
 ) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
@@ -36,16 +47,74 @@ pub fn build_command(
     match engine {
         // `agy -p` consumes the next argv token as its prompt; `-p=` selects
         // print mode with prompts read from stdin.
-        ExternalEngineKind::Antigravity => cmd.arg("-p="),
+        ExternalEngineKind::Antigravity => {
+            cmd.arg("-p=");
+        }
         // Partial messages give live text; --verbose is required for
         // stream-json output in print mode.
-        ExternalEngineKind::ClaudeCode => cmd.arg("-p").arg("--verbose").arg("--include-partial-messages"),
+        ExternalEngineKind::ClaudeCode => {
+            let note = engine_identity_note(
+                engine.display_name(),
+                session_id,
+                model_label,
+            );
+            cmd.arg("-p").arg("--verbose").arg("--include-partial-messages").arg("--append-system-prompt").arg(note);
+        }
     };
     cmd.stdin(std::process::Stdio::piped());
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::null());
     cmd.kill_on_drop(true);
     cmd
+}
+
+/// Human-readable model label for an engine's identity note: catalog display
+/// name + id, e.g. `Opus (claude-code/opus)`; the bare id with any effort
+/// suffix stripped when the catalog has no display name.
+pub fn engine_model_label(state: &AppState, model: Option<&str>) -> Option<String> {
+    model.map(|m| model_display_label(state, m))
+}
+
+/// Whether the mahcode identity note travels in the first stdin message of a
+/// new conversation. Only Antigravity: Claude Code gets it as a launch flag.
+pub(crate) fn identity_note_in_stdin(engine: ExternalEngineKind) -> bool {
+    engine == ExternalEngineKind::Antigravity
+}
+
+/// Whether a resumed conversation needs a model-change marker: Antigravity
+/// only (Claude's launch flag already names the current model), and only when
+/// a model was stored and differs from the requested one, ignoring any effort
+/// suffix and case.
+pub(crate) fn needs_model_change_marker(engine: ExternalEngineKind, requested: &str, stored: Option<&str>) -> bool {
+    let Some(stored) = stored else { return false };
+    let base = |m: &str| crate::routes::strip_model_effort_suffix(m).to_ascii_lowercase();
+    engine == ExternalEngineKind::Antigravity && base(requested) != base(stored)
+}
+
+/// The model-change marker to prefix the first stdin message of a RESUMED
+/// turn with, if any (see [`needs_model_change_marker`]).
+pub(crate) fn resume_model_catch_up(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+    model: Option<&str>,
+) -> Option<String> {
+    let model = model?;
+    let stored = state.db.external_identity_for(&session_id).ok().flatten().map(|(m, _)| m);
+    needs_model_change_marker(engine, model, stored.as_deref())
+        .then(|| model_change_note(&model_display_label(state, model)))
+}
+
+/// Best-effort sync point after an external turn: record that the engine's
+/// context was established under `model`. Called at the end of every turn
+/// that produced a result; errors are swallowed because a
+/// missed stamp only costs one redundant catch-up marker next turn.
+pub(crate) fn sync_external_identity(state: &AppState, session_id: SessionId, model: Option<&str>) {
+    if let Some(model) = model {
+        if let Err(error) = state.db.establish_external_identity(&session_id, model) {
+            tracing::warn!(%session_id, %model, error = %error, "failed to stamp external engine identity");
+        }
+    }
 }
 
 /// Engine model flags. The provider prefix is stripped and a `:effort` /

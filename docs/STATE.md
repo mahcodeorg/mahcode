@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 6c).
+**Working tree:** clean on `main` (Phase 12 Unit 7).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,14 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.7 — mahcode identity note for external engines + missed-turn catch-up
+- **Identity note** (`engine_prompt.rs`): byte-stable note ("running inside a mahcode session through the {engine} CLI", mahcode session id, model, local-mahcode MCP). Engine name comes from `ExternalEngineKind::display_name`, never hard-coded. Claude Code: passed as `--append-system-prompt` on every launch (never written into Claude history; verified live that prompt caching still hits ~99% from the 3rd call). Antigravity (no flag): note at the top of the first stdin message of a NEW conversation only, without the model line. mahcode's own persisted messages never contain any note.
+- **Model-change marker** (Antigravity only): on resume, if the stored `sessions.external_model` differs (effort suffix / case ignored), stdin starts with `[mahcode: the model for this session is now …]`. The model is stored after every external turn that produced a result.
+- **Missed-turn catch-up** (`engine_catch_up.rs`): native turns never update the engine conversation id, so Claude → native → Claude used to resume without the native turns. On resume, messages after `sessions.external_synced_at` (User/Assistant, excluding the current prompt, capped 40k chars keeping newest) are prefixed to stdin. Antigravity self-woken replies synced after the turn advance the sync point only up to their own timestamp (monotonic `MAX`), so they are not replayed but newer native turns still are.
+- **Native**: environment block now carries model and session id (manager and subagent prompts).
+- Process note: first attempt by GLM-5.3-Flash mahcode sessions looped (400+ tool calls) and left the marker dead and the catch-up unimplemented; redone in two small briefs by Opus agents, reviewed and patched by the manager (monotonic sync bump).
+- Gates: clippy clean; `cargo test --workspace` 1952 passed, 0 failed; no `.rs` file > 1000 lines.
 
 ### Unit 12.6c — Claude Code turn no longer sticks "running" after a mid-turn steer
 - Root cause: the external-engine loop closes Claude's stdin once `results >= prompts_sent`. A steer forwarded mid-turn bumped `prompts_sent`, but Claude Code folds it into the running turn and emits one `result` for both, so the count never caught up: stdin stayed open, the process never exited and the session showed "Working…" indefinitely (every later message went into the same stuck process). Observed live: pid alive from 10:53 across 4 user messages.

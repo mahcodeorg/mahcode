@@ -34,17 +34,29 @@ pub fn manager_system_prompt() -> String {
     MANAGER_SYSTEM_PROMPT_TEMPLATE.to_string()
 }
 
-/// Format runtime workspace environment context: project directory and today's date.
-pub fn environment_context(workspace_root: &std::path::Path) -> String {
+/// Format runtime workspace environment context: project directory, the
+/// session's model id, the session id, and today's date.
+pub fn environment_context(
+    workspace_root: &std::path::Path,
+    model: Option<&str>,
+    session_id: Option<&crate::SessionId>,
+) -> String {
     let now = chrono::Local::now();
     let formatted_date = now.format("%-d %b %Y").to_string();
+    let model_line = match model {
+        Some(model) => format!("- Model: {model}\n"),
+        None => String::new(),
+    };
+    let session_line = match session_id {
+        Some(session_id) => format!("- Session id: {session_id}\n"),
+        None => String::new(),
+    };
     format!(
-        "Environment:\n- Project directory: {}\n- Today's date: {}",
+        "Environment:\n- Project directory: {}\n{model_line}{session_line}- Today's date: {}",
         workspace_root.display(),
         formatted_date
     )
 }
-
 /// Fallback persona used when a named agent has no discovered profile.
 pub const SUBAGENT_SYSTEM_PROMPT_TEMPLATE: &str = "You are `{name}`, an autonomous subagent process spawned to complete a focused task. Use the available tools, verify your work, and return a clear, concise result.";
 
@@ -63,8 +75,15 @@ pub const SUBAGENT_RETURN_PROTOCOL: &str = concat!(
 );
 
 /// Append the shared child-to-parent completion protocol to a subagent profile.
-pub fn subagent_session_prompt(profile_prompt: &str, workspace_root: &std::path::Path) -> String {
-    let env = environment_context(workspace_root);
+/// The child sees its own session id and resolved model in the environment
+/// block (the resolved model is the profile's model or the parent's default).
+pub fn subagent_session_prompt(
+    profile_prompt: &str,
+    workspace_root: &std::path::Path,
+    model: Option<&str>,
+    session_id: Option<&crate::SessionId>,
+) -> String {
+    let env = environment_context(workspace_root, model, session_id);
     format!("{profile_prompt}\n\n{env}\n\n{SUBAGENT_RETURN_PROTOCOL}")
 }
 

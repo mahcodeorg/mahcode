@@ -47,6 +47,8 @@ mod migration_tests;
 #[cfg(test)]
 #[path = "db_session_timestamp_tests.rs"]
 mod session_timestamp_tests;
+#[path = "db_question_calls.rs"]
+mod question_calls;
 #[path = "db_subagent_results.rs"]
 mod subagent_results;
 #[path = "db_watchdog.rs"]
@@ -96,6 +98,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     model_selected_at INTEGER,
     last_outcome TEXT,
     opencode_session_id TEXT,
+    external_model TEXT,
+    external_synced_at INTEGER,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     status_changed_at INTEGER,
@@ -232,6 +236,15 @@ pub struct SessionRecord {
     /// Automation that created this session (read-only); `None` otherwise.
     #[serde(default)]
     pub automation_id: Option<String>,
+    /// Model id of the engine's own last known model on the external engine
+    /// (or the id under which its system context was last established);
+    /// `None` when never established. Used to detect mid-session model
+    /// switches for external engines.
+    #[serde(default)]
+    pub external_model: Option<String>,
+    /// When [`SessionRecord::external_model`] was last stamped.
+    #[serde(default)]
+    pub external_synced_at: Option<DateTime<Utc>>,
 }
 
 /// A persisted message record.
@@ -403,6 +416,11 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
             .transpose()?,
         ttl_seconds: row.get(15)?,
         automation_id: row.get(16)?,
+        external_model: row.get(17)?,
+        external_synced_at: row
+            .get::<_, Option<i64>>(18)?
+            .map(timestamp_to_datetime)
+            .transpose()?,
     })
 }
 
@@ -962,24 +980,4 @@ impl Database {
         .optional()
         .map_err(Into::into)
     }
-
-    /// Attach an answer to the original question call exactly once.
-    pub fn answer_question_call(
-        &self,
-        session_id: &SessionId,
-        message_id: MessageId,
-        call_id: &str,
-        answer: &str,
-    ) -> Result<bool, ServerError> {
-        let persisted_id = format!("{message_id}:{call_id}");
-        let conn = self.lock();
-        let changed = conn.execute(
-            "UPDATE tool_calls SET result = ?1, is_error = 0
-             WHERE id = ?2 AND session_id = ?3 AND message_id = ?4
-               AND tool_name = 'question' AND result IS NULL",
-            params![answer, persisted_id, session_id.0, message_id.0],
-        )?;
-        Ok(changed == 1)
-    }
-
 }

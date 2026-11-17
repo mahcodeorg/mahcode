@@ -221,3 +221,19 @@ fn test_antigravity_model_effort_formatting() {
         assert_eq!(formatted, expected);
     }
 }
+
+#[test]
+fn only_antigravity_carries_the_identity_note_in_stdin() {
+    assert!(crate::external_turn::identity_note_in_stdin(ExternalEngineKind::Antigravity));
+    assert!(!crate::external_turn::identity_note_in_stdin(ExternalEngineKind::ClaudeCode));
+}
+
+#[test]
+fn model_change_marker_decision() {
+    use crate::external_turn::needs_model_change_marker as needs;
+    let ag = ExternalEngineKind::Antigravity;
+    assert!(needs(ag, "antigravity/gemini-new", Some("antigravity/gemini-old")));
+    assert!(!needs(ag, "antigravity/Gemini-Pro#high", Some("antigravity/gemini-pro")), "effort suffix and case ignored");
+    assert!(!needs(ag, "antigravity/gemini-new", None), "nothing stored yet");
+    assert!(!needs(ExternalEngineKind::ClaudeCode, "claude-code/haiku", Some("claude-code/opus")), "never for Claude");
+}

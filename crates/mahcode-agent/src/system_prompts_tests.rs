@@ -148,14 +148,35 @@ fn subagent_fallback_prompts_cover_named_and_anonymous_agents() {
 
 #[test]
 fn subagent_final_response_is_the_parent_return_value() {
-    let prompt = subagent_session_prompt("Configured reviewer instructions.", std::path::Path::new("/test/workspace"));
+    let session_id = mahcode_core::SessionId::new();
+    let prompt = subagent_session_prompt(
+        "Configured reviewer instructions.",
+        std::path::Path::new("/test/workspace"),
+        Some("anthropic/claude-opus-4"),
+        Some(&session_id),
+    );
 
     assert!(prompt.starts_with("Configured reviewer instructions."));
     assert!(prompt.contains("Project directory: /test/workspace"));
     assert!(prompt.contains("Today's date:"));
+    assert!(prompt.contains("- Model: anthropic/claude-opus-4"));
+    assert!(prompt.contains(&format!("- Session id: {session_id}")));
     assert!(prompt.contains(SUBAGENT_RETURN_PROTOCOL));
     assert!(prompt.contains("there is no separate finish tool to call"));
     assert!(prompt.contains("Do not send intermediate reports to the parent."));
+}
+
+#[test]
+fn subagent_prompt_omits_absent_model_and_session() {
+    let prompt = subagent_session_prompt(
+        "Reviewer instructions.",
+        std::path::Path::new("/test/workspace"),
+        None,
+        None,
+    );
+    assert!(prompt.contains("Project directory: /test/workspace"));
+    assert!(!prompt.contains("- Model:"));
+    assert!(!prompt.contains("- Session id:"));
 }
 
 #[test]

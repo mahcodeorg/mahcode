@@ -68,6 +68,7 @@ async fn background_agent_becomes_a_live_child_session() {
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "launch an agent")).unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
     let mut rx = bus.subscribe();
 
@@ -87,8 +88,19 @@ async fn background_agent_becomes_a_live_child_session() {
     for flag in ["--input-format stream-json", "--output-format stream-json", "--model haiku", "--effort low", "-p --verbose --include-partial-messages"] {
         assert!(argv.contains(flag), "missing `{flag}` in {argv}");
     }
+    // The mahcode identity note travels as a launch flag and names the
+    // session, engine and model label.
+    assert!(argv.contains("--append-system-prompt"), "identity note flag missing in {argv}");
+    assert!(argv.contains(&format!("mahcode session id: {session_id}")), "session id missing in {argv}");
+    assert!(argv.contains("You are running inside a mahcode session through the Claude Code CLI."), "identity preamble missing in {argv}");
+    assert!(argv.contains("Model: claude-code/haiku"), "model label missing in {argv}");
     let prompt: serde_json::Value = serde_json::from_str(std::fs::read_to_string(dir.path().join("stdin.log")).unwrap().trim()).unwrap();
     assert_eq!(prompt["type"], "user");
+    // The note lives only in the launch flag, never in Claude's own history.
+    assert!(!prompt.to_string().contains("You are running inside a mahcode session"), "note leaked into stdin: {prompt}");
+    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "claude-code/haiku#low");
+    let users: Vec<_> = state.db.list_messages(&session_id).unwrap().into_iter().filter(|m| m.role == Role::User).map(|m| m.content).collect();
+    assert_eq!(users, vec!["launch an agent".to_string()]);
 
     let events: Vec<SystemEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
     let Some(SystemEvent::SubagentSpawned { child_session_id: child, call_id, agent, .. }) =
@@ -129,4 +141,78 @@ async fn background_agent_becomes_a_live_child_session() {
     assert!(child_messages.iter().any(|m| m.content == "BANANA"));
     assert!(child_messages.iter().flat_map(|m| &m.tool_calls).any(|c| c.tool_name == "SubagentHandback"));
     assert_eq!(state.db.list_descendant_session_ids(&session_id).unwrap(), vec![SessionId(child.0)]);
+}
+
+/// Claude Code never gets a model-change marker on resume: its launch flag
+/// already names the current model. The new model is still recorded.
+#[tokio::test]
+async fn resumed_claude_conversation_gets_no_model_change_marker() {
+    let dir = TempDir::new().unwrap();
+    let (state, _bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
+    state.db.update_session_opencode_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
+    state.db.establish_external_identity(&session_id, "claude-code/opus").unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+
+    let turn = run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "continue".into(),
+        Some("claude-code/haiku".into()),
+        ExternalEngineKind::ClaudeCode,
+        fake_claude(&dir),
+    );
+    tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn finishes");
+
+    let prompt: serde_json::Value = serde_json::from_str(std::fs::read_to_string(dir.path().join("stdin.log")).unwrap().trim()).unwrap();
+    let text = prompt.to_string();
+    assert!(!text.contains("[mahcode:"), "no marker for Claude: {text}");
+    assert!(!text.contains("You are running inside a mahcode session"), "{text}");
+    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "claude-code/haiku");
+}
+
+/// Claude resumed after native turns receives the missed messages before the
+/// prompt, and the prompt only once.
+#[tokio::test]
+async fn resumed_claude_conversation_catches_up_on_missed_native_turns() {
+    let dir = TempDir::new().unwrap();
+    let (state, _bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
+    state.db.update_session_opencode_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
+    state.db.establish_external_identity(&session_id, "claude-code/opus").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "native question")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    state.db.insert_message(&mahcode_core::Message::assistant(session_id, "native answer")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "continue please")).unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+
+    let turn = run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "continue please".into(),
+        Some("claude-code/opus".into()),
+        ExternalEngineKind::ClaudeCode,
+        fake_claude(&dir),
+    );
+    tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn finishes");
+
+    let text = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap();
+    let expected = "[mahcode: messages exchanged while another model was active in this session]\n\nUser: native question\n\nAssistant: native answer\n\n[end of catch-up]\n\ncontinue please";
+    let encoded = serde_json::to_string(expected).unwrap();
+    assert!(text.contains(&encoded), "catch-up block then prompt: {text}");
+    assert_eq!(text.matches("continue please").count(), 1, "prompt not duplicated: {text}");
 }

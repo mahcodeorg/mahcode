@@ -37,7 +37,7 @@ impl Database {
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();
         match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at
              FROM sessions WHERE id = ?1",
             params![id.0],
             session_from_row,
@@ -59,7 +59,7 @@ impl Database {
         let rows: Vec<SessionRecord> = match project_id {
             Some(pid) => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at
                      FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
@@ -67,7 +67,7 @@ impl Database {
             }
             None => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at
                      FROM sessions ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?
@@ -124,7 +124,8 @@ impl Database {
         let sql = format!(
             "SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
                     s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
-                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id
+                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id,
+                    s.external_model, s.external_synced_at
              FROM sessions s JOIN projects p ON p.id = s.project_id
              WHERE (?1 IS NULL OR instr(lower(s.id), ?1) > 0 OR instr(lower(coalesce(s.title, '')), ?1) > 0 OR instr(lower(p.path), ?1) > 0)
                AND (?2 IS NULL OR instr(lower(p.path), ?2) > 0)
@@ -154,7 +155,8 @@ impl Database {
              )
              SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
                     s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
-                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id
+                    s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id,
+                    s.external_model, s.external_synced_at
              FROM sessions s JOIN tree ON tree.id = s.id ORDER BY tree.depth, s.id",
         )?;
         let rows = statement.query_map(params![root.0], session_from_row)?;
@@ -285,6 +287,60 @@ impl Database {
             return Err(ServerError::NotFoundSession(id.to_string()));
         }
         Ok(())
+    }
+
+    /// Stamp the engine's established external identity: the model id under
+    /// which mahcode last established its context on this session.
+    pub(crate) fn establish_external_identity(
+        &self,
+        id: &SessionId,
+        model: &str,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET external_model = ?1, external_synced_at = ?2, updated_at = ?2 WHERE id = ?3",
+            params![model, Utc::now().timestamp_micros(), id.0],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Advance the external sync point to `at` (never backwards) without
+    /// changing the stored model or `updated_at`: used when engine-produced
+    /// messages are persisted after the turn's own stamp, so they are never
+    /// replayed back to the engine as catch-up, while native turns newer than
+    /// `at` still are.
+    pub(crate) fn touch_external_sync(&self, id: &SessionId, at: DateTime<Utc>) -> Result<(), ServerError> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE sessions SET external_synced_at = MAX(COALESCE(external_synced_at, 0), ?1) WHERE id = ?2",
+            params![at.timestamp_micros(), id.0],
+        )?;
+        Ok(())
+    }
+
+    /// The engine's established external identity for `id`: the model id
+    /// under which mahcode last established its context, and when.
+    pub(crate) fn external_identity_for(
+        &self,
+        id: &SessionId,
+    ) -> Result<Option<(String, DateTime<Utc>)>, ServerError> {
+        let conn = self.lock();
+        let row: Option<(Option<String>, Option<i64>)> = conn
+            .query_row(
+                "SELECT external_model, external_synced_at FROM sessions WHERE id = ?1",
+                params![id.0],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        match row {
+            Some((Some(model), Some(ts))) => {
+                Ok(timestamp_to_datetime(ts).ok().map(|when| (model, when)))
+            }
+            _ => Ok(None),
+        }
     }
 
     pub fn finish_session_run(

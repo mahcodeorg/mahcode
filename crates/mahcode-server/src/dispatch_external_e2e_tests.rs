@@ -72,6 +72,24 @@ fn fake_agy(dir: &TempDir) -> std::path::PathBuf {
     path
 }
 
+/// Fake engine for a single resumed prompt: answers once, exits on stdin EOF.
+fn fake_agy_single(dir: &TempDir) -> std::path::PathBuf {
+    let log = dir.path().join("stdin.log");
+    let step = |idx: usize, body: &str| {
+        format!(r#"{{"event":"step_update","step_update":{{"conversation_id":"{PARENT_CONV}","step_index":{idx},{body}}}}}"#)
+    };
+    let script = format!(
+        "#!/bin/sh\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{log}'\nprintf '%s\\n' '{{\"event\":\"init\",\"conversation_id\":\"{PARENT_CONV}\"}}'\nprintf '%s\\n' '{reply}'\nprintf '%s\\n' '{r1}'\nwhile read -r rest; do :; done\nexit 0\n",
+        log = log.display(),
+        reply = step(6, r#""state":"ACTIVE","step_type":"agent_response","text_delta":"Continued.""#),
+        r1 = r#"{"event":"result","result":{"status":"SUCCESS","response":"Continued."}}"#,
+    );
+    let path = dir.path().join("agy-single");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
 async fn next_matching(rx: &mut tokio::sync::broadcast::Receiver<SystemEvent>, pred: impl Fn(&SystemEvent) -> bool) -> SystemEvent {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -95,6 +113,8 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
         .unwrap();
     let session = Session::new("antigravity", "p", None);
     let session_id = state.db.insert_session(&session).unwrap();
+    // dispatch persists the raw user message before running the turn.
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "dispatch a subagent")).unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
     let mut rx = bus.subscribe();
 
@@ -139,6 +159,25 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
     let prompts: Vec<serde_json::Value> = stdin.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(prompts.len(), 2, "one process received both prompts");
     assert_eq!(prompts[0]["event"], "user");
+    // New AG conversation: the identity note leads the first message, with
+    // the session id but no (soon stale) model line.
+    let first = prompts[0]["message"]["content"].as_str().unwrap();
+    assert!(first.starts_with("You are running inside a mahcode session through the Antigravity CLI."), "{first}");
+    assert!(first.contains(&format!("mahcode session id: {session_id}")), "{first}");
+    assert!(!first.contains("Model:"), "{first}");
+    assert!(first.ends_with("dispatch a subagent"), "{first}");
+    // The model is recorded after the turn.
+    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "antigravity/default");
+    // mahcode's own persisted user message stays exactly what the user typed.
+    let users: Vec<String> = state
+        .db
+        .list_messages(&session_id)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.role == mahcode_core::Role::User)
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(users, vec!["dispatch a subagent".to_string()]);
     assert_eq!(prompts[1]["message"]["content"], "is it stuck?");
 
     let assistants: Vec<_> = state
@@ -163,4 +202,205 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
     assert_eq!(parent.opencode_session_id.as_deref(), Some(format!("agy:{PARENT_CONV}").as_str()));
     assert_eq!(state.db.get_session(&child_id).unwrap().unwrap().status, SessionStatus::Completed);
     assert!(!state.active_steers.read().unwrap().contains_key(&session_id));
+}
+
+/// A resumed `agy` conversation whose model changed between turns gets a
+/// byte-stable model-change marker in the first prompt, and after the turn
+/// the session's external identity is stamped so the NEXT turn gets no
+/// duplicate marker.
+#[tokio::test]
+async fn resumed_conversation_announces_a_model_change_exactly_once() {
+    let dir = TempDir::new().unwrap();
+    let (state, _bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session = Session::new("antigravity", "p", None);
+    let session_id = state.db.insert_session(&session).unwrap();
+    // Simulate a previous turn: the engine conversation exists and was
+    // established under the old model.
+    state
+        .db
+        .update_session_opencode_id(&session_id, &format!("agy:{PARENT_CONV}"))
+        .unwrap();
+    state
+        .db
+        .establish_external_identity(&session_id, "antigravity/gemini-old")
+        .unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+
+    let turn = tokio::spawn(run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "continue".into(),
+        Some("antigravity/gemini-new#high".into()),
+        ExternalEngineKind::Antigravity,
+        fake_agy_single(&dir),
+    ));
+    let stdin_now = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap_or_default();
+    tokio::time::timeout(Duration::from_secs(30), turn).await.unwrap_or_else(|_| panic!("turn hung; stdin so far: {stdin_now}")).unwrap();
+
+    let stdin = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap();
+    let prompt: serde_json::Value = serde_json::from_str(stdin.trim()).unwrap();
+    assert_eq!(
+        prompt["message"]["content"],
+        "[mahcode: the model for this session is now antigravity/gemini-new]\n\ncontinue",
+        "marker prefixes the first stdin message"
+    );
+    assert!(!stdin.contains("You are running inside a mahcode session"), "no identity note on resume");
+    assert!(stdin.contains("[mahcode: the model for this session is now antigravity/gemini-new]"), "model-change marker must reach the engine: {stdin}");
+    // The effort suffix never reaches the engine.
+    assert!(!stdin.contains("gemini-new-high"));
+
+    let identity = state.db.external_identity_for(&session_id).unwrap().unwrap();
+    assert_eq!(identity.0, "antigravity/gemini-new#high", "identity stamped under the requested id");
+
+    // After the stamp, the same model produces no catch-up (so the NEXT turn
+    // gets no duplicate marker) while a different model still does.
+    assert!(
+        crate::external_turn::resume_model_catch_up(&state, session_id, ExternalEngineKind::Antigravity, Some("antigravity/gemini-new#high")).is_none(),
+        "same model must not catch up again"
+    );
+    assert!(
+        crate::external_turn::resume_model_catch_up(&state, session_id, ExternalEngineKind::Antigravity, Some("antigravity/gemini-old")).is_some(),
+        "a different model still announces itself"
+    );
+}
+
+/// Resuming under the same model (effort suffix and case ignored) adds no
+/// marker: the engine receives exactly what the user typed.
+#[tokio::test]
+async fn resumed_conversation_with_the_same_model_gets_no_marker() {
+    let dir = TempDir::new().unwrap();
+    let (state, _bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("antigravity", "p", None)).unwrap();
+    state.db.update_session_opencode_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
+    state.db.establish_external_identity(&session_id, "antigravity/Gemini-Pro").unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+
+    let turn = run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "continue".into(),
+        Some("antigravity/gemini-pro#high".into()),
+        ExternalEngineKind::Antigravity,
+        fake_agy_single(&dir),
+    );
+    tokio::time::timeout(Duration::from_secs(30), turn).await.expect("turn finishes");
+
+    let stdin = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap();
+    let prompt: serde_json::Value = serde_json::from_str(stdin.trim()).unwrap();
+    assert_eq!(prompt["message"]["content"], "continue");
+    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "antigravity/gemini-pro#high");
+}
+
+/// A resumed `agy` session with a stored engine conversation and sync point:
+/// returns the state, session id and the record to resume with, after
+/// inserting `missed` (role, content) messages AFTER the sync point and the
+/// current prompt (persisted by dispatch before the turn runs).
+fn resumable_session(dir: &TempDir, stored_model: &str, missed: &[(mahcode_core::Role, &str)], prompt: &str) -> (AppState, SessionId, crate::db::SessionRecord) {
+    let (state, _bus) = test_state(dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("antigravity", "p", None)).unwrap();
+    state.db.update_session_opencode_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "already seen by agy")).unwrap();
+    std::thread::sleep(Duration::from_millis(2));
+    state.db.establish_external_identity(&session_id, stored_model).unwrap();
+    std::thread::sleep(Duration::from_millis(2));
+    for (role, content) in missed {
+        let message = match role {
+            mahcode_core::Role::User => mahcode_core::Message::user(session_id, *content),
+            _ => mahcode_core::Message::assistant(session_id, *content),
+        };
+        state.db.insert_message(&message).unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    state.db.insert_message(&mahcode_core::Message::user(session_id, prompt)).unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    (state, session_id, record)
+}
+
+async fn resume_agy(state: &AppState, session_id: SessionId, record: crate::db::SessionRecord, dir: &TempDir, prompt: &str, model: &str) -> String {
+    let turn = run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        prompt.into(),
+        Some(model.into()),
+        ExternalEngineKind::Antigravity,
+        fake_agy_single(dir),
+    );
+    tokio::time::timeout(Duration::from_secs(30), turn).await.expect("turn finishes");
+    let stdin = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap();
+    let prompt: serde_json::Value = serde_json::from_str(stdin.trim()).unwrap();
+    prompt["message"]["content"].as_str().unwrap().to_string()
+}
+
+/// Native turns exchanged after the engine's sync point are replayed once,
+/// in order, before the prompt; the prompt itself is not duplicated and
+/// mahcode's persisted messages are unchanged.
+#[tokio::test]
+async fn resumed_agy_conversation_catches_up_on_missed_native_turns() {
+    use mahcode_core::Role;
+    let dir = TempDir::new().unwrap();
+    let missed = [(Role::User, "native question"), (Role::Assistant, "native answer")];
+    let (state, session_id, record) = resumable_session(&dir, "antigravity/gemini-pro", &missed, "continue");
+    let before: Vec<_> = state.db.list_messages(&session_id).unwrap().into_iter().map(|m| (m.role, m.content)).collect();
+
+    let content = resume_agy(&state, session_id, record, &dir, "continue", "antigravity/gemini-pro").await;
+    assert_eq!(
+        content,
+        "[mahcode: messages exchanged while another model was active in this session]\n\nUser: native question\n\nAssistant: native answer\n\n[end of catch-up]\n\ncontinue"
+    );
+    assert!(!content.contains("already seen by agy"), "messages before the sync point are not replayed");
+
+    let after: Vec<_> = state.db.list_messages(&session_id).unwrap().into_iter().filter(|m| m.role == Role::User).map(|m| m.content).collect();
+    let before_users: Vec<_> = before.iter().filter(|(r, _)| *r == Role::User).map(|(_, c)| c.clone()).collect();
+    assert_eq!(after, before_users, "persisted user messages are unchanged");
+}
+
+/// Nothing exchanged since the sync point: stdin is exactly the prompt.
+#[tokio::test]
+async fn resumed_agy_conversation_without_missed_turns_gets_only_the_prompt() {
+    let dir = TempDir::new().unwrap();
+    let (state, session_id, record) = resumable_session(&dir, "antigravity/gemini-pro", &[], "continue");
+    assert_eq!(resume_agy(&state, session_id, record, &dir, "continue", "antigravity/gemini-pro").await, "continue");
+}
+
+/// Legacy rows without a sync point never get a catch-up.
+#[tokio::test]
+async fn resumed_agy_conversation_without_sync_point_gets_no_catch_up() {
+    use mahcode_core::Role;
+    let dir = TempDir::new().unwrap();
+    let missed = [(Role::User, "native question"), (Role::Assistant, "native answer")];
+    let (state, session_id, mut record) = resumable_session(&dir, "antigravity/gemini-pro", &missed, "continue");
+    record.external_synced_at = None;
+    assert_eq!(resume_agy(&state, session_id, record, &dir, "continue", "antigravity/gemini-pro").await, "continue");
+}
+
+/// Catch-up block first, then the model-change marker, then the prompt.
+#[tokio::test]
+async fn resumed_agy_catch_up_precedes_the_model_change_marker() {
+    use mahcode_core::Role;
+    let dir = TempDir::new().unwrap();
+    let missed = [(Role::User, "native question"), (Role::Assistant, "native answer")];
+    let (state, session_id, record) = resumable_session(&dir, "antigravity/gemini-old", &missed, "continue");
+    let content = resume_agy(&state, session_id, record, &dir, "continue", "antigravity/gemini-new").await;
+    assert_eq!(
+        content,
+        "[mahcode: messages exchanged while another model was active in this session]\n\nUser: native question\n\nAssistant: native answer\n\n[end of catch-up]\n\n[mahcode: the model for this session is now antigravity/gemini-new]\n\ncontinue"
+    );
 }

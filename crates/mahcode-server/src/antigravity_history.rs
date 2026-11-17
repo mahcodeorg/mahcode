@@ -356,6 +356,8 @@ pub fn sync_antigravity_history_from_path(
     let messages = db.list_messages(session_id)?;
     let users = match_turn_prompts(&turns, &messages);
     let mut synced_count = 0;
+    // Newest timestamp among engine messages inserted by this sync.
+    let mut newest_synced: Option<chrono::DateTime<chrono::Utc>> = None;
 
     for (turn, user_pos) in turns.into_iter().zip(users) {
         // A system-triggered continuation (a background task woke the model after
@@ -413,6 +415,7 @@ pub fn sync_antigravity_history_from_path(
                     assistant.created_at = key;
                     db.insert_message(&assistant)?;
                     synced_count += 1;
+                    newest_synced = newest_synced.max(Some(key));
                     let assistant_id = assistant.id;
                     for tc in turn.tool_calls {
                         let record = ToolCallRecord {
@@ -487,6 +490,7 @@ pub fn sync_antigravity_history_from_path(
                 assistant.created_at = key;
                 db.insert_message(&assistant)?;
                 synced_count += 1;
+                newest_synced = newest_synced.max(Some(key));
                 (assistant.id, Vec::new())
             }
         };
@@ -517,6 +521,13 @@ pub fn sync_antigravity_history_from_path(
         }
     }
 
+    // Engine-produced messages written after the turn's sync stamp (a
+    // self-woken reply) must not be replayed to the engine as catch-up.
+    // Advance only up to the newest synced engine message, never to "now":
+    // native turns made before a late sync must still be replayed.
+    if let Some(newest) = newest_synced {
+        let _ = db.touch_external_sync(session_id, newest);
+    }
     Ok(synced_count)
 }
 
@@ -585,6 +596,8 @@ pub fn read_antigravity_subagent_session_from_path(
         archived_at: None,
         ttl_seconds: None,
         automation_id: None,
+        external_model: None,
+        external_synced_at: None,
     })
 }
 

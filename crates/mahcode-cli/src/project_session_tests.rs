@@ -22,6 +22,8 @@ fn session(project: &str, parent: Option<SessionId>, minutes_ago: i64) -> Sessio
         archived_at: None,
         ttl_seconds: None,
         automation_id: None,
+        external_model: None,
+        external_synced_at: None,
     }
 }
 

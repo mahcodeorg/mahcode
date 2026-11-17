@@ -82,6 +82,100 @@ fn opening_legacy_database_migrates_and_persists_opencode_session_id() {
     );
 }
 
+#[test]
+fn opening_legacy_database_adds_external_identity_columns() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let path = temp_dir.path().join("legacy-external.sqlite");
+    let conn = rusqlite::Connection::open(&path).expect("legacy database opens");
+    conn.execute_batch(
+        "CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE sessions (
+             id TEXT PRIMARY KEY,
+             project_id TEXT NOT NULL,
+             parent_session_id TEXT,
+             agent TEXT NOT NULL,
+             title TEXT,
+             status TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL,
+             status_changed_at INTEGER
+         );",
+    )
+    .expect("legacy schema is created");
+    let session_id = SessionId::new();
+    conn.execute(
+        "INSERT INTO projects (id, path, name, created_at) VALUES ('p', '/tmp/ext', 'ext', 1)",
+        [],
+    )
+    .expect("legacy project inserts");
+    conn.execute(
+        "INSERT INTO sessions (id, project_id, agent, status, created_at, updated_at)
+         VALUES (?1, 'p', 'Code', 'idle', 1, 1)",
+        params![session_id.0],
+    )
+    .expect("legacy session inserts");
+    drop(conn);
+
+    let db = Database::open(&path).expect("legacy database migrates");
+    for column in ["external_model", "external_synced_at"] {
+        let present: bool = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = ?1)",
+                [column],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(present, "{column} column is added");
+    }
+    let record = db.get_session(&session_id).unwrap().unwrap();
+    assert!(record.external_model.is_none() && record.external_synced_at.is_none());
+    assert_eq!(db.external_identity_for(&session_id).unwrap(), None);
+
+    db.establish_external_identity(&session_id, "claude-code/opus")
+        .expect("identity stamps");
+    let identity = db
+        .external_identity_for(&session_id)
+        .unwrap()
+        .expect("identity is readable");
+    assert_eq!(identity.0, "claude-code/opus");
+    drop(db);
+
+    let reopened = Database::open(&path).expect("migrated database reopens");
+    let identity = reopened
+        .external_identity_for(&session_id)
+        .unwrap()
+        .expect("stamped identity survives reopen");
+    assert_eq!(identity.0, "claude-code/opus");
+}
+
+#[test]
+fn touch_external_sync_only_moves_forward() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let db = Database::open(temp_dir.path().join("touch.sqlite")).expect("database opens");
+    db.insert_project(&ProjectRecord { id: "p".into(), path: "/tmp/touch".into(), name: "touch".into(), created_at: Utc::now() })
+        .expect("project inserts");
+    let session_id = db.insert_session(&mahcode_core::Session::new("Code", "p", None)).expect("session inserts");
+    let synced = |db: &Database| db.get_session(&session_id).unwrap().unwrap().external_synced_at;
+    let t1 = Utc::now() - chrono::Duration::minutes(10);
+    let t2 = t1 + chrono::Duration::minutes(5);
+
+    // Legacy NULL: the first touch sets it.
+    db.touch_external_sync(&session_id, t2).unwrap();
+    assert_eq!(synced(&db).map(|t| t.timestamp_micros()), Some(t2.timestamp_micros()));
+    // An older engine message never moves the sync point back.
+    db.touch_external_sync(&session_id, t1).unwrap();
+    assert_eq!(synced(&db).map(|t| t.timestamp_micros()), Some(t2.timestamp_micros()));
+    // A newer one moves it forward, without touching the stored model.
+    let t3 = t2 + chrono::Duration::minutes(1);
+    db.touch_external_sync(&session_id, t3).unwrap();
+    let record = db.get_session(&session_id).unwrap().unwrap();
+    assert_eq!(record.external_synced_at.map(|t| t.timestamp_micros()), Some(t3.timestamp_micros()));
+    assert!(record.external_model.is_none());
+}
+
 fn assert_native_opencode_session_id(id: &str) {
     assert!(id.starts_with("ses_"));
     let suffix = &id["ses_".len()..];
