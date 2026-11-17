@@ -905,3 +905,52 @@ async fn second_turn_reconstructs_tool_calls_and_results_in_history() {
         "expected reconstructed tool_results with call_id in Turn 2 history, got: {turn2_msgs:?}"
     );
 }
+
+/// Regression: a turn started without a per-message model (MCP / API
+/// `send_message`) must use the session's selected model, not fall back to
+/// `default_model` and overwrite the session's choice.
+#[tokio::test]
+async fn turn_without_message_model_uses_session_selected_model() {
+    let Fixture { mut state, session_id, .. } = fixture();
+    state.models.insert(
+        "opencode-go/glm-5.3-flash".to_string(),
+        crate::routes::ConfiguredModel { name: None, context_window_tokens: None },
+    );
+    state
+        .db
+        .update_session_selected_model(&session_id, Some("opencode-go/glm-5.3-flash#high"))
+        .expect("selected model saved");
+    let provider = Arc::new(ScriptedProvider::new(vec![vec![
+        StreamChunk::Content("ok".to_string()),
+        StreamChunk::Done(None),
+    ]]));
+    state.provider = Some(provider.clone());
+
+    dispatch_turn(state.clone(), session_id, "hi".to_string(), None).await;
+
+    assert_eq!(provider.requests()[0].model, "glm-5.3-flash");
+    let session = state.db.get_session(&session_id).expect("loads").expect("exists");
+    assert_eq!(session.selected_model.as_deref(), Some("opencode-go/glm-5.3-flash#high"));
+}
+
+/// `/compact` on an external-engine session must not run mahcode's summariser
+/// against the engine's `cli://` endpoint (it failed with an HTTP builder
+/// error); Antigravity gets a clear unsupported message instead.
+#[tokio::test]
+async fn compact_on_antigravity_session_reports_unsupported() {
+    let Fixture { state, bus, session_id, .. } = fixture();
+    let mut rx = bus.subscribe();
+    state
+        .db
+        .update_session_selected_model(&session_id, Some("antigravity/gemini-4-hydrogen-high"))
+        .expect("selected model saved");
+
+    crate::dispatch_compact::dispatch_compact(state.clone(), session_id, None).await;
+
+    let events = collect_events(&mut rx).await;
+    assert!(
+        events.iter().any(|e| matches!(e, SystemEvent::ErrorOccurred { message, .. } if message.contains("manages its own context"))),
+        "expected an unsupported-compaction error, got: {events:?}"
+    );
+    assert!(!events.iter().any(|e| matches!(e, SystemEvent::ErrorOccurred { message, .. } if message.contains("builder error"))));
+}

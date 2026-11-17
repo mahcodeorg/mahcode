@@ -414,7 +414,11 @@ pub(crate) async fn dispatch_turn_locked(
     // Keep the user's input in the transcript even when model configuration
     // is invalid. A later send then sees this unanswered message as part of
     // the conversation history.
-    let selected_model_id = match resolve_configured_model(&state, model.as_deref()) {
+    // The session's selected model applies when the message carries no
+    // override; only a session without one falls back to `default_model`.
+    // (Using only the per-message model silently routed MCP/API-started turns
+    // to the default model and overwrote the session's choice.)
+    let selected_model_id = match resolve_configured_model(&state, requested_model.as_deref()) {
         Ok(id) => {
             let _ = state.db.update_session_selected_model(&session_id, Some(&id));
             id
@@ -530,6 +534,12 @@ pub(crate) async fn dispatch_turn_locked(
 
     // --- 8. Provider + context assembler ------------------------------------
     let provider = resolve_provider_for_model(&state, &base_model_id);
+    tracing::info!(
+        %session_id,
+        model = %base_model_id,
+        endpoint = %state.discovered_model(&base_model_id).map(|m| m.base_url).unwrap_or_else(|| "default provider".to_string()),
+        "native turn model resolved"
+    );
     let opencode_session_id = session_record.opencode_session_id.clone();
     let normalized_model = base_model_id
         .split_once('/')

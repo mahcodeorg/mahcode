@@ -61,6 +61,31 @@ async fn wait_for_watchdog_compact_change(
 /// start from the compacted checkpoint while the user's visual scrollback
 /// history remains intact), and emits compaction start and completion events.
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
+    // External engines own their context: mahcode's summariser would call a
+    // non-HTTP `cli://` endpoint and fail. Claude Code compacts itself when
+    // sent `/compact`; Antigravity has no manual compaction.
+    if let Ok(Some(record)) = state.db.get_session(&session_id) {
+        let engine = crate::dispatch_external::detect_external_engine(
+            model.as_deref(),
+            &record.agent,
+            record.selected_model.as_deref(),
+        );
+        match engine {
+            Some(crate::dispatch_external::ExternalEngineKind::ClaudeCode) => {
+                crate::dispatch::dispatch_turn(state, session_id, "/compact".to_string(), model).await;
+                return;
+            }
+            Some(_) => {
+                publish_error(
+                    &state.event_bus,
+                    session_id,
+                    "This engine manages its own context; manual /compact is only supported for native and Claude Code sessions.".to_string(),
+                );
+                return;
+            }
+            None => {}
+        }
+    }
     let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
     let lock = state.db.turn_lock(session_id);
     let _guard = lock.lock().await;
