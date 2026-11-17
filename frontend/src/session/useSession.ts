@@ -64,6 +64,16 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
         return;
       }
       if (message.kind === 'pong') return;
+      // Antigravity self-woke reply landed in the transcript: refresh history
+      // for the current session the same way initial load does.
+      if (
+        message.kind === 'event' &&
+        message.type === 'session_history_changed' &&
+        message.session_id === sessionId
+      ) {
+        load();
+        return;
+      }
       if (bufferRef.current) bufferRef.current.push(message);
       else dispatch({ type: 'server', message, now: Date.now() });
     });

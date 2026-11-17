@@ -288,7 +288,8 @@ export type SystemEvent =
   | { type: 'process_started'; session_id: Uuid; process: BackgroundProcess }
   /** `tail` is the last ≤ 4 KB of the log: replace, never append. */
   | { type: 'process_output'; session_id: Uuid; process_id: string; tail: string }
-  | { type: 'process_finished'; session_id: Uuid; process: BackgroundProcess };
+  | { type: 'process_finished'; session_id: Uuid; process: BackgroundProcess }
+  | { type: 'session_history_changed'; session_id: Uuid };
 
 export type SystemEventType = SystemEvent['type'];
 

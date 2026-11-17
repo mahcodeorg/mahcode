@@ -355,6 +355,13 @@ pub enum SystemEvent {
         /// Final record.
         process: BackgroundProcess,
     },
+    /// The Antigravity transcript of a session grew since the last poll: the
+    /// followup watcher synced new assistant messages (a self-woken AG reply)
+    /// into the history. Clients should refetch messages for the session.
+    SessionHistoryChanged {
+        /// Session whose history changed.
+        session_id: SessionId,
+    },
 }
 
 // ---------------------------------------------------------------------------

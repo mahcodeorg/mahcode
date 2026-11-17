@@ -18,7 +18,7 @@ use std::time::Instant;
 
 use mahcode_agent::runner::{CancellationToken, SteerInput};
 use mahcode_agent::SkillRegistry;
-use mahcode_core::{SessionId, SessionStatus, SystemEvent};
+use mahcode_core::{ProcessEngine, ProcessHost, SessionId, SessionStatus, SystemEvent};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::AppState;
@@ -28,6 +28,8 @@ pub use crate::external_stream::{
 };
 use crate::external_events::TurnState;
 use crate::external_turn::{build_command, elapsed_ms};
+
+use crate::antigravity_followup::spawn_followup_watcher;
 
 /// Supported external CLI autonomous engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,6 +245,7 @@ pub(crate) async fn run_external_turn(
     let start_time = Instant::now();
 
     let conversation_id = existing_conversation(&session_record, engine);
+    let conversation_id_for_watcher = conversation_id.clone();
     let first_prompt = if conversation_id.is_none() {
         prompt_with_history(&state, session_id, &user_prompt)
     } else {
@@ -360,6 +363,20 @@ pub(crate) async fn run_external_turn(
     set_status(&state, session_id, status, Some(outcome));
     tracing::info!(%session_id, duration_ms = elapsed_ms(start_time), outcome, "external engine turn finished");
     clean_up_active_controls(&state, session_id);
+
+    // After an Antigravity turn ends, keep tailing its transcript so a
+    // self-woken reply (a background task finished) surfaces live in the
+    // session instead of waiting for the next reopen.
+    if engine == ExternalEngineKind::Antigravity
+        && let Some(conv_id) = &conversation_id_for_watcher
+        && state
+            .processes
+            .list(session_id)
+            .iter()
+            .any(|p| p.engine == ProcessEngine::Antigravity && p.is_running())
+    {
+        spawn_followup_watcher(state.clone(), session_id, conv_id.clone());
+    }
 
     if let Some((steer_id, content, acknowledgment)) = deferred_steer {
         let _ = acknowledgment.send(true);

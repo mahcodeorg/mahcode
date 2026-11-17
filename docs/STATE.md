@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 4b).
+**Working tree:** clean on `main` (Phase 12 Unit 4c).
 **Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -38,6 +38,12 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.4c — Antigravity post-turn follow-up watcher
+- `antigravity_followup.rs`: after an AG turn ends with running AG processes, one watcher per session tails `transcript_full.jsonl` (2 s poll, byte offset + partial-line remainder, 2 h cap), applies task completions / restart notices to the registry, runs the idempotent history sync and publishes new `SystemEvent::SessionHistoryChanged`; skips ticks while a mahcode turn runs; exits when no AG process runs and 3 idle ticks.
+- Web `useSession` reloads messages on `session_history_changed` → AG self-woken replies appear live.
+- Implemented by a mahcode GLM-5.3-Flash session; manager fixed transcript path being passed as conversation id (would mis-key synced tool-call ids) by carrying `conv_id` in `FollowupConfig`.
+- Gates: clippy clean, 1908 Rust tests, vitest 543, tsc clean, no `.rs` > 1000.
 
 ### Unit 12.4b — Antigravity history keeps self-woken continuations
 - Root cause: transcript sync grouped every step after a USER_INPUT into one turn; when AG woke itself after a background task (`SYSTEM_MESSAGE sender=<conv>/task-N`) the continuation's assistant text was merged into a turn whose message already existed and was dropped (e.g. "All deployed everywhere").
