@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 2b).
-**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 65 files / 510 tests pass · all `.rs` files < 1,000 lines.
+**Working tree:** clean on `main` (Phase 12 Unit 3).
+**Latest gates (2026-11-16):** `cargo check --workspace` clean · `cargo test --workspace` pass (`mahcode-provider` has a pre-existing global-registry test race; passes with `--test-threads=1`) · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · frontend vitest 71 files / 543 tests pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,12 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-16)
+
+### Unit 12.3 — Background processes UI (web)
+- Overview card section "Background processes" (`ProcessesSection.tsx`): running-first rows with status glyph, mono command, live elapsed / `exit N · dur`, engine icon (AG / Claude Code), last log line (ANSI + `\r` progress stripped); ≤5 rows + "See all".
+- Log drawer (`processes/ProcessLogPanel.tsx`/`ProcessLogViewer.tsx`): 64 KB tail, throttled live refetch (≤1/s), stick-to-bottom, copy, kill (confirm, 409 surfaced) when `killable && running`, Esc/focus restore.
+- `useSessionProcesses` (GET + `process_*` events, reconnect/visibility refetch) over pure `processModel.ts`; activity line shows "N background processes running" when idle; tool-row chip links a call to its process.
+- Gates: vitest 71 files / 543 tests, `tsc -p tsconfig.app.json` clean (note: `tsc -p .` checks nothing — root tsconfig has `files: []`), `npm run build` ok.
 
 ### Unit 12.2b — Background processes survive daemon restart
 - `background:true` writes stdout/stderr straight to the registry log file (no pipes → no SIGPIPE on daemon exit); `watch_log` streams it; waiter finishes once leader + group are gone.

@@ -148,3 +148,42 @@ describe('deriveActivity', () => {
     });
   });
 });
+
+describe('background process activity', () => {
+  const bp = (id: string, status: 'running' | 'exited', startedAt: number, command = `cmd ${id}`) => ({
+    id,
+    session_id: SID,
+    engine: 'native' as const,
+    command,
+    cwd: null,
+    status,
+    exit_code: status === 'exited' ? 0 : null,
+    pid: 1,
+    started_at: new Date(startedAt).toISOString(),
+    ended_at: null,
+    log_path: '/l',
+    killable: true,
+    detached: false,
+    tool_call_id: null,
+  });
+
+  it('is null when idle without running processes', () => {
+    expect(deriveActivity(source(), false, T0)).toBeNull();
+    expect(deriveActivity(source({ processes: [bp('a', 'exited', T0)] }), false, T0)).toBeNull();
+  });
+
+  it('reports running processes with the newest command while idle', () => {
+    const activity = deriveActivity(
+      source({ processes: [bp('a', 'running', T0, 'npm run dev'), bp('b', 'running', T0 + 5000, 'cargo watch\n-x test'), bp('c', 'exited', T0 + 9000)] }),
+      false,
+      T0 + 10_000,
+    );
+    expect(activity).toEqual({ kind: 'background', label: '2 background processes running', detail: 'cargo watch', since: T0 + 5000 });
+    expect(deriveActivity(source({ processes: [bp('a', 'running', T0)] }), false, T0)!.label).toBe('1 background process running');
+  });
+
+  it('turn activity wins while a turn runs', () => {
+    const activity = deriveActivity(source({ processes: [bp('a', 'running', T0)] }), true, T0 + 1000);
+    expect(activity?.kind).not.toBe('background');
+  });
+});

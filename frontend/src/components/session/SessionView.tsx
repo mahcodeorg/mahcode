@@ -7,6 +7,7 @@ import { contextView } from '../../session/telemetry';
 import { ChildEventLog } from '../../session/childEventLog';
 import { useSession } from '../../session/useSession';
 import { useSessionTelemetry } from '../../session/useSessionTelemetry';
+import { useSessionProcesses } from '../../session/useSessionProcesses';
 import type { AuthView } from '../../session/useAuthState';
 import { AuthNotice } from '../servers/AuthNotice';
 import { Popover } from '../ui/Popover';
@@ -25,6 +26,8 @@ import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
+import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
+import { ProcessLogViewer } from './processes/ProcessLogViewer';
 import { OpenChildContext, type ChildRef } from './tools/subagent';
 import { Transcript } from './Transcript';
 import { parseModelEffort } from '../../lib/models';
@@ -147,6 +150,16 @@ export function SessionView({
   const modelWindow = modelInfo?.contextWindowTokens ?? null;
   const view = useMemo(() => contextView(state.lastInputTokens, modelWindow, live.compaction), [state.lastInputTokens, modelWindow, live.compaction]);
 
+  const processes = useSessionProcesses({ api, socket, sessionId });
+  const [openProcessId, setOpenProcessId] = useState<string | null>(null);
+  useEffect(() => setOpenProcessId(null), [sessionId]);
+  const closeProcess = useCallback(() => setOpenProcessId(null), []);
+  const processLinks = useMemo<ProcessLinks>(() => {
+    const byCall = new Map(processes.list.filter((p) => p.tool_call_id).map((p) => [p.tool_call_id as string, p]));
+    return { byCallId: (callId) => byCall.get(callId), open: setOpenProcessId };
+  }, [processes.list]);
+  const openProcess = processes.list.find((p) => p.id === openProcessId) ?? null;
+
   const columnRef = useRef<HTMLDivElement>(null);
   const overview = useSessionOverview({
     api,
@@ -159,6 +172,8 @@ export function SessionView({
     context: view,
     columnRef,
     onOpenChild: openFromMain,
+    processes,
+    onOpenProcess: setOpenProcessId,
   });
 
   const rename = useCallback(
@@ -281,6 +296,7 @@ export function SessionView({
       <div className="flex min-w-0 flex-1 flex-col">
       <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col">
         <OpenChildContext.Provider value={openFromMain}>
+          <ProcessLinkContext.Provider value={processLinks}>
           <Transcript
             items={state.items}
             running={state.running}
@@ -288,8 +304,9 @@ export function SessionView({
             loaded={state.loaded}
             footer={hasPrompts ? prompts : undefined}
             insetRight={overview.inset}
-            activity={state}
+            activity={processes.list.length > 0 ? { ...state, processes: processes.list } : state}
           />
+          </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
         {overview.floating}
       </div>
@@ -327,6 +344,16 @@ export function SessionView({
         </Popover>
       )}
       {overlay}
+      {openProcess && (
+        <ProcessLogViewer
+          key={openProcess.id}
+          api={api}
+          process={openProcess}
+          tail={processes.tails[openProcess.id]}
+          onClose={closeProcess}
+          onUpdate={processes.upsert}
+        />
+      )}
       {dialog === 'help' && <HelpSheet onClose={() => setDialog(null)} />}
       {dialog === 'rename' && <RenameSheet initial={title} onClose={() => setDialog(null)} onRename={(next) => rename(next).then(() => undefined)} />}
       {dialog === 'delete' && (

@@ -49,6 +49,19 @@ describe('ActivityLine', () => {
     expect(renderToStaticMarkup(<ActivityLine source={source()} running={false} />)).toBe('');
   });
 
+  it('shows running background processes while the turn is idle', () => {
+    const process = {
+      id: 'bp_1', session_id: 's', engine: 'native' as const, command: 'npm run dev', cwd: null, status: 'running' as const,
+      exit_code: null, pid: 1, started_at: new Date(NOW - 372_000).toISOString(), ended_at: null, log_path: '/l',
+      killable: true, detached: false, tool_call_id: null,
+    };
+    const html = renderToStaticMarkup(<ActivityLine source={source({ processes: [process] })} running={false} />);
+    expect(html).toContain('data-kind="background"');
+    expect(html).toContain('1 background process running · npm run dev');
+    expect(html).toContain('6m 12s');
+    expect(html).not.toContain('shimmer-text');
+  });
+
   it('is pinned after the last transcript item while running', () => {
     const phase = { kind: 'preparing' as const, since: NOW - 40_000, callId: 'w', tool: 'Write' };
     const items: TranscriptItem[] = [{ ...runningBash, tools: [] }];

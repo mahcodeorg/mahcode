@@ -10,6 +10,7 @@ import { ContextRing } from '../TelemetryChip';
 import type { ChildRef } from '../tools/subagent';
 import { STATUS_TEXT, SubagentGlyph } from '../tools/SubagentRow';
 import { McpSection } from './McpSection';
+import { ProcessesSection, type ProcessesOverview } from './ProcessesSection';
 import { QuotaSection } from './QuotaSection';
 import { DiffMeta, OverviewRow } from './parts';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
@@ -25,6 +26,8 @@ export interface OverviewData {
   selectedModel: string | null;
   /** Quota state from `useQuota`; null when polling is disabled. */
   quota: { provider?: QuotaProvider; snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
+  /** Background processes (`useSessionProcesses`); the section hides when empty. */
+  processes?: ProcessesOverview;
 }
 
 const headerButton =
@@ -60,7 +63,7 @@ function SubagentList({ entries, onOpen }: { entries: SubagentEntry[]; onOpen: (
 }
 
 /**
- * Session Overview: edits, subagents, MCP servers and a model/context footer.
+ * Session Overview: edits, subagents, background processes, MCP servers and a model/context footer.
  * `floating` is the gutter card (with collapse + ⋮ menu); `popover` is the body
  * of the header popover / phone sheet.
  */
@@ -146,6 +149,7 @@ export function OverviewCard({
           expanded={subagents.length > 0 ? agentsOpen : undefined}
         />
         {agentsOpen && subagents.length > 0 && <SubagentList entries={subagents} onOpen={onOpenChild} />}
+        {data.processes && <ProcessesSection data={data.processes} />}
         <div className="mx-2.5 my-1 h-px bg-border/70" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
         {quota && (

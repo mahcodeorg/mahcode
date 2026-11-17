@@ -3,9 +3,10 @@
 // session view state into one quiet status line (the web counterpart of the
 // TUI's `▪▪▪ thinking…` running indicator).
 
-import type { SystemEvent } from '../api/types';
+import type { BackgroundProcess, SystemEvent } from '../api/types';
 import { summarizeToolArgs } from '../lib/format';
 import { quietLabel } from '../components/session/tools/labels';
+import { commandLabel, runningProcesses } from './processModel';
 import { SUBAGENT_TOOLS, type SessionViewState, type StreamPhase, type ToolCard } from './state';
 
 /** No event for this long (and nothing long-running in flight) reads as "quiet". */
@@ -22,7 +23,8 @@ export type ActivityKind =
   | 'thinking'
   | 'writing'
   | 'quiet'
-  | 'working';
+  | 'working'
+  | 'background';
 
 export interface Activity {
   kind: ActivityKind;
@@ -39,7 +41,10 @@ export interface Activity {
 export type ActivitySource = Pick<
   SessionViewState,
   'items' | 'phase' | 'lastEventAt' | 'turnStartedAt' | 'retry' | 'permissions' | 'question' | 'compacting' | 'subagents'
->;
+> & {
+  /** Background processes of the session; reported while no turn runs. */
+  processes?: BackgroundProcess[];
+};
 
 /** Phase after `event`; `null` once the turn is no longer running. */
 export function nextPhase(phase: StreamPhase | null, event: SystemEvent, running: boolean, now: number): StreamPhase | null {
@@ -155,14 +160,31 @@ function backgroundSubagents(source: ActivitySource): Activity | null {
   return { kind: 'subagent', label, since: Number.isFinite(since) ? since : null };
 }
 
+/** `N background processes running · <newest command>` for an idle session. */
+export function backgroundProcessActivity(processes: BackgroundProcess[] | undefined): Activity | null {
+  const running = runningProcesses(processes ?? []);
+  const newest = running[0];
+  if (!newest) return null;
+  const label = running.length === 1 ? '1 background process running' : `${running.length} background processes running`;
+  const command = commandLabel(newest.command);
+  const started = Date.parse(newest.started_at);
+  return {
+    kind: 'background',
+    label,
+    detail: command.length > 72 ? `${command.slice(0, 71)}…` : command,
+    since: Number.isNaN(started) ? null : started,
+  };
+}
+
 /**
- * The single activity line for a running turn, or `null` when idle. Priority:
+ * The single activity line for a running turn (or, when idle, for running
+ * background processes), otherwise `null`. Priority:
  * blocked on the user, compaction, retry, running tools/subagents, a tool call
  * being generated, then the stream phase, with a "quiet" fallback when the
  * model has sent nothing for `QUIET_AFTER_MS`.
  */
 export function deriveActivity(source: ActivitySource, running: boolean, now: number): Activity | null {
-  if (!running) return null;
+  if (!running) return backgroundProcessActivity(source.processes);
   const { phase } = source;
   const lastAt = source.lastEventAt ?? source.turnStartedAt;
 

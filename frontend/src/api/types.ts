@@ -148,6 +148,38 @@ export interface QuestionOption {
 }
 
 // ---------------------------------------------------------------------------
+// Background processes (crates/mahcode-core; docs/background-processes.md)
+// ---------------------------------------------------------------------------
+
+export type ProcessEngine = 'native' | 'antigravity' | 'claude_code';
+export type ProcessStatus = 'running' | 'exited' | 'killed' | 'lost';
+
+/** A long-running command an agent started (native shell or an engine's background task). */
+export interface BackgroundProcess {
+  id: string;
+  session_id: Uuid;
+  engine: ProcessEngine;
+  command: string;
+  cwd: string | null;
+  status: ProcessStatus;
+  exit_code: number | null;
+  pid: number | null;
+  started_at: Timestamp;
+  ended_at: Timestamp | null;
+  log_path: string;
+  killable: boolean;
+  detached: boolean;
+  /** Tool call that started it (links the transcript card to the panel row). */
+  tool_call_id: string | null;
+}
+
+/** `GET /api/processes/{id}/log` */
+export interface ProcessLogResponse {
+  text: string;
+  truncated: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // SystemEvent (internally tagged by `type`, snake_case)
 // ---------------------------------------------------------------------------
 
@@ -252,7 +284,11 @@ export type SystemEvent =
       pinned_at: Timestamp | null;
       archived_at: Timestamp | null;
     }
-  | { type: 'session_deleted'; session_id: Uuid };
+  | { type: 'session_deleted'; session_id: Uuid }
+  | { type: 'process_started'; session_id: Uuid; process: BackgroundProcess }
+  /** `tail` is the last ≤ 4 KB of the log: replace, never append. */
+  | { type: 'process_output'; session_id: Uuid; process_id: string; tail: string }
+  | { type: 'process_finished'; session_id: Uuid; process: BackgroundProcess };
 
 export type SystemEventType = SystemEvent['type'];
 

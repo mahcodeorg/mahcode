@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { prettyJson } from '../../../lib/format';
 import type { ToolCard as ToolCardState } from '../../../session/state';
 import { Spinner } from '../../ui/primitives';
+import { ProcessChip } from '../processes/ProcessChip';
 import { quietLabel } from './labels';
 import { OutputSection, Section } from './parts';
 
@@ -32,33 +33,36 @@ export function QuietToolRow({
 
   return (
     <div className="quiet-tool" data-tool={card.name}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        title={card.name}
-        className={clsx(
-          'group flex min-h-[24px] w-full max-w-full items-center gap-1.5 rounded py-0.5 text-left text-xs leading-5 touch:min-h-[32px]',
-          card.isError ? 'text-danger/90' : 'text-muted hover:text-fg',
-        )}
-      >
-        <span className="flex w-3.5 shrink-0 justify-center">
-          <QuietGlyph card={card} />
-        </span>
-        <span className="shrink-0 font-medium">{label.verb}</span>
-        {label.subject && (
-          <span className={clsx('min-w-0 truncate', label.mono && 'font-mono text-[11.5px]', !card.isError && 'text-faint group-hover:text-muted')}>
-            {label.subject}
-          </span>
-        )}
-        <ChevronRight
+      <div className="flex max-w-full items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          title={card.name}
           className={clsx(
-            'h-3 w-3 shrink-0 text-faint opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100',
-            open && 'rotate-90 opacity-100',
+            'group flex min-h-[24px] min-w-0 flex-1 items-center gap-1.5 rounded py-0.5 text-left text-xs leading-5 touch:min-h-[32px]',
+            card.isError ? 'text-danger/90' : 'text-muted hover:text-fg',
           )}
-          aria-hidden
-        />
-      </button>
+        >
+          <span className="flex w-3.5 shrink-0 justify-center">
+            <QuietGlyph card={card} />
+          </span>
+          <span className="shrink-0 font-medium">{label.verb}</span>
+          {label.subject && (
+            <span className={clsx('min-w-0 truncate', label.mono && 'font-mono text-[11.5px]', !card.isError && 'text-faint group-hover:text-muted')}>
+              {label.subject}
+            </span>
+          )}
+          <ChevronRight
+            className={clsx(
+              'h-3 w-3 shrink-0 text-faint opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100',
+              open && 'rotate-90 opacity-100',
+            )}
+            aria-hidden
+          />
+        </button>
+        <ProcessChip callId={card.callId} />
+      </div>
       {open && (
         <div className="mb-2 ml-[7px] mt-1 space-y-2.5 border-l-2 border-border pl-4">
           {command !== null ? (

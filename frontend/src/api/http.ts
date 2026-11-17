@@ -23,6 +23,7 @@ import type {
   AgentEntry,
   AntigravityQuotaSnapshot,
   AttachmentRecord,
+  BackgroundProcess,
   CancelResponse,
   CreateProjectRequest,
   CreateSessionRequest,
@@ -30,6 +31,7 @@ import type {
   McpServerStatus,
   MessageRecord,
   ModelInfo,
+  ProcessLogResponse,
   ProjectRecord,
   RelayDevice,
   SessionRecord,
@@ -206,6 +208,21 @@ export class ApiClient {
   listSessionMcp(sessionId: string, mode: McpReadMode = 'cached'): Promise<McpServerStatus[]> {
     const query = mode === 'refresh' ? '?refresh=1' : mode === 'auto' ? '?auto=1' : '';
     return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/mcp${query}`, undefined, 60_000);
+  }
+
+  /** Background processes started in the session, newest first. */
+  listSessionProcesses(sessionId: string): Promise<BackgroundProcess[]> {
+    return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/processes`);
+  }
+
+  /** The last `tailBytes` of a background process log. */
+  getProcessLog(id: string, tailBytes = 65_536): Promise<ProcessLogResponse> {
+    return this.request('GET', `/api/processes/${encodeURIComponent(id)}/log?tail_bytes=${tailBytes}`, undefined, 30_000);
+  }
+
+  /** Stops a native background process (409 when not killable or not running). */
+  killProcess(id: string): Promise<BackgroundProcess> {
+    return this.request('POST', `/api/processes/${encodeURIComponent(id)}/kill`, undefined, 30_000);
   }
 
   listModels(): Promise<ModelInfo[]> {

@@ -8,16 +8,17 @@ import { useNow } from './tools/SubagentRow';
  * agent is doing right now (`Thinking… 12s`, `Running Bash · cargo test… 1m 03s`).
  */
 export function ActivityLine({ source, running }: { source: ActivitySource; running: boolean }) {
-  const now = useNow(running);
+  const now = useNow(running || (source.processes ?? []).some((p) => p.status === 'running'));
   const activity = deriveActivity(source, running, now);
   if (!activity) return null;
   const quiet = activity.kind === 'quiet';
+  const background = activity.kind === 'background';
   const elapsed = activity.since !== null ? formatDuration(now - activity.since) : null;
-  const text = `${activity.label}${activity.detail ? ` · ${activity.detail}` : ''}…`;
+  const text = `${activity.label}${activity.detail ? ` · ${activity.detail}` : ''}${background ? '' : '…'}`;
   return (
     <div data-testid="activity-line" data-kind={activity.kind} className="mt-5 flex min-w-0 items-center gap-2 text-[13px] leading-5 text-muted">
       <span aria-hidden className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', quiet ? 'bg-faint' : 'pulse-dot bg-accent')} />
-      <span role="status" className={clsx('min-w-0 truncate', !quiet && 'shimmer-text')}>
+      <span role="status" className={clsx('min-w-0 truncate', !quiet && !background && 'shimmer-text')}>
         {text}
       </span>
       {(elapsed !== null || activity.tokens !== undefined) && (

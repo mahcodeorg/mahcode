@@ -22,6 +22,7 @@ import type { ChildRef } from '../tools/subagent';
 import { OverviewCard, type OverviewData } from './OverviewCard';
 import { useQuota } from '../../../session/useQuota';
 import type { MahcodeSocket } from '../../../api/ws';
+import type { BackgroundProcess } from '../../../api/types';
 
 function storage(): Storage | null {
   try {
@@ -72,6 +73,8 @@ export function useSessionOverview({
   context,
   columnRef,
   onOpenChild,
+  processes,
+  onOpenProcess,
 }: {
   api: ApiClient;
   /** WebSocket for reconnect-triggered quota refetches. */
@@ -85,6 +88,9 @@ export function useSessionOverview({
   context: ContextView;
   columnRef: RefObject<HTMLElement>;
   onOpenChild: (ref: ChildRef) => void;
+  /** Background processes of the session (`useSessionProcesses`). */
+  processes?: { list: BackgroundProcess[]; tails: Record<string, string> };
+  onOpenProcess?: (processId: string) => void;
 }) {
   const width = useWidth(columnRef);
   const mode = width > 0 ? overviewMode(width) : 'popover';
@@ -98,6 +104,13 @@ export function useSessionOverview({
 
   const changes = useMemo(() => sessionChanges(items), [items]);
   const subagents = useMemo(() => subagentEntries(items), [items]);
+  const openProcess = useCallback(
+    (id: string) => {
+      setPopoverOpen(false);
+      onOpenProcess?.(id);
+    },
+    [onOpenProcess],
+  );
   const data: OverviewData = {
     changes,
     subagents,
@@ -108,8 +121,9 @@ export function useSessionOverview({
     quota: quota.state.provider
       ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
       : null,
+    processes: processes && onOpenProcess ? { list: processes.list, tails: processes.tails, onOpen: openProcess } : undefined,
   };
-  const running = subagents.some((s) => s.state === 'running');
+  const running = subagents.some((s) => s.state === 'running') || (processes?.list ?? []).some((p) => p.status === 'running');
   const mcpFailed = (mcp.data ?? []).some((s) => mcpRow(s).kind === 'failed');
 
   const setCollapsedPersist = useCallback((next: boolean) => {
