@@ -102,6 +102,12 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         description: "Exit the harness",
         prefill_on_enter: false,
     },
+    CommandSuggestion {
+        command: "/navigation",
+        aliases: &["/nav", "/sidebar"],
+        description: "Toggle navigation sidebar (on/off)",
+        prefill_on_enter: false,
+    },
 ];
 
 /// Live state of the floating suggestions popup.

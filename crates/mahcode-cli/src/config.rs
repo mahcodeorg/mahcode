@@ -47,6 +47,9 @@ pub struct MahcodeConfig {
     /// One-invocation `--model` selection, kept separate from configured defaults.
     #[serde(skip)]
     pub model_override: Option<String>,
+    /// Launch the TUI with the left navigation sidebar hidden (`--no-navigation`).
+    #[serde(skip)]
+    pub no_navigation: bool,
 }
 
 /// User-facing metadata for one explicitly configured model.
@@ -133,6 +136,7 @@ impl Default for MahcodeConfig {
             provider: None,
             max_provider_retries: Some(10),
             model_override: None,
+            no_navigation: false,
         }
     }
 }

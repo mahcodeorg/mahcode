@@ -130,10 +130,20 @@ fn tui_command_with_session() {
 #[test]
 fn tui_command_defaults() {
     let cli = Cli::try_parse_from(["mahcode", "tui"]).expect("parses");
+    assert!(!cli.no_navigation);
     match cli.resolved_command() {
         Commands::Tui { session, .. } => assert_eq!(session, None),
         other => panic!("expected Tui, got {other:?}"),
     }
+}
+
+#[test]
+fn no_navigation_flag_parses_for_root_and_tui_subcommand() {
+    let root = Cli::try_parse_from(["mahcode", "--no-navigation"]).expect("parses");
+    assert!(root.no_navigation);
+
+    let sub = Cli::try_parse_from(["mahcode", "tui", "--no-navigation"]).expect("parses");
+    assert!(sub.no_navigation);
 }
 
 #[test]

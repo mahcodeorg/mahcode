@@ -304,6 +304,9 @@ pub async fn handle_tui(
     let mut terminal = ratatui::Terminal::new(backend).map_err(|e| CliError::Tui(e.to_string()))?;
     let mut events = EventHandler::new(TUI_TICK_RATE).map_err(|e| CliError::Tui(e.to_string()))?;
     let mut app = App::new();
+    if config.no_navigation {
+        app.sidebar_visible = false;
+    }
     let mut herdr = crate::herdr::HerdrReporter::from_env(is_remote.then_some(base_url.as_str()));
     app.active_session_id = Some(session_id);
     app.sidebar_selected_session = Some(session_id);

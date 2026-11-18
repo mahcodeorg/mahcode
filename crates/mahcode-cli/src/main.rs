@@ -64,6 +64,7 @@ async fn run(cli: Cli, command: Commands) {
         eprintln!("mahcode: {e}");
         process::exit(1);
     }
+    config.no_navigation = cli.no_navigation;
 
     if let Err(e) = dispatch(command, &config).await {
         eprintln!("mahcode: {e}");

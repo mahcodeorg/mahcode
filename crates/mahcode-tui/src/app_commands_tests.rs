@@ -15,7 +15,7 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 11);
+    assert_eq!(app.command_suggestions.matches.len(), 12);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
     assert_eq!(app.command_suggestions.matches[2].command, "/new");
@@ -655,4 +655,25 @@ fn slash_exit_command_sets_should_quit() {
     type_text(&mut app, "/quit", &sender);
     app.handle_key_event(enter(), &sender);
     assert!(app.should_quit);
+}
+
+#[test]
+fn slash_navigation_toggles_and_sets_sidebar_visibility() {
+    let sender = ws_sender();
+    let mut app = App::new();
+    assert!(app.sidebar_visible);
+
+    app.sidebar_list_focused = true;
+    type_text(&mut app, "/navigation", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(!app.sidebar_visible);
+    assert!(!app.sidebar_list_focused);
+
+    type_text(&mut app, "/nav on", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(app.sidebar_visible);
+
+    type_text(&mut app, "/sidebar off", &sender);
+    app.handle_key_event(enter(), &sender);
+    assert!(!app.sidebar_visible);
 }

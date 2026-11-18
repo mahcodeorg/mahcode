@@ -144,12 +144,13 @@ mahcode mcp untrust
 | `--agent <name>` | Use specific agent profile |
 | `--project <path>` | Project root for config discovery |
 | `--config <path>` | Explicit TOML config file |
+| `--no-navigation` | Launch the TUI with the left navigation sidebar hidden (on by default) |
 
 ---
 
 ## TUI — Terminal UI
 
-The TUI is the primary interface. Launch with `mahcode tui`.
+The TUI is the primary interface. Launch with `mahcode tui` (or `mahcode tui --no-navigation` / `mahcode --no-navigation` to start with the left navigation sidebar hidden).
 
 ### Keybindings
 
@@ -176,6 +177,7 @@ The TUI is the primary interface. Launch with `mahcode tui`.
 | `/clear` | Clear transcript view |
 | `/help` | Show help |
 | `/rename` | Rename current session |
+| `/navigation [on\|off]` | Toggle the left navigation sidebar (aliases: `/nav`, `/sidebar`; default `on`, or `Ctrl+B`) |
 | `/refresh-models` | Force refresh model providers and cache |
 
 ### Visual Features

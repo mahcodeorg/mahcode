@@ -28,6 +28,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub project: Option<PathBuf>,
 
+    /// Launch the TUI with the left navigation sidebar hidden.
+    #[arg(long, global = true)]
+    pub no_navigation: bool,
+
     /// Subcommand to execute (defaults to `run` when omitted).
     #[command(subcommand)]
     pub command: Option<Commands>,

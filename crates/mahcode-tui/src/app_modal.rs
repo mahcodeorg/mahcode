@@ -624,6 +624,36 @@ pub(crate) fn handle_slash_command(
             app.transcript.clear();
             true
         }
+        "navigation" | "nav" | "sidebar" => {
+            let arg = trimmed
+                .strip_prefix(first_word)
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let next = match arg.as_str() {
+                "" => !app.sidebar_visible,
+                "on" => true,
+                "off" => false,
+                _ => {
+                    app.transcript.push(TranscriptItem::System(
+                        "Usage: /navigation [on|off]".to_string(),
+                    ));
+                    return true;
+                }
+            };
+            app.sidebar_visible = next;
+            if !next {
+                app.sidebar_search_focused = false;
+                app.sidebar_list_focused = false;
+            }
+            app.status_hint = Some(if next {
+                "Navigation bar on".to_string()
+            } else {
+                "Navigation bar off".to_string()
+            });
+            app.status_hint_ttl = 30;
+            true
+        }
         "exit" | "quit" => {
             app.should_quit = true;
             true
