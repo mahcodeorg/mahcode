@@ -61,3 +61,26 @@ export function placeAnchored(anchor: AnchorRect, viewport: Viewport, options: A
     ? { side, left, width, bottom: viewport.height - anchor.top + gap, maxHeight }
     : { side, left, width, top: anchor.bottom + gap, maxHeight };
 }
+
+export interface MobileSheetBounds {
+  bottom: number;
+  maxHeight: number;
+}
+
+/**
+ * Computes bottom offset and max height for a mobile bottom sheet so it stays
+ * above an open virtual keyboard (iOS visualViewport shrinkage vs Android content resize).
+ */
+export function computeMobileSheetBounds(
+  innerHeight: number,
+  viewport?: { height: number; offsetTop: number } | null,
+): MobileSheetBounds {
+  if (!viewport || viewport.height <= 0) {
+    return { bottom: 0, maxHeight: Math.max(120, Math.floor(innerHeight * 0.85)) };
+  }
+  const bottom = Math.max(0, Math.round(innerHeight - (viewport.offsetTop + viewport.height)));
+  const available = Math.max(120, Math.floor(viewport.height - 16));
+  const keyboardOpen = viewport.height < innerHeight * 0.75;
+  const maxHeight = keyboardOpen ? available : Math.min(available, Math.floor(viewport.height * 0.85));
+  return { bottom, maxHeight };
+}

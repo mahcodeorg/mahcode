@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 11 — Unit 11.26 delivered (2026-11-16). `POST /api/models/refresh` (called by the TUI on launch) and MCP `register_model` now run full discovery, so they no longer wipe `antigravity/*` and `claude-code/*` from the catalog and cache. Unit 11.25: Claude Code external engine with live inline subagents.
-**Working tree:** clean on `main` (Phase 12 Unit 11).
-**Latest gates (2026-11-17):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.12 delivered (2026-11-18). Fixed Web UI `ModelPicker` & `Popover` search focus, single-click selection while searching, and mobile virtual-keyboard/scroll positioning.
+**Working tree:** clean on `main` (Phase 12 Unit 12).
+**Latest gates (2026-11-18):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (72 files / 553 tests), `npm run typecheck`, `npm run build` pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -37,7 +37,17 @@
 
 ---
 
-## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-17)
+## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-18)
+
+### Unit 12.12 — Fix: `ModelPicker` search focus, single-click selection, and mobile scrolling
+- `frontend/src/components/session/ModelPicker.tsx`:
+  - Opening the picker now focuses the search `<input>` (`autoFocus` + `focus({ preventScroll: true })`) instead of stealing focus to a list item, while still scrolling the currently selected option into view inside `listRef`.
+  - Added `onMouseDown={(e) => e.preventDefault()}` on model options (keeping `choose` strictly in `onClick`) so clicking/tapping an option while searching does not blur `<input>`, dismiss the mobile keyboard, or trigger focus-scroll before `click` fires — fixing the two-click bug without breaking mobile touch scrolling.
+  - Stopped `ArrowDown`/`Enter` bubbling from `<input>` to the container handler (`stopPropagation()`), added `ArrowUp` at index 0 returning to search, and routed `Backspace` back to search.
+- `frontend/src/components/ui/Popover.tsx` + `frontend/src/lib/anchor.ts`:
+  - Desktop `Popover` ignores scroll events inside `panelRef.current` and skips no-op `placement` updates so scrolling the model list never triggers re-layout mid-click.
+  - Mobile bottom sheet tracks `window.visualViewport` via `computeMobileSheetBounds` so the sheet stays sized and positioned above an open virtual keyboard with a scrollable model list.
+- Tests: `frontend/src/lib/anchor.test.ts` (4 new `computeMobileSheetBounds` tests; 72 files / 553 tests passing), `npm run typecheck`, `npm run build`, and Rust workspace gates green.
 
 ### Unit 12.11 — Fix: Antigravity context meter & token totals inflated by cumulative `result.usage`
 - Root cause: `agy --output-format stream-json` reports cumulative conversation totals in `result.usage` (e.g. `input_tokens: 2,130,671` across 300+ steps), whereas `mahcode` treats `last_message.token_usage.input_tokens` as the current context window size (causing `213.0% 2.1M`) and sums `message.token_usage` across turns for session totals (`25.7M`). Meanwhile, `transcript.jsonl` records per-step `PLANNER_RESPONSE` counts (`input_tokens + cache_read_tokens` = actual context size, e.g. `265,190`).

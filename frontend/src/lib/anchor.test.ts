@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeAnchored } from './anchor';
+import { computeMobileSheetBounds, placeAnchored } from './anchor';
 
 const viewport = { width: 1280, height: 800 };
 
@@ -40,5 +40,35 @@ describe('placeAnchored', () => {
     // 154px below vs 184px above: both cramped, so it flips to the roomier side.
     expect(p.side).toBe('up');
     expect(p.maxHeight).toBe(184);
+  });
+});
+
+describe('computeMobileSheetBounds', () => {
+  it('uses 85% of viewport height at bottom when keyboard is closed', () => {
+    expect(computeMobileSheetBounds(844, { height: 844, offsetTop: 0 })).toEqual({
+      bottom: 0,
+      maxHeight: Math.floor(844 * 0.85),
+    });
+  });
+
+  it('lifts sheet above an iOS virtual keyboard when visualViewport shrinks', () => {
+    expect(computeMobileSheetBounds(844, { height: 480, offsetTop: 0 })).toEqual({
+      bottom: 364,
+      maxHeight: 464,
+    });
+  });
+
+  it('accounts for visualViewport offsetTop when layout viewport scrolls', () => {
+    expect(computeMobileSheetBounds(844, { height: 480, offsetTop: 100 })).toEqual({
+      bottom: 264,
+      maxHeight: 464,
+    });
+  });
+
+  it('falls back to 85% of innerHeight when visualViewport is unavailable', () => {
+    expect(computeMobileSheetBounds(800, null)).toEqual({
+      bottom: 0,
+      maxHeight: 680,
+    });
   });
 });

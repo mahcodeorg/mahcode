@@ -70,21 +70,28 @@ export function ModelPicker({
     setQuery('');
   }, [setOpen]);
 
-  // Focus the currently selected model (or first option) when opened so keyboard navigation works immediately
+  // Focus the search field immediately on open and scroll the selected option into view inside the list.
   useEffect(() => {
-    if (open) {
-      requestAnimationFrame(() => {
-        const selected = listRef.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
-        const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
-        const target = selected ?? first;
-        if (target) {
-          target.focus();
-          target.scrollIntoView({ block: 'nearest' });
-        } else {
-          inputRef.current?.focus();
-        }
-      });
+    if (!open) {
+      setQuery('');
+      return;
     }
+    inputRef.current?.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+      const list = listRef.current;
+      const selected = list?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
+      if (list && selected) {
+        const listRect = list.getBoundingClientRect();
+        const itemRect = selected.getBoundingClientRect();
+        if (itemRect.top < listRect.top) {
+          list.scrollTop -= listRect.top - itemRect.top;
+        } else if (itemRect.bottom > listRect.bottom) {
+          list.scrollTop += itemRect.bottom - listRect.bottom;
+        }
+      }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [open]);
 
   const choose = (id: string) => {
@@ -107,12 +114,14 @@ export function ModelPicker({
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault();
+      event.stopPropagation();
       const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
       if (first) {
         first.click();
       }
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
+      event.stopPropagation();
       const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
       if (first) {
         first.focus();
@@ -121,13 +130,18 @@ export function ModelPicker({
     }
   };
 
-  // Arrow keys move between options; typing printable keys routes to the search input
+  // Arrow keys move between options; typing printable keys routes back to the search input
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (event.target === inputRef.current || document.activeElement === inputRef.current) return;
       const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
       if (options.length === 0) return;
       event.preventDefault();
       const index = options.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === 'ArrowUp' && index === 0) {
+        inputRef.current?.focus();
+        return;
+      }
       const next =
         event.key === 'ArrowDown'
           ? (index + 1) % options.length
@@ -136,6 +150,10 @@ export function ModelPicker({
             : index - 1;
       options[next]?.focus();
       options[next]?.scrollIntoView({ block: 'nearest' });
+    } else if (document.activeElement !== inputRef.current && event.key === 'Backspace') {
+      event.preventDefault();
+      inputRef.current?.focus();
+      setQuery((prev) => prev.slice(0, -1));
     } else if (
       document.activeElement !== inputRef.current &&
       event.key.length === 1 &&
@@ -143,6 +161,7 @@ export function ModelPicker({
       !event.metaKey &&
       !event.altKey
     ) {
+      event.preventDefault();
       inputRef.current?.focus();
       setQuery((prev) => prev + event.key);
     }
@@ -182,6 +201,7 @@ export function ModelPicker({
               <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
               <input
                 ref={inputRef}
+                autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={onInputKeyDown}
@@ -201,6 +221,7 @@ export function ModelPicker({
                       type="button"
                       role="option"
                       aria-selected={isCurrentModelSelected(model.id)}
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => choose(model.id)}
                       className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
                     >

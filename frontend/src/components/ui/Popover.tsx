@@ -1,6 +1,7 @@
+import { clsx } from 'clsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { placeAnchored, type AnchorPlacement } from '../../lib/anchor';
+import { computeMobileSheetBounds, placeAnchored, type AnchorPlacement, type MobileSheetBounds } from '../../lib/anchor';
 
 const DESKTOP_QUERY = '(min-width: 640px)';
 
@@ -49,25 +50,63 @@ export function Popover({
   const desktop = useIsDesktop() || !sheetOnMobile;
   const panelRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<AnchorPlacement | null>(null);
+  const [mobileBox, setMobileBox] = useState<MobileSheetBounds | null>(null);
 
   const reposition = useCallback(() => {
     const anchor = anchorRef.current;
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
     const w = matchAnchorWidth ? rect.width : width;
-    setPlacement(placeAnchored(rect, { width: window.innerWidth, height: window.innerHeight }, { side, align, width: w, maxHeight }));
+    const next = placeAnchored(rect, { width: window.innerWidth, height: window.innerHeight }, { side, align, width: w, maxHeight });
+    setPlacement((prev) =>
+      prev &&
+      prev.side === next.side &&
+      prev.left === next.left &&
+      prev.width === next.width &&
+      prev.top === next.top &&
+      prev.bottom === next.bottom &&
+      prev.maxHeight === next.maxHeight
+        ? prev
+        : next,
+    );
   }, [anchorRef, side, align, width, maxHeight, matchAnchorWidth]);
 
   useLayoutEffect(() => {
     if (!desktop) return;
     reposition();
+    const onScroll = (event: Event) => {
+      // Scrolling inside the popover list cannot move its anchor; skip re-layout.
+      if (panelRef.current?.contains(event.target as Node)) return;
+      reposition();
+    };
     window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [desktop, reposition]);
+
+  useLayoutEffect(() => {
+    if (desktop) {
+      setMobileBox(null);
+      return;
+    }
+    const update = () => {
+      const next = computeMobileSheetBounds(window.innerHeight, window.visualViewport);
+      setMobileBox((prev) => (prev && prev.bottom === next.bottom && prev.maxHeight === next.maxHeight ? prev : next));
+    };
+    update();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    return () => {
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [desktop]);
 
   useEffect(() => {
     const onDown = (event: PointerEvent) => {
@@ -99,7 +138,12 @@ export function Popover({
           ref={panelRef}
           role="dialog"
           aria-label={label}
-          className={`${surface} pb-safe absolute inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl overflow-hidden`}
+          className={clsx(
+            surface,
+            (!mobileBox || mobileBox.bottom === 0) && 'pb-safe',
+            'absolute inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl overflow-hidden',
+          )}
+          style={mobileBox ? { bottom: mobileBox.bottom, maxHeight: mobileBox.maxHeight } : undefined}
         >
           {children}
         </div>
