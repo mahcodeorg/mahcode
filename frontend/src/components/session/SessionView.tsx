@@ -317,7 +317,7 @@ export function SessionView({
         </p>
       ) : (
         <Composer
-          key={sessionId}
+          key={`${server.id}:${sessionId}`}
           draftKey={`mahcode.draft.${server.id}.${sessionId}`}
           running={state.running}
           disabled={connection !== 'open' || roleUnknown}

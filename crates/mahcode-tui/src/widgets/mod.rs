@@ -30,7 +30,7 @@ pub use commands::{
     COMMAND_CATALOG, CommandSuggestion, CommandSuggestionState, CommandSuggestionsWidget,
     filter_commands, suggestion_popup_rect,
 };
-pub use input::{InputState, InputWidget};
+pub use input::{InputDraft, InputState, InputWidget};
 pub use skills::{SkillSuggestion, SkillSuggestionState, SkillSuggestionsWidget, filter_skills};
 pub use thinking::{ThinkingState, ThinkingWidget};
 pub use tool_canonical::canonical_tool;

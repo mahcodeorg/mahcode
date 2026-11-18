@@ -103,6 +103,9 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
     app.reset_telemetry_drawer_scroll();
     if let Some(previous_id) = app.active_session_id.filter(|previous| *previous != id) {
         app.save_live_session_view(previous_id);
+        app.save_session_draft(previous_id);
+    } else if app.active_session_id.is_none() {
+        let _ = app.input.take_draft();
     }
     if let Some(project) = app
         .available_sessions
@@ -142,6 +145,7 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
     app.abort_state = crate::AbortState::Idle;
     app.clear_provider_retry();
     app.restore_live_session_view(id);
+    app.restore_session_draft(id);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -823,6 +827,7 @@ pub(super) fn complete_session_delete(app: &mut App, id: SessionId, result: Resu
         .iter()
         .find(|session| session.project == deleted.project)
         .cloned();
+    app.session_drafts.remove(&deleted.id);
     if let Some(session) = next {
         prepare_session_switch(app, session.id, &session.title);
         app.sidebar_selected_session = Some(session.id);

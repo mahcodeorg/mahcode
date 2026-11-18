@@ -7,6 +7,15 @@ import type { MentionItem } from '../../lib/mentions';
 import { Spinner } from '../ui/primitives';
 import { AttachmentStrip } from './Attachments';
 import { MentionMenu, mentionOptionId } from './MentionMenu';
+import {
+  loadDraft,
+  loadPromptHistory,
+  pushPromptHistory,
+  saveDraft,
+  stepHistoryDown,
+  stepHistoryUp,
+  type HistoryNavState,
+} from './promptHistory';
 import { SlashMenu } from './SlashMenu';
 import { useComposerAttachments } from './useComposerAttachments';
 import { useMentionMenu } from './useMentionMenu';
@@ -47,13 +56,10 @@ export function Composer({
   /** Loads the `@` catalog (skills, agents) for this session's project. */
   loadMentions?: () => Promise<MentionItem[]>;
 }) {
-  const [text, setText] = useState(() => {
-    try {
-      return sessionStorage.getItem(draftKey) ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [text, setText] = useState(() => loadDraft(draftKey));
+  const historyKey = draftKey.includes('.draft.') ? draftKey.replace('.draft.', '.history.') : `${draftKey}.history`;
+  const [history, setHistory] = useState<string[]>(() => loadPromptHistory(historyKey));
+  const [historyNav, setHistoryNav] = useState<HistoryNavState>({ index: null, draft: '' });
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const images = useComposerAttachments(!disabled);
@@ -91,18 +97,15 @@ export function Composer({
   }, [text]);
 
   useEffect(() => {
-    try {
-      if (text) sessionStorage.setItem(draftKey, text);
-      else sessionStorage.removeItem(draftKey);
-    } catch {
-      /* ignore */
-    }
+    saveDraft(draftKey, text);
   }, [text, draftKey]);
 
   const submit = () => {
     const content = text.trim();
     const attached = images.attachments;
     if ((!content && attached.length === 0) || disabled || sending || images.preparing) return;
+    if (content) setHistory(pushPromptHistory(historyKey, content));
+    setHistoryNav({ index: null, draft: '' });
     if (attached.length === 0 && onCommand?.(content)) {
       setText('');
       return;
@@ -206,6 +209,7 @@ export function Composer({
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart ?? e.target.value.length);
+            if (historyNav.index !== null) setHistoryNav({ index: null, draft: '' });
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onPaste={images.onPaste}
@@ -214,6 +218,27 @@ export function Composer({
               e.preventDefault();
               e.stopPropagation();
               return;
+            }
+            if (e.key === 'ArrowUp' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              const atStart = e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0;
+              if (text === '' || atStart || historyNav.index !== null) {
+                const stepped = stepHistoryUp(history, historyNav, text);
+                if (stepped) {
+                  e.preventDefault();
+                  setHistoryNav(stepped.nextNav);
+                  setBuffer(stepped.nextText);
+                  return;
+                }
+              }
+            }
+            if (e.key === 'ArrowDown' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && historyNav.index !== null) {
+              const stepped = stepHistoryDown(history, historyNav);
+              if (stepped) {
+                e.preventDefault();
+                setHistoryNav(stepped.nextNav);
+                setBuffer(stepped.nextText);
+                return;
+              }
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isTouchPrimary()) {
               e.preventDefault();

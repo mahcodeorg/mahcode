@@ -75,6 +75,8 @@ pub struct InputState {
     pub history: Vec<String>,
     /// Index into `history` while navigating (`None` = editing live buffer).
     pub history_index: Option<usize>,
+    /// Unsent draft saved when entering history navigation via `history_up`.
+    pub history_draft: Option<String>,
     /// Agent name shown in the input subline (e.g. `"Code"`).
     pub agent_label: String,
     /// Configured model's display name shown in the input subline.
@@ -102,6 +104,17 @@ enum PastedKind {
     Image,
 }
 
+/// Per-session composer draft & prompt history snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InputDraft {
+    pub buffer: String,
+    pub cursor: usize,
+    pasted_ranges: Vec<PastedRange>,
+    pub history: Vec<String>,
+    pub history_index: Option<usize>,
+    pub history_draft: Option<String>,
+}
+
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "heic", "tif", "tiff",
 ];
@@ -113,6 +126,7 @@ impl Default for InputState {
             cursor: 0,
             history: Vec::new(),
             history_index: None,
+            history_draft: None,
             agent_label: "Code".to_string(),
             model_label: String::new(),
             reasoning_label: "high".to_string(),
@@ -421,9 +435,58 @@ impl InputState {
         let line = std::mem::take(&mut self.buffer);
         self.cursor = 0;
         self.history_index = None;
+        self.history_draft = None;
         self.pasted_ranges.clear();
         self.history.push(line.clone());
         Some(line)
+    }
+
+    /// Captures and resets the session-local draft and history state.
+    pub fn take_draft(&mut self) -> InputDraft {
+        InputDraft {
+            buffer: std::mem::take(&mut self.buffer),
+            cursor: std::mem::take(&mut self.cursor),
+            pasted_ranges: std::mem::take(&mut self.pasted_ranges),
+            history: std::mem::take(&mut self.history),
+            history_index: self.history_index.take(),
+            history_draft: self.history_draft.take(),
+        }
+    }
+
+    /// Restores a previously captured per-session draft and history state.
+    pub fn restore_draft(&mut self, draft: InputDraft) {
+        self.buffer = draft.buffer;
+        self.cursor = draft.cursor.min(self.buffer.len());
+        self.pasted_ranges = draft.pasted_ranges;
+        self.history = draft.history;
+        self.history_index = draft.history_index;
+        self.history_draft = draft.history_draft;
+    }
+
+    /// Seeds prompt history from persisted user turns if no local history exists yet.
+    pub fn seed_history(&mut self, prompts: impl IntoIterator<Item = String>) {
+        if !self.history.is_empty() {
+            return;
+        }
+        for prompt in prompts {
+            if !prompt.trim().is_empty()
+                && self.history.last().map(String::as_str) != Some(prompt.as_str())
+            {
+                self.history.push(prompt);
+            }
+        }
+    }
+
+    /// Whether `Up` should rewind prompt history (at the start of the composer
+    /// or while already browsing history).
+    pub fn can_history_up(&self) -> bool {
+        !self.history.is_empty()
+            && (self.history_index.is_some() || self.buffer.is_empty() || self.cursor == 0)
+    }
+
+    /// Whether `Down` should advance forward through prompt history.
+    pub fn can_history_down(&self) -> bool {
+        self.history_index.is_some()
     }
 
     /// Navigates one step up in history, replacing the buffer with the
@@ -431,6 +494,9 @@ impl InputState {
     pub fn history_up(&mut self) -> Option<&str> {
         if self.history.is_empty() {
             return None;
+        }
+        if self.history_index.is_none() {
+            self.history_draft = Some(self.buffer.clone());
         }
         let idx = match self.history_index {
             None => self.history.len() - 1,
@@ -445,7 +511,7 @@ impl InputState {
     }
 
     /// Navigates one step down in history. Returns `None` at the bottom of
-    /// history, where the buffer is cleared.
+    /// history, where the saved draft (or empty buffer) is restored.
     pub fn history_down(&mut self) -> Option<&str> {
         match self.history_index {
             None => None,
@@ -459,9 +525,9 @@ impl InputState {
             }
             Some(_) => {
                 self.history_index = None;
-                self.buffer.clear();
+                self.buffer = self.history_draft.take().unwrap_or_default();
                 self.pasted_ranges.clear();
-                self.cursor = 0;
+                self.cursor = self.buffer.len();
                 None
             }
         }

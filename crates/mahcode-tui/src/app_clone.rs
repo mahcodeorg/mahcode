@@ -111,6 +111,7 @@ impl Clone for App {
             local_turn_message_id: self.local_turn_message_id,
             session_live_snapshots: self.session_live_snapshots.clone(),
             session_live_snapshot_order: self.session_live_snapshot_order.clone(),
+            session_drafts: self.session_drafts.clone(),
             sessions_modal_show_current_project_only: self.sessions_modal_show_current_project_only,
         }
     }

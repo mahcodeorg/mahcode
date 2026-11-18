@@ -957,5 +957,48 @@ fn input_navigation_keys_move_cursor_and_delete_words() {
     assert_eq!(app.input.buffer, "");
 }
 
+#[test]
+fn up_and_down_rewind_composer_history_and_restore_draft() {
+    let mut app = App::new();
+    app.input.history = vec!["first prompt".into(), "second prompt".into()];
+    app.input.buffer = "wip".into();
+    app.input.cursor = 0;
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE), &ws_sender());
+    assert_eq!(app.input.buffer, "second prompt");
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE), &ws_sender());
+    assert_eq!(app.input.buffer, "first prompt");
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &ws_sender());
+    assert_eq!(app.input.buffer, "second prompt");
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &ws_sender());
+    assert_eq!(app.input.buffer, "wip");
+    assert_eq!(app.input.history_index, None);
+}
+
+#[test]
+fn switching_sessions_preserves_and_restores_composer_drafts() {
+    let mut app = App::new();
+    let s1 = SessionId::new();
+    let s2 = SessionId::new();
+    app.active_session_id = Some(s1);
+    app.input.buffer = "draft for one".into();
+    app.input.cursor = app.input.buffer.len();
+
+    crate::app::app_sessions_sidebar::prepare_session_switch(&mut app, s2, "Session Two");
+    assert_eq!(app.input.buffer, "");
+
+    app.input.buffer = "draft for two".into();
+    app.input.cursor = app.input.buffer.len();
+
+    crate::app::app_sessions_sidebar::prepare_session_switch(&mut app, s1, "Session One");
+    assert_eq!(app.input.buffer, "draft for one");
+
+    crate::app::app_sessions_sidebar::prepare_session_switch(&mut app, s2, "Session Two");
+    assert_eq!(app.input.buffer, "draft for two");
+}
+
 #[path = "app_watchdog_tests.rs"]
 mod watchdog_tests;

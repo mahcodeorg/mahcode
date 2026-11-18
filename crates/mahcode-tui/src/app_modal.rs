@@ -923,7 +923,12 @@ pub(crate) fn record_session_meta_event(app: &mut App, event: &SystemEvent) {
 /// at which point the server lazily creates the session.
 pub(crate) fn start_new_session(app: &mut App) {
     app.reset_telemetry_drawer_scroll();
-    app.active_session_id = None;
+    if let Some(previous_id) = app.active_session_id.take() {
+        app.save_live_session_view(previous_id);
+        app.save_session_draft(previous_id);
+    } else {
+        let _ = app.input.take_draft();
+    }
     app.compaction_settings = None;
     let selected_model = app
         .active_model

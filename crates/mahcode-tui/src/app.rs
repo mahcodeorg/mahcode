@@ -301,6 +301,8 @@ pub struct App {
     session_live_snapshots:
         std::collections::HashMap<SessionId, app_session_snapshots::SessionLiveSnapshot>,
     session_live_snapshot_order: std::collections::VecDeque<SessionId>,
+    /// Per-session composer drafts and prompt history preserved across session switches.
+    pub(crate) session_drafts: std::collections::HashMap<SessionId, crate::widgets::InputDraft>,
 }
 
 impl Default for App {
@@ -388,6 +390,7 @@ impl Default for App {
             local_turn_message_id: None,
             session_live_snapshots: std::collections::HashMap::new(),
             session_live_snapshot_order: std::collections::VecDeque::new(),
+            session_drafts: std::collections::HashMap::new(),
             sessions_modal_show_current_project_only: false,
         }
     }
@@ -682,12 +685,22 @@ impl App {
                     // chat session.
                     if matches!(self.side_panel, SidePanelMode::Subagent(_)) {
                         self.side_panel = SidePanelMode::None;
+                    } else if self.input.can_history_up() {
+                        self.input.history_up();
+                        app_modal::refresh_suggestions(self);
+                        return;
                     } else {
                         self.transcript.scroll_up(3);
                     }
                 }
                 KeyCode::Down => {
-                    self.transcript.scroll_down(3);
+                    if self.input.can_history_down() {
+                        self.input.history_down();
+                        app_modal::refresh_suggestions(self);
+                        return;
+                    } else {
+                        self.transcript.scroll_down(3);
+                    }
                 }
                 KeyCode::PageUp => {
                     self.transcript.scroll_up(15);

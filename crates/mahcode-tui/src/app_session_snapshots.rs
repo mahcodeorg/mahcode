@@ -160,4 +160,23 @@ impl App {
         self.forget_live_session_view(session_id);
         true
     }
+
+    /// Saves the active composer draft & prompt history for `session_id` and
+    /// clears the input bar for the next session.
+    pub(crate) fn save_session_draft(&mut self, session_id: SessionId) {
+        let draft = self.input.take_draft();
+        if draft.buffer.is_empty() && draft.history.is_empty() {
+            self.session_drafts.remove(&session_id);
+        } else {
+            self.session_drafts.insert(session_id, draft);
+        }
+    }
+
+    /// Restores a previously saved composer draft & prompt history for
+    /// `session_id`, if any.
+    pub(crate) fn restore_session_draft(&mut self, session_id: SessionId) {
+        if let Some(draft) = self.session_drafts.remove(&session_id) {
+            self.input.restore_draft(draft);
+        }
+    }
 }
