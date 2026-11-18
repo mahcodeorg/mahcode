@@ -181,7 +181,7 @@ export function Composer({
       <div
         ref={boxRef}
         className={clsx(
-          'mx-auto mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-accent/60',
+          'composer-box mx-auto mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-accent/60',
           images.dragging ? 'border-dashed border-accent bg-accent/5' : 'border-border',
         )}
       >

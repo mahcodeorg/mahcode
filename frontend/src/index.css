@@ -76,6 +76,16 @@ body {
   outline-offset: 2px;
 }
 
+/* Composer toolbar buttons (model / reasoning pickers, attach, send) get focus
+   back programmatically after a picker closes; skip the accent ring there and
+   use a quiet background instead. */
+.composer-box button:focus-visible {
+  outline: none;
+}
+.composer-box button:focus-visible:not(.bg-accent) {
+  background-color: rgb(var(--raised));
+}
+
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: rgb(var(--border)) transparent;
