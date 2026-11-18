@@ -177,7 +177,7 @@ export function Composer({
   const canSend = hasContent && !disabled && !sending && !images.preparing;
 
   return (
-    <div className="pb-safe shrink-0 bg-gradient-to-t from-bg via-bg to-bg/0 px-3 pt-2 sm:px-6">
+    <div className="pb-safe shrink-0 bg-gradient-to-t from-bg via-bg to-bg/0 px-3 pt-2 sm:px-6 md:pl-10 lg:pl-14">
       <div
         ref={boxRef}
         className={clsx(
