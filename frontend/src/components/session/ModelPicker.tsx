@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Check, ChevronDown, Cpu, Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { formatTokens } from '../../lib/format';
 import {
@@ -9,19 +9,41 @@ import {
   getAvailableEfforts,
   parseModelEffort,
   resolveModelForEffort,
+  scoreModelMatch,
 } from '../../lib/models';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { Popover } from '../ui/Popover';
 
 export function groupModels(models: ModelInfo[], query: string): [string, ModelInfo[]][] {
-  const term = query.trim().toLowerCase();
-  const groups = new Map<string, ModelInfo[]>();
-  for (const model of models) {
-    if (term && !`${model.id} ${model.name} ${model.provider}`.toLowerCase().includes(term)) continue;
-    const key = model.provider || 'other';
-    groups.set(key, [...(groups.get(key) ?? []), model]);
+  const trimmed = query.trim();
+  if (!trimmed) {
+    const groups = new Map<string, ModelInfo[]>();
+    for (const model of models) {
+      const key = model.provider || 'other';
+      const list = groups.get(key);
+      if (list) list.push(model);
+      else groups.set(key, [model]);
+    }
+    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
   }
-  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+
+  const scored = new Map<string, { model: ModelInfo; score: number }[]>();
+  for (const model of models) {
+    const score = scoreModelMatch(model, trimmed);
+    if (score <= 0) continue;
+    const key = model.provider || 'other';
+    const list = scored.get(key);
+    if (list) list.push({ model, score });
+    else scored.set(key, [{ model, score }]);
+  }
+
+  return [...scored.entries()]
+    .map(([provider, items]) => {
+      items.sort((a, b) => b.score - a.score || a.model.name.localeCompare(b.model.name));
+      return { provider, top: items[0]?.score ?? 0, models: items.map((i) => i.model) };
+    })
+    .sort((a, b) => b.top - a.top || a.provider.localeCompare(b.provider))
+    .map(({ provider, models: list }) => [provider, list]);
 }
 
 export function shortModelName(id: string | null, models: ModelInfo[]): string {
@@ -57,28 +79,46 @@ export function ModelPicker({
   const open = openProp ?? innerOpen;
   const setOpen = useCallback((next: boolean) => (onOpenChange ? onOpenChange(next) : setInnerOpen(next)), [onOpenChange]);
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const listboxId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const prevQueryRef = useRef('');
+  const choseRef = useRef(false);
 
   // Group models deduplicated by reasoning effort
   const dedupedModels = useMemo(() => deduplicateModels(models), [models]);
   const groups = useMemo(() => groupModels(dedupedModels, query), [dedupedModels, query]);
+  const flatModels = useMemo(() => groups.flatMap(([, list]) => list), [groups]);
+  const optionIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    flatModels.forEach((m, idx) => map.set(m.id, idx));
+    return map;
+  }, [flatModels]);
 
   const close = useCallback(() => {
+    choseRef.current = false;
     setOpen(false);
     setQuery('');
+    setActiveIndex(-1);
+    prevQueryRef.current = '';
   }, [setOpen]);
 
   // Focus the search field immediately on open and scroll the selected option into view inside the list.
   useEffect(() => {
     if (!open) {
+      choseRef.current = false;
       setQuery('');
+      setActiveIndex(-1);
+      prevQueryRef.current = '';
       return;
     }
+    choseRef.current = false;
     inputRef.current?.focus({ preventScroll: true });
     const frame = requestAnimationFrame(() => {
       inputRef.current?.focus({ preventScroll: true });
+      if (prevQueryRef.current.trim()) return;
       const list = listRef.current;
       const selected = list?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
       if (list && selected) {
@@ -93,6 +133,35 @@ export function ModelPicker({
     });
     return () => cancelAnimationFrame(frame);
   }, [open]);
+
+  // Whenever the search query changes, scroll the list back to top and preselect the top match.
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (prevQueryRef.current !== query) {
+      prevQueryRef.current = query;
+      if (listRef.current) {
+        listRef.current.scrollTop = 0;
+      }
+      setActiveIndex(query.trim().length > 0 && flatModels.length > 0 ? 0 : -1);
+      return;
+    }
+    if (activeIndex >= flatModels.length) {
+      setActiveIndex(query.trim().length > 0 && flatModels.length > 0 ? 0 : -1);
+    }
+  }, [open, query, flatModels.length, activeIndex]);
+
+  const scrollOptionIntoView = useCallback(
+    (index: number) => {
+      if (index < 0 || !listRef.current) return;
+      if (index === 0) {
+        listRef.current.scrollTop = 0;
+        return;
+      }
+      const el = document.getElementById(`${listboxId}-opt-${index}`);
+      el?.scrollIntoView({ block: 'nearest' });
+    },
+    [listboxId],
+  );
 
   const choose = (id: string) => {
     const available = getAvailableEfforts(id, models);
@@ -115,41 +184,44 @@ export function ModelPicker({
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
-      if (first) {
-        first.click();
+      const targetIndex = activeIndex >= 0 && activeIndex < flatModels.length ? activeIndex : query.trim().length > 0 ? 0 : -1;
+      const picked = targetIndex >= 0 ? flatModels[targetIndex] : undefined;
+      if (picked) {
+        choose(picked.id);
       }
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
-      const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
-      if (first) {
-        first.focus();
-        first.scrollIntoView({ block: 'nearest' });
-      }
+      if (flatModels.length === 0) return;
+      const next = activeIndex < 0 ? 0 : (activeIndex + 1) % flatModels.length;
+      setActiveIndex(next);
+      requestAnimationFrame(() => scrollOptionIntoView(next));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (flatModels.length === 0) return;
+      const next = activeIndex <= 0 ? flatModels.length - 1 : activeIndex - 1;
+      setActiveIndex(next);
+      requestAnimationFrame(() => scrollOptionIntoView(next));
     }
   };
 
-  // Arrow keys move between options; typing printable keys routes back to the search input
+  // Keep keyboard navigation anchored to the search input while allowing arrow/enter selection
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (event.target === inputRef.current || document.activeElement === inputRef.current) return;
-      const options = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
-      if (options.length === 0) return;
+      if (flatModels.length === 0) return;
       event.preventDefault();
-      const index = options.indexOf(document.activeElement as HTMLButtonElement);
-      if (event.key === 'ArrowUp' && index === 0) {
-        inputRef.current?.focus();
-        return;
-      }
       const next =
         event.key === 'ArrowDown'
-          ? (index + 1) % options.length
-          : index <= 0
-            ? options.length - 1
-            : index - 1;
-      options[next]?.focus();
-      options[next]?.scrollIntoView({ block: 'nearest' });
+          ? activeIndex < 0
+            ? 0
+            : (activeIndex + 1) % flatModels.length
+          : activeIndex <= 0
+            ? flatModels.length - 1
+            : activeIndex - 1;
+      setActiveIndex(next);
+      requestAnimationFrame(() => scrollOptionIntoView(next));
     } else if (document.activeElement !== inputRef.current && event.key === 'Backspace') {
       event.preventDefault();
       inputRef.current?.focus();
@@ -207,36 +279,69 @@ export function ModelPicker({
                 onKeyDown={onInputKeyDown}
                 placeholder="Search models"
                 aria-label="Search models"
+                role="combobox"
+                aria-expanded={open}
+                aria-autocomplete="list"
+                aria-controls={listboxId}
+                aria-activedescendant={activeIndex >= 0 && flatModels[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined}
                 className="min-h-[40px] w-full rounded-lg bg-bg pl-9 pr-3 text-[16px] placeholder:text-faint focus:outline-none sm:text-sm"
               />
             </div>
-            <div ref={listRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1 overscroll-contain touch-pan-y" role="listbox" aria-label="Models">
+            <div ref={listRef} id={listboxId} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1 overscroll-contain touch-pan-y" role="listbox" aria-label="Models">
               {groups.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted">No models</p>}
               {groups.map(([provider, list]) => (
                 <div key={provider} className="py-1" role="group" aria-label={provider}>
                   <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-faint">{provider}</div>
-                  {list.map((model) => (
-                    <button
-                      key={model.id}
-                      type="button"
-                      role="option"
-                      aria-selected={isCurrentModelSelected(model.id)}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => choose(model.id)}
-                      className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
-                    >
-                      <EngineIcon engine={externalEngine(model.provider)} className="h-4 w-4 shrink-0" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">{model.name}</span>
-                        <span className="block truncate font-mono text-[11px] text-faint">
-                          {model.id}
-                          {model.contextWindowTokens ? ` · ${formatTokens(model.contextWindowTokens)} ctx` : ''}
-                          {model.isActive ? ' · default' : ''}
+                  {list.map((model) => {
+                    const idx = optionIndexById.get(model.id) ?? -1;
+                    const active = idx >= 0 && idx === activeIndex;
+                    return (
+                      <button
+                        key={model.id}
+                        id={idx >= 0 ? `${listboxId}-opt-${idx}` : undefined}
+                        type="button"
+                        role="option"
+                        aria-selected={isCurrentModelSelected(model.id)}
+                        data-active={active ? 'true' : undefined}
+                        onPointerDown={(e) => {
+                          // WKWebView can drop click on first click when input has focus; select immediately for primary mouse button only.
+                          if (e.pointerType === 'mouse' && e.button === 0) {
+                            e.preventDefault();
+                            choseRef.current = true;
+                            choose(model.id);
+                          }
+                        }}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onPointerMove={(e) => {
+                          if (e.pointerType === 'mouse' && idx >= 0 && idx !== activeIndex) {
+                            setActiveIndex(idx);
+                          }
+                        }}
+                        onClick={() => {
+                          if (choseRef.current) {
+                            choseRef.current = false;
+                            return;
+                          }
+                          choose(model.id);
+                        }}
+                        className={clsx(
+                          'flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left focus:outline-none',
+                          active ? 'bg-accent/10' : 'hover:bg-raised focus:bg-raised',
+                        )}
+                      >
+                        <EngineIcon engine={externalEngine(model.provider)} className="h-4 w-4 shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm">{model.name}</span>
+                          <span className="block truncate font-mono text-[11px] text-faint">
+                            {model.id}
+                            {model.contextWindowTokens ? ` · ${formatTokens(model.contextWindowTokens)} ctx` : ''}
+                            {model.isActive ? ' · default' : ''}
+                          </span>
                         </span>
-                      </span>
-                      {isCurrentModelSelected(model.id) && <Check className="h-4 w-4 shrink-0 text-accent" />}
-                    </button>
-                  ))}
+                        {isCurrentModelSelected(model.id) && <Check className="h-4 w-4 shrink-0 text-accent" />}
+                      </button>
+                    );
+                  })}
                 </div>
               ))}
             </div>

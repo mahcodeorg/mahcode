@@ -46,17 +46,22 @@ export function ReasoningPicker({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const choseRef = useRef(false);
 
   const availableEfforts = getAvailableEfforts(value, models);
   const { effort: currentEffort } = parseModelEffort(value);
 
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => {
+    choseRef.current = false;
+    setOpen(false);
+  }, []);
 
   const effectiveEffort: ReasoningEffort = currentEffort ?? availableEfforts[0] ?? 'medium';
 
   // Auto-focus selected effort option when opened
   useEffect(() => {
     if (open) {
+      choseRef.current = false;
       requestAnimationFrame(() => {
         const selected = listRef.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
         const first = listRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
@@ -133,7 +138,21 @@ export function ReasoningPicker({
                 type="button"
                 role="option"
                 aria-selected={effort === effectiveEffort}
-                onClick={() => choose(effort)}
+                onPointerDown={(e) => {
+                  if (e.pointerType === 'mouse' && e.button === 0) {
+                    e.preventDefault();
+                    choseRef.current = true;
+                    choose(effort);
+                  }
+                }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (choseRef.current) {
+                    choseRef.current = false;
+                    return;
+                  }
+                  choose(effort);
+                }}
                 className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left hover:bg-raised focus:bg-raised focus:outline-none"
               >
                 {effortIcon(effort)}

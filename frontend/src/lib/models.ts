@@ -160,3 +160,126 @@ export function resolveModelForEffort(
   // Fallback to synthesizing ID with hash
   return `${baseId}#${rawEffort}`;
 }
+
+const SEP_STRIP_RE = /[-_./:\s()]+/g;
+const BOUNDARY_PREV_RE = /[-_./:\s(]/;
+
+function isWordBoundary(raw: string, index: number): boolean {
+  if (index === 0) return true;
+  const prev = raw[index - 1] ?? '';
+  const curr = raw[index] ?? '';
+  if (BOUNDARY_PREV_RE.test(prev)) return true;
+  if (prev >= 'a' && prev <= 'z' && curr >= 'A' && curr <= 'Z') return true;
+  const prevDigit = prev >= '0' && prev <= '9';
+  const currDigit = curr >= '0' && curr <= '9';
+  return prevDigit !== currDigit;
+}
+
+function fuzzyFieldScore(token: string, rawField: string, allowSubsequence = true): number {
+  const field = rawField.toLowerCase();
+  if (!token || !field) return 0;
+
+  if (field === token) return 1000;
+  if (field.startsWith(token)) return 850 - Math.min(100, (field.length - token.length) * 0.5);
+
+  const subIdx = field.indexOf(token);
+  if (subIdx !== -1) {
+    return isWordBoundary(rawField, subIdx) ? 700 - subIdx * 2 : 550 - subIdx * 2;
+  }
+
+  const normToken = token.replace(SEP_STRIP_RE, '');
+  const normField = field.replace(SEP_STRIP_RE, '');
+  if (!normToken) return 0;
+  const normIdx = normField.indexOf(normToken);
+  if (normIdx !== -1) {
+    return normIdx === 0 ? 500 : 420 - normIdx * 2;
+  }
+
+  if (!allowSubsequence) return 0;
+
+  // Subsequence fuzzy match starting at each occurrence of the first char
+  const firstChar = normToken[0]!;
+  let best = 0;
+  for (let start = field.indexOf(firstChar); start !== -1; start = field.indexOf(firstChar, start + 1)) {
+    let ti = 0;
+    let prevMatch = -2;
+    let lastMatch = start;
+    let boundaries = 0;
+    let consecutives = 0;
+    let score = 0;
+
+    for (let fi = start; fi < field.length && ti < normToken.length; fi++) {
+      if (field[fi] !== normToken[ti]) continue;
+      score += 12;
+      if (isWordBoundary(rawField, fi)) {
+        boundaries++;
+        score += 24;
+      }
+      if (fi === prevMatch + 1) {
+        consecutives++;
+        score += 22;
+      } else if (prevMatch >= 0) {
+        score -= Math.min(12, (fi - prevMatch - 1) * 2);
+      }
+      prevMatch = fi;
+      lastMatch = fi;
+      ti++;
+    }
+
+    if (ti !== normToken.length) continue;
+    const span = lastMatch - start + 1;
+    if (span > normToken.length * 4 + 4) continue;
+    if (normToken.length >= 3 && consecutives === 0 && boundaries < 2) continue;
+    const adjusted = Math.max(1, score - Math.min(30, start));
+    if (adjusted > best) best = adjusted;
+  }
+
+  return best;
+}
+
+/**
+ * Scores how well `model` matches `query` (0 = no match).
+ * Supports multi-token queries, separator-insensitive matches (`glm52` -> `GLM-5.2`),
+ * acronyms (`dsv4` -> `DeepSeek V4`), and typo-tolerant fuzzy subsequences.
+ */
+export function scoreModelMatch(model: ModelInfo, query: string): number {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return 1;
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return 1;
+
+  const slash = model.id.indexOf('/');
+  const shortId = slash !== -1 ? model.id.slice(slash + 1) : model.id;
+  const fields: [string, number, boolean][] = [
+    [model.name, 1.2, true],
+    [shortId, 1.1, true],
+    // Never fuzzy-subsequence across the `provider/model` slash boundary.
+    [model.id, 1.0, slash === -1],
+    [model.provider || 'other', 0.9, true],
+  ];
+
+  let total = 0;
+  for (const token of tokens) {
+    let tokenBest = 0;
+    for (const [raw, weight, allowSubsequence] of fields) {
+      const s = fuzzyFieldScore(token, raw, allowSubsequence) * weight;
+      if (s > tokenBest) tokenBest = s;
+    }
+    if (tokenBest <= 0) return 0;
+    total += tokenBest;
+  }
+
+  if (tokens.length > 1) {
+    const normQuery = trimmed.replace(SEP_STRIP_RE, '');
+    if (
+      model.name.toLowerCase().includes(trimmed) ||
+      shortId.toLowerCase().includes(trimmed) ||
+      (normQuery && model.name.toLowerCase().replace(SEP_STRIP_RE, '').includes(normQuery))
+    ) {
+      total += 150;
+    }
+  }
+
+  return total + (model.isActive ? 5 : 0);
+}

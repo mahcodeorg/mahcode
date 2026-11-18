@@ -6,21 +6,34 @@ import { groupModels, ModelPicker, shortModelName } from './ModelPicker';
 const TEST_MODELS: ModelInfo[] = [
   { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)', provider: 'antigravity', status: 'discovered', isActive: false },
   { id: 'antigravity/gemini-3.8-flash-low', name: 'Gemini 3.8 Flash (Low)', provider: 'antigravity', status: 'discovered', isActive: false },
+  { id: 'opencode-go/glm-5.2', name: 'GLM-5.2', provider: 'opencode-go', status: 'discovered', isActive: false },
+  { id: 'opencode-go/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', provider: 'opencode-go', status: 'discovered', isActive: false },
   { id: 'wirellm/smart', name: 'WireLLM Smart (550B Ultra Head)', provider: 'wirellm', status: 'configured', isActive: true },
 ];
 
 describe('ModelPicker helpers', () => {
   it('deduplicates and groups models by provider', () => {
     const groups = groupModels(TEST_MODELS, '');
-    expect(groups.length).toBe(2);
+    expect(groups.length).toBe(3);
     expect(groups[0]?.[0]).toBe('antigravity');
-    expect(groups[1]?.[0]).toBe('wirellm');
+    expect(groups[1]?.[0]).toBe('opencode-go');
+    expect(groups[2]?.[0]).toBe('wirellm');
   });
 
-  it('filters models by query', () => {
+  it('filters models by fuzzy query and ranks best match first', () => {
     const groups = groupModels(TEST_MODELS, 'wirellm');
     expect(groups.length).toBe(1);
     expect(groups[0]?.[0]).toBe('wirellm');
+
+    const glmGroups = groupModels(TEST_MODELS, 'glm52');
+    expect(glmGroups[0]?.[1][0]?.id).toBe('opencode-go/glm-5.2');
+
+    const flashGroups = groupModels(TEST_MODELS, 'ds flash');
+    expect(flashGroups[0]?.[1][0]?.id).toBe('opencode-go/deepseek-v4.1-flash');
+
+    const smartGroups = groupModels(TEST_MODELS, 'smart');
+    expect(smartGroups[0]?.[0]).toBe('wirellm');
+    expect(smartGroups[0]?.[1][0]?.id).toBe('wirellm/smart');
   });
 
   it('formats short model names', () => {

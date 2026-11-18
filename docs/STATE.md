@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.12 delivered (2026-11-18). Fixed Web UI `ModelPicker` & `Popover` search focus, single-click selection while searching, and mobile virtual-keyboard/scroll positioning.
-**Working tree:** clean on `main` (Phase 12 Unit 12).
-**Latest gates (2026-11-18):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (72 files / 553 tests), `npm run typecheck`, `npm run build` pass · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.13 delivered (2026-11-18). Fixed WKWebView (`mahcode.app`) single-click selection in `ModelPicker`/`ReasoningPicker`, added relevance-ranked fuzzy model search, scroll-to-top on search, and preselection of the top match for Enter.
+**Working tree:** clean on `main` (Phase 12 Unit 13).
+**Latest gates (2026-11-18):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (72 files / 556 tests), `npm run typecheck`, `npm run build` pass · all `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,15 @@
 ---
 
 ## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-18)
+
+### Unit 12.13 — Fix: `ModelPicker` WKWebView single-click, fuzzy search ranking, scroll-to-top & Enter preselection
+- `frontend/src/lib/models.ts`: added `scoreModelMatch` supporting multi-token queries, separator-stripped matches (`glm52` -> `GLM-5.2`), camelCase/word acronyms (`dsv4`), and typo-tolerant fuzzy subsequences (without false cross-provider/model matches across `/`).
+- `frontend/src/components/session/ModelPicker.tsx`:
+  - `groupModels` ranks groups and models by relevance score when searching.
+  - Editing the search query resets `listRef.current.scrollTop = 0` and preselects index `0` (`activeIndex`) with `aria-activedescendant` + `bg-accent/10` highlight so `Enter` selects the top match while focus remains in the search `<input>`.
+  - Primary mouse `onPointerDown` (`e.pointerType === 'mouse' && e.button === 0`) selects immediately with `choseRef` deduplication so macOS `WKWebView` (`mahcode.app`) picks on the first click without breaking mobile touch scrolling (`touch` falls through to `onClick`).
+- `frontend/src/components/session/ReasoningPicker.tsx`: applied matching primary mouse `onPointerDown` + `choseRef` handling.
+- Tests: `frontend/src/lib/models.test.ts` & `frontend/src/components/session/ModelPicker.test.tsx` (72 files / 556 tests passing), `npm run typecheck`, `npm run build`, and Rust gates green.
 
 ### Unit 12.12 — Fix: `ModelPicker` search focus, single-click selection, and mobile scrolling
 - `frontend/src/components/session/ModelPicker.tsx`:

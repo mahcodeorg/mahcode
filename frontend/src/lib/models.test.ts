@@ -6,6 +6,7 @@ import {
   getAvailableEfforts,
   parseModelEffort,
   resolveModelForEffort,
+  scoreModelMatch,
 } from './models';
 
 const MOCK_MODELS: ModelInfo[] = [
@@ -99,5 +100,29 @@ describe('models reasoning helpers', () => {
     ];
     const resolvedHash = resolveModelForEffort('opencode-go/deepseek-v4.1-flash', 'high', dynamicModel);
     expect(resolvedHash).toBe('opencode-go/deepseek-v4.1-flash#high');
+  });
+});
+
+describe('scoreModelMatch', () => {
+  const glm: ModelInfo = { id: 'opencode-go/glm-5.2', name: 'GLM-5.2', provider: 'opencode-go', status: 'discovered', isActive: false };
+  const deepseek: ModelInfo = { id: 'opencode-go/deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash 1017', provider: 'opencode-go', status: 'discovered', isActive: false };
+  const opus: ModelInfo = { id: 'claude-code/claude-opus-4-5', name: 'Claude Opus 4.5', provider: 'claude-code', status: 'discovered', isActive: false };
+  const plus: ModelInfo = { id: 'opencode-go/deepseek-v4-plus', name: 'DeepSeek V4 Plus', provider: 'opencode-go', status: 'discovered', isActive: false };
+
+  it('matches separator-stripped queries and multi-word tokens', () => {
+    expect(scoreModelMatch(glm, 'glm52')).toBeGreaterThan(0);
+    expect(scoreModelMatch(glm, 'glm 5.2')).toBeGreaterThan(0);
+    expect(scoreModelMatch(deepseek, 'open flash')).toBeGreaterThan(0);
+  });
+
+  it('matches acronyms and typo-tolerant fuzzy subsequences', () => {
+    expect(scoreModelMatch(deepseek, 'dsv4')).toBeGreaterThan(0);
+    expect(scoreModelMatch(opus, 'opsu')).toBe(0);
+    expect(scoreModelMatch(opus, 'claud ops')).toBeGreaterThan(0);
+  });
+
+  it('does not falsely match across provider and unrelated model names', () => {
+    expect(scoreModelMatch(plus, 'opus')).toBe(0);
+    expect(scoreModelMatch(opus, 'opus')).toBeGreaterThan(scoreModelMatch(glm, 'opus'));
   });
 });
