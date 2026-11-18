@@ -75,7 +75,7 @@ export function Transcript({
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain" style={insetRight ? { paddingRight: insetRight } : undefined}>
-        <div className={clsx('mx-auto w-full max-w-3xl px-4 py-6 sm:px-6', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
+        <div className={clsx('w-full max-w-3xl px-4 py-6 sm:px-6', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
           {!loaded && items.length === 0 && (
             <div className="flex justify-center py-10 text-muted">
               <Spinner className="h-5 w-5" />
