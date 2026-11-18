@@ -146,8 +146,8 @@ describe('layout', () => {
     expect(overviewMode(768 + CARD_WIDTH + 48)).toBe('floating');
   });
 
-  it('reserves a right inset only when the centered gutter is too narrow', () => {
-    expect(transcriptInset(1800, CARD_WIDTH)).toBe(0);
+  it('reserves a right inset matching the floating card width plus gutters', () => {
+    expect(transcriptInset(1800, CARD_WIDTH)).toBe(CARD_WIDTH + 32);
     expect(transcriptInset(1152, CARD_WIDTH)).toBe(CARD_WIDTH + 32);
   });
 });

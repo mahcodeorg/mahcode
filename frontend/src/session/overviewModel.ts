@@ -168,13 +168,11 @@ export function overviewMode(columnWidth: number): OverviewMode {
 }
 
 /**
- * Right inset the transcript scroller needs so the card never covers text:
- * zero when the centered column's gutter already fits the card.
+ * Right inset the transcript scroller needs so the chat centers between the
+ * sidebar and the floating Overview card's left edge.
  */
-export function transcriptInset(columnWidth: number, cardWidth: number): number {
-  const gutter = (columnWidth - TRANSCRIPT_MAX) / 2;
-  const needed = cardWidth + GAP * 2;
-  return gutter >= needed ? 0 : needed;
+export function transcriptInset(_columnWidth: number, cardWidth: number): number {
+  return cardWidth + GAP * 2;
 }
 
 export const COLLAPSE_KEY = 'mahcode.overview.collapsed';

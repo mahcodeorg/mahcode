@@ -6,7 +6,6 @@ import type { TranscriptItem } from '../../../session/state';
 import type { ContextView } from '../../../session/telemetry';
 import {
   CARD_WIDTH,
-  COLLAPSED_WIDTH,
   mcpRow,
   overviewMode,
   readCollapsed,
@@ -151,7 +150,7 @@ export function useSessionOverview({
   let floating = null;
   let inset = 0;
   if (mode === 'floating') {
-    inset = transcriptInset(width, collapsed ? COLLAPSED_WIDTH : CARD_WIDTH);
+    inset = collapsed ? 0 : transcriptInset(width, CARD_WIDTH);
     floating = (
       <div className="pointer-events-none absolute inset-y-0 right-0 z-[5] flex flex-col items-end p-4" style={{ width: collapsed ? undefined : CARD_WIDTH + 32 }}>
         {collapsed ? (
