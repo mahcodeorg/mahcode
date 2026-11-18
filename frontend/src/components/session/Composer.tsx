@@ -177,11 +177,11 @@ export function Composer({
   const canSend = hasContent && !disabled && !sending && !images.preparing;
 
   return (
-    <div className="pb-safe shrink-0 bg-gradient-to-t from-bg via-bg to-bg/0 px-4 pt-2 sm:px-8 md:px-14 lg:px-20">
+    <div className="pb-safe shrink-0 bg-gradient-to-t from-bg via-bg to-bg/0 px-4 pt-2 sm:px-8">
       <div
         ref={boxRef}
         className={clsx(
-          'composer-box mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-accent/60',
+          'composer-box mx-auto mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-accent/60',
           images.dragging ? 'border-dashed border-accent bg-accent/5' : 'border-border',
         )}
       >
