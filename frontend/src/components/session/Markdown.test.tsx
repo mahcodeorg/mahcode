@@ -16,4 +16,11 @@ describe('Markdown links', () => {
     expect(html).toContain('href="https://example.com"');
     expect(html).toContain('target="_blank"');
   });
+
+  it('renders a copy button inside fenced code blocks', () => {
+    const html = renderToStaticMarkup(<Markdown text={'```\nhello world\n```'} />);
+    expect(html).toContain('code-block');
+    expect(html).toContain('aria-label="Copy code"');
+    expect(html).toContain('>Copy<');
+  });
 });

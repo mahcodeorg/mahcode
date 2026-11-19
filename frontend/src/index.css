@@ -105,9 +105,13 @@ body {
 .markdown ul,
 .markdown ol,
 .markdown pre,
+.markdown .code-block,
 .markdown blockquote,
 .markdown .table-wrap {
   margin: 0.6em 0;
+}
+.markdown .code-block pre {
+  margin: 0;
 }
 .markdown h1,
 .markdown h2,

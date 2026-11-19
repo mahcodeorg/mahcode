@@ -33,5 +33,31 @@ describe('Transcript user images', () => {
     const html = render('hello /tmp/a.png');
     expect(html).toContain('hello /tmp/a.png');
     expect(html).not.toContain('Loading image');
+    expect(html).toContain('aria-label="Copy message"');
+  });
+});
+
+describe('Transcript copy buttons', () => {
+  it('renders a copy button for completed assistant messages but not while streaming', () => {
+    const base = {
+      kind: 'assistant' as const,
+      key: 'a1',
+      messageId: 'm1',
+      startedAt: 1000,
+      thinking: '',
+      thinkingDone: true,
+      content: 'Here is the answer',
+      tools: [],
+      durationMs: 1200,
+    };
+    const doneHtml = renderToStaticMarkup(
+      <Transcript items={[{ ...base, streaming: false }]} running={false} retry={null} loaded />,
+    );
+    expect(doneHtml).toContain('aria-label="Copy message"');
+
+    const streamingHtml = renderToStaticMarkup(
+      <Transcript items={[{ ...base, streaming: true }]} running retry={null} loaded />,
+    );
+    expect(streamingHtml).not.toContain('aria-label="Copy message"');
   });
 });

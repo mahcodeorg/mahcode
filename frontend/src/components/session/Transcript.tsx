@@ -6,6 +6,7 @@ import { formatDuration } from '../../lib/format';
 import type { ActivitySource } from '../../session/activity';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
 import { Spinner } from '../ui/primitives';
+import { CopyButton } from '../ui/CopyButton';
 import { ActivityLine } from './ActivityLine';
 import { SentImage } from './Attachments';
 import { Markdown } from './Markdown';
@@ -189,13 +190,20 @@ const Row = memo(function Row({ item }: { item: TranscriptItem }) {
           </div>
         )}
         {text && (
-          <div
-            className={clsx(
-              'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-raised px-4 py-2.5 text-[15px]',
-              item.delivery && 'opacity-70',
-            )}
-          >
-            {text}
+          <div className="group/user flex max-w-[85%] items-center gap-1.5">
+            <CopyButton
+              text={text}
+              label="Copy message"
+              className="shrink-0 can-hover:opacity-0 can-hover:group-hover/user:opacity-100 can-hover:group-focus-within/user:opacity-100 can-hover:focus-visible:opacity-100"
+            />
+            <div
+              className={clsx(
+                'min-w-0 whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-raised px-4 py-2.5 text-[15px]',
+                item.delivery && 'opacity-70',
+              )}
+            >
+              {text}
+            </div>
           </div>
         )}
         {item.delivery && (
@@ -212,8 +220,9 @@ const Row = memo(function Row({ item }: { item: TranscriptItem }) {
 });
 
 function AssistantRow({ item }: { item: AssistantItem }) {
+  const showFooter = !item.streaming && (Boolean(item.content) || (item.durationMs !== null && item.durationMs > 0));
   return (
-    <div className="min-w-0">
+    <div className="group/msg min-w-0">
       {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
       {item.content && <Markdown text={item.content} className="text-[15px]" />}
       {item.tools.length > 0 && (
@@ -226,8 +235,17 @@ function AssistantRow({ item }: { item: AssistantItem }) {
       {item.streaming && !item.content && !item.thinking && item.tools.length === 0 && (
         <span className="pulse-dot inline-block h-2 w-2 rounded-full bg-accent" />
       )}
-      {!item.streaming && item.durationMs !== null && item.durationMs > 0 && (
-        <div className="mt-1 text-xs text-faint">{formatDuration(item.durationMs)}</div>
+      {showFooter && (
+        <div className="mt-1 flex items-center gap-2 text-xs text-faint">
+          {item.durationMs !== null && item.durationMs > 0 && <span>{formatDuration(item.durationMs)}</span>}
+          {item.content && (
+            <CopyButton
+              text={item.content}
+              label="Copy message"
+              className="can-hover:opacity-0 can-hover:group-hover/msg:opacity-100 can-hover:group-focus-within/msg:opacity-100 can-hover:focus-visible:opacity-100"
+            />
+          )}
+        </div>
       )}
     </div>
   );
