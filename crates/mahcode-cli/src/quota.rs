@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use mahcode_tui::App;
 use mahcode_tui::telemetry_quota::{
-    QuotaBucketDisplay, QuotaDisplay, bucket_window_label, quota_provider_for_model,
-    quota_provider_label,
+    QuotaBucketDisplay, QuotaDisplay, QuotaGroupDisplay, bucket_window_label,
+    quota_provider_for_model, quota_provider_label,
 };
 use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender;
@@ -26,6 +26,7 @@ struct WireQuotaBucket {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireQuotaGroup {
+    display_name: String,
     buckets: Vec<WireQuotaBucket>,
 }
 
@@ -130,7 +131,7 @@ async fn fetch_quota_display(
         Ok(res) => {
             return QuotaDisplay {
                 provider_label,
-                buckets: Vec::new(),
+                groups: Vec::new(),
                 stale: false,
                 error: Some(format!("HTTP {}", res.status())),
             };
@@ -138,7 +139,7 @@ async fn fetch_quota_display(
         Err(_) => {
             return QuotaDisplay {
                 provider_label,
-                buckets: Vec::new(),
+                groups: Vec::new(),
                 stale: false,
                 error: Some("Unavailable".to_string()),
             };
@@ -147,29 +148,40 @@ async fn fetch_quota_display(
     let Ok(snap) = res.json::<WireQuotaSnapshot>().await else {
         return QuotaDisplay {
             provider_label,
-            buckets: Vec::new(),
+            groups: Vec::new(),
             stale: false,
             error: Some("Invalid quota response".to_string()),
         };
     };
 
     let now = Utc::now();
-    let mut buckets = Vec::new();
+    let mut groups = Vec::new();
     for group in snap.groups {
-        for b in group.buckets {
-            let remaining = b.remaining_fraction.clamp(0.0, 1.0);
-            let used_percent = ((1.0 - remaining) * 100.0).round().clamp(0.0, 100.0) as u8;
-            buckets.push(QuotaBucketDisplay {
-                label: bucket_window_label(&b.window, &b.display_name),
-                used_percent,
-                reset_in: format_reset_in(b.reset_time.as_deref(), now),
-            });
+        if group.buckets.is_empty() {
+            continue;
         }
+        let buckets = group
+            .buckets
+            .into_iter()
+            .map(|b| {
+                let remaining = b.remaining_fraction.clamp(0.0, 1.0);
+                let used_percent = ((1.0 - remaining) * 100.0).round().clamp(0.0, 100.0) as u8;
+                QuotaBucketDisplay {
+                    label: bucket_window_label(&b.window, &b.display_name),
+                    used_percent,
+                    reset_in: format_reset_in(b.reset_time.as_deref(), now),
+                }
+            })
+            .collect();
+        groups.push(QuotaGroupDisplay {
+            display_name: group.display_name,
+            buckets,
+        });
     }
 
     QuotaDisplay {
         provider_label,
-        buckets,
+        groups,
         stale: snap.stale,
         error: if snap.available { None } else { snap.error },
     }

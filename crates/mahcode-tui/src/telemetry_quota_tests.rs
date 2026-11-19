@@ -11,30 +11,46 @@ fn quota_provider_for_model_detects_supported_providers() {
 }
 
 #[test]
-fn quota_section_lines_renders_bars_and_labels() {
+fn quota_section_lines_renders_groups_bars_and_labels() {
     let display = QuotaDisplay {
-        provider_label: "Claude".into(),
+        provider_label: "Antigravity".into(),
         stale: false,
         error: None,
-        buckets: vec![
-            QuotaBucketDisplay {
-                label: "5-hour".into(),
-                used_percent: 45,
-                reset_in: Some("1h 20m".into()),
+        groups: vec![
+            QuotaGroupDisplay {
+                display_name: "Gemini Models".into(),
+                buckets: vec![
+                    QuotaBucketDisplay {
+                        label: "Weekly".into(),
+                        used_percent: 20,
+                        reset_in: Some("5d 14h".into()),
+                    },
+                    QuotaBucketDisplay {
+                        label: "5-hour".into(),
+                        used_percent: 26,
+                        reset_in: Some("3h 38m".into()),
+                    },
+                ],
             },
-            QuotaBucketDisplay {
-                label: "Weekly".into(),
-                used_percent: 90,
-                reset_in: Some("4d 2h".into()),
+            QuotaGroupDisplay {
+                display_name: "Claude and GPT Models".into(),
+                buckets: vec![QuotaBucketDisplay {
+                    label: "Weekly".into(),
+                    used_percent: 90,
+                    reset_in: Some("5d 15h".into()),
+                }],
             },
         ],
     };
     let lines = quota_section_lines(&display, &TuiTheme::dark(), 38);
     let text: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
     let joined = text.join("\n");
-    assert!(joined.contains("▼ Quota · Claude"));
-    assert!(joined.contains("5-hour: 45% used · 1h 20m"));
-    assert!(joined.contains("Weekly: 90% used · 4d 2h"));
+    assert!(joined.contains("▼ Quota · Antigravity"));
+    assert!(joined.contains("GEMINI MODELS"));
+    assert!(joined.contains("CLAUDE AND GPT MODELS"));
+    assert!(joined.contains("Weekly: 20% used · 5d 14h"));
+    assert!(joined.contains("5-hour: 26% used · 3h 38m"));
+    assert!(joined.contains("Weekly: 90% used · 5d 15h"));
     assert!(joined.contains("█"));
     assert!(joined.contains("░"));
 }

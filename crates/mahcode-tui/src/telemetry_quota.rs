@@ -13,11 +13,18 @@ pub struct QuotaBucketDisplay {
     pub reset_in: Option<String>,
 }
 
+/// One group of quota buckets sharing a limit (e.g. `Gemini Models`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuotaGroupDisplay {
+    pub display_name: String,
+    pub buckets: Vec<QuotaBucketDisplay>,
+}
+
 /// Provider quota summary shown in the telemetry drawer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuotaDisplay {
     pub provider_label: String,
-    pub buckets: Vec<QuotaBucketDisplay>,
+    pub groups: Vec<QuotaGroupDisplay>,
     pub stale: bool,
     pub error: Option<String>,
 }
@@ -85,7 +92,8 @@ pub(crate) fn quota_section_lines(
     };
     lines.push(Line::from(Span::styled(header, section_style)));
 
-    if quota.buckets.is_empty() {
+    let has_buckets = quota.groups.iter().any(|g| !g.buckets.is_empty());
+    if !has_buckets {
         let msg = quota
             .error
             .as_deref()
@@ -96,41 +104,62 @@ pub(crate) fn quota_section_lines(
         return lines;
     }
 
-    let bar_width = usize::from(width).clamp(12, 20).saturating_sub(6).max(8);
-    for bucket in &quota.buckets {
-        let tone_color = if bucket.used_percent >= 85 {
-            theme.danger
-        } else if bucket.used_percent >= 60 {
-            theme.warning
-        } else {
-            theme.success
-        };
-        let reset_suffix = bucket
-            .reset_in
-            .as_deref()
-            .map(|r| format!(" · {r}"))
-            .unwrap_or_default();
-        lines.push(Line::from(vec![
-            Span::styled(
-                format!("{}: ", bucket.label),
-                Style::default().fg(theme.text_primary),
-            ),
-            Span::styled(
-                format!("{}% used", bucket.used_percent),
-                Style::default().fg(tone_color),
-            ),
-            Span::styled(reset_suffix, muted),
-        ]));
+    let group_style = Style::default()
+        .fg(theme.text_muted)
+        .add_modifier(Modifier::BOLD);
+    let bar_width = usize::from(width).clamp(12, 24).saturating_sub(6).max(8);
+    let mut first_group = true;
+    for group in &quota.groups {
+        if group.buckets.is_empty() {
+            continue;
+        }
+        if !first_group {
+            lines.push(Line::from(""));
+        }
+        first_group = false;
 
-        let filled = (usize::from(bucket.used_percent) * bar_width + 50) / 100;
-        let filled = filled.min(bar_width);
-        let empty = bar_width.saturating_sub(filled);
-        lines.push(Line::from(vec![
-            Span::styled("  [", muted),
-            Span::styled("█".repeat(filled), Style::default().fg(tone_color)),
-            Span::styled("░".repeat(empty), muted),
-            Span::styled("]", muted),
-        ]));
+        let heading = group.display_name.trim().to_uppercase();
+        if !heading.is_empty() {
+            for piece in crate::telemetry::wrap_at_width(&heading, usize::from(width.max(1))) {
+                lines.push(Line::from(Span::styled(piece, group_style)));
+            }
+        }
+
+        for bucket in &group.buckets {
+            let tone_color = if bucket.used_percent >= 85 {
+                theme.danger
+            } else if bucket.used_percent >= 60 {
+                theme.warning
+            } else {
+                theme.success
+            };
+            let reset_suffix = bucket
+                .reset_in
+                .as_deref()
+                .map(|r| format!(" · {r}"))
+                .unwrap_or_default();
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  {}: ", bucket.label),
+                    Style::default().fg(theme.text_primary),
+                ),
+                Span::styled(
+                    format!("{}% used", bucket.used_percent),
+                    Style::default().fg(tone_color),
+                ),
+                Span::styled(reset_suffix, muted),
+            ]));
+
+            let filled = (usize::from(bucket.used_percent) * bar_width + 50) / 100;
+            let filled = filled.min(bar_width);
+            let empty = bar_width.saturating_sub(filled);
+            lines.push(Line::from(vec![
+                Span::styled("  [", muted),
+                Span::styled("█".repeat(filled), Style::default().fg(tone_color)),
+                Span::styled("░".repeat(empty), muted),
+                Span::styled("]", muted),
+            ]));
+        }
     }
     lines
 }
