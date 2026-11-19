@@ -17,7 +17,9 @@ set -euo pipefail
 # local.env.example); variables already set in the environment win over it.
 #   Required: IMAGE_REPO KUBE_CONTEXT KUBE_NAMESPACE, plus MAHCODE_HOST (daemon)
 #             and/or RELAY_HOST (relay)
-#   Optional: IMAGE_TAG (default latest), IMAGE_PULL_SECRET (default none)
+#   Optional: IMAGE_TAG (default latest), IMAGE_PULL_SECRET (default none),
+#             DAEMON_VALUES_FILE (extra Helm values for the cloud daemon, e.g.
+#             wirellm.url / allowedOrigins; keep it next to local.env, git-ignored)
 #
 # This script never commits or pushes git changes.
 
@@ -88,6 +90,9 @@ deploy_chart() {
     )
     if [[ -n "$IMAGE_PULL_SECRET" ]]; then
         values+=(--set-string "imagePullSecrets[0].name=$IMAGE_PULL_SECRET")
+    fi
+    if [[ "$release" == mahcode && -n "${DAEMON_VALUES_FILE:-}" ]]; then
+        values+=(-f "$DAEMON_VALUES_FILE")
     fi
 
     if (( DRY_RUN )); then
