@@ -46,9 +46,12 @@ const SUMMARY_KEYS = [
   'url',
   'description',
   'prompt',
+  'Prompt',
   'question',
   'agent',
   'name',
+  'title',
+  'action',
 ];
 
 /** One-line argument summary for a tool card header (mirrors the TUI card label). */

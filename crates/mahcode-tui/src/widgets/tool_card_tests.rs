@@ -536,7 +536,7 @@ fn tool_status_dot_mutes_success_preserves_red_failure_and_dims_summary() {
         let line = widget.render_lines(80).remove(0);
         assert_eq!(line.spans[0].content, "●");
         assert_eq!(line.spans[0].style.fg, Some(color));
-        assert!(line.spans[2].style.add_modifier.contains(Modifier::DIM));
+        assert!(line.spans[3].style.add_modifier.contains(Modifier::DIM));
     }
 
     assert_ne!(theme().success_muted, theme().success);

@@ -334,7 +334,8 @@ impl<'a> ToolCardWidget<'a> {
     }
 
     /// The shared compact row: a muted green success dot, red failure dot, or
-    /// accent running dot, followed by a dimmed tool/action summary.
+    /// accent running dot, followed by the tool name and a dimmed single-line
+    /// argument summary truncated to `width`.
     fn title_line(&self, width: u16) -> Line<'static> {
         let name = self.state.tool_name.as_str();
         let (icon, icon_style) = if self.state.is_error {
@@ -344,21 +345,21 @@ impl<'a> ToolCardWidget<'a> {
         } else {
             ("●", self.theme.accent)
         };
-        let label = match name {
-            "bash" | "shell" => format!(
-                "{name} {}",
-                self.state.command().map(single_line).unwrap_or_default()
+        let (head, detail): (String, String) = match name {
+            "bash" | "shell" => (
+                name.to_string(),
+                self.state.command().map(single_line).unwrap_or_default(),
             ),
-            "read" | "write" | "edit" | "patch" => format!(
-                "{name} {}",
+            "read" | "write" | "edit" | "patch" => (
+                name.to_string(),
                 self.state
                     .path()
-                    .map(|path| path.to_string())
-                    .unwrap_or_default()
+                    .map(single_line)
+                    .unwrap_or_default(),
             ),
-            "todo" => self.todo_summary(),
+            "todo" => (self.todo_summary(), String::new()),
             "skill" | "agents" | "glob" | "grep" | "question" => {
-                tool_card_compact::title(self.state)
+                (tool_card_compact::title(self.state), String::new())
             }
             "subagent" | "spawn_agent" => {
                 let agent = self
@@ -369,31 +370,31 @@ impl<'a> ToolCardWidget<'a> {
                     .or_else(|| self.state.arguments.get("path"))
                     .and_then(Value::as_str)
                     .unwrap_or("agent");
-                format!("{name} {agent}")
+                (name.to_string(), single_line(agent))
             }
-            _ => name.to_string(),
+            _ => (
+                name.to_string(),
+                tool_card_compact::summarize_generic_args(name, &self.state.arguments),
+            ),
         };
         let available = usize::from(width).saturating_sub(2);
-        let label = if usize::from(label.cell_width()) > available && available > 0 {
-            let mut shortened = truncate_to(&label, available.saturating_sub(1));
-            shortened.push('…');
-            shortened
-        } else {
-            label
-        };
-        Line::from(vec![
+        let (head, detail) = tool_card_compact::fit_title_parts(&head, &detail, available);
+        let head_style = Style::default().fg(self.theme.text_muted);
+        let detail_style = Style::default()
+            .fg(self.theme.text_muted)
+            .add_modifier(Modifier::DIM);
+        let mut spans = vec![
             Span::styled(
                 icon,
                 Style::default().fg(icon_style).add_modifier(Modifier::BOLD),
             ),
             Span::styled(" ", Style::default()),
-            Span::styled(
-                label,
-                Style::default()
-                    .fg(self.theme.text_muted)
-                    .add_modifier(Modifier::DIM),
-            ),
-        ])
+            Span::styled(head, head_style),
+        ];
+        if !detail.is_empty() {
+            spans.push(Span::styled(format!(" {detail}"), detail_style));
+        }
+        Line::from(spans)
     }
 
     /// Expanded shell details include the entire command even when its

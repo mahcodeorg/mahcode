@@ -80,6 +80,19 @@ describe('summaries', () => {
     expect(toolSummary('read', { path: 'a.rs', offset: 10, limit: 5 })).toBe('a.rs · L10–14');
     expect(toolSummary('grep', { pattern: 'TODO', path: 'src', include: '*.rs' })).toBe('TODO in src (*.rs)');
     expect(toolSummary('shell', { command: 'cargo test' })).toBe('cargo test');
+    expect(
+      toolSummary('call_mcp_tool', {
+        ServerName: 'remote_okxbot',
+        ToolName: 'okx_list_positions',
+        Arguments: { symbol: 'BTC-USDT' },
+      }),
+    ).toBe('remote_okxbot/okx_list_positions · BTC-USDT');
+    expect(
+      toolSummary('schedule', {
+        DurationSeconds: 300,
+        Prompt: 'Check orb5-premarket-research automation',
+      }),
+    ).toBe('Check orb5-premarket-research automation');
   });
 
   it('shortens long paths to the last three segments', () => {

@@ -46,6 +46,26 @@ export function toolSummary(rawName: string, rawArgs: unknown): string {
       const include = typeof record.include === 'string' && record.include ? ` (${record.include})` : '';
       if (pattern) return `${pattern}${where}${include}`;
     }
+    if (name === 'call_mcp_tool') {
+      const server =
+        typeof record.ServerName === 'string'
+          ? record.ServerName
+          : typeof record.server === 'string'
+            ? record.server
+            : '';
+      const tool =
+        typeof record.ToolName === 'string'
+          ? record.ToolName
+          : typeof record.tool === 'string'
+            ? record.tool
+            : '';
+      const target = [server, tool].filter(Boolean).join('/');
+      if (target) {
+        const inner = record.Arguments ?? record.arguments;
+        const innerSummary = inner && typeof inner === 'object' && Object.keys(inner).length > 0 ? summarizeToolArgs(inner, 64) : '';
+        return innerSummary ? `${target} · ${innerSummary}` : target;
+      }
+    }
   }
   return summarizeToolArgs(args);
 }

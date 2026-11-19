@@ -1,6 +1,6 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.15 delivered (2026-11-19). Added `override_current` option to `/handoff` across backend, TUI, and Web UI so users can replace the current session in place (preserving `id` and `selected_model`, flushing history, and resetting `opencode_session_id` / external engine bindings so Antigravity, Claude Code, and Codex start a fresh external session seeded with the handoff summary).
+**Current Status:** Phase 12 — Unit 12.16 delivered (2026-11-19). Enhanced compact tool summaries across TUI and Web UI (`call_mcp_tool` shows `ServerName/ToolName · args`, `schedule` and generic tools show single-line dimmed summaries truncated to fit one line in TUI).
 **Working tree:** clean on `main` (Phase 12 Unit 16).
 **Latest gates (2026-11-19):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test -- --run` (74 files / 563 tests), `npx tsc --noEmit`, `npm run build` pass · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
