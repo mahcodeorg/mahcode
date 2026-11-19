@@ -2,7 +2,7 @@
 // (relay design §8.4). A link never connects by itself; the user must still
 // confirm in the app.
 //
-// - Android: the Capacitor App plugin (`appUrlOpen` + launch URL).
+// - Android / iOS: the Capacitor App plugin (`appUrlOpen` + launch URL).
 // - macOS app: the native side buffers links until the page drains them over
 //   the `mahcodeMac` bridge, then pushes later ones as `mahcode:deeplink`
 //   window events (detail = URL string).

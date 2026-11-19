@@ -4,7 +4,7 @@ const native = { value: true };
 const secure = new Map<string, string>();
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => native.value },
+  Capacitor: { isNativePlatform: () => native.value, getPlatform: () => (native.value ? 'android' : 'web') },
 }));
 
 vi.mock('@aparajita/capacitor-secure-storage', () => ({

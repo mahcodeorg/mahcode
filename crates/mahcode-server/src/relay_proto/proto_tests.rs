@@ -3,7 +3,7 @@ use super::frame::{Frame, FrameError, FrameType, OpenPayload};
 use super::ids;
 use super::inner::{CHUNK_LEN, ChunkError, Inner, Reassembler, chunk_message};
 use super::noise::{Handshake, Purpose, fingerprint, prologue, public_key, sas};
-use super::pairing::{PairLink, gate_hash, sanitize_device_name};
+use super::pairing::{PLATFORMS, PairLink, gate_hash, sanitize_device_name};
 
 #[test]
 fn frame_round_trip_and_errors() {
@@ -177,4 +177,11 @@ fn sanitize_strips_dangerous_characters() {
     );
     assert_eq!(sanitize_device_name("   "), "Unnamed device");
     assert_eq!(sanitize_device_name(&"a".repeat(100)).len(), 64);
+}
+
+#[test]
+fn pairing_accepts_every_client_platform() {
+    for platform in ["android", "ios", "web", "macos", "tui"] {
+        assert!(PLATFORMS.contains(&platform), "{platform} must be able to pair");
+    }
 }

@@ -8,6 +8,7 @@ import { Sheet } from '../ui/Sheet';
 
 const REMEMBERED_WHERE = {
   android: 'Stored in encrypted storage on this device.',
+  ios: 'Stored in the iOS Keychain on this iPhone.',
   macos: 'Stored in the macOS Keychain on this Mac.',
   web: 'Stored in browser storage.',
 } as const;

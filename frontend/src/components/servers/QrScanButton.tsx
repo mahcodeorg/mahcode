@@ -1,11 +1,13 @@
 import { QrCode } from 'lucide-react';
 import { useState } from 'react';
+import { currentPlatform } from '../../lib/platform';
 import { isNativePlatform } from '../../store/platformVault';
 import { Button, Spinner } from '../ui/primitives';
 
 /**
- * "Scan QR" via the Google code scanner (ML Kit). Native only: the plain web
- * build renders nothing and offers "Paste pairing link" instead.
+ * "Scan QR" via ML Kit: the Google code scanner on Android, the plugin's
+ * camera view on iOS. Native only: the plain web build renders nothing and
+ * offers "Paste pairing link" instead.
  */
 export function QrScanButton({ onScan, onError }: { onScan: (text: string) => void; onError: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -20,11 +22,20 @@ export function QrScanButton({ onScan, onError }: { onScan: (text: string) => vo
         onError('QR scanning is not supported on this device. Paste the pairing link instead.');
         return;
       }
-      const { available } = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
-      if (!available) {
-        await BarcodeScanner.installGoogleBarcodeScannerModule();
-        onError('Installing the QR scanner from Google Play services. Try again in a moment.');
-        return;
+      if (currentPlatform() === 'ios') {
+        const { camera } = await BarcodeScanner.requestPermissions();
+        if (camera !== 'granted' && camera !== 'limited') {
+          onError('Camera access is off. Allow it in Settings → mahcode, or paste the pairing link instead.');
+          return;
+        }
+      } else {
+        // The Google code scanner module ships through Play services (Android only).
+        const { available } = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
+        if (!available) {
+          await BarcodeScanner.installGoogleBarcodeScannerModule();
+          onError('Installing the QR scanner from Google Play services. Try again in a moment.');
+          return;
+        }
       }
       const { barcodes } = await BarcodeScanner.scan({ formats: [BarcodeFormat.QrCode] });
       const value = barcodes[0]?.rawValue;

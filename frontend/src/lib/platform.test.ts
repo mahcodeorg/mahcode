@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const native = { value: false };
+const native = { value: false, platform: 'android' };
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => native.value },
+  Capacitor: { isNativePlatform: () => native.value, getPlatform: () => (native.value ? native.platform : 'web') },
 }));
 
 import { currentPlatform, hasSecureStorage, isCapacitorNative, macBridge } from './platform';
@@ -16,6 +16,7 @@ function stubMacBridge() {
 
 afterEach(() => {
   native.value = false;
+  native.platform = 'android';
   vi.unstubAllGlobals();
 });
 
@@ -32,6 +33,13 @@ describe('platform detection', () => {
     native.value = true;
     expect(currentPlatform()).toBe('android');
     expect(isCapacitorNative()).toBe(true);
+    expect(hasSecureStorage()).toBe(true);
+  });
+
+  it('is ios inside the Capacitor iOS app', () => {
+    native.value = true;
+    native.platform = 'ios';
+    expect(currentPlatform()).toBe('ios');
     expect(hasSecureStorage()).toBe(true);
   });
 

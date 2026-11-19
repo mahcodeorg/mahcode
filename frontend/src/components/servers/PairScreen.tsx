@@ -23,7 +23,7 @@ type Step =
   | { kind: 'success'; name: string }
   | { kind: 'failed'; message: string };
 
-const DEVICE_NAMES = { android: 'Android phone', macos: 'Mac', web: 'Web browser' } as const;
+const DEVICE_NAMES = { android: 'Android phone', ios: 'iPhone', macos: 'Mac', web: 'Web browser' } as const;
 
 function defaultDeviceName(): string {
   return DEVICE_NAMES[currentPlatform()];
@@ -189,7 +189,7 @@ export function PairScreen({
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              autoFocus={currentPlatform() !== 'android'}
+              autoFocus={currentPlatform() !== 'android' && currentPlatform() !== 'ios'}
             />
           </Field>
           {error && <p className="text-sm text-danger">{error}</p>}

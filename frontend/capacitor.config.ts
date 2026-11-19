@@ -4,6 +4,8 @@ const config: CapacitorConfig = {
   appId: 'dev.mahcode.app',
   appName: 'mahcode',
   webDir: 'dist',
+  // Android runs at https://localhost; iOS at capacitor://localhost (WKWebView
+  // cannot serve https://localhost). Daemons reached directly must allow it.
   server: {
     androidScheme: 'https',
   },

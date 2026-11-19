@@ -20,8 +20,9 @@ Without the proxy, a server entry can point straight at a daemon (`http://192.16
 | `npm run dev` | Vite dev server (optional `/api` proxy via `VITE_DEV_PROXY_TARGET`) |
 | `npm run build` | `tsc -b` + production bundle in `dist/` (relative asset paths) |
 | `npm test` | Vitest unit tests (event reducer, history hydration, server store) |
-| `npm run cap:sync` | Build, then `cap sync android` |
+| `npm run cap:sync` | Build, then `cap sync` (Android and iOS) |
 | `npm run android:open` | Open the Android project in Android Studio |
+| `npm run ios:open` | Open the iOS workspace in Xcode |
 
 ## Android (Capacitor)
 
@@ -60,6 +61,23 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 In the app add server `http://localhost:4040` (no token). The network security config permits cleartext only for `localhost`/`127.0.0.1`; remote daemons must be HTTPS and list `https://localhost` in `MAHCODE_ALLOWED_ORIGINS`. `adb reverse` resets when the cable is unplugged.
+
+## iOS (Capacitor)
+
+The Xcode project lives in `ios/` (CocoaPods; the ML Kit QR plugin has no Swift Package). Requires Xcode and `pod`. Minimum iOS is 15.5 (ML Kit 7); the Podfile lifts every pod to that target.
+
+```sh
+npm run cap:sync                     # build + copy web assets + pod install
+npm run ios:open                     # run on a simulator or device from Xcode
+
+# simulator build from the command line
+(cd ios/App && xcodebuild -workspace App.xcworkspace -scheme App \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build)
+```
+
+- **Origin:** the app runs at `capacitor://localhost`. A daemon reached directly (simulator → `http://localhost:4040`) must list it: `MAHCODE_ALLOWED_ORIGINS=capacitor://localhost,…` in `local.env` / `~/.config/mahcode/daemon.env`, then `mahcode server restart`. A phone outside the Mac uses **Pair via relay** (QR or `mahcode://pair` link), which needs no origin setup.
+- **Native pieces:** tokens in the iOS Keychain (`@aparajita/capacitor-secure-storage`), QR scanning through the ML Kit plugin's camera view (`NSCameraUsageDescription`), `mahcode://pair` registered in `CFBundleURLTypes`, app icon from `ios/AppIcon.svg`.
+- **Device / TestFlight:** signing uses the Apple Developer account (set the team in Xcode → Signing & Capabilities); bundle id `dev.mahcode.app`.
 
 ## Server requirements
 

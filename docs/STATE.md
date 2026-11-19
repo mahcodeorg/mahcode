@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 12 — Unit 12.14 delivered (2026-11-19). Added `/handoff` command across backend, TUI, and Web UI with native model selection dialog, model caching, `.mc/handoff.md` support + comprehensive built-in prompt, and SQLite-only history reading (never triggering Claude Code or Antigravity CLIs).
-**Working tree:** clean on `main` (Phase 12 Unit 15).
+**Working tree:** clean on `main` (Phase 12 Unit 16).
 **Latest gates (2026-11-19):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (74 files / 560 tests), `npm run typecheck`, `npm run build` pass · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -319,3 +319,13 @@ Every completed unit must pass before commit:
 - Clients: frontend `EngineIcon`/`CodexIcon` (OpenAI mark, black/white by system theme), handoff excludes `codex/` ids (web + TUI).
 - Tests: codex_stream (7), codex_discovery (2), dispatch_external (routing, args, argv), external_events (namespacing), TUI handoff, EngineIcon. Gates: clippy -D warnings clean; workspace tests pass (`openai_tests::test_find_image_files_with_spaces` now uses `~/.mothership/drops/…` relative to the current home dir); vitest + tsc pass.
 - Gaps: no live text deltas (`codex exec --json` emits whole items); no mid-turn steering (would need `codex app-server`); no Codex quota meter; no history hydration from `~/.codex/sessions` rollouts.
+
+## 2026-11-19 — iOS app (Capacitor) (Phase 12 Unit 16)
+
+- Goal: an iPhone app alongside the Capacitor Android app, from the same `frontend/` build.
+- `frontend/ios/`: `cap add ios` (CocoaPods — the ML Kit QR plugin ships no Swift Package). Minimum iOS 15.5 (GoogleMLKit 7); the Podfile `post_install` lifts every pod to 15.5 (Xcode 27 rejects the pods' 14.0). Info.plist: `NSCameraUsageDescription` (QR), `CFBundleURLTypes` `mahcode` (pair links), `ITSAppUsesNonExemptEncryption=false`. App icon: `ios/AppIcon.svg` (full-bleed variant of `macos/AppIcon.svg`), rasterized opaque 1024 px.
+- Frontend: `Platform` gains `ios` (`Capacitor.getPlatform()`); device name "iPhone", Keychain wording, QR scan asks for camera permission on iOS and skips the Play-services module check. Scripts: `cap:sync` syncs both platforms, `ios:open`.
+- Server: relay pairing accepts platform `ios` (`relay_proto::pairing::PLATFORMS`).
+- Origin: the app runs at `capacitor://localhost`; direct daemon access needs it in `MAHCODE_ALLOWED_ORIGINS` (relay pairing does not). Documented in `frontend/README.md`.
+- Verified: simulator build (`xcodebuild … -sdk iphonesimulator`) succeeds; app launches on the iPhone Xs (iOS 18.4) simulator to the server list. Gates: vitest 561 pass, tsc, vite build, server relay tests, clippy.
+- Gaps: not run on a physical iPhone (needs signing with the Apple Developer team); default Capacitor splash images; no TestFlight pipeline.
