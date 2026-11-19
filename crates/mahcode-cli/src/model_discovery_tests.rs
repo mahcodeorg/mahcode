@@ -36,6 +36,15 @@ fn apply_session_model_selects_matching_saved_or_default() {
     // Stale default leaves active model empty
     apply_session_model(&mut app, None, Some("opencode/nonexistent"));
     assert_eq!(app.active_model, None);
+
+    app.available_models.push(ModelSummary {
+        id: "claude-code/opus".into(),
+        provider: "claude-code".into(),
+        name: "Opus".into(),
+        context_window_tokens: None,
+    });
+    apply_session_model(&mut app, Some("claude-code/opus#high"), None);
+    assert_eq!(app.active_model.as_deref(), Some("claude-code/opus#high"));
 }
 
 #[tokio::test]

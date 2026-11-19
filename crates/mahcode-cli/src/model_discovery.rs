@@ -70,6 +70,22 @@ pub(super) fn dispatch_provider_refresh(
     });
 }
 
+fn base_model_id(id: &str) -> &str {
+    id.split_once('#')
+        .or_else(|| id.split_once(':'))
+        .map_or(id, |(base, _)| base)
+}
+
+fn find_available_model<'a>(
+    models: &'a [ModelSummary],
+    id: &str,
+) -> Option<&'a ModelSummary> {
+    let base = base_model_id(id);
+    models
+        .iter()
+        .find(|model| model.id == id || model.id == base || base_model_id(&model.id) == base)
+}
+
 /// Apply a saved session model only when the daemon currently advertises it.
 /// The configured default is used when the saved choice is absent or stale.
 pub(super) fn apply_session_model(app: &mut App, saved: Option<&str>, default: Option<&str>) {
@@ -78,14 +94,14 @@ pub(super) fn apply_session_model(app: &mut App, saved: Option<&str>, default: O
         .favorite_models
         .first()
         .map(String::as_str)
-        .filter(|id| app.available_models.iter().any(|model| model.id == *id));
+        .filter(|id| find_available_model(&app.available_models, id).is_some());
     let selected = saved
-        .filter(|id| app.available_models.iter().any(|model| model.id == *id))
+        .filter(|id| find_available_model(&app.available_models, id).is_some())
         .or(favorite)
-        .or_else(|| default.filter(|id| app.available_models.iter().any(|model| model.id == *id)));
+        .or_else(|| default.filter(|id| find_available_model(&app.available_models, id).is_some()));
     app.active_model = selected.map(str::to_string);
     app.input.model_label = selected
-        .and_then(|id| app.available_models.iter().find(|model| model.id == id))
+        .and_then(|id| find_available_model(&app.available_models, id))
         .map(|model| mahcode_tui::widgets::input::format_model_label(&model.provider, &model.name))
         .unwrap_or_default();
 }

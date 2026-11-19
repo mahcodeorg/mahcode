@@ -830,6 +830,7 @@ pub async fn handle_tui(
                             config.model_override.as_deref().or(saved_model),
                             default_model,
                         );
+                        quota_poller.sync(&mut app, true);
                     }
                     dirty = true;
                 }
