@@ -205,7 +205,35 @@ body {
 .pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-dot, .animate-spin { animation: none; }
+  .pulse-dot, .animate-spin, .snake-border::before { animation: none; }
+}
+
+@keyframes snake-spin {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+.snake-border {
+  position: relative;
+  overflow: hidden;
+  padding: 1.5px;
+  border-color: transparent;
+}
+.snake-border::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 220%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(0deg);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 255deg,
+    rgb(var(--accent) / 0.25) 295deg,
+    rgb(var(--accent)) 348deg,
+    transparent 360deg
+  );
+  animation: snake-spin 2.2s linear infinite;
+  pointer-events: none;
 }
 
 /* ------------------------------------------------- Subagent "working" row */

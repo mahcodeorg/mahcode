@@ -256,6 +256,7 @@ export function HandoffSheet({
     <Sheet
       title="Handoff session"
       size={busy ? 'lg' : 'md'}
+      animatedBorder={busy}
       onClose={busy ? () => undefined : onClose}
       footer={
         busy ? (
