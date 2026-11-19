@@ -9,12 +9,15 @@ export function Sheet({
   onClose,
   children,
   footer,
+  size = 'md',
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  size?: 'md' | 'lg';
 }) {
+  const maxWidth = size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-md';
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -27,15 +30,15 @@ export function Sheet({
   return createPortal(
     <div className="fixed inset-0 z-modal flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button type="button" aria-label="Close dialog" className="absolute inset-0 cursor-default bg-black/40" onClick={onClose} />
-      <div className="relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl border border-border bg-surface shadow-xl sm:max-w-md sm:rounded-2xl">
-        <div className="flex items-center justify-between border-b border-border py-1 pl-5 pr-2">
+      <div className={`relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl border border-border bg-surface shadow-xl sm:rounded-2xl ${maxWidth}`}>
+        <div className="flex items-center justify-between border-b border-border py-2 pl-5 pr-2">
           <h2 className="text-base font-semibold">{title}</h2>
           <IconButton label="Close" onClick={onClose}>
             <X className="h-5 w-5" />
           </IconButton>
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="pb-safe border-t border-border px-5 py-3">{footer}</div>}
+        {footer && <div className="border-t border-border px-5 pt-3 pb-[calc(var(--safe-bottom)+12px)]">{footer}</div>}
       </div>
     </div>,
     document.body,

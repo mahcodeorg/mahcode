@@ -200,7 +200,7 @@ export function HandoffSheet({
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<string>('Preparing handoff…');
   const [streamedText, setStreamedText] = useState('');
-  const [thinkingChars, setThinkingChars] = useState(0);
+  const [thinkingText, setThinkingText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const previewRef = useRef<HTMLPreElement>(null);
 
@@ -208,7 +208,7 @@ export function HandoffSheet({
     if (previewRef.current) {
       previewRef.current.scrollTop = previewRef.current.scrollHeight;
     }
-  }, [streamedText]);
+  }, [streamedText, thinkingText]);
 
   useEffect(() => {
     if (readCachedHandoffModel()) return;
@@ -232,7 +232,7 @@ export function HandoffSheet({
     setBusy(true);
     setError(null);
     setStreamedText('');
-    setThinkingChars(0);
+    setThinkingText('');
     setStage(`Summarizing with ${selectedModel}…`);
     writeCachedHandoffModel(selectedModel);
     onConfirm(selectedModel, (event) => {
@@ -240,7 +240,7 @@ export function HandoffSheet({
         if (event.stage === 'creating_session') setStage('Creating new session…');
         else if (event.stage === 'streaming') setStage(`Summarizing with ${event.model ?? selectedModel}…`);
       } else if (event.type === 'thinking') {
-        setThinkingChars((n) => n + event.delta.length);
+        setThinkingText((prev) => prev + event.delta);
       } else if (event.type === 'delta') {
         setStreamedText((prev) => prev + event.delta);
       }
@@ -255,15 +255,22 @@ export function HandoffSheet({
   return (
     <Sheet
       title="Handoff session"
+      size={busy ? 'lg' : 'md'}
       onClose={busy ? () => undefined : onClose}
       footer={
         busy ? (
-          <div className="flex items-center justify-between text-xs text-muted">
+          <div className="flex items-center justify-between gap-3 text-xs text-muted">
             <span className="flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-              {stage}
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+              <span>{stage}</span>
             </span>
-            {thinkingChars > 0 && !streamedText && <span>Reasoning…</span>}
+            <span>
+              {streamedText
+                ? `${streamedText.length.toLocaleString()} chars`
+                : thinkingText
+                  ? 'Reasoning…'
+                  : 'Waiting…'}
+            </span>
           </div>
         ) : (
           <div className="flex justify-end gap-2">
@@ -278,18 +285,18 @@ export function HandoffSheet({
       }
     >
       {busy ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2 text-sm text-fg">
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
-            <span>{stage}</span>
-          </div>
-          <pre
-            ref={previewRef}
-            className="scroll-thin max-h-64 min-h-[8rem] overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-bg/60 p-3 font-mono text-xs leading-relaxed text-fg"
-          >
-            {streamedText || (thinkingChars > 0 ? 'Thinking…' : 'Waiting for model response…')}
-          </pre>
-        </div>
+        <pre
+          ref={previewRef}
+          className="scroll-thin max-h-[55dvh] min-h-[16rem] overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-bg/60 p-4 font-mono text-xs leading-relaxed text-fg"
+        >
+          {streamedText ? (
+            streamedText
+          ) : thinkingText ? (
+            <span className="italic text-muted">{thinkingText}</span>
+          ) : (
+            <span className="text-muted">Waiting for model response…</span>
+          )}
+        </pre>
       ) : (
         <>
           <p className="mb-3 text-sm text-muted">
