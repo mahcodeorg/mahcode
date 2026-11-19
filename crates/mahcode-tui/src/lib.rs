@@ -67,6 +67,8 @@ pub mod render;
 
 pub mod telemetry;
 pub use telemetry::McpStatusRow;
+pub mod telemetry_quota;
+pub use telemetry_quota::{QuotaBucketDisplay, QuotaDisplay};
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

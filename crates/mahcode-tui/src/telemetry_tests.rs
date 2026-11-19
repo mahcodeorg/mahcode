@@ -31,6 +31,7 @@ fn panel_data<'a>(
         context_window,
         compaction_settings,
         mcp_rows: &[],
+        quota: None,
     }
 }
 
@@ -71,8 +72,9 @@ fn telemetry_lines_renders_session_title() {
                         .add_modifier(Modifier::BOLD)
         })
     }));
-    // Context sections follow immediately to save drawer height.
-    assert!(lines[1].spans[0].content.starts_with("Session:"));
+    // Blank separator line follows the title before the context section.
+    assert!(lines[1].spans.is_empty());
+    assert!(lines[2].spans[0].content.starts_with("Session:"));
 }
 
 #[test]

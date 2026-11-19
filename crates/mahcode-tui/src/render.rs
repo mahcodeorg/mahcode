@@ -299,6 +299,7 @@ impl App {
                             },
                             compaction_settings: self.compaction_settings.as_ref(),
                             mcp_rows: &self.mcp_servers,
+                            quota: self.quota_display.as_ref(),
                         },
                     );
                     let mut viewport = self

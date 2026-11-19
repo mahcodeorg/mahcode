@@ -146,7 +146,7 @@ fn compact_settings_show_in_narrow_drawer_and_scroll_reveals_mcp_and_path() {
         crate::telemetry::McpStatusRow::new("yab-browser", "Connected; discovered 79 tools", true),
     ];
 
-    let short_buf = render_app(&app, Rect::new(0, 0, 120, 20));
+    let short_buf = render_app(&app, Rect::new(0, 0, 120, 24));
     let short = telemetry_drawer_text(&app, &short_buf);
     assert!(short.contains("Preference Testing"), "{short}");
     assert!(short.contains("Limit: 200,000; cap 128,000"), "{short}");
@@ -186,7 +186,7 @@ fn compact_settings_show_in_narrow_drawer_and_scroll_reveals_mcp_and_path() {
             .scroll,
         page_step.min(max_scroll)
     );
-    let scrolled_buf = render_app(&app, Rect::new(0, 0, 120, 20));
+    let scrolled_buf = render_app(&app, Rect::new(0, 0, 120, 24));
     let scrolled = telemetry_drawer_text(&app, &scrolled_buf);
     let scrolled_rows = visible_drawer_content_rows(&scrolled);
     assert!(
@@ -203,7 +203,7 @@ fn compact_settings_show_in_narrow_drawer_and_scroll_reveals_mcp_and_path() {
         .lock()
         .expect("telemetry drawer lock not poisoned")
         .scroll = 0;
-    let taller_buf = render_app(&app, Rect::new(0, 0, 120, 24));
+    let taller_buf = render_app(&app, Rect::new(0, 0, 120, 28));
     let taller = telemetry_drawer_text(&app, &taller_buf);
     assert!(taller.contains("yab-browser"), "{taller}");
     assert!(taller.contains("/work/project"), "{taller}");

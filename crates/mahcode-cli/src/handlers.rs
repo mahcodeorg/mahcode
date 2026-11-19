@@ -68,6 +68,8 @@ use project_session::{
 mod handoff;
 #[path = "model_discovery.rs"]
 mod model_discovery;
+#[path = "quota.rs"]
+mod quota;
 use model_discovery::{
     apply_session_model, dispatch_provider_refresh, refresh_model_catalog, validate_model_override,
 };
@@ -442,6 +444,10 @@ pub async fn handle_tui(
         tokio::sync::mpsc::unbounded_channel::<Result<Vec<ModelSummary>, String>>();
     let (handoff_tx, mut handoff_rx) =
         tokio::sync::mpsc::unbounded_channel::<handoff::HandoffStreamUpdate>();
+    let (quota_tx, mut quota_rx) =
+        tokio::sync::mpsc::unbounded_channel::<quota::QuotaUpdate>();
+    let mut quota_poller = quota::QuotaPoller::new(quota_tx, http_client.clone(), base_url.clone());
+    quota_poller.sync(&mut app, true);
     let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
     let update_client = http_client.clone();
     let update_base_url = base_url.clone();
@@ -700,6 +706,7 @@ pub async fn handle_tui(
                 }
                 Ok(TuiEvent::Tick) => {
                     app.tick();
+                    quota_poller.sync(&mut app, false);
                     herdr.iter_mut().for_each(|h| h.sync(&app));
                     let caret_blink = app.input.tick % 15 == 0;
                     if app.is_running || app.has_active_animation() || caret_blink {
@@ -849,6 +856,10 @@ pub async fn handle_tui(
             },
             Some(update) = handoff_rx.recv() => {
                 handoff::apply_handoff_update(&mut app, update);
+                dirty = true;
+            },
+            Some(update) = quota_rx.recv() => {
+                quota_poller.apply(&mut app, update);
                 dirty = true;
             },
         }

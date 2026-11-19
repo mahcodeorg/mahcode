@@ -256,6 +256,7 @@ pub(crate) struct TelemetryPanelData<'a> {
     pub(crate) context_window: ContextWindowInfo,
     pub(crate) compaction_settings: Option<&'a CompactionSettingsInfo>,
     pub(crate) mcp_rows: &'a [McpStatusRow],
+    pub(crate) quota: Option<&'a crate::telemetry_quota::QuotaDisplay>,
 }
 
 #[cfg(test)]
@@ -278,6 +279,7 @@ pub(crate) fn telemetry_lines(
             context_window: context_info,
             compaction_settings: None,
             mcp_rows,
+            quota: None,
         },
     )
 }
@@ -294,6 +296,7 @@ pub(crate) fn telemetry_lines_with_compaction(
         context_window: context_info,
         compaction_settings,
         mcp_rows,
+        quota,
     } = panel_data;
     let total = usage.total();
 
@@ -310,6 +313,7 @@ pub(crate) fn telemetry_lines_with_compaction(
         session_title.to_string(),
         title_style,
     )));
+    lines.push(Line::from(""));
     if let Some(prompt_tokens) = context_info.current_prompt_tokens {
         let context_limit = context_info
             .model_context_window
@@ -361,6 +365,14 @@ pub(crate) fn telemetry_lines_with_compaction(
     };
     lines.push(Line::from(Span::styled(usage, muted)));
 
+    if let Some(quota) = quota {
+        lines.push(Line::from(""));
+        lines.extend(crate::telemetry_quota::quota_section_lines(
+            quota, theme, width,
+        ));
+    }
+
+    lines.push(Line::from(""));
     let compaction_header = if width <= 34 {
         "▼ Project compaction"
     } else {
@@ -383,6 +395,7 @@ pub(crate) fn telemetry_lines_with_compaction(
         muted,
     );
     // ▼ MCP & Tools
+    lines.push(Line::from(""));
     let mcp_header = if width <= 34 {
         "▼ MCP"
     } else {
@@ -402,6 +415,7 @@ pub(crate) fn telemetry_lines_with_compaction(
     for row in display_rows {
         lines.extend(render_mcp_row_lines(row, theme, width));
     }
+    lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(shorten_cwd(cwd), muted)));
     lines
 }
