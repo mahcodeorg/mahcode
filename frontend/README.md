@@ -77,7 +77,21 @@ npm run ios:open                     # run on a simulator or device from Xcode
 
 - **Origin:** the app runs at `capacitor://localhost`. A daemon reached directly (simulator → `http://localhost:4040`) must list it: `MAHCODE_ALLOWED_ORIGINS=capacitor://localhost,…` in `local.env` / `~/.config/mahcode/daemon.env`, then `mahcode server restart`. A phone outside the Mac uses **Pair via relay** (QR or `mahcode://pair` link), which needs no origin setup.
 - **Native pieces:** tokens in the iOS Keychain (`@aparajita/capacitor-secure-storage`), QR scanning through the ML Kit plugin's camera view (`NSCameraUsageDescription`), `mahcode://pair` registered in `CFBundleURLTypes`, app icon from `ios/AppIcon.svg`.
-- **Device / TestFlight:** signing uses the Apple Developer account (set the team in Xcode → Signing & Capabilities); bundle id `dev.mahcode.app`.
+- **TestFlight:** team `N853W9Q344`, bundle id `dev.mahcode.app`, App Store Connect app "mahcode" (iPhone only), internal group "Internal" with automatic distribution. Bump `CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj`, then:
+
+  ```sh
+  npm run cap:sync
+  cd ios/App
+  # system PATH: Homebrew rsync 3.x breaks Xcode's export ("exportArchive Copy failed")
+  env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -workspace App.xcworkspace -scheme App \
+    -configuration Release -destination 'generic/platform=iOS' \
+    -archivePath ../build/mahcode.xcarchive -allowProvisioningUpdates archive
+  env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive \
+    -archivePath ../build/mahcode.xcarchive -exportOptionsPlist ../build/ExportOptions.plist \
+    -exportPath ../build/export -allowProvisioningUpdates
+  ```
+
+  `ios/build/ExportOptions.plist` (git-ignored): `method` = `app-store-connect`, `destination` = `upload`, `teamID` = `N853W9Q344`, `signingStyle` = `automatic`.
 
 ## Server requirements
 
