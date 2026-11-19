@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
 **Current Status:** Phase 12 — Unit 12.14 delivered (2026-11-19). Added `/handoff` command across backend, TUI, and Web UI with native model selection dialog, model caching, `.mc/handoff.md` support + comprehensive built-in prompt, and SQLite-only history reading (never triggering Claude Code or Antigravity CLIs).
-**Working tree:** clean on `main` (Phase 12 Unit 14).
+**Working tree:** clean on `main` (Phase 12 Unit 15).
 **Latest gates (2026-11-19):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (74 files / 560 tests), `npm run typecheck`, `npm run build` pass · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
@@ -308,3 +308,14 @@ Every completed unit must pass before commit:
 - Server: `SystemEvent::ToolCallPending` (informational, not persisted). Claude Code stream: `content_block_start` tool_use → `ExternalEngineEvent::CallPending` → event. Native runner publishes it on the first tool-call chunk with id+name.
 - Tests: activity.test.ts (11), ActivityLine.test.tsx (4), claude_stream/external_events/runner tests. Gates: clippy -D warnings, workspace tests, tsc, vitest 500 pass. `runner.rs` at 997 lines — split before its next change.
 - Gaps: no live tool-argument progress (input_json_delta not forwarded); Gemini/Antigravity have no pending signal (quiet fallback covers); mid-turn reload resets the quiet timer.
+
+## 2026-11-19 — Codex CLI external engine (Phase 12 Unit 15)
+
+- Goal: run OpenAI Codex (`codex` CLI, ChatGPT subscription) as an external engine in the same style as Claude Code and Antigravity.
+- Server: `ExternalEngineKind::Codex` (`codex/<slug>`, `codex-cli/<slug>`, agent `codex`; prefix `codex:` in `opencode_session_id`). One `codex exec [resume <thread_id>] --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox [-m slug] [-c model_reasoning_effort="…"] -` process per prompt; the prompt is plain text on stdin, closed right after writing. A steer arriving mid-turn goes through the existing `deferred_steer` path, i.e. it runs as a resumed follow-up turn after the process exits.
+- `codex_stream.rs`: `thread.started` → Init; `agent_message`/`reasoning` (whole on `item.completed`) → content/thinking; `command_execution` → `Bash` (login-shell wrapper stripped), `file_change` → `apply_patch`, `mcp_tool_call` → `mcp__server__tool`, `web_search` → `WebSearch`, `todo_list` → `TodoWrite`; `turn.completed` → Result with usage (cached input → cache read), `turn.failed` → ERROR result.
+- `TurnState` namespaces Codex item ids per turn (`codex-<ns>-item_N`; ids restart in every process) and folds repeated starts of one item into an args refresh.
+- `codex_discovery.rs`: binary lookup (`MAHCODE_CODEX_BIN`, PATH, `~/.local/bin`, Homebrew); catalog = `codex/default` + every `visibility: "list"` model in `$CODEX_HOME/models_cache.json` with its reasoning efforts and context window. Identity note and model-change marker travel in the first stdin message (like Antigravity). `/compact` is rejected for Codex (no manual compaction in `codex exec`).
+- Clients: frontend `EngineIcon`/`CodexIcon` (generic `>_` glyph), handoff excludes `codex/` ids (web + TUI).
+- Tests: codex_stream (7), codex_discovery (2), dispatch_external (routing, args, argv), external_events (namespacing), TUI handoff, EngineIcon. Gates: clippy -D warnings clean; workspace tests pass except pre-existing `openai_tests::test_find_image_files_with_spaces` (machine-specific path); vitest + tsc pass.
+- Gaps: no live text deltas (`codex exec --json` emits whole items); no mid-turn steering (would need `codex app-server`); no Codex quota meter; no history hydration from `~/.codex/sessions` rollouts.

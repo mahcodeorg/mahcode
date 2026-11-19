@@ -152,7 +152,9 @@ function isExternalCliModelId(id: string): boolean {
     lower.startsWith('claude-code/') ||
     lower.startsWith('claude-cli/') ||
     lower.startsWith('antigravity/') ||
-    lower.startsWith('agy/')
+    lower.startsWith('agy/') ||
+    lower.startsWith('codex/') ||
+    lower.startsWith('codex-cli/')
   );
 }
 

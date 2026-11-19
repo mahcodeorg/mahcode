@@ -158,3 +158,10 @@ fn handoff_modal_renders_confirm_and_cancel_buttons() {
     assert!(text.contains("[ Cancel ]"));
     assert!(!text.contains("claude-code/sonnet"));
 }
+
+#[test]
+fn codex_cli_models_are_not_handoff_targets() {
+    assert!(is_external_cli_model_id("codex/gpt-6-luna#high"));
+    assert!(is_external_cli_model_id("Codex-CLI/default"));
+    assert!(!is_external_cli_model_id("chatgpt/gpt-6-luna"));
+}

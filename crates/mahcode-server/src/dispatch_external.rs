@@ -1,8 +1,9 @@
 //! External autonomous engine dispatcher for `mahcode-server`.
 //!
 //! Handles sessions whose agent engine lives outside mahcode's runner loop
-//! (Antigravity `agy`, Claude Code `claude`). The engine CLI runs in
-//! stream-json print mode anchored to the session's workspace root:
+//! (Antigravity `agy`, Claude Code `claude`, Codex `codex`). The engine CLI
+//! runs in stream-json print mode anchored to the session's workspace root
+//! (Codex: one `codex exec --json` process per prompt, resumed by thread id):
 //! - prompts and steering messages are NDJSON lines on stdin
 //!   ([`crate::external_stream`]),
 //! - stdout NDJSON is translated to native [`SystemEvent`]s (thinking,
@@ -37,6 +38,7 @@ use crate::engine_prompt::engine_identity_note;
 pub enum ExternalEngineKind {
     Antigravity,
     ClaudeCode,
+    Codex,
 }
 
 impl ExternalEngineKind {
@@ -44,6 +46,7 @@ impl ExternalEngineKind {
         match self {
             Self::Antigravity => "agy",
             Self::ClaudeCode => "claude",
+            Self::Codex => "codex",
         }
     }
 
@@ -51,6 +54,7 @@ impl ExternalEngineKind {
         match self {
             Self::Antigravity => "agy:",
             Self::ClaudeCode => "claude:",
+            Self::Codex => "codex:",
         }
     }
 
@@ -59,6 +63,7 @@ impl ExternalEngineKind {
         match self {
             Self::Antigravity => "Antigravity",
             Self::ClaudeCode => "Claude Code",
+            Self::Codex => "Codex",
         }
     }
 }
@@ -108,6 +113,9 @@ pub fn detect_external_engine(
         if lower.starts_with("claude-code/") || lower.starts_with("claude-cli/") {
             return Some(ExternalEngineKind::ClaudeCode);
         }
+        if is_codex_model(&lower) {
+            return Some(ExternalEngineKind::Codex);
+        }
         // Explicit native model requested (e.g. opencode-go, wirellm, anthropic, openai)
         return None;
     }
@@ -120,6 +128,9 @@ pub fn detect_external_engine(
         if lower.starts_with("claude-code/") || lower.starts_with("claude-cli/") {
             return Some(ExternalEngineKind::ClaudeCode);
         }
+        if is_codex_model(&lower) {
+            return Some(ExternalEngineKind::Codex);
+        }
     }
 
     let lower_agent = agent.to_ascii_lowercase();
@@ -129,8 +140,20 @@ pub fn detect_external_engine(
     if lower_agent == "claude-code" || lower_agent == "claude-cli" || lower_agent.starts_with("claude-code-") {
         return Some(ExternalEngineKind::ClaudeCode);
     }
+    if is_codex_agent(&lower_agent) {
+        return Some(ExternalEngineKind::Codex);
+    }
 
     None
+}
+
+/// `codex/<slug>` or `codex-cli/<slug>` (lowercased) routes to the Codex engine.
+fn is_codex_model(lower: &str) -> bool {
+    lower.starts_with("codex/") || lower.starts_with("codex-cli/")
+}
+
+fn is_codex_agent(lower: &str) -> bool {
+    lower == "codex" || lower == "codex-cli" || lower.starts_with("codex-")
 }
 
 /// Returns true if the given agent name should be dispatched via an external engine.
@@ -142,9 +165,10 @@ pub fn is_external_agent(agent: &str) -> bool {
         || lower == "claude-code"
         || lower == "claude-cli"
         || lower.starts_with("claude-code-")
+        || is_codex_agent(&lower)
 }
 
-/// Execute a turn using an external engine CLI (`agy` or `claude`).
+/// Execute a turn using an external engine CLI (`agy`, `claude` or `codex`).
 ///
 /// The engine runs as one print-mode process fed NDJSON prompts on stdin.
 /// Steering messages are written to the same stdin instead of killing the
@@ -168,6 +192,8 @@ pub fn dispatch_external_turn(
             ExternalEngineKind::Antigravity => crate::antigravity_discovery::find_agy_binary()
                 .unwrap_or_else(|| std::path::PathBuf::from("agy")),
             ExternalEngineKind::ClaudeCode => find_claude_binary().unwrap_or_else(|| std::path::PathBuf::from("claude")),
+            ExternalEngineKind::Codex => crate::codex_discovery::find_codex_binary()
+                .unwrap_or_else(|| std::path::PathBuf::from("codex")),
         };
         run_external_turn(state, session_id, session_record, workspace_root, user_prompt, model, engine, bin).await;
     })
@@ -325,6 +351,11 @@ pub(crate) async fn run_external_turn(
     {
         let _ = pipe.flush().await;
         turn.prompts_sent = 1;
+    }
+    // `codex exec` reads one prompt until EOF and cannot take more input, so
+    // a steer arriving mid-turn is deferred to a resumed follow-up turn.
+    if engine == ExternalEngineKind::Codex {
+        stdin = None;
     }
     let mut reader = child.stdout.take().map(|s| BufReader::new(s).lines());
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(1500));

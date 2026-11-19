@@ -227,8 +227,9 @@ fn test_antigravity_model_effort_formatting() {
 }
 
 #[test]
-fn only_antigravity_carries_the_identity_note_in_stdin() {
+fn engines_without_a_note_flag_carry_the_identity_note_in_stdin() {
     assert!(crate::external_turn::identity_note_in_stdin(ExternalEngineKind::Antigravity));
+    assert!(crate::external_turn::identity_note_in_stdin(ExternalEngineKind::Codex));
     assert!(!crate::external_turn::identity_note_in_stdin(ExternalEngineKind::ClaudeCode));
 }
 
@@ -240,4 +241,50 @@ fn model_change_marker_decision() {
     assert!(!needs(ag, "antigravity/Gemini-Pro#high", Some("antigravity/gemini-pro")), "effort suffix and case ignored");
     assert!(!needs(ag, "antigravity/gemini-new", None), "nothing stored yet");
     assert!(!needs(ExternalEngineKind::ClaudeCode, "claude-code/haiku", Some("claude-code/opus")), "never for Claude");
+    assert!(needs(ExternalEngineKind::Codex, "codex/gpt-6-sol", Some("codex/gpt-6-luna#high")));
+}
+
+#[test]
+fn codex_routing() {
+    assert!(is_external_agent("codex"));
+    assert_eq!(detect_external_engine(Some("codex/gpt-6-luna"), "coder", None), Some(ExternalEngineKind::Codex));
+    assert_eq!(detect_external_engine(Some("Codex-CLI/default"), "coder", None), Some(ExternalEngineKind::Codex));
+    assert_eq!(detect_external_engine(None, "coder", Some("codex/gpt-6-sol#high")), Some(ExternalEngineKind::Codex));
+    assert_eq!(detect_external_engine(None, "codex", None), Some(ExternalEngineKind::Codex));
+    assert_eq!(detect_external_engine(Some("chatgpt/gpt-6-luna"), "codex", None), None, "native ChatGPT provider stays native");
+}
+
+#[test]
+fn codex_model_args() {
+    use crate::external_turn::engine_model_args as args;
+    let codex = ExternalEngineKind::Codex;
+    assert!(args(codex, Some("codex/default")).is_empty());
+    assert_eq!(args(codex, Some("codex/gpt-6-luna")), ["-m", "gpt-6-luna"]);
+    assert_eq!(args(codex, Some("codex/gpt-6-sol#xhigh")), ["-m", "gpt-6-sol", "-c", "model_reasoning_effort=\"xhigh\""]);
+    assert_eq!(args(codex, Some("codex/default:low")), ["-c", "model_reasoning_effort=\"low\""]);
+}
+
+#[test]
+fn codex_command_line() {
+    let argv = |conv: Option<&str>| {
+        let cmd = crate::external_turn::build_command(
+            ExternalEngineKind::Codex,
+            std::path::Path::new("codex"),
+            std::path::Path::new("/tmp"),
+            conv,
+            Some("codex/gpt-6-luna#high"),
+            SessionId::new(),
+            None,
+        );
+        cmd.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()
+    };
+    let fresh = argv(None);
+    assert_eq!(fresh[0], "exec");
+    assert_eq!(fresh[1], "--json");
+    assert!(fresh.contains(&"--dangerously-bypass-approvals-and-sandbox".to_string()));
+    assert_eq!(fresh.last().map(String::as_str), Some("-"), "prompt is read from stdin");
+
+    let resumed = argv(Some("01a1f33f-1ad6-70c2-a368-0f9ddf0b88e5"));
+    assert_eq!(&resumed[..3], ["exec", "resume", "01a1f33f-1ad6-70c2-a368-0f9ddf0b88e5"]);
+    assert_eq!(encode_user_message(ExternalEngineKind::Codex, "hi"), "hi", "plain text, not NDJSON");
 }

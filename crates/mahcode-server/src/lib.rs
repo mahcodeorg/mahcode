@@ -56,6 +56,8 @@ pub mod dispatch_compact;
 pub mod dispatch_external;
 pub mod dispatch_handoff;
 pub mod claude_code_discovery;
+pub mod codex_discovery;
+pub mod codex_stream;
 pub mod claude_stream;
 pub mod external_events;
 pub mod external_inline_subagents;

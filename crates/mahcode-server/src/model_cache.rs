@@ -150,12 +150,16 @@ pub fn load_cached_models(path: &Path) -> Option<BTreeMap<String, DiscoveredMode
         Ok(mut models) => {
             let agy_installed = crate::antigravity_discovery::is_antigravity_installed();
             let claude_installed = crate::claude_code_discovery::is_claude_code_installed();
+            let codex_installed = crate::codex_discovery::is_codex_installed();
             models.retain(|id, model| {
                 if id.starts_with("antigravity/") {
                     return agy_installed;
                 }
                 if id.starts_with("claude-code/") {
                     return claude_installed;
+                }
+                if id.starts_with("codex/") {
+                    return codex_installed;
                 }
                 !model.base_url.starts_with("cli://")
                     && !id.starts_with("opencode/")
@@ -200,6 +204,11 @@ pub async fn run_discovery() -> BTreeMap<String, DiscoveredModel> {
     }
     if crate::claude_code_discovery::is_claude_code_installed() {
         for model in crate::claude_code_discovery::claude_code_models() {
+            discovered.insert(model.id.clone(), model);
+        }
+    }
+    if crate::codex_discovery::is_codex_installed() {
+        for model in crate::codex_discovery::codex_models() {
             discovered.insert(model.id.clone(), model);
         }
     }

@@ -40,6 +40,8 @@ pub fn is_external_cli_model_id(model_id: &str) -> bool {
         || lower.starts_with("claude-cli/")
         || lower.starts_with("antigravity/")
         || lower.starts_with("agy/")
+        || lower.starts_with("codex/")
+        || lower.starts_with("codex-cli/")
 }
 
 /// Filters `models` to native HTTP/ChatGPT LLM models eligible for handoff.

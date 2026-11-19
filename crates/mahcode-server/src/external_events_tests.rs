@@ -266,3 +266,27 @@ fn antigravity_result_converts_cumulative_usage_to_turn_deltas() {
     assert_eq!(second.reasoning_tokens, 30);
     assert_eq!(second.cache_read_tokens, 7_000);
 }
+
+#[test]
+fn codex_item_ids_are_namespaced_per_turn() {
+    let (state, _dir, session) = setup();
+    let started = || ExternalEngineEvent::CallStarted {
+        call_id: "item_0".into(),
+        tool_name: "Bash".into(),
+        parameters: serde_json::json!({"command": "ls"}),
+        scope: None,
+    };
+    let mut first = TurnState::new(ExternalEngineKind::Codex, session, None);
+    first.prompts_sent = 1;
+    first.apply(&state, started());
+    first.apply(&state, started());
+    assert_eq!(first.accum.tool_calls.len(), 1, "repeated start of one item is one call");
+    first.apply(&state, ExternalEngineEvent::CallFinished { call_id: "item_0".into(), output: "a".into(), is_error: false, scope: None });
+
+    let mut second = TurnState::new(ExternalEngineKind::Codex, session, None);
+    second.apply(&state, started());
+    let (a, b) = (&first.accum.tool_calls[0].id, &second.accum.tool_calls[0].id);
+    assert!(a.starts_with("codex-") && a.ends_with("-item_0"));
+    assert_ne!(a, b, "item_0 of the next codex exec process is a different call");
+    assert!(first.apply(&state, result()), "single prompt answered: done");
+}

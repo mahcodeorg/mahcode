@@ -63,7 +63,7 @@ async fn wait_for_watchdog_compact_change(
 pub async fn dispatch_compact(state: AppState, session_id: SessionId, model: Option<String>) {
     // External engines own their context: mahcode's summariser would call a
     // non-HTTP `cli://` endpoint and fail. Claude Code compacts itself when
-    // sent `/compact`; Antigravity has no manual compaction.
+    // sent `/compact`; Antigravity and `codex exec` have no manual compaction.
     if let Ok(Some(record)) = state.db.get_session(&session_id) {
         let engine = crate::dispatch_external::detect_external_engine(
             model.as_deref(),

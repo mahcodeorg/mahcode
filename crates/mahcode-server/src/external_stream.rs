@@ -146,6 +146,7 @@ pub fn parse_engine_line(engine: ExternalEngineKind, line: &str) -> Vec<External
     match engine {
         ExternalEngineKind::Antigravity => parse_external_stream_line(line).into_iter().collect(),
         ExternalEngineKind::ClaudeCode => crate::claude_stream::parse_claude_line(line),
+        ExternalEngineKind::Codex => crate::codex_stream::parse_codex_line(line),
     }
 }
 
@@ -207,12 +208,17 @@ struct RawUsage {
     cache_write_tokens: Option<u64>,
 }
 
-/// Encode one user prompt as a stdin NDJSON line (newline included).
+/// Encode one user prompt as a stdin NDJSON line (newline included). Codex
+/// reads its prompt as plain text until EOF.
 pub fn encode_user_message(engine: ExternalEngineKind, text: &str) -> String {
+    if engine == ExternalEngineKind::Codex {
+        return text.to_string();
+    }
     let message = serde_json::json!({ "role": "user", "content": text });
     let value = match engine {
         ExternalEngineKind::Antigravity => serde_json::json!({ "event": "user", "message": message }),
         ExternalEngineKind::ClaudeCode => serde_json::json!({ "type": "user", "message": message }),
+        ExternalEngineKind::Codex => unreachable!("codex prompts are plain text"),
     };
     format!("{value}\n")
 }

@@ -49,6 +49,9 @@ pub struct TurnState {
     /// Previous cumulative `result.usage` from Antigravity, so subsequent turns
     /// store per-turn deltas instead of cumulative conversation totals.
     pub prev_agy_cumulative_usage: Option<TokenUsage>,
+    /// Per-turn namespace for Codex item ids, which restart at `item_0` in
+    /// every `codex exec` process while `tool_calls.id` is a global key.
+    pub call_ns: String,
 }
 
 impl TurnState {
@@ -75,6 +78,7 @@ impl TurnState {
             claude_tool_args: HashMap::new(),
             quiet_after_result: false,
             prev_agy_cumulative_usage: None,
+            call_ns: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
         }
     }
 
@@ -130,6 +134,13 @@ impl TurnState {
         }
         self.last_activity = Instant::now();
         self.quiet_after_result = matches!(event, ExternalEngineEvent::Result { .. });
+        let event = match self.engine {
+            ExternalEngineKind::Codex => match self.codex_call(state, event) {
+                Some(event) => event,
+                None => return false,
+            },
+            _ => event,
+        };
         let (session_id, engine) = (self.session_id, self.engine);
         let step_id = |conv: Option<&str>, step: usize| call_id(engine, conv, session_id, step);
         match event {
@@ -298,6 +309,26 @@ impl TurnState {
         }
         false
     }
+    /// Namespace a Codex item id for this turn; a repeated start of a call
+    /// already shown only refreshes its arguments (`None` = consumed).
+    fn codex_call(&mut self, state: &AppState, event: ExternalEngineEvent) -> Option<ExternalEngineEvent> {
+        let scoped = |raw: &str| format!("codex-{}-{raw}", self.call_ns);
+        match event {
+            ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope } => {
+                let call_id = scoped(&call_id);
+                if self.accum.tool_calls.iter().any(|t| t.id == call_id) {
+                    self.accum.update_tool_args(state, self.session_id, &call_id, &tool_name, parameters);
+                    return None;
+                }
+                Some(ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope })
+            }
+            ExternalEngineEvent::CallFinished { call_id, output, is_error, scope } => {
+                Some(ExternalEngineEvent::CallFinished { call_id: scoped(&call_id), output, is_error, scope })
+            }
+            other => Some(other),
+        }
+    }
+
     /// Antigravity's `result.usage` is cumulative across the entire
     /// conversation; convert it to a per-turn delta and use the latest
     /// `PLANNER_RESPONSE` context size (`input_tokens + cache_read_tokens`)

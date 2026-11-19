@@ -34,10 +34,15 @@ pub fn build_command(
 ) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
+    if engine == ExternalEngineKind::Codex {
+        codex_args(&mut cmd, conversation_id, model);
+        return finish_command(cmd);
+    }
     if let Some(conv_id) = conversation_id {
         match engine {
             ExternalEngineKind::Antigravity => cmd.arg("--conversation").arg(conv_id),
             ExternalEngineKind::ClaudeCode => cmd.arg("--resume").arg(conv_id),
+            ExternalEngineKind::Codex => unreachable!("codex builds its own argv"),
         };
     }
     cmd.arg("--input-format").arg("stream-json");
@@ -60,7 +65,26 @@ pub fn build_command(
             );
             cmd.arg("-p").arg("--verbose").arg("--include-partial-messages").arg("--append-system-prompt").arg(note);
         }
+        ExternalEngineKind::Codex => unreachable!("codex builds its own argv"),
     };
+    finish_command(cmd)
+}
+
+/// `codex exec [resume <thread>] --json … -`: one process per prompt, read
+/// from stdin until EOF. `resume` takes no `--cd`; the process cwd is the
+/// workspace root. Codex has no launch flag for the mahcode identity note, so
+/// like Antigravity it travels in the first message of a new conversation.
+fn codex_args(cmd: &mut tokio::process::Command, conversation_id: Option<&str>, model: Option<&str>) {
+    cmd.arg("exec");
+    if let Some(conv_id) = conversation_id {
+        cmd.arg("resume").arg(conv_id);
+    }
+    cmd.arg("--json").arg("--skip-git-repo-check").arg("--dangerously-bypass-approvals-and-sandbox");
+    cmd.args(engine_model_args(ExternalEngineKind::Codex, model));
+    cmd.arg("-");
+}
+
+fn finish_command(mut cmd: tokio::process::Command) -> tokio::process::Command {
     cmd.stdin(std::process::Stdio::piped());
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::null());
@@ -76,19 +100,19 @@ pub fn engine_model_label(state: &AppState, model: Option<&str>) -> Option<Strin
 }
 
 /// Whether the mahcode identity note travels in the first stdin message of a
-/// new conversation. Only Antigravity: Claude Code gets it as a launch flag.
+/// new conversation. Antigravity and Codex: Claude Code gets it as a launch flag.
 pub(crate) fn identity_note_in_stdin(engine: ExternalEngineKind) -> bool {
-    engine == ExternalEngineKind::Antigravity
+    matches!(engine, ExternalEngineKind::Antigravity | ExternalEngineKind::Codex)
 }
 
 /// Whether a resumed conversation needs a model-change marker: Antigravity
-/// only (Claude's launch flag already names the current model), and only when
+/// and Codex (Claude's launch flag already names the current model), and only when
 /// a model was stored and differs from the requested one, ignoring any effort
 /// suffix and case.
 pub(crate) fn needs_model_change_marker(engine: ExternalEngineKind, requested: &str, stored: Option<&str>) -> bool {
     let Some(stored) = stored else { return false };
     let base = |m: &str| crate::routes::strip_model_effort_suffix(m).to_ascii_lowercase();
-    engine == ExternalEngineKind::Antigravity && base(requested) != base(stored)
+    identity_note_in_stdin(engine) && base(requested) != base(stored)
 }
 
 /// The model-change marker to prefix the first stdin message of a RESUMED
@@ -118,13 +142,16 @@ pub(crate) fn sync_external_identity(state: &AppState, session_id: SessionId, mo
 }
 
 /// Engine model flags. The provider prefix is stripped and a `:effort` /
-/// `#effort` suffix becomes `agy --model name-effort` or
-/// `claude --model name --effort effort`; `default` keeps the CLI's own model.
+/// `#effort` suffix becomes `agy --model name-effort`,
+/// `claude --model name --effort effort` or
+/// `codex -m name -c model_reasoning_effort="effort"`; `default` keeps the
+/// CLI's own model.
 pub fn engine_model_args(engine: ExternalEngineKind, model: Option<&str>) -> Vec<String> {
     let Some(m) = model else { return Vec::new() };
     let stripped = match engine {
         ExternalEngineKind::Antigravity => m.strip_prefix("antigravity/").or_else(|| m.strip_prefix("agy/")).unwrap_or(m),
         ExternalEngineKind::ClaudeCode => m.strip_prefix("claude-code/").or_else(|| m.strip_prefix("claude-cli/")).unwrap_or(m),
+        ExternalEngineKind::Codex => m.strip_prefix("codex/").or_else(|| m.strip_prefix("codex-cli/")).unwrap_or(m),
     };
     let (name, effort) = match stripped.split_once(':').or_else(|| stripped.split_once('#')) {
         Some((name, effort)) => (name, Some(effort)),
@@ -144,6 +171,14 @@ pub fn engine_model_args(engine: ExternalEngineKind, model: Option<&str>) -> Vec
             }
             if let Some(effort) = effort.filter(|e| !e.is_empty()) {
                 args.extend(["--effort".to_string(), effort.to_string()]);
+            }
+        }
+        ExternalEngineKind::Codex => {
+            if !name.is_empty() && name != "default" {
+                args.extend(["-m".to_string(), name.to_string()]);
+            }
+            if let Some(effort) = effort.filter(|e| !e.is_empty()) {
+                args.extend(["-c".to_string(), format!("model_reasoning_effort=\"{effort}\"")]);
             }
         }
     }
