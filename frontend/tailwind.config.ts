@@ -27,8 +27,8 @@ export default {
       zIndex: {
         header: '20',
         drawer: '40',
-        popover: '50',
-        modal: '60',
+        modal: '50',
+        popover: '60',
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
