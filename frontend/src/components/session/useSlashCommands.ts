@@ -11,7 +11,7 @@ export interface WorkspaceCommandActions {
   /** `/new`: create a session in the same project and open it. */
   newSession: () => Promise<void>;
   /** `/handoff`: summarize current session and open a new session in the same project. */
-  handoff: (model?: string) => Promise<void>;
+  handoff: (model?: string, onEvent?: (event: import('../../api/types').HandoffStreamEvent) => void) => Promise<void>;
   /** `/sessions`: reveal the session list and focus its search. */
   showSessions: () => void;
   /** `/refresh-models`: POST /api/models/refresh then reload the catalog; resolves to the model count. */

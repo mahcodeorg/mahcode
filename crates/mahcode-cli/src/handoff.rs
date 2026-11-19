@@ -1,7 +1,7 @@
-//! CLI client for `/handoff` session summarization and switching.
+//! CLI client for `/handoff` streaming summarization and session switching.
 
 use mahcode_core::SessionId;
-use mahcode_tui::{App, TranscriptItem};
+use mahcode_tui::{App, TranscriptItem, TuiModal};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -11,68 +11,144 @@ pub(super) struct HandoffApiSession {
 }
 
 #[derive(Deserialize)]
-pub(super) struct HandoffApiResponse {
-    pub session: HandoffApiSession,
+#[serde(tag = "type", rename_all = "snake_case")]
+enum HandoffWireEvent {
+    Status {
+        stage: String,
+        model: Option<String>,
+    },
+    Thinking {
+        #[allow(dead_code)]
+        delta: String,
+    },
+    Delta {
+        delta: String,
+    },
+    Done {
+        session: HandoffApiSession,
+    },
+    Error {
+        message: String,
+    },
 }
 
-/// Spawns `POST /api/sessions/{id}/handoff` when `app.pending_handoff` is set.
+pub(super) enum HandoffStreamUpdate {
+    Stage(String),
+    Delta(String),
+    Done(HandoffApiSession),
+    Error(String),
+}
+
+/// Spawns `POST /api/sessions/{id}/handoff/stream` when `app.pending_handoff` is set.
 pub(super) fn dispatch_pending_handoff(
     app: &mut App,
     client: &reqwest::Client,
     base_url: &str,
-    tx: &tokio::sync::mpsc::UnboundedSender<Result<HandoffApiResponse, String>>,
+    tx: &tokio::sync::mpsc::UnboundedSender<HandoffStreamUpdate>,
 ) {
     let Some((session_id, model)) = app.pending_handoff.take() else {
         return;
     };
     let client = client.clone();
-    let url = format!("{base_url}/api/sessions/{session_id}/handoff");
+    let url = format!("{base_url}/api/sessions/{session_id}/handoff/stream");
     let tx = tx.clone();
     tokio::spawn(async move {
         let res = client
             .post(&url)
             .json(&serde_json::json!({ "model": model }))
-            .timeout(std::time::Duration::from_secs(120))
+            .timeout(std::time::Duration::from_secs(180))
             .send()
             .await;
-        match res {
-            Ok(response) if response.status().is_success() => {
-                match response.json::<HandoffApiResponse>().await {
-                    Ok(payload) => {
-                        let _ = tx.send(Ok(payload));
-                    }
-                    Err(err) => {
-                        let _ = tx.send(Err(err.to_string()));
-                    }
-                }
-            }
+        let mut response = match res {
+            Ok(response) if response.status().is_success() => response,
             Ok(response) => {
                 let status = response.status();
                 let body = response.text().await.unwrap_or_default();
-                let _ = tx.send(Err(format!("HTTP {status}: {body}")));
+                let _ = tx.send(HandoffStreamUpdate::Error(format!("HTTP {status}: {body}")));
+                return;
             }
             Err(err) => {
-                let _ = tx.send(Err(err.to_string()));
+                let _ = tx.send(HandoffStreamUpdate::Error(err.to_string()));
+                return;
             }
+        };
+
+        let mut buf = String::new();
+        let mut saw_done = false;
+        while let Ok(Some(chunk)) = response.chunk().await {
+            buf.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(nl) = buf.find('\n') {
+                let line = buf[..nl].trim().to_string();
+                buf.drain(..=nl);
+                if line.is_empty() {
+                    continue;
+                }
+                if let Ok(event) = serde_json::from_str::<HandoffWireEvent>(&line) {
+                    match event {
+                        HandoffWireEvent::Status { stage, model } => {
+                            let label = match stage.as_str() {
+                                "creating_session" => "Creating new session...".to_string(),
+                                _ => format!(
+                                    "Summarizing with {}...",
+                                    model.as_deref().unwrap_or("model")
+                                ),
+                            };
+                            let _ = tx.send(HandoffStreamUpdate::Stage(label));
+                        }
+                        HandoffWireEvent::Thinking { .. } => {}
+                        HandoffWireEvent::Delta { delta } => {
+                            let _ = tx.send(HandoffStreamUpdate::Delta(delta));
+                        }
+                        HandoffWireEvent::Done { session } => {
+                            saw_done = true;
+                            let _ = tx.send(HandoffStreamUpdate::Done(session));
+                        }
+                        HandoffWireEvent::Error { message } => {
+                            let _ = tx.send(HandoffStreamUpdate::Error(message));
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        if !saw_done {
+            let _ = tx.send(HandoffStreamUpdate::Error(
+                "Handoff stream ended before completing".to_string(),
+            ));
         }
     });
 }
 
-/// Applies a completed handoff response by switching the TUI to the new session.
-pub(super) fn apply_handoff_result(app: &mut App, result: Result<HandoffApiResponse, String>) {
-    match result {
-        Ok(payload) => {
-            app.active_session_id = Some(payload.session.id);
-            app.sidebar_selected_session = Some(payload.session.id);
-            app.session_title = payload
-                .session
+/// Applies a streamed handoff update to the TUI modal or switches sessions on completion.
+pub(super) fn apply_handoff_update(app: &mut App, update: HandoffStreamUpdate) {
+    match update {
+        HandoffStreamUpdate::Stage(stage) => {
+            if let Some(TuiModal::Handoff(state)) = &mut app.active_modal {
+                state.stage = stage;
+            }
+        }
+        HandoffStreamUpdate::Delta(delta) => {
+            if let Some(TuiModal::Handoff(state)) = &mut app.active_modal {
+                state.streamed_text.push_str(&delta);
+            }
+        }
+        HandoffStreamUpdate::Done(session) => {
+            if matches!(app.active_modal, Some(TuiModal::Handoff(_))) {
+                app.active_modal = None;
+            }
+            app.active_session_id = Some(session.id);
+            app.sidebar_selected_session = Some(session.id);
+            app.session_title = session
                 .title
                 .unwrap_or_else(|| "Handoff Session".to_string());
-            app.pending_session_switch = Some(payload.session.id);
+            app.pending_session_switch = Some(session.id);
             app.status_hint = Some("Handoff session created".to_string());
             app.status_hint_ttl = 90;
         }
-        Err(message) => {
+        HandoffStreamUpdate::Error(message) => {
+            if matches!(app.active_modal, Some(TuiModal::Handoff(_))) {
+                app.active_modal = None;
+            }
             app.transcript.push(TranscriptItem::System(format!(
                 "Handoff failed: {message}"
             )));

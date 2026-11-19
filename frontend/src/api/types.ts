@@ -147,6 +147,13 @@ export interface HandoffResponse {
   model: string;
 }
 
+export type HandoffStreamEvent =
+  | { type: 'status'; stage: string; model?: string }
+  | { type: 'thinking'; delta: string }
+  | { type: 'delta'; delta: string }
+  | ({ type: 'done' } & HandoffResponse)
+  | { type: 'error'; message: string };
+
 export interface HandoffModelPreference {
   model: string | null;
 }

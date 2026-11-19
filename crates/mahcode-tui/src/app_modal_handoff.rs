@@ -47,6 +47,9 @@ pub(crate) fn open_handoff_modal(app: &mut App) {
     app.active_modal = Some(TuiModal::Handoff(HandoffModalState {
         selected_model: preselected,
         confirm_focused: true,
+        in_progress: false,
+        stage: String::new(),
+        streamed_text: String::new(),
     }));
 }
 
@@ -55,6 +58,15 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
     let Some(TuiModal::Handoff(mut state)) = app.active_modal.clone() else {
         return;
     };
+
+    if state.in_progress {
+        if key.code == KeyCode::Esc {
+            app.active_modal = None;
+            app.modal_selected = 0;
+            app.modal_filter.clear();
+        }
+        return;
+    }
 
     match key.code {
         KeyCode::Esc => {
@@ -111,8 +123,11 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
                 return;
             };
             save_cached_handoff_model(&model_id);
+            state.in_progress = true;
+            state.stage = format!("Summarizing with {model_id}...");
+            state.streamed_text.clear();
             app.pending_handoff = Some((session_id, model_id));
-            app.active_modal = None;
+            app.active_modal = Some(TuiModal::Handoff(state));
             app.modal_selected = 0;
             app.modal_filter.clear();
             app.status_hint = Some("Creating handoff session...".to_string());

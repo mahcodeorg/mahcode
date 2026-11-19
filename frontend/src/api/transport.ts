@@ -11,6 +11,8 @@ export interface TransportResponse {
   text(): Promise<string>;
   /** Raw body bytes (binary downloads such as image attachments). */
   arrayBuffer(): Promise<ArrayBuffer>;
+  /** Optional readable stream for chunked NDJSON responses (direct fetch). */
+  body?: ReadableStream<Uint8Array> | null;
 }
 
 export interface RequestInit {

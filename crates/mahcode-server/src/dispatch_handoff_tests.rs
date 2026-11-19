@@ -8,7 +8,7 @@ use mahcode_agent::system_prompts::DEFAULT_HANDOFF_PROMPT;
 use mahcode_core::{Message, Session, SessionStatus};
 use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk};
 
-use super::{HANDOFF_MODEL_PREF_KEY, handoff_session};
+use super::{HANDOFF_MODEL_PREF_KEY, HandoffStreamEvent, handoff_session, handoff_session_stream};
 use crate::db::ProjectRecord;
 use crate::routes::AppState;
 use crate::{Database, ServerError, TranscriptManager};
@@ -187,4 +187,38 @@ async fn handoff_rejects_external_cli_models_and_empty_sessions() {
         .await
         .unwrap_err();
     assert!(matches!(err, ServerError::BadRequest(_)));
+}
+
+#[tokio::test]
+async fn handoff_session_stream_emits_status_deltas_and_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_root = dir.path().join("proj");
+    std::fs::create_dir_all(&project_root).unwrap();
+    let provider = Arc::new(CapturingHandoffProvider::new("Streamed handoff summary"));
+    let (state, project) = test_state(&project_root, provider);
+
+    let source = Session::new("claude-code", &project.id, None);
+    state.db.insert_session(&source).unwrap();
+    state
+        .db
+        .insert_message(&Message::user(source.id, "Hello"))
+        .unwrap();
+
+    let response = handoff_session_stream(state, source.id, Some("wirellm/main".into()))
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    let events: Vec<HandoffStreamEvent> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+
+    assert!(matches!(&events[0], HandoffStreamEvent::Status { stage, .. } if stage == "streaming"));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, HandoffStreamEvent::Delta { delta } if delta == "Streamed handoff summary")));
+    assert!(matches!(events.last(), Some(HandoffStreamEvent::Done(_))));
 }

@@ -45,9 +45,9 @@ export function useWorkspaceCommands({
   }, [api, projectId, upsertSession, select]);
 
   const handoff = useCallback(
-    async (model?: string) => {
+    async (model?: string, onEvent?: (event: import('../../api/types').HandoffStreamEvent) => void) => {
       if (!active) throw new Error('no active session');
-      const result = await api.handoffSession(active.id, model);
+      const result = await api.handoffSessionStream(active.id, model, (event) => onEvent?.(event));
       upsertSession(result.session);
       select(result.session.id);
     },

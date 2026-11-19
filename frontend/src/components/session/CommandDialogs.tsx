@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { ModelInfo } from '../../api/types';
+import { Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { HandoffStreamEvent, ModelInfo } from '../../api/types';
 import { COMMAND_CATALOG } from '../../lib/commands';
 import { Sheet } from '../ui/Sheet';
 import { Button, inputClass } from '../ui/primitives';
@@ -185,7 +186,7 @@ export function HandoffSheet({
   currentModel: string | null;
   loadCachedModel: () => Promise<string | null>;
   onClose: () => void;
-  onConfirm: (model: string) => Promise<void>;
+  onConfirm: (model: string, onEvent: (event: HandoffStreamEvent) => void) => Promise<void>;
 }) {
   const nativeModels = useMemo(() => models.filter((m) => !isExternalCliModelId(m.id)), [models]);
   const [selectedModel, setSelectedModel] = useState<string | null>(() => {
@@ -197,7 +198,17 @@ export function HandoffSheet({
     return nativeModels[0]?.id ?? null;
   });
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<string>('Preparing handoff…');
+  const [streamedText, setStreamedText] = useState('');
+  const [thinkingChars, setThinkingChars] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const previewRef = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    if (previewRef.current) {
+      previewRef.current.scrollTop = previewRef.current.scrollHeight;
+    }
+  }, [streamedText]);
 
   useEffect(() => {
     if (readCachedHandoffModel()) return;
@@ -220,8 +231,20 @@ export function HandoffSheet({
     if (!selectedModel || busy) return;
     setBusy(true);
     setError(null);
+    setStreamedText('');
+    setThinkingChars(0);
+    setStage(`Summarizing with ${selectedModel}…`);
     writeCachedHandoffModel(selectedModel);
-    onConfirm(selectedModel)
+    onConfirm(selectedModel, (event) => {
+      if (event.type === 'status') {
+        if (event.stage === 'creating_session') setStage('Creating new session…');
+        else if (event.stage === 'streaming') setStage(`Summarizing with ${event.model ?? selectedModel}…`);
+      } else if (event.type === 'thinking') {
+        setThinkingChars((n) => n + event.delta.length);
+      } else if (event.type === 'delta') {
+        setStreamedText((prev) => prev + event.delta);
+      }
+    })
       .then(onClose)
       .catch((e: Error) => {
         setError(e.message);
@@ -232,29 +255,56 @@ export function HandoffSheet({
   return (
     <Sheet
       title="Handoff session"
-      onClose={onClose}
+      onClose={busy ? () => undefined : onClose}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={confirm} disabled={!selectedModel || busy} autoFocus>
-            {busy ? 'Creating handoff…' : 'Confirm'}
-          </Button>
-        </div>
+        busy ? (
+          <div className="flex items-center justify-between text-xs text-muted">
+            <span className="flex items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+              {stage}
+            </span>
+            {thinkingChars > 0 && !streamedText && <span>Reasoning…</span>}
+          </div>
+        ) : (
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={confirm} disabled={!selectedModel} autoFocus>
+              Confirm
+            </Button>
+          </div>
+        )
       }
     >
-      <p className="mb-3 text-sm text-muted">
-        Choose a model to summarize this session and create a new session in the same project. External CLIs (Claude Code / Antigravity) will not be triggered.
-      </p>
-      <div className="flex flex-col gap-1.5">
-        <label className="text-xs font-medium text-muted">Handoff model</label>
-        <ModelPicker models={nativeModels} value={selectedModel} onChange={setSelectedModel} placement="down" />
-      </div>
-      {nativeModels.length === 0 && (
-        <p className="mt-2 text-sm text-danger">No native LLM models available for handoff summarization.</p>
+      {busy ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-sm text-fg">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
+            <span>{stage}</span>
+          </div>
+          <pre
+            ref={previewRef}
+            className="scroll-thin max-h-64 min-h-[8rem] overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-bg/60 p-3 font-mono text-xs leading-relaxed text-fg"
+          >
+            {streamedText || (thinkingChars > 0 ? 'Thinking…' : 'Waiting for model response…')}
+          </pre>
+        </div>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-muted">
+            Choose a model to summarize this session and create a new session in the same project. External CLIs (Claude Code / Antigravity / Codex) will not be triggered.
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-muted">Handoff model</label>
+            <ModelPicker models={nativeModels} value={selectedModel} onChange={setSelectedModel} placement="down" />
+          </div>
+          {nativeModels.length === 0 && (
+            <p className="mt-2 text-sm text-danger">No native LLM models available for handoff summarization.</p>
+          )}
+          {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+        </>
       )}
-      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
     </Sheet>
   );
 }

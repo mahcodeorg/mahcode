@@ -441,7 +441,7 @@ pub async fn handle_tui(
     let (provider_refresh_tx, mut provider_refresh_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<Vec<ModelSummary>, String>>();
     let (handoff_tx, mut handoff_rx) =
-        tokio::sync::mpsc::unbounded_channel::<Result<handoff::HandoffApiResponse, String>>();
+        tokio::sync::mpsc::unbounded_channel::<handoff::HandoffStreamUpdate>();
     let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
     let update_client = http_client.clone();
     let update_base_url = base_url.clone();
@@ -847,8 +847,8 @@ pub async fn handle_tui(
                 }
                 dirty = true;
             },
-            Some(result) = handoff_rx.recv() => {
-                handoff::apply_handoff_result(&mut app, result);
+            Some(update) = handoff_rx.recv() => {
+                handoff::apply_handoff_update(&mut app, update);
                 dirty = true;
             },
         }

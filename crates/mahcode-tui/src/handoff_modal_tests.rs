@@ -89,7 +89,10 @@ fn slash_handoff_opens_modal_and_confirm_queues_pending_handoff() {
     app.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), &ws_sender());
     app.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &ws_sender());
 
-    assert!(app.active_modal.is_none());
+    let Some(TuiModal::Handoff(progress)) = &app.active_modal else {
+        panic!("expected Handoff modal to remain open in progress state");
+    };
+    assert!(progress.in_progress);
     let (queued_sid, queued_model) = app.pending_handoff.expect("pending_handoff should be set");
     assert_eq!(queued_sid, session_id);
     assert!(!is_external_cli_model_id(&queued_model));
@@ -122,6 +125,9 @@ fn handoff_modal_renders_confirm_and_cancel_buttons() {
     let state = HandoffModalState {
         selected_model: Some("wirellm/main".into()),
         confirm_focused: true,
+        in_progress: false,
+        stage: String::new(),
+        streamed_text: String::new(),
     };
     let modal = TuiModal::Handoff(state);
     let backend = TestBackend::new(90, 28);
@@ -157,6 +163,51 @@ fn handoff_modal_renders_confirm_and_cancel_buttons() {
     assert!(text.contains("[ Confirm ]"));
     assert!(text.contains("[ Cancel ]"));
     assert!(!text.contains("claude-code/sonnet"));
+}
+
+#[test]
+fn handoff_modal_renders_live_streaming_progress() {
+    let models = sample_models();
+    let state = HandoffModalState {
+        selected_model: Some("wirellm/main".into()),
+        confirm_focused: true,
+        in_progress: true,
+        stage: "Summarizing with wirellm/main...".into(),
+        streamed_text: "### Objective\nKeep streaming".into(),
+    };
+    let modal = TuiModal::Handoff(state);
+    let backend = TestBackend::new(90, 28);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let widget = ModalWidget {
+                modal: &modal,
+                filter: "",
+                selected: 0,
+                available_sessions: &[],
+                available_models: &models,
+                favorite_models: &[],
+                cwd: "/tmp",
+                show_current_project_only: true,
+                theme: &crate::TuiTheme::dark(),
+                tick: 2,
+                chat_area: None,
+            };
+            f.render_widget(widget, f.area());
+        })
+        .unwrap();
+
+    let buf = terminal.backend().buffer();
+    let mut text = String::new();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            text.push_str(buf.cell((x, y)).unwrap().symbol());
+        }
+        text.push('\n');
+    }
+    assert!(text.contains("Handoff in progress"));
+    assert!(text.contains("Summarizing with wirellm/main..."));
+    assert!(text.contains("Keep streaming"));
 }
 
 #[test]

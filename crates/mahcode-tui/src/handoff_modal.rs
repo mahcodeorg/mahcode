@@ -21,6 +21,12 @@ pub struct HandoffModalState {
     pub selected_model: Option<String>,
     /// `true` when the Confirm button is focused, `false` for Cancel.
     pub confirm_focused: bool,
+    /// `true` while the handoff summary is streaming from the server.
+    pub in_progress: bool,
+    /// Current status stage label shown alongside the spinner.
+    pub stage: String,
+    /// Live streamed summary text accumulated so far.
+    pub streamed_text: String,
 }
 
 impl Default for HandoffModalState {
@@ -28,6 +34,9 @@ impl Default for HandoffModalState {
         Self {
             selected_model: None,
             confirm_focused: true,
+            in_progress: false,
+            stage: String::new(),
+            streamed_text: String::new(),
         }
     }
 }
@@ -128,6 +137,11 @@ pub fn render_handoff(
     selected_row: usize,
     tick: u64,
 ) {
+    if state.in_progress {
+        render_handoff_progress(inner, buf, theme, state, tick);
+        return;
+    }
+
     let sections = handoff_sections(models, favorites, state.selected_model.as_deref(), filter);
     let list_height = inner.height.saturating_sub(2);
     let list_area = Rect::new(inner.x, inner.y, inner.width, list_height);
@@ -183,6 +197,87 @@ pub fn render_handoff(
         Span::styled(" [ Cancel ] ", cancel_style),
     ]);
     Paragraph::new(line).render(button_area, buf);
+}
+
+fn render_handoff_progress(
+    inner: Rect,
+    buf: &mut Buffer,
+    theme: &TuiTheme,
+    state: &HandoffModalState,
+    tick: u64,
+) {
+    const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+    let glyph = SPINNER[(tick as usize) % SPINNER.len()];
+    let stage = if state.stage.is_empty() {
+        "Summarizing session..."
+    } else {
+        state.stage.as_str()
+    };
+
+    let header = Line::from(vec![
+        Span::styled(
+            format!("{glyph} "),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "Handoff in progress",
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("  {stage}"),
+            Style::default().fg(theme.text_muted),
+        ),
+    ]);
+    Paragraph::new(header).render(Rect::new(inner.x, inner.y, inner.width, 1), buf);
+
+    if inner.height <= 3 {
+        return;
+    }
+    let body_height = inner.height.saturating_sub(3);
+    let body_area = Rect::new(inner.x, inner.y.saturating_add(2), inner.width, body_height);
+    let content = if state.streamed_text.trim().is_empty() {
+        "Waiting for model response...".to_string()
+    } else {
+        state.streamed_text.clone()
+    };
+    let width = usize::from(inner.width.max(1));
+    let mut wrapped: Vec<Line<'static>> = Vec::new();
+    for raw_line in content.lines() {
+        if raw_line.is_empty() {
+            wrapped.push(Line::from(""));
+            continue;
+        }
+        let mut current = String::new();
+        for ch in raw_line.chars() {
+            if current.chars().count() >= width {
+                wrapped.push(Line::from(Span::styled(
+                    std::mem::take(&mut current),
+                    Style::default().fg(theme.text_primary),
+                )));
+            }
+            current.push(ch);
+        }
+        if !current.is_empty() {
+            wrapped.push(Line::from(Span::styled(
+                current,
+                Style::default().fg(theme.text_primary),
+            )));
+        }
+    }
+    let skip = wrapped.len().saturating_sub(usize::from(body_height));
+    let visible: Vec<Line<'static>> = wrapped.into_iter().skip(skip).collect();
+    Paragraph::new(visible).render(body_area, buf);
+
+    let hint_y = inner.y.saturating_add(inner.height.saturating_sub(1));
+    Paragraph::new(Line::from(Span::styled(
+        "Streaming summary... esc to hide",
+        Style::default().fg(theme.text_muted),
+    )))
+    .render(Rect::new(inner.x, hint_y, inner.width, 1), buf);
 }
 
 #[cfg(test)]

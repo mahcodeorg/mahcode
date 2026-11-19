@@ -279,6 +279,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
         .route("/api/sessions/{id}/handoff", post(handoff_session_handler))
+        .route("/api/sessions/{id}/handoff/stream", post(handoff_session_stream_handler))
         .route("/api/handoff/model", get(get_handoff_model_handler))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
@@ -664,6 +665,16 @@ async fn handoff_session_handler(
     let session_id = parse_session_id(&id)?;
     let response = crate::dispatch_handoff::handoff_session(&state, session_id, payload.model).await?;
     Ok(Json(response))
+}
+
+/// `POST /api/sessions/:id/handoff/stream` — stream NDJSON handoff progress.
+async fn handoff_session_stream_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<crate::dispatch_handoff::HandoffRequest>,
+) -> Result<axum::response::Response, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    crate::dispatch_handoff::handoff_session_stream(state, session_id, payload.model).await
 }
 
 /// `GET /api/handoff/model` — return the cached handoff model preference.

@@ -195,6 +195,50 @@ export class ApiClient {
     );
   }
 
+  async handoffSessionStream(
+    id: string,
+    model: string | undefined,
+    onEvent: (event: import('./types').HandoffStreamEvent) => void,
+  ): Promise<import('./types').HandoffResponse> {
+    const response = await this.send(
+      'POST',
+      `/api/sessions/${encodeURIComponent(id)}/handoff/stream`,
+      model ? { model } : {},
+      180_000,
+      'application/x-ndjson',
+    );
+    let done: import('./types').HandoffResponse | null = null;
+    const handleLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const event = JSON.parse(trimmed) as import('./types').HandoffStreamEvent;
+      onEvent(event);
+      if (event.type === 'error') throw new Error(event.message);
+      if (event.type === 'done') done = { session: event.session, summary: event.summary, model: event.model };
+    };
+    const reader = response.body?.getReader();
+    if (reader) {
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { value, done: streamDone } = await reader.read();
+        if (value) buffer += decoder.decode(value, { stream: !streamDone });
+        let nl = buffer.indexOf('\n');
+        while (nl !== -1) {
+          handleLine(buffer.slice(0, nl));
+          buffer = buffer.slice(nl + 1);
+          nl = buffer.indexOf('\n');
+        }
+        if (streamDone) break;
+      }
+      if (buffer.trim()) handleLine(buffer);
+    } else {
+      for (const line of (await response.text()).split('\n')) handleLine(line);
+    }
+    if (!done) throw new Error('Handoff stream ended before completing');
+    return done;
+  }
+
   getHandoffModel(): Promise<import('./types').HandoffModelPreference> {
     return this.request('GET', '/api/handoff/model');
   }

@@ -5,8 +5,12 @@
 //! or Antigravity) to generate a comprehensive handoff summary, then creates a
 //! new session in the same project seeded with that summary.
 
+use std::convert::Infallible;
 use std::time::Duration;
 
+use axum::body::{Body, Bytes};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
 use mahcode_agent::{
     context::ContextAssembler,
@@ -16,10 +20,11 @@ use mahcode_agent::{
 use mahcode_core::{Message, SessionId};
 use mahcode_provider::{CompletionRequest, StreamChunk};
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
 
 use crate::dispatch::{load_session_history, resolve_configured_model, resolve_provider_for_model};
 use crate::session_launch::{NewSession, create_session_in_project};
-use crate::{AppState, ServerError, SessionRecord};
+use crate::{AppState, ProjectRecord, ServerError, SessionRecord};
 
 pub const HANDOFF_MODEL_PREF_KEY: &str = "handoff_model";
 const HANDOFF_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -42,14 +47,41 @@ pub struct HandoffPreferenceResponse {
     pub model: Option<String>,
 }
 
-/// Generate a handoff summary from `source_session_id` without triggering any
-/// external CLI engine, create a new session in the same project, seed it with
-/// the summary, and cache the selected model preference.
-pub async fn handoff_session(
+/// NDJSON progress events emitted by `POST /api/sessions/{id}/handoff/stream`.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum HandoffStreamEvent {
+    Status {
+        stage: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    Thinking {
+        delta: String,
+    },
+    Delta {
+        delta: String,
+    },
+    Done(Box<HandoffResponse>),
+    Error {
+        message: String,
+    },
+}
+
+struct PreparedHandoff {
+    source_session_id: SessionId,
+    source_record: SessionRecord,
+    project: ProjectRecord,
+    selected_model_id: String,
+    prompt: String,
+    history: Vec<Message>,
+}
+
+fn prepare_handoff(
     state: &AppState,
     source_session_id: SessionId,
     requested_model: Option<String>,
-) -> Result<HandoffResponse, ServerError> {
+) -> Result<PreparedHandoff, ServerError> {
     let source_record = state
         .db
         .get_session(&source_session_id)?
@@ -93,23 +125,31 @@ pub async fn handoff_session(
         ));
     }
 
-    let summary = synthesize_handoff_summary(
-        state,
+    Ok(PreparedHandoff {
         source_session_id,
-        &selected_model_id,
-        settings.prompt.as_deref().unwrap_or(DEFAULT_HANDOFF_PROMPT),
+        source_record,
+        project,
+        selected_model_id,
+        prompt: settings
+            .prompt
+            .unwrap_or_else(|| DEFAULT_HANDOFF_PROMPT.to_string()),
         history,
-    )
-    .await?;
+    })
+}
 
-    let title = format_handoff_title(source_record.title.as_deref());
+fn finalize_handoff(
+    state: &AppState,
+    prepared: &PreparedHandoff,
+    summary: String,
+) -> Result<HandoffResponse, ServerError> {
+    let title = format_handoff_title(prepared.source_record.title.as_deref());
     let new_session = create_session_in_project(
         state,
         NewSession {
-            project: &project,
-            agent: &source_record.agent,
+            project: &prepared.project,
+            agent: &prepared.source_record.agent,
             title: Some(title),
-            model: source_record.selected_model.clone(),
+            model: prepared.source_record.selected_model.clone(),
             ttl_seconds: None,
             automation_id: None,
         },
@@ -117,7 +157,7 @@ pub async fn handoff_session(
 
     let user_seed = Message::user(
         new_session.id,
-        format!("Session handoff from `{source_session_id}`:"),
+        format!("Session handoff from `{}`:", prepared.source_session_id),
     );
     let assistant_seed = Message::assistant(new_session.id, summary.clone());
     state.db.insert_message(&user_seed)?;
@@ -125,13 +165,107 @@ pub async fn handoff_session(
 
     let _ = state
         .db
-        .set_preference(HANDOFF_MODEL_PREF_KEY, &selected_model_id);
+        .set_preference(HANDOFF_MODEL_PREF_KEY, &prepared.selected_model_id);
 
     Ok(HandoffResponse {
         session: new_session,
         summary,
-        model: selected_model_id,
+        model: prepared.selected_model_id.clone(),
     })
+}
+
+/// Generate a handoff summary from `source_session_id` without triggering any
+/// external CLI engine, create a new session in the same project, seed it with
+/// the summary, and cache the selected model preference.
+pub async fn handoff_session(
+    state: &AppState,
+    source_session_id: SessionId,
+    requested_model: Option<String>,
+) -> Result<HandoffResponse, ServerError> {
+    let prepared = prepare_handoff(state, source_session_id, requested_model)?;
+    let summary = synthesize_handoff_summary(
+        state,
+        prepared.source_session_id,
+        &prepared.selected_model_id,
+        &prepared.prompt,
+        prepared.history.clone(),
+        None,
+    )
+    .await?;
+    finalize_handoff(state, &prepared, summary)
+}
+
+/// Stream NDJSON progress events (`status`, `thinking`, `delta`, `done`, `error`)
+/// while synthesizing the handoff summary and creating the new session.
+pub async fn handoff_session_stream(
+    state: AppState,
+    source_session_id: SessionId,
+    requested_model: Option<String>,
+) -> Result<Response, ServerError> {
+    let prepared = prepare_handoff(&state, source_session_id, requested_model)?;
+    let (tx, rx) = mpsc::unbounded_channel::<HandoffStreamEvent>();
+
+    tokio::spawn(async move {
+        let _ = tx.send(HandoffStreamEvent::Status {
+            stage: "streaming".to_string(),
+            model: Some(prepared.selected_model_id.clone()),
+        });
+
+        let summary = match synthesize_handoff_summary(
+            &state,
+            prepared.source_session_id,
+            &prepared.selected_model_id,
+            &prepared.prompt,
+            prepared.history.clone(),
+            Some(&tx),
+        )
+        .await
+        {
+            Ok(summary) => summary,
+            Err(err) => {
+                let _ = tx.send(HandoffStreamEvent::Error {
+                    message: err.to_string(),
+                });
+                return;
+            }
+        };
+
+        let _ = tx.send(HandoffStreamEvent::Status {
+            stage: "creating_session".to_string(),
+            model: None,
+        });
+
+        match finalize_handoff(&state, &prepared, summary) {
+            Ok(response) => {
+                let _ = tx.send(HandoffStreamEvent::Done(Box::new(response)));
+            }
+            Err(err) => {
+                let _ = tx.send(HandoffStreamEvent::Error {
+                    message: err.to_string(),
+                });
+            }
+        }
+    });
+
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        loop {
+            let event = rx.recv().await?;
+            if let Ok(mut line) = serde_json::to_string(&event) {
+                line.push('\n');
+                return Some((Ok::<Bytes, Infallible>(Bytes::from(line)), rx));
+            }
+        }
+    });
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
 }
 
 fn is_external_cli_model(model: Option<&str>) -> bool {
@@ -155,6 +289,7 @@ async fn synthesize_handoff_summary(
     selected_model_id: &str,
     prompt: &str,
     history: Vec<Message>,
+    stream_tx: Option<&mpsc::UnboundedSender<HandoffStreamEvent>>,
 ) -> Result<String, ServerError> {
     let provider = resolve_provider_for_model(state, selected_model_id);
     let normalized_model = selected_model_id
@@ -195,7 +330,21 @@ async fn synthesize_handoff_summary(
         })?
     {
         match chunk {
-            Ok(StreamChunk::Content(delta)) => summary_buf.push_str(&delta),
+            Ok(StreamChunk::Thinking(delta)) => {
+                if !delta.is_empty()
+                    && let Some(tx) = stream_tx
+                {
+                    let _ = tx.send(HandoffStreamEvent::Thinking { delta });
+                }
+            }
+            Ok(StreamChunk::Content(delta)) => {
+                if !delta.is_empty() {
+                    summary_buf.push_str(&delta);
+                    if let Some(tx) = stream_tx {
+                        let _ = tx.send(HandoffStreamEvent::Delta { delta });
+                    }
+                }
+            }
             Ok(StreamChunk::Done(_)) => break,
             Ok(_) => {}
             Err(err) => {
