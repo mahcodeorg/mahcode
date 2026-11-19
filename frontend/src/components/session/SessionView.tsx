@@ -138,6 +138,7 @@ export function SessionView({
 
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [scrollbarWidth, setScrollbarWidth] = useState(0);
   const panel = useTelemetryPanel();
   const chipRef = useRef<HTMLButtonElement>(null);
   const modelInfo = models.find(
@@ -316,12 +317,13 @@ export function SessionView({
             loadingOlder={session.loadingOlder}
             onLoadMore={session.loadOlderHistory}
             onTrimToLatest={session.trimHistory}
+            onScrollbarWidth={setScrollbarWidth}
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
         {overview.floating}
       </div>
-      <div style={overview.inset ? { paddingRight: overview.inset } : undefined}>
+      <div style={overview.inset + scrollbarWidth > 0 ? { paddingRight: overview.inset + scrollbarWidth } : undefined}>
       {isChild ? (
         <p className="pb-safe border-t border-border px-4 py-3 text-center text-xs text-muted">
           Subagent sessions are view-only. Send input from the parent session.

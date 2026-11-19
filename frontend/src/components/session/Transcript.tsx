@@ -26,6 +26,7 @@ export function Transcript({
   loadingOlder = false,
   onLoadMore,
   onTrimToLatest,
+  onScrollbarWidth,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -41,12 +42,14 @@ export function Transcript({
   loadingOlder?: boolean;
   onLoadMore?: () => void;
   onTrimToLatest?: () => void;
+  onScrollbarWidth?: (width: number) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const prevFirstKeyRef = useRef<string | null>(null);
   const prevScrollRef = useRef<{ scrollHeight: number; scrollTop: number }>({ scrollHeight: 0, scrollTop: 0 });
+  const scrollbarWidthRef = useRef(0);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -75,6 +78,11 @@ export function Transcript({
     }
     prevFirstKeyRef.current = firstKey;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
+    const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
+    if (sbw !== scrollbarWidthRef.current) {
+      scrollbarWidthRef.current = sbw;
+      onScrollbarWidth?.(sbw);
+    }
     if (loaded && hasMoreHistory && !loadingOlder && el.scrollHeight <= el.clientHeight + 120) {
       onLoadMore?.();
     }
@@ -86,6 +94,11 @@ export function Transcript({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       if (stickRef.current) el.scrollTop = el.scrollHeight;
+      const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
+      if (sbw !== scrollbarWidthRef.current) {
+        scrollbarWidthRef.current = sbw;
+        onScrollbarWidth?.(sbw);
+      }
     });
     observer.observe(el);
     return () => observer.disconnect();
