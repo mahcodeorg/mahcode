@@ -3,7 +3,7 @@
 
 import type { MessageRecord, ServerMessage, SessionRecord, SessionStatus, SystemEvent } from '../api/types';
 import { nextPhase } from './activity';
-import { hydrateSession } from './hydrate';
+import { hydrateSession, prependHistory, trimHistory } from './hydrate';
 import {
   addUsage,
   backgroundChildId,
@@ -20,7 +20,9 @@ import {
 
 export type SessionAction =
   | { type: 'reset'; sessionId: string | null }
-  | { type: 'hydrate'; messages: MessageRecord[]; session: SessionRecord | null; now: number }
+  | { type: 'hydrate'; messages: MessageRecord[]; session: SessionRecord | null; now: number; hasMore?: boolean }
+  | { type: 'prepend_history'; messages: MessageRecord[]; hasMore: boolean; now: number }
+  | { type: 'trim_history'; keepLatest: number }
   | { type: 'event'; event: SystemEvent; now: number }
   | { type: 'server'; message: ServerMessage; now: number }
   | { type: 'local_send'; messageId: string; text: string; now: number }
@@ -356,7 +358,11 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
       return initialSessionState(action.sessionId);
     case 'hydrate':
       if (!state.sessionId) return state;
-      return hydrateSession(state.sessionId, action.messages, action.session, state, action.now);
+      return hydrateSession(state.sessionId, action.messages, action.session, state, action.now, action.hasMore ?? false);
+    case 'prepend_history':
+      return prependHistory(state, action.messages, action.hasMore, action.now);
+    case 'trim_history':
+      return trimHistory(state, action.keepLatest);
     case 'event':
       return applyEvent(state, action.event, action.now);
     case 'server':

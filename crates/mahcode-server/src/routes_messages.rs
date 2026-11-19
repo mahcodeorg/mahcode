@@ -1,25 +1,40 @@
 //! Message-history route, including pending background-report delivery.
 
+use std::str::FromStr;
+
 use axum::{
-    extract::{Path, State},
-    response::Json,
+    extract::{Path, Query, State},
+    http::{HeaderMap, HeaderValue},
+    response::{IntoResponse, Json, Response},
 };
+use mahcode_core::MessageId;
+use serde::Deserialize;
 
 use super::{AppState, MessageRecord, ServerError, parse_session_id};
 use crate::db::child_links::{annotate_child_status, messages_with_child_links};
 
+#[derive(Deserialize, Default)]
+pub(super) struct MessagesQuery {
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub before: Option<String>,
+}
+
 /// `GET /api/sessions/:id/messages` — list persisted messages, oldest first.
+/// Supports optional `?limit=N&before=<message_id>` cursor pagination.
 pub(super) async fn list_messages(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<serde_json::Value>, ServerError> {
+    Query(query): Query<MessagesQuery>,
+) -> Result<Response, ServerError> {
     let session_id = parse_session_id(&id)?;
     let Some(session) = state.db.get_session(&session_id)? else {
         if let Some(messages) =
             crate::antigravity_history::read_antigravity_subagent_messages(session_id)
         {
             let body = messages_with_child_links(&messages, &[])?;
-            return Ok(Json(body));
+            return Ok(Json(body).into_response());
         }
         return Err(ServerError::NotFoundSession(id));
     };
@@ -52,11 +67,36 @@ pub(super) async fn list_messages(
     // that arrived while the TUI was viewing another session visible in the
     // very first response when the parent is reopened.
     state.db.deliver_pending_subagent_results(&session_id)?;
-    let messages: Vec<MessageRecord> = state.db.list_messages(&session_id)?;
+    let before_id = query
+        .before
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|raw| {
+            MessageId::from_str(raw)
+                .map_err(|_| ServerError::BadRequest(format!("invalid before message id: {raw}")))
+        })
+        .transpose()?;
+
+    let (messages, has_more): (Vec<MessageRecord>, bool) = match query.limit {
+        Some(limit) => state.db.list_messages_page(
+            &session_id,
+            limit.clamp(1, 500),
+            before_id.as_ref(),
+        )?,
+        None => (state.db.list_messages(&session_id)?, false),
+    };
+
     // Foreground subagent results carry no child id; link them so clients
     // can open the child transcript (`tool_calls[].child_session_id`).
     let children = state.db.list_child_spawns(&session_id)?;
     let mut body = messages_with_child_links(&messages, &children)?;
     annotate_child_status(&state.db, &mut body);
-    Ok(Json(body))
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "x-has-more",
+        HeaderValue::from_static(if has_more { "true" } else { "false" }),
+    );
+    Ok((headers, Json(body)).into_response())
 }

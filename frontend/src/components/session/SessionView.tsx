@@ -312,6 +312,10 @@ export function SessionView({
             footer={hasPrompts ? prompts : undefined}
             insetRight={overview.inset}
             activity={processes.list.length > 0 ? { ...state, processes: processes.list } : state}
+            hasMoreHistory={state.hasMoreHistory}
+            loadingOlder={session.loadingOlder}
+            onLoadMore={session.loadOlderHistory}
+            onTrimToLatest={session.trimHistory}
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>

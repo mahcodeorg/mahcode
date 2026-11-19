@@ -26,23 +26,36 @@ export interface SessionController {
   notify: (text: string, tone?: 'info' | 'error') => void;
   /** Clear the visible transcript locally. */
   clear: () => void;
+  /** Load an older page of messages when scrolling up. */
+  loadOlderHistory: () => void;
+  /** Trim older messages when returning to the bottom. */
+  trimHistory: () => void;
+  /** True while an older-history page is currently being fetched. */
+  loadingOlder: boolean;
 }
+
+const HISTORY_PAGE_SIZE = 40;
+const HISTORY_UNLOAD_THRESHOLD = 80;
 
 export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: string): SessionController {
   const [state, dispatch] = useReducer(sessionReducer, sessionId, initialSessionState);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   /** Non-null while a (re)subscribe is in flight: messages are held until history lands. */
   const bufferRef = useRef<ServerMessage[] | null>([]);
   const generationRef = useRef(0);
+  const loadingOlderRef = useRef(false);
   const modelRef = useRef<string | null>(null);
 
   const load = useCallback(() => {
     const generation = ++generationRef.current;
-    Promise.all([api.listMessages(sessionId), api.getSession(sessionId).catch(() => null)])
-      .then(([messages, session]) => {
+    loadingOlderRef.current = false;
+    setLoadingOlder(false);
+    Promise.all([api.listMessagesPage(sessionId, HISTORY_PAGE_SIZE), api.getSession(sessionId).catch(() => null)])
+      .then(([{ messages, hasMore }, session]) => {
         if (generation !== generationRef.current) return;
         setLoadError(null);
-        dispatch({ type: 'hydrate', messages, session, now: Date.now() });
+        dispatch({ type: 'hydrate', messages, session, now: Date.now(), hasMore });
         const buffered = bufferRef.current ?? [];
         bufferRef.current = null;
         for (const message of buffered) dispatch({ type: 'server', message, now: Date.now() });
@@ -192,5 +205,45 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   const notify = useCallback((text: string, tone?: 'info' | 'error') => dispatch({ type: 'local_notice', text, tone }), []);
   const clear = useCallback(() => dispatch({ type: 'local_clear' }), []);
 
-  return { state, loadError, send, cancel, answerQuestion, answerPermission, reload, compact, setWatchdogEnabled, notify, clear };
+  const loadOlderHistory = useCallback(() => {
+    if (loadingOlderRef.current || !state.hasMoreHistory || !state.oldestMessageId) return;
+    const generation = generationRef.current;
+    const before = state.oldestMessageId;
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    api
+      .listMessagesPage(sessionId, HISTORY_PAGE_SIZE, before)
+      .then(({ messages, hasMore }) => {
+        if (generation !== generationRef.current) return;
+        dispatch({ type: 'prepend_history', messages, hasMore, now: Date.now() });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (generation === generationRef.current) {
+          loadingOlderRef.current = false;
+          setLoadingOlder(false);
+        }
+      });
+  }, [api, sessionId, state.hasMoreHistory, state.oldestMessageId]);
+
+  const trimHistory = useCallback(() => {
+    dispatch({ type: 'trim_history', keepLatest: HISTORY_UNLOAD_THRESHOLD / 2 });
+  }, []);
+
+  return {
+    state,
+    loadError,
+    send,
+    cancel,
+    answerQuestion,
+    answerPermission,
+    reload,
+    compact,
+    setWatchdogEnabled,
+    notify,
+    clear,
+    loadOlderHistory,
+    trimHistory,
+    loadingOlder,
+  };
 }

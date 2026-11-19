@@ -86,6 +86,7 @@ export function hydrateSession(
   session: SessionRecord | null,
   previous: SessionViewState,
   now = Date.now(),
+  hasMoreHistory = false,
 ): SessionViewState {
   const state = initialSessionState(sessionId);
   const reports = completedReports(messages);
@@ -215,7 +216,54 @@ export function hydrateSession(
     lastEventAt: running ? (previous.lastEventAt ?? now) : null,
     title: session?.title ?? previous.title,
     parentSessionId: session?.parent_session_id ?? previous.parentSessionId,
+    hasMoreHistory,
+    oldestMessageId: messages[0]?.id ?? null,
     // Pending questions and permission prompts are re-sent by the daemon on
     // every `subscribe`, and are replayed from the subscribe buffer.
+  };
+}
+
+/** Prepend an older page of persisted messages without disturbing active state. */
+export function prependHistory(
+  state: SessionViewState,
+  messages: MessageRecord[],
+  hasMoreHistory: boolean,
+  now: number,
+): SessionViewState {
+  if (!state.sessionId || messages.length === 0) {
+    return { ...state, hasMoreHistory };
+  }
+  const hydrated = hydrateSession(state.sessionId, messages, null, initialSessionState(state.sessionId), now, hasMoreHistory);
+  const existingKeys = new Set(state.items.map((item) => item.key));
+  const prepended = hydrated.items.filter((item) => !existingKeys.has(item.key));
+  if (prepended.length === 0) {
+    return { ...state, hasMoreHistory, oldestMessageId: messages[0]?.id ?? state.oldestMessageId };
+  }
+  return {
+    ...state,
+    items: [...prepended, ...state.items],
+    pendingIndex: state.pendingIndex !== null ? state.pendingIndex + prepended.length : null,
+    subagents: { ...hydrated.subagents, ...state.subagents },
+    hasMoreHistory,
+    oldestMessageId: messages[0]?.id ?? state.oldestMessageId,
+  };
+}
+
+/** Trim older items when returning to the bottom so memory and DOM stay bounded. */
+export function trimHistory(state: SessionViewState, keepLatest: number): SessionViewState {
+  if (state.items.length <= keepLatest || state.pendingIndex !== null) return state;
+  const dropCount = state.items.length - keepLatest;
+  const trimmed = state.items.slice(dropCount);
+  const firstWithId = trimmed.find((item) => item.kind === 'user' || item.kind === 'assistant');
+  const oldestMessageId = firstWithId
+    ? firstWithId.kind === 'assistant'
+      ? firstWithId.messageId
+      : firstWithId.key
+    : state.oldestMessageId;
+  return {
+    ...state,
+    items: trimmed,
+    hasMoreHistory: true,
+    oldestMessageId,
   };
 }

@@ -164,6 +164,26 @@ export class ApiClient {
     return this.request('GET', `/api/sessions/${encodeURIComponent(id)}/messages`, undefined, 30_000);
   }
 
+  async listMessagesPage(
+    id: string,
+    limit: number,
+    before?: string,
+  ): Promise<{ messages: MessageRecord[]; hasMore: boolean }> {
+    const query = new URLSearchParams({ limit: String(limit + 1) });
+    if (before) query.set('before', before);
+    const messages = await this.request<MessageRecord[]>(
+      'GET',
+      `/api/sessions/${encodeURIComponent(id)}/messages?${query.toString()}`,
+      undefined,
+      30_000,
+    );
+    const hasMore = messages.length > limit;
+    return {
+      messages: hasMore ? messages.slice(messages.length - limit) : messages,
+      hasMore,
+    };
+  }
+
   /** Uploads one image; append the returned `path` to the message text (TUI wire format). */
   uploadAttachment(sessionId: string, body: UploadAttachmentRequest): Promise<AttachmentRecord> {
     return this.request('POST', `/api/sessions/${encodeURIComponent(sessionId)}/attachments`, body, 120_000);

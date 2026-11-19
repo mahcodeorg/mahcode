@@ -40,6 +40,8 @@ mod checkpoints;
 mod charges;
 #[path = "db_preferences.rs"]
 mod preferences;
+#[path = "db_messages_page.rs"]
+mod messages_page;
 #[cfg(test)]
 #[path = "db_charges_tests.rs"]
 mod charges_tests;

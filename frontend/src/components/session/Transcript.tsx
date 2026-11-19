@@ -22,6 +22,10 @@ export function Transcript({
   emptyText = 'Send a message to get started.',
   insetRight = 0,
   activity,
+  hasMoreHistory = false,
+  loadingOlder = false,
+  onLoadMore,
+  onTrimToLatest,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -33,22 +37,44 @@ export function Transcript({
   insetRight?: number;
   /** Session state for the live activity line shown while `running`. */
   activity?: ActivitySource;
+  hasMoreHistory?: boolean;
+  loadingOlder?: boolean;
+  onLoadMore?: () => void;
+  onTrimToLatest?: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
+  const prevFirstKeyRef = useRef<string | null>(null);
+  const prevScrollRef = useRef<{ scrollHeight: number; scrollTop: number }>({ scrollHeight: 0, scrollTop: 0 });
 
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
     stickRef.current = nearBottom;
     setShowJump(!nearBottom);
+    if (el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
+      onLoadMore?.();
+    } else if (nearBottom && items.length > 80) {
+      onTrimToLatest?.();
+    }
   };
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const firstKey = items[0]?.key ?? null;
+    if (stickRef.current) {
+      el.scrollTop = el.scrollHeight;
+    } else if (prevFirstKeyRef.current && firstKey && firstKey !== prevFirstKeyRef.current) {
+      // Preserve viewport anchor seamlessly when older messages are prepended or trimmed.
+      const delta = el.scrollHeight - prevScrollRef.current.scrollHeight;
+      el.scrollTop = Math.max(0, prevScrollRef.current.scrollTop + delta);
+    }
+    prevFirstKeyRef.current = firstKey;
+    prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
   });
 
   // Keep pinned to the bottom when the viewport shrinks (on-screen keyboard).
@@ -77,6 +103,17 @@ export function Transcript({
       <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
           <div className="mx-auto w-full max-w-3xl">
+          {(loadingOlder || hasMoreHistory) && items.length > 0 && (
+            <div className="mb-4 flex justify-center text-xs text-muted">
+              {loadingOlder ? (
+                <span className="flex items-center gap-2">
+                  <Spinner className="h-3.5 w-3.5" /> Loading earlier messages…
+                </span>
+              ) : (
+                <span>Scroll up to load earlier messages</span>
+              )}
+            </div>
+          )}
           {!loaded && items.length === 0 && (
             <div className="flex justify-center py-10 text-muted">
               <Spinner className="h-5 w-5" />

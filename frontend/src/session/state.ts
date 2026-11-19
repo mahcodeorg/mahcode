@@ -126,6 +126,10 @@ export interface SessionViewState {
   lastEventAt: number | null;
   /** Monotonic counter for deterministic notice keys. */
   seq: number;
+  /** Whether older messages exist on the server before `oldestMessageId`. */
+  hasMoreHistory: boolean;
+  /** Oldest loaded message id used as the `before` cursor for scrollback. */
+  oldestMessageId: string | null;
 }
 
 export function initialSessionState(sessionId: string | null = null): SessionViewState {
@@ -148,6 +152,8 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     phase: null,
     lastEventAt: null,
     seq: 0,
+    hasMoreHistory: false,
+    oldestMessageId: null,
   };
 }
 

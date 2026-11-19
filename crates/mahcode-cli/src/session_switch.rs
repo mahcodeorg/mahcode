@@ -74,12 +74,17 @@ pub(super) struct SessionHistorySnapshot {
     pub(super) parent_status_changed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
+const TUI_HISTORY_PAGE_SIZE: usize = 80;
+
 pub(super) async fn load_session_history(
     client: &reqwest::Client,
     base_url: &str,
     session_id: SessionId,
 ) -> Result<SessionHistorySnapshot, CliError> {
-    let messages_url = format!("{base_url}/api/sessions/{session_id}/messages");
+    let messages_url = format!(
+        "{base_url}/api/sessions/{session_id}/messages?limit={}",
+        TUI_HISTORY_PAGE_SIZE + 1
+    );
     let sessions_url = format!("{base_url}/api/sessions");
     let mut last_error = None;
     for attempt in 0..3 {
@@ -106,7 +111,11 @@ async fn load_stable_history_once(
     session_id: SessionId,
 ) -> Result<Option<SessionHistorySnapshot>, CliError> {
     let before = get_json::<Vec<SessionRecord>>(client, sessions_url).await?;
-    let messages = get_json::<Vec<MessageRecord>>(client, messages_url).await?;
+    let mut messages = get_json::<Vec<MessageRecord>>(client, messages_url).await?;
+    if messages.len() > TUI_HISTORY_PAGE_SIZE {
+        let excess = messages.len() - TUI_HISTORY_PAGE_SIZE;
+        messages.drain(..excess);
+    }
     let after = get_json::<Vec<SessionRecord>>(client, sessions_url).await?;
     let before_parent = before.iter().find(|record| record.id == session_id);
     let after_parent = after.iter().find(|record| record.id == session_id);
