@@ -1,0 +1,190 @@
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use chrono::Utc;
+use futures_util::stream;
+use mahcode_agent::system_prompts::DEFAULT_HANDOFF_PROMPT;
+use mahcode_core::{Message, Session, SessionStatus};
+use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk};
+
+use super::{HANDOFF_MODEL_PREF_KEY, handoff_session};
+use crate::db::ProjectRecord;
+use crate::routes::AppState;
+use crate::{Database, ServerError, TranscriptManager};
+
+struct CapturingHandoffProvider {
+    requests: Mutex<Vec<CompletionRequest>>,
+    reply: String,
+}
+
+impl CapturingHandoffProvider {
+    fn new(reply: impl Into<String>) -> Self {
+        Self {
+            requests: Mutex::new(Vec::new()),
+            reply: reply.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl LlmProvider for CapturingHandoffProvider {
+    fn provider_name(&self) -> &'static str {
+        "capturing-handoff-test"
+    }
+
+    async fn stream(&self, request: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+        self.requests.lock().unwrap().push(request.clone());
+        let reply = self.reply.clone();
+        Ok(Box::pin(stream::iter(vec![
+            Ok(StreamChunk::Content(reply)),
+            Ok(StreamChunk::Done(None)),
+        ])))
+    }
+}
+
+fn test_state(
+    project_root: &std::path::Path,
+    provider: Arc<dyn LlmProvider>,
+) -> (AppState, ProjectRecord) {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let project = ProjectRecord {
+        id: "proj-1".into(),
+        path: project_root.to_string_lossy().into_owned(),
+        name: "demo".into(),
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project).unwrap();
+    let transcript_dir = project_root.join(".transcripts");
+    let transcript_mgr = Arc::new(TranscriptManager::new(&transcript_dir));
+    let mut models = BTreeMap::new();
+    models.insert(
+        "wirellm/main".into(),
+        crate::routes::ConfiguredModel {
+            name: Some("Main".into()),
+            context_window_tokens: None,
+        },
+    );
+    let state = AppState {
+        db: Arc::clone(&db),
+        transcript_mgr,
+        active_cancellations: Arc::default(),
+        child_controls: Default::default(),
+        todo_tools: Arc::default(),
+        active_steers: Arc::default(),
+        permission_service: Arc::new(crate::PermissionCoordinator::new()),
+        provider: Some(provider),
+        wirellm_url: None,
+        wirellm_key: None,
+        models,
+        discovered_models: Arc::default(),
+        default_model: Some("wirellm/main".into()),
+        max_provider_retries: 0,
+        event_bus: Default::default(),
+        relay: Default::default(),
+        web_provider: Arc::new(crate::web_provider::WebProvider::unavailable_for_tests()),
+        antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
+        opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
+        processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+    };
+    (state, project)
+}
+
+#[tokio::test]
+async fn handoff_from_claude_session_uses_native_provider_and_caches_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_root = dir.path().join("proj");
+    std::fs::create_dir_all(&project_root).unwrap();
+    let provider = Arc::new(CapturingHandoffProvider::new("## Handoff Summary\nReady to continue."));
+    let (state, project) = test_state(&project_root, provider.clone());
+
+    let mut source = Session::new("claude-code", &project.id, None);
+    source.status = SessionStatus::Idle;
+    source.title = Some("Fix Auth".into());
+    state.db.insert_session(&source).unwrap();
+    state
+        .db
+        .update_session_selected_model(&source.id, Some("claude-code/sonnet"))
+        .unwrap();
+    state
+        .db
+        .insert_message(&Message::user(source.id, "Please fix login"))
+        .unwrap();
+    state
+        .db
+        .insert_message(&Message::assistant(source.id, "Updated auth.rs"))
+        .unwrap();
+
+    let result = handoff_session(&state, source.id, Some("wirellm/main".into()))
+        .await
+        .unwrap();
+
+    assert_eq!(result.session.project_id, project.id);
+    assert_eq!(result.session.title.as_deref(), Some("Handoff: Fix Auth"));
+    assert_eq!(result.model, "wirellm/main");
+    assert_eq!(result.summary, "## Handoff Summary\nReady to continue.");
+
+    let cached = state.db.get_preference(HANDOFF_MODEL_PREF_KEY).unwrap();
+    assert_eq!(cached.as_deref(), Some("wirellm/main"));
+
+    let new_messages = state.db.list_messages(&result.session.id).unwrap();
+    assert_eq!(new_messages.len(), 2);
+    assert_eq!(new_messages[1].content, "## Handoff Summary\nReady to continue.");
+
+    let captured = provider.requests.lock().unwrap();
+    assert_eq!(captured.len(), 1);
+    assert!(captured[0].messages[0].content.contains(DEFAULT_HANDOFF_PROMPT));
+}
+
+#[tokio::test]
+async fn handoff_uses_custom_mc_handoff_md_when_present() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_root = dir.path().join("proj");
+    std::fs::create_dir_all(project_root.join(".mc")).unwrap();
+    std::fs::write(
+        project_root.join(".mc/handoff.md"),
+        "Custom project handoff instructions.",
+    )
+    .unwrap();
+    let provider = Arc::new(CapturingHandoffProvider::new("Custom handoff output"));
+    let (state, project) = test_state(&project_root, provider.clone());
+
+    let source = Session::new("antigravity", &project.id, None);
+    state.db.insert_session(&source).unwrap();
+    state
+        .db
+        .insert_message(&Message::user(source.id, "Investigate bug"))
+        .unwrap();
+
+    let result = handoff_session(&state, source.id, Some("wirellm/main".into()))
+        .await
+        .unwrap();
+    assert_eq!(result.summary, "Custom handoff output");
+
+    let captured = provider.requests.lock().unwrap();
+    assert!(captured[0].messages[0]
+        .content
+        .contains("Custom project handoff instructions."));
+}
+
+#[tokio::test]
+async fn handoff_rejects_external_cli_models_and_empty_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_root = dir.path().join("proj");
+    std::fs::create_dir_all(&project_root).unwrap();
+    let provider = Arc::new(CapturingHandoffProvider::new("unused"));
+    let (state, project) = test_state(&project_root, provider);
+
+    let source = Session::new("coder", &project.id, None);
+    state.db.insert_session(&source).unwrap();
+
+    let err = handoff_session(&state, source.id, Some("claude-code/sonnet".into()))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ServerError::BadRequest(_)));
+
+    let err = handoff_session(&state, source.id, Some("wirellm/main".into()))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ServerError::BadRequest(_)));
+}

@@ -21,6 +21,7 @@ use crate::layout::modal_rect;
 mod permission_modal;
 #[path = "question_modal.rs"]
 mod question_modal;
+use crate::handoff_modal::{HandoffModalState, handoff_rows, render_handoff};
 use crate::theme::TuiTheme;
 use mahcode_core::SessionId;
 pub use permission_modal::PermissionPromptState;
@@ -33,6 +34,8 @@ pub enum TuiModal {
     Help,
     /// Searchable list of models and providers.
     ModelPicker,
+    /// Handoff confirmation dialog with native model selection.
+    Handoff(HandoffModalState),
     /// Searchable sessions list with project tags and selection.
     Sessions,
     /// Menu to connect local/cloud provider integrations.
@@ -154,7 +157,10 @@ impl<'a> ModalWidget<'a> {
     /// sizing.
     fn popup_rect(&self, area: Rect) -> Rect {
         match self.modal {
-            TuiModal::ModelPicker | TuiModal::Sessions | TuiModal::ConnectIntegration => {
+            TuiModal::ModelPicker
+            | TuiModal::Handoff(_)
+            | TuiModal::Sessions
+            | TuiModal::ConnectIntegration => {
                 modal_rect(area, 75, 70, 76, 86, 20, 26)
             }
             TuiModal::Question(question) => {
@@ -214,7 +220,10 @@ impl<'a> Widget for ModalWidget<'a> {
         // right); the remaining variants use the block title.
         if !matches!(
             self.modal,
-            TuiModal::ModelPicker | TuiModal::Sessions | TuiModal::ConnectIntegration
+            TuiModal::ModelPicker
+                | TuiModal::Handoff(_)
+                | TuiModal::Sessions
+                | TuiModal::ConnectIntegration
         ) {
             block = block.title(self.title()).title_alignment(Alignment::Center);
         }
@@ -223,6 +232,17 @@ impl<'a> Widget for ModalWidget<'a> {
 
         match self.modal {
             TuiModal::Help => render_help(inner, buf, self.theme),
+            TuiModal::Handoff(state) => render_handoff(
+                inner,
+                buf,
+                self.theme,
+                state,
+                self.available_models,
+                self.favorite_models,
+                self.filter,
+                self.selected,
+                self.tick,
+            ),
             TuiModal::ModelPicker => {
                 let sections = filter_sections(
                     &model_picker_sections(self.available_models, self.favorite_models),
@@ -347,19 +367,19 @@ fn key_line<'a>(key: &'a str, action: &'a str, theme: &'a TuiTheme) -> Line<'a> 
 }
 
 /// Content of a focused-search list modal.
-struct ListModalContent<'a> {
+pub(crate) struct ListModalContent<'a> {
     /// Pre-filtered sections to render.
-    sections: &'a [ModalSection],
+    pub(crate) sections: &'a [ModalSection],
     /// Filter text shown in the search row.
-    filter: &'a str,
+    pub(crate) filter: &'a str,
     /// Index of the selected row, over all selectable rows in display order.
-    selected: usize,
+    pub(crate) selected: usize,
     /// Header title shown bold on the left.
-    header_title: &'a str,
+    pub(crate) header_title: &'a str,
     /// Bottom action bar hint pinned to the last inner row.
-    bottom_hint: &'a str,
+    pub(crate) bottom_hint: &'a str,
     /// Render tick for blinking the search caret.
-    tick: u64,
+    pub(crate) tick: u64,
 }
 
 /// Render a categorized, focused-search list modal in the OpenCode style.
@@ -372,7 +392,7 @@ struct ListModalContent<'a> {
 ///
 /// The selected row renders with a full-width inverted cyan background
 /// (`bg: theme.accent`, `fg: theme.bg`, bold) prefixed with `● `.
-fn render_list_modal(
+pub(crate) fn render_list_modal(
     inner: Rect,
     buf: &mut Buffer,
     theme: &TuiTheme,
@@ -842,7 +862,7 @@ pub fn sessions_rows(
 /// Returns `sections` filtered to rows whose label or detail contains
 /// `filter` as a case-insensitive substring. Sections with no matching rows
 /// are dropped. An empty filter returns every section unchanged.
-fn filter_sections(sections: &[ModalSection], filter: &str) -> Vec<ModalSection> {
+pub(crate) fn filter_sections(sections: &[ModalSection], filter: &str) -> Vec<ModalSection> {
     if filter.is_empty() {
         return sections.to_vec();
     }
@@ -910,6 +930,12 @@ pub fn modal_rows(
                 .flat_map(|section| section.rows)
                 .collect()
         }
+        TuiModal::Handoff(state) => handoff_rows(
+            available_models,
+            favorite_models,
+            state.selected_model.as_deref(),
+            filter,
+        ),
         TuiModal::ConnectIntegration => {
             filter_sections(&connect_integration_sections(), filter)
                 .into_iter()

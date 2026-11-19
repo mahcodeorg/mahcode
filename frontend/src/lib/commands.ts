@@ -9,6 +9,7 @@ export type CommandName =
   | 'rename'
   | 'delete'
   | 'compact'
+  | 'handoff'
   | 'watchdog'
   | 'clear'
   | 'refresh-models'
@@ -33,6 +34,7 @@ export const COMMAND_CATALOG: readonly CommandSuggestion[] = [
   { command: '/rename', aliases: [], description: 'Rename current session', prefillOnEnter: false },
   { command: '/delete', aliases: ['/delete-session'], description: 'Delete current session', prefillOnEnter: false },
   { command: '/compact', aliases: [], description: 'Trigger context compaction', prefillOnEnter: false },
+  { command: '/handoff', aliases: [], description: 'Summarize session and hand off to a new session', prefillOnEnter: false },
   { command: '/watchdog', aliases: [], description: 'Enable or disable the project watchdog', prefillOnEnter: true },
   { command: '/clear', aliases: [], description: 'Clear terminal transcript', prefillOnEnter: false },
   {

@@ -23,7 +23,7 @@ use mahcode_core::SessionId;
 use mahcode_server::{DaemonConfig, MessageRecord, SessionRecord, default_data_dir, start_server};
 use mahcode_tui::{
     App, EventHandler, SidePanelMode, SkillSuggestion, TerminalGuard, TranscriptItem, TuiEvent,
-    TuiWsClient, WsClientConfig, WsCommand, WsServerMessage, modals::ModelSummary,
+    TuiWsClient, WsClientConfig, WsCommand, modals::ModelSummary,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -64,6 +64,8 @@ use project_session::{
     create_session_for_current_project, create_session_for_project_dir_with_client,
     parse_remote_endpoints, resolve_or_create_session,
 };
+#[path = "handoff.rs"]
+mod handoff;
 #[path = "model_discovery.rs"]
 mod model_discovery;
 use model_discovery::{
@@ -438,6 +440,8 @@ pub async fn handle_tui(
         tokio::sync::mpsc::unbounded_channel::<(SessionId, Result<(), String>)>();
     let (provider_refresh_tx, mut provider_refresh_rx) =
         tokio::sync::mpsc::unbounded_channel::<Result<Vec<ModelSummary>, String>>();
+    let (handoff_tx, mut handoff_rx) =
+        tokio::sync::mpsc::unbounded_channel::<Result<handoff::HandoffApiResponse, String>>();
     let mut pending_model_selections = std::collections::HashMap::<SessionId, String>::new();
     let update_client = http_client.clone();
     let update_base_url = base_url.clone();
@@ -638,6 +642,12 @@ pub async fn handle_tui(
                         &base_url,
                         &provider_refresh_tx,
                     );
+                    handoff::dispatch_pending_handoff(
+                        &mut app,
+                        &http_client,
+                        &base_url,
+                        &handoff_tx,
+                    );
                     process_session_switch(
                         &mut app,
                         &mut subscribed_session,
@@ -666,6 +676,12 @@ pub async fn handle_tui(
                         &http_client,
                         &base_url,
                         &provider_refresh_tx,
+                    );
+                    handoff::dispatch_pending_handoff(
+                        &mut app,
+                        &http_client,
+                        &base_url,
+                        &handoff_tx,
                     );
                     process_session_switch(
                         &mut app,
@@ -831,6 +847,10 @@ pub async fn handle_tui(
                 }
                 dirty = true;
             },
+            Some(result) = handoff_rx.recv() => {
+                handoff::apply_handoff_result(&mut app, result);
+                dirty = true;
+            },
         }
     }
 
@@ -907,94 +927,11 @@ where
         .map_err(|e| CliError::Daemon(format!("failed to decode daemon response from {url}: {e}")))
 }
 
-// ---------------------------------------------------------------------------
-// `run` — run an agent turn
-// ---------------------------------------------------------------------------
-
-/// Run one agent turn.
-///
-/// With no `prompt`, delegates to [`handle_tui`]. With a prompt, ensures a
-/// daemon is running, connects the WebSocket client, and submits the message
-/// to `session_id` (from `--continue-session`, or a fresh session) via
-/// [`WsCommand::SendMessage`]. A best-effort short wait surfaces an immediate
-/// daemon error reply (for example "no such session") without blocking on a
-/// daemon that never acknowledges.
-pub async fn handle_run(
-    prompt: Option<String>,
-    continue_session: Option<String>,
-    config: &MahcodeConfig,
-) -> Result<(), CliError> {
-    let Some(prompt) = prompt else {
-        return handle_tui(continue_session, None, None, None, config).await;
-    };
-
-    // Fail fast on a malformed session id before involving the daemon.
-    let continued_session = continue_session
-        .as_deref()
-        .map(|s| {
-            SessionId::from_str(s)
-                .map_err(|e| CliError::Config(format!("invalid session id '{s}': {e}")))
-        })
-        .transpose()?;
-
-    ensure_daemon_running(config, DAEMON_STARTUP_TIMEOUT)?;
-
-    let host = config.server_host();
-    let port = config.server_port();
-    let base_url = format!("http://{host}:{port}");
-    validate_model_override(&base_url, config.model_override.as_deref()).await?;
-    let ws_url = format!("ws://{host}:{port}/api/ws");
-    let session_id = match continued_session {
-        Some(session_id) => session_id,
-        None => create_session_for_current_project(&base_url, &prompt).await?,
-    };
-
-    let mut client = TuiWsClient::connect(WsClientConfig {
-        url: ws_url.clone(),
-        session_id: Some(session_id),
-        ..Default::default()
-    })
-    .await
-    .map_err(|e| CliError::Tui(format!("failed to connect to daemon at {ws_url}: {e}")))?;
-    client
-        .sender()
-        .send(run_message_command(session_id, prompt, config));
-
-    if let Ok(Some(WsServerMessage::Error { message })) =
-        time::timeout(WS_REPLY_TIMEOUT, client.next()).await
-    {
-        return Err(CliError::Daemon(format!(
-            "daemon rejected message: {message}"
-        )));
-    }
-
-    println!(
-        "mahcode: message submitted to session {session_id} \
-         (attach with `mahcode tui --session {session_id}`)"
-    );
-    Ok(())
-}
-
-fn run_message_command(
-    session_id: SessionId,
-    content: String,
-    config: &MahcodeConfig,
-) -> WsCommand {
-    WsCommand::SendMessage {
-        session_id,
-        content,
-        message_id: None,
-        model: config.selected_model().map(str::to_string),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// `config` — inspect resolved configuration
-// ---------------------------------------------------------------------------
-
 #[path = "handlers_subcommands.rs"]
 mod handlers_subcommands;
-pub use handlers_subcommands::{dispatch, handle_auth, handle_config, handle_mcp};
+pub use handlers_subcommands::{dispatch, handle_auth, handle_config, handle_mcp, handle_run};
+#[cfg(test)]
+use handlers_subcommands::run_message_command;
 use handlers_subcommands::tui_env_token;
 
 #[cfg(test)]

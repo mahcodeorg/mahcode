@@ -1,6 +1,6 @@
 //! Non-TUI CLI subcommand dispatchers and helpers.
 
-use super::{handle_run, handle_serve, handle_tui, handle_web};
+use super::{handle_serve, handle_tui, handle_web};
 use crate::cli::{AuthAction, Commands, McpAction};
 use crate::config::MahcodeConfig;
 use crate::daemon_mgr::open_browser;
@@ -180,6 +180,79 @@ async fn handle_mcp_serve(config: &MahcodeConfig) -> Result<(), CliError> {
         line.clear();
     }
     Ok(())
+}
+
+/// Run one agent turn, or delegate to [`super::handle_tui`] when no prompt is given.
+pub async fn handle_run(
+    prompt: Option<String>,
+    continue_session: Option<String>,
+    config: &crate::config::MahcodeConfig,
+) -> Result<(), crate::error::CliError> {
+    use std::str::FromStr;
+
+    let Some(prompt) = prompt else {
+        return super::handle_tui(continue_session, None, None, None, config).await;
+    };
+
+    let continued_session = continue_session
+        .as_deref()
+        .map(|s| {
+            mahcode_core::SessionId::from_str(s)
+                .map_err(|e| crate::error::CliError::Config(format!("invalid session id '{s}': {e}")))
+        })
+        .transpose()?;
+
+    super::ensure_daemon_running(config, super::DAEMON_STARTUP_TIMEOUT)?;
+
+    let host = config.server_host();
+    let port = config.server_port();
+    let base_url = format!("http://{host}:{port}");
+    super::validate_model_override(&base_url, config.model_override.as_deref()).await?;
+    let ws_url = format!("ws://{host}:{port}/api/ws");
+    let session_id = match continued_session {
+        Some(session_id) => session_id,
+        None => super::create_session_for_current_project(&base_url, &prompt).await?,
+    };
+
+    let mut client = mahcode_tui::TuiWsClient::connect(mahcode_tui::WsClientConfig {
+        url: ws_url.clone(),
+        session_id: Some(session_id),
+        ..Default::default()
+    })
+    .await
+    .map_err(|e| {
+        crate::error::CliError::Tui(format!("failed to connect to daemon at {ws_url}: {e}"))
+    })?;
+    client
+        .sender()
+        .send(run_message_command(session_id, prompt, config));
+
+    if let Ok(Some(mahcode_tui::WsServerMessage::Error { message })) =
+        tokio::time::timeout(super::WS_REPLY_TIMEOUT, client.next()).await
+    {
+        return Err(crate::error::CliError::Daemon(format!(
+            "daemon rejected message: {message}"
+        )));
+    }
+
+    println!(
+        "mahcode: message submitted to session {session_id} \
+         (attach with `mahcode tui --session {session_id}`)"
+    );
+    Ok(())
+}
+
+pub(super) fn run_message_command(
+    session_id: mahcode_core::SessionId,
+    content: String,
+    config: &crate::config::MahcodeConfig,
+) -> mahcode_tui::WsCommand {
+    mahcode_tui::WsCommand::SendMessage {
+        session_id,
+        content,
+        message_id: None,
+        model: config.selected_model().map(str::to_string),
+    }
 }
 
 /// Complete the local ChatGPT OAuth lifecycle without changing model config.

@@ -141,6 +141,16 @@ export interface CancelResponse {
   session_id: string;
 }
 
+export interface HandoffResponse {
+  session: SessionRecord;
+  summary: string;
+  model: string;
+}
+
+export interface HandoffModelPreference {
+  model: string | null;
+}
+
 export interface QuestionOption {
   label: string;
   description: string;

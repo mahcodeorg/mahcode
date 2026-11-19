@@ -17,6 +17,7 @@ pub mod compactor;
 pub mod context;
 pub mod discovery;
 pub mod error;
+pub mod handoff_config;
 pub mod runner;
 pub mod skill_tool;
 pub mod subagent;
@@ -35,6 +36,7 @@ pub use compaction_config::{CompactionSettings, CompactionSettingsError};
 pub use compactor::{CompactionResult, CompactionTrigger, CompactorConfig, ContextCompactor};
 pub use discovery::{SkillInfo, SkillRegistry, instruction_files};
 pub use error::AgentError;
+pub use handoff_config::{HandoffSettings, HandoffSettingsError};
 pub use runner::{
     CancellationToken, MessageObserver, PreparedSteerInput, RunnerConfig, SessionRunner,
     SteerInput, TurnResult,

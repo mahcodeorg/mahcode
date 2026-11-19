@@ -11,7 +11,7 @@ import { useSessionProcesses } from '../../session/useSessionProcesses';
 import type { AuthView } from '../../session/useAuthState';
 import { AuthNotice } from '../servers/AuthNotice';
 import { Popover } from '../ui/Popover';
-import { DeleteSheet, HelpSheet, RenameSheet } from './CommandDialogs';
+import { DeleteSheet, HandoffSheet, HelpSheet, RenameSheet } from './CommandDialogs';
 import { browserStore, loadLastModel, saveLastModel, type ServerConfig } from '../../store/servers';
 import type { Attachment } from '../../lib/attachments';
 import { loadMentionCatalog } from '../../lib/mentions';
@@ -34,7 +34,7 @@ import { parseModelEffort } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
 
-type Dialog = 'help' | 'rename' | 'delete' | null;
+type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
 
 function pickDefaultModel(record: SessionRecord | null, models: ModelInfo[], serverId: string): string | null {
   const isAvailable = (id: string | null | undefined): boolean => {
@@ -198,6 +198,7 @@ export function SessionView({
   const ui = useMemo(
     () => ({
       openModelPicker: () => setPickerOpen(true),
+      openHandoff: () => setDialog('handoff'),
       openHelp: () => setDialog('help'),
       openRename: () => setDialog('rename'),
       openDelete: () => setDialog('delete'),
@@ -206,7 +207,13 @@ export function SessionView({
     [rename, notify],
   );
   const noop = useMemo<WorkspaceCommandActions>(
-    () => ({ newSession: async () => undefined, showSessions: () => undefined, refreshModels: async () => models.length, exit: () => undefined }),
+    () => ({
+      newSession: async () => undefined,
+      handoff: async () => undefined,
+      showSessions: () => undefined,
+      refreshModels: async () => models.length,
+      exit: () => undefined,
+    }),
     [models.length],
   );
   const loadMentions = useCallback(() => loadMentionCatalog(api, sessionId), [api, sessionId]);
@@ -361,6 +368,15 @@ export function SessionView({
           title={title}
           onClose={() => setDialog(null)}
           onDelete={() => api.deleteSession(sessionId).then(() => onDeleted?.(sessionId))}
+        />
+      )}
+      {dialog === 'handoff' && (
+        <HandoffSheet
+          models={models}
+          currentModel={model}
+          loadCachedModel={() => api.getHandoffModel().then((r) => r.model)}
+          onClose={() => setDialog(null)}
+          onConfirm={(selected) => (commands ?? noop).handoff(selected)}
         />
       )}
     </div>

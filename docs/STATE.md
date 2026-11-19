@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.13 delivered (2026-11-18). Fixed WKWebView (`mahcode.app`) single-click selection in `ModelPicker`/`ReasoningPicker`, added relevance-ranked fuzzy model search, scroll-to-top on search, and preselection of the top match for Enter.
-**Working tree:** clean on `main` (Phase 12 Unit 13).
-**Latest gates (2026-11-18):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (72 files / 556 tests), `npm run typecheck`, `npm run build` pass · all `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.14 delivered (2026-11-19). Added `/handoff` command across backend, TUI, and Web UI with native model selection dialog, model caching, `.mc/handoff.md` support + comprehensive built-in prompt, and SQLite-only history reading (never triggering Claude Code or Antigravity CLIs).
+**Working tree:** clean on `main` (Phase 12 Unit 14).
+**Latest gates (2026-11-19):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (74 files / 560 tests), `npm run typecheck`, `npm run build` pass · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -37,7 +37,14 @@
 
 ---
 
-## 3. Recent Iterations (Phase 11, 2026-11-15 – 2026-11-18)
+## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-19)
+
+### Unit 12.14 — `/handoff` command (server, TUI, GUI) with model caching & `.mc/handoff.md`
+- `mahcode-agent`: added `DEFAULT_HANDOFF_PROMPT` in `system_prompts.rs` and `HandoffSettings` in `handoff_config.rs` (reads `<workspace>/.mc/handoff.md` with optional YAML frontmatter + Markdown body).
+- `mahcode-server`: added `dispatch_handoff.rs` (`POST /api/sessions/{id}/handoff`, `GET /api/handoff/model`) and `db_preferences.rs` (`app_preferences` table). Reads source session messages directly from SQLite and invokes a native LLM provider—never triggering `claude` or `agy` CLIs—creates a new session in the same project seeded with the handoff summary, and caches the selected handoff model.
+- `mahcode-tui` & `mahcode-cli`: added `/handoff` to `COMMAND_CATALOG`, `TuiModal::Handoff` (`handoff_modal.rs`, `app_modal_handoff.rs`) with native model filtering, `~/.config/mahcode/handoff_model.json` caching, and `[ Confirm ]` / `[ Cancel ]` buttons, plus `mahcode-cli/src/handoff.rs` to dispatch and switch sessions.
+- `frontend/`: added `/handoff` to `commands.ts` / `useSlashCommands.ts` / `useWorkspaceCommands.ts` and `HandoffSheet` in `CommandDialogs.tsx` with `localStorage` + server preference pre-selection and native model filtering.
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace -- --test-threads=1`, and frontend `npm run typecheck`, `npm test` (74 files / 560 tests), `npm run build` all passing.
 
 ### Unit 12.13 — Fix: `ModelPicker` WKWebView single-click, fuzzy search ranking, scroll-to-top & Enter preselection
 - `frontend/src/lib/models.ts`: added `scoreModelMatch` supporting multi-token queries, separator-stripped matches (`glm52` -> `GLM-5.2`), camelCase/word acronyms (`dsv4`), and typo-tolerant fuzzy subsequences (without false cross-provider/model matches across `/`).

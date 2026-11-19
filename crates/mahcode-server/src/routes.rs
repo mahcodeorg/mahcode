@@ -278,6 +278,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         )
         .route("/api/sessions/{id}/transcript", get(get_transcript))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
+        .route("/api/sessions/{id}/handoff", post(handoff_session_handler))
+        .route("/api/handoff/model", get(get_handoff_model_handler))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
         .route("/api/models", get(list_models))
@@ -650,6 +652,30 @@ async fn cancel_session(
 pub struct CancelResponse {
     pub cancelled: bool,
     pub session_id: String,
+}
+
+/// `POST /api/sessions/:id/handoff` — summarize a session without triggering
+/// external CLIs and create a new session in the same project.
+async fn handoff_session_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<crate::dispatch_handoff::HandoffRequest>,
+) -> Result<Json<crate::dispatch_handoff::HandoffResponse>, ServerError> {
+    let session_id = parse_session_id(&id)?;
+    let response = crate::dispatch_handoff::handoff_session(&state, session_id, payload.model).await?;
+    Ok(Json(response))
+}
+
+/// `GET /api/handoff/model` — return the cached handoff model preference.
+async fn get_handoff_model_handler(
+    State(state): State<AppState>,
+) -> Result<Json<crate::dispatch_handoff::HandoffPreferenceResponse>, ServerError> {
+    let model = state
+        .db
+        .get_preference(crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY)?;
+    Ok(Json(crate::dispatch_handoff::HandoffPreferenceResponse {
+        model,
+    }))
 }
 
 // ---------------------------------------------------------------------------

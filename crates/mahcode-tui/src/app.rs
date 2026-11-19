@@ -277,6 +277,8 @@ pub struct App {
     pub pending_session_rename: Option<(SessionId, String)>,
     /// Request to refresh CLI providers and models dispatched from a slash command.
     pub pending_provider_refresh: bool,
+    /// Handoff request `(source_session_id, model_id)` queued for the CLI event loop.
+    pub pending_handoff: Option<(SessionId, String)>,
     /// Structured question answer queued for submission by the CLI event loop.
     pub pending_question_answer: Option<String>,
     /// Original session/message/tool-call identity for the active question.
@@ -377,6 +379,7 @@ impl Default for App {
             session_history_loading: false,
             pending_session_rename: None,
             pending_provider_refresh: false,
+            pending_handoff: None,
             pending_question_answer: None,
             active_question_request: None,
             pending_permission_answer: None,

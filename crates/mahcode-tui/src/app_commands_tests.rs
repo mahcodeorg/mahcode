@@ -15,20 +15,22 @@ fn typing_slash_activates_suggestions() {
     type_text(&mut app, "/", &ws_sender());
 
     assert!(app.command_suggestions.active);
-    assert_eq!(app.command_suggestions.matches.len(), 12);
+    assert_eq!(app.command_suggestions.matches.len(), 13);
     assert_eq!(app.command_suggestions.selected, 0);
     assert_eq!(app.command_suggestions.matches[0].command, "/model");
     assert_eq!(app.command_suggestions.matches[2].command, "/new");
     assert_eq!(app.command_suggestions.matches[3].command, "/rename");
     assert_eq!(app.command_suggestions.matches[4].command, "/delete");
-    assert_eq!(app.command_suggestions.matches[6].command, "/watchdog");
-    assert_eq!(app.command_suggestions.matches[7].command, "/clear");
+    assert_eq!(app.command_suggestions.matches[6].command, "/handoff");
+    assert_eq!(app.command_suggestions.matches[7].command, "/watchdog");
+    assert_eq!(app.command_suggestions.matches[8].command, "/clear");
     assert_eq!(
-        app.command_suggestions.matches[8].command,
+        app.command_suggestions.matches[9].command,
         "/refresh-models"
     );
-    assert_eq!(app.command_suggestions.matches[9].command, "/help");
-    assert_eq!(app.command_suggestions.matches[10].command, "/exit");
+    assert_eq!(app.command_suggestions.matches[10].command, "/help");
+    assert_eq!(app.command_suggestions.matches[11].command, "/exit");
+    assert_eq!(app.command_suggestions.matches[12].command, "/navigation");
     assert!(
         app.command_suggestions
             .matches

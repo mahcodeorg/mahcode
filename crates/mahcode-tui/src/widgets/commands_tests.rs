@@ -23,17 +23,18 @@ fn sessions() -> CommandSuggestion {
 #[test]
 fn filter_commands_returns_entire_catalog_for_empty_query() {
     let all = filter_commands(COMMAND_CATALOG, "");
-    assert_eq!(all.len(), 12);
+    assert_eq!(all.len(), 13);
     assert_eq!(all[0].command, "/model");
     assert_eq!(all[2].command, "/new");
     assert_eq!(all[3].command, "/rename");
     assert_eq!(all[4].command, "/delete");
-    assert_eq!(all[6].command, "/watchdog");
-    assert_eq!(all[7].command, "/clear");
-    assert_eq!(all[8].command, "/refresh-models");
-    assert_eq!(all[9].command, "/help");
-    assert_eq!(all[10].command, "/exit");
-    assert_eq!(all[11].command, "/navigation");
+    assert_eq!(all[6].command, "/handoff");
+    assert_eq!(all[7].command, "/watchdog");
+    assert_eq!(all[8].command, "/clear");
+    assert_eq!(all[9].command, "/refresh-models");
+    assert_eq!(all[10].command, "/help");
+    assert_eq!(all[11].command, "/exit");
+    assert_eq!(all[12].command, "/navigation");
     assert!(all.iter().all(|command| command.command != "/overseer"));
 }
 
@@ -108,7 +109,7 @@ fn buf_text(buf: &Buffer) -> String {
 #[test]
 fn suggestions_widget_renders_all_commands_with_top_selected() {
     let theme = TuiTheme::dark();
-    let area = Rect::new(0, 0, 60, 12);
+    let area = Rect::new(0, 0, 60, 14);
     let mut buf = Buffer::empty(area);
 
     let state = CommandSuggestionState {

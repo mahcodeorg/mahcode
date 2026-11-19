@@ -10,6 +10,8 @@ import { watchdogLabel, type WatchdogStatus } from '../../session/telemetry';
 export interface WorkspaceCommandActions {
   /** `/new`: create a session in the same project and open it. */
   newSession: () => Promise<void>;
+  /** `/handoff`: summarize current session and open a new session in the same project. */
+  handoff: (model?: string) => Promise<void>;
   /** `/sessions`: reveal the session list and focus its search. */
   showSessions: () => void;
   /** `/refresh-models`: POST /api/models/refresh then reload the catalog; resolves to the model count. */
@@ -20,6 +22,7 @@ export interface WorkspaceCommandActions {
 
 export interface SessionCommandUi {
   openModelPicker: () => void;
+  openHandoff: () => void;
   openHelp: () => void;
   openRename: () => void;
   openDelete: () => void;
@@ -79,6 +82,9 @@ export function useSlashCommands({
         case 'compact':
           if (running) notify('Run /compact after generation finishes');
           else if (!session.compact(model)) notify('Not connected; compaction was not requested.', 'error');
+          break;
+        case 'handoff':
+          ui.openHandoff();
           break;
         case 'watchdog': {
           const enabled = parseWatchdogArg(parsed.arg);

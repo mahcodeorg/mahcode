@@ -38,6 +38,8 @@ pub use relay_devices::RelayDeviceRecord;
 mod checkpoints;
 #[path = "db_charges.rs"]
 mod charges;
+#[path = "db_preferences.rs"]
+mod preferences;
 #[cfg(test)]
 #[path = "db_charges_tests.rs"]
 mod charges_tests;

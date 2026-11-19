@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { ModelInfo } from '../../api/types';
 import { COMMAND_CATALOG } from '../../lib/commands';
 import { Sheet } from '../ui/Sheet';
 import { Button, inputClass } from '../ui/primitives';
+import { ModelPicker } from './ModelPicker';
 
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
@@ -137,6 +139,119 @@ export function DeleteSheet({
       <p className="text-sm text-muted">
         <span className="font-medium text-fg">{title}</span> and its history will be permanently deleted. This cannot be undone.
       </p>
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+    </Sheet>
+  );
+}
+
+const HANDOFF_MODEL_STORAGE_KEY = 'mahcode.handoffModel';
+
+function isExternalCliModelId(id: string): boolean {
+  const lower = id.toLowerCase();
+  return (
+    lower.startsWith('claude-code/') ||
+    lower.startsWith('claude-cli/') ||
+    lower.startsWith('antigravity/') ||
+    lower.startsWith('agy/')
+  );
+}
+
+function readCachedHandoffModel(): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(HANDOFF_MODEL_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedHandoffModel(model: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(HANDOFF_MODEL_STORAGE_KEY, model);
+  } catch {
+    // Ignore storage quota / private mode errors.
+  }
+}
+
+export function HandoffSheet({
+  models,
+  currentModel,
+  loadCachedModel,
+  onClose,
+  onConfirm,
+}: {
+  models: ModelInfo[];
+  currentModel: string | null;
+  loadCachedModel: () => Promise<string | null>;
+  onClose: () => void;
+  onConfirm: (model: string) => Promise<void>;
+}) {
+  const nativeModels = useMemo(() => models.filter((m) => !isExternalCliModelId(m.id)), [models]);
+  const [selectedModel, setSelectedModel] = useState<string | null>(() => {
+    const cached = readCachedHandoffModel();
+    if (cached && !isExternalCliModelId(cached) && nativeModels.some((m) => m.id === cached)) return cached;
+    if (currentModel && !isExternalCliModelId(currentModel) && nativeModels.some((m) => m.id === currentModel)) {
+      return currentModel;
+    }
+    return nativeModels[0]?.id ?? null;
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (readCachedHandoffModel()) return;
+    let active = true;
+    void loadCachedModel()
+      .then((serverModel) => {
+        if (!active || !serverModel || isExternalCliModelId(serverModel)) return;
+        if (nativeModels.some((m) => m.id === serverModel)) {
+          writeCachedHandoffModel(serverModel);
+          setSelectedModel(serverModel);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [loadCachedModel, nativeModels]);
+
+  const confirm = () => {
+    if (!selectedModel || busy) return;
+    setBusy(true);
+    setError(null);
+    writeCachedHandoffModel(selectedModel);
+    onConfirm(selectedModel)
+      .then(onClose)
+      .catch((e: Error) => {
+        setError(e.message);
+        setBusy(false);
+      });
+  };
+
+  return (
+    <Sheet
+      title="Handoff session"
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={confirm} disabled={!selectedModel || busy} autoFocus>
+            {busy ? 'Creating handoff…' : 'Confirm'}
+          </Button>
+        </div>
+      }
+    >
+      <p className="mb-3 text-sm text-muted">
+        Choose a model to summarize this session and create a new session in the same project. External CLIs (Claude Code / Antigravity) will not be triggered.
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <label className="text-xs font-medium text-muted">Handoff model</label>
+        <ModelPicker models={nativeModels} value={selectedModel} onChange={setSelectedModel} placement="down" />
+      </div>
+      {nativeModels.length === 0 && (
+        <p className="mt-2 text-sm text-danger">No native LLM models available for handoff summarization.</p>
+      )}
       {error && <p className="mt-2 text-sm text-danger">{error}</p>}
     </Sheet>
   );

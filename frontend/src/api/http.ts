@@ -186,6 +186,19 @@ export class ApiClient {
     return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/cancel`);
   }
 
+  handoffSession(id: string, model?: string): Promise<import('./types').HandoffResponse> {
+    return this.request(
+      'POST',
+      `/api/sessions/${encodeURIComponent(id)}/handoff`,
+      model ? { model } : {},
+      120_000,
+    );
+  }
+
+  getHandoffModel(): Promise<import('./types').HandoffModelPreference> {
+    return this.request('GET', '/api/handoff/model');
+  }
+
   /** Skills an `@name` mention resolves to in the session's project (`GET /api/skills`). */
   listSkills(sessionId: string): Promise<SkillEntry[]> {
     return this.request('GET', `/api/skills?session_id=${encodeURIComponent(sessionId)}`);

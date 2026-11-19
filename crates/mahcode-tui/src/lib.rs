@@ -49,6 +49,8 @@ pub mod modals;
 pub use modals::{
     ModalWidget, PermissionPromptState, QuestionMode, QuestionOption, QuestionState, TuiModal,
 };
+pub mod handoff_modal;
+pub use handoff_modal::HandoffModalState;
 
 pub mod integration_config;
 pub use integration_config::*;

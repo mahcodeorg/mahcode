@@ -44,6 +44,16 @@ export function useWorkspaceCommands({
     select(session.id);
   }, [api, projectId, upsertSession, select]);
 
+  const handoff = useCallback(
+    async (model?: string) => {
+      if (!active) throw new Error('no active session');
+      const result = await api.handoffSession(active.id, model);
+      upsertSession(result.session);
+      select(result.session.id);
+    },
+    [api, active, upsertSession, select],
+  );
+
   const showSessions = useCallback(() => {
     revealSidebar();
     focusSessionSearch();
@@ -57,8 +67,8 @@ export function useWorkspaceCommands({
   }, [api]);
 
   const commands = useMemo(
-    () => ({ newSession, showSessions, refreshModels, exit }),
-    [newSession, showSessions, refreshModels, exit],
+    () => ({ newSession, handoff, showSessions, refreshModels, exit }),
+    [newSession, handoff, showSessions, refreshModels, exit],
   );
   return { commands, models: refreshed ?? baseModels };
 }

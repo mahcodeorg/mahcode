@@ -73,6 +73,12 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         prefill_on_enter: false,
     },
     CommandSuggestion {
+        command: "/handoff",
+        aliases: &[],
+        description: "Summarize session and hand off to a new session",
+        prefill_on_enter: false,
+    },
+    CommandSuggestion {
         command: "/watchdog",
         aliases: &[],
         description: "Enable or disable the project watchdog",

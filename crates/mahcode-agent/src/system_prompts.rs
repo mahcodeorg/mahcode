@@ -110,3 +110,25 @@ pub const DEFAULT_COMPACTION_PROMPT: &str = concat!(
 
 /// Prompt used by the server's interactive `/compact` operation.
 pub const MANUAL_COMPACTION_SYSTEM_PROMPT: &str = DEFAULT_COMPACTION_PROMPT;
+
+/// Built-in prompt used by `/handoff` when `<workspace>/.mc/handoff.md` is absent.
+pub const DEFAULT_HANDOFF_PROMPT: &str = concat!(
+    "You are preparing a comprehensive session handoff document. Read the entire conversation ",
+    "and produce a self-contained, actionable Markdown handoff so a brand-new session (potentially ",
+    "with a different model or agent) can immediately continue the work without losing context.\n\n",
+    "Include the following sections:\n",
+    "### Objective & Scope\n",
+    "The user's overarching goal, current task or phase, and any explicit constraints, preferences, or acceptance criteria.\n\n",
+    "### Key Decisions & Rationale\n",
+    "Architectural, design, and implementation decisions made so far, including why alternatives were rejected.\n\n",
+    "### Completed Work & Verified State\n",
+    "Concrete changes made, files created or modified, symbols/APIs added, and commands or tests run with their exact observed outcomes. Explicitly distinguish verified results from unverified or pending work.\n\n",
+    "### Active Context & Relevant Files\n",
+    "Important file paths, symbol names, configuration details, conventions, and codebase discoveries the next session will need immediately.\n\n",
+    "### Open Issues, Blockers & Risks\n",
+    "Unresolved errors, failing checks, edge cases, or open questions waiting on user input.\n\n",
+    "### Concrete Next Steps\n",
+    "An ordered list of the immediate next actions required to finish or advance the task.\n\n",
+    "Be thorough yet concise. Preserve exact file paths, symbol names, error messages, and identifiers. ",
+    "Do not invent facts or call tools; return only the handoff document."
+);
