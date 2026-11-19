@@ -663,7 +663,13 @@ async fn handoff_session_handler(
     Json(payload): Json<crate::dispatch_handoff::HandoffRequest>,
 ) -> Result<Json<crate::dispatch_handoff::HandoffResponse>, ServerError> {
     let session_id = parse_session_id(&id)?;
-    let response = crate::dispatch_handoff::handoff_session(&state, session_id, payload.model).await?;
+    let response = crate::dispatch_handoff::handoff_session(
+        &state,
+        session_id,
+        payload.model,
+        payload.override_current,
+    )
+    .await?;
     Ok(Json(response))
 }
 
@@ -674,7 +680,13 @@ async fn handoff_session_stream_handler(
     Json(payload): Json<crate::dispatch_handoff::HandoffRequest>,
 ) -> Result<axum::response::Response, ServerError> {
     let session_id = parse_session_id(&id)?;
-    crate::dispatch_handoff::handoff_session_stream(state, session_id, payload.model).await
+    crate::dispatch_handoff::handoff_session_stream(
+        state,
+        session_id,
+        payload.model,
+        payload.override_current,
+    )
+    .await
 }
 
 /// `GET /api/handoff/model` — return the cached handoff model preference.

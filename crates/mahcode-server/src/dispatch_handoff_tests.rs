@@ -115,7 +115,7 @@ async fn handoff_from_claude_session_uses_native_provider_and_caches_model() {
         .insert_message(&Message::assistant(source.id, "Updated auth.rs"))
         .unwrap();
 
-    let result = handoff_session(&state, source.id, Some("wirellm/main".into()))
+    let result = handoff_session(&state, source.id, Some("wirellm/main".into()), false)
         .await
         .unwrap();
 
@@ -156,7 +156,7 @@ async fn handoff_uses_custom_mc_handoff_md_when_present() {
         .insert_message(&Message::user(source.id, "Investigate bug"))
         .unwrap();
 
-    let result = handoff_session(&state, source.id, Some("wirellm/main".into()))
+    let result = handoff_session(&state, source.id, Some("wirellm/main".into()), false)
         .await
         .unwrap();
     assert_eq!(result.summary, "Custom handoff output");
@@ -178,12 +178,12 @@ async fn handoff_rejects_external_cli_models_and_empty_sessions() {
     let source = Session::new("coder", &project.id, None);
     state.db.insert_session(&source).unwrap();
 
-    let err = handoff_session(&state, source.id, Some("claude-code/sonnet".into()))
+    let err = handoff_session(&state, source.id, Some("claude-code/sonnet".into()), false)
         .await
         .unwrap_err();
     assert!(matches!(err, ServerError::BadRequest(_)));
 
-    let err = handoff_session(&state, source.id, Some("wirellm/main".into()))
+    let err = handoff_session(&state, source.id, Some("wirellm/main".into()), false)
         .await
         .unwrap_err();
     assert!(matches!(err, ServerError::BadRequest(_)));
@@ -204,7 +204,7 @@ async fn handoff_session_stream_emits_status_deltas_and_done() {
         .insert_message(&Message::user(source.id, "Hello"))
         .unwrap();
 
-    let response = handoff_session_stream(state, source.id, Some("wirellm/main".into()))
+    let response = handoff_session_stream(state, source.id, Some("wirellm/main".into()), false)
         .await
         .unwrap();
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -221,4 +221,111 @@ async fn handoff_session_stream_emits_status_deltas_and_done() {
         .iter()
         .any(|e| matches!(e, HandoffStreamEvent::Delta { delta } if delta == "Streamed handoff summary")));
     assert!(matches!(events.last(), Some(HandoffStreamEvent::Done(_))));
+}
+
+#[tokio::test]
+async fn handoff_override_current_resets_external_engine_and_preserves_session_and_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_root = dir.path().join("proj");
+    std::fs::create_dir_all(&project_root).unwrap();
+
+    for (agent, selected_model, external_id) in [
+        ("antigravity", "antigravity/hydrogen", "agy:conv-123"),
+        ("claude-code", "claude-code/sonnet", "claude:ses-456"),
+        ("codex", "codex/gpt-5", "codex:thr-789"),
+    ] {
+        let provider = Arc::new(CapturingHandoffProvider::new("Fresh handoff context"));
+        let (state, project) = test_state(&project_root, provider);
+
+        let mut source = Session::new(agent, &project.id, None);
+        source.status = SessionStatus::Idle;
+        source.title = Some("Active Work".into());
+        state.db.insert_session(&source).unwrap();
+        state
+            .db
+            .update_session_selected_model(&source.id, Some(selected_model))
+            .unwrap();
+        state
+            .db
+            .update_session_opencode_id(&source.id, external_id)
+            .unwrap();
+        state
+            .db
+            .establish_external_identity(&source.id, selected_model)
+            .unwrap();
+        state
+            .db
+            .insert_message(&Message::user(source.id, "Old prompt"))
+            .unwrap();
+        state
+            .db
+            .insert_message(&Message::assistant(source.id, "Old reply"))
+            .unwrap();
+
+        let result = handoff_session(&state, source.id, Some("wirellm/main".into()), true)
+            .await
+            .unwrap();
+
+        assert_eq!(result.session.id, source.id);
+        assert_eq!(
+            result.session.selected_model.as_deref(),
+            Some(selected_model),
+            "override must preserve the original session model"
+        );
+        assert_eq!(result.session.title.as_deref(), Some("Active Work"));
+        assert!(result.session.external_model.is_none());
+        assert!(result.session.external_synced_at.is_none());
+
+        let persisted = state.db.get_session(&source.id).unwrap().unwrap();
+        let new_oc_id = persisted.opencode_session_id.unwrap();
+        assert!(
+            new_oc_id.starts_with("ses_"),
+            "external prefix should be cleared so next turn starts a new external session, got {new_oc_id}"
+        );
+        assert_ne!(new_oc_id, external_id);
+
+        let messages = state.db.list_messages(&source.id).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1].content, "Fresh handoff context");
+    }
+}
+
+#[tokio::test]
+async fn handoff_override_current_clears_uuid_title_and_rejects_running_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_root = dir.path().join("proj");
+    std::fs::create_dir_all(&project_root).unwrap();
+    let provider = Arc::new(CapturingHandoffProvider::new("Summary"));
+    let (state, project) = test_state(&project_root, provider);
+
+    let mut running = Session::new("coder", &project.id, None);
+    running.status = SessionStatus::Running;
+    state.db.insert_session(&running).unwrap();
+    state
+        .db
+        .insert_message(&Message::user(running.id, "In flight"))
+        .unwrap();
+
+    let err = handoff_session(&state, running.id, Some("wirellm/main".into()), true)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ServerError::BadRequest(_)));
+
+    // Once idle, a UUID title (legacy external resume fallback) is cleared on override.
+    state
+        .db
+        .update_session_status(&running.id, SessionStatus::Idle)
+        .unwrap();
+    state
+        .db
+        .update_session_title(
+            &running.id,
+            Some("11111111-2222-3333-4444-555555555555".to_string()),
+        )
+        .unwrap();
+    let result = handoff_session(&state, running.id, Some("wirellm/main".into()), true)
+        .await
+        .unwrap();
+    assert_eq!(result.session.id, running.id);
+    assert!(result.session.title.is_none());
 }

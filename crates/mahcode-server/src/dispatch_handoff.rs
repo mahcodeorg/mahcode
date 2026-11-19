@@ -17,7 +17,7 @@ use mahcode_agent::{
     handoff_config::HandoffSettings,
     system_prompts::DEFAULT_HANDOFF_PROMPT,
 };
-use mahcode_core::{Message, SessionId};
+use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
 use mahcode_provider::{CompletionRequest, StreamChunk};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -33,6 +33,8 @@ const HANDOFF_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 pub struct HandoffRequest {
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub override_current: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -75,17 +77,25 @@ struct PreparedHandoff {
     selected_model_id: String,
     prompt: String,
     history: Vec<Message>,
+    override_current: bool,
 }
 
 fn prepare_handoff(
     state: &AppState,
     source_session_id: SessionId,
     requested_model: Option<String>,
+    override_current: bool,
 ) -> Result<PreparedHandoff, ServerError> {
     let source_record = state
         .db
         .get_session(&source_session_id)?
         .ok_or_else(|| ServerError::NotFoundSession(source_session_id.to_string()))?;
+
+    if override_current && source_record.status == SessionStatus::Running {
+        return Err(ServerError::BadRequest(
+            "Cannot override current session while a turn is running; stop it first.".into(),
+        ));
+    }
 
     let project = state
         .db
@@ -134,6 +144,7 @@ fn prepare_handoff(
             .prompt
             .unwrap_or_else(|| DEFAULT_HANDOFF_PROMPT.to_string()),
         history,
+        override_current,
     })
 }
 
@@ -142,47 +153,82 @@ fn finalize_handoff(
     prepared: &PreparedHandoff,
     summary: String,
 ) -> Result<HandoffResponse, ServerError> {
-    let title = format_handoff_title(prepared.source_record.title.as_deref());
-    let new_session = create_session_in_project(
-        state,
-        NewSession {
-            project: &prepared.project,
-            agent: &prepared.source_record.agent,
-            title: Some(title),
-            model: prepared.source_record.selected_model.clone(),
-            ttl_seconds: None,
-            automation_id: None,
-        },
-    )?;
+    let session = if prepared.override_current {
+        let current = state
+            .db
+            .get_session(&prepared.source_session_id)?
+            .ok_or_else(|| ServerError::NotFoundSession(prepared.source_session_id.to_string()))?;
+        if current.status == SessionStatus::Running {
+            return Err(ServerError::BadRequest(
+                "Cannot override current session while a turn is running; stop it first.".into(),
+            ));
+        }
 
-    let user_seed = Message::user(
-        new_session.id,
-        format!("Session handoff from `{}`:", prepared.source_session_id),
-    );
-    let assistant_seed = Message::assistant(new_session.id, summary.clone());
-    state.db.insert_message(&user_seed)?;
-    state.db.insert_message(&assistant_seed)?;
+        let user_seed = Message::user(
+            prepared.source_session_id,
+            format!("Session handoff from `{}`:", prepared.source_session_id),
+        );
+        let assistant_seed = Message::assistant(prepared.source_session_id, summary.clone());
+        state.db.replace_session_for_handoff(
+            &prepared.source_session_id,
+            &mahcode_core::opencode_session_id(),
+            &user_seed,
+            &assistant_seed,
+        )?;
+        let updated = state
+            .db
+            .get_session(&prepared.source_session_id)?
+            .ok_or_else(|| ServerError::NotFoundSession(prepared.source_session_id.to_string()))?;
+        let _ = state.event_bus.publish(SystemEvent::SessionHistoryChanged {
+            session_id: prepared.source_session_id,
+        });
+        updated
+    } else {
+        let title = format_handoff_title(prepared.source_record.title.as_deref());
+        let new_session = create_session_in_project(
+            state,
+            NewSession {
+                project: &prepared.project,
+                agent: &prepared.source_record.agent,
+                title: Some(title),
+                model: prepared.source_record.selected_model.clone(),
+                ttl_seconds: None,
+                automation_id: None,
+            },
+        )?;
+
+        let user_seed = Message::user(
+            new_session.id,
+            format!("Session handoff from `{}`:", prepared.source_session_id),
+        );
+        let assistant_seed = Message::assistant(new_session.id, summary.clone());
+        state.db.insert_message(&user_seed)?;
+        state.db.insert_message(&assistant_seed)?;
+        new_session
+    };
 
     let _ = state
         .db
         .set_preference(HANDOFF_MODEL_PREF_KEY, &prepared.selected_model_id);
 
     Ok(HandoffResponse {
-        session: new_session,
+        session,
         summary,
         model: prepared.selected_model_id.clone(),
     })
 }
 
 /// Generate a handoff summary from `source_session_id` without triggering any
-/// external CLI engine, create a new session in the same project, seed it with
-/// the summary, and cache the selected model preference.
+/// external CLI engine, create a new session in the same project (or replace
+/// the current session in place when `override_current` is `true`), seed it
+/// with the summary, and cache the selected model preference.
 pub async fn handoff_session(
     state: &AppState,
     source_session_id: SessionId,
     requested_model: Option<String>,
+    override_current: bool,
 ) -> Result<HandoffResponse, ServerError> {
-    let prepared = prepare_handoff(state, source_session_id, requested_model)?;
+    let prepared = prepare_handoff(state, source_session_id, requested_model, override_current)?;
     let summary = synthesize_handoff_summary(
         state,
         prepared.source_session_id,
@@ -196,13 +242,14 @@ pub async fn handoff_session(
 }
 
 /// Stream NDJSON progress events (`status`, `thinking`, `delta`, `done`, `error`)
-/// while synthesizing the handoff summary and creating the new session.
+/// while synthesizing the handoff summary and creating or replacing the session.
 pub async fn handoff_session_stream(
     state: AppState,
     source_session_id: SessionId,
     requested_model: Option<String>,
+    override_current: bool,
 ) -> Result<Response, ServerError> {
-    let prepared = prepare_handoff(&state, source_session_id, requested_model)?;
+    let prepared = prepare_handoff(&state, source_session_id, requested_model, override_current)?;
     let (tx, rx) = mpsc::unbounded_channel::<HandoffStreamEvent>();
 
     tokio::spawn(async move {
@@ -231,7 +278,11 @@ pub async fn handoff_session_stream(
         };
 
         let _ = tx.send(HandoffStreamEvent::Status {
-            stage: "creating_session".to_string(),
+            stage: if prepared.override_current {
+                "replacing_session".to_string()
+            } else {
+                "creating_session".to_string()
+            },
             model: None,
         });
 

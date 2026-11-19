@@ -277,8 +277,8 @@ pub struct App {
     pub pending_session_rename: Option<(SessionId, String)>,
     /// Request to refresh CLI providers and models dispatched from a slash command.
     pub pending_provider_refresh: bool,
-    /// Handoff request `(source_session_id, model_id)` queued for the CLI event loop.
-    pub pending_handoff: Option<(SessionId, String)>,
+    /// Handoff request `(source_session_id, model_id, override_current)` queued for the CLI event loop.
+    pub pending_handoff: Option<(SessionId, String, bool)>,
     /// Latest provider quota snapshot for the telemetry drawer.
     pub quota_display: Option<crate::telemetry_quota::QuotaDisplay>,
     /// Structured question answer queued for submission by the CLI event loop.

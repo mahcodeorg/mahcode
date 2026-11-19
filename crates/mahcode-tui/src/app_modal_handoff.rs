@@ -50,6 +50,7 @@ pub(crate) fn open_handoff_modal(app: &mut App) {
         in_progress: false,
         stage: String::new(),
         streamed_text: String::new(),
+        override_current: false,
     }));
 }
 
@@ -76,6 +77,10 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
             state.confirm_focused = !state.confirm_focused;
+            app.active_modal = Some(TuiModal::Handoff(state));
+        }
+        KeyCode::Char(' ') => {
+            state.override_current = !state.override_current;
             app.active_modal = Some(TuiModal::Handoff(state));
         }
         KeyCode::Up => {
@@ -126,11 +131,15 @@ pub(crate) fn handle_handoff_key(app: &mut App, key: KeyEvent) {
             state.in_progress = true;
             state.stage = format!("Summarizing with {model_id}...");
             state.streamed_text.clear();
-            app.pending_handoff = Some((session_id, model_id));
-            app.active_modal = Some(TuiModal::Handoff(state));
+            app.pending_handoff = Some((session_id, model_id, state.override_current));
+            app.active_modal = Some(TuiModal::Handoff(state.clone()));
             app.modal_selected = 0;
             app.modal_filter.clear();
-            app.status_hint = Some("Creating handoff session...".to_string());
+            app.status_hint = Some(if state.override_current {
+                "Replacing current session...".to_string()
+            } else {
+                "Creating handoff session...".to_string()
+            });
             app.status_hint_ttl = 120;
         }
         KeyCode::Backspace => {

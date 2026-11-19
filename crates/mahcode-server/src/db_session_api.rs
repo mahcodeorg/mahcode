@@ -419,6 +419,91 @@ impl Database {
         }
         Ok(())
     }
+
+    /// Atomically flush a session's prior conversation history and external
+    /// engine bindings, rotate `opencode_session_id`, and seed the handoff
+    /// messages in place while preserving `id` and `selected_model`.
+    pub(crate) fn replace_session_for_handoff(
+        &self,
+        id: &SessionId,
+        new_opencode_session_id: &str,
+        user_seed: &Message,
+        assistant_seed: &Message,
+    ) -> Result<(), ServerError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+
+        let existing_title: Option<String> = tx
+            .query_row(
+                "SELECT title FROM sessions WHERE id = ?1",
+                params![id.0],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| ServerError::NotFoundSession(id.to_string()))?;
+
+        // `dispatch_external::existing_conversation` falls back to UUID titles
+        // as legacy external conversation ids; clear those so the next turn
+        // starts a fresh external session.
+        let clear_uuid_title = existing_title
+            .as_deref()
+            .is_some_and(|t| uuid::Uuid::parse_str(t).is_ok());
+
+        for table in ["messages", "tool_calls", "overseer_runs", "api_message_requests"] {
+            let sql = format!("DELETE FROM {table} WHERE session_id = ?1");
+            tx.execute(&sql, params![id.0])?;
+        }
+
+        let now = Utc::now().timestamp_micros();
+        if clear_uuid_title {
+            tx.execute(
+                "UPDATE sessions
+                 SET opencode_session_id = ?1,
+                     external_model = NULL,
+                     external_synced_at = NULL,
+                     last_outcome = NULL,
+                     title = NULL,
+                     updated_at = ?2
+                 WHERE id = ?3",
+                params![new_opencode_session_id, now, id.0],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE sessions
+                 SET opencode_session_id = ?1,
+                     external_model = NULL,
+                     external_synced_at = NULL,
+                     last_outcome = NULL,
+                     updated_at = ?2
+                 WHERE id = ?3",
+                params![new_opencode_session_id, now, id.0],
+            )?;
+        }
+
+        for message in [user_seed, assistant_seed] {
+            let token_usage: Option<String> = message
+                .token_usage
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?;
+            tx.execute(
+                "INSERT INTO messages (id, session_id, role, content, thinking, token_usage, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    message.id.0,
+                    message.session_id.0,
+                    role_to_string(message.role),
+                    message.content,
+                    message.thinking,
+                    token_usage,
+                    message.created_at.timestamp_micros(),
+                ],
+            )?;
+        }
+
+        tx.commit()?;
+        Ok(())
+    }
 }
 
 /// Pin/archive timestamps after a metadata update.

@@ -382,7 +382,9 @@ export function SessionView({
           currentModel={model}
           loadCachedModel={() => api.getHandoffModel().then((r) => r.model)}
           onClose={() => setDialog(null)}
-          onConfirm={(selected, onEvent) => (commands ?? noop).handoff(selected, onEvent)}
+          onConfirm={(selected, overrideCurrent, onEvent) =>
+            (commands ?? noop).handoff(selected, overrideCurrent, onEvent)
+          }
         />
       )}
     </div>

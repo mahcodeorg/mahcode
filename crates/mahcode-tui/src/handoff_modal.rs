@@ -27,6 +27,8 @@ pub struct HandoffModalState {
     pub stage: String,
     /// Live streamed summary text accumulated so far.
     pub streamed_text: String,
+    /// When `true`, replace the current session in place instead of creating a new one.
+    pub override_current: bool,
 }
 
 impl Default for HandoffModalState {
@@ -37,6 +39,7 @@ impl Default for HandoffModalState {
             in_progress: false,
             stage: String::new(),
             streamed_text: String::new(),
+            override_current: false,
         }
     }
 }
@@ -143,7 +146,7 @@ pub fn render_handoff(
     }
 
     let sections = handoff_sections(models, favorites, state.selected_model.as_deref(), filter);
-    let list_height = inner.height.saturating_sub(2);
+    let list_height = inner.height.saturating_sub(3);
     let list_area = Rect::new(inner.x, inner.y, inner.width, list_height);
 
     render_list_modal(
@@ -155,14 +158,33 @@ pub fn render_handoff(
             filter,
             selected: selected_row,
             header_title: "Handoff session",
-            bottom_hint: "↑↓ select model  tab switch button  enter confirm  esc cancel",
+            bottom_hint: "↑↓ select model  space override  tab button  enter confirm  esc cancel",
             tick,
         },
     );
 
-    if inner.height < 2 {
+    if inner.height < 3 {
         return;
     }
+    let checkbox_y = inner.y.saturating_add(inner.height.saturating_sub(2));
+    let checkbox_area = Rect::new(inner.x, checkbox_y, inner.width, 1);
+    let check_glyph = if state.override_current { "[x]" } else { "[ ]" };
+    let check_style = if state.override_current {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.text_muted)
+    };
+    let checkbox_line = Line::from(vec![
+        Span::styled(format!("{check_glyph} "), check_style),
+        Span::styled(
+            "Override current session instead of creating a new one",
+            Style::default().fg(theme.text_primary),
+        ),
+    ]);
+    Paragraph::new(checkbox_line).render(checkbox_area, buf);
+
     let button_y = inner.y.saturating_add(inner.height.saturating_sub(1));
     let button_area = Rect::new(inner.x, button_y, inner.width, 1);
 

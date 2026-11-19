@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.14 delivered (2026-11-19). Added `/handoff` command across backend, TUI, and Web UI with native model selection dialog, model caching, `.mc/handoff.md` support + comprehensive built-in prompt, and SQLite-only history reading (never triggering Claude Code or Antigravity CLIs).
+**Current Status:** Phase 12 — Unit 12.15 delivered (2026-11-19). Added `override_current` option to `/handoff` across backend, TUI, and Web UI so users can replace the current session in place (preserving `id` and `selected_model`, flushing history, and resetting `opencode_session_id` / external engine bindings so Antigravity, Claude Code, and Codex start a fresh external session seeded with the handoff summary).
 **Working tree:** clean on `main` (Phase 12 Unit 16).
-**Latest gates (2026-11-19):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test` (74 files / 560 tests), `npm run typecheck`, `npm run build` pass · all touched `.rs` files < 1,000 lines.
+**Latest gates (2026-11-19):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test -- --run` (74 files / 563 tests), `npx tsc --noEmit`, `npm run build` pass · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -38,6 +38,12 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-19)
+
+### Unit 12.15 — `/handoff` override-current-session option (server, TUI, Web UI)
+- `mahcode-server`: added `override_current: bool` to `HandoffRequest` (`dispatch_handoff.rs`, `routes.rs`) and `Database::replace_session_for_handoff` (`db_session_api.rs`). When `override_current` is `true`, rejects `Running` sessions, atomically flushes `messages`, `tool_calls`, `overseer_runs`, and `api_message_requests`, rotates `opencode_session_id` to a fresh native `ses_...` ID, clears `external_model`, `external_synced_at`, `last_outcome`, and legacy UUID titles while preserving `session.id` and `selected_model`, seeds the handoff messages, and emits `SystemEvent::SessionHistoryChanged`.
+- `mahcode-tui` & `mahcode-cli`: added `[ ] Override current session instead of creating a new one` checkbox (`Space` to toggle) in `HandoffModalState` / `render_handoff` (`handoff_modal.rs`, `app_modal_handoff.rs`) and wired `override_current` through `app.pending_handoff` and `crates/mahcode-cli/src/handoff.rs`.
+- `frontend/`: added `"Override current session instead of creating a new one"` checkbox to `HandoffSheet` (`CommandDialogs.tsx`), wired `override_current` through `http.ts`, `useSlashCommands.ts`, `useWorkspaceCommands.ts`, and `SessionView.tsx`.
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace -- --test-threads=1`, and frontend `npm test -- --run` (74 files / 563 tests), `npx tsc --noEmit`, `npm run build` all passing.
 
 ### Unit 12.14 — `/handoff` command (server, TUI, GUI) with model caching & `.mc/handoff.md`
 - `mahcode-agent`: added `DEFAULT_HANDOFF_PROMPT` in `system_prompts.rs` and `HandoffSettings` in `handoff_config.rs` (reads `<workspace>/.mc/handoff.md` with optional YAML frontmatter + Markdown body).

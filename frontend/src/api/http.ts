@@ -206,11 +206,18 @@ export class ApiClient {
     return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/cancel`);
   }
 
-  handoffSession(id: string, model?: string): Promise<import('./types').HandoffResponse> {
+  handoffSession(
+    id: string,
+    model?: string,
+    overrideCurrent?: boolean,
+  ): Promise<import('./types').HandoffResponse> {
+    const body: Record<string, unknown> = {};
+    if (model) body.model = model;
+    if (overrideCurrent) body.override_current = true;
     return this.request(
       'POST',
       `/api/sessions/${encodeURIComponent(id)}/handoff`,
-      model ? { model } : {},
+      body,
       120_000,
     );
   }
@@ -219,11 +226,15 @@ export class ApiClient {
     id: string,
     model: string | undefined,
     onEvent: (event: import('./types').HandoffStreamEvent) => void,
+    overrideCurrent?: boolean,
   ): Promise<import('./types').HandoffResponse> {
+    const body: Record<string, unknown> = {};
+    if (model) body.model = model;
+    if (overrideCurrent) body.override_current = true;
     const response = await this.send(
       'POST',
       `/api/sessions/${encodeURIComponent(id)}/handoff/stream`,
-      model ? { model } : {},
+      body,
       180_000,
       'application/x-ndjson',
     );

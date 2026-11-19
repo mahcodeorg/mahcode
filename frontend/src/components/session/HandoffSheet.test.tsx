@@ -45,6 +45,8 @@ describe('HandoffSheet', () => {
     expect(html).toContain('Handoff session');
     expect(html).toContain('Confirm');
     expect(html).toContain('GLM 5.3 Flash');
+    expect(html).toContain('Override current session instead of creating a new one');
+    expect(html).not.toContain('checked=""');
   });
 
   it('falls back to first native model when current model is external CLI and cache is empty', () => {

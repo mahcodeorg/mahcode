@@ -46,7 +46,7 @@ pub(super) fn dispatch_pending_handoff(
     base_url: &str,
     tx: &tokio::sync::mpsc::UnboundedSender<HandoffStreamUpdate>,
 ) {
-    let Some((session_id, model)) = app.pending_handoff.take() else {
+    let Some((session_id, model, override_current)) = app.pending_handoff.take() else {
         return;
     };
     let client = client.clone();
@@ -55,7 +55,10 @@ pub(super) fn dispatch_pending_handoff(
     tokio::spawn(async move {
         let res = client
             .post(&url)
-            .json(&serde_json::json!({ "model": model }))
+            .json(&serde_json::json!({
+                "model": model,
+                "override_current": override_current,
+            }))
             .timeout(std::time::Duration::from_secs(180))
             .send()
             .await;
@@ -88,6 +91,7 @@ pub(super) fn dispatch_pending_handoff(
                         HandoffWireEvent::Status { stage, model } => {
                             let label = match stage.as_str() {
                                 "creating_session" => "Creating new session...".to_string(),
+                                "replacing_session" => "Replacing current session...".to_string(),
                                 _ => format!(
                                     "Summarizing with {}...",
                                     model.as_deref().unwrap_or("model")
@@ -133,6 +137,7 @@ pub(super) fn apply_handoff_update(app: &mut App, update: HandoffStreamUpdate) {
             }
         }
         HandoffStreamUpdate::Done(session) => {
+            let replaced_current = app.active_session_id == Some(session.id);
             if matches!(app.active_modal, Some(TuiModal::Handoff(_))) {
                 app.active_modal = None;
             }
@@ -142,7 +147,11 @@ pub(super) fn apply_handoff_update(app: &mut App, update: HandoffStreamUpdate) {
                 .title
                 .unwrap_or_else(|| "Handoff Session".to_string());
             app.pending_session_switch = Some(session.id);
-            app.status_hint = Some("Handoff session created".to_string());
+            app.status_hint = Some(if replaced_current {
+                "Session replaced with handoff".to_string()
+            } else {
+                "Handoff session created".to_string()
+            });
             app.status_hint_ttl = 90;
         }
         HandoffStreamUpdate::Error(message) => {

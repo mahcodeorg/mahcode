@@ -186,7 +186,11 @@ export function HandoffSheet({
   currentModel: string | null;
   loadCachedModel: () => Promise<string | null>;
   onClose: () => void;
-  onConfirm: (model: string, onEvent: (event: HandoffStreamEvent) => void) => Promise<void>;
+  onConfirm: (
+    model: string,
+    overrideCurrent: boolean,
+    onEvent: (event: HandoffStreamEvent) => void,
+  ) => Promise<void>;
 }) {
   const nativeModels = useMemo(() => models.filter((m) => !isExternalCliModelId(m.id)), [models]);
   const [selectedModel, setSelectedModel] = useState<string | null>(() => {
@@ -198,6 +202,7 @@ export function HandoffSheet({
     return nativeModels[0]?.id ?? null;
   });
   const [busy, setBusy] = useState(false);
+  const [overrideCurrent, setOverrideCurrent] = useState(false);
   const [stage, setStage] = useState<string>('Preparing handoff…');
   const [streamedText, setStreamedText] = useState('');
   const [thinkingText, setThinkingText] = useState('');
@@ -235,9 +240,10 @@ export function HandoffSheet({
     setThinkingText('');
     setStage(`Summarizing with ${selectedModel}…`);
     writeCachedHandoffModel(selectedModel);
-    onConfirm(selectedModel, (event) => {
+    onConfirm(selectedModel, overrideCurrent, (event) => {
       if (event.type === 'status') {
-        if (event.stage === 'creating_session') setStage('Creating new session…');
+        if (event.stage === 'replacing_session') setStage('Replacing current session…');
+        else if (event.stage === 'creating_session') setStage('Creating new session…');
         else if (event.stage === 'streaming') setStage(`Summarizing with ${event.model ?? selectedModel}…`);
       } else if (event.type === 'thinking') {
         setThinkingText((prev) => prev + event.delta);
@@ -307,6 +313,15 @@ export function HandoffSheet({
             <label className="text-xs font-medium text-muted">Handoff model</label>
             <ModelPicker models={nativeModels} value={selectedModel} onChange={setSelectedModel} placement="down" />
           </div>
+          <label className="mt-3 flex cursor-pointer select-none items-center gap-2 text-sm text-fg">
+            <input
+              type="checkbox"
+              checked={overrideCurrent}
+              onChange={(e) => setOverrideCurrent(e.target.checked)}
+              className="h-4 w-4 rounded border-border accent-accent"
+            />
+            <span>Override current session instead of creating a new one</span>
+          </label>
           {nativeModels.length === 0 && (
             <p className="mt-2 text-sm text-danger">No native LLM models available for handoff summarization.</p>
           )}

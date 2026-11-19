@@ -93,9 +93,35 @@ fn slash_handoff_opens_modal_and_confirm_queues_pending_handoff() {
         panic!("expected Handoff modal to remain open in progress state");
     };
     assert!(progress.in_progress);
-    let (queued_sid, queued_model) = app.pending_handoff.expect("pending_handoff should be set");
+    let (queued_sid, queued_model, override_current) =
+        app.pending_handoff.expect("pending_handoff should be set");
     assert_eq!(queued_sid, session_id);
     assert!(!is_external_cli_model_id(&queued_model));
+    assert!(!override_current);
+}
+
+#[test]
+fn handoff_modal_space_toggles_override_current_checkbox() {
+    let mut app = App::new();
+    let session_id = SessionId::new();
+    app.active_session_id = Some(session_id);
+    app.available_models = sample_models();
+
+    type_text(&mut app, "/handoff", &ws_sender());
+    enter(&mut app, &ws_sender());
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE), &ws_sender());
+    let Some(TuiModal::Handoff(state)) = &app.active_modal else {
+        panic!("expected Handoff modal");
+    };
+    assert!(state.override_current);
+    assert!(app.modal_filter.is_empty());
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &ws_sender());
+    let (queued_sid, _, override_current) =
+        app.pending_handoff.expect("pending_handoff should be set");
+    assert_eq!(queued_sid, session_id);
+    assert!(override_current);
 }
 
 #[test]
@@ -128,6 +154,7 @@ fn handoff_modal_renders_confirm_and_cancel_buttons() {
         in_progress: false,
         stage: String::new(),
         streamed_text: String::new(),
+        override_current: true,
     };
     let modal = TuiModal::Handoff(state);
     let backend = TestBackend::new(90, 28);
@@ -160,6 +187,7 @@ fn handoff_modal_renders_confirm_and_cancel_buttons() {
         text.push('\n');
     }
     assert!(text.contains("Handoff session"));
+    assert!(text.contains("[x] Override current session instead of creating a new one"));
     assert!(text.contains("[ Confirm ]"));
     assert!(text.contains("[ Cancel ]"));
     assert!(!text.contains("claude-code/sonnet"));
@@ -174,6 +202,7 @@ fn handoff_modal_renders_live_streaming_progress() {
         in_progress: true,
         stage: "Summarizing with wirellm/main...".into(),
         streamed_text: "### Objective\nKeep streaming".into(),
+        override_current: false,
     };
     let modal = TuiModal::Handoff(state);
     let backend = TestBackend::new(90, 28);
