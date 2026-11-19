@@ -57,7 +57,7 @@ export function Transcript({
     setShowJump(!nearBottom);
     if (el.scrollTop < 240 && hasMoreHistory && !loadingOlder) {
       onLoadMore?.();
-    } else if (nearBottom && items.length > 80) {
+    } else if (nearBottom && items.length > 60) {
       onTrimToLatest?.();
     }
   };
@@ -75,6 +75,9 @@ export function Transcript({
     }
     prevFirstKeyRef.current = firstKey;
     prevScrollRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop };
+    if (loaded && hasMoreHistory && !loadingOlder && el.scrollHeight <= el.clientHeight + 120) {
+      onLoadMore?.();
+    }
   });
 
   // Keep pinned to the bottom when the viewport shrinks (on-screen keyboard).

@@ -34,8 +34,7 @@ export interface SessionController {
   loadingOlder: boolean;
 }
 
-const HISTORY_PAGE_SIZE = 40;
-const HISTORY_UNLOAD_THRESHOLD = 80;
+const HISTORY_PAGE_SIZE = 20;
 
 export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: string): SessionController {
   const [state, dispatch] = useReducer(sessionReducer, sessionId, initialSessionState);
@@ -227,7 +226,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   }, [api, sessionId, state.hasMoreHistory, state.oldestMessageId]);
 
   const trimHistory = useCallback(() => {
-    dispatch({ type: 'trim_history', keepLatest: HISTORY_UNLOAD_THRESHOLD / 2 });
+    dispatch({ type: 'trim_history', keepLatest: HISTORY_PAGE_SIZE });
   }, []);
 
   return {
