@@ -4,6 +4,7 @@
 .mahcode/
 
 # Per-machine settings (see local.env.example)
+/.env
 /local.env
 
 # Dependency lockfiles are intentionally committed for reproducible builds

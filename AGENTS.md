@@ -122,9 +122,9 @@ Before marking any work unit complete or committing:
 3. `cargo clippy --workspace -- -D warnings` (Zero lints or warnings)
 4. Line count check: `find . -name "*.rs" -exec wc -l {} +` (No file > 1,000 lines)
 
-### Required Local `mc` Install After Every Iteration
-- After committing and pushing each completed work unit, install the workspace build used by the local `mc` command by running `./scripts/daemon.sh build` from the repository root. This builds release and debug binaries and force-installs `mahcode` into `$HOME/.cargo/bin/mahcode`, which `$HOME/.bin/mc` may link to.
-- Verify the active command path with `command -v mc` and verify the installed executable with `mc --version`. If the shell cannot resolve `mc`, inspect `$HOME/.bin/mc` and `$HOME/.cargo/bin/mahcode` directly.
+### Required Local Binary Install After Every Iteration
+- After committing and pushing each completed work unit, install the workspace build by running `./scripts/daemon.sh build` from the repository root. This builds release and debug binaries and force-installs `mahcode` into `$HOME/.cargo/bin/mahcode`. By default the command name is `mahcode`, overridable via `BINARY_NAME` in `.env` / `local.env` (e.g. `BINARY_NAME=mc` for this repo).
+- Verify the active command path with `command -v "${BINARY_NAME:-mahcode}"` (or `command -v mc` when `BINARY_NAME=mc` is set in `.env`) and verify `--version`.
 - This is a local binary install, not `cargo publish` to a package registry. Installing does not update an already-running TUI or daemon process; restart the affected process when needed to load the new build. Do not restart a user's active process unless the task requires it.
 
 ### Commit & Push Discipline (Strict Rule)

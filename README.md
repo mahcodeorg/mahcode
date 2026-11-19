@@ -44,25 +44,25 @@ Use `./deploy.sh` to compile the release binary, install it to `~/.cargo/bin`, c
 git clone https://github.com/nchanged/mahcode.git
 cd mahcode
 
-# Turnkey deploy with default 'mac' shortcut alias
+# Turnkey deploy with default 'mahcode' binary
 ./deploy.sh
 
-# Or customize your CLI/TUI shortcut alias (e.g. 'mc' or 'mahc'):
+# Or override the installed command name in .env (e.g. BINARY_NAME=mc),
+# or pass a custom CLI/TUI shortcut alias (e.g. 'mc' or 'mac', since 'mc'
+# may conflict with Midnight Commander on some systems):
 ./deploy.sh mc
-./deploy.sh mahc
+./deploy.sh mac
 
 # Or specify custom alias and target directory:
 ./deploy.sh mc ~/.local/bin
 ```
 
-Launch the interactive TUI directly using your chosen command:
+Launch the interactive TUI directly using your chosen command (default `mahcode`, or your `BINARY_NAME` override from `.env` / `local.env`):
 ```bash
 # Opens the interactive terminal UI
+mahcode
+# or, if BINARY_NAME=mc in .env:
 mc
-# or
-mac
-# or
-mahcode tui
 ```
 
 See [`docs/guides/installation.md`](docs/guides/installation.md) for full deployment details and daemon lifecycle options, and [`docs/guides/local-config.md`](docs/guides/local-config.md) for per-machine settings (`local.env`: allowed origins, cloud deploy targets).

@@ -18,6 +18,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/local-env.sh
+. "$ROOT/scripts/local-env.sh"
+load_local_env "$ROOT"
+BINARY_NAME="${BINARY_NAME:-${ALIAS_NAME:-mahcode}}"
 
 DO_DAEMON=1 DO_APP=1 DO_CLOUD=0 DO_PHONE=0
 for arg in "$@"; do
@@ -48,10 +52,10 @@ wait_healthy() {
 }
 
 if [[ $DO_DAEMON == 1 ]]; then
-    step "Daemon + mc: build, install, restart"
-    ./scripts/daemon.sh deploy mc
+    step "Daemon + ${BINARY_NAME}: build, install, restart"
+    ./scripts/daemon.sh deploy "$BINARY_NAME"
     wait_healthy
-    ok "mc → $(command -v mc || echo 'not on PATH') ($(mc --version 2>/dev/null || echo '?'))"
+    ok "${BINARY_NAME} → $(command -v "$BINARY_NAME" || echo 'not on PATH') ($("$BINARY_NAME" --version 2>/dev/null || echo '?'))"
 fi
 
 if [[ $DO_APP == 1 ]]; then

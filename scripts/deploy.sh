@@ -10,14 +10,14 @@ set -euo pipefail
 #   ./scripts/deploy.sh [alias_name] [bin_dir]
 #
 # Examples:
-#   ./scripts/deploy.sh             # Installs with default 'mac' shortcut alias
+#   ./scripts/deploy.sh             # Installs with default 'mahcode' binary (or BINARY_NAME from .env)
 #   ./scripts/deploy.sh mc          # Uses 'mc' shortcut alias
 #   ./scripts/deploy.sh mahc        # Uses 'mahc' shortcut alias
 #   ./scripts/deploy.sh none        # Skips alias (uses cargo bin 'mahcode')
 #   ./scripts/deploy.sh mc ~/.bin   # Explicit shortcut directory
 #
 # Environment variables:
-#   ALIAS_NAME=mc ./scripts/deploy.sh
+#   BINARY_NAME=mc ./scripts/deploy.sh
 #   BIN_DIR=~/.local/bin ./scripts/deploy.sh
 #   PORT=4040 ./scripts/deploy.sh
 
@@ -35,11 +35,12 @@ if [[ "${1:-}" =~ ^(-h|--help|help)$ ]]; then
     echo "Usage: $0 [alias_name] [bin_dir]"
     echo ""
     echo "Arguments:"
-    echo "  alias_name   Command name to launch TUI / CLI (default: 'mac', or 'mc', 'mahc', 'none')"
+    echo "  alias_name   Command name to launch TUI / CLI (default: 'mahcode'; override via BINARY_NAME in .env)"
     echo "  bin_dir      Directory for the shortcut symlink (auto-detects ~/.local/bin or ~/.bin)"
     echo ""
     echo "Environment Variables:"
-    echo "  ALIAS_NAME   Alternative to positional alias_name argument"
+    echo "  BINARY_NAME  Override installed command name (e.g. 'mc', 'mac', 'none')"
+    echo "  ALIAS_NAME   Legacy alias for BINARY_NAME"
     echo "  BIN_DIR      Alternative to positional bin_dir argument"
     echo "  PORT         Daemon HTTP port (default: 4040)"
     echo "  HOST         Daemon bind host (default: 127.0.0.1)"

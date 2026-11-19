@@ -5,7 +5,7 @@ set -euo pipefail
 # Usage: ./scripts/daemon.sh [build|deploy|start|stop|restart|status|install|uninstall|logs] [alias_name] [bin_dir]
 #
 # Examples:
-#   ./scripts/daemon.sh build                # Build Web UI (npm) + binary & install to ~/.cargo/bin/mahcode + ~/.local/bin/mac
+#   ./scripts/daemon.sh build                # Build Web UI (npm) + binary & install (default command: mahcode, or BINARY_NAME from .env)
 #   ./scripts/daemon.sh build mc             # Customize CLI shortcut alias to 'mc'
 #   ./scripts/daemon.sh build mahc ~/.bin    # Customize alias name and target bin directory
 #   ./scripts/daemon.sh deploy mc            # Build, install, link 'mc', reinstall + restart the service
@@ -53,7 +53,7 @@ resolve_bin_dir() {
 }
 
 setup_alias() {
-    local alias_name="${1:-${ALIAS_NAME:-mac}}"
+    local alias_name="${1:-${BINARY_NAME:-${ALIAS_NAME:-mahcode}}}"
     local target_dir="${2:-${BIN_DIR:-}}"
 
     if [[ -z "$alias_name" || "$alias_name" == "none" ]]; then
@@ -66,8 +66,12 @@ setup_alias() {
     local alias_path="$bin_dir/$alias_name"
 
     mkdir -p "$bin_dir"
-    ln -sf "$CARGO_BIN" "$alias_path"
-    echo "==> Created shortcut: $alias_path -> $CARGO_BIN"
+    if [[ "$alias_path" == "$CARGO_BIN" ]]; then
+        echo "==> Binary installed: $CARGO_BIN"
+    else
+        ln -sf "$CARGO_BIN" "$alias_path"
+        echo "==> Created shortcut: $alias_path -> $CARGO_BIN"
+    fi
 
     if [[ ":$PATH:" != *":$bin_dir:"* ]]; then
         echo "==> Notice: '$bin_dir' is not in your current PATH."
@@ -96,7 +100,7 @@ build_frontend() {
 }
 
 build() {
-    local alias_name="${1:-${ALIAS_NAME:-mac}}"
+    local alias_name="${1:-${BINARY_NAME:-${ALIAS_NAME:-mahcode}}}"
     local bin_dir="${2:-${BIN_DIR:-}}"
 
     build_frontend
@@ -154,7 +158,7 @@ server() {
 }
 
 deploy() {
-    local alias_name="${1:-${ALIAS_NAME:-mac}}"
+    local alias_name="${1:-${BINARY_NAME:-${ALIAS_NAME:-mahcode}}}"
     local bin_dir="${2:-${BIN_DIR:-}}"
 
     build "$alias_name" "$bin_dir"
@@ -213,8 +217,9 @@ case "${1:-status}" in
         echo "  logs [-f] [-n N]          Show daemon logs"
         echo ""
         echo "Options / Environment variables:"
-        echo "  alias_name   Custom CLI/TUI shortcut name (default: 'mac', or 'mc', 'mahc', 'none')"
+        echo "  alias_name   Custom CLI/TUI command name (default: 'mahcode'; override via BINARY_NAME in .env)"
         echo "  bin_dir      Custom installation directory (auto-detects ~/.local/bin or ~/.bin)"
+        echo "  BINARY_NAME  Override command name (e.g. 'mc', 'mac', 'none')"
         echo "  PORT         Daemon HTTP port (default: 4040)"
         echo "  HOST         Daemon bind host (default: 127.0.0.1)"
         echo ""
