@@ -136,13 +136,15 @@ async fn request_emits_opencode_headers_only_when_compatibility_is_enabled() {
 
 #[test]
 fn test_find_image_files_with_spaces() {
-    let text = "/Users/nc/.mothership/drops/Screenshot 2026-11-06 at 15.15.13.png can you tell me what's int he imahe";
-    let found = crate::openai::find_image_files_in_text(text);
+    let dir = std::env::temp_dir().join(format!("test_openai_spaces_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("Screenshot 2026-11-06 at 15.15.13.png");
+    std::fs::write(&p, b"fake png").unwrap();
+    let text = format!("{} can you tell me what's int he imahe", p.display());
+    let found = crate::openai::find_image_files_in_text(&text);
+    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(found.len(), 1);
-    assert_eq!(
-        found[0].to_str().unwrap(),
-        "/Users/nc/.mothership/drops/Screenshot 2026-11-06 at 15.15.13.png"
-    );
+    assert_eq!(found[0], p);
 }
 
 #[test]
