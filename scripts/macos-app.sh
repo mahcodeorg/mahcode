@@ -5,9 +5,10 @@ set -euo pipefail
 # hosting frontend/dist. Apple Silicon, macOS 13+. Needs only the Command Line
 # Tools (swiftc, codesign, sips, iconutil) and npm.
 #
-# Usage: ./scripts/macos-app.sh [--skip-web] [--install] [--dmg] [--test]
+# Usage: ./scripts/macos-app.sh [--skip-web] [--install] [--dmg|--no-dmg] [--test]
 #   --skip-web  reuse the existing frontend/dist instead of running `npm run build`
-#   --dmg       also produce target/macos/mahcode-<version>-arm64.dmg (drag-to-Applications)
+#   --dmg       produce target/macos/mahcode-<version>-arm64.dmg (default: on)
+#   --no-dmg    skip creating the .dmg disk image
 #   --install   copy the app to /Applications/mahcode.app (or ~/Applications when
 #               /Applications is not writable; override with MAHCODE_APP_DIR) and
 #               register it with LaunchServices (Spotlight/Raycast, mahcode:// links)
@@ -43,14 +44,15 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 SKIP_WEB=0
 INSTALL=0
 RUN_TESTS=0
-MAKE_DMG=0
+MAKE_DMG=1
 for arg in "$@"; do
     case "$arg" in
         --skip-web) SKIP_WEB=1 ;;
         --install) INSTALL=1 ;;
         --test) RUN_TESTS=1 ;;
         --dmg) MAKE_DMG=1 ;;
-        -h|--help) sed -n '4,15p' "$0"; exit 0 ;;
+        --no-dmg) MAKE_DMG=0 ;;
+        -h|--help) sed -n '4,16p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
