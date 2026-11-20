@@ -107,7 +107,15 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
 /// or run the MCP server over standard input/output (JSON-RPC 2.0).
 pub async fn handle_mcp(action: McpAction, config: &MahcodeConfig) -> Result<(), CliError> {
     match action {
-        McpAction::Serve => handle_mcp_serve(config).await,
+        McpAction::Serve { relay: Some(name) } => {
+            crate::mcp_relay::serve_mcp_over_relay(&name).await
+        }
+        McpAction::Serve { relay: None } => handle_mcp_serve(config).await,
+        McpAction::Pair {
+            link,
+            name,
+            device_name,
+        } => crate::mcp_relay::pair_relay_profile(&link, name, device_name).await,
         McpAction::Trust | McpAction::Untrust => {
             let project = std::env::current_dir()
                 .map_err(|error| CliError::Config(format!("cannot read current project path: {error}")))?;

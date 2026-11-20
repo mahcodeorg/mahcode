@@ -181,7 +181,7 @@ fn sanitize_strips_dangerous_characters() {
 
 #[test]
 fn pairing_accepts_every_client_platform() {
-    for platform in ["android", "ios", "web", "macos", "tui"] {
+    for platform in ["android", "ios", "web", "macos", "tui", "cli"] {
         assert!(PLATFORMS.contains(&platform), "{platform} must be able to pair");
     }
 }

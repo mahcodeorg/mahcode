@@ -338,6 +338,27 @@ Add to `.mcp.json`:
 
 Or query `POST http://127.0.0.1:4040/api/mcp` directly. See [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md) for tool schemas (`search_sessions`, `get_session_logs`, `create_session`, `set_session_ttl`, `send_message`, `wait_for_session`, `wait_idle`, `get_session_status`, `get_models`, `register_model`).
 
+#### Remote MCP over Relay
+
+Pair this CLI with a remote mahcode daemon (using a `mahcode://pair?...` link from `mc relay pair`), then serve MCP over stdio through the encrypted relay tunnel:
+
+```bash
+mc mcp pair "mahcode://pair?..." --name work-mac
+mc mcp serve --relay work-mac
+```
+
+Add to `~/.claude.json` or `~/.gemini/config/mcp_config.json`:
+```json
+{
+  "mcpServers": {
+    "mahcode-remote": {
+      "command": "mc",
+      "args": ["mcp", "serve", "--relay", "work-mac"]
+    }
+  }
+}
+```
+
 ---
 
 ## Protected Session API (v1)

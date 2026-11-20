@@ -24,6 +24,7 @@ pub mod daemon_mgr;
 pub mod error;
 pub mod handlers;
 pub mod herdr;
+pub mod mcp_relay;
 pub mod privilege;
 pub mod relay_cmd;
 pub mod relay_pair;

@@ -7,7 +7,7 @@ pub const PAIRING_TTL_SECS: i64 = 300;
 /// Maximum device name length (characters).
 pub const MAX_DEVICE_NAME: usize = 64;
 /// Accepted `platform` values.
-pub const PLATFORMS: [&str; 5] = ["android", "ios", "web", "macos", "tui"];
+pub const PLATFORMS: [&str; 6] = ["android", "ios", "web", "macos", "tui", "cli"];
 
 /// `hex(SHA-256("mahcode-pair-gate-v1:" + machine_id + ":" + code))`.
 pub fn gate_hash(machine_id: &str, code: &str) -> String {

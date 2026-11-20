@@ -276,6 +276,61 @@ fn mcp_project_trust_actions_parse() {
             action: crate::cli::McpAction::Untrust
         }
     ));
+
+    let serve_local = Cli::try_parse_from(["mahcode", "mcp", "serve"]).expect("serve parses");
+    assert_eq!(
+        serve_local.resolved_command(),
+        Commands::Mcp {
+            action: McpAction::Serve { relay: None }
+        }
+    );
+
+    let serve_relay = Cli::try_parse_from(["mahcode", "mcp", "serve", "--relay", "work-mac"])
+        .expect("serve --relay parses");
+    assert_eq!(
+        serve_relay.resolved_command(),
+        Commands::Mcp {
+            action: McpAction::Serve {
+                relay: Some("work-mac".to_string())
+            }
+        }
+    );
+
+    let pair_defaults =
+        Cli::try_parse_from(["mahcode", "mcp", "pair", "mahcode://pair?v=1&relay=https://r.example&machine=m1"])
+            .expect("pair parses");
+    assert_eq!(
+        pair_defaults.resolved_command(),
+        Commands::Mcp {
+            action: McpAction::Pair {
+                link: "mahcode://pair?v=1&relay=https://r.example&machine=m1".to_string(),
+                name: None,
+                device_name: "mahcode-cli".to_string(),
+            }
+        }
+    );
+
+    let pair_custom = Cli::try_parse_from([
+        "mahcode",
+        "mcp",
+        "pair",
+        "mahcode://pair?v=1&relay=https://r.example&machine=m1",
+        "--name",
+        "home",
+        "--device-name",
+        "laptop",
+    ])
+    .expect("pair custom parses");
+    assert_eq!(
+        pair_custom.resolved_command(),
+        Commands::Mcp {
+            action: McpAction::Pair {
+                link: "mahcode://pair?v=1&relay=https://r.example&machine=m1".to_string(),
+                name: Some("home".to_string()),
+                device_name: "laptop".to_string(),
+            }
+        }
+    );
 }
 
 #[test]

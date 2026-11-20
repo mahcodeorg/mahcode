@@ -1763,9 +1763,12 @@ dependencies = [
 name = "mahcode-cli"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "clap",
  "crossterm",
+ "futures-util",
+ "getrandom 0.2.17",
  "libc",
  "mahcode-agent",
  "mahcode-core",
@@ -1781,6 +1784,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
+ "tokio-tungstenite 0.26.2",
  "toml",
  "tracing",
  "tracing-subscriber",

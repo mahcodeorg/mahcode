@@ -207,7 +207,22 @@ pub enum McpAction {
     /// Block project-local MCP servers for this project.
     Untrust,
     /// Run the MCP server over standard input/output (stdio JSON-RPC 2.0).
-    Serve,
+    Serve {
+        /// Serve MCP over a paired relay profile instead of the local daemon.
+        #[arg(long)]
+        relay: Option<String>,
+    },
+    /// Pair this CLI with a remote mahcode daemon via a `mahcode://pair` link.
+    Pair {
+        /// Pairing link (`mahcode://pair?...`).
+        link: String,
+        /// Local profile name to save (defaults to the remote machine name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Device name reported to the remote daemon during pairing.
+        #[arg(long, default_value = "mahcode-cli")]
+        device_name: String,
+    },
 }
 
 impl Cli {
