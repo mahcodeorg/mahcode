@@ -26,6 +26,35 @@ fn parse_background_shell_none_for_plain_text() {
 }
 
 #[test]
+fn parse_background_shell_ignores_notice_quoted_mid_output() {
+    let text = "//! A Bash call with `run_in_background: true` emits a tool result like:\n//!\n//! ```text\n//! Command running in background with ID: bt1vfoklo. Output is being written to:\n";
+    assert!(parse_background_shell(text).is_none());
+}
+
+#[test]
+fn parse_background_shell_rejects_placeholder_id() {
+    let text = "Command running in background with ID: <id>. Output is being written to: <path>";
+    assert!(parse_background_shell(text).is_none());
+}
+
+#[test]
+fn parse_background_shell_accepts_leading_whitespace() {
+    let text = format!("\n  {BACKGROUND_SHELL_RESULT}");
+    let notice = parse_background_shell(&text).expect("notice");
+    assert_eq!(notice.shell_id, "bt1vfoklo");
+}
+
+#[test]
+fn register_from_tool_result_ignores_foreground_output_quoting_notice() {
+    let host = crate::process_registry::ProcessRegistry::in_memory_for_tests();
+    let session = SessionId::new();
+    let args = serde_json::json!({"command": "grep -n claude_tasks docs/STATE.md"});
+    let text = "137:- `claude_tasks.rs`: parses `Command running in background with ID: <id>. Output is being written to: <path>`";
+    assert!(register_from_tool_result(&host, session, "call_fg", &args, text).is_none());
+    assert!(host.list(session).is_empty());
+}
+
+#[test]
 fn parse_exit_code_matches_completed_failed_and_absent() {
     assert_eq!(parse_exit_code(SUMMARY_EXIT_0), Some(0));
     assert_eq!(parse_exit_code(SUMMARY_EXIT_2), Some(2));

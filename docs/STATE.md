@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.19 delivered (2026-11-20). Antigravity `invoke_subagent` completion detection for `[Message] ... sender=<uuid>` deliveries (`external_subagents.rs`).
-**Working tree:** clean on `main` (Phase 12 Unit 19).
-**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test -p mahcode-server external_subagents` pass (7/7) · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.20 delivered (2026-11-20). Claude Code background-shell detection no longer registers phantom processes from foreground output that quotes the notice (`claude_tasks.rs`).
+**Working tree:** clean on `main` (Phase 12 Unit 20).
+**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
@@ -38,6 +38,10 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.20 — No phantom Claude Code background shells
+- Bug: `parse_background_shell` matched `Command running in background with ID: ` anywhere in a Bash tool result, so a foreground `cat`/`grep` whose output quoted the notice (source doc comment, STATE.md) registered a `cc-<id>` process that never got a `task_notification` and stayed "running" forever (badge stuck at 2).
+- Fix (`claude_tasks.rs`): the notice must start the tool result (leading whitespace allowed) and the shell id must be ASCII alphanumeric/`_`/`-`. 4 regression tests in `claude_tasks_tests.rs`.
 
 ### Unit 12.19 — Antigravity `invoke_subagent` completion on `send_message` delivery
 - `mahcode-server`: updated `parse_idle_notice` in `external_subagents.rs` to also parse `[Message] ... sender=<uuid> ... content=<summary>` in parent `SYSTEM_MESSAGE` steps, so external Antigravity subagents that report back via `send_message` without an explicit `"Subagent <id> has gone idle."` notice emit `SubagentCompleted` and `SessionStatusChanged(Completed)` immediately instead of spinning until the parent turn ends. Added regression test in `external_subagents_tests.rs`.

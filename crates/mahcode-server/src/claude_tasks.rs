@@ -35,18 +35,28 @@ fn first_token(s: &str) -> &str {
 
 /// Parse a background shell notice out of a tool result text.
 ///
+/// The notice must appear at the start of the tool result (leading
+/// whitespace allowed): foreground output that merely quotes the notice
+/// (e.g. `cat`/`grep` over this file or docs) must not register a phantom
+/// background process that never receives a completion notification.
+/// The shell id must be non-empty ASCII alphanumerics, `_` or `-`.
+///
 /// Returns `None` when the text does not announce a background shell.
 pub fn parse_background_shell(text: &str) -> Option<ShellNotice> {
     let rest = text
-        .find("Command running in background with ID: ")
-        .map(|i| &text[i + "Command running in background with ID: ".len()..])?;
+        .trim_start()
+        .strip_prefix("Command running in background with ID: ")?;
     let shell_id = rest
         .split('.')
         .next()
         .unwrap_or("")
         .trim()
         .to_string();
-    if shell_id.is_empty() {
+    if shell_id.is_empty()
+        || !shell_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
         return None;
     }
 
