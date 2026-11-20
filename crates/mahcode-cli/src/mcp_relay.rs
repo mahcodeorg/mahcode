@@ -350,7 +350,7 @@ pub async fn pair_relay_profile(
             v: 1,
             code: link.code.clone(),
             device_name,
-            platform: "cli".into(),
+            platform: "tui".into(),
         })
         .await?;
 
