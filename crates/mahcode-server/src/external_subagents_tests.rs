@@ -211,3 +211,34 @@ fn finish_all_stops_remaining_children_as_failed() {
     assert!(drain(&mut rx).iter().any(|e| matches!(e,
         SystemEvent::SubagentCompleted { success: false, .. })));
 }
+
+#[test]
+fn message_sender_notice_in_parent_transcript_completes_child() {
+    let (state, bus, dir) = test_state();
+    let parent = parent_session(&state);
+    let parent_log = dir.path().join("parent.jsonl");
+    std::fs::write(&parent_log, "{\"step_index\":0,\"type\":\"USER_INPUT\",\"content\":\"go\"}\n").unwrap();
+
+    let mut tracker = ExternalSubagentTracker::new(ExternalEngineKind::Antigravity, parent);
+    tracker.watch_parent_at(parent_log.clone());
+    let child = ExternalChild { conversation_id: Some(CHILD.into()), ..Default::default() };
+    tracker.register(&state, "call", &[child], None);
+    let mut rx = bus.subscribe();
+
+    let notice = serde_json::json!({
+        "step_index": 8,
+        "type": "SYSTEM_MESSAGE",
+        "content": format!("<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-20T10:38:50Z sender={CHILD} priority=MESSAGE_PRIORITY_HIGH content=Frontend updated.\n</SYSTEM_MESSAGE>"),
+    });
+    let mut file = std::fs::OpenOptions::new().append(true).open(&parent_log).unwrap();
+    writeln!(file, "{notice}").unwrap();
+    tracker.poll(&state);
+    assert!(!tracker.has_running());
+
+    let child_id = SessionId(uuid::Uuid::parse_str(CHILD).unwrap());
+    assert_eq!(state.db.get_session(&child_id).unwrap().unwrap().status, SessionStatus::Completed);
+    let events = drain(&mut rx);
+    assert!(events.iter().any(|e| matches!(e,
+        SystemEvent::SubagentCompleted { child_session_id, success: true, summary: Some(s), .. }
+            if *child_session_id == child_id && s == "Frontend updated.")));
+}

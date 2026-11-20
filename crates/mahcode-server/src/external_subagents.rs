@@ -79,11 +79,15 @@ impl TranscriptTail {
     }
 }
 
-/// `(child conversation id, last response)` from an engine idle notice.
+/// `(child conversation id, last response)` from an engine idle notice or
+/// inter-agent `send_message` delivery in the parent transcript.
 pub fn parse_idle_notice(content: &str) -> Vec<(String, String)> {
     const MARKER: &str = "Subagent ";
     const IDLE: &str = " has gone idle.";
     const RESPONSE: &str = "most recent response:";
+    const MSG_MARKER: &str = "[Message] ";
+    const SENDER: &str = "sender=";
+    const MSG_CONTENT: &str = "content=";
     let mut found = Vec::new();
     let mut rest = content;
     while let Some(start) = rest.find(MARKER) {
@@ -104,6 +108,27 @@ pub fn parse_idle_notice(content: &str) -> Vec<(String, String)> {
             found.push((id.to_string(), summary));
         }
         rest = tail;
+    }
+    let mut msg_rest = content;
+    while let Some(start) = msg_rest.find(MSG_MARKER) {
+        let after = &msg_rest[start + MSG_MARKER.len()..];
+        let next = after.find(MSG_MARKER).unwrap_or(after.len());
+        let segment = &after[..next];
+        if let Some(sender_pos) = segment.find(SENDER) {
+            let after_sender = &segment[sender_pos + SENDER.len()..];
+            let id = after_sender.split_whitespace().next().unwrap_or("");
+            if uuid::Uuid::parse_str(id).is_ok() {
+                let summary = segment
+                    .find(MSG_CONTENT)
+                    .map(|i| segment[i + MSG_CONTENT.len()..].trim())
+                    .unwrap_or("")
+                    .trim_end_matches("</SYSTEM_MESSAGE>")
+                    .trim()
+                    .to_string();
+                found.push((id.to_string(), summary));
+            }
+        }
+        msg_rest = &after[next..];
     }
     found
 }
@@ -225,7 +250,8 @@ impl ExternalSubagentTracker {
         }
     }
 
-    /// Stream new child steps and complete children the parent reports idle.
+    /// Stream new child steps and complete children the parent reports idle
+    /// or that deliver a `send_message` report to the parent.
     pub fn poll(&mut self, state: &AppState) {
         for (child_id, child) in self.running.iter_mut() {
             for line in child.tail.read_new_lines() {

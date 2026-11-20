@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.18 delivered (2026-11-20). Real-time GUI ↔ TUI model synchronization (`SystemEvent::SessionModelChanged`) and TUI startup background model discovery.
-**Working tree:** clean on `main` (Phase 12 Unit 18).
-**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm run typecheck`, `npm test` (75 files / 574 tests) pass · all touched `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.19 delivered (2026-11-20). Antigravity `invoke_subagent` completion detection for `[Message] ... sender=<uuid>` deliveries (`external_subagents.rs`).
+**Working tree:** clean on `main` (Phase 12 Unit 19).
+**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test -p mahcode-server external_subagents` pass (7/7) · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
@@ -38,6 +38,9 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.19 — Antigravity `invoke_subagent` completion on `send_message` delivery
+- `mahcode-server`: updated `parse_idle_notice` in `external_subagents.rs` to also parse `[Message] ... sender=<uuid> ... content=<summary>` in parent `SYSTEM_MESSAGE` steps, so external Antigravity subagents that report back via `send_message` without an explicit `"Subagent <id> has gone idle."` notice emit `SubagentCompleted` and `SessionStatusChanged(Completed)` immediately instead of spinning until the parent turn ends. Added regression test in `external_subagents_tests.rs`.
 
 ### Unit 12.18 — Real-time GUI ↔ TUI model sync & startup TUI model discovery
 - `mahcode-core` & `mahcode-server`: added `SystemEvent::SessionModelChanged { session_id, selected_model }` (`event.rs`, `ws.rs`), emitted from `PATCH /api/sessions/{id}` (`routes.rs`), `POST /api/sessions/{id}/messages` (`routes_session_api.rs`), and `dispatch_turn_locked` (`dispatch.rs`) whenever a session's `selected_model` changes.
