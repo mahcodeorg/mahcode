@@ -328,8 +328,9 @@ pub async fn start_server(
         event_bus.clone(),
         data_dir.join("processes"),
     );
+    // Keep only the bounded 200-line SQLite tail (no unbounded raw .log files on disk).
     let terminals = Arc::new(crate::terminals::TerminalRegistry::with_db(
-        Some(data_dir.join("terminals")),
+        None,
         Arc::clone(&db),
     ));
     let state = AppState {

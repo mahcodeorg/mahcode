@@ -622,7 +622,40 @@ fn collect_ring_bytes(entry: &TerminalEntry) -> Vec<u8> {
 
 fn snapshot_trimmed_tail(entry: &TerminalEntry) -> Vec<u8> {
     let raw = collect_ring_bytes(entry);
-    trim_to_last_lines(&raw, HISTORY_TAIL_MAX_LINES, HISTORY_TAIL_MAX_BYTES)
+    let trimmed = trim_to_last_lines(&raw, HISTORY_TAIL_MAX_LINES, HISTORY_TAIL_MAX_BYTES);
+    redact_terminal_secrets(&trimmed)
+}
+
+/// Best-effort redaction of common credentials (Bearer tokens, API keys, env secrets)
+/// before persisting terminal scrollback to SQLite.
+fn redact_terminal_secrets(bytes: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = String::with_capacity(text.len());
+    for (idx, line) in text.split('\n').enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let trimmed = line.trim_start();
+        if let Some((key, _val)) = trimmed.split_once('=') {
+            let upper = key.trim().to_ascii_uppercase();
+            if !key.trim().is_empty()
+                && !key.trim().contains(' ')
+                && (upper.contains("SECRET")
+                    || upper.contains("TOKEN")
+                    || upper.contains("PASSWORD")
+                    || upper.contains("API_KEY")
+                    || upper.contains("PRIVATE_KEY"))
+            {
+                let indent_len = line.len() - trimmed.len();
+                out.push_str(&line[..indent_len]);
+                out.push_str(key);
+                out.push_str("=[REDACTED]");
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    out.into_bytes()
 }
 
 fn flush_history_tail_to_db(entry: &TerminalEntry, db: Option<&Database>) {

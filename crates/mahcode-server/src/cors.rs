@@ -123,8 +123,13 @@ pub(crate) fn with_allow_origin(mut response: Response, origin: HeaderValue) -> 
     response
 }
 
+/// Whether `path` is a daemon WebSocket endpoint that accepts `Sec-WebSocket-Protocol` bearer auth.
+pub(crate) fn is_ws_auth_path(path: &str) -> bool {
+    path == "/api/ws" || (path.starts_with("/api/terminals/") && path.ends_with("/ws"))
+}
+
 /// Every bearer candidate the request carries: the `Authorization` header,
-/// plus the WebSocket subprotocol on `/api/ws`.
+/// plus the WebSocket subprotocol on `/api/ws` and `/api/terminals/{id}/ws`.
 pub(crate) fn bearer_candidates(request: &Request<Body>) -> Vec<String> {
     let mut candidates: Vec<String> = request
         .headers()
@@ -138,7 +143,7 @@ pub(crate) fn bearer_candidates(request: &Request<Body>) -> Vec<String> {
                 .map(str::to_owned)
         })
         .collect();
-    if request.uri().path() == "/api/ws" {
+    if is_ws_auth_path(request.uri().path()) {
         candidates.extend(websocket_protocol_tokens(request.headers()));
     }
     candidates

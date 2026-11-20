@@ -131,6 +131,11 @@ async fn authorize(
                 "cross-origin requests to the local API are not allowed",
             );
         }
+        if !allowlisted_cross_origin && non_loopback_host_header(&request) {
+            return cross_origin_forbidden(
+                "non-loopback Host header is not allowed on the local API",
+            );
+        }
         return next.run(request).await;
     }
     if request.method() == Method::OPTIONS {
@@ -194,6 +199,20 @@ fn loopback_host_header(request: &Request<Body>) -> bool {
         .and_then(|host| host.to_str().ok())
         .and_then(|host| host.parse::<axum::http::uri::Authority>().ok())
         .is_some_and(|authority| crate::ws::is_loopback_host(authority.host()))
+}
+
+/// `true` when an explicit `Host` header is present and does not resolve to a loopback host.
+fn non_loopback_host_header(request: &Request<Body>) -> bool {
+    let Some(host) = request.headers().get(axum::http::header::HOST) else {
+        return false;
+    };
+    let Ok(host_str) = host.to_str() else {
+        return true;
+    };
+    let Ok(authority) = host_str.parse::<axum::http::uri::Authority>() else {
+        return true;
+    };
+    !crate::ws::is_loopback_host(authority.host())
 }
 
 /// The relay client's own loopback requests: internal token + loopback peer.
