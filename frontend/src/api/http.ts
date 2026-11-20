@@ -386,4 +386,28 @@ export class ApiClient {
   getOpenCodeQuota(model: string): Promise<AntigravityQuotaSnapshot> {
     return this.request('GET', `/api/opencode/quota?model=${encodeURIComponent(model)}`);
   }
+
+  // --- Project-scoped terminals --------------------------------------------
+
+  listTerminals(projectId: string): Promise<import('./terminals').TerminalRecord[]> {
+    return this.request('GET', `/api/projects/${encodeURIComponent(projectId)}/terminals`);
+  }
+
+  createTerminal(
+    projectId: string,
+    body?: import('./terminals').CreateTerminalRequest,
+  ): Promise<import('./terminals').TerminalRecord> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(projectId)}/terminals`, body ?? {});
+  }
+
+  updateTerminal(
+    id: string,
+    body: import('./terminals').UpdateTerminalRequest,
+  ): Promise<import('./terminals').TerminalRecord> {
+    return this.request('PATCH', `/api/terminals/${encodeURIComponent(id)}`, body);
+  }
+
+  deleteTerminal(id: string): Promise<void> {
+    return this.request('DELETE', `/api/terminals/${encodeURIComponent(id)}`);
+  }
 }

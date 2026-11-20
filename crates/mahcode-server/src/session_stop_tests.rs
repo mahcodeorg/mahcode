@@ -137,6 +137,7 @@ fn fixture(script: Vec<Step>, watchdog: bool) -> Fixture {
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     Fixture {
         _dir: dir,

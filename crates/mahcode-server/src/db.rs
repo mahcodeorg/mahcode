@@ -31,6 +31,8 @@ use uuid::Uuid;
 use crate::error::ServerError;
 #[path = "db_processes.rs"]
 mod processes;
+#[path = "db_terminals.rs"]
+mod terminals;
 #[path = "db_relay_devices.rs"]
 mod relay_devices;
 pub use relay_devices::RelayDeviceRecord;
@@ -539,6 +541,7 @@ impl Database {
         db_migrations::migrate_provider_charges(&conn)?;
         automations::migrate_automations(&conn)?;
         processes::migrate_background_processes(&conn)?;
+        terminals::migrate_project_terminals(&conn)?;
         Ok(Database {
             conn: Mutex::new(conn),
             turn_locks: Mutex::new(std::collections::HashMap::new()),

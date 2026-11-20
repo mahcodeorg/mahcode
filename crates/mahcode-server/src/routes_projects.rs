@@ -88,6 +88,7 @@ pub(crate) async fn delete_project(
         return Err(ServerError::RunningSession(late.id.to_string()));
     }
     state.db.delete_project(&id)?;
+    state.terminals.kill_for_project(&id);
     Ok(Json(DeleteProjectResponse {
         id,
         deleted_sessions,

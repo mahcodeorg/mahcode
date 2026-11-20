@@ -281,7 +281,7 @@ fn dispatch(
                 });
                 return;
             }
-            if path != "/api/ws" {
+            if !is_allowed_ws_path(&path) {
                 let _ = out.send(Inner::WsClose {
                     id,
                     code: 1008,
@@ -291,7 +291,7 @@ fn dispatch(
                 return;
             }
             let (tx, rx) = mpsc::unbounded_channel();
-            let task = tokio::spawn(proxy_ws::run(proxy.clone(), id, rx, out.clone()));
+            let task = tokio::spawn(proxy_ws::run(proxy.clone(), id, path, rx, out.clone()));
             sockets.insert(id, (tx, task.abort_handle()));
         }
         Inner::WsMessage {
@@ -316,4 +316,22 @@ fn dispatch(
         }
         _ => {}
     }
+}
+
+fn is_allowed_ws_path(path: &str) -> bool {
+    if path == "/api/ws" {
+        return true;
+    }
+    let Some(rest) = path.strip_prefix("/api/terminals/") else {
+        return false;
+    };
+    let Some(id) = rest.strip_suffix("/ws") else {
+        return false;
+    };
+    !id.is_empty()
+        && !id.contains('/')
+        && !id.contains("..")
+        && !id.contains('?')
+        && !id.contains('#')
+        && !id.chars().any(char::is_whitespace)
 }

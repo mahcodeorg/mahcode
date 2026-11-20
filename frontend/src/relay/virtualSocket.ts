@@ -50,8 +50,8 @@ export class RelayVirtualSocket implements VirtualSocket {
     this.onopen?.();
   }
 
-  message(text: string): void {
-    if (this.readyState === OPEN) this.onmessage?.({ data: text });
+  message(data: string | Uint8Array): void {
+    if (this.readyState === OPEN) this.onmessage?.({ data });
   }
 
   /** Remote close, channel loss, or a failed open. */

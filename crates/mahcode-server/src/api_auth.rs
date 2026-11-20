@@ -116,7 +116,9 @@ async fn authorize(
         || auth.protect_all_api
         || allowlisted_cross_origin && auth.token.is_some();
     let rejected_origin = !allowlisted_cross_origin
-        && (path == "/api/ws" || is_unsafe_method(request.method()))
+        && (path == "/api/ws"
+            || (path.starts_with("/api/terminals/") && path.ends_with("/ws"))
+            || is_unsafe_method(request.method()))
         && request.headers().contains_key(axum::http::header::ORIGIN)
         && !crate::ws::origin_matches_request(
             request.headers(),

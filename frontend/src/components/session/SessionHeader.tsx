@@ -1,4 +1,5 @@
-import { CalendarClock, Menu, PanelLeftOpen, Square } from 'lucide-react';
+import { clsx } from 'clsx';
+import { CalendarClock, Menu, PanelLeftOpen, Square, Terminal } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ModelInfo } from '../../api/types';
 import { formatDuration } from '../../lib/format';
@@ -36,6 +37,9 @@ export function SessionHeader({
   onExpandSidebar,
   automation,
   agent,
+  terminalOpen,
+  terminalCount = 0,
+  onToggleTerminal,
 }: {
   title: string;
   agent?: string | null;
@@ -54,6 +58,9 @@ export function SessionHeader({
   onExpandSidebar?: () => void;
   /** Set for sessions created by an automation run: "Run of <name>", links back. */
   automation?: AutomationLink | null;
+  terminalOpen?: boolean;
+  terminalCount?: number;
+  onToggleTerminal?: () => void;
 }) {
   return (
     <header className="pt-safe relative z-header shrink-0 border-b border-border bg-bg">
@@ -94,6 +101,28 @@ export function SessionHeader({
             )}
           </div>
         </div>
+        {onToggleTerminal && (
+          <button
+            type="button"
+            onClick={onToggleTerminal}
+            aria-label="Toggle project terminal"
+            aria-pressed={terminalOpen}
+            title="Toggle project terminal (Ctrl+`)"
+            className={clsx(
+              'relative inline-flex h-9 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors',
+              terminalOpen
+                ? 'border-accent/40 bg-accent/15 text-accent'
+                : 'border-transparent text-muted hover:bg-raised hover:text-fg',
+            )}
+          >
+            <Terminal className="h-4 w-4" />
+            {terminalCount > 0 && (
+              <span className="rounded-full bg-raised px-1.5 py-0.5 text-[10px] leading-none text-fg">
+                {terminalCount}
+              </span>
+            )}
+          </button>
+        )}
         {overview}
         {telemetry}
         <div className="hidden items-center gap-1.5 md:flex">
@@ -101,7 +130,7 @@ export function SessionHeader({
           <ReasoningPicker models={models} value={model} onChange={onModelChange} placement="down" />
         </div>
         {running && (
-          <IconButton label="Stop" onClick={onStop}>
+          <IconButton label="Stop" onClick={onStop} className="hidden md:inline-flex">
             <Square className="h-4 w-4 fill-current" />
           </IconButton>
         )}

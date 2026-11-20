@@ -98,6 +98,7 @@ fn queued_watchdog_compact_rejects_stale_epoch_config_and_manual_stop() {
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
 
     assert!(watchdog_compact_is_current(&state, session_id, &validation));
@@ -187,6 +188,7 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
     let generation = crate::watchdog_runtime::project_config_generation(&project_root);
@@ -283,6 +285,7 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
     let generation = crate::watchdog_runtime::project_config_generation(&project_root);

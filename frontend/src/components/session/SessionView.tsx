@@ -1,6 +1,7 @@
 import { WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
+import { transportFor } from '../../api/transportFor';
 import type { ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { contextView } from '../../session/telemetry';
@@ -8,6 +9,8 @@ import { ChildEventLog } from '../../session/childEventLog';
 import { useSession } from '../../session/useSession';
 import { useSessionTelemetry } from '../../session/useSessionTelemetry';
 import { useSessionProcesses } from '../../session/useSessionProcesses';
+import { useProjectTerminals } from '../../session/useProjectTerminals';
+import { TerminalOverlay } from '../terminal/TerminalOverlay';
 import type { AuthView } from '../../session/useAuthState';
 import { AuthNotice } from '../servers/AuthNotice';
 import { Popover } from '../ui/Popover';
@@ -152,6 +155,9 @@ export function SessionView({
   const view = useMemo(() => contextView(state.lastInputTokens, modelWindow, live.compaction), [state.lastInputTokens, modelWindow, live.compaction]);
 
   const processes = useSessionProcesses({ api, socket, sessionId });
+  const projectId = record?.project_id ?? null;
+  const terminals = useProjectTerminals(api, projectId);
+  const transport = useMemo(() => transportFor(server), [server]);
   const [openProcessId, setOpenProcessId] = useState<string | null>(null);
   useEffect(() => setOpenProcessId(null), [sessionId]);
   const closeProcess = useCallback(() => setOpenProcessId(null), []);
@@ -283,6 +289,9 @@ export function SessionView({
         onOpenMenu={onOpenMenu}
         onExpandSidebar={onExpandSidebar}
         automation={automation}
+        terminalOpen={terminals.overlayOpen}
+        terminalCount={terminals.terminals.length}
+        onToggleTerminal={projectId ? terminals.toggleOverlay : undefined}
       />
       {auth && auth.state.kind !== 'ok' ? (
         <AuthNotice state={auth.state} now={auth.now} relay={server.kind === 'relay'} onEditServer={onEditServer} />
@@ -299,6 +308,24 @@ export function SessionView({
             Retry
           </button>
         </div>
+      )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      {projectId && (
+        <TerminalOverlay
+          open={terminals.overlayOpen}
+          terminals={terminals.terminals}
+          activeTerminalId={terminals.activeTerminalId}
+          loading={terminals.loading}
+          error={terminals.error}
+          transport={transport}
+          onSelectTab={terminals.setActiveTerminalId}
+          onCreateTab={() => void terminals.createTab()}
+          onCloseTab={(id) => void terminals.closeTab(id)}
+          onRenameTab={(id, nextTitle) => void terminals.renameTab(id, nextTitle)}
+          onToggleSaveHistory={(id) => void terminals.toggleSaveHistory(id)}
+          onTerminalExited={terminals.markTerminalExited}
+          onCloseOverlay={() => terminals.setOverlayOpen(false)}
+        />
       )}
       <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -350,6 +377,7 @@ export function SessionView({
       </div>
       </div>
       {panel.docked && <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-surface">{telemetryPanel}</aside>}
+      </div>
       </div>
       {panel.open && (
         <Popover anchorRef={chipRef} onClose={panel.close} side="down" align="end" width={340} maxHeight={640} label="Session telemetry">

@@ -319,15 +319,19 @@ pub async fn start_server(
 
     crate::model_cache::spawn_hourly_model_refresh(Arc::clone(&discovered_models), cache_path);
     let event_bus = mahcode_core::EventBus::default();
+    let data_dir = config
+        .db_path
+        .parent()
+        .map_or_else(default_data_dir, Path::to_path_buf);
     let processes = crate::process_registry::ProcessRegistry::new(
         Arc::clone(&db),
         event_bus.clone(),
-        config
-            .db_path
-            .parent()
-            .map_or_else(default_data_dir, Path::to_path_buf)
-            .join("processes"),
+        data_dir.join("processes"),
     );
+    let terminals = Arc::new(crate::terminals::TerminalRegistry::with_db(
+        Some(data_dir.join("terminals")),
+        Arc::clone(&db),
+    ));
     let state = AppState {
         db,
         transcript_mgr,
@@ -355,6 +359,7 @@ pub async fn start_server(
         antigravity_quota: AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes,
+        terminals,
     };
     // Bind before spawning the scheduler so bind failures leave no tasks behind.
     let listener = TcpListener::bind(addr).await?;

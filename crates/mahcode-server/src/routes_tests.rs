@@ -88,6 +88,7 @@ async fn harness_with_models(
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
 
     Harness {
@@ -125,6 +126,7 @@ async fn session_todo_tool_is_shared_across_turn_registries() {
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     let session_id = SessionId::new();
     let workspace = temp_dir.path().to_path_buf();

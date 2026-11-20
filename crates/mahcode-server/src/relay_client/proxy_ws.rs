@@ -44,10 +44,11 @@ fn closed(id: u32, code: u16, reason: &str, http_status: Option<u16>) -> Inner {
 pub async fn run(
     ctx: ProxyCtx,
     id: u32,
+    path: String,
     mut commands: UnboundedReceiver<WsCmd>,
     out: UnboundedSender<Inner>,
 ) {
-    let Ok(mut request) = format!("ws://{}/api/ws", ctx.loopback).into_client_request() else {
+    let Ok(mut request) = format!("ws://{}{}", ctx.loopback, path).into_client_request() else {
         let _ = out.send(closed(id, 1011, "bad_request", None));
         return;
     };

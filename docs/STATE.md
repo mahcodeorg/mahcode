@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.16 delivered (2026-11-19). Enhanced compact tool summaries across TUI and Web UI (`call_mcp_tool` shows `ServerName/ToolName · args`, `schedule` and generic tools show single-line dimmed summaries truncated to fit one line in TUI).
-**Working tree:** clean on `main` (Phase 12 Unit 16).
-**Latest gates (2026-11-19):** `cargo check --workspace` clean · `cargo test --workspace -- --test-threads=1` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm test -- --run` (74 files / 563 tests), `npx tsc --noEmit`, `npm run build` pass · all touched `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.17 delivered (2026-11-20). Project-scoped interactive GUI terminal overlay (`mahcode-server` PTY manager + SQLite 200-line history persistence + relay WebSocket forwarding + `xterm.js` Quake-style top-down overlay in `frontend/`).
+**Working tree:** clean on `main` (Phase 12 Unit 17).
+**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm run typecheck`, `npm test` (75 files / 571 tests), `npm run build` pass · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
 
 ---
@@ -37,7 +37,12 @@
 
 ---
 
-## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-19)
+## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.17 — Project-scoped interactive GUI terminal + SQLite history + Relay WS
+- `mahcode-server`: added `portable-pty` PTY manager (`terminals.rs`, `terminals_tests.rs`) with 2 MiB ring buffer, login shell (`-l`), live broadcast streaming, opt-in disk logs, and SQLite `project_terminals` persistence (`db_terminals.rs`, `db.rs`) capped at 200 lines / 64 KiB (`ON DELETE CASCADE` + `kill_for_project` on project deletion). Added REST/WS routes (`routes_terminals.rs`, `routes_terminals_tests.rs`) and relay WS forwarding + binary support (`relay_client/session.rs`, `relay_client/proxy_ws.rs`).
+- `frontend/`: added `@xterm/xterm` + `@xterm/addon-fit` + `@xterm/addon-web-links` (`TerminalOverlay.tsx`, `TerminalPane.tsx`, `useProjectTerminals.ts`, `terminals.ts`), top-down translucent black overlay under `SessionHeader` with persistent bottom drag-resize, `Cmd+1`..`Cmd+9` summon/toggle + `Ctrl+\``/`Cmd+J`, auto-reconnect, mobile key bar, and relay `binary_b64` decoding (`channel.ts`, `virtualSocket.ts`).
+- `scripts/reload-all.sh`: auto-detects connected `adb` Android devices and runs Android-only Capacitor sync (`npx cap sync android`).
 
 ### Unit 12.15 — `/handoff` override-current-session option (server, TUI, Web UI)
 - `mahcode-server`: added `override_current: bool` to `HandoffRequest` (`dispatch_handoff.rs`, `routes.rs`) and `Database::replace_session_for_handoff` (`db_session_api.rs`). When `override_current` is `true`, rejects `Running` sessions, atomically flushes `messages`, `tool_calls`, `overseer_runs`, and `api_message_requests`, rotates `opencode_session_id` to a fresh native `ses_...` ID, clears `external_model`, `external_synced_at`, `last_outcome`, and legacy UUID titles while preserving `session.id` and `selected_model`, seeds the handoff messages, and emits `SystemEvent::SessionHistoryChanged`.

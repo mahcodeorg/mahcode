@@ -96,6 +96,9 @@ pub mod routes;
 pub mod routes_attachments;
 #[cfg(test)]
 mod routes_attachments_tests;
+pub(crate) mod routes_terminals;
+#[cfg(test)]
+mod routes_terminals_tests;
 mod routes_catalog;
 mod routes_projects;
 mod routes_automations;
@@ -107,6 +110,9 @@ mod routes_relay;
 mod routes_session_meta;
 mod session_delete;
 pub mod session_ttl;
+pub mod terminals;
+#[cfg(test)]
+mod terminals_tests;
 pub(crate) mod routes_session_api;
 pub(crate) mod routes_web;
 pub mod transcript;

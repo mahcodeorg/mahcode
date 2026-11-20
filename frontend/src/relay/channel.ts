@@ -214,9 +214,18 @@ export class RelayChannel {
       case 'ws_opened':
         this.sockets.get(message.id)?.opened();
         break;
-      case 'ws_message':
-        if (typeof message.text === 'string') this.sockets.get(message.id)?.message(message.text);
+      case 'ws_message': {
+        const socket = this.sockets.get(message.id);
+        if (!socket) break;
+        if (typeof message.text === 'string') socket.message(message.text);
+        if (typeof message.binary_b64 === 'string') {
+          const bin = atob(message.binary_b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          socket.message(bytes);
+        }
         break;
+      }
       case 'ws_close': {
         const socket = this.sockets.get(message.id);
         this.sockets.delete(message.id);

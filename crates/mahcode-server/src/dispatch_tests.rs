@@ -106,6 +106,7 @@ pub(super) fn test_state() -> (AppState, EventBus) {
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     (state, event_bus)
 }
@@ -157,6 +158,7 @@ fn fixture() -> Fixture {
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     Fixture {
         _temp_dir,

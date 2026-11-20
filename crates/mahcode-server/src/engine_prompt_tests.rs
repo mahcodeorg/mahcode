@@ -69,6 +69,7 @@ fn model_display_label_uses_catalog_name_and_strips_effort_suffix() {
         antigravity_quota: crate::antigravity_quota::AntigravityQuotaCache::new(),
         opencode_quota: crate::opencode_quota::OpenCodeQuotaCache::new(),
         processes: crate::process_registry::ProcessRegistry::in_memory_for_tests(),
+        terminals: std::sync::Arc::new(crate::terminals::TerminalRegistry::in_memory_for_tests()),
     };
     // Configured display name + effort suffix stripped.
     assert_eq!(model_display_label(&state, "claude-code/opus#high"), "Opus (claude-code/opus)");

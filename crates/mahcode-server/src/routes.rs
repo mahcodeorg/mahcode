@@ -96,6 +96,8 @@ pub struct AppState {
     pub opencode_quota: crate::opencode_quota::OpenCodeQuotaCache,
     /// Background processes started by agents (native and engine tasks).
     pub processes: crate::process_registry::ProcessRegistry,
+    /// Interactive PTY terminals managed by the server.
+    pub terminals: Arc<crate::terminals::TerminalRegistry>,
 }
 
 impl AppState {
@@ -301,7 +303,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         // `/sessions/123`) are served by the static asset handler.
         .merge(crate::routes_relay::relay_routes())
         .merge(crate::routes_automations::automation_routes())
-        .merge(crate::routes_processes::process_routes());
+        .merge(crate::routes_processes::process_routes())
+        .merge(crate::routes_terminals::terminal_routes());
     if web_ui {
         router.fallback(static_handler).with_state(state)
     } else {

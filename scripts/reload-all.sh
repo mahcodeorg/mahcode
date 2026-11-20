@@ -4,12 +4,13 @@ set -euo pipefail
 # Rebuild and reload every local mahcode piece in one go:
 #   1. daemon + `mc` CLI   — release build, install, restart the launchd service
 #   2. macOS app           — rebuild (incl. web UI), install, quit + reopen
-#   3. Android app         — only with --phone (needs a device on adb)
+#   3. Android app         — auto-detected when an adb device is connected (or forced with --phone; skip with --no-phone)
 #   4. Oracle cloud        — only with --cloud (daemon + relay)
 #
-# Usage: ./scripts/reload-all.sh [--cloud] [--phone] [--no-daemon] [--no-app]
+# Usage: ./scripts/reload-all.sh [--cloud] [--phone] [--no-phone] [--no-daemon] [--no-app]
 #   --cloud      also run ./scripts/cloud-deploy.sh all
-#   --phone      also build the Android APK and install it on the adb device
+#   --phone      force Android APK build/install (default: auto-detect connected adb device)
+#   --no-phone   skip Android even if an adb device is connected
 #   --no-daemon  skip rebuilding/restarting the daemon and mc
 #   --no-app     skip the macOS app
 #
@@ -23,14 +24,15 @@ cd "$ROOT"
 load_local_env "$ROOT"
 BINARY_NAME="${BINARY_NAME:-${ALIAS_NAME:-mahcode}}"
 
-DO_DAEMON=1 DO_APP=1 DO_CLOUD=0 DO_PHONE=0
+DO_DAEMON=1 DO_APP=1 DO_CLOUD=0 DO_PHONE=auto
 for arg in "$@"; do
     case "$arg" in
         --cloud) DO_CLOUD=1 ;;
         --phone) DO_PHONE=1 ;;
+        --no-phone) DO_PHONE=0 ;;
         --no-daemon) DO_DAEMON=0 ;;
         --no-app) DO_APP=0 ;;
-        -h|--help) sed -n '4,17p' "$0"; exit 0 ;;
+        -h|--help) sed -n '4,18p' "$0"; exit 0 ;;
         *) echo "error: unknown argument '$arg'" >&2; exit 2 ;;
     esac
 done
@@ -67,13 +69,25 @@ if [[ $DO_APP == 1 ]]; then
     ok "mahcode.app relaunched"
 fi
 
+has_adb_device() {
+    command -v adb >/dev/null 2>&1 && adb devices | awk 'NR>1 && $2=="device"' | grep -q .
+}
+
+if [[ $DO_PHONE == auto ]]; then
+    if has_adb_device; then
+        DO_PHONE=1
+    else
+        DO_PHONE=0
+    fi
+fi
+
 if [[ $DO_PHONE == 1 ]]; then
     step "Android: build APK and install"
-    if ! adb devices | awk 'NR>1 && $2=="device"' | grep -q .; then
+    if ! has_adb_device; then
         echo "    skipped: no adb device connected"
     else
         export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
-        (cd frontend && npm run cap:sync && cd android && ./gradlew assembleDebug)
+        (cd frontend && npm run build && npx cap sync android && cd android && ./gradlew assembleDebug)
         adb install -r frontend/android/app/build/outputs/apk/debug/app-debug.apk
         adb shell monkey -p dev.mahcode.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
         ok "APK installed and launched"
