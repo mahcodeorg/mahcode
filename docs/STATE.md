@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.23 delivered (2026-11-20). Codex `collab_tool_call` subagents become child sessions (spawn card linked, completion/summary from `wait`/`close_agent` agent states).
-**Working tree:** clean on `main` (Phase 12 Unit 23).
+**Current Status:** Phase 12 — Unit 12.24 delivered (2026-11-20). `mahcode-tui` `app_tests.rs` split (was 1,004 lines); no `.rs` file over 1,000 lines. Live-verified: Claude Code background shells register/finish; Antigravity parallel subagents complete via `[Message]` + settle.
+**Working tree:** clean on `main` (Phase 12 Unit 24).
 **Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
@@ -38,6 +38,10 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.24 — Split `app_tests.rs` under the line cap; live verification
+- `mahcode-tui`: streaming / turn-lifecycle / transcript-scroll tests (lines 337–928) moved from `app_tests.rs` (1,004 → 412) to new `app_stream_tests.rs` (603), registered in `app_test_modules.rs`; shared helpers still imported from `app_tests`. 623 TUI tests unchanged. Repo-wide: no `.rs` file > 1,000 lines.
+- Live check after redeploy: Claude Code `run_in_background` shell registered as `cc-<id>` and finished `exited 0`; Antigravity (agy, current) spawned 2 parallel subagents — this agy version sends no "gone idle" notice, only `[Message] sender=<child>`; both completed via the 15 s settle (the 25 s-sleep child was not cut early), parent turn stayed open until both reported. Note: agy's stream keeps a backgrounded `run_command` step ACTIVE until it exits (the "background task" notice only lands in the on-disk transcript), so AG parent background tasks show as a long-running tool card, not in the process registry.
 
 ### Unit 12.23 — Codex subagents as child sessions
 - Schema verified from openai/codex `main` @ `9f2b874` (`codex-rs/exec/src/exec_events.rs`, `event_processor_with_jsonl_output.rs`, `app-server-protocol/.../event_mapping.rs`): item `collab_tool_call` {`tool`: spawn_agent|send_input|wait|close_agent, `sender_thread_id`, `receiver_thread_ids`, `prompt`, `agents_states`: {thread → {status, message}}, `status`: in_progress|completed|failed}. Spawn receivers (UUID thread ids) appear only on `item.completed`.
