@@ -21,7 +21,7 @@ fn recorded_stream_yields_session_id_and_agent_lifecycle() {
         .expect("agent call started");
     let task = events
         .iter()
-        .position(|e| matches!(e, ExternalEngineEvent::TaskStarted { call_id } if call_id == AGENT_CALL))
+        .position(|e| matches!(e, ExternalEngineEvent::TaskStarted { call_id, task_id: Some(t) } if call_id == AGENT_CALL && t == "a5893d7103bacf2cb"))
         .expect("task started");
     let receipt = events
         .iter()
@@ -127,4 +127,21 @@ fn rate_limit_event_tolerates_missing_or_odd_windows() {
             windows: vec![RateLimitWindow { name: "opus".into(), utilization: 1.0, resets_at: None }],
         }]
     );
+}
+
+#[test]
+fn recorded_background_task_list_changes_are_parsed() {
+    let lists: Vec<Vec<String>> = all_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            ExternalEngineEvent::BackgroundTasks { task_ids } => Some(task_ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lists, vec![vec!["a5893d7103bacf2cb".to_string()], Vec::new()]);
+}
+
+#[test]
+fn background_task_list_without_tasks_is_ignored() {
+    assert!(parse_claude_line(r#"{"type":"system","subtype":"background_tasks_changed"}"#).is_empty());
 }

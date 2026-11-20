@@ -127,9 +127,16 @@ pub enum ExternalEngineEvent {
         scope: String,
         delta: String,
     },
-    /// The subagent started by `call_id` runs in the background.
+    /// The subagent started by `call_id` runs in the background as engine
+    /// task `task_id` (when the engine reports one).
     TaskStarted {
         call_id: String,
+        task_id: Option<String>,
+    },
+    /// The engine's full list of live background task ids; a known task
+    /// missing from it has ended (fallback when its notification is lost).
+    BackgroundTasks {
+        task_ids: Vec<String>,
     },
     /// The subagent started by `call_id` finished.
     TaskFinished {

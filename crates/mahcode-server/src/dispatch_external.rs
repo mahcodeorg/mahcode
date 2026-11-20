@@ -359,7 +359,7 @@ pub(crate) async fn run_external_turn(
     }
     let mut reader = child.stdout.take().map(|s| BufReader::new(s).lines());
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(1500));
-    let mut deferred_steer: Option<(mahcode_core::MessageId, String, tokio::sync::oneshot::Sender<bool>)> = None;
+    let mut deferred_steers: Vec<DeferredSteer> = Vec::new();
 
     loop {
         tokio::select! {
@@ -391,9 +391,10 @@ pub(crate) async fn run_external_turn(
                     turn.note_prompt_sent();
                     let _ = steer.acknowledgment.send(true);
                 } else {
-                    // Stdin already closed (final result seen): run it as a
-                    // fresh turn once this process exits.
-                    deferred_steer = Some((steer.id, steer.content, steer.acknowledgment));
+                    // Stdin already closed (final result seen): run it in a
+                    // fresh turn once this process exits; later steers queue
+                    // behind it instead of replacing it.
+                    deferred_steers.push(DeferredSteer { id: steer.id, content: steer.content, acknowledgment: steer.acknowledgment });
                 }
             }
             _ = ticker.tick() => {
@@ -463,11 +464,73 @@ pub(crate) async fn run_external_turn(
         spawn_followup_watcher(state.clone(), session_id, conv_id.clone());
     }
 
-    if let Some((steer_id, content, acknowledgment)) = deferred_steer {
-        let _ = acknowledgment.send(true);
-        tokio::spawn(async move {
-            Box::pin(crate::dispatch::dispatch_turn_with_message_id(state, session_id, content, model, Some(steer_id), None)).await;
-        });
+    if !deferred_steers.is_empty() {
+        spawn_deferred_steer_turn(state, session_id, deferred_steers, model, engine, bin);
+    }
+}
+
+/// A steer that reached the turn after the engine's stdin closed. It is
+/// already persisted (by the steer path) and is acknowledged once queued.
+struct DeferredSteer {
+    id: mahcode_core::MessageId,
+    content: String,
+    acknowledgment: tokio::sync::oneshot::Sender<bool>,
+}
+
+/// Run every deferred steer, in arrival order, as ONE follow-up engine turn.
+///
+/// The steers are already in the transcript, so this deliberately bypasses
+/// `dispatch_turn_with_message_id`: its `insert_message_once` reports an
+/// already-persisted id as `AlreadyPresent`, which leaves no new input and
+/// returns without running a turn (the steer would be dropped), while passing
+/// no id would insert a duplicate user row. Instead the follow-up takes a
+/// turn-queue ticket (so a stop in between discards it), waits for the
+/// session turn lock held by the current turn, and starts the engine
+/// directly with the joined text; nothing is inserted into the transcript.
+fn spawn_deferred_steer_turn(
+    state: AppState,
+    session_id: SessionId,
+    steers: Vec<DeferredSteer>,
+    model: Option<String>,
+    engine: ExternalEngineKind,
+    bin: std::path::PathBuf,
+) {
+    let ids: Vec<mahcode_core::MessageId> = steers.iter().map(|s| s.id).collect();
+    let content = steers.iter().map(|s| s.content.as_str()).collect::<Vec<_>>().join("\n\n");
+    for steer in steers {
+        let _ = steer.acknowledgment.send(true);
+    }
+    let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
+    tokio::spawn(async move {
+        let lock = state.db.turn_lock(session_id);
+        let _guard = lock.lock().await;
+        let current = ticket.is_current();
+        drop(ticket);
+        if !current {
+            tracing::info!(%session_id, "deferred steers discarded: the session was stopped");
+            return;
+        }
+        let Some((record, workspace_root)) = session_workspace(&state, session_id) else {
+            tracing::warn!(%session_id, "deferred steers dropped: session or project missing");
+            return;
+        };
+        mark_steers_synced(&state, session_id, &ids);
+        Box::pin(run_external_turn(state, session_id, record, workspace_root, content, model, engine, bin)).await;
+    });
+}
+
+fn session_workspace(state: &AppState, session_id: SessionId) -> Option<(SessionRecord, std::path::PathBuf)> {
+    let record = state.db.get_session(&session_id).ok()??;
+    let project = state.db.get_project_by_id(&record.project_id).ok()??;
+    Some((record, std::path::PathBuf::from(project.path)))
+}
+
+/// The steers travel as the follow-up's prompt, so the resume catch-up
+/// (messages newer than the sync point) must not replay them as well.
+fn mark_steers_synced(state: &AppState, session_id: SessionId, ids: &[mahcode_core::MessageId]) {
+    let Ok(messages) = state.db.list_messages(&session_id) else { return };
+    if let Some(newest) = messages.iter().filter(|m| ids.contains(&m.id)).map(|m| m.created_at).max() {
+        let _ = state.db.touch_external_sync(&session_id, newest);
     }
 }
 

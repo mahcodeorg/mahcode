@@ -11,7 +11,10 @@
 //!   already streamed as partials, so only scoped (subagent) text is taken here.
 //! - `{"type":"user","message":{"content":[{"type":"tool_result",…}]}}` — results.
 //! - `{"type":"system","subtype":"task_started"|"task_notification",…}` —
-//!   background subagent lifecycle, keyed by the spawning `tool_use_id`.
+//!   background subagent lifecycle, keyed by the spawning `tool_use_id`
+//!   (`task_started` also names the engine `task_id`).
+//! - `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":…}]}`
+//!   — the live background task list.
 //! - `{"type":"result","subtype":"success","is_error":false,"result":…,"usage":…}`.
 
 use mahcode_core::TokenUsage;
@@ -113,9 +116,13 @@ fn parse_system(value: &Value) -> Vec<ExternalEngineEvent> {
             conversation_id: str_field(value, "session_id").map(str::to_string),
         }],
         "task_started" => call_id()
-            .map(|call_id| ExternalEngineEvent::TaskStarted { call_id })
+            .map(|call_id| ExternalEngineEvent::TaskStarted {
+                call_id,
+                task_id: str_field(value, "task_id").map(str::to_string),
+            })
             .into_iter()
             .collect(),
+        "background_tasks_changed" => background_tasks(value).into_iter().collect(),
         "task_notification" => call_id()
             .map(|call_id| {
                 let summary = value
@@ -135,6 +142,14 @@ fn parse_system(value: &Value) -> Vec<ExternalEngineEvent> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// `background_tasks_changed.tasks[].task_id`; dropped when `tasks` is
+/// missing so a malformed line never ends a running task.
+fn background_tasks(value: &Value) -> Option<ExternalEngineEvent> {
+    let tasks = value.get("tasks")?.as_array()?;
+    let task_ids = tasks.iter().filter_map(|t| str_field(t, "task_id")).map(str::to_string).collect();
+    Some(ExternalEngineEvent::BackgroundTasks { task_ids })
 }
 
 fn parse_partial(event: &Value) -> Vec<ExternalEngineEvent> {

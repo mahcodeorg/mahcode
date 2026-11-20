@@ -55,7 +55,7 @@ fn stdin_stays_open_while_a_background_subagent_runs() {
         parameters: serde_json::json!({"description": "d", "prompt": "p"}),
         scope: None,
     });
-    turn.apply(&state, ExternalEngineEvent::TaskStarted { call_id: "toolu_1".into() });
+    turn.apply(&state, ExternalEngineEvent::TaskStarted { call_id: "toolu_1".into(), task_id: None });
     turn.apply(&state, ExternalEngineEvent::CallFinished {
         call_id: "toolu_1".into(),
         output: "Async agent launched successfully.".into(),
@@ -81,7 +81,7 @@ fn quiet_engine_is_closed_after_its_last_child_finishes() {
         parameters: serde_json::json!({}),
         scope: None,
     });
-    turn.apply(&state, ExternalEngineEvent::TaskStarted { call_id: "toolu_1".into() });
+    turn.apply(&state, ExternalEngineEvent::TaskStarted { call_id: "toolu_1".into(), task_id: None });
     assert!(!turn.apply(&state, result()));
     turn.apply(&state, ExternalEngineEvent::TaskFinished { call_id: "toolu_1".into(), success: true, summary: None, status: None });
     assert!(!turn.tick(&state), "recent activity: wait for a follow-up turn");
@@ -290,4 +290,127 @@ fn codex_item_ids_are_namespaced_per_turn() {
     assert!(a.starts_with("codex-") && a.ends_with("-item_0"));
     assert_ne!(a, b, "item_0 of the next codex exec process is a different call");
     assert!(first.apply(&state, result()), "single prompt answered: done");
+}
+
+fn launch_background(state: &AppState, turn: &mut TurnState, call_id: &str, task_id: Option<&str>) {
+    turn.apply(state, ExternalEngineEvent::CallStarted {
+        call_id: call_id.into(),
+        tool_name: "Agent".into(),
+        parameters: serde_json::json!({"description": "d", "prompt": "p"}),
+        scope: None,
+    });
+    turn.apply(state, ExternalEngineEvent::TaskStarted { call_id: call_id.into(), task_id: task_id.map(str::to_string) });
+    turn.apply(state, ExternalEngineEvent::CallFinished {
+        call_id: call_id.into(),
+        output: "Async agent launched successfully.".into(),
+        is_error: false,
+        scope: None,
+    });
+}
+
+fn task_finished(call_id: &str) -> ExternalEngineEvent {
+    ExternalEngineEvent::TaskFinished { call_id: call_id.into(), success: true, summary: None, status: None }
+}
+
+#[test]
+fn wake_result_does_not_answer_a_pending_steer() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    launch_background(&state, &mut turn, "toolu_1", None);
+    assert!(!turn.apply(&state, result()));
+    turn.note_prompt_sent();
+    turn.apply(&state, task_finished("toolu_1"));
+    assert_eq!(turn.wakes_expected, 1);
+    assert!(!turn.apply(&state, result()), "the wake's result is not the steer's answer");
+    assert!(!turn.done());
+    assert!(turn.apply(&state, result()), "steer answered: close stdin");
+}
+
+#[test]
+fn wake_merged_with_a_steer_closes_after_the_grace() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    launch_background(&state, &mut turn, "toolu_1", None);
+    turn.apply(&state, result());
+    turn.note_prompt_sent();
+    turn.apply(&state, task_finished("toolu_1"));
+    assert!(!turn.apply(&state, result()), "one result for the wake and the steer");
+    turn.last_activity -= STEER_MERGE_GRACE;
+    assert!(turn.tick(&state));
+    assert!(turn.done());
+}
+
+#[test]
+fn foreground_child_end_expects_no_wake() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, ExternalEngineEvent::CallStarted {
+        call_id: "toolu_1".into(),
+        tool_name: "Agent".into(),
+        parameters: serde_json::json!({}),
+        scope: None,
+    });
+    turn.apply(&state, ExternalEngineEvent::CallFinished { call_id: "toolu_1".into(), output: "done".into(), is_error: false, scope: None });
+    turn.apply(&state, task_finished("toolu_1"));
+    assert_eq!(turn.wakes_expected, 0);
+    assert!(turn.apply(&state, result()));
+}
+
+#[test]
+fn background_task_list_finishes_a_child_whose_notification_was_lost() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    launch_background(&state, &mut turn, "toolu_1", Some("task_a"));
+    launch_background(&state, &mut turn, "toolu_2", Some("task_b"));
+    let child = turn.inline.child_of("toolu_1").unwrap();
+    assert!(!turn.apply(&state, result()));
+    turn.apply(&state, ExternalEngineEvent::BackgroundTasks { task_ids: vec!["task_b".into()] });
+    assert!(turn.inline.child_of("toolu_1").is_none(), "task_a left the live list");
+    assert!(turn.inline.child_of("toolu_2").is_some());
+    assert_eq!(state.db.get_session(&child).unwrap().unwrap().status, mahcode_core::SessionStatus::Completed);
+    turn.apply(&state, ExternalEngineEvent::BackgroundTasks { task_ids: Vec::new() });
+    assert!(!turn.inline.has_running());
+    assert_eq!(turn.wakes_expected, 0, "the fallback does not wait for a wake");
+}
+
+#[test]
+fn stalled_children_are_stopped_so_stdin_can_close() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.child_stall_limit = Duration::from_secs(60);
+    turn.prompts_sent = 1;
+    launch_background(&state, &mut turn, "toolu_1", None);
+    let child = turn.inline.child_of("toolu_1").unwrap();
+    turn.apply(&state, result());
+    turn.last_activity -= QUIET_CLOSE_AFTER;
+    assert!(!turn.tick(&state), "below the stall limit the child keeps running");
+    turn.last_activity -= Duration::from_secs(60);
+    assert!(turn.tick(&state), "stalled: stop the children and close stdin");
+    assert!(!turn.inline.has_running());
+    let record = state.db.get_session(&child).unwrap().unwrap();
+    assert_eq!(record.status, mahcode_core::SessionStatus::Faulted);
+}
+
+#[test]
+fn recorded_claude_stream_closes_after_the_wake_result() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    let recorded = include_str!("testdata/claude_subagent_stream.jsonl");
+    let lines: Vec<&str> = recorded.lines().collect();
+    let mut closed_at = None;
+    for (index, line) in lines.iter().enumerate() {
+        for event in crate::claude_stream::parse_claude_line(line) {
+            if turn.apply(&state, event) && closed_at.is_none() {
+                closed_at = Some(index);
+            }
+        }
+    }
+    assert_eq!(turn.wakes_expected, 1);
+    let wake_result = lines.len() - 3;
+    assert_eq!(closed_at, Some(wake_result), "stdin closes on the wake's result, before the EOF tail");
 }

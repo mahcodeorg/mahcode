@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.20 delivered (2026-11-20). Claude Code background-shell detection no longer registers phantom processes from foreground output that quotes the notice (`claude_tasks.rs`).
-**Working tree:** clean on `main` (Phase 12 Unit 20).
+**Current Status:** Phase 12 — Unit 12.21 delivered (2026-11-20). External-engine main loop: deferred steers queued (none lost), Claude wake results no longer answer steers, stalled/lost background subagents can't hang a turn, nested Claude subagents become grandchild sessions.
+**Working tree:** clean on `main` (Phase 12 Unit 21).
 **Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
@@ -38,6 +38,13 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.21 — External-engine main loop & Claude inline subagents hardening
+- `dispatch_external.rs`: deferred steers (stdin closed — always for Codex) were a single `Option` (second overwrote first) and the follow-up via `dispatch_turn_with_message_id` hit `AlreadyPresent` and never ran. Now `Vec<DeferredSteer>` joined in order into ONE follow-up `run_external_turn` under the session turn lock + turn-queue ticket (stop discards it); no duplicate rows; `mark_steers_synced` advances the external sync point so catch-up doesn't replay them.
+- `external_events.rs`: `wakes_expected` — a finished background root child owes a self-started Claude wake `result`; `done()` needs `prompts_sent + wakes_expected` results, merge-grace generalized. `CHILD_STALL_LIMIT` (30 min engine silence) stops running inline children as failed so stdin closes.
+- `claude_stream.rs` / `external_stream.rs`: `TaskStarted { task_id }`, new `BackgroundTasks { task_ids }` from `background_tasks_changed`; `InlineSubagents::reconcile_background` finishes background children whose task left the list (fallback for a lost `task_notification`).
+- `external_inline_subagents.rs`: per-child parent; `Agent`/`Task` inside a child spawns a grandchild session (parent = child), routed by scope, finished via `spawn_result`, covered by `has_running`/`finish_all`.
+- Tests: deferred-steers e2e (fake `claude`), wake/merge/stall/reconcile/recorded-fixture tests, nested grandchild tests. Workspace 2067 tests pass.
 
 ### Unit 12.20 — No phantom Claude Code background shells
 - Bug: `parse_background_shell` matched `Command running in background with ID: ` anywhere in a Bash tool result, so a foreground `cat`/`grep` whose output quoted the notice (source doc comment, STATE.md) registered a `cc-<id>` process that never got a `task_notification` and stayed "running" forever (badge stuck at 2).

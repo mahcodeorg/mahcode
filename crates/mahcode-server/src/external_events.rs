@@ -26,6 +26,12 @@ pub const QUIET_CLOSE_AFTER: Duration = Duration::from_secs(20);
 /// silence with prompts still "unanswered" means they were merged.
 pub const STEER_MERGE_GRACE: Duration = Duration::from_secs(3);
 
+/// Engine silence after which inline children still running are assumed
+/// lost (their completion was never reported) and stopped, so the turn ends.
+pub const CHILD_STALL_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+const CHILD_STALL_REASON: &str = "Stopped: the engine stopped reporting on this subagent.";
+
 pub struct TurnState {
     pub engine: ExternalEngineKind,
     pub session_id: SessionId,
@@ -34,6 +40,10 @@ pub struct TurnState {
     pub tracker: ExternalSubagentTracker,
     pub inline: InlineSubagents,
     pub prompts_sent: usize,
+    /// Self-started Claude turns still owed a `result`: each background
+    /// child of the session that finishes makes the engine wake up and
+    /// answer it, and that `result` must not count as a user prompt's.
+    pub wakes_expected: usize,
     pub results: usize,
     pub turn_succeeded: bool,
     pub started: Instant,
@@ -52,6 +62,8 @@ pub struct TurnState {
     /// Per-turn namespace for Codex item ids, which restart at `item_0` in
     /// every `codex exec` process while `tool_calls.id` is a global key.
     pub call_ns: String,
+    /// Engine silence that stops inline children ([`CHILD_STALL_LIMIT`]).
+    pub child_stall_limit: Duration,
 }
 
 impl TurnState {
@@ -70,6 +82,7 @@ impl TurnState {
             tracker,
             inline: InlineSubagents::new(session_id),
             prompts_sent: 0,
+            wakes_expected: 0,
             results: 0,
             turn_succeeded: false,
             started: Instant::now(),
@@ -79,6 +92,7 @@ impl TurnState {
             quiet_after_result: false,
             prev_agy_cumulative_usage: None,
             call_ns: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
+            child_stall_limit: CHILD_STALL_LIMIT,
         }
     }
 
@@ -87,7 +101,12 @@ impl TurnState {
     /// `result` once its subagents reported back, so only inline (background
     /// Claude) children keep the engine alive.
     pub fn done(&self) -> bool {
-        self.results >= self.prompts_sent && !self.inline.has_running()
+        self.results >= self.expected_results() && !self.inline.has_running()
+    }
+
+    /// `result`s owed: one per prompt sent plus one per background wake.
+    fn expected_results(&self) -> usize {
+        self.prompts_sent + self.wakes_expected
     }
 
     /// Periodic housekeeping. Returns `true` when stdin should be closed.
@@ -95,20 +114,30 @@ impl TurnState {
         if self.tracker.has_running() {
             self.tracker.poll(state);
         }
-        if self.steers_were_merged() {
-            self.results = self.prompts_sent;
+        if self.inline.has_running() && self.last_activity.elapsed() >= self.child_stall_limit {
+            tracing::warn!(session_id = %self.session_id, "engine silent with subagents running: stopping them");
+            self.inline.finish_all(state, false, Some(CHILD_STALL_REASON));
             return true;
         }
-        self.results > 0 && self.done() && self.last_activity.elapsed() >= QUIET_CLOSE_AFTER
+        if self.prompts_were_merged() {
+            self.results = self.expected_results();
+            return true;
+        }
+        // A wake the engine never started must not hold the turn open, but
+        // every user prompt still needs its answer.
+        self.results > 0
+            && self.results >= self.prompts_sent
+            && !self.inline.has_running()
+            && self.last_activity.elapsed() >= QUIET_CLOSE_AFTER
     }
 
-    /// A steer forwarded to Claude Code was absorbed by the turn that was
-    /// already running, so it will never get its own `result`.
-    fn steers_were_merged(&self) -> bool {
+    /// Claude Code absorbed a steer (or a background wake) into the turn that
+    /// was already running, so it will never get its own `result`.
+    fn prompts_were_merged(&self) -> bool {
         self.engine == ExternalEngineKind::ClaudeCode
             && self.quiet_after_result
             && self.results > 0
-            && self.results < self.prompts_sent
+            && self.results < self.expected_results()
             && !self.inline.has_running()
             && self.last_activity.elapsed() >= STEER_MERGE_GRACE
     }
@@ -248,7 +277,7 @@ impl TurnState {
             }
             ExternalEngineEvent::ScopedContent { scope, delta } => self.inline.content(state, &scope, delta, false),
             ExternalEngineEvent::ScopedThinking { scope, delta } => self.inline.content(state, &scope, delta, true),
-            ExternalEngineEvent::TaskStarted { call_id } => {
+            ExternalEngineEvent::TaskStarted { call_id, task_id } => {
                 // A background Bash shell (not a subagent) also raises
                 // task_started; it is tracked as a process, not a child.
                 if self.engine == ExternalEngineKind::ClaudeCode
@@ -256,8 +285,9 @@ impl TurnState {
                 {
                     return false;
                 }
-                self.inline.mark_background(&call_id);
+                self.inline.mark_background(&call_id, task_id);
             }
+            ExternalEngineEvent::BackgroundTasks { task_ids } => self.inline.reconcile_background(state, &task_ids),
             ExternalEngineEvent::TaskFinished { call_id, success, summary, status } => {
                 if self.engine == ExternalEngineKind::ClaudeCode
                     && finish_from_notification(
@@ -269,6 +299,9 @@ impl TurnState {
                     )
                 {
                     return false;
+                }
+                if self.inline.is_background_root_child(&call_id) {
+                    self.wakes_expected += 1;
                 }
                 self.inline.finish(state, &call_id, success, summary);
             }

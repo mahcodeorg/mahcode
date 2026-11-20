@@ -108,7 +108,51 @@ fn unknown_scopes_and_cancel() {
     assert!(inline.spawn_result(&state, "nope", "x", false).is_none());
 
     let child = inline.spawn(&state, "toolu_1", &input(), None);
-    inline.mark_background("toolu_1");
+    inline.mark_background("toolu_1", None);
     inline.finish_all(&state, false, Some("Stopped"));
     assert_eq!(state.db.get_session(&child).unwrap().unwrap().status, SessionStatus::Faulted);
+}
+
+#[test]
+fn nested_agent_becomes_a_grandchild_session() {
+    let (state, bus, _dir, parent) = setup();
+    let mut rx = bus.subscribe();
+    let mut inline = InlineSubagents::new(parent);
+    let child = inline.spawn(&state, "toolu_1", &input(), None);
+    inline.tool_started(&state, "toolu_1", "toolu_2".into(), "Agent".into(), serde_json::json!({"description": "Nested", "prompt": "go"}));
+    let grandchild = inline.child_of("toolu_2").expect("nested call spawns a grandchild");
+    assert_eq!(state.db.get_session(&grandchild).unwrap().unwrap().parent_session_id, Some(child));
+
+    inline.content(&state, "toolu_2", "deep".into(), false);
+    inline.tool_finished(&state, "toolu_1", "toolu_2".into(), "nested report".into(), false);
+    assert!(inline.child_of("toolu_2").is_none(), "nested foreground result finishes the grandchild");
+    assert!(inline.has_running(), "the child itself still runs");
+    assert_eq!(state.db.get_session(&grandchild).unwrap().unwrap().status, SessionStatus::Completed);
+    assert!(state.db.list_messages(&grandchild).unwrap().iter().any(|m| m.content == "deep"));
+
+    inline.spawn_result(&state, "toolu_1", "outer report", false);
+    let card = state.db.list_messages(&child).unwrap().into_iter().flat_map(|m| m.tool_calls).find(|c| c.id == "toolu_2").unwrap();
+    let output: serde_json::Value = serde_json::from_str(card.result.as_deref().unwrap()).unwrap();
+    assert_eq!(output["child_session_id"], grandchild.to_string());
+    assert_eq!(output["report"], "nested report");
+
+    let events: Vec<SystemEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(events.iter().any(|e| matches!(e, SystemEvent::SubagentCompleted { parent_session_id, child_session_id, .. }
+        if *parent_session_id == child && *child_session_id == grandchild)));
+}
+
+#[test]
+fn running_grandchild_keeps_the_turn_open_and_is_closed_by_finish_all() {
+    let (state, _bus, _dir, parent) = setup();
+    let mut inline = InlineSubagents::new(parent);
+    inline.spawn(&state, "toolu_1", &input(), None);
+    inline.tool_started(&state, "toolu_1", "toolu_2".into(), "Task".into(), serde_json::json!({}));
+    let grandchild = inline.child_of("toolu_2").unwrap();
+    inline.spawn_result(&state, "toolu_1", "outer report", false);
+    assert!(inline.has_running(), "grandchild still running");
+    inline.mark_background("toolu_2", None);
+    assert!(!inline.is_background_root_child("toolu_2"), "a nested wake belongs to the child, not the session");
+    inline.finish_all(&state, false, Some("Stopped"));
+    assert!(!inline.has_running());
+    assert_eq!(state.db.get_session(&grandchild).unwrap().unwrap().status, SessionStatus::Faulted);
 }

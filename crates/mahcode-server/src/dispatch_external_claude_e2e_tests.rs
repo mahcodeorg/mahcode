@@ -218,3 +218,92 @@ async fn resumed_claude_conversation_catches_up_on_missed_native_turns() {
     assert!(text.contains(&encoded), "catch-up block then prompt: {text}");
     assert_eq!(text.matches("continue please").count(), 1, "prompt not duplicated: {text}");
 }
+
+/// Fake `claude` answering one prompt per process: logs it, replies, then
+/// waits for stdin EOF and for the test's `go` file before exiting, so steers
+/// can arrive after stdin closed but while the process still runs.
+fn fake_claude_single(dir: &TempDir) -> std::path::PathBuf {
+    let d = dir.path().display();
+    let init = format!(r#"{{"type":"system","subtype":"init","session_id":"{CLAUDE_SESSION}"}}"#);
+    let result = r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#;
+    let script = format!(
+        "#!/bin/sh\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{d}/stdin.log'\nprintf '%s\\n' '{init}'\nprintf '%s\\n' '{result}'\nwhile read -r rest; do :; done\nwhile [ ! -f '{d}/go' ]; do sleep 0.02; done\nexit 0\n"
+    );
+    let path = dir.path().join("claude-single");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+async fn eventually(what: &str, check: impl Fn() -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !check() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+}
+
+/// Two steers arriving after stdin closed both reach the engine, joined in
+/// order in ONE follow-up prompt, and are persisted exactly once.
+#[tokio::test]
+async fn deferred_steers_all_reach_the_follow_up_prompt() {
+    let dir = TempDir::new().unwrap();
+    let (state, bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "start")).unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    let mut rx = bus.subscribe();
+    let bin = fake_claude_single(&dir);
+
+    let turn = tokio::spawn(run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "start".into(),
+        Some("claude-code/haiku".into()),
+        ExternalEngineKind::ClaudeCode,
+        bin,
+    ));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !matches!(rx.recv().await.unwrap(), SystemEvent::TurnCompleted { .. }) {}
+    })
+    .await
+    .expect("first prompt answered");
+
+    let mut pending = Vec::new();
+    for text in ["first steer", "second steer"] {
+        match crate::session_steer::begin_steer(&state, session_id, mahcode_core::MessageId::new(), text.into()) {
+            crate::session_steer::SteerStart::Pending(steer) => pending.push(tokio::spawn(steer.finish())),
+            crate::session_steer::SteerStart::Done(outcome) => panic!("steer not taken by the turn: {outcome:?}"),
+        }
+    }
+    let user_count = || state.db.list_messages(&session_id).unwrap().iter().filter(|m| m.role == Role::User).count();
+    eventually("both steers persisted", || user_count() == 3).await;
+    std::fs::write(dir.path().join("go"), "").unwrap();
+
+    tokio::time::timeout(Duration::from_secs(10), turn).await.expect("first turn ends").unwrap();
+    for steer in pending {
+        assert_eq!(steer.await.unwrap(), crate::session_steer::SteerOutcome::Accepted);
+    }
+    let log = dir.path().join("stdin.log");
+    eventually("follow-up prompt", || std::fs::read_to_string(&log).is_ok_and(|s| s.lines().count() == 2)).await;
+    eventually("follow-up turn ends", || {
+        !state.active_steers.read().unwrap().contains_key(&session_id)
+            && state.db.get_session(&session_id).unwrap().unwrap().status == SessionStatus::Idle
+    })
+    .await;
+
+    let prompts: Vec<serde_json::Value> =
+        std::fs::read_to_string(&log).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(prompts[1]["message"]["content"], "first steer\n\nsecond steer");
+    let users: Vec<String> =
+        state.db.list_messages(&session_id).unwrap().into_iter().filter(|m| m.role == Role::User).map(|m| m.content).collect();
+    assert_eq!(users, ["start", "first steer", "second steer"], "steers persisted once, never re-inserted");
+}
