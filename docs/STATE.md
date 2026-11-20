@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.24 delivered (2026-11-20). `mahcode-tui` `app_tests.rs` split (was 1,004 lines); no `.rs` file over 1,000 lines. Live-verified: Claude Code background shells register/finish; Antigravity parallel subagents complete via `[Message]` + settle.
-**Working tree:** clean on `main` (Phase 12 Unit 24).
+**Current Status:** Phase 12 — Unit 12.25 delivered (2026-11-20). Antigravity subagents complete deterministically from their own transcript (final response, no tool in flight, no open background task) — live lag ~4 s vs ~18 s with the settle timer.
+**Working tree:** clean on `main` (Phase 12 Unit 25).
 **Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.25 — Deterministic Antigravity subagent completion
+- Current agy sends no "gone idle" notice, so completion relied on the 15 s `[Message]` settle timer. `external_subagents.rs` `RunningChild::track_step` now reads the child's own transcript: finished when the latest step is a `PLANNER_RESPONSE` (status DONE) with no tool calls, `pending_tools == 0`, and no open background task (`GENERIC` "running as a background task with task id: X" opens; `SYSTEM_MESSAGE` task-finished `[Message] sender=X` closes, restart notice clears). Summary: child's last `send_message` `Message` → parent-side `[Message]` → final response text. Settle fallback now also waits for open tasks; idle notice and `CHILD_STALL_LIMIT` unchanged.
+- Fixtures from the live run: `testdata/agy_child_reply.jsonl`, `testdata/agy_child_bg_task.jsonl` (home paths sanitized). Line-by-line replay tests: child B's "Waiting…" response with task-2 open does not complete it. Two older tests no longer read the real `~/.gemini` brain dir.
+- Live re-test (2 parallel AG subagents, one with a 25 s background sleep): A completed 3.7 s and B 4.4 s after their final transcript step (was ~18 s); B not cut early. Workspace 2093 tests pass.
 
 ### Unit 12.24 — Split `app_tests.rs` under the line cap; live verification
 - `mahcode-tui`: streaming / turn-lifecycle / transcript-scroll tests (lines 337–928) moved from `app_tests.rs` (1,004 → 412) to new `app_stream_tests.rs` (603), registered in `app_test_modules.rs`; shared helpers still imported from `app_tests`. 623 TUI tests unchanged. Repo-wide: no `.rs` file > 1,000 lines.

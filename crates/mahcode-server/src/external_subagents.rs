@@ -10,12 +10,21 @@
 //! 2. Publishes [`SystemEvent::SubagentSpawned`] / `SessionStatusChanged`.
 //! 3. Tails each running child's on-disk transcript and republishes its steps
 //!    as live child-session events (tool cards, content, thinking).
-//! 4. Detects completion from the parent's transcript ("Subagent <id> has
-//!    gone idle", or a child `send_message` followed by the child going
-//!    quiet for [`MESSAGE_SETTLE`]) and publishes
-//!    [`SystemEvent::SubagentCompleted`].
+//! 4. Detects completion and publishes [`SystemEvent::SubagentCompleted`]:
+//!    - deterministically from the child's own transcript: its latest step is
+//!      a `PLANNER_RESPONSE` (status `DONE`) with no tool calls, no tool call
+//!      is in flight and every background task it launched (`GENERIC`
+//!      "running as a background task with task id: X") has been reported
+//!      finished (`SYSTEM_MESSAGE` `[Message] sender=X ... finished`);
+//!    - from the parent's transcript ("Subagent <id> has gone idle");
+//!    - as a fallback, a child `send_message` followed by the child going
+//!      quiet for [`MESSAGE_SETTLE`].
+//!
+//!    A completed child is no longer tracked: if the engine later wakes it
+//!    (e.g. a new message from the parent), the new steps are not streamed
+//!    and it is not completed a second time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -25,6 +34,7 @@ use mahcode_core::{MessageId, Session, SessionId, SessionStatus, SystemEvent};
 
 use crate::AppState;
 use crate::antigravity_history::TranscriptStep;
+use crate::antigravity_tasks::{is_restart_notice, parse_task_completions, parse_task_notice};
 use crate::dispatch_external::ExternalEngineKind;
 use crate::external_stream::{ExternalChild, engine_call_id};
 
@@ -218,6 +228,13 @@ struct RunningChild {
     /// (`GENERIC`) has not been written yet: a long tool run writes nothing,
     /// so the child must not settle while one is in flight.
     pending_tools: usize,
+    /// Background tasks the child launched that have not reported finishing.
+    open_tasks: HashSet<String>,
+    /// Content of the latest step when it is a final `PLANNER_RESPONSE`
+    /// (status `DONE`, no tool calls); `None` once any other step follows.
+    final_response: Option<String>,
+    /// `Message` argument of the child's latest `send_message` tool call.
+    last_sent: Option<String>,
 }
 
 impl RunningChild {
@@ -230,6 +247,9 @@ impl RunningChild {
             message_at: None,
             last_growth: Instant::now(),
             pending_tools: 0,
+            open_tasks: HashSet::new(),
+            final_response: None,
+            last_sent: None,
         }
     }
 
@@ -242,7 +262,7 @@ impl RunningChild {
         self.last_growth = Instant::now();
         for line in lines {
             let Ok(step) = serde_json::from_str::<TranscriptStep>(&line) else { continue };
-            self.track_tools(&step);
+            self.track_step(&step);
             for event in child_step_events(engine, child_id, &self.conversation_id, &step, &mut self.message_id) {
                 let _ = state.event_bus.publish(event);
             }
@@ -250,12 +270,58 @@ impl RunningChild {
         true
     }
 
-    fn track_tools(&mut self, step: &TranscriptStep) {
+    /// Update tool, background-task and final-response state from one step.
+    fn track_step(&mut self, step: &TranscriptStep) {
+        let content = step.content.as_deref().unwrap_or("");
+        self.final_response = None;
         match step.step_type.as_deref() {
-            Some("PLANNER_RESPONSE") => self.pending_tools = step.tool_calls.iter().flatten().count(),
-            Some("GENERIC") => self.pending_tools = self.pending_tools.saturating_sub(1),
+            Some("PLANNER_RESPONSE") => {
+                let calls: Vec<_> = step.tool_calls.iter().flatten().collect();
+                self.pending_tools = calls.len();
+                for call in &calls {
+                    let sent = call.args.get("Message").and_then(|m| m.as_str()).map(str::trim);
+                    if let Some(sent) = sent.filter(|m| call.name == "send_message" && !m.is_empty()) {
+                        self.last_sent = Some(sent.to_string());
+                    }
+                }
+                if calls.is_empty() && step.status.as_deref() == Some("DONE") {
+                    self.final_response = Some(content.trim().to_string());
+                }
+            }
+            Some("GENERIC") => {
+                self.pending_tools = self.pending_tools.saturating_sub(1);
+                if let Some(task) = background_task_id(content) {
+                    self.open_tasks.insert(task);
+                }
+            }
+            Some("SYSTEM_MESSAGE") => {
+                for done in parse_task_completions(content) {
+                    self.open_tasks.remove(&done.full_task_id);
+                }
+                if is_restart_notice(content) {
+                    self.open_tasks.clear();
+                }
+            }
             _ => {}
         }
+    }
+
+    /// The child's own transcript says it is done: final response, no tool
+    /// call in flight, no background task still open.
+    fn finished(&self) -> bool {
+        self.final_response.is_some() && self.pending_tools == 0 && self.open_tasks.is_empty()
+    }
+
+    /// What the child reported to the parent: its own last `send_message`,
+    /// else the `[Message]` delivery seen in the parent transcript.
+    fn reported(&self) -> Option<String> {
+        self.last_sent.clone().or_else(|| self.last_message.clone())
+    }
+
+    /// Completion summary: the report, else the final response text.
+    fn summary(&self) -> Option<String> {
+        self.reported()
+            .or_else(|| self.final_response.clone().filter(|s| !s.is_empty()))
     }
 
     fn note_message(&mut self, content: String) {
@@ -265,11 +331,12 @@ impl RunningChild {
         self.message_at = Some(Instant::now());
     }
 
-    /// The child reported via `send_message`, has no tool call in flight and
-    /// has been quiet for `settle` since then (no newer transcript growth):
-    /// its work is done.
+    /// The child reported via `send_message`, has no tool call in flight nor
+    /// open background task, and has been quiet for `settle` since then (no
+    /// newer transcript growth): its work is done.
     fn settled(&self, settle: Duration) -> bool {
         self.pending_tools == 0
+            && self.open_tasks.is_empty()
             && self.message_at
             .is_some_and(|at| at.max(self.last_growth).elapsed() >= settle)
     }
@@ -345,7 +412,7 @@ impl ExternalSubagentTracker {
 
     /// Stream new child steps, apply parent notices (an idle notice completes
     /// its child; a `send_message` only records it) and complete children
-    /// that settled after reporting. Returns `true` when any transcript grew.
+    /// whose transcript shows they finished, or that settled after reporting. Returns `true` when any transcript grew.
     pub fn poll(&mut self, state: &AppState) -> bool {
         let mut grew = false;
         for (child_id, child) in self.running.iter_mut() {
@@ -377,7 +444,7 @@ impl ExternalSubagentTracker {
         match notice {
             ParentNotice::Idle { id, summary } => {
                 let Some(child_id) = parse_child_id(&id) else { return };
-                let fallback = self.running.get(&child_id).and_then(|c| c.last_message.clone());
+                let fallback = self.running.get(&child_id).and_then(RunningChild::reported);
                 let summary = Some(summary).filter(|s| !s.is_empty()).or(fallback);
                 self.complete(state, child_id, true, summary);
             }
@@ -389,15 +456,15 @@ impl ExternalSubagentTracker {
         }
     }
 
+    /// Complete children that finished (immediately) or settled (fallback).
     fn complete_settled(&mut self, state: &AppState) {
-        let settled: Vec<SessionId> = self
+        let done: Vec<(SessionId, Option<String>)> = self
             .running
             .iter()
-            .filter(|(_, child)| child.settled(self.message_settle))
-            .map(|(id, _)| *id)
+            .filter(|(_, child)| child.finished() || child.settled(self.message_settle))
+            .map(|(id, child)| (*id, child.summary()))
             .collect();
-        for id in settled {
-            let summary = self.running.get(&id).and_then(|c| c.last_message.clone());
+        for (id, summary) in done {
             self.complete(state, id, true, summary);
         }
     }
@@ -408,7 +475,7 @@ impl ExternalSubagentTracker {
         self.poll(state);
         let ids: Vec<SessionId> = self.running.keys().copied().collect();
         for id in ids {
-            let last = self.running.get(&id).and_then(|c| c.last_message.clone());
+            let last = self.running.get(&id).and_then(RunningChild::reported);
             self.complete(state, id, success, last.or_else(|| reason.map(str::to_string)));
         }
     }
@@ -429,6 +496,14 @@ impl ExternalSubagentTracker {
                 .join(".system_generated/logs/transcript_full.jsonl"),
         )
     }
+}
+
+/// Task id announced by a "running as a background task" tool result.
+fn background_task_id(content: &str) -> Option<String> {
+    if !content.contains("running as a background task") {
+        return None;
+    }
+    parse_task_notice(content).map(|n| n.full_task_id).filter(|id| id.contains('/'))
 }
 
 fn parse_child_id(id: &str) -> Option<SessionId> {

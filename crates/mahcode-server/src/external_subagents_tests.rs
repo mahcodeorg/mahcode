@@ -173,6 +173,7 @@ fn idle_notice_in_parent_transcript_completes_child() {
     std::fs::write(&parent_log, "{\"step_index\":0,\"type\":\"USER_INPUT\",\"content\":\"go\"}\n").unwrap();
 
     let mut tracker = ExternalSubagentTracker::new(ExternalEngineKind::Antigravity, parent);
+    tracker.set_brain_root(dir.path().join("brain"));
     tracker.watch_parent_at(parent_log.clone());
     let child = ExternalChild { conversation_id: Some(CHILD.into()), ..Default::default() };
     tracker.register(&state, "call", &[child], None);
@@ -201,9 +202,10 @@ fn idle_notice_in_parent_transcript_completes_child() {
 
 #[test]
 fn finish_all_stops_remaining_children_as_failed() {
-    let (state, bus, _dir) = test_state();
+    let (state, bus, dir) = test_state();
     let parent = parent_session(&state);
     let mut tracker = ExternalSubagentTracker::new(ExternalEngineKind::Antigravity, parent);
+    tracker.set_brain_root(dir.path().join("brain"));
     tracker.register(&state, "call", &[ExternalChild { conversation_id: Some(CHILD.into()), ..Default::default() }], None);
     let mut rx = bus.subscribe();
 
@@ -361,4 +363,144 @@ fn finish_all_keeps_the_last_message_as_summary() {
     tracker.finish_all(&state, true, None);
     assert!(drain(&mut rx).iter().any(|e| matches!(e,
         SystemEvent::SubagentCompleted { success: true, summary: Some(s), .. } if s == "Partial result.")));
+}
+
+// --- Deterministic completion from the child's own transcript (Unit 12.25) ---
+
+/// Child A (live agy run): `send_message("BANANA")`, its result, final reply.
+const REPLY_FIXTURE: &str = include_str!("testdata/agy_child_reply.jsonl");
+const REPLY_CHILD: &str = "b8676b19-d4bf-4bf6-b0b8-9673e0fe3420";
+/// Child B (live agy run): background `run_command` (task-2), a "waiting"
+/// reply while task-2 is open, task finished, `send_message(report)`, final.
+const BG_TASK_FIXTURE: &str = include_str!("testdata/agy_child_bg_task.jsonl");
+const BG_TASK_CHILD: &str = "a60740eb-1447-403b-bdde-46b38945a480";
+
+/// Like [`tracker_with_child`] for an arbitrary child conversation id.
+fn tracker_with_conv(state: &AppState, dir: &TempDir, conv: &str) -> (ExternalSubagentTracker, std::path::PathBuf, std::path::PathBuf) {
+    let parent = parent_session(state);
+    let parent_log = dir.path().join("parent.jsonl");
+    std::fs::write(&parent_log, "{\"step_index\":0,\"type\":\"USER_INPUT\",\"content\":\"go\"}\n").unwrap();
+    let mut tracker = ExternalSubagentTracker::new(ExternalEngineKind::Antigravity, parent);
+    tracker.set_brain_root(dir.path().join("brain"));
+    tracker.watch_parent_at(parent_log.clone());
+    let child_log = dir.path().join(format!("brain/{conv}/.system_generated/logs/transcript_full.jsonl"));
+    std::fs::create_dir_all(child_log.parent().unwrap()).unwrap();
+    std::fs::write(&child_log, "").unwrap();
+    tracker.register(state, "call", &[ExternalChild { conversation_id: Some(conv.into()), ..Default::default() }], None);
+    (tracker, parent_log, child_log)
+}
+
+fn append_raw(path: &std::path::Path, text: &str) {
+    let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    write!(file, "{text}").unwrap();
+}
+
+/// Append fixture lines `range` to the child log and poll once.
+fn replay(tracker: &mut ExternalSubagentTracker, state: &AppState, log: &std::path::Path, fixture: &str, range: std::ops::Range<usize>) {
+    for line in fixture.lines().skip(range.start).take(range.len()) {
+        append_raw(log, &format!("{line}\n"));
+    }
+    tracker.poll(state);
+}
+
+fn completed_summary(events: &[SystemEvent], conv: &str) -> Option<Option<String>> {
+    let id = SessionId(uuid::Uuid::parse_str(conv).unwrap());
+    events.iter().find_map(|e| match e {
+        SystemEvent::SubagentCompleted { child_session_id, success: true, summary, .. } if *child_session_id == id => {
+            Some(summary.clone())
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn fixture_reply_child_completes_on_its_final_response() {
+    let (state, bus, dir) = test_state();
+    let (mut tracker, _, child_log) = tracker_with_conv(&state, &dir, REPLY_CHILD);
+    let mut rx = bus.subscribe();
+    assert_eq!(REPLY_FIXTURE.lines().count(), 4);
+    for step in 0..3 {
+        replay(&mut tracker, &state, &child_log, REPLY_FIXTURE, step..step + 1);
+        assert!(tracker.has_running(), "still running after step {step}");
+    }
+    replay(&mut tracker, &state, &child_log, REPLY_FIXTURE, 3..4);
+    assert!(!tracker.has_running(), "final response completes the child without any settle delay");
+    let id = SessionId(uuid::Uuid::parse_str(REPLY_CHILD).unwrap());
+    assert_eq!(state.db.get_session(&id).unwrap().unwrap().status, SessionStatus::Completed);
+    assert_eq!(completed_summary(&drain(&mut rx), REPLY_CHILD), Some(Some("BANANA".to_string())));
+}
+
+#[test]
+fn fixture_background_task_child_waits_for_its_task() {
+    let (state, bus, dir) = test_state();
+    let (mut tracker, _, child_log) = tracker_with_conv(&state, &dir, BG_TASK_CHILD);
+    let mut rx = bus.subscribe();
+    assert_eq!(BG_TASK_FIXTURE.lines().count(), 8);
+    // Steps 0-3: step 3 is a final-looking reply, but task-2 is still open.
+    for step in 0..4 {
+        replay(&mut tracker, &state, &child_log, BG_TASK_FIXTURE, step..step + 1);
+        assert!(tracker.has_running(), "still running after step {step}");
+    }
+    replay(&mut tracker, &state, &child_log, BG_TASK_FIXTURE, 4..5);
+    assert!(tracker.has_running(), "task finished, but the child has not answered yet");
+    replay(&mut tracker, &state, &child_log, BG_TASK_FIXTURE, 5..7);
+    assert!(tracker.has_running(), "send_message and its result are not the end");
+    assert!(completed_summary(&drain(&mut rx), BG_TASK_CHILD).is_none());
+    replay(&mut tracker, &state, &child_log, BG_TASK_FIXTURE, 7..8);
+    assert!(!tracker.has_running());
+    let report = "The command `sleep 25 && echo B-DONE` has finished running in /tmp.\n\nOutput:\n```\nB-DONE\n```\nExit code: 0";
+    assert_eq!(completed_summary(&drain(&mut rx), BG_TASK_CHILD), Some(Some(report.to_string())));
+}
+
+#[test]
+fn fixture_background_task_child_replayed_at_once_completes() {
+    let (state, _bus, dir) = test_state();
+    let (mut tracker, _, child_log) = tracker_with_conv(&state, &dir, BG_TASK_CHILD);
+    replay(&mut tracker, &state, &child_log, BG_TASK_FIXTURE, 0..8);
+    assert!(!tracker.has_running(), "only the state after the newest step matters");
+}
+
+#[test]
+fn final_response_with_open_task_keeps_running_even_after_settle() {
+    let (state, _bus, dir) = test_state();
+    let (mut tracker, parent_log, child_log) = tracker_with_conv(&state, &dir, BG_TASK_CHILD);
+    replay(&mut tracker, &state, &child_log, BG_TASK_FIXTURE, 0..4);
+    let progress = serde_json::json!({
+        "step_index": 9,
+        "type": "SYSTEM_MESSAGE",
+        "content": format!("<SYSTEM_MESSAGE>\n[Message] timestamp=t sender={BG_TASK_CHILD} priority=MESSAGE_PRIORITY_HIGH content=Started, waiting.\n</SYSTEM_MESSAGE>"),
+    });
+    append(&parent_log, &progress);
+    tracker.poll(&state);
+    backdate(&mut tracker, MESSAGE_SETTLE);
+    tracker.poll(&state);
+    assert!(tracker.has_running(), "an open background task blocks both the final-response rule and the settle fallback");
+}
+
+#[test]
+fn final_response_split_across_writes_completes_once_the_line_is_whole() {
+    let (state, bus, dir) = test_state();
+    let (mut tracker, _, child_log) = tracker_with_conv(&state, &dir, REPLY_CHILD);
+    let mut rx = bus.subscribe();
+    replay(&mut tracker, &state, &child_log, REPLY_FIXTURE, 0..3);
+    let last = REPLY_FIXTURE.lines().nth(3).unwrap();
+    let (head, tail) = last.split_at(last.len() / 2);
+    append_raw(&child_log, head);
+    tracker.poll(&state);
+    assert!(tracker.has_running(), "a partial line is not a step yet");
+    append_raw(&child_log, &format!("{tail}\n"));
+    tracker.poll(&state);
+    assert!(!tracker.has_running());
+    assert_eq!(completed_summary(&drain(&mut rx), REPLY_CHILD), Some(Some("BANANA".to_string())));
+}
+
+#[test]
+fn final_response_without_report_uses_its_own_text() {
+    let (state, bus, dir) = test_state();
+    let (mut tracker, _, child_log) = tracker_with_child(&state, &dir);
+    let mut rx = bus.subscribe();
+    append(&child_log, &serde_json::json!({"step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "All good."}));
+    tracker.poll(&state);
+    assert!(!tracker.has_running());
+    assert_eq!(completed_summary(&drain(&mut rx), CHILD), Some(Some("All good.".to_string())));
 }
