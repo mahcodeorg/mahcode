@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.22 delivered (2026-11-20). Antigravity subagents keep the turn open until they finish; a child `[Message]` no longer completes it before it settles.
-**Working tree:** clean on `main` (Phase 12 Unit 22).
+**Current Status:** Phase 12 — Unit 12.23 delivered (2026-11-20). Codex `collab_tool_call` subagents become child sessions (spawn card linked, completion/summary from `wait`/`close_agent` agent states).
+**Working tree:** clean on `main` (Phase 12 Unit 23).
 **Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
@@ -38,6 +38,12 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.23 — Codex subagents as child sessions
+- Schema verified from openai/codex `main` @ `9f2b874` (`codex-rs/exec/src/exec_events.rs`, `event_processor_with_jsonl_output.rs`, `app-server-protocol/.../event_mapping.rs`): item `collab_tool_call` {`tool`: spawn_agent|send_input|wait|close_agent, `sender_thread_id`, `receiver_thread_ids`, `prompt`, `agents_states`: {thread → {status, message}}, `status`: in_progress|completed|failed}. Spawn receivers (UUID thread ids) appear only on `item.completed`.
+- `codex_collab.rs` (new): `parse_collab` → `CodexAgentSpawned` / `CodexAgentsUpdated` (`external_stream.rs`); `TurnState::codex_agent_spawned` makes an `Agent` card linked (`spawn_output`) to a child session keyed by thread id (`InlineSubagents::spawn_keyed`, session id = thread UUID); `codex_agents_updated` finishes children: completed → success + final message, errored/not_found → failed, interrupted/shutdown/closed → stopped.
+- Limitation: `codex exec --json` streams only the main thread, so Codex child sessions hold prompt + final message, not live child tool calls. Children never reported when `codex exec` exits are stopped (`finish_children_at_exit`), not marked completed. Claude `Agent` auto-spawn disabled for Codex cards (was creating a duplicate child).
+- Tests: 4 parser tests (upstream-derived lines) in `codex_stream_tests.rs`, 6 TurnState tests in `external_events_tests.rs`. Workspace 2087 tests pass. Not verified against a live `codex` (not installed).
 
 ### Unit 12.22 — Antigravity subagent lifecycle
 - Bug: `TurnState::done()` ignored Antigravity tracker children, so stdin closed on the first `result`, agy exited and `finish_children` marked still-running children Completed (no summary) and stopped tailing them. Now `done()` / quiet-close require no running tracker children; `CHILD_STALL_LIMIT` covers them; child/parent transcript growth counts as activity (`tracker.poll` → `bool`). No AG wakes counted (agy self-wake unverified): its `result` or the 20 s quiet-close ends the turn.

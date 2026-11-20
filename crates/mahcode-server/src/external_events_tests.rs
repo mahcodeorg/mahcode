@@ -512,3 +512,154 @@ fn antigravity_child_transcript_growth_counts_as_activity() {
     assert!(turn.last_activity.elapsed() < Duration::from_secs(1));
     assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Running);
 }
+
+// Codex collab agents: children keyed by Codex thread id.
+const CODEX_CHILD: &str = "019a6b1e-2f3c-7d4e-8a9b-0c1d2e3f4a5b";
+
+fn codex_child_id() -> SessionId {
+    SessionId(uuid::Uuid::parse_str(CODEX_CHILD).unwrap())
+}
+
+fn codex_spawn(state: &AppState, turn: &mut TurnState) {
+    turn.apply(state, ExternalEngineEvent::CallStarted {
+        call_id: "item_0".into(),
+        tool_name: "Agent".into(),
+        parameters: serde_json::json!({"description": "draft a plan", "prompt": "draft a plan"}),
+        scope: None,
+    });
+    turn.apply(state, ExternalEngineEvent::CodexAgentSpawned {
+        call_id: "item_0".into(),
+        thread_ids: vec![CODEX_CHILD.into()],
+        prompt: Some("draft a plan".into()),
+        output: format!("Spawned Codex agent {CODEX_CHILD}"),
+        is_error: false,
+    });
+}
+
+fn codex_state(status: &str, message: Option<&str>) -> crate::external_stream::CodexAgentState {
+    crate::external_stream::CodexAgentState {
+        thread_id: CODEX_CHILD.into(),
+        status: status.into(),
+        message: message.map(str::to_string),
+    }
+}
+
+fn completions(events: &[SystemEvent]) -> Vec<(bool, Option<String>)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            SystemEvent::SubagentCompleted { child_session_id, success, summary, .. } if *child_session_id == codex_child_id() => {
+                Some((*success, summary.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn card_result(state: &AppState, session: SessionId, call_id: &str) -> (String, bool) {
+    let calls = state.db.list_tool_calls(&session).unwrap();
+    let call = calls.iter().find(|c| c.id == call_id).expect("card stored");
+    (call.result.clone().unwrap_or_default(), call.is_error)
+}
+
+fn child_status(state: &AppState) -> mahcode_core::SessionStatus {
+    state.db.get_session(&codex_child_id()).unwrap().unwrap().status
+}
+
+#[test]
+fn codex_spawn_starts_a_child_linked_to_its_card() {
+    let (state, _dir, session) = setup();
+    let mut rx = state.event_bus.subscribe();
+    let mut turn = TurnState::new(ExternalEngineKind::Codex, session, None);
+    turn.prompts_sent = 1;
+    codex_spawn(&state, &mut turn);
+
+    let card = &turn.accum.tool_calls[0];
+    assert!(card.id.starts_with("codex-") && card.id.ends_with("-item_0"));
+    let events: Vec<SystemEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    let spawned: Vec<_> = events.iter().filter(|e| matches!(e, SystemEvent::SubagentSpawned { .. })).collect();
+    assert_eq!(spawned.len(), 1, "one child per thread, none per call id");
+    assert!(matches!(spawned[0], SystemEvent::SubagentSpawned { parent_session_id, child_session_id, call_id: Some(c), .. }
+        if *parent_session_id == session && *child_session_id == codex_child_id() && c == &card.id));
+    assert_eq!(child_status(&state), mahcode_core::SessionStatus::Running);
+    let output: serde_json::Value = serde_json::from_str(&card_result(&state, session, &card.id).0).unwrap();
+    assert_eq!(output["child_session_id"], CODEX_CHILD, "card links to the child session");
+    assert_eq!(output["status"], "spawned");
+}
+
+#[test]
+fn codex_wait_completion_finishes_the_child_with_its_message() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::Codex, session, None);
+    turn.prompts_sent = 1;
+    codex_spawn(&state, &mut turn);
+    let mut rx = state.event_bus.subscribe();
+    turn.apply(&state, ExternalEngineEvent::CodexAgentsUpdated { states: vec![codex_state("running", None)], closed: false });
+    assert_eq!(child_status(&state), mahcode_core::SessionStatus::Running, "running is not terminal");
+
+    turn.apply(&state, ExternalEngineEvent::CodexAgentsUpdated {
+        states: vec![codex_state("completed", Some("PLAN READY"))],
+        closed: false,
+    });
+    let events: Vec<SystemEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert_eq!(completions(&events), [(true, Some("PLAN READY".to_string()))]);
+    assert_eq!(child_status(&state), mahcode_core::SessionStatus::Completed);
+    assert!(turn.apply(&state, result()), "no child left: done");
+}
+
+#[test]
+fn codex_errored_agent_fails_its_child() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::Codex, session, None);
+    codex_spawn(&state, &mut turn);
+    let mut rx = state.event_bus.subscribe();
+    turn.apply(&state, ExternalEngineEvent::CodexAgentsUpdated { states: vec![codex_state("errored", Some("boom"))], closed: false });
+    let events: Vec<SystemEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert_eq!(completions(&events), [(false, Some("boom".to_string()))]);
+    assert_eq!(child_status(&state), mahcode_core::SessionStatus::Faulted);
+}
+
+#[test]
+fn codex_close_of_a_running_agent_stops_it() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::Codex, session, None);
+    codex_spawn(&state, &mut turn);
+    let mut rx = state.event_bus.subscribe();
+    turn.apply(&state, ExternalEngineEvent::CodexAgentsUpdated { states: vec![codex_state("running", None)], closed: true });
+    let events: Vec<SystemEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(matches!(completions(&events).as_slice(), [(false, Some(_))]));
+}
+
+#[test]
+fn codex_child_running_at_exit_is_stopped_not_completed() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::Codex, session, None);
+    turn.prompts_sent = 1;
+    codex_spawn(&state, &mut turn);
+    turn.apply(&state, result());
+    let mut rx = state.event_bus.subscribe();
+    // What the dispatcher does once the `codex exec` process exits: the
+    // agent never reported, so it is stopped even though the turn succeeded.
+    assert!(turn.turn_succeeded);
+    turn.finish_children_at_exit(&state, turn.turn_succeeded);
+    let events: Vec<SystemEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(matches!(completions(&events).as_slice(), [(false, Some(reason))] if reason.contains("Codex process exited")));
+    assert!(!turn.inline.has_running());
+}
+
+#[test]
+fn codex_failed_spawn_finishes_the_card_without_a_child() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::Codex, session, None);
+    turn.apply(&state, ExternalEngineEvent::CodexAgentSpawned {
+        call_id: "item_0".into(),
+        thread_ids: Vec::new(),
+        prompt: Some("x".into()),
+        output: "Codex could not spawn the agent.".into(),
+        is_error: true,
+    });
+    let card = &turn.accum.tool_calls[0];
+    assert_eq!(card.name, "Agent");
+    assert_eq!(card_result(&state, session, &card.id), ("Codex could not spawn the agent.".to_string(), true));
+    assert!(!turn.inline.has_running());
+}

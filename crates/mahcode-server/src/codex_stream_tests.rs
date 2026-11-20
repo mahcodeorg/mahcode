@@ -113,3 +113,108 @@ fn ignores_noise() {
     assert!(parse_codex_line("not json").is_empty());
     assert!(parse_codex_line(r#"{"type":"turn.started"}"#).is_empty());
 }
+
+// Collab (multi-agent) lines: JSONL serialization of the items asserted in
+// openai/codex `codex-rs/exec/tests/event_processor_with_json_output.rs`
+// (`collab_spawn_begin_and_end_emit_item_events`, main @ 9f2b874), with
+// UUID thread ids like real `ThreadId`s; wait/close follow the shapes built
+// in `codex-rs/app-server-protocol/src/protocol/event_mapping.rs`.
+const CHILD: &str = "019a6b1e-2f3c-7d4e-8a9b-0c1d2e3f4a5b";
+
+#[test]
+fn collab_spawn_becomes_agent_card_then_child() {
+    let started = parse_codex_line(
+        r#"{"type":"item.started","item":{"id":"item_0","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"thread-parent","receiver_thread_ids":[],"prompt":"draft a plan","agents_states":{},"status":"in_progress"}}"#,
+    );
+    assert_eq!(
+        started,
+        [ExternalEngineEvent::CallStarted {
+            call_id: "item_0".into(),
+            tool_name: "Agent".into(),
+            parameters: json!({ "description": "draft a plan", "prompt": "draft a plan" }),
+            scope: None,
+        }]
+    );
+
+    let completed = parse_codex_line(&format!(
+        r#"{{"type":"item.completed","item":{{"id":"item_0","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"thread-parent","receiver_thread_ids":["{CHILD}"],"prompt":"draft a plan","agents_states":{{"{CHILD}":{{"status":"running","message":null}}}},"status":"completed"}}}}"#
+    ));
+    assert_eq!(completed.len(), 3);
+    assert_eq!(
+        completed[1],
+        ExternalEngineEvent::CodexAgentSpawned {
+            call_id: "item_0".into(),
+            thread_ids: vec![CHILD.into()],
+            prompt: Some("draft a plan".into()),
+            output: format!("Spawned Codex agent {CHILD}"),
+            is_error: false,
+        }
+    );
+    assert_eq!(
+        completed[2],
+        ExternalEngineEvent::CodexAgentsUpdated {
+            states: vec![crate::external_stream::CodexAgentState { thread_id: CHILD.into(), status: "running".into(), message: None }],
+            closed: false,
+        }
+    );
+}
+
+#[test]
+fn failed_collab_spawn_has_no_child() {
+    let events = parse_codex_line(
+        r#"{"type":"item.completed","item":{"id":"item_1","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"p","receiver_thread_ids":[],"prompt":"x","agents_states":{},"status":"failed"}}"#,
+    );
+    assert!(matches!(&events[1], ExternalEngineEvent::CodexAgentSpawned { thread_ids, is_error: true, .. } if thread_ids.is_empty()));
+    assert_eq!(events.len(), 2, "no states to apply");
+}
+
+#[test]
+fn collab_wait_reports_final_messages() {
+    let events = parse_codex_line(&format!(
+        r#"{{"type":"item.completed","item":{{"id":"item_2","type":"collab_tool_call","tool":"wait","sender_thread_id":"p","receiver_thread_ids":["{CHILD}"],"prompt":null,"agents_states":{{"{CHILD}":{{"status":"completed","message":"PLAN READY"}}}},"status":"completed"}}}}"#
+    ));
+    assert!(matches!(&events[0], ExternalEngineEvent::CallStarted { tool_name, parameters, .. }
+        if tool_name == "wait" && parameters == &json!({ "receiver_thread_ids": [CHILD] })));
+    assert_eq!(
+        events[1],
+        ExternalEngineEvent::CallFinished {
+            call_id: "item_2".into(),
+            output: format!("{CHILD}: completed\nPLAN READY"),
+            is_error: false,
+            scope: None,
+        }
+    );
+    assert_eq!(
+        events[2],
+        ExternalEngineEvent::CodexAgentsUpdated {
+            states: vec![crate::external_stream::CodexAgentState {
+                thread_id: CHILD.into(),
+                status: "completed".into(),
+                message: Some("PLAN READY".into()),
+            }],
+            closed: false,
+        }
+    );
+}
+
+#[test]
+fn collab_close_and_send_input_keep_codex_names() {
+    let close = parse_codex_line(&format!(
+        r#"{{"type":"item.completed","item":{{"id":"item_3","type":"collab_tool_call","tool":"close_agent","sender_thread_id":"p","receiver_thread_ids":["{CHILD}"],"prompt":null,"agents_states":{{"{CHILD}":{{"status":"running","message":null}}}},"status":"completed"}}}}"#
+    ));
+    assert!(matches!(&close[0], ExternalEngineEvent::CallStarted { tool_name, .. } if tool_name == "close_agent"));
+    assert!(matches!(&close[2], ExternalEngineEvent::CodexAgentsUpdated { closed: true, .. }));
+
+    let send = parse_codex_line(&format!(
+        r#"{{"type":"item.started","item":{{"id":"item_4","type":"collab_tool_call","tool":"send_input","sender_thread_id":"p","receiver_thread_ids":["{CHILD}"],"prompt":"also add tests","agents_states":{{}},"status":"in_progress"}}}}"#
+    ));
+    assert_eq!(
+        send,
+        [ExternalEngineEvent::CallStarted {
+            call_id: "item_4".into(),
+            tool_name: "send_input".into(),
+            parameters: json!({ "receiver_thread_ids": [CHILD], "prompt": "also add tests" }),
+            scope: None,
+        }]
+    );
+}

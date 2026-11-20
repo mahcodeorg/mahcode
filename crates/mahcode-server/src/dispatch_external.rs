@@ -434,7 +434,7 @@ pub(crate) async fn run_external_turn(
     // Engines report subagents before exiting, so children still unresolved
     // here finished with the turn (or died with a failed one).
     let succeeded_turn = turn.turn_succeeded;
-    turn.finish_children(&state, succeeded_turn, (!succeeded_turn).then_some("Stopped: the parent engine process exited."));
+    turn.finish_children_at_exit(&state, succeeded_turn);
 
     let succeeded = succeeded_turn || had_output || turn.results > 0;
     // Record the model the engine context now runs under, so the next resume

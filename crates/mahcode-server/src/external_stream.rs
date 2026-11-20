@@ -33,6 +33,17 @@ impl ExternalChild {
     }
 }
 
+/// Last known state of one Codex collab agent (`agents_states[thread_id]`).
+/// `status` is Codex's snake_case `CollabAgentStatus` (`pending_init`,
+/// `running`, `interrupted`, `completed`, `errored`, `shutdown`, `not_found`).
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct CodexAgentState {
+    pub thread_id: String,
+    pub status: String,
+    /// Final message (`completed`) or error text (`errored`).
+    pub message: Option<String>,
+}
+
 /// One live usage window from Claude Code's `rate_limit_event`
 /// (`unifiedWindows.<name>`): used fraction (0..1) and reset unix seconds.
 #[derive(Debug, PartialEq, Clone)]
@@ -145,6 +156,22 @@ pub enum ExternalEngineEvent {
         summary: Option<String>,
         /// Raw engine status, e.g. `completed`, `failed`, `killed`.
         status: Option<String>,
+    },
+    /// A Codex `spawn_agent` collab call finished: one child per receiver
+    /// thread id (none when the spawn failed). `output` is the card text.
+    CodexAgentSpawned {
+        call_id: String,
+        thread_ids: Vec<String>,
+        prompt: Option<String>,
+        output: String,
+        is_error: bool,
+    },
+    /// Codex reported child agent states (`agents_states` of a finished
+    /// collab call). `closed` = the call was `close_agent`, so a child still
+    /// reported as working has been shut down by its parent.
+    CodexAgentsUpdated {
+        states: Vec<CodexAgentState>,
+        closed: bool,
     },
 }
 

@@ -1,6 +1,7 @@
 //! Applies parsed engine events to one external-engine turn: transcript
-//! accumulation, tool cards, subagent children (Antigravity transcript-based
-//! and Claude-style inline) and turn accounting.
+//! accumulation, tool cards, subagent children (Antigravity transcript-based,
+//! Claude-style inline and Codex collab agents keyed by thread id) and turn
+//! accounting.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -30,6 +31,8 @@ pub const STEER_MERGE_GRACE: Duration = Duration::from_secs(3);
 /// growth) after which children still running are assumed lost (their
 /// completion was never reported) and stopped, so the turn ends.
 pub const CHILD_STALL_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+const CODEX_EXIT_REASON: &str = "Stopped: the Codex process exited before this agent reported back.";
 
 const CHILD_STALL_REASON: &str = "Stopped: the engine stopped reporting on this subagent.";
 
@@ -166,6 +169,17 @@ impl TurnState {
         self.inline.finish_all(state, success, reason);
     }
 
+    /// Children still running when the engine process has exited. Codex
+    /// shuts its agents down with `codex exec`, so one that never reported is
+    /// stopped, not completed, even when the parent turn succeeded.
+    pub fn finish_children_at_exit(&mut self, state: &AppState, turn_succeeded: bool) {
+        if self.engine == ExternalEngineKind::Codex {
+            self.finish_children(state, false, Some(CODEX_EXIT_REASON));
+        } else {
+            self.finish_children(state, turn_succeeded, (!turn_succeeded).then_some("Stopped: the parent engine process exited."));
+        }
+    }
+
     /// Apply one event. Returns `true` when stdin should be closed now.
     pub fn apply(&mut self, state: &AppState, event: ExternalEngineEvent) -> bool {
         if let ExternalEngineEvent::RateLimit { windows } = event {
@@ -254,7 +268,9 @@ impl TurnState {
                 if self.engine == ExternalEngineKind::ClaudeCode {
                     self.claude_tool_args.insert(call_id.clone(), parameters.clone());
                 }
-                let spawns = is_claude_subagent_tool(&tool_name);
+                // Codex `Agent` cards spawn their children by thread id
+                // (`CodexAgentSpawned`), not by call id.
+                let spawns = self.engine != ExternalEngineKind::Codex && is_claude_subagent_tool(&tool_name);
                 self.accum.tool_started(state, session_id, call_id.clone(), tool_name, parameters.clone());
                 if spawns {
                     self.inline.spawn(state, &call_id, &parameters, None);
@@ -318,6 +334,10 @@ impl TurnState {
                 }
                 self.inline.finish(state, &call_id, success, summary);
             }
+            ExternalEngineEvent::CodexAgentSpawned { call_id, thread_ids, prompt, output, is_error } => {
+                self.codex_agent_spawned(state, call_id, thread_ids, prompt, output, is_error);
+            }
+            ExternalEngineEvent::CodexAgentsUpdated { states, closed } => self.codex_agents_updated(state, states, closed),
             ExternalEngineEvent::ThinkingDelta { delta } => {
                 self.accum.split_after_tools(state, session_id, &delta);
                 self.accum.thinking.push_str(&delta);
@@ -370,6 +390,9 @@ impl TurnState {
             }
             ExternalEngineEvent::CallFinished { call_id, output, is_error, scope } => {
                 Some(ExternalEngineEvent::CallFinished { call_id: scoped(&call_id), output, is_error, scope })
+            }
+            ExternalEngineEvent::CodexAgentSpawned { call_id, thread_ids, prompt, output, is_error } => {
+                Some(ExternalEngineEvent::CodexAgentSpawned { call_id: scoped(&call_id), thread_ids, prompt, output, is_error })
             }
             other => Some(other),
         }

@@ -101,6 +101,27 @@ impl InlineSubagents {
         child_id
     }
 
+    /// Create a child for an engine that names its children itself (`key`,
+    /// e.g. a Codex thread id) rather than by the spawning call; `call_id`
+    /// links the child to its card. The child runs in the background until
+    /// [`Self::finish`] with the same `key`.
+    pub fn spawn_keyed(
+        &mut self,
+        state: &AppState,
+        key: &str,
+        call_id: Option<&str>,
+        child: &ExternalChild,
+        child_id: SessionId,
+    ) -> SessionId {
+        if let Some(existing) = self.child_of(key) {
+            return existing;
+        }
+        start_child_session(state, self.parent, child_id, child, None, None, call_id);
+        let accum = TurnAccum::default();
+        self.children.insert(key.to_string(), InlineChild { child_id, parent: self.parent, accum, background: true, task_id: None });
+        child_id
+    }
+
     /// The child runs in the background (as engine task `task_id`, when
     /// known); its tool result is only a receipt.
     pub fn mark_background(&mut self, call_id: &str, task_id: Option<String>) {

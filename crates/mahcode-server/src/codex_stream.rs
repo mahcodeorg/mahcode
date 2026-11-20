@@ -4,7 +4,8 @@
 //! - `{"type":"thread.started","thread_id":…}` — conversation id.
 //! - `{"type":"item.started"|"item.updated"|"item.completed","item":{"id":"item_0","type":…}}`
 //!   where `item.type` is `agent_message`, `reasoning`, `command_execution`,
-//!   `file_change`, `mcp_tool_call`, `web_search`, `todo_list` or `error`.
+//!   `file_change`, `mcp_tool_call`, `collab_tool_call` (subagents, see
+//!   [`crate::codex_collab`]), `web_search`, `todo_list` or `error`.
 //!   Text items arrive whole on `item.completed` (no partial deltas).
 //! - `{"type":"turn.completed","usage":{…}}` / `{"type":"turn.failed","error":{"message":…}}`.
 //!
@@ -134,6 +135,7 @@ fn parse_item(phase: &str, item: &Value) -> Vec<ExternalEngineEvent> {
     match str_field(item, "type").unwrap_or("") {
         "agent_message" if phase == "item.completed" => text_event(item, false),
         "reasoning" if phase == "item.completed" => text_event(item, true),
+        "collab_tool_call" => crate::codex_collab::parse_collab(phase, item),
         "error" => vec![ExternalEngineEvent::ContentDelta {
             delta: format!("\n\n> Codex: {}\n", str_field(item, "message").unwrap_or("error")),
         }],
