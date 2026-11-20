@@ -18,6 +18,52 @@ struct ModelInfo {
     id: String,
 }
 
+/// Triggers `POST /api/models/refresh` and then fetches the updated `GET /api/models` catalog.
+async fn fetch_refreshed_models(
+    client: &reqwest::Client,
+    base_url: &str,
+) -> Result<Vec<ModelSummary>, String> {
+    let refresh_url = format!("{base_url}/api/models/refresh");
+    let models_url = format!("{base_url}/api/models");
+    let res = client
+        .post(&refresh_url)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("daemon returned status {}", res.status()));
+    }
+    let models = crate::handlers::get_json::<Vec<crate::handlers::ModelApiInfo>>(client, &models_url)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(models
+        .into_iter()
+        .map(|m| ModelSummary {
+            id: m.id,
+            provider: m.provider,
+            name: m.name,
+            context_window_tokens: m.context_window_tokens,
+        })
+        .collect())
+}
+
+/// Spawns the startup background `POST /api/models/refresh` followed by `GET /api/models`,
+/// returning a receiver that yields the refreshed catalog once discovery completes.
+pub(super) fn spawn_startup_model_refresh(
+    client: &reqwest::Client,
+    base_url: &str,
+) -> tokio::sync::mpsc::UnboundedReceiver<Vec<ModelSummary>> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let client = client.clone();
+    let base_url = base_url.to_string();
+    tokio::spawn(async move {
+        if let Ok(models) = fetch_refreshed_models(&client, &base_url).await {
+            let _ = tx.send(models);
+        }
+    });
+    rx
+}
+
 /// Dispatches a background request to the daemon to refresh CLI providers and models.
 pub(super) fn dispatch_provider_refresh(
     app: &mut App,
@@ -33,40 +79,7 @@ pub(super) fn dispatch_provider_refresh(
     let base_url = base_url.to_string();
     let tx = tx.clone();
     tokio::spawn(async move {
-        let refresh_url = format!("{base_url}/api/models/refresh");
-        let models_url = format!("{base_url}/api/models");
-        match client.post(&refresh_url).send().await {
-            Ok(res) if res.status().is_success() => {
-                match crate::handlers::get_json::<Vec<crate::handlers::ModelApiInfo>>(
-                    &client,
-                    &models_url,
-                )
-                .await
-                {
-                    Ok(models) => {
-                        let summaries = models
-                            .into_iter()
-                            .map(|m| ModelSummary {
-                                id: m.id,
-                                provider: m.provider,
-                                name: m.name,
-                                context_window_tokens: m.context_window_tokens,
-                            })
-                            .collect::<Vec<_>>();
-                        let _ = tx.send(Ok(summaries));
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Err(e.to_string()));
-                    }
-                }
-            }
-            Ok(res) => {
-                let _ = tx.send(Err(format!("daemon returned status {}", res.status())));
-            }
-            Err(e) => {
-                let _ = tx.send(Err(e.to_string()));
-            }
-        }
+        let _ = tx.send(fetch_refreshed_models(&client, &base_url).await);
     });
 }
 
@@ -104,6 +117,32 @@ pub(super) fn apply_session_model(app: &mut App, saved: Option<&str>, default: O
         .and_then(|id| find_available_model(&app.available_models, id))
         .map(|model| mahcode_tui::widgets::input::format_model_label(&model.provider, &model.name))
         .unwrap_or_default();
+}
+
+/// Silently populates `app.available_models` when startup model discovery completes
+/// and re-evaluates the displayed model unless the user or server already overrode it.
+pub(super) fn apply_startup_model_catalog(
+    app: &mut App,
+    models: Vec<ModelSummary>,
+    model_override: Option<&str>,
+    default_model: Option<&str>,
+    saved_model: Option<&str>,
+    model_overridden: bool,
+) {
+    app.available_models = models;
+    let configured_default =
+        default_model.filter(|id| find_available_model(&app.available_models, id).is_some());
+    if model_overridden {
+        app.configured_default_model = configured_default.map(str::to_string);
+        if let Some(active_id) = app.active_model.as_deref()
+            && let Some(model) = find_available_model(&app.available_models, active_id)
+        {
+            app.input.model_label =
+                mahcode_tui::widgets::input::format_model_label(&model.provider, &model.name);
+        }
+    } else {
+        apply_session_model(app, model_override.or(saved_model), configured_default);
+    }
 }
 
 /// Refresh discovered models before the CLI selects or submits a model.

@@ -103,13 +103,32 @@ export function SessionView({
   const { state } = session;
   const [model, setModel] = useState<string | null>(() => pickDefaultModel(record, models, server.id));
   const [userPicked, setUserPicked] = useState(false);
+  const lastRecordModelRef = useRef<string | null>(record?.selected_model ?? null);
+  const prevSessionIdRef = useRef(sessionId);
 
-  // Late-arriving session record / model catalog can refine the default.
+  // Sync model on session switch, external record.selected_model changes, or late-arriving catalog.
   useEffect(() => {
+    if (prevSessionIdRef.current !== sessionId) {
+      prevSessionIdRef.current = sessionId;
+      lastRecordModelRef.current = record?.selected_model ?? null;
+      setUserPicked(false);
+      setModel(pickDefaultModel(record, models, server.id));
+      return;
+    }
+
+    const recordModel = record?.selected_model ?? null;
+    if (recordModel !== lastRecordModelRef.current) {
+      lastRecordModelRef.current = recordModel;
+      if (recordModel) {
+        setModel(recordModel);
+        return;
+      }
+    }
+
     if (userPicked) return;
     const next = pickDefaultModel(record, models, server.id);
     if (next) setModel(next);
-  }, [record, models, server.id, userPicked]);
+  }, [sessionId, record, models, server.id, userPicked]);
 
   const changeModel = useCallback(
     (id: string) => {

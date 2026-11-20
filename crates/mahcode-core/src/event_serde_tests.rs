@@ -257,3 +257,36 @@ fn system_event_is_hashable_and_copyable_ids() {
         other => panic!("unexpected variant: {other:?}"),
     }
 }
+
+
+#[test]
+fn session_model_changed_serde_roundtrip() {
+    let session_id = SessionId::new();
+    for selected_model in [Some("provider/model".to_string()), None] {
+        let event = SystemEvent::SessionModelChanged {
+            session_id,
+            selected_model: selected_model.clone(),
+        };
+        let encoded = serde_json::to_value(&event).expect("event serializes");
+        assert_eq!(encoded["type"], json!("session_model_changed"));
+        assert_eq!(encoded["session_id"], json!(session_id.to_string()));
+        assert_eq!(encoded["selected_model"], json!(selected_model));
+
+        let decoded: SystemEvent =
+            serde_json::from_value(encoded).expect("event deserializes");
+        assert_eq!(decoded, event);
+    }
+
+    let without_field: SystemEvent = serde_json::from_value(json!({
+        "type": "session_model_changed",
+        "session_id": session_id.to_string(),
+    }))
+    .expect("missing selected_model defaults to None");
+    assert_eq!(
+        without_field,
+        SystemEvent::SessionModelChanged {
+            session_id,
+            selected_model: None,
+        }
+    );
+}

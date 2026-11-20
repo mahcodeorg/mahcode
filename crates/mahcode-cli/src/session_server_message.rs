@@ -1,9 +1,12 @@
 //! Inbound server WebSocket message processing for the TUI event loop.
 
+use std::collections::HashMap;
+
 use mahcode_core::{SessionId, SystemEvent};
 use mahcode_tui::{App, McpStatusRow, TuiWsSender, WsServerMessage};
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::quota::QuotaPoller;
 use super::session_catalog::{self, RefreshResult};
 use super::session_switch::{self, HistoryLoadKind, HistoryLoadResult};
 use super::skill_refresh::SkillRefreshWorker;
@@ -20,6 +23,10 @@ pub(crate) struct ServerMessageContext<'a> {
     pub(crate) skill_refresh: &'a mut SkillRefreshWorker,
     pub(crate) mcp_tx: &'a UnboundedSender<(SessionId, Vec<McpStatusRow>)>,
     pub(crate) child_history: &'a mut ChildHistoryWorker,
+    pub(crate) pending_model_selections: &'a mut HashMap<SessionId, String>,
+    pub(crate) quota_poller: &'a mut QuotaPoller,
+    pub(crate) active_session_saved_model: &'a mut Option<String>,
+    pub(crate) active_session_model_overridden: &'a mut bool,
 }
 
 pub(crate) fn process_server_message(ctx: &mut ServerMessageContext<'_>, msg: WsServerMessage) {
@@ -29,6 +36,13 @@ pub(crate) fn process_server_message(ctx: &mut ServerMessageContext<'_>, msg: Ws
             child_session_id,
             ..
         }) => Some((*parent_session_id, *child_session_id)),
+        _ => None,
+    };
+    let model_changed = match &msg {
+        WsServerMessage::Event(SystemEvent::SessionModelChanged {
+            session_id,
+            selected_model,
+        }) => Some((*session_id, selected_model.clone())),
         _ => None,
     };
     // Subscribe is the server's completion-report delivery
@@ -70,6 +84,14 @@ pub(crate) fn process_server_message(ctx: &mut ServerMessageContext<'_>, msg: Ws
         );
     }
     ctx.app.handle_server_message(msg, ctx.sender);
+    if let Some((session_id, selected_model)) = model_changed {
+        ctx.pending_model_selections.remove(&session_id);
+        if ctx.app.active_session_id == Some(session_id) {
+            *ctx.active_session_saved_model = selected_model;
+            *ctx.active_session_model_overridden = true;
+            ctx.quota_poller.sync(ctx.app, true);
+        }
+    }
     if let Some((parent_id, child_id)) = completed_child
         && ctx.app.active_session_id == Some(parent_id)
         && subagent_history::selected_child(ctx.app) == Some(child_id)

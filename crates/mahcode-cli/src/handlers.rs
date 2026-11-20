@@ -71,7 +71,8 @@ mod model_discovery;
 #[path = "quota.rs"]
 mod quota;
 use model_discovery::{
-    apply_session_model, dispatch_provider_refresh, refresh_model_catalog, validate_model_override,
+    apply_session_model, apply_startup_model_catalog, dispatch_provider_refresh,
+    refresh_model_catalog, spawn_startup_model_refresh, validate_model_override,
 };
 #[path = "session_catalog.rs"]
 mod session_catalog;
@@ -268,12 +269,7 @@ pub async fn handle_tui(
         .build()
         .map_err(|e| CliError::Daemon(format!("failed to build HTTP client: {e}")))?;
 
-    let bg_base = base_url.clone();
-    let bg_client = http_client.clone();
-    tokio::spawn(async move {
-        let url = format!("{bg_base}/api/models/refresh");
-        let _ = bg_client.post(&url).send().await;
-    });
+    let mut startup_models_rx = spawn_startup_model_refresh(&http_client, &base_url);
     validate_model_override(&base_url, config.model_override.as_deref()).await?;
 
     // When no session was requested on the command line, resume the most
@@ -384,6 +380,8 @@ pub async fn handle_tui(
         }
     }
 
+    let mut active_session_saved_model = session_rec_res.ok().and_then(|record| record.selected_model);
+    let mut active_session_model_overridden = false;
     if let Ok(models) = models_res {
         app.available_models = models
             .into_iter()
@@ -397,10 +395,12 @@ pub async fn handle_tui(
         let configured_default = config
             .selected_model()
             .filter(|id| app.available_models.iter().any(|model| model.id == *id));
-        let saved_model = session_rec_res.ok().and_then(|record| record.selected_model);
         apply_session_model(
             &mut app,
-            config.model_override.as_deref().or(saved_model.as_deref()),
+            config
+                .model_override
+                .as_deref()
+                .or(active_session_saved_model.as_deref()),
             configured_default,
         );
     }
@@ -625,6 +625,10 @@ pub async fn handle_tui(
                     }
 
                     if let Some((model_session, model_id)) = app.pending_model_update.take() {
+                        if app.active_session_id == Some(model_session) {
+                            active_session_saved_model = Some(model_id.clone());
+                            active_session_model_overridden = true;
+                        }
                         pending_model_selections.insert(model_session, model_id.clone());
                         let _ = model_update_tx.send((model_session, model_id));
                     }
@@ -736,6 +740,10 @@ pub async fn handle_tui(
                         skill_refresh: &mut skill_refresh,
                         mcp_tx: &mcp_tx,
                         child_history: &mut child_history,
+                        pending_model_selections: &mut pending_model_selections,
+                        quota_poller: &mut quota_poller,
+                        active_session_saved_model: &mut active_session_saved_model,
+                        active_session_model_overridden: &mut active_session_model_overridden,
                     };
                     process_server_message(&mut ctx, msg);
                     while let Ok(next_msg) = client.try_next() {
@@ -825,6 +833,8 @@ pub async fn handle_tui(
                             .get(&new_id)
                             .map(String::as_str)
                             .or(session.selected_model.as_deref());
+                        active_session_saved_model = saved_model.map(str::to_string);
+                        active_session_model_overridden = pending_model_selections.contains_key(&new_id);
                         apply_session_model(
                             &mut app,
                             config.model_override.as_deref().or(saved_model),
@@ -834,6 +844,18 @@ pub async fn handle_tui(
                     }
                     dirty = true;
                 }
+            },
+            Some(models) = startup_models_rx.recv() => {
+                apply_startup_model_catalog(
+                    &mut app,
+                    models,
+                    config.model_override.as_deref(),
+                    config.selected_model(),
+                    active_session_saved_model.as_deref(),
+                    active_session_model_overridden,
+                );
+                quota_poller.sync(&mut app, true);
+                dirty = true;
             },
             Some(result) = model_update_result_rx.recv() => {
                 if let Err(message) = result {

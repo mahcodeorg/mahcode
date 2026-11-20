@@ -12,6 +12,7 @@ const LIST_EVENTS = new Set<string>([
   'session_renamed',
   'session_status_changed',
   'session_metadata_changed',
+  'session_model_changed',
   'session_deleted',
 ]);
 

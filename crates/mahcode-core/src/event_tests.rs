@@ -140,6 +140,10 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             session_id,
             title: "A short title".to_string(),
         },
+        SystemEvent::SessionModelChanged {
+            session_id,
+            selected_model: Some("provider/model".to_string()),
+        },
         SystemEvent::ProcessStarted {
             session_id,
             process: crate::BackgroundProcess::native(session_id, "npm run dev"),

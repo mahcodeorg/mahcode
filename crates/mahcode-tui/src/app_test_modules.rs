@@ -1,6 +1,9 @@
 #[path = "app_tests.rs"]
 mod app_tests;
 
+#[path = "app_events_tests.rs"]
+mod app_events_tests;
+
 #[path = "app_question_tests.rs"]
 mod app_question_tests;
 

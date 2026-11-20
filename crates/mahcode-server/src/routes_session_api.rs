@@ -355,6 +355,14 @@ pub async fn send_message(
             .db
             .update_session_inherited_model(&session_id, &model)?;
     }
+    if explicitly_selected_model || session.selected_model.as_deref() != Some(model.as_str()) {
+        let _ = state
+            .event_bus
+            .publish(mahcode_core::SystemEvent::SessionModelChanged {
+                session_id,
+                selected_model: Some(model.clone()),
+            });
+    }
     if !state
         .db
         .reserve_api_message_request(&session_id, message_id, &payload.content)?

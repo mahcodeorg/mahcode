@@ -295,6 +295,7 @@ export type SystemEvent =
   | { type: 'turn_completed'; session_id: Uuid; duration_ms: number }
   | { type: 'session_idle'; session_id: Uuid }
   | { type: 'session_renamed'; session_id: Uuid; title: string }
+  | { type: 'session_model_changed'; session_id: Uuid; selected_model: string | null }
   | {
       type: 'session_metadata_changed';
       session_id: Uuid;

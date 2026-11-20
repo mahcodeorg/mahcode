@@ -302,3 +302,81 @@ async fn delete_removes_a_stale_running_row_without_a_runner() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert!(harness.db.get_session(&session_id).unwrap().is_none());
 }
+
+#[tokio::test]
+async fn patch_selected_model_emits_session_model_changed_event() {
+    let models = std::collections::BTreeMap::from([(
+        "openai/test-model".to_string(),
+        crate::routes::ConfiguredModel {
+            name: Some("Test model".to_string()),
+            context_window_tokens: None,
+        },
+    )]);
+    let harness = harness_with_models(models).await;
+    let project_id = seed_project(&harness.router, "/tmp/patch-model", "Model").await;
+    let id = create_session(&harness, &project_id, None).await;
+    let session_id = SessionId::from_str(&id).unwrap();
+    let mut rx = harness.state.event_bus.subscribe();
+
+    let updated = patch(&harness, &id, json!({ "selected_model": "openai/test-model" })).await;
+    assert_eq!(updated["selected_model"], "openai/test-model");
+
+    let events = drain(&mut rx);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        SystemEvent::SessionModelChanged {
+            session_id: sid,
+            selected_model: Some(model),
+        } if *sid == session_id && model == "openai/test-model"
+    )));
+}
+
+#[tokio::test]
+async fn send_message_with_model_emits_session_model_changed_event() {
+    let models = std::collections::BTreeMap::from([(
+        "openai/test-model".to_string(),
+        crate::routes::ConfiguredModel {
+            name: Some("Test model".to_string()),
+            context_window_tokens: None,
+        },
+    )]);
+    let harness = harness_with_models(models).await;
+    let project_id = seed_project(&harness.router, "/tmp/send-model", "SendModel").await;
+    let id = create_session(&harness, &project_id, None).await;
+    let session_id = SessionId::from_str(&id).unwrap();
+    let mut rx = harness.state.event_bus.subscribe();
+    let api_router = crate::routes::build_router_with_api_security(
+        harness.state.clone(),
+        Some("test-bearer-token".into()),
+        false,
+    );
+
+    let response = api_router
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/v1/sessions/{id}/messages"))
+                .header(CONTENT_TYPE, "application/json")
+                .header(axum::http::header::AUTHORIZATION, "Bearer test-bearer-token")
+                .body(Body::from(
+                    json!({ "content": "hello", "model": "openai/test-model" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    assert!(
+        status == StatusCode::ACCEPTED || status == StatusCode::OK,
+        "unexpected status: {status}"
+    );
+
+    let events = drain(&mut rx);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        SystemEvent::SessionModelChanged {
+            session_id: sid,
+            selected_model: Some(model),
+        } if *sid == session_id && model == "openai/test-model"
+    )));
+}

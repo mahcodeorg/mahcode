@@ -278,6 +278,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::SessionRenamed { .. }
                                     | SystemEvent::SessionStatusChanged { .. }
                                     | SystemEvent::SessionMetadataChanged { .. }
+                                    | SystemEvent::SessionModelChanged { .. }
                                     | SystemEvent::SessionDeleted { .. }
                                     | SystemEvent::AutomationUpdated { .. }
                                     | SystemEvent::AutomationRun { .. }
@@ -384,6 +385,7 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
         | SystemEvent::SessionMetadataChanged { session_id, .. }
+        | SystemEvent::SessionModelChanged { session_id, .. }
         | SystemEvent::SessionDeleted { session_id }
         | SystemEvent::SessionStatusChanged { session_id, .. }
         | SystemEvent::ProcessStarted { session_id, .. }

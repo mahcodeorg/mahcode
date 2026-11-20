@@ -463,6 +463,13 @@ async fn session_model_patch_persists_only_explicitly_configured_models() {
     )
     .await;
     assert_eq!(updated["selected_model"], "openai/gpt-4o");
+    assert!(matches!(
+        events.recv().await.unwrap(),
+        mahcode_core::SystemEvent::SessionModelChanged {
+            session_id: actual,
+            selected_model: Some(ref model),
+        } if actual.to_string() == session_id && model == "openai/gpt-4o"
+    ));
     assert!(matches!(events.recv().await.unwrap(), mahcode_core::SystemEvent::ProjectCompactionSettings {
         session_id: actual,
         session_model_context_window: Some(128_000),

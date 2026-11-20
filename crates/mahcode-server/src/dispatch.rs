@@ -389,6 +389,12 @@ pub(crate) async fn dispatch_turn_locked(
         let selected_model = requested_model;
         if let Some(ref m) = selected_model {
             let _ = state.db.update_session_selected_model(&session_id, Some(m));
+            if session_record.selected_model.as_deref() != Some(m.as_str()) {
+                let _ = state.event_bus.publish(SystemEvent::SessionModelChanged {
+                    session_id,
+                    selected_model: Some(m.clone()),
+                });
+            }
         }
         if needs_auto_title {
             crate::session_titler::spawn_auto_title_task(
@@ -421,6 +427,12 @@ pub(crate) async fn dispatch_turn_locked(
     let selected_model_id = match resolve_configured_model(&state, requested_model.as_deref()) {
         Ok(id) => {
             let _ = state.db.update_session_selected_model(&session_id, Some(&id));
+            if session_record.selected_model.as_deref() != Some(id.as_str()) {
+                let _ = state.event_bus.publish(SystemEvent::SessionModelChanged {
+                    session_id,
+                    selected_model: Some(id.clone()),
+                });
+            }
             id
         }
         Err(error) => {

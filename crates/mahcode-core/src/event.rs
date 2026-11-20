@@ -304,6 +304,14 @@ pub enum SystemEvent {
         /// When the session was archived, or `None` when not archived.
         archived_at: Option<DateTime<Utc>>,
     },
+    /// A session's selected model changed.
+    SessionModelChanged {
+        /// Session whose selected model changed.
+        session_id: SessionId,
+        /// New selected model id, if any.
+        #[serde(default)]
+        selected_model: Option<String>,
+    },
     /// A session was permanently deleted; clients drop it from lists.
     SessionDeleted {
         /// Deleted session.

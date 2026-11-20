@@ -172,6 +172,12 @@ async fn batch_draining_server_messages_updates_app_state() {
         SkillRefreshWorker::start(http_client.clone(), "http://127.0.0.1:4040".to_string());
     let mut child_history =
         ChildHistoryWorker::new(http_client.clone(), "http://127.0.0.1:4040".to_string());
+    let mut pending_model_selections = std::collections::HashMap::new();
+    let (quota_tx, _quota_rx) = mpsc::unbounded_channel();
+    let mut quota_poller =
+        super::quota::QuotaPoller::new(quota_tx, http_client.clone(), "http://127.0.0.1:4040".to_string());
+    let mut active_session_saved_model = None;
+    let mut active_session_model_overridden = false;
 
     let mut ctx = ServerMessageContext {
         app: &mut app,
@@ -184,6 +190,10 @@ async fn batch_draining_server_messages_updates_app_state() {
         skill_refresh: &mut skill_refresh,
         mcp_tx: &mcp_tx,
         child_history: &mut child_history,
+        pending_model_selections: &mut pending_model_selections,
+        quota_poller: &mut quota_poller,
+        active_session_saved_model: &mut active_session_saved_model,
+        active_session_model_overridden: &mut active_session_model_overridden,
     };
 
     // Receive first message and batch-drain the rest

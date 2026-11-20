@@ -5,6 +5,13 @@ use crate::modals::{PermissionPromptState, QuestionOption, QuestionState, TuiMod
 use crate::widgets::{ThinkingState, ToolCardState};
 use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
 
+/// Returns the base model ID before any `#variant` or `:variant` suffix.
+fn base_model_id(id: &str) -> &str {
+    id.split_once('#')
+        .or_else(|| id.split_once(':'))
+        .map_or(id, |(base, _)| base)
+}
+
 /// The session that `event` is about, if any. Mirrors the server-side
 /// routing in `mahcode_server::ws::event_session_id` so the TUI only applies
 /// events to its active session.
@@ -29,6 +36,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::SessionRenamed { session_id, .. }
         | SystemEvent::SessionCreated { session_id }
         | SystemEvent::SessionMetadataChanged { session_id, .. }
+        | SystemEvent::SessionModelChanged { session_id, .. }
         | SystemEvent::SessionDeleted { session_id }
         | SystemEvent::SessionStatusChanged { session_id, .. }
         | SystemEvent::ProcessStarted { session_id, .. }
@@ -549,6 +557,33 @@ impl App {
                                 kind: Some(kind),
                                 duration: None,
                             });
+                        }
+                    }
+                    SystemEvent::SessionModelChanged {
+                        selected_model, ..
+                    } => {
+                        if let Some(model_id) = selected_model {
+                            self.active_model = Some(model_id.clone());
+                            let base = base_model_id(&model_id);
+                            let found = self
+                                .available_models
+                                .iter()
+                                .find(|m| m.id == model_id)
+                                .or_else(|| {
+                                    self.available_models
+                                        .iter()
+                                        .find(|m| base_model_id(&m.id) == base)
+                                });
+                            self.input.model_label = if let Some(m) = found {
+                                crate::widgets::input::format_model_label(&m.provider, &m.name)
+                            } else if let Some((provider, name)) = model_id.split_once('/') {
+                                crate::widgets::input::format_model_label(provider, name)
+                            } else {
+                                model_id
+                            };
+                        } else {
+                            self.active_model = None;
+                            self.input.model_label.clear();
                         }
                     }
                     _ => {}

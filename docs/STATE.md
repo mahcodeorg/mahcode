@@ -1,9 +1,9 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.17 delivered (2026-11-20). Project-scoped interactive GUI terminal overlay (`mahcode-server` PTY manager + SQLite 200-line history persistence + relay WebSocket forwarding + `xterm.js` Quake-style top-down overlay in `frontend/`).
-**Working tree:** clean on `main` (Phase 12 Unit 17).
-**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm run typecheck`, `npm test` (75 files / 571 tests), `npm run build` pass · all touched `.rs` files < 1,000 lines.
-**Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`); daemon restarted; Android APK (`SM-S928B`) and macOS thin client (`/Applications/mahcode.app`) rebuilt and re-signed with the latest frontend.
+**Current Status:** Phase 12 — Unit 12.18 delivered (2026-11-20). Real-time GUI ↔ TUI model synchronization (`SystemEvent::SessionModelChanged`) and TUI startup background model discovery.
+**Working tree:** clean on `main` (Phase 12 Unit 18).
+**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` pass · `cargo clippy --workspace -- -D warnings` zero warnings · frontend `npm run typecheck`, `npm test` (75 files / 574 tests) pass · all touched `.rs` files < 1,000 lines.
+**Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
 
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.18 — Real-time GUI ↔ TUI model sync & startup TUI model discovery
+- `mahcode-core` & `mahcode-server`: added `SystemEvent::SessionModelChanged { session_id, selected_model }` (`event.rs`, `ws.rs`), emitted from `PATCH /api/sessions/{id}` (`routes.rs`), `POST /api/sessions/{id}/messages` (`routes_session_api.rs`), and `dispatch_turn_locked` (`dispatch.rs`) whenever a session's `selected_model` changes.
+- `mahcode-tui` & `mahcode-cli`: handled `SystemEvent::SessionModelChanged` in `app_events.rs` and `session_server_message.rs` to update `active_model`, `input.model_label` (preserving external/unknown model IDs instead of falling back to favorites), and quota polling. Wired startup `POST /api/models/refresh` → `GET /api/models` via `spawn_startup_model_refresh` / `apply_startup_model_catalog` (`model_discovery.rs`, `handlers.rs`) so TUI populates `available_models` and re-evaluates the session model as soon as discovery finishes.
+- `frontend/`: subscribed to `session_model_changed` in `useWorkspaceData.ts` / `sessionListEvents.ts` and updated `SessionView.tsx` so external `record.selected_model` changes sync into the active picker even after `userPicked` is set.
 
 ### Unit 12.17 — Project-scoped interactive GUI terminal + SQLite history + Relay WS
 - `mahcode-server`: added `portable-pty` PTY manager (`terminals.rs`, `terminals_tests.rs`) with 2 MiB ring buffer, login shell (`-l`), live broadcast streaming, opt-in disk logs, and SQLite `project_terminals` persistence (`db_terminals.rs`, `db.rs`) capped at 200 lines / 64 KiB (`ON DELETE CASCADE` + `kill_for_project` on project deletion). Added REST/WS routes (`routes_terminals.rs`, `routes_terminals_tests.rs`) and relay WS forwarding + binary support (`relay_client/session.rs`, `relay_client/proxy_ws.rs`).

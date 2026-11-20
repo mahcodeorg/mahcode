@@ -55,6 +55,40 @@ describe('applySessionListEvent', () => {
     expect(applySessionListEvent(list, { type: 'session_created', session_id: 'x' }, NOW).refresh).toBe(true);
   });
 
+  it('applies model changes without reordering or recreating unrelated items', () => {
+    const { sessions, refresh } = applySessionListEvent(
+      list,
+      { type: 'session_model_changed', session_id: 'b', selected_model: 'openai/gpt-5' },
+      NOW,
+    );
+    expect(refresh).toBe(false);
+    expect(sessions.map((s) => s.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(sessions[1]!.selected_model).toBe('openai/gpt-5');
+    expect(sessions[0]).toBe(list[0]);
+    expect(sessions[2]).toBe(list[2]);
+  });
+
+  it('clears selected_model when session_model_changed has null', () => {
+    const withModel = [session('a', { selected_model: 'anthropic/claude-4' }), session('b')];
+    const { sessions, refresh } = applySessionListEvent(
+      withModel,
+      { type: 'session_model_changed', session_id: 'a', selected_model: null },
+      NOW,
+    );
+    expect(refresh).toBe(false);
+    expect(sessions[0]!.selected_model).toBeNull();
+    expect(sessions[1]).toBe(withModel[1]);
+  });
+
+  it('requests a refresh for model change on an unknown session', () => {
+    const update = applySessionListEvent(
+      list,
+      { type: 'session_model_changed', session_id: 'zz', selected_model: 'openai/gpt-5' },
+      NOW,
+    );
+    expect(update).toEqual({ sessions: list, refresh: true });
+  });
+
   it('leaves the list untouched for unrelated events', () => {
     const update = applySessionListEvent(list, { type: 'session_idle', session_id: 'a' }, NOW);
     expect(update.sessions).toBe(list);
