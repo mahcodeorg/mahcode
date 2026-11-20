@@ -16,7 +16,7 @@ service:
   port: 4040
 
 ingress:
-  enabled: true
+  enabled: false
   host: mahcode.example.com
   tls:
     secretName: mahcode-tls
