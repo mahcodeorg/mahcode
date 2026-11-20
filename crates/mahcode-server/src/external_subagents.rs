@@ -11,12 +11,15 @@
 //! 3. Tails each running child's on-disk transcript and republishes its steps
 //!    as live child-session events (tool cards, content, thinking).
 //! 4. Detects completion from the parent's transcript ("Subagent <id> has
-//!    gone idle") and publishes [`SystemEvent::SubagentCompleted`].
+//!    gone idle", or a child `send_message` followed by the child going
+//!    quiet for [`MESSAGE_SETTLE`]) and publishes
+//!    [`SystemEvent::SubagentCompleted`].
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use mahcode_core::{MessageId, Session, SessionId, SessionStatus, SystemEvent};
 
@@ -79,15 +82,37 @@ impl TranscriptTail {
     }
 }
 
-/// `(child conversation id, last response)` from an engine idle notice or
-/// inter-agent `send_message` delivery in the parent transcript.
-pub fn parse_idle_notice(content: &str) -> Vec<(String, String)> {
+/// A report about an engine child found in a parent `SYSTEM_MESSAGE` step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParentNotice {
+    /// "Subagent <id> has gone idle": the child finished its work.
+    Idle { id: String, summary: String },
+    /// `[Message] sender=<id> content=...`: a `send_message` from the child.
+    /// It may be a progress update, so it does not end the child by itself.
+    Message { id: String, content: String },
+}
+
+/// Every child idle notice and child `send_message` delivery in `content`.
+pub fn parse_parent_notices(content: &str) -> Vec<ParentNotice> {
+    let mut found = parse_idle_notices(content);
+    found.extend(parse_message_notices(content));
+    found
+}
+
+/// Text after `marker` in `segment`, without a trailing `</SYSTEM_MESSAGE>`.
+fn field_text(segment: &str, marker: &str) -> String {
+    segment
+        .find(marker)
+        .map(|i| segment[i + marker.len()..].trim())
+        .unwrap_or("")
+        .trim_end_matches("</SYSTEM_MESSAGE>")
+        .trim()
+        .to_string()
+}
+
+fn parse_idle_notices(content: &str) -> Vec<ParentNotice> {
     const MARKER: &str = "Subagent ";
     const IDLE: &str = " has gone idle.";
-    const RESPONSE: &str = "most recent response:";
-    const MSG_MARKER: &str = "[Message] ";
-    const SENDER: &str = "sender=";
-    const MSG_CONTENT: &str = "content=";
     let mut found = Vec::new();
     let mut rest = content;
     while let Some(start) = rest.find(MARKER) {
@@ -95,40 +120,34 @@ pub fn parse_idle_notice(content: &str) -> Vec<(String, String)> {
         let Some(end) = after.find(IDLE) else { break };
         let id = after[..end].trim();
         let tail = &after[end + IDLE.len()..];
-        let next = tail.find(MARKER).unwrap_or(tail.len());
-        let segment = &tail[..next];
-        let summary = segment
-            .find(RESPONSE)
-            .map(|i| segment[i + RESPONSE.len()..].trim())
-            .unwrap_or("")
-            .trim_end_matches("</SYSTEM_MESSAGE>")
-            .trim()
-            .to_string();
+        let segment = &tail[..tail.find(MARKER).unwrap_or(tail.len())];
         if uuid::Uuid::parse_str(id).is_ok() {
-            found.push((id.to_string(), summary));
+            let summary = field_text(segment, "most recent response:");
+            found.push(ParentNotice::Idle { id: id.to_string(), summary });
         }
         rest = tail;
     }
-    let mut msg_rest = content;
-    while let Some(start) = msg_rest.find(MSG_MARKER) {
-        let after = &msg_rest[start + MSG_MARKER.len()..];
+    found
+}
+
+fn parse_message_notices(content: &str) -> Vec<ParentNotice> {
+    const MSG_MARKER: &str = "[Message] ";
+    const SENDER: &str = "sender=";
+    let mut found = Vec::new();
+    let mut rest = content;
+    while let Some(start) = rest.find(MSG_MARKER) {
+        let after = &rest[start + MSG_MARKER.len()..];
         let next = after.find(MSG_MARKER).unwrap_or(after.len());
         let segment = &after[..next];
-        if let Some(sender_pos) = segment.find(SENDER) {
-            let after_sender = &segment[sender_pos + SENDER.len()..];
-            let id = after_sender.split_whitespace().next().unwrap_or("");
-            if uuid::Uuid::parse_str(id).is_ok() {
-                let summary = segment
-                    .find(MSG_CONTENT)
-                    .map(|i| segment[i + MSG_CONTENT.len()..].trim())
-                    .unwrap_or("")
-                    .trim_end_matches("</SYSTEM_MESSAGE>")
-                    .trim()
-                    .to_string();
-                found.push((id.to_string(), summary));
-            }
+        let sender = segment
+            .find(SENDER)
+            .and_then(|pos| segment[pos + SENDER.len()..].split_whitespace().next())
+            .filter(|id| uuid::Uuid::parse_str(id).is_ok());
+        if let Some(id) = sender {
+            let content = field_text(segment, "content=");
+            found.push(ParentNotice::Message { id: id.to_string(), content });
         }
-        msg_rest = &after[next..];
+        rest = &after[next..];
     }
     found
 }
@@ -189,7 +208,75 @@ struct RunningChild {
     conversation_id: String,
     tail: TranscriptTail,
     message_id: MessageId,
+    /// Latest `send_message` content from the child (summary candidate).
+    last_message: Option<String>,
+    /// When the latest `send_message` from the child was delivered.
+    message_at: Option<Instant>,
+    /// When the child's own transcript last grew (or it was registered).
+    last_growth: Instant,
+    /// Tool calls the child started (`PLANNER_RESPONSE`) whose result step
+    /// (`GENERIC`) has not been written yet: a long tool run writes nothing,
+    /// so the child must not settle while one is in flight.
+    pending_tools: usize,
 }
+
+impl RunningChild {
+    fn new(conversation_id: &str, transcript: Option<PathBuf>) -> Self {
+        Self {
+            conversation_id: conversation_id.to_string(),
+            tail: TranscriptTail::new(transcript),
+            message_id: MessageId::new(),
+            last_message: None,
+            message_at: None,
+            last_growth: Instant::now(),
+            pending_tools: 0,
+        }
+    }
+
+    /// Stream new transcript steps as child events; `true` if any were read.
+    fn stream(&mut self, state: &AppState, engine: ExternalEngineKind, child_id: SessionId) -> bool {
+        let lines = self.tail.read_new_lines();
+        if lines.is_empty() {
+            return false;
+        }
+        self.last_growth = Instant::now();
+        for line in lines {
+            let Ok(step) = serde_json::from_str::<TranscriptStep>(&line) else { continue };
+            self.track_tools(&step);
+            for event in child_step_events(engine, child_id, &self.conversation_id, &step, &mut self.message_id) {
+                let _ = state.event_bus.publish(event);
+            }
+        }
+        true
+    }
+
+    fn track_tools(&mut self, step: &TranscriptStep) {
+        match step.step_type.as_deref() {
+            Some("PLANNER_RESPONSE") => self.pending_tools = step.tool_calls.iter().flatten().count(),
+            Some("GENERIC") => self.pending_tools = self.pending_tools.saturating_sub(1),
+            _ => {}
+        }
+    }
+
+    fn note_message(&mut self, content: String) {
+        if !content.is_empty() {
+            self.last_message = Some(content);
+        }
+        self.message_at = Some(Instant::now());
+    }
+
+    /// The child reported via `send_message`, has no tool call in flight and
+    /// has been quiet for `settle` since then (no newer transcript growth):
+    /// its work is done.
+    fn settled(&self, settle: Duration) -> bool {
+        self.pending_tools == 0
+            && self.message_at
+            .is_some_and(|at| at.max(self.last_growth).elapsed() >= settle)
+    }
+}
+
+/// Quiet period after a child's `send_message` before it counts as done.
+pub const MESSAGE_SETTLE: Duration = Duration::from_secs(15);
 
 /// Per-turn registry of an external parent's running engine children.
 pub struct ExternalSubagentTracker {
@@ -197,6 +284,10 @@ pub struct ExternalSubagentTracker {
     parent: SessionId,
     parent_tail: TranscriptTail,
     running: HashMap<SessionId, RunningChild>,
+    /// Directory holding Antigravity conversations (`.../brain`).
+    brain_root: Option<PathBuf>,
+    /// Child quiet period after a `send_message` ([`MESSAGE_SETTLE`]).
+    pub message_settle: Duration,
 }
 
 impl ExternalSubagentTracker {
@@ -206,7 +297,15 @@ impl ExternalSubagentTracker {
             parent,
             parent_tail: TranscriptTail::default(),
             running: HashMap::new(),
+            brain_root: default_brain_root(parent),
+            message_settle: MESSAGE_SETTLE,
         }
+    }
+
+    /// Read transcripts from `root` instead of `~/.gemini/.../brain`.
+    #[cfg(test)]
+    pub fn set_brain_root(&mut self, root: PathBuf) {
+        self.brain_root = Some(root);
     }
 
     pub fn has_running(&self) -> bool {
@@ -216,7 +315,7 @@ impl ExternalSubagentTracker {
     /// Point completion detection at the parent conversation's transcript,
     /// skipping notices that predate this turn.
     pub fn watch_parent(&mut self, conversation_id: &str) {
-        if let Some(path) = transcript_path_for_tail(conversation_id) {
+        if let Some(path) = self.transcript_path(conversation_id) {
             self.watch_parent_at(path);
         }
     }
@@ -239,47 +338,78 @@ impl ExternalSubagentTracker {
             }
             let external_id = format!("{}{conv}", self.engine.prefix());
             start_child_session(state, self.parent, child_id, child, model, Some(&external_id), (idx == 0).then_some(call_id));
-            self.running.insert(
-                child_id,
-                RunningChild {
-                    conversation_id: conv.to_string(),
-                    tail: TranscriptTail::new(transcript_path_for_tail(conv)),
-                    message_id: MessageId::new(),
-                },
-            );
+            let transcript = self.transcript_path(conv);
+            self.running.insert(child_id, RunningChild::new(conv, transcript));
         }
     }
 
-    /// Stream new child steps and complete children the parent reports idle
-    /// or that deliver a `send_message` report to the parent.
-    pub fn poll(&mut self, state: &AppState) {
+    /// Stream new child steps, apply parent notices (an idle notice completes
+    /// its child; a `send_message` only records it) and complete children
+    /// that settled after reporting. Returns `true` when any transcript grew.
+    pub fn poll(&mut self, state: &AppState) -> bool {
+        let mut grew = false;
         for (child_id, child) in self.running.iter_mut() {
-            for line in child.tail.read_new_lines() {
-                let Ok(step) = serde_json::from_str::<TranscriptStep>(&line) else { continue };
-                for event in child_step_events(self.engine, *child_id, &child.conversation_id, &step, &mut child.message_id) {
-                    let _ = state.event_bus.publish(event);
-                }
-            }
+            grew |= child.stream(state, self.engine, *child_id);
         }
-        for line in self.parent_tail.read_new_lines() {
+        grew |= self.apply_parent_notices(state);
+        self.complete_settled(state);
+        grew
+    }
+
+    /// Apply new parent `SYSTEM_MESSAGE` notices; `true` if the parent
+    /// transcript grew.
+    fn apply_parent_notices(&mut self, state: &AppState) -> bool {
+        let lines = self.parent_tail.read_new_lines();
+        let grew = !lines.is_empty();
+        for line in lines {
             let Ok(step) = serde_json::from_str::<TranscriptStep>(&line) else { continue };
             if step.step_type.as_deref() != Some("SYSTEM_MESSAGE") {
                 continue;
             }
-            for (conv, summary) in parse_idle_notice(step.content.as_deref().unwrap_or("")) {
-                if let Ok(uuid) = uuid::Uuid::parse_str(&conv) {
-                    self.complete(state, SessionId(uuid), true, Some(summary));
+            for notice in parse_parent_notices(step.content.as_deref().unwrap_or("")) {
+                self.apply_notice(state, notice);
+            }
+        }
+        grew
+    }
+
+    fn apply_notice(&mut self, state: &AppState, notice: ParentNotice) {
+        match notice {
+            ParentNotice::Idle { id, summary } => {
+                let Some(child_id) = parse_child_id(&id) else { return };
+                let fallback = self.running.get(&child_id).and_then(|c| c.last_message.clone());
+                let summary = Some(summary).filter(|s| !s.is_empty()).or(fallback);
+                self.complete(state, child_id, true, summary);
+            }
+            ParentNotice::Message { id, content } => {
+                if let Some(child) = parse_child_id(&id).and_then(|c| self.running.get_mut(&c)) {
+                    child.note_message(content);
                 }
             }
         }
     }
 
+    fn complete_settled(&mut self, state: &AppState) {
+        let settled: Vec<SessionId> = self
+            .running
+            .iter()
+            .filter(|(_, child)| child.settled(self.message_settle))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in settled {
+            let summary = self.running.get(&id).and_then(|c| c.last_message.clone());
+            self.complete(state, id, true, summary);
+        }
+    }
+
     /// Close every child still running (parent turn ended or was stopped).
+    /// A child that already reported keeps its last message as summary.
     pub fn finish_all(&mut self, state: &AppState, success: bool, reason: Option<&str>) {
         self.poll(state);
         let ids: Vec<SessionId> = self.running.keys().copied().collect();
         for id in ids {
-            self.complete(state, id, success, reason.map(str::to_string));
+            let last = self.running.get(&id).and_then(|c| c.last_message.clone());
+            self.complete(state, id, success, last.or_else(|| reason.map(str::to_string)));
         }
     }
 
@@ -288,6 +418,21 @@ impl ExternalSubagentTracker {
         let _ = crate::antigravity_history::sync_antigravity_history(&state.db, &child_id, &child.conversation_id);
         finish_child_session(state, self.parent, child_id, success, summary);
     }
+
+    /// Untruncated transcript path to tail. The file may not exist yet when a
+    /// child has just been launched; the tail simply reads nothing until it does.
+    fn transcript_path(&self, conversation_id: &str) -> Option<PathBuf> {
+        Some(
+            self.brain_root
+                .as_ref()?
+                .join(conversation_id)
+                .join(".system_generated/logs/transcript_full.jsonl"),
+        )
+    }
+}
+
+fn parse_child_id(id: &str) -> Option<SessionId> {
+    uuid::Uuid::parse_str(id).ok().map(SessionId)
 }
 
 /// Persist an engine subagent as a running child session of `parent` and
@@ -343,16 +488,28 @@ pub fn finish_child_session(state: &AppState, parent: SessionId, child_id: Sessi
     });
 }
 
-/// Untruncated transcript path to tail. The file may not exist yet when a
-/// child has just been launched; the tail simply reads nothing until it does.
-fn transcript_path_for_tail(conversation_id: &str) -> Option<PathBuf> {
+/// `~/.gemini/antigravity-cli/brain`, where Antigravity keeps conversations.
+#[cfg(not(test))]
+fn default_brain_root(_parent: SessionId) -> Option<PathBuf> {
+    home_brain_root()
+}
+
+/// Tests may point a parent session's turn at a temp brain directory
+/// ([`TEST_BRAIN_ROOTS`]); everything else uses the real one.
+#[cfg(test)]
+fn default_brain_root(parent: SessionId) -> Option<PathBuf> {
+    let roots = TEST_BRAIN_ROOTS.lock().expect("test brain roots lock poisoned");
+    roots.get(&parent).cloned().or_else(home_brain_root)
+}
+
+/// Per-parent-session brain directory overrides for end-to-end tests.
+#[cfg(test)]
+pub static TEST_BRAIN_ROOTS: std::sync::LazyLock<std::sync::Mutex<HashMap<SessionId, PathBuf>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn home_brain_root() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(
-        PathBuf::from(home)
-            .join(".gemini/antigravity-cli/brain")
-            .join(conversation_id)
-            .join(".system_generated/logs/transcript_full.jsonl"),
-    )
+    Some(PathBuf::from(home).join(".gemini/antigravity-cli/brain"))
 }
 
 #[cfg(test)]

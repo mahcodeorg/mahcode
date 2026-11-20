@@ -26,8 +26,9 @@ pub const QUIET_CLOSE_AFTER: Duration = Duration::from_secs(20);
 /// silence with prompts still "unanswered" means they were merged.
 pub const STEER_MERGE_GRACE: Duration = Duration::from_secs(3);
 
-/// Engine silence after which inline children still running are assumed
-/// lost (their completion was never reported) and stopped, so the turn ends.
+/// Engine silence (and, for Antigravity children, no child transcript
+/// growth) after which children still running are assumed lost (their
+/// completion was never reported) and stopped, so the turn ends.
 pub const CHILD_STALL_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 const CHILD_STALL_REASON: &str = "Stopped: the engine stopped reporting on this subagent.";
@@ -62,7 +63,7 @@ pub struct TurnState {
     /// Per-turn namespace for Codex item ids, which restart at `item_0` in
     /// every `codex exec` process while `tool_calls.id` is a global key.
     pub call_ns: String,
-    /// Engine silence that stops inline children ([`CHILD_STALL_LIMIT`]).
+    /// Silence that stops running children ([`CHILD_STALL_LIMIT`]).
     pub child_stall_limit: Duration,
 }
 
@@ -97,11 +98,16 @@ impl TurnState {
     }
 
     /// Every prompt has been answered and no engine subagent is still
-    /// working: closing stdin lets the engine exit. Antigravity only emits a
-    /// `result` once its subagents reported back, so only inline (background
-    /// Claude) children keep the engine alive.
+    /// working: closing stdin lets the engine exit. Antigravity may emit a
+    /// `result` while its `invoke_subagent` children still run (they report
+    /// back later), so tracked children keep the engine alive as well as
+    /// inline (background Claude) ones.
     pub fn done(&self) -> bool {
-        self.results >= self.expected_results() && !self.inline.has_running()
+        self.results >= self.expected_results() && !self.has_running_children()
+    }
+
+    fn has_running_children(&self) -> bool {
+        self.inline.has_running() || self.tracker.has_running()
     }
 
     /// `result`s owed: one per prompt sent plus one per background wake.
@@ -111,12 +117,15 @@ impl TurnState {
 
     /// Periodic housekeeping. Returns `true` when stdin should be closed.
     pub fn tick(&mut self, state: &AppState) -> bool {
-        if self.tracker.has_running() {
-            self.tracker.poll(state);
+        // A working Antigravity child grows its own transcript: that is
+        // activity even while the parent engine prints nothing.
+        if self.tracker.has_running() && self.tracker.poll(state) {
+            self.last_activity = Instant::now();
         }
-        if self.inline.has_running() && self.last_activity.elapsed() >= self.child_stall_limit {
+        if self.has_running_children() && self.last_activity.elapsed() >= self.child_stall_limit {
             tracing::warn!(session_id = %self.session_id, "engine silent with subagents running: stopping them");
             self.inline.finish_all(state, false, Some(CHILD_STALL_REASON));
+            self.tracker.finish_all(state, false, Some(CHILD_STALL_REASON));
             return true;
         }
         if self.prompts_were_merged() {
@@ -124,10 +133,12 @@ impl TurnState {
             return true;
         }
         // A wake the engine never started must not hold the turn open, but
-        // every user prompt still needs its answer.
+        // every user prompt still needs its answer. Antigravity children
+        // finishing add no expected wake: whether agy self-wakes to read their
+        // report is not reliable, so this quiet close covers both outcomes.
         self.results > 0
             && self.results >= self.prompts_sent
-            && !self.inline.has_running()
+            && !self.has_running_children()
             && self.last_activity.elapsed() >= QUIET_CLOSE_AFTER
     }
 
@@ -229,7 +240,9 @@ impl TurnState {
                 self.accum.tool_finished(state, session_id, id.clone(), tool_name, subagent_output(&children), false, duration_seconds);
                 self.tracker.register(state, &id, &children, None);
             }
-            ExternalEngineEvent::SystemMessage { .. } => self.tracker.poll(state),
+            ExternalEngineEvent::SystemMessage { .. } => {
+                self.tracker.poll(state);
+            }
             ExternalEngineEvent::CallPending { call_id, tool_name } => {
                 let message_id = self.accum.message_id;
                 let _ = state.event_bus.publish(SystemEvent::ToolCallPending { session_id, message_id, call_id, tool_name });

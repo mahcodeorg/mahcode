@@ -414,3 +414,101 @@ fn recorded_claude_stream_closes_after_the_wake_result() {
     let wake_result = lines.len() - 3;
     assert_eq!(closed_at, Some(wake_result), "stdin closes on the wake's result, before the EOF tail");
 }
+
+const AG_CHILD: &str = "b10fff4b-6432-4f89-8d2a-95a74d43b986";
+
+/// An Antigravity turn (one prompt) whose tracker reads transcripts from
+/// `dir`, with one `invoke_subagent` child launched. Returns the parent and
+/// child transcript paths.
+fn agy_turn_with_child(state: &AppState, dir: &TempDir, session: SessionId) -> (TurnState, std::path::PathBuf, std::path::PathBuf) {
+    let mut turn = TurnState::new(ExternalEngineKind::Antigravity, session, None);
+    turn.prompts_sent = 1;
+    turn.tracker.set_brain_root(dir.path().join("brain"));
+    let parent_log = dir.path().join("parent.jsonl");
+    std::fs::write(&parent_log, "").unwrap();
+    turn.tracker.watch_parent_at(parent_log.clone());
+    let child_log = dir.path().join(format!("brain/{AG_CHILD}/.system_generated/logs/transcript_full.jsonl"));
+    std::fs::create_dir_all(child_log.parent().unwrap()).unwrap();
+    std::fs::write(&child_log, "").unwrap();
+    let child = crate::external_stream::ExternalChild { conversation_id: Some(AG_CHILD.into()), ..Default::default() };
+    turn.apply(state, ExternalEngineEvent::SubagentLaunched {
+        step_index: 2,
+        tool_name: "invoke_subagent".into(),
+        children: vec![child],
+        duration_seconds: None,
+    });
+    (turn, parent_log, child_log)
+}
+
+fn append_line(path: &std::path::Path, line: serde_json::Value) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    writeln!(file, "{line}").unwrap();
+}
+
+fn ag_child_status(state: &AppState) -> mahcode_core::SessionStatus {
+    let id = SessionId(uuid::Uuid::parse_str(AG_CHILD).unwrap());
+    state.db.get_session(&id).unwrap().unwrap().status
+}
+
+#[test]
+fn antigravity_result_keeps_stdin_open_while_its_subagent_runs() {
+    let (state, dir, session) = setup();
+    let (mut turn, parent_log, _) = agy_turn_with_child(&state, &dir, session);
+    assert!(!turn.apply(&state, result()), "agy answered but its child still runs");
+    turn.last_activity -= QUIET_CLOSE_AFTER;
+    assert!(!turn.tick(&state), "no quiet close while the child runs");
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Running);
+
+    append_line(&parent_log, serde_json::json!({
+        "step_index": 9,
+        "type": "SYSTEM_MESSAGE",
+        "content": format!("content=Subagent {AG_CHILD} has gone idle. This was the subagent's most recent response: BANANA"),
+    }));
+    assert!(!turn.tick(&state), "the child just finished: give agy time to self-wake");
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Completed);
+    assert_eq!(turn.wakes_expected, 0, "Antigravity children add no expected wake");
+    turn.last_activity -= QUIET_CLOSE_AFTER;
+    assert!(turn.tick(&state), "quiet after the child finished: close stdin");
+}
+
+#[test]
+fn antigravity_wake_result_after_child_report_closes_stdin() {
+    let (state, dir, session) = setup();
+    let (mut turn, parent_log, _) = agy_turn_with_child(&state, &dir, session);
+    assert!(!turn.apply(&state, result()));
+    append_line(&parent_log, serde_json::json!({
+        "step_index": 9,
+        "type": "SYSTEM_MESSAGE",
+        "content": format!("content=Subagent {AG_CHILD} has gone idle."),
+    }));
+    turn.apply(&state, ExternalEngineEvent::SystemMessage { step_index: 9 });
+    assert!(turn.apply(&state, result()), "self-woken answer with no child left: close");
+}
+
+#[test]
+fn stalled_antigravity_children_are_stopped_so_stdin_can_close() {
+    let (state, dir, session) = setup();
+    let (mut turn, _, _) = agy_turn_with_child(&state, &dir, session);
+    turn.child_stall_limit = Duration::from_secs(60);
+    turn.apply(&state, result());
+    turn.last_activity -= Duration::from_secs(30);
+    assert!(!turn.tick(&state), "below the stall limit the child keeps running");
+    turn.last_activity -= Duration::from_secs(30);
+    assert!(turn.tick(&state), "stalled: stop the child and close stdin");
+    assert!(!turn.tracker.has_running());
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Faulted);
+}
+
+#[test]
+fn antigravity_child_transcript_growth_counts_as_activity() {
+    let (state, dir, session) = setup();
+    let (mut turn, _, child_log) = agy_turn_with_child(&state, &dir, session);
+    turn.child_stall_limit = Duration::from_secs(60);
+    turn.apply(&state, result());
+    turn.last_activity -= Duration::from_secs(61);
+    append_line(&child_log, serde_json::json!({"step_index": 3, "type": "PLANNER_RESPONSE", "content": "working"}));
+    assert!(!turn.tick(&state), "the child is still writing its transcript");
+    assert!(turn.last_activity.elapsed() < Duration::from_secs(1));
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Running);
+}

@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.21 delivered (2026-11-20). External-engine main loop: deferred steers queued (none lost), Claude wake results no longer answer steers, stalled/lost background subagents can't hang a turn, nested Claude subagents become grandchild sessions.
-**Working tree:** clean on `main` (Phase 12 Unit 21).
+**Current Status:** Phase 12 — Unit 12.22 delivered (2026-11-20). Antigravity subagents keep the turn open until they finish; a child `[Message]` no longer completes it before it settles.
+**Working tree:** clean on `main` (Phase 12 Unit 22).
 **Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
@@ -38,6 +38,11 @@
 ---
 
 ## 3. Recent Iterations (Phase 11–12, 2026-11-15 – 2026-11-20)
+
+### Unit 12.22 — Antigravity subagent lifecycle
+- Bug: `TurnState::done()` ignored Antigravity tracker children, so stdin closed on the first `result`, agy exited and `finish_children` marked still-running children Completed (no summary) and stopped tailing them. Now `done()` / quiet-close require no running tracker children; `CHILD_STALL_LIMIT` covers them; child/parent transcript growth counts as activity (`tracker.poll` → `bool`). No AG wakes counted (agy self-wake unverified): its `result` or the 20 s quiet-close ends the turn.
+- Bug (Unit 12.19 regression): any `[Message] sender=<child>` completed the child. `parse_parent_notices` → typed `ParentNotice::{Idle, Message}`; idle completes at once (summary falls back to last message); a message only records a summary candidate and the child completes after `MESSAGE_SETTLE` (15 s) of silence with no tool call in flight (`pending_tools` from PLANNER_RESPONSE/GENERIC steps). `finish_all` keeps the last message as summary.
+- Tests: typed-notice, settle/activity/long-tool-run, idle fallback, finish_all summary (`external_subagents_tests.rs`); AG keep-open/wake/stall/activity (`external_events_tests.rs`); fake-agy e2e now answers with a child still running. Workspace 2077 tests pass.
 
 ### Unit 12.21 — External-engine main loop & Claude inline subagents hardening
 - `dispatch_external.rs`: deferred steers (stdin closed — always for Codex) were a single `Option` (second overwrote first) and the follow-up via `dispatch_turn_with_message_id` hit `AlreadyPresent` and never ran. Now `Vec<DeferredSteer>` joined in order into ONE follow-up `run_external_turn` under the session turn lock + turn-queue ticket (stop discards it); no duplicate rows; `mark_steers_synced` advances the external sync point so catch-up doesn't replay them.

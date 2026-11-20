@@ -43,8 +43,11 @@ fn test_state(dir: &TempDir) -> (AppState, EventBus) {
     (state, event_bus)
 }
 
-/// Fake engine: echoes the first prompt, launches a subagent, waits for a
-/// steering line on the same stdin, answers both, exits on stdin EOF.
+/// Fake engine: echoes the first prompt, launches a subagent and answers
+/// while the subagent still runs (as agy may). It then waits for a steering
+/// line on the same stdin (logging `EOF` and exiting if stdin was closed
+/// instead), reports the subagent idle in its on-disk parent transcript under
+/// `dir/brain`, answers the steer and exits on stdin EOF.
 fn fake_agy(dir: &TempDir) -> std::path::PathBuf {
     let log = dir.path().join("stdin.log");
     let step = |idx: usize, body: &str| {
@@ -61,10 +64,18 @@ fn fake_agy(dir: &TempDir) -> std::path::PathBuf {
         step(3, r#""state":"ACTIVE","step_type":"agent_response","text_delta":"Launched.""#),
     ];
     let first: String = lines.iter().map(|l| format!("printf '%s\\n' '{l}'\n")).collect();
+    let logs = dir.path().join(format!("brain/{PARENT_CONV}/.system_generated/logs"));
+    let notice = serde_json::json!({
+        "step_index": 5,
+        "type": "SYSTEM_MESSAGE",
+        "content": format!("[Message] sender=system content=Subagent {CHILD_CONV} has gone idle. This was the most recent response: BANANA"),
+    });
     let script = format!(
-        "#!/bin/sh\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{log}'\n{first}read -r p2\nprintf '%s\\n' \"$p2\" >> '{log}'\nprintf '%s\\n' '{r1}'\nprintf '%s\\n' '{reply}'\nprintf '%s\\n' '{r2}'\nwhile read -r rest; do :; done\nexit 0\n",
+        "#!/bin/sh\nread -r p1\nprintf '%s\\n' \"$p1\" >> '{log}'\nmkdir -p '{logs}'\n{first}printf '%s\\n' '{r1}'\nif ! read -r p2; then echo EOF >> '{log}'; exit 0; fi\nprintf '%s\\n' \"$p2\" >> '{log}'\nprintf '%s\\n' '{notice}' >> '{logs}/transcript_full.jsonl'\nprintf '%s\\n' '{sys}'\nprintf '%s\\n' '{reply}'\nprintf '%s\\n' '{r2}'\nwhile read -r rest; do :; done\nexit 0\n",
         log = log.display(),
+        logs = logs.display(),
         r1 = r#"{"event":"result","result":{"status":"SUCCESS","response":"Launched."}}"#,
+        sys = step(5, r#""state":"DONE","step_type":"system_message""#),
         reply = step(6, r#""state":"ACTIVE","step_type":"agent_response","text_delta":"Noted.""#),
         r2 = r#"{"event":"result","result":{"status":"SUCCESS","response":"Noted."}}"#,
     );
@@ -119,6 +130,7 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
     state.db.insert_message(&mahcode_core::Message::user(session_id, "dispatch a subagent")).unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
     let mut rx = bus.subscribe();
+    crate::external_subagents::TEST_BRAIN_ROOTS.lock().unwrap().insert(session_id, dir.path().join("brain"));
 
     let turn = tokio::spawn(run_external_turn(
         state.clone(),
@@ -139,6 +151,10 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
     assert_eq!(agent, "Echo tester");
     assert_eq!(state.db.get_session(&child_id).unwrap().unwrap().status, SessionStatus::Running);
 
+    // agy answers while its subagent still runs: the turn must stay open.
+    next_matching(&mut rx, |e| matches!(e, SystemEvent::TurnCompleted { .. })).await;
+    assert_eq!(state.db.get_session(&child_id).unwrap().unwrap().status, SessionStatus::Running);
+
     // Steer while the engine (and its subagent) is still running.
     let sender = state.active_steers.read().unwrap().get(&session_id).unwrap().sender.clone();
     let (persist_tx, persist_rx) = tokio::sync::oneshot::channel::<tokio::sync::oneshot::Sender<bool>>();
@@ -155,11 +171,17 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
     persist_rx.await.unwrap().send(true).unwrap();
     assert!(ack_rx.await.unwrap(), "steer acknowledged as delivered");
 
+    let completed = next_matching(&mut rx, |e| matches!(e, SystemEvent::SubagentCompleted { .. })).await;
+    assert!(
+        matches!(&completed, SystemEvent::SubagentCompleted { child_session_id, success: true, summary: Some(s), .. }
+            if *child_session_id == child_id && s == "BANANA"),
+        "{completed:?}"
+    );
     tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn finishes").unwrap();
 
     let stdin = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap();
     let prompts: Vec<serde_json::Value> = stdin.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    assert_eq!(prompts.len(), 2, "one process received both prompts");
+    assert_eq!(prompts.len(), 2, "one process received both prompts: {stdin}");
     assert_eq!(prompts[0]["event"], "user");
     // New AG conversation: the identity note leads the first message, with
     // the session id but no (soon stale) model line.
