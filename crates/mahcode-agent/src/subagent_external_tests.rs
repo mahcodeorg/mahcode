@@ -171,3 +171,19 @@ fn default_personas_are_not_forwarded_to_the_engine() {
     };
     assert_eq!(engine_prompt(&profile, "task"), "task");
 }
+
+#[tokio::test]
+async fn effort_suffixed_model_of_a_configured_model_is_accepted() {
+    let dir = TempDir::new().unwrap();
+    let (tool, turns, _bus) = tool(&dir, Arc::new(Sink::default()), Ok("ok"));
+    let tool = tool.with_available_models(["codex/gpt-6-luna".to_string(), "wirellm/main".to_string()]);
+    tool.execute(&ctx(), "c1", json!({ "name": "probe-role", "model": "codex/gpt-6-luna#low", "prompt": "x" }))
+        .await
+        .unwrap();
+    assert_eq!(turns.lock().unwrap()[0].model, "codex/gpt-6-luna#low");
+    let error = tool
+        .execute(&ctx(), "c2", json!({ "name": "probe-role", "model": "codex/unknown#low", "prompt": "x" }))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ToolError::InvalidArguments(ref m) if m.contains("is not configured")));
+}

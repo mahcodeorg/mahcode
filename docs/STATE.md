@@ -389,4 +389,6 @@ Every completed unit must pass before commit:
 - Profile `mode` values from OpenCode (`primary`/`subagent`/`all`) no longer fail with "unknown subagent mode"; only `foreground`/`background` select an execution mode.
 - `subagent.rs` tool allow/deny helpers moved to `subagent_tool_policy.rs` (file cap).
 - Tests: `subagent_external_tests.rs` (foreground, failure, background report, routing predicate, default persona), `external_child_turn_tests.rs`.
+- Child models with an effort suffix (`codex/gpt-6-luna#low`) pass the configured-model check when their base model is configured (before: "is not configured", and the parent silently retried on its own model).
+- Live check (2026-11-22): native `wirellm/main` parent → `spawn_agent(model="codex/gpt-6-luna#low")` → child `external_model=codex/gpt-6-luna#low`, `completed`, reply returned to the parent.
 - Open: foreground external children ignore parent cancellation until the engine turn ends; no live controls (`child_controls`) for them.

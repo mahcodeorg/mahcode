@@ -384,7 +384,12 @@ impl SubagentTool {
             .or_else(|| self.default_model.clone());
 
         if let Some(model) = &base_profile.model {
-            if !self.available_models.is_empty() && !self.available_models.contains(model) {
+            // `model#effort` selects an effort of a configured model.
+            let base = mahcode_provider::model_registry::strip_effort_suffix(model);
+            if !self.available_models.is_empty()
+                && !self.available_models.contains(model)
+                && !self.available_models.contains(base)
+            {
                 return Err(ToolError::InvalidArguments(format!(
                     "subagent model '{model}' is not configured"
                 )));
