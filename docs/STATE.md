@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.25 delivered (2026-11-20). Antigravity subagents complete deterministically from their own transcript (final response, no tool in flight, no open background task) — live lag ~4 s vs ~18 s with the settle timer.
-**Working tree:** clean on `main` (Phase 12 Unit 25).
-**Latest gates (2026-11-20):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.26 delivered (2026-11-22). Native `spawn_agent`/`subagent` children on external engines (`codex/…`, `claude-code/…`, `antigravity/…`) run through the engine instead of failing on the `cli://` pseudo endpoint.
+**Working tree:** clean on `main` (Phase 12 Unit 26).
+**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
@@ -380,3 +380,13 @@ Every completed unit must pass before commit:
 - Verified: simulator build (`xcodebuild … -sdk iphonesimulator`) succeeds; app launches on the iPhone Xs (iOS 18.4) simulator to the server list. Gates: vitest 561 pass, tsc, vite build, server relay tests, clippy.
 - Gaps: not run on a physical iPhone (needs signing with the Apple Developer team); default Capacitor splash images; no TestFlight pipeline.
 - 2026-11-19 follow-up: iOS app in TestFlight — App Store Connect app "mahcode" (`dev.mahcode.app`, team N853W9Q344), iPhone-only builds 1.0 (1) and (2) uploaded, internal group "Internal" (auto distribution) with the account holder invited. App Store review not submitted yet: needs a reachable demo daemon for the reviewer, a privacy policy URL, screenshots and listing text. Export needs the system PATH (Homebrew rsync breaks `exportArchive`).
+
+## 2026-11-22 — External-engine children for native subagents (Phase 12 Unit 26)
+
+- Bug: a native parent calling `spawn_agent(model="codex/…")` faulted the child in ~0.1 s with `HTTP error: builder error for url (cli://codex/chat/completions)` — the child runner used the HTTP provider for a `cli://` catalog entry (same for `claude-code/…`, `antigravity/…`).
+- `mahcode-agent/src/subagent_external.rs`: `SubagentTool::with_external_child_engine(handles, run)`. Matching child models skip the native runner: the tool persists the child (+ task), publishes `SubagentSpawned`/`SubagentCompleted`, sets the terminal status and, in background mode, files the inbox report; the host runner executes one engine turn. Profile instructions are prepended to the task (`<profile>\n\n---\n\n<task>`); default native personas are not forwarded.
+- `mahcode-server/src/external_child_turn.rs`: runner = `dispatch_external_turn` for the child session, result = last assistant text, failure when the turn ends `Faulted`/not `completed`. Wired into both `spawn_agent` and `subagent` in `dispatch.rs`.
+- Profile `mode` values from OpenCode (`primary`/`subagent`/`all`) no longer fail with "unknown subagent mode"; only `foreground`/`background` select an execution mode.
+- `subagent.rs` tool allow/deny helpers moved to `subagent_tool_policy.rs` (file cap).
+- Tests: `subagent_external_tests.rs` (foreground, failure, background report, routing predicate, default persona), `external_child_turn_tests.rs`.
+- Open: foreground external children ignore parent cancellation until the engine turn ends; no live controls (`child_controls`) for them.

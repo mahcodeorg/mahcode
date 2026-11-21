@@ -42,7 +42,7 @@ pub use runner::{
     SteerInput, TurnResult,
 };
 pub use skill_tool::SkillTool;
-pub use subagent::SubagentTool;
+pub use subagent::{ExternalChildFuture, ExternalChildTurn, SubagentTool};
 pub use watchdog::{WatchdogEvaluation, WatchdogEvaluationRequest, WatchdogEvaluator};
 pub use watchdog_config::{WatchdogMode, WatchdogSettings, WatchdogSettingsError};
 

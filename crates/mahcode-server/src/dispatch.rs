@@ -619,6 +619,10 @@ pub(crate) async fn dispatch_turn_locked(
     .with_model_context_window_resolver({
         let state = state.clone();
         move |model_id| state.model_context_window(model_id)
+    })
+    .with_external_child_engine(crate::external_child_turn::is_external_child_model, {
+        let state = state.clone();
+        move |turn| crate::external_child_turn::run_external_child_turn(state.clone(), turn)
     });
     tools.register(Arc::new(spawn_agent_tool));
 
@@ -647,6 +651,10 @@ pub(crate) async fn dispatch_turn_locked(
     .with_model_context_window_resolver({
         let state = state.clone();
         move |model_id| state.model_context_window(model_id)
+    })
+    .with_external_child_engine(crate::external_child_turn::is_external_child_model, {
+        let state = state.clone();
+        move |turn| crate::external_child_turn::run_external_child_turn(state.clone(), turn)
     });
     tools.register(Arc::new(subagent_tool));
 

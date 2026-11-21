@@ -23,6 +23,12 @@ mod background_report;
 mod control_runtime;
 #[path = "subagent_result_sink.rs"]
 mod result_sink;
+#[path = "subagent_external.rs"]
+mod external;
+#[path = "subagent_tool_policy.rs"]
+mod tool_policy;
+pub use external::{ExternalChildFuture, ExternalChildTurn};
+use tool_policy::effective_tool_names;
 use mahcode_core::tool::{
     AsyncTool, BoxFuture, ToolContext, ToolError, ToolPermissionService, ToolRegistry,
 };
@@ -151,6 +157,8 @@ pub struct SubagentTool {
     process_host: Option<Arc<dyn mahcode_core::ProcessHost>>,
     /// Optional runtime supervisor used by the server to expose live controls.
     child_controls: Option<ChildControlRegistry>,
+    /// Host runner for child models served by external CLI engines.
+    external_children: Option<Arc<external::ExternalChildEngine>>,
 }
 
 type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
@@ -181,6 +189,7 @@ impl SubagentTool {
             permission_service: None,
             process_host: None,
             child_controls: None,
+            external_children: None,
         }
     }
 
@@ -749,79 +758,6 @@ impl SubagentTool {
     }
 }
 
-fn effective_tool_names(
-    available: &[String],
-    profile_allowed: Option<&[String]>,
-    requested_allowed: Option<&[String]>,
-    denied: Option<&[String]>,
-) -> Result<Vec<String>, ToolError> {
-    let available_set: HashSet<_> = available.iter().cloned().collect();
-    let companions =
-        |names| crate::subagent_companions::with_shell_companions(names, &available_set);
-    let profile_allowed =
-        resolve_profile_tool_names(profile_allowed, "tools", &available_set)?.map(companions);
-    let requested_allowed =
-        resolve_profile_tool_names(requested_allowed, "tools argument", &available_set)?
-            .map(companions);
-    let denied = resolve_profile_tool_names(denied, "disallowedTools", &available_set)?;
-
-    Ok(available
-        .iter()
-        .filter(|name| {
-            profile_allowed
-                .as_ref()
-                .is_none_or(|allowed| allowed.contains(name))
-                && requested_allowed
-                    .as_ref()
-                    .is_none_or(|allowed| allowed.contains(name))
-                && !denied.as_ref().is_some_and(|denied| denied.contains(name))
-        })
-        .cloned()
-        .collect())
-}
-
-fn resolve_profile_tool_names(
-    names: Option<&[String]>,
-    field: &str,
-    available: &HashSet<String>,
-) -> Result<Option<Vec<String>>, ToolError> {
-    names
-        .map(|names| {
-            names
-                .iter()
-                .map(|raw| {
-                    let name = raw.trim();
-                    if available.contains(name) {
-                        return Ok(name.to_string());
-                    }
-                    let mapped = match name.to_ascii_lowercase().as_str() {
-                        "read" => "read",
-                        "write" => "write",
-                        "edit" => "edit",
-                        "bash" | "shell" => "shell",
-                        "glob" => "glob",
-                        "grep" => "grep",
-                        _ => {
-                            return Err(ToolError::InvalidArguments(format!(
-                                "unknown subagent tool '{name}' in '{field}'; use an exact Mahcode tool ID or a supported Claude builtin (Read, Write, Edit, Bash, Glob, Grep)"
-                            )));
-                        }
-                    };
-                    if !available.contains(mapped) {
-                        return Err(ToolError::InvalidArguments(format!(
-                            "subagent tool '{name}' maps to '{mapped}', but that tool is unavailable in the parent registry"
-                        )));
-                    }
-                    Ok(mapped.to_string())
-                })
-                .collect()
-        })
-        .transpose()
-}
-
-#[cfg(test)]
-#[path = "subagent_policy_tests.rs"]
-mod policy_tests;
 
 impl std::fmt::Debug for SubagentTool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -923,11 +859,10 @@ impl AsyncTool for SubagentTool {
                 .to_string();
 
             let profile = self.resolve_profile(&args)?;
-            let mode = args
-                .mode
-                .as_deref()
-                .or(profile.mode.as_deref())
-                .unwrap_or("foreground");
+            // OpenCode profiles use `mode: primary|subagent|all`; only
+            // foreground/background are execution modes here.
+            let profile_mode = profile.mode.as_deref().filter(|m| matches!(*m, "foreground" | "background"));
+            let mode = args.mode.as_deref().or(profile_mode).unwrap_or("foreground");
 
             let display_name = resolve_display_name(args.display_name.as_deref(), &profile.name);
             let child_session = build_child_session(&profile, &display_name, ctx.session_id);
@@ -938,8 +873,14 @@ impl AsyncTool for SubagentTool {
                 profile.disallowed_tools.as_deref(),
             )?;
 
-            match mode {
-                "foreground" => {
+            match (mode, self.external_child_model(&profile)) {
+                ("foreground", Some(model)) => {
+                    self.run_external_foreground(&profile, model, &task, child_session, call_id).await
+                }
+                ("background", Some(model)) => {
+                    self.run_external_background(&profile, model, task, child_session, call_id)
+                }
+                ("foreground", None) => {
                     let cancel_token = CancellationToken::shared(ctx.cancellation_flag.clone());
                     self.run_foreground(
                         &profile,
@@ -951,10 +892,10 @@ impl AsyncTool for SubagentTool {
                     )
                     .await
                 }
-                "background" => {
+                ("background", None) => {
                     self.run_background(&profile, task, child_session, child_tools, call_id)
                 }
-                other => Err(ToolError::InvalidArguments(format!(
+                (other, _) => Err(ToolError::InvalidArguments(format!(
                     "unknown subagent mode: {other}",
                 ))),
             }

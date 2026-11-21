@@ -60,6 +60,7 @@ pub mod codex_collab;
 pub mod codex_discovery;
 pub mod codex_stream;
 pub mod claude_stream;
+pub mod external_child_turn;
 pub mod external_events;
 pub mod external_inline_subagents;
 pub mod engine_prompt;
