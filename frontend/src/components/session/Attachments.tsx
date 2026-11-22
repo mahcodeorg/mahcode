@@ -1,10 +1,10 @@
 import { clsx } from 'clsx';
 import { ImageOff, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { attachmentUrl, type AttachmentFetcher } from '../../lib/attachmentCache';
 import type { Attachment, AttachmentRef } from '../../lib/attachments';
 import { Spinner } from '../ui/primitives';
+import { ZoomLightbox } from './ZoomLightbox';
 
 /** Downloads stored attachments for transcript thumbnails (provided by SessionView). */
 export const AttachmentFetcherContext = createContext<AttachmentFetcher | null>(null);
@@ -70,21 +70,9 @@ function useAttachmentUrl(ref: AttachmentRef): { url: string | null; failed: boo
   return state;
 }
 
-export function Lightbox({ url, onClose }: { url: string; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return createPortal(
-    <div className="fixed inset-0 z-modal flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Image">
-      <button type="button" aria-label="Close image" className="absolute inset-0 cursor-zoom-out bg-black/70" onClick={onClose} />
-      <img src={url} alt="" className="relative max-h-full max-w-full rounded-lg object-contain shadow-xl" />
-    </div>,
-    document.body,
-  );
+/** Full-screen viewer with pinch / wheel zoom (see `ZoomLightbox`). */
+export function Lightbox({ url, onClose, alt }: { url: string; onClose: () => void; alt?: string }) {
+  return <ZoomLightbox url={url} alt={alt} onClose={onClose} />;
 }
 
 /** Transcript thumbnail of a sent image; click opens it larger. */

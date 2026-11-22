@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.30 delivered (2026-11-22). Images are shown by explicit intent: agents embed `![caption](/absolute/path.png)` (shared `IMAGE_DISPLAY_NOTE` in the native manager prompt and every external-engine identity note); the GUI renders local markdown images via the daemon image route, http(s) images directly, both with lightbox. Regex path previews dropped from replies; tool rows auto-preview one image only for screenshot/capture/image tools with short output. Unit 12.29: daemon info logging, flaky registry tests, image retry.
-**Working tree:** clean on `main` (Phase 12 Unit 30).
-**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 601/601 + build pass.
+**Current Status:** Phase 12 — Unit 12.31 delivered (2026-11-22). Image lightbox zoom: pinch (touch), trackpad pinch / wheel zoom about the cursor, drag to pan, double-tap/click to toggle 2.5×, +/−/reset buttons and keys (`ZoomLightbox`, math in `lib/zoom.ts`). Unit 12.30: images shown via markdown `![caption](/abs/path)` in every harness.
+**Working tree:** clean on `main` (Phase 12 Unit 31).
+**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 606/606 + build pass.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
