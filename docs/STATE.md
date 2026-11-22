@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.26 delivered (2026-11-22). Native `spawn_agent`/`subagent` children on external engines (`codex/…`, `claude-code/…`, `antigravity/…`) run through the engine instead of failing on the `cli://` pseudo endpoint.
-**Working tree:** clean on `main` (Phase 12 Unit 26).
-**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines.
+**Current Status:** Phase 12 — Unit 12.27 delivered (2026-11-22). GUI image previews: agent-produced image paths (screenshots etc.) in tool output / assistant replies render as thumbnails + lightbox via new `GET /api/sessions/{id}/image?path=` (served only when the path is referenced by the session or a direct child, absolute, no `..`, sniffed png/jpeg/gif/webp, ≤10 MiB). Unit 12.26: native `spawn_agent`/`subagent` children on external engines run through the engine.
+**Working tree:** clean on `main` (Phase 12 Unit 27).
+**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 585/585 + build pass.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---

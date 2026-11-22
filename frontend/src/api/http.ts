@@ -202,6 +202,19 @@ export class ApiClient {
     return new Blob([await response.arrayBuffer()], { type });
   }
 
+  /** Downloads an image file the session referenced (agent screenshots etc.) as a Blob. */
+  async fetchSessionImage(sessionId: string, path: string): Promise<Blob> {
+    const response = await this.send(
+      'GET',
+      `/api/sessions/${encodeURIComponent(sessionId)}/image?path=${encodeURIComponent(path)}`,
+      undefined,
+      60_000,
+      'image/*',
+    );
+    const type = response.headers.get('Content-Type') ?? 'application/octet-stream';
+    return new Blob([await response.arrayBuffer()], { type });
+  }
+
   cancelSession(id: string): Promise<CancelResponse> {
     return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/cancel`);
   }

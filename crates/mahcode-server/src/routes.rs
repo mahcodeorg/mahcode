@@ -253,6 +253,10 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
             crate::routes_attachments::download_route(),
         )
         .route(
+            "/api/sessions/{id}/image",
+            crate::routes_image_preview::image_route(),
+        )
+        .route(
             "/api/v1/sessions",
             get(crate::routes_session_api::list_sessions)
                 .post(crate::routes_session_api::create_session),

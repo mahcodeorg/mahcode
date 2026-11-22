@@ -70,7 +70,7 @@ function useAttachmentUrl(ref: AttachmentRef): { url: string | null; failed: boo
   return state;
 }
 
-function Lightbox({ url, onClose }: { url: string; onClose: () => void }) {
+export function Lightbox({ url, onClose }: { url: string; onClose: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();

@@ -8,6 +8,37 @@ use rusqlite::{OptionalExtension, params};
 use super::{Database, MessageRecord, ServerError, message_from_row, tool_call_from_row};
 
 impl Database {
+    /// Whether `needle` appears verbatim in any stored message content
+    /// (user/assistant text) or tool call arguments/result of `session_id`
+    /// or of its direct child sessions. Uses `instr`, so LIKE wildcards in
+    /// `needle` have no special meaning.
+    pub fn session_mentions_text(
+        &self,
+        session_id: &SessionId,
+        needle: &str,
+    ) -> Result<bool, ServerError> {
+        if needle.is_empty() {
+            return Ok(false);
+        }
+        let conn = self.lock();
+        let found: i64 = conn.query_row(
+            "WITH scope(id) AS (
+                 SELECT ?1 UNION SELECT id FROM sessions WHERE parent_session_id = ?1
+             )
+             SELECT EXISTS (
+                 SELECT 1 FROM messages
+                 WHERE session_id IN (SELECT id FROM scope) AND instr(content, ?2) > 0
+             ) OR EXISTS (
+                 SELECT 1 FROM tool_calls
+                 WHERE session_id IN (SELECT id FROM scope)
+                   AND (instr(arguments, ?2) > 0 OR instr(COALESCE(result, ''), ?2) > 0)
+             )",
+            params![session_id.0, needle],
+            |row| row.get(0),
+        )?;
+        Ok(found != 0)
+    }
+
     /// List up to `limit` messages for `session_id` (oldest first), optionally
     /// restricted to messages strictly older than `before`. Returns `(messages, has_more)`.
     pub fn list_messages_page(

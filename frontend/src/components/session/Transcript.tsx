@@ -9,6 +9,7 @@ import { Spinner } from '../ui/primitives';
 import { CopyButton } from '../ui/CopyButton';
 import { ActivityLine } from './ActivityLine';
 import { SentImage } from './Attachments';
+import { ImagePreviews, TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
@@ -28,6 +29,7 @@ export function Transcript({
   onLoadMore,
   onTrimToLatest,
   onScrollbarWidth,
+  sessionId = null,
 }: {
   items: TranscriptItem[];
   running: boolean;
@@ -44,6 +46,8 @@ export function Transcript({
   onLoadMore?: () => void;
   onTrimToLatest?: () => void;
   onScrollbarWidth?: (width: number) => void;
+  /** Session the items belong to (image previews fetch through it). */
+  sessionId?: string | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -116,6 +120,7 @@ export function Transcript({
   const streamingVisible = last?.kind === 'assistant' && last.streaming;
 
   return (
+    <TranscriptSessionContext.Provider value={sessionId}>
     <div className="relative min-h-0 flex-1">
       <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
@@ -174,6 +179,7 @@ export function Transcript({
         </button>
       )}
     </div>
+    </TranscriptSessionContext.Provider>
   );
 }
 
@@ -225,6 +231,7 @@ function AssistantRow({ item }: { item: AssistantItem }) {
     <div className="group/msg min-w-0">
       {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
       {item.content && <Markdown text={item.content} className="text-[15px]" />}
+      {item.content && !item.streaming && <ImagePreviews text={item.content} />}
       {item.tools.length > 0 && (
         <div className={clsx('flex flex-col', item.content && 'mt-2')}>
           {item.tools.map((card) => (

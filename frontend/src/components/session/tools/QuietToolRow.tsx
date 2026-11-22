@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { prettyJson } from '../../../lib/format';
 import type { ToolCard as ToolCardState } from '../../../session/state';
 import { Spinner } from '../../ui/primitives';
+import { ImagePreviews } from '../ImagePreviews';
 import { ProcessChip } from '../processes/ProcessChip';
 import { quietLabel } from './labels';
 import { OutputSection, Section } from './parts';
@@ -63,6 +64,7 @@ export function QuietToolRow({
         </button>
         <ProcessChip callId={card.callId} />
       </div>
+      {card.completed && !card.isError && card.output && <ImagePreviews text={card.output} className="mb-2 ml-5 mt-1 flex flex-wrap gap-2" />}
       {open && (
         <div className="mb-2 ml-[7px] mt-1 space-y-2.5 border-l-2 border-border pl-4">
           {command !== null ? (

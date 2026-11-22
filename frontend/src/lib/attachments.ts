@@ -132,7 +132,15 @@ export interface AttachmentRef {
 }
 
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
-const ATTACHMENT_LINE = new RegExp(`^(\\S.*[/\\\\]attachments[/\\\\](${UUID})[/\\\\](${UUID}\\.(?:png|jpg|gif|webp)))$`);
+const ATTACHMENT_PATH = `\\S.*[/\\\\]attachments[/\\\\](${UUID})[/\\\\](${UUID}\\.(?:png|jpg|gif|webp))`;
+const ATTACHMENT_LINE = new RegExp(`^(${ATTACHMENT_PATH})$`);
+const ATTACHMENT_ANY = new RegExp(`^${ATTACHMENT_PATH}$`, 'i');
+
+/** True for a daemon-stored upload path (rendered via the attachment route). */
+export function isAttachmentPath(path: string): boolean {
+  return ATTACHMENT_ANY.test(path);
+}
+
 
 /**
  * Splits a user message into display text and uploaded-attachment references

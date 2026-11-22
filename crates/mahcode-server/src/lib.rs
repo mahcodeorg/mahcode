@@ -98,6 +98,9 @@ pub mod routes;
 pub mod routes_attachments;
 #[cfg(test)]
 mod routes_attachments_tests;
+pub(crate) mod routes_image_preview;
+#[cfg(test)]
+mod routes_image_preview_tests;
 pub(crate) mod routes_terminals;
 #[cfg(test)]
 mod routes_terminals_tests;

@@ -150,7 +150,7 @@ export function SubagentOverlayPanel({
           <div className="border-b border-danger/30 bg-danger/5 px-3 py-2 text-center text-xs text-danger">Failed to load subagent: {loadError}</div>
         )}
         <OpenChildContext.Provider value={onOpenNested}>
-          <Transcript items={state.items} running={status === 'running'} retry={state.retry} loaded={state.loaded} emptyText="No activity yet." activity={{ ...initialSessionState(), ...state }} />
+          <Transcript sessionId={childId} items={state.items} running={status === 'running'} retry={state.retry} loaded={state.loaded} emptyText="No activity yet." activity={{ ...initialSessionState(), ...state }} />
         </OpenChildContext.Provider>
         <p className="pb-safe flex shrink-0 items-center justify-center gap-1.5 border-t border-border px-4 py-2.5 text-center text-xs text-muted">
           <Eye className="h-3.5 w-3.5" /> Subagent sessions are view-only. Input goes to the parent conversation.

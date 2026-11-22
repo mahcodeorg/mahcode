@@ -20,6 +20,7 @@ import type { Attachment } from '../../lib/attachments';
 import { loadMentionCatalog } from '../../lib/mentions';
 import { composeWithAttachments } from '../../session/sendAttachments';
 import { AttachmentFetcherContext } from './Attachments';
+import { SessionImageFetcherContext } from './ImagePreviews';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { ReasoningPicker } from './ReasoningPicker';
@@ -208,6 +209,7 @@ export function SessionView({
   );
   const { notify } = session;
   const fetchAttachment = useCallback((sid: string, name: string) => api.getAttachment(sid, name), [api]);
+  const fetchSessionImage = useCallback((sid: string, path: string) => api.fetchSessionImage(sid, path), [api]);
   const sendMessage = useCallback(
     (text: string, attachments: Attachment[]): boolean | Promise<boolean> => {
       if (attachments.length === 0) return session.send(text, model);
@@ -283,6 +285,7 @@ export function SessionView({
 
   return (
     <AttachmentFetcherContext.Provider value={fetchAttachment}>
+    <SessionImageFetcherContext.Provider value={fetchSessionImage}>
     <div className="flex min-h-0 flex-1 flex-col">
       <SessionHeader
         title={title}
@@ -352,6 +355,7 @@ export function SessionView({
         <OpenChildContext.Provider value={openFromMain}>
           <ProcessLinkContext.Provider value={processLinks}>
           <Transcript
+            sessionId={sessionId}
             items={state.items}
             running={state.running}
             retry={state.retry}
@@ -435,6 +439,7 @@ export function SessionView({
         />
       )}
     </div>
+    </SessionImageFetcherContext.Provider>
     </AttachmentFetcherContext.Provider>
   );
 }
