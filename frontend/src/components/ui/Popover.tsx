@@ -1,6 +1,8 @@
 import { clsx } from 'clsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { SheetGrabber } from './SheetGrabber';
+import { useSwipeDismiss } from './useSwipeDismiss';
 import { computeMobileSheetBounds, placeAnchored, type AnchorPlacement, type MobileSheetBounds } from '../../lib/anchor';
 
 const DESKTOP_QUERY = '(min-width: 640px)';
@@ -49,6 +51,7 @@ export function Popover({
 }) {
   const desktop = useIsDesktop() || !sheetOnMobile;
   const panelRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<AnchorPlacement | null>(null);
   const [mobileBox, setMobileBox] = useState<MobileSheetBounds | null>(null);
 
@@ -128,12 +131,14 @@ export function Popover({
     };
   }, [anchorRef, onClose]);
 
+  useSwipeDismiss(panelRef, onClose, { enabled: !desktop, backdropRef });
+
   const surface = 'flex flex-col border border-border bg-surface text-fg shadow-2xl shadow-black/40';
 
   if (!desktop) {
     return createPortal(
       <div className="fixed inset-0 z-popover" role="presentation">
-        <div className="absolute inset-0 bg-black/40" aria-hidden />
+        <div ref={backdropRef} className="absolute inset-0 bg-black/40" aria-hidden />
         <div
           ref={panelRef}
           role="dialog"
@@ -145,6 +150,7 @@ export function Popover({
           )}
           style={mobileBox ? { bottom: mobileBox.bottom, maxHeight: mobileBox.maxHeight } : undefined}
         >
+          <SheetGrabber />
           {children}
         </div>
       </div>,
