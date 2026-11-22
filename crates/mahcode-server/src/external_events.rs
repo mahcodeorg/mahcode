@@ -411,6 +411,8 @@ impl TurnState {
                 if let Some(usage) = usage {
                     self.accum.usage = Some(if self.engine == ExternalEngineKind::Antigravity {
                         self.normalize_agy_usage(usage)
+                    } else if self.engine == ExternalEngineKind::Codex {
+                        codex_turn_usage(usage, self.conversation_id.as_deref().and_then(crate::codex_rollout::thread_context))
                     } else {
                         usage
                     });
@@ -477,6 +479,16 @@ impl TurnState {
         }
         delta
     }
+}
+
+/// Codex's `turn.completed.usage.input_tokens` sums the prompt of every model
+/// call in the turn, so it is replaced by the real context of the last call
+/// (from the thread's rollout file). Without a rollout the context is
+/// unknown and `input_tokens` is reported as 0 rather than a wrong number.
+pub(crate) fn codex_turn_usage(mut usage: TokenUsage, context: Option<crate::codex_rollout::RolloutContext>) -> TokenUsage {
+    usage.input_tokens = context.map_or(0, |c| c.context_tokens);
+    usage.cache_read_tokens = usage.cache_read_tokens.min(usage.input_tokens);
+    usage
 }
 
 /// `true` when an Antigravity file-mutation tool's live args are missing

@@ -194,3 +194,13 @@ describe('quotaModel', () => {
     });
   });
 });
+
+describe('codex quota provider', () => {
+  it('maps codex / codex-cli model ids to the codex meter', async () => {
+    const { quotaProvider, isCodexModel } = await import('./quotaModel');
+    expect(quotaProvider('codex/gpt-5.5#xhigh')).toBe('codex');
+    expect(quotaProvider('codex-cli/gpt-5.5')).toBe('codex');
+    expect(isCodexModel('openai/gpt-5.5')).toBe(false);
+    expect(isCodexModel(null)).toBe(false);
+  });
+});

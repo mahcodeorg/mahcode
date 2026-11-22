@@ -298,6 +298,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/web/screenshot", post(routes_web::web_screenshot))
         .route("/api/antigravity/quota", get(get_antigravity_quota))
         .route("/api/claude/quota", get(get_claude_quota))
+        .route("/api/codex/quota", get(get_codex_quota))
         .route("/api/opencode/quota", get(get_opencode_quota))
         .route("/api/agents", get(crate::routes_catalog::list_agents))
         .route("/api/skills", get(crate::routes_catalog::list_skills))
@@ -403,6 +404,12 @@ async fn get_antigravity_quota(
 async fn get_claude_quota() -> Result<Json<QuotaSnapshot>, ServerError> {
     let snapshot = crate::claude_quota::ClaudeQuotaCache::shared().get().await;
     Ok(Json(snapshot))
+}
+
+/// `GET /api/codex/quota` — Codex (ChatGPT plan) 5-hour / weekly limits read
+/// from the newest Codex rollout files.
+async fn get_codex_quota() -> Result<Json<QuotaSnapshot>, ServerError> {
+    Ok(Json(crate::codex_quota::CodexQuotaCache::shared().get().await))
 }
 
 /// `GET /api/opencode/quota?model=<id>` — OpenCode Go account-wide usage

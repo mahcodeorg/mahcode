@@ -71,3 +71,13 @@ describe('OpenCode Go quota fetch', () => {
     expect(quotaFetchModel('antigravity/gemini-3.8-flash-high')).toBeNull();
   });
 });
+
+describe('codex quota', () => {
+  it('routes codex models to the codex quota endpoint', async () => {
+    const getCodexQuota = vi.fn().mockResolvedValue(snap(true));
+    const api = { getCodexQuota, getClaudeQuota: vi.fn(), getAntigravityQuota: vi.fn(), getOpenCodeQuota: vi.fn() } as unknown as ApiClient;
+    await fetchQuota(api, 'codex', 'codex/gpt-5.5#xhigh');
+    expect(getCodexQuota).toHaveBeenCalledOnce();
+    expect(quotaFetchModel('codex/gpt-5.5')).toBeNull();
+  });
+});

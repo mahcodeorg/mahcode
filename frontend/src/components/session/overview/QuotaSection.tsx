@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
 import { AntigravityIcon } from '../../../components/ui/AntigravityIcon';
 import { ClaudeCodeIcon } from '../../../components/ui/ClaudeCodeIcon';
+import { CodexIcon } from '../../../components/ui/CodexIcon';
 import { OpenCodeIcon } from '../../../components/ui/OpenCodeIcon';
 import { OverviewRow } from './parts';
 import { quotaRows, type QuotaProvider, type QuotaRow } from '../../../session/quotaModel';
@@ -9,6 +10,7 @@ import { quotaRows, type QuotaProvider, type QuotaRow } from '../../../session/q
 const PROVIDER_META: Record<QuotaProvider, { label: string; Icon: typeof AntigravityIcon }> = {
   antigravity: { label: 'Antigravity quota', Icon: AntigravityIcon },
   claude: { label: 'Claude quota', Icon: ClaudeCodeIcon },
+  codex: { label: 'Codex quota', Icon: CodexIcon },
   opencode: { label: 'OpenCode Go', Icon: OpenCodeIcon },
 };
 

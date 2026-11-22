@@ -96,7 +96,9 @@ export interface ContextView {
   windowKnown: boolean;
   /** 0..1+ share of the window. */
   ratio: number;
-  /** TUI-formatted percentage, e.g. `12.3%`. */
+  /** True when a sane percentage exists: tokens reported, window known, usage <= window. */
+  percentKnown: boolean;
+  /** TUI-formatted percentage, e.g. `12.3%`; null when `percentKnown` is false. */
   percentLabel: string | null;
   threshold: CompactionThreshold;
   /** Share of the window where compaction triggers, for the meter marker. */
@@ -112,11 +114,15 @@ export function contextView(
   const known = positive(modelWindow ?? null) ?? positive(settings?.sessionModelContextWindow ?? null);
   const window = known ?? FALLBACK_CONTEXT_WINDOW;
   const threshold = compactionThreshold(settings, known);
-  const used = lastInputTokens;
-  const ratio = used !== null ? used / window : 0;
+  // 0 means "not reported" (e.g. Codex without a rollout file), never an empty context.
+  const used = positive(lastInputTokens);
+  // Never show nonsense (e.g. 992% from cumulative multi-call usage): a
+  // percentage needs both numbers and must not exceed the window.
+  const percentKnown = used !== null && known !== null && used <= known;
+  const ratio = percentKnown ? used / window : 0;
   const thresholdRatio = threshold.effective !== null ? Math.min(1, threshold.effective / window) : null;
   let level: ContextView['level'] = 'ok';
-  if (used !== null && threshold.effective !== null) {
+  if (percentKnown && threshold.effective !== null) {
     if (used >= threshold.effective) level = 'over';
     else if (used >= threshold.effective * 0.85) level = 'warn';
   }
@@ -125,7 +131,8 @@ export function contextView(
     window,
     windowKnown: known !== null,
     ratio,
-    percentLabel: used !== null ? formatPercentTenths(percentTenths(used, window)) : null,
+    percentKnown,
+    percentLabel: percentKnown ? formatPercentTenths(percentTenths(used, window)) : null,
     threshold,
     thresholdRatio,
     level,

@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.31 delivered (2026-11-22). Image lightbox zoom: pinch (touch), trackpad pinch / wheel zoom about the cursor, drag to pan, double-tap/click to toggle 2.5×, +/−/reset buttons and keys (`ZoomLightbox`, math in `lib/zoom.ts`). Unit 12.30: images shown via markdown `![caption](/abs/path)` in every harness.
-**Working tree:** clean on `main` (Phase 12 Unit 31).
-**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 606/606 + build pass.
+**Current Status:** Phase 12 — Unit 12.32 delivered (2026-11-22). Codex fixes: context % from the rollout's `last_token_usage` (turn.completed summed every call → 992%), hidden when unknown or > window; new `GET /api/codex/quota` from rollout `rate_limits` (5h + weekly) with GUI meter; Codex icon in session list (model persisted on send); compact non-wrapping effort pill on iPhone (`effortLabel`: Max vs X-High per engine). Unit 12.31: lightbox zoom.
+**Working tree:** clean on `main` (Phase 12 Unit 32).
+**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 614/614 + build pass.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---

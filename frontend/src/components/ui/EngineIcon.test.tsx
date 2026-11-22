@@ -22,3 +22,10 @@ describe('externalEngine', () => {
     expect(renderToStaticMarkup(<EngineIcon engine={null} />)).toBe('');
   });
 });
+
+describe('session list engine detection', () => {
+  it('finds codex from a child/parent session record model', () => {
+    expect(externalEngine('coder', 'codex/gpt-5.5#xhigh', 'Fix bug')).toBe('codex');
+    expect(externalEngine('build', 'codex-cli/gpt-5.5', null)).toBe('codex');
+  });
+});

@@ -283,3 +283,28 @@ export function scoreModelMatch(model: ModelInfo, query: string): number {
 
   return total + (model.isActive ? 5 : 0);
 }
+
+/**
+ * Short, engine-specific label for an effort. The top tier is called "Max" by
+ * engines that advertise `max` (Claude) and "X-High" by those using `xhigh`
+ * (Codex / OpenAI), instead of the combined "Max / X-High".
+ */
+export function effortLabel(effort: ReasoningEffort, modelId: string | null | undefined, models: ModelInfo[]): string {
+  if (effort === 'low') return 'Low';
+  if (effort === 'medium') return 'Medium';
+  if (effort === 'high') return 'High';
+  const raw = /[-:#](xhigh|max)$/i.exec(modelId ?? '')?.[1]?.toLowerCase();
+  if (raw === 'max') return 'Max';
+  if (raw === 'xhigh') return 'X-High';
+  const { baseId } = parseModelEffort(modelId);
+  const target = models.find((m) => m.id === modelId || m.id === baseId || parseModelEffort(m.id).baseId === baseId);
+  const advertised = target?.reasoningEfforts?.map((e) => e.toLowerCase()) ?? [];
+  if (advertised.includes('max')) return 'Max';
+  if (advertised.includes('xhigh')) return 'X-High';
+  return /claude/i.test(modelId ?? '') ? 'Max' : 'X-High';
+}
+
+/** True when the record's persisted model differs from the model about to be used. */
+export function modelNeedsPersist(recordModel: string | null | undefined, model: string | null | undefined): boolean {
+  return Boolean(model) && (recordModel ?? null) !== model;
+}

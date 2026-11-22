@@ -34,7 +34,7 @@ import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
 import { ProcessLogViewer } from './processes/ProcessLogViewer';
 import { OpenChildContext, type ChildRef } from './tools/subagent';
 import { Transcript } from './Transcript';
-import { parseModelEffort } from '../../lib/models';
+import { modelNeedsPersist, parseModelEffort } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
 
@@ -212,6 +212,11 @@ export function SessionView({
   const fetchSessionImage = useCallback((sid: string, path: string) => api.fetchSessionImage(sid, path), [api]);
   const sendMessage = useCallback(
     (text: string, attachments: Attachment[]): boolean | Promise<boolean> => {
+      // Persist the effective model so the session list (engine icon) and other
+      // clients see it even when it was only the last-used default.
+      if (model && modelNeedsPersist(record?.selected_model, model)) {
+        api.updateSession(sessionId, { selected_model: model }).then(onSessionChanged).catch(() => undefined);
+      }
       if (attachments.length === 0) return session.send(text, model);
       return composeWithAttachments(api, sessionId, text, attachments).then(
         (content) => session.send(content, model),
@@ -221,7 +226,7 @@ export function SessionView({
         },
       );
     },
-    [api, sessionId, session, model, notify],
+    [api, sessionId, session, model, notify, record?.selected_model, onSessionChanged],
   );
   const ui = useMemo(
     () => ({
@@ -390,8 +395,8 @@ export function SessionView({
           onCommand={runCommand}
           loadMentions={loadMentions}
           toolbar={
-            <div className="flex items-center gap-1.5">
-              <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} />
+            <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
+              <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} className="min-w-0 shrink" />
               <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
             </div>
           }

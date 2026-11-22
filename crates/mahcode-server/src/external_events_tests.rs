@@ -736,3 +736,12 @@ fn steer_during_a_long_tool_call_is_not_dropped() {
     turn.last_activity -= MID_TURN_QUIET_CLOSE;
     assert!(!turn.tick(&state), "the steer is still owed an answer");
 }
+
+#[test]
+fn codex_usage_uses_rollout_context_or_zero() {
+    let usage = TokenUsage { input_tokens: 2_700_000, output_tokens: 10, cache_read_tokens: 2_600_000, ..Default::default() };
+    let ctx = crate::codex_rollout::RolloutContext { context_tokens: 40_000, context_window: Some(272_000) };
+    let fixed = codex_turn_usage(usage, Some(ctx));
+    assert_eq!((fixed.input_tokens, fixed.output_tokens, fixed.cache_read_tokens), (40_000, 10, 40_000));
+    assert_eq!(codex_turn_usage(usage, None).input_tokens, 0);
+}

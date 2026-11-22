@@ -81,7 +81,7 @@ function ContextMeter({ view }: { view: ContextView }) {
           {view.used !== null ? groupDigits(view.used) : '—'}
           <span className="text-muted"> / {view.windowKnown ? groupDigits(view.window) : 'unknown'}</span>
         </span>
-        <span className="text-[13px] text-muted">{view.percentLabel ?? 'no prompt yet'}</span>
+        <span className="text-[13px] text-muted">{view.percentLabel ?? (view.used !== null ? 'unknown' : 'no prompt yet')}</span>
       </div>
       <div className="relative h-1.5 rounded-full bg-raised" aria-hidden>
         <div className={clsx('h-full rounded-full transition-[width] duration-500', BAR_TONE[view.level])} style={{ width: `${Math.min(100, view.ratio * 100)}%` }} />

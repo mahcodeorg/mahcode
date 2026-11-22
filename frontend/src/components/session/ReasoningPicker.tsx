@@ -3,6 +3,7 @@ import { Brain, Check, ChevronDown, Flame, Sparkles, Zap } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ModelInfo } from '../../api/types';
 import {
+  effortLabel,
   getAvailableEfforts,
   parseModelEffort,
   resolveModelForEffort,
@@ -23,11 +24,11 @@ function effortIcon(effort: ReasoningEffort): ReactNode {
   }
 }
 
-const EFFORT_TITLES: Record<ReasoningEffort, { name: string; desc: string }> = {
-  low: { name: 'Low', desc: 'Fastest responses, lowest thinking budget' },
-  medium: { name: 'Medium', desc: 'Balanced speed and depth' },
-  high: { name: 'High', desc: 'Thorough reasoning and deep analysis' },
-  xhigh: { name: 'Max / X-High', desc: 'Maximum reasoning depth' },
+const EFFORT_TITLES: Record<ReasoningEffort, { desc: string }> = {
+  low: { desc: 'Fastest responses, lowest thinking budget' },
+  medium: { desc: 'Balanced speed and depth' },
+  high: { desc: 'Thorough reasoning and deep analysis' },
+  xhigh: { desc: 'Maximum reasoning depth' },
 };
 
 export function ReasoningPicker({
@@ -104,18 +105,19 @@ export function ReasoningPicker({
   };
 
   return (
-    <div className={clsx('min-w-0', className)}>
+    <div className={clsx('shrink-0', className)}>
       <button
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex min-h-[36px] max-w-full items-center gap-1 rounded-lg border border-border/40 bg-surface/60 px-2 py-1 text-xs font-medium text-muted hover:border-border hover:bg-raised hover:text-fg"
-        title={`Reasoning effort: ${EFFORT_TITLES[effectiveEffort]?.name ?? effectiveEffort}`}
+        className="flex min-h-[36px] max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border/40 bg-surface/60 px-2 py-1 text-xs font-medium text-muted hover:border-border hover:bg-raised hover:text-fg"
+        title={`Reasoning effort: ${effortLabel(effectiveEffort, value, models)}`}
+        aria-label={`Reasoning effort: ${effortLabel(effectiveEffort, value, models)}`}
       >
         {effortIcon(effectiveEffort)}
-        <span className="capitalize">{EFFORT_TITLES[effectiveEffort]?.name ?? effectiveEffort}</span>
+        <span className="whitespace-nowrap">{effortLabel(effectiveEffort, value, models)}</span>
         <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
       </button>
 
@@ -157,7 +159,7 @@ export function ReasoningPicker({
               >
                 {effortIcon(effort)}
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-medium">{EFFORT_TITLES[effort]?.name ?? effort}</span>
+                  <span className="block text-xs font-medium">{effortLabel(effort, value, models)}</span>
                   <span className="block truncate text-[11px] text-faint">{EFFORT_TITLES[effort]?.desc}</span>
                 </span>
                 {effort === effectiveEffort && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}

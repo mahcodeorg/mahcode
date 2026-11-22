@@ -162,7 +162,7 @@ export function OverviewCard({
           <span className="min-w-0 flex-1 truncate" title={modelLabel ?? undefined}>
             {modelLabel ?? 'Model'}
           </span>
-          {context.used !== null && (
+          {context.percentKnown && (
             <span className="flex shrink-0 items-center gap-1.5 tabular-nums" title="Context window used">
               <ContextRing view={context} size={13} />
               {context.percentLabel ?? '—'}

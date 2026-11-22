@@ -46,7 +46,7 @@ pub fn is_codex_installed() -> bool {
     find_codex_binary().is_some()
 }
 
-fn codex_home() -> Option<PathBuf> {
+pub(crate) fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".codex")))

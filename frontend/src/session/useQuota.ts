@@ -34,6 +34,7 @@ export function fetchQuota(
   selectedModel: string | null | undefined,
 ): Promise<AntigravityQuotaSnapshot> {
   if (provider === 'claude') return api.getClaudeQuota();
+  if (provider === 'codex') return api.getCodexQuota();
   if (provider === 'opencode') {
     // Pass the full id; the server normalises prefixes/effort suffixes itself.
     return api.getOpenCodeQuota(selectedModel ?? '');

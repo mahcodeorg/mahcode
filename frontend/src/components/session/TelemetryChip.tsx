@@ -51,9 +51,13 @@ export const TelemetryChip = forwardRef<
   HTMLButtonElement,
   { view: ContextView; watchdog: WatchdogStatus | null; compacting: boolean; open: boolean; onClick: () => void }
 >(function TelemetryChip({ view, watchdog, compacting, open, onClick }, ref) {
-  const pct = view.used !== null ? `${Math.round(view.ratio * 100)}%` : '—';
+  const pct = view.percentKnown ? `${Math.round(view.ratio * 100)}%` : view.used === null ? '—' : null;
   const label = [
-    view.percentLabel ? `Context ${view.percentLabel} used` : 'Context usage not reported yet',
+    view.percentLabel
+      ? `Context ${view.percentLabel} used`
+      : view.used !== null
+        ? `${formatTokens(view.used)} tokens, context window unknown`
+        : 'Context usage not reported yet',
     watchdog?.enabled ? `watchdog ${watchdog.running ? 'running' : 'on'}` : null,
   ]
     .filter(Boolean)
@@ -72,9 +76,13 @@ export const TelemetryChip = forwardRef<
         open && 'bg-raised text-fg',
       )}
     >
-      <ContextRing view={view} />
-      <span className={clsx(view.level === 'over' && 'text-danger', view.level === 'warn' && 'text-warn')}>{pct}</span>
-      {view.used !== null && <span className="hidden text-faint sm:inline">{formatTokens(view.used)}</span>}
+      {pct !== null && <ContextRing view={view} />}
+      {pct !== null && (
+        <span className={clsx(view.level === 'over' && 'text-danger', view.level === 'warn' && 'text-warn')}>{pct}</span>
+      )}
+      {view.used !== null && (
+        <span className={clsx('text-faint', view.percentKnown && 'hidden sm:inline')}>{formatTokens(view.used)}</span>
+      )}
       {compacting && <span className="text-accent">compacting</span>}
       {watchdog?.enabled && (
         <Eye className={clsx('h-3.5 w-3.5', watchdog.running ? 'pulse-dot text-accent' : 'text-faint')} aria-hidden />

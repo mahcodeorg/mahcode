@@ -126,3 +126,25 @@ describe('scoreModelMatch', () => {
     expect(scoreModelMatch(opus, 'opus')).toBeGreaterThan(scoreModelMatch(glm, 'opus'));
   });
 });
+
+describe('effortLabel / modelNeedsPersist', () => {
+  it('uses the engine-specific short name for the top tier, never the combined label', async () => {
+    const { effortLabel } = await import('./models');
+    expect(effortLabel('xhigh', 'codex/gpt-5.5#xhigh', [])).toBe('X-High');
+    expect(effortLabel('xhigh', 'claude-code/opus#max', [])).toBe('Max');
+    expect(effortLabel('xhigh', 'claude-code/opus', [])).toBe('Max');
+    expect(effortLabel('xhigh', 'codex/gpt-5.5', [{ id: 'codex/gpt-5.5', reasoningEfforts: ['low', 'xhigh'] } as ModelInfo])).toBe('X-High');
+    expect(effortLabel('xhigh', 'x/y', [{ id: 'x/y', reasoningEfforts: ['max'] } as ModelInfo])).toBe('Max');
+    expect(effortLabel('high', 'codex/gpt-5.5', [])).toBe('High');
+    for (const e of ['low', 'medium', 'high', 'xhigh'] as const) {
+      expect(effortLabel(e, 'codex/gpt-5.5', [])).not.toContain('/');
+    }
+  });
+
+  it('persists the effective model only when the record differs', async () => {
+    const { modelNeedsPersist } = await import('./models');
+    expect(modelNeedsPersist(null, 'codex/gpt-5.5')).toBe(true);
+    expect(modelNeedsPersist('codex/gpt-5.5', 'codex/gpt-5.5')).toBe(false);
+    expect(modelNeedsPersist('codex/gpt-5.5', null)).toBe(false);
+  });
+});

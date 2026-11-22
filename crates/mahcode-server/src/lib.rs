@@ -59,6 +59,8 @@ pub mod claude_code_discovery;
 pub mod codex_collab;
 pub mod codex_discovery;
 pub mod codex_stream;
+pub mod codex_rollout;
+pub mod codex_quota;
 pub mod claude_stream;
 pub mod external_child_turn;
 pub mod external_events;

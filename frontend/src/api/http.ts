@@ -395,6 +395,11 @@ export class ApiClient {
     return this.request('GET', '/api/claude/quota');
   }
 
+  /** Current Codex (ChatGPT plan) usage windows, same snapshot shape as Claude. */
+  getCodexQuota(): Promise<AntigravityQuotaSnapshot> {
+    return this.request('GET', '/api/codex/quota');
+  }
+
   /** Current OpenCode Go usage windows for `model` (any id form; the server normalises it). */
   getOpenCodeQuota(model: string): Promise<AntigravityQuotaSnapshot> {
     return this.request('GET', `/api/opencode/quota?model=${encodeURIComponent(model)}`);
