@@ -17,10 +17,9 @@ use tracing_subscriber::{EnvFilter, fmt};
 /// threads, so the privilege drop applies to a single-threaded process.
 /// Failures are reported on stderr with a non-zero exit code.
 fn main() {
-    fmt().with_env_filter(EnvFilter::from_default_env()).init();
-
     let cli = Cli::parse();
     let command = cli.resolved_command();
+    init_tracing(&command);
     if let Commands::Serve { run_as, .. } = &command {
         if let Err(e) = privilege::prepare_daemon(run_as.as_deref()) {
             eprintln!("mahcode: {e}");
@@ -49,6 +48,20 @@ fn main() {
         }
     };
     runtime.block_on(run(cli, command));
+}
+
+/// `RUST_LOG` wins when set. Otherwise the daemons log the server's own
+/// `info` events (turn lifecycle, engine stdin closes) so a launchd/systemd
+/// log file is useful for debugging; interactive commands stay at the
+/// library default (errors only) so nothing is drawn over the TUI.
+fn init_tracing(command: &Commands) {
+    let daemon = matches!(command, Commands::Serve { .. } | Commands::RelayServer { .. });
+    let filter = match EnvFilter::try_from_default_env() {
+        Ok(filter) => filter,
+        Err(_) if daemon => EnvFilter::new("warn,mahcode_server=info,mahcode_agent=info"),
+        Err(_) => EnvFilter::from_default_env(),
+    };
+    fmt().with_env_filter(filter).init();
 }
 
 async fn run(cli: Cli, command: Commands) {

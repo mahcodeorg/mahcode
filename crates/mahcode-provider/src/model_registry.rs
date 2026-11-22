@@ -387,6 +387,11 @@ pub fn set_global_registry_for_test(registry: ModelRegistry) {
     }
 }
 
+/// Serializes tests that swap the process-wide registry: they run in
+/// parallel threads and would otherwise read each other's registry.
+#[cfg(test)]
+pub(crate) static TEST_REGISTRY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 #[path = "model_registry_tests.rs"]
 mod tests;

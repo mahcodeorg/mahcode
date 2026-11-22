@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearAttachmentCache, sessionImageUrl } from '../../lib/attachmentCache';
+import { ApiError } from '../../api/errors';
+import { clearAttachmentCache, peekSessionImageUrl, sessionImageUrl } from '../../lib/attachmentCache';
 import type { ToolCard as ToolCardState } from '../../session/state';
 import { SessionImageFetcherContext, TranscriptSessionContext } from './ImagePreviews';
 import { ToolCard } from './ToolCard';
@@ -39,13 +40,26 @@ describe('image previews in tool rows', () => {
 
   it('renders nothing after a 404', async () => {
     const fetcher = vi.fn(async () => {
-      throw new Error('404 Not Found');
+      throw new ApiError('image not found', 404);
     });
     await expect(sessionImageUrl(fetcher, 's1', '/tmp/foo.png')).rejects.toThrow();
     const html = wrap(fetcher, <ToolCard card={shot} />);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('Loading image');
     expect(html).not.toContain('aria-label="Images"');
+  });
+
+  it('retries after a network error instead of hiding the image for good', async () => {
+    let calls = 0;
+    const fetcher = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError('Failed to fetch');
+      return new Blob([new Uint8Array([1])], { type: 'image/png' });
+    });
+    await expect(sessionImageUrl(fetcher, 's1', '/tmp/foo.png')).rejects.toThrow();
+    expect(peekSessionImageUrl('s1', '/tmp/foo.png')).toBeUndefined();
+    await expect(sessionImageUrl(fetcher, 's1', '/tmp/foo.png')).resolves.toMatch(/^blob:/);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it('skips errored or running tools', () => {

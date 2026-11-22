@@ -100,6 +100,7 @@ fn test_candidate_keys_generation() {
 
 #[test]
 fn test_global_lookup_with_test_registry() {
+    let _registry = crate::model_registry::TEST_REGISTRY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let registry = ModelRegistry::from_json_str(SAMPLE_REGISTRY_JSON).expect("valid JSON");
     set_global_registry_for_test(registry);
 

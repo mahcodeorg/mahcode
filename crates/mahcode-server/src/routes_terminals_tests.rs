@@ -197,13 +197,11 @@ async fn terminal_ws_streams_and_handles_control_frames() {
     let mut got_pong = false;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     while tokio::time::Instant::now() < deadline {
-        if let Ok(Some(Ok(msg))) = timeout(Duration::from_millis(200), ws.next()).await {
-            if let TungsteniteMessage::Text(txt) = msg {
-                if txt.as_str().contains(r#""type":"pong""#) {
-                    got_pong = true;
-                    break;
-                }
-            }
+        if let Ok(Some(Ok(TungsteniteMessage::Text(txt)))) = timeout(Duration::from_millis(200), ws.next()).await
+            && txt.as_str().contains(r#""type":"pong""#)
+        {
+            got_pong = true;
+            break;
         }
     }
     assert!(got_pong, "expected pong control response");

@@ -39,6 +39,7 @@ fn discovered_model_context_limit_is_optional() {
 
 #[test]
 fn discovered_model_enriches_from_registry_when_available() {
+    let _registry = crate::model_registry::TEST_REGISTRY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let test_json = r#"{
         "p": {
             "id": "p",

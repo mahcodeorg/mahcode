@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.28 delivered (2026-11-22). External-engine quiet close no longer cuts a Claude turn short: stdin stays open while a top-level tool call runs, and mid-turn silence (woken turn after a background agent) waits 5 min instead of 20 s — previously a long Bash call in a woken turn was aborted and user steers sent meanwhile were lost. Unit 12.27: GUI image previews via `GET /api/sessions/{id}/image?path=`.
-**Working tree:** clean on `main` (Phase 12 Unit 28).
-**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 585/585 + build pass.
+**Current Status:** Phase 12 — Unit 12.29 delivered (2026-11-22). Bug sweep: daemon (`serve`/`relay-server`) now logs `mahcode_server`/`mahcode_agent` at info by default (was errors-only → empty launchd log); flaky provider registry tests serialized; `clippy --all-targets` clean; GUI image previews remember only permanent (400/404/413) failures. Unit 12.28: Claude stdin kept open during long tool calls.
+**Working tree:** clean on `main` (Phase 12 Unit 29).
+**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 585/585 + build pass.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
