@@ -135,3 +135,14 @@ describe('processModel formatting', () => {
     expect(commandLabel('  cargo build  ')).toBe('cargo build');
   });
 });
+
+describe('mergeSnapshot with request time', () => {
+  it('drops running records the snapshot omits that started before the request', async () => {
+    const { mergeSnapshot: merge, upsertProcess: up, EMPTY_PROCESSES: empty } = await import('./processModel');
+    const base = { session_id: 's1', engine: 'native', command: 'x', cwd: null, exit_code: null, pid: 1, ended_at: null, log_path: '', killable: true, detached: false, tool_call_id: null } as const;
+    let state = up(empty, { ...base, id: 'old', status: 'running', started_at: '2026-01-01T00:00:00Z' } as never);
+    state = up(state, { ...base, id: 'new', status: 'running', started_at: '2026-01-01T00:10:00Z' } as never);
+    const next = merge(state, [], Date.parse('2026-01-01T00:05:00Z'));
+    expect(next.list.map((p) => p.id)).toEqual(['new']);
+  });
+});

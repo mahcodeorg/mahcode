@@ -8,6 +8,7 @@ import type { MahcodeSocket } from '../api/ws';
 import { newId } from '../lib/id';
 import { nextQueued, sessionReducer } from './reducer';
 import { initialSessionState } from './state';
+import { childrenToReconcile, lookupChildren, reconcileEvents } from './reconcileChildren';
 
 export interface SessionController {
   state: ReturnType<typeof sessionReducer>;
@@ -45,6 +46,8 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   const generationRef = useRef(0);
   const loadingOlderRef = useRef(false);
   const modelRef = useRef<string | null>(null);
+  /** Bumped after every (re)hydrate: triggers one child-status reconciliation. */
+  const [hydrations, setHydrations] = useState(0);
 
   const load = useCallback(() => {
     const generation = ++generationRef.current;
@@ -58,6 +61,7 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
         const buffered = bufferRef.current ?? [];
         bufferRef.current = null;
         for (const message of buffered) dispatch({ type: 'server', message, now: Date.now() });
+        setHydrations((n) => n + 1);
       })
       .catch((error: Error) => {
         if (generation !== generationRef.current) return;
@@ -104,6 +108,21 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
       offState();
     };
   }, [socket, sessionId, load]);
+
+  // After each (re)hydrate, re-read children still shown as running: their
+  // completion events may have been missed while the socket was down.
+  useEffect(() => {
+    if (!hydrations) return;
+    const ids = childrenToReconcile(state);
+    if (!ids.length) return;
+    const generation = generationRef.current;
+    void lookupChildren(ids, (id) => api.getSession(id)).then((results) => {
+      if (generation !== generationRef.current) return;
+      for (const message of reconcileEvents(results)) dispatch({ type: 'server', message, now: Date.now() });
+    });
+    // Only once per hydrate, against the state that hydrate produced.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrations, api]);
 
   const sendNow = useCallback(
     (text: string, model: string | null, messageId: string) =>

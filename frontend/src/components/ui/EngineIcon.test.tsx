@@ -10,6 +10,7 @@ describe('externalEngine', () => {
     expect(externalEngine('claude-code')).toBe('claude-code');
     expect(externalEngine('coder', 'codex/gpt-6-luna#high')).toBe('codex');
     expect(externalEngine('codex')).toBe('codex');
+    expect(externalEngine('openai', 'codex/gpt-6-luna')).toBe('codex');
     expect(externalEngine('coder', 'chatgpt/gpt-6-luna')).toBeNull();
     expect(externalEngine('coder', 'anthropic/claude-sonnet-5-5', undefined)).toBeNull();
     expect(externalEngine(undefined, null)).toBeNull();

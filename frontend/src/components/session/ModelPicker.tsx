@@ -329,7 +329,7 @@ export function ModelPicker({
                           active ? 'bg-accent/10' : 'hover:bg-raised focus:bg-raised',
                         )}
                       >
-                        <EngineIcon engine={externalEngine(model.provider)} className="h-4 w-4 shrink-0" />
+                        <EngineIcon engine={externalEngine(model.provider, model.id)} className="h-4 w-4 shrink-0" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm">{model.name}</span>
                           <span className="block truncate font-mono text-[11px] text-faint">

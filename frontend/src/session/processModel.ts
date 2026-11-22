@@ -48,8 +48,14 @@ export function upsertProcess(state: ProcessState, process: BackgroundProcess): 
  * client already saw the process finish; records only known from live events
  * (started after the snapshot was taken) are kept.
  */
-export function mergeSnapshot(state: ProcessState, snapshot: BackgroundProcess[]): ProcessState {
-  const byId = new Map(state.list.map((p) => [p.id, p]));
+export function mergeSnapshot(state: ProcessState, snapshot: BackgroundProcess[], requestedAt?: number): ProcessState {
+  const listed = new Set(snapshot.map((p) => p.id));
+  // A running record the snapshot omits that started before the request is
+  // stale (its finish was missed while disconnected): drop it.
+  const kept = state.list.filter(
+    (p) => listed.has(p.id) || requestedAt === undefined || !isRunning(p) || time(p.started_at) >= requestedAt,
+  );
+  const byId = new Map(kept.map((p) => [p.id, p]));
   for (const record of snapshot) byId.set(record.id, newer(byId.get(record.id), record));
   return { ...state, list: sortProcesses([...byId.values()]) };
 }

@@ -21,10 +21,11 @@ export function useSessionProcesses({ api, socket, sessionId }: { api: ApiClient
 
   const reload = useCallback(() => {
     const id = ++token.current;
+    const requestedAt = Date.now() - 5_000; // margin for clock skew vs the daemon
     api
       .listSessionProcesses(sessionId)
       .then((list) => {
-        if (id === token.current) setState((prev) => mergeSnapshot(prev, Array.isArray(list) ? list : []));
+        if (id === token.current) setState((prev) => mergeSnapshot(prev, Array.isArray(list) ? list : [], requestedAt));
       })
       .catch(() => undefined); // Older daemons have no route; the section just stays hidden.
   }, [api, sessionId]);
