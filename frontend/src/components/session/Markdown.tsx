@@ -1,9 +1,12 @@
-import { memo, useRef, type ComponentPropsWithoutRef } from 'react';
+import { memo, useContext, useRef, useState, type ComponentPropsWithoutRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
+import { localImagePath } from '../../lib/imagePaths';
 import { safeUrlTransform } from '../../lib/safeUrl';
 import { CopyButton } from '../ui/CopyButton';
+import { Lightbox } from './Attachments';
+import { SessionImage, SessionImageFetcherContext, TranscriptSessionContext } from './ImagePreviews';
 
 function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
   const preRef = useRef<HTMLPreElement>(null);
@@ -21,7 +24,43 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
   );
 }
 
+function AltText({ alt }: { alt?: string }) {
+  const text = alt?.trim();
+  return text ? <span className="text-muted">{text}</span> : null;
+}
+
+function RemoteImage({ src, alt }: { src: string; alt?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-label={`Open image ${alt ?? ''}`.trim()} className="inline-block max-w-full cursor-zoom-in align-top">
+        <img src={src} alt={alt ?? ''} className="max-h-64 max-w-full object-contain" loading="lazy" />
+      </button>
+      {open && <Lightbox url={src} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/**
+ * `![caption](/abs/path.png)` is how agents show the user an image: local
+ * paths load through the daemon's session image route; http(s) images load
+ * directly; anything else degrades to its alt text.
+ */
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const sessionId = useContext(TranscriptSessionContext);
+  const fetcher = useContext(SessionImageFetcherContext);
+  const raw = typeof src === 'string' ? src : '';
+  const local = localImagePath(raw);
+  if (local) {
+    if (!sessionId || !fetcher) return <AltText alt={alt} />;
+    return <SessionImage sessionId={sessionId} path={local} alt={alt} />;
+  }
+  if (/^https?:\/\//i.test(raw)) return <RemoteImage src={raw} alt={alt} />;
+  return <AltText alt={alt} />;
+}
+
 const components: Components = {
+  img: ({ src, alt }) => <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
   a: ({ node: _node, href, children, ...props }) => {
     if (!href) {
       return <span className="rounded bg-raised px-1.5 py-0.5 font-mono text-[0.86em] text-fg/90">{children}</span>;

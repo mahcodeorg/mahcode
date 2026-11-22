@@ -62,6 +62,12 @@ describe('image previews in tool rows', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('never previews shell output', () => {
+    const fetcher = vi.fn(async () => new Blob());
+    const bash = { ...shot, name: 'Bash', args: { command: 'ls' } };
+    expect(wrap(fetcher, <ToolCard card={bash} />)).not.toContain('Loading image');
+  });
+
   it('skips errored or running tools', () => {
     const fetcher = vi.fn(async () => new Blob());
     expect(wrap(fetcher, <ToolCard card={{ ...shot, isError: true }} />)).not.toContain('Loading image');

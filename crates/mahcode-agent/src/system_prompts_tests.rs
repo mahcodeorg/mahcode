@@ -1,7 +1,7 @@
 //! Tests for centralized built-in system prompts.
 
 use super::system_prompts::{
-    ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, DEFAULT_COMPACTION_PROMPT,
+    ANONYMOUS_SUBAGENT_SYSTEM_PROMPT, DEFAULT_COMPACTION_PROMPT, IMAGE_DISPLAY_NOTE,
     MANAGER_SYSTEM_PROMPT_TEMPLATE, MANUAL_COMPACTION_SYSTEM_PROMPT,
     SUBAGENT_RETURN_PROTOCOL, manager_system_prompt,
     subagent_session_prompt, subagent_system_prompt,
@@ -195,4 +195,11 @@ fn manager_prompt_mentions_automations_skill_briefly() {
     let line = prompt.lines().find(|line| line.contains("Automations")).expect("automations line");
     assert!(line.contains("`automations` skill") && line.contains("`automations` tool"));
     assert!(line.len() < 200, "keep the prompt line short");
+}
+
+#[test]
+fn manager_prompt_tells_agents_to_embed_images_as_markdown() {
+    let prompt = manager_system_prompt();
+    assert!(prompt.contains(IMAGE_DISPLAY_NOTE));
+    assert!(IMAGE_DISPLAY_NOTE.contains("![short caption](/absolute/path.png)"));
 }

@@ -45,3 +45,44 @@ export function findImagePaths(text: string): string[] {
   }
   return out;
 }
+
+const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp)$/i;
+
+/**
+ * Local absolute image path from a markdown image `src` (`/…`, `file:///…`,
+ * `C:\…`, `C:/…`), or null. Query/hash suffixes are ignored for the extension
+ * check and dropped from the result.
+ */
+export function localImagePath(src: string | null | undefined): string | null {
+  if (!src) return null;
+  let path = src.trim();
+  if (/^file:\/\//i.test(path)) {
+    path = path.slice(7);
+    if (!path.startsWith('/')) return null;
+    try {
+      path = decodeURI(path);
+    } catch {
+      return null;
+    }
+    // file:///C:/x → C:/x
+    if (/^\/[A-Za-z]:[\\/]/.test(path)) path = path.slice(1);
+  }
+  const isPosix = path.startsWith('/') && !path.startsWith('//');
+  const isWindows = /^[A-Za-z]:[\\/]/.test(path);
+  if (!isPosix && !isWindows) return null;
+  path = path.replace(/[?#].*$/, '');
+  return IMAGE_EXT.test(path) ? path : null;
+}
+
+const PREVIEW_TOOL = /screenshot|capture|image/i;
+export const MAX_TOOL_PREVIEW_OUTPUT = 2000;
+
+/**
+ * The one image path worth previewing under a tool row: only image-producing
+ * tools (name matches screenshot/capture/image) with short output. Shell,
+ * read, grep, ls and friends never preview.
+ */
+export function toolPreviewPath(name: string, output: string | null | undefined): string | null {
+  if (!output || output.length >= MAX_TOOL_PREVIEW_OUTPUT || !PREVIEW_TOOL.test(name)) return null;
+  return findImagePaths(output)[0] ?? null;
+}

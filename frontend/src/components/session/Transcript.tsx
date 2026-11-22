@@ -9,7 +9,7 @@ import { Spinner } from '../ui/primitives';
 import { CopyButton } from '../ui/CopyButton';
 import { ActivityLine } from './ActivityLine';
 import { SentImage } from './Attachments';
-import { ImagePreviews, TranscriptSessionContext } from './ImagePreviews';
+import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
@@ -231,7 +231,6 @@ function AssistantRow({ item }: { item: AssistantItem }) {
     <div className="group/msg min-w-0">
       {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
       {item.content && <Markdown text={item.content} className="text-[15px]" />}
-      {item.content && !item.streaming && <ImagePreviews text={item.content} />}
       {item.tools.length > 0 && (
         <div className={clsx('flex flex-col', item.content && 'mt-2')}>
           {item.tools.map((card) => (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findImagePaths, MAX_IMAGE_PREVIEWS } from './imagePaths';
+import { findImagePaths, localImagePath, MAX_IMAGE_PREVIEWS, toolPreviewPath } from './imagePaths';
 
 describe('findImagePaths', () => {
   it('finds a bare absolute path with trailing punctuation', () => {
@@ -42,5 +42,34 @@ describe('findImagePaths', () => {
   it('excludes uploaded attachment paths', () => {
     const id = '0123abcd-0000-4000-8000-000000000000';
     expect(findImagePaths(`/home/u/.mahcode/attachments/${id}/${id}.png`)).toEqual([]);
+  });
+});
+
+describe('localImagePath', () => {
+  it('accepts absolute local image paths', () => {
+    expect(localImagePath('/tmp/a.png')).toBe('/tmp/a.png');
+    expect(localImagePath('/tmp/a.PNG?x=1#y')).toBe('/tmp/a.PNG');
+    expect(localImagePath('file:///tmp/my%20shot.webp')).toBe('/tmp/my shot.webp');
+    expect(localImagePath('file:///C:/x/a.jpg')).toBe('C:/x/a.jpg');
+    expect(localImagePath('C:\\x\\a.jpeg')).toBe('C:\\x\\a.jpeg');
+  });
+  it('rejects everything else', () => {
+    for (const s of ['a.png', './a.png', '//host/a.png', 'https://x/a.png', 'data:image/png;base64,A', '/tmp/a.txt', '', null]) {
+      expect(localImagePath(s)).toBeNull();
+    }
+  });
+});
+
+describe('toolPreviewPath', () => {
+  it('previews only image-producing tools', () => {
+    expect(toolPreviewPath('Bash', 'wrote /tmp/a.png')).toBeNull();
+    expect(toolPreviewPath('read', '/tmp/a.png')).toBeNull();
+    expect(toolPreviewPath('mcp__yab-browser__screenshot', 'Saved /tmp/a.png and /tmp/b.png')).toBe('/tmp/a.png');
+    expect(toolPreviewPath('capture_window', '/tmp/c.jpg')).toBe('/tmp/c.jpg');
+  });
+  it('skips long or empty output', () => {
+    expect(toolPreviewPath('screenshot', `/tmp/a.png ${'x'.repeat(2000)}`)).toBeNull();
+    expect(toolPreviewPath('screenshot', null)).toBeNull();
+    expect(toolPreviewPath('screenshot', 'no image here')).toBeNull();
   });
 });

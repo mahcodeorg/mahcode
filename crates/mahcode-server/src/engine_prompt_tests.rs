@@ -17,7 +17,9 @@ fn identity_note_matches_brief_wording() {
         "You are running inside a mahcode session through the Claude Code CLI.\n\
          mahcode is the client: it relays your messages and shows your output to the user on desktop, web and phone.\n\
          mahcode session id: {session_id} (this is the mahcode session id, not your own conversation id).\n\
-         mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions."
+         mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n\
+         {}",
+        mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
     );
     assert_eq!(engine_identity_note("Claude Code", session_id, None), expected);
 }

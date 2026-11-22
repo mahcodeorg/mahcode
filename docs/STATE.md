@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.29 delivered (2026-11-22). Bug sweep: daemon (`serve`/`relay-server`) now logs `mahcode_server`/`mahcode_agent` at info by default (was errors-only → empty launchd log); flaky provider registry tests serialized; `clippy --all-targets` clean; GUI image previews remember only permanent (400/404/413) failures. Unit 12.28: Claude stdin kept open during long tool calls.
-**Working tree:** clean on `main` (Phase 12 Unit 29).
-**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 585/585 + build pass.
+**Current Status:** Phase 12 — Unit 12.30 delivered (2026-11-22). Images are shown by explicit intent: agents embed `![caption](/absolute/path.png)` (shared `IMAGE_DISPLAY_NOTE` in the native manager prompt and every external-engine identity note); the GUI renders local markdown images via the daemon image route, http(s) images directly, both with lightbox. Regex path previews dropped from replies; tool rows auto-preview one image only for screenshot/capture/image tools with short output. Unit 12.29: daemon info logging, flaky registry tests, image retry.
+**Working tree:** clean on `main` (Phase 12 Unit 30).
+**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 601/601 + build pass.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---

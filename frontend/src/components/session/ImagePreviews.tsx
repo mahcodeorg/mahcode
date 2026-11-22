@@ -1,6 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { peekSessionImageUrl, sessionImageUrl, type SessionImageFetcher } from '../../lib/attachmentCache';
-import { findImagePaths } from '../../lib/imagePaths';
 import { Spinner } from '../ui/primitives';
 import { Lightbox } from './Attachments';
 
@@ -38,48 +37,54 @@ function useSessionImageUrl(sessionId: string, path: string): ImageState {
   return state;
 }
 
-function PreviewImage({ sessionId, path }: { sessionId: string; path: string }) {
+type SessionImageProps = { sessionId: string; path: string; alt?: string; className?: string };
+
+/**
+ * Inline (phrasing-content safe: span/button only) thumbnail of a local image
+ * served by the daemon. Spinner while loading; on permanent failure renders
+ * the alt text (if any) as muted text so surrounding prose still reads.
+ */
+export function SessionImage({ sessionId, path, alt, className }: SessionImageProps) {
   const { url, failed } = useSessionImageUrl(sessionId, path);
   const [open, setOpen] = useState(false);
-  // Not an image the server will serve: render nothing rather than a broken icon.
-  if (failed) return null;
+  const caption = alt?.trim() ?? '';
+  if (failed) return caption ? <span className="text-sm text-muted">{caption}</span> : null;
   if (!url) {
     return (
-      <li className="flex h-16 w-16 items-center justify-center rounded-lg border border-border bg-raised text-faint" aria-label="Loading image">
+      <span
+        className="inline-flex h-16 w-16 items-center justify-center rounded-lg border border-border bg-raised align-middle text-faint"
+        role="img"
+        aria-label="Loading image"
+      >
         <Spinner />
-      </li>
+      </span>
     );
   }
   const name = path.split(/[/\\]/).pop() ?? path;
   return (
-    <li>
+    <span className={className ?? 'inline-flex max-w-full flex-col items-start gap-1 align-top'}>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={`Open image ${name}`}
+        aria-label={`Open image ${caption || name}`}
         title={path}
-        className="block cursor-zoom-in overflow-hidden rounded-lg border border-border bg-raised"
+        className="block max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-border bg-raised"
       >
-        <img src={url} alt={name} className="max-h-48 max-w-full object-contain" draggable={false} />
+        <img src={url} alt={caption || name} className="max-h-64 max-w-full object-contain" draggable={false} />
       </button>
+      {caption && <span className="text-xs text-muted">{caption}</span>}
       {open && <Lightbox url={url} onClose={() => setOpen(false)} />}
-    </li>
+    </span>
   );
 }
 
-/** Thumbnails for absolute image paths mentioned in `text` (tool output, replies). */
-export function ImagePreviews({ text, className }: { text: string; className?: string }) {
+/** Thumbnail for the single image an image-producing tool reported. */
+export function ToolImagePreview({ path, className }: { path: string; className?: string }) {
   const sessionId = useContext(TranscriptSessionContext);
-  const paths = useMemo(() => findImagePaths(text), [text]);
-  if (!sessionId) return null;
-  // Known failures (404) drop out entirely so no empty row keeps its margins.
-  const live = paths.filter((path) => peekSessionImageUrl(sessionId, path) !== null);
-  if (live.length === 0) return null;
+  if (!sessionId || peekSessionImageUrl(sessionId, path) === null) return null;
   return (
-    <ul className={className ?? 'mt-2 flex flex-wrap gap-2'} aria-label="Images">
-      {live.map((path) => (
-        <PreviewImage key={path} sessionId={sessionId} path={path} />
-      ))}
-    </ul>
+    <div className={className} aria-label="Images">
+      <SessionImage sessionId={sessionId} path={path} />
+    </div>
   );
 }

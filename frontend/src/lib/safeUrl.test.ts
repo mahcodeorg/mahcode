@@ -21,3 +21,24 @@ describe('safeUrlTransform', () => {
     expect(safeUrlTransform('file:///etc/passwd')).toBe('');
   });
 });
+
+describe('safeUrlTransform for local images', () => {
+  const img = { tagName: 'img' };
+  it('allows local absolute image paths only as img src', () => {
+    expect(safeUrlTransform('/tmp/a.png', 'src', img)).toBe('/tmp/a.png');
+    expect(safeUrlTransform('file:///tmp/a.png', 'src', img)).toBe('file:///tmp/a.png');
+    expect(safeUrlTransform('C:\\shots\\a.JPG', 'src', img)).toBe('C:\\shots\\a.JPG');
+  });
+
+  it('keeps the link policy for href', () => {
+    expect(safeUrlTransform('file:///tmp/a.png', 'href', { tagName: 'a' })).toBe('');
+    expect(safeUrlTransform('file:///tmp/a.png', 'src', { tagName: 'a' })).toBe('');
+    expect(safeUrlTransform('C:\\shots\\a.png', 'href', { tagName: 'a' })).toBe('');
+  });
+
+  it('still drops dangerous image sources', () => {
+    expect(safeUrlTransform('javascript:alert(1)', 'src', img)).toBe('');
+    expect(safeUrlTransform('data:image/png;base64,AAAA', 'src', img)).toBe('');
+    expect(safeUrlTransform('file:///etc/passwd', 'src', img)).toBe('');
+  });
+});

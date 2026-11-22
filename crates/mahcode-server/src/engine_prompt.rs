@@ -32,8 +32,9 @@ pub fn engine_identity_note(engine_display: &str, session_id: SessionId, model: 
         note.push_str(&format!("Model: {model}\n"));
     }
     note.push_str(
-        "mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.",
+        "mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n",
     );
+    note.push_str(mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE);
     note
 }
 

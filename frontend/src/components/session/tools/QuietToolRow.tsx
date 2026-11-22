@@ -2,9 +2,10 @@ import { clsx } from 'clsx';
 import { Check, ChevronRight, X } from 'lucide-react';
 import { useState } from 'react';
 import { prettyJson } from '../../../lib/format';
+import { toolPreviewPath } from '../../../lib/imagePaths';
 import type { ToolCard as ToolCardState } from '../../../session/state';
 import { Spinner } from '../../ui/primitives';
-import { ImagePreviews } from '../ImagePreviews';
+import { ToolImagePreview } from '../ImagePreviews';
 import { ProcessChip } from '../processes/ProcessChip';
 import { quietLabel } from './labels';
 import { OutputSection, Section } from './parts';
@@ -31,6 +32,7 @@ export function QuietToolRow({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const label = quietLabel(card.name, card.args, !card.completed);
+  const previewPath = card.completed && !card.isError ? toolPreviewPath(card.name, card.output) : null;
 
   return (
     <div className="quiet-tool" data-tool={card.name}>
@@ -64,7 +66,7 @@ export function QuietToolRow({
         </button>
         <ProcessChip callId={card.callId} />
       </div>
-      {card.completed && !card.isError && card.output && <ImagePreviews text={card.output} className="mb-2 ml-5 mt-1 flex flex-wrap gap-2" />}
+      {previewPath && <ToolImagePreview path={previewPath} className="mb-2 ml-5 mt-1" />}
       {open && (
         <div className="mb-2 ml-[7px] mt-1 space-y-2.5 border-l-2 border-border pl-4">
           {command !== null ? (
