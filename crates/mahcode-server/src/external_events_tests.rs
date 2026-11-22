@@ -663,3 +663,76 @@ fn codex_failed_spawn_finishes_the_card_without_a_child() {
     assert_eq!(card_result(&state, session, &card.id), ("Codex could not spawn the agent.".to_string(), true));
     assert!(!turn.inline.has_running());
 }
+
+/// Answer prompt 1, launch a background agent, let it finish and start the
+/// woken follow-up turn: every user prompt is already answered.
+fn woken_turn(state: &AppState, session: SessionId) -> TurnState {
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(state, ExternalEngineEvent::CallStarted {
+        call_id: "toolu_a".into(),
+        tool_name: "Agent".into(),
+        parameters: serde_json::json!({"description": "d", "prompt": "p"}),
+        scope: None,
+    });
+    turn.apply(state, ExternalEngineEvent::TaskStarted { call_id: "toolu_a".into(), task_id: None });
+    turn.apply(state, ExternalEngineEvent::CallFinished {
+        call_id: "toolu_a".into(),
+        output: "Async agent launched successfully.".into(),
+        is_error: false,
+        scope: None,
+    });
+    assert!(!turn.apply(state, result()));
+    turn.apply(state, ExternalEngineEvent::TaskFinished { call_id: "toolu_a".into(), success: true, summary: None, status: None });
+    turn.apply(state, ExternalEngineEvent::ContentDelta { delta: "Agent done, running gates.".into() });
+    turn
+}
+
+#[test]
+fn long_tool_call_in_a_woken_turn_keeps_stdin_open() {
+    let (state, _dir, session) = setup();
+    let mut turn = woken_turn(&state, session);
+    turn.apply(&state, ExternalEngineEvent::CallStarted {
+        call_id: "toolu_bash".into(),
+        tool_name: "Bash".into(),
+        parameters: serde_json::json!({"command": "cargo test --workspace"}),
+        scope: None,
+    });
+    turn.last_activity -= MID_TURN_QUIET_CLOSE + QUIET_CLOSE_AFTER;
+    assert!(!turn.tick(&state), "a running tool call must never be cut off");
+
+    turn.apply(&state, ExternalEngineEvent::CallFinished {
+        call_id: "toolu_bash".into(),
+        output: "ok".into(),
+        is_error: false,
+        scope: None,
+    });
+    turn.last_activity -= QUIET_CLOSE_AFTER;
+    assert!(!turn.tick(&state), "mid-turn: waiting on the model is not a lost wake");
+    assert!(turn.apply(&state, result()), "the woken turn answered: close stdin");
+}
+
+#[test]
+fn mid_turn_silence_closes_only_after_the_long_limit() {
+    let (state, _dir, session) = setup();
+    let mut turn = woken_turn(&state, session);
+    turn.last_activity -= QUIET_CLOSE_AFTER;
+    assert!(!turn.tick(&state));
+    turn.last_activity -= MID_TURN_QUIET_CLOSE;
+    assert!(turn.tick(&state), "a hung woken turn still ends eventually");
+}
+
+#[test]
+fn steer_during_a_long_tool_call_is_not_dropped() {
+    let (state, _dir, session) = setup();
+    let mut turn = woken_turn(&state, session);
+    turn.apply(&state, ExternalEngineEvent::CallStarted {
+        call_id: "toolu_bash".into(),
+        tool_name: "Bash".into(),
+        parameters: serde_json::json!({"command": "sleep 100"}),
+        scope: None,
+    });
+    turn.note_prompt_sent();
+    turn.last_activity -= MID_TURN_QUIET_CLOSE;
+    assert!(!turn.tick(&state), "the steer is still owed an answer");
+}

@@ -3,7 +3,7 @@
 //! Claude-style inline and Codex collab agents keyed by thread id) and turn
 //! accounting.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use mahcode_core::{ProcessEngine, ProcessHost, SessionId, SystemEvent, TokenUsage};
@@ -21,6 +21,13 @@ use crate::external_turn::{TurnAccum, call_id, elapsed_ms, is_fuller_args, subag
 /// How long a finished engine may stay quiet before its stdin is closed
 /// (covers a background subagent finishing without a follow-up turn).
 pub const QUIET_CLOSE_AFTER: Duration = Duration::from_secs(20);
+
+/// Silence allowed in the middle of an engine turn (something streamed since
+/// the last `result`, e.g. a woken turn waiting on the model) before stdin is
+/// closed. Never applies while a top-level tool call is still running: a long
+/// Bash call streams nothing, and closing stdin then aborts it and drops any
+/// message the user sends meanwhile.
+pub const MID_TURN_QUIET_CLOSE: Duration = Duration::from_secs(5 * 60);
 
 /// Claude Code folds a steer that arrives mid-turn into the running turn and
 /// emits a single `result` for both prompts. After a `result`, this much
@@ -60,6 +67,12 @@ pub struct TurnState {
     pub claude_tool_args: HashMap<String, serde_json::Value>,
     /// The most recent engine event was a `result` (nothing streamed since).
     pub quiet_after_result: bool,
+    /// Top-level tool calls started but not yet finished in the current
+    /// engine turn (cleared by `result`).
+    pub open_calls: HashSet<String>,
+    /// The engine streamed turn output (text, thinking, tool calls) since
+    /// its last `result`: a turn is in progress.
+    pub mid_turn: bool,
     /// Previous cumulative `result.usage` from Antigravity, so subsequent turns
     /// store per-turn deltas instead of cumulative conversation totals.
     pub prev_agy_cumulative_usage: Option<TokenUsage>,
@@ -94,6 +107,8 @@ impl TurnState {
             tool_args: HashMap::new(),
             claude_tool_args: HashMap::new(),
             quiet_after_result: false,
+            open_calls: HashSet::new(),
+            mid_turn: false,
             prev_agy_cumulative_usage: None,
             call_ns: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
             child_stall_limit: CHILD_STALL_LIMIT,
@@ -139,10 +154,46 @@ impl TurnState {
         // every user prompt still needs its answer. Antigravity children
         // finishing add no expected wake: whether agy self-wakes to read their
         // report is not reliable, so this quiet close covers both outcomes.
+        let quiet_limit = if self.mid_turn { MID_TURN_QUIET_CLOSE } else { QUIET_CLOSE_AFTER };
         self.results > 0
             && self.results >= self.prompts_sent
             && !self.has_running_children()
-            && self.last_activity.elapsed() >= QUIET_CLOSE_AFTER
+            && self.open_calls.is_empty()
+            && self.last_activity.elapsed() >= quiet_limit
+    }
+
+    /// Track whether an engine turn is in progress and which top-level tool
+    /// calls are still running, so the quiet close never cuts a turn short.
+    fn track_progress(&mut self, event: &ExternalEngineEvent) {
+        match event {
+            ExternalEngineEvent::CallStarted { call_id, scope: None, .. } => {
+                self.open_calls.insert(call_id.clone());
+            }
+            ExternalEngineEvent::CallFinished { call_id, scope: None, .. } => {
+                self.open_calls.remove(call_id);
+            }
+            ExternalEngineEvent::ToolStarted { step_index, .. } => {
+                self.open_calls.insert(format!("step:{step_index}"));
+            }
+            ExternalEngineEvent::ToolCompleted { step_index, .. } | ExternalEngineEvent::ToolFailed { step_index, .. } => {
+                self.open_calls.remove(&format!("step:{step_index}"));
+            }
+            ExternalEngineEvent::Result { .. } => {
+                self.open_calls.clear();
+                self.mid_turn = false;
+                return;
+            }
+            ExternalEngineEvent::ContentDelta { .. }
+            | ExternalEngineEvent::ThinkingDelta { .. }
+            | ExternalEngineEvent::CallStarted { .. }
+            | ExternalEngineEvent::CallFinished { .. }
+            | ExternalEngineEvent::ScopedContent { .. }
+            | ExternalEngineEvent::ScopedThinking { .. }
+            | ExternalEngineEvent::SubagentStarted { .. }
+            | ExternalEngineEvent::SubagentLaunched { .. } => {}
+            _ => return,
+        }
+        self.mid_turn = true;
     }
 
     /// Claude Code absorbed a steer (or a background wake) into the turn that
@@ -188,6 +239,7 @@ impl TurnState {
         }
         self.last_activity = Instant::now();
         self.quiet_after_result = matches!(event, ExternalEngineEvent::Result { .. });
+        self.track_progress(&event);
         let event = match self.engine {
             ExternalEngineKind::Codex => match self.codex_call(state, event) {
                 Some(event) => event,

@@ -1,7 +1,7 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.27 delivered (2026-11-22). GUI image previews: agent-produced image paths (screenshots etc.) in tool output / assistant replies render as thumbnails + lightbox via new `GET /api/sessions/{id}/image?path=` (served only when the path is referenced by the session or a direct child, absolute, no `..`, sniffed png/jpeg/gif/webp, ≤10 MiB). Unit 12.26: native `spawn_agent`/`subagent` children on external engines run through the engine.
-**Working tree:** clean on `main` (Phase 12 Unit 27).
+**Current Status:** Phase 12 — Unit 12.28 delivered (2026-11-22). External-engine quiet close no longer cuts a Claude turn short: stdin stays open while a top-level tool call runs, and mid-turn silence (woken turn after a background agent) waits 5 min instead of 20 s — previously a long Bash call in a woken turn was aborted and user steers sent meanwhile were lost. Unit 12.27: GUI image previews via `GET /api/sessions/{id}/image?path=`.
+**Working tree:** clean on `main` (Phase 12 Unit 28).
 **Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 585/585 + build pass.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
