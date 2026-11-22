@@ -77,7 +77,7 @@ npm run ios:open                     # run on a simulator or device from Xcode
 
 - **Origin:** the app runs at `capacitor://localhost`. A daemon reached directly (simulator → `http://localhost:4040`) must list it: `MAHCODE_ALLOWED_ORIGINS=capacitor://localhost,…` in `local.env` / `~/.config/mahcode/daemon.env`, then `mahcode server restart`. A phone outside the Mac uses **Pair via relay** (QR or `mahcode://pair` link), which needs no origin setup.
 - **Native pieces:** tokens in the iOS Keychain (`@aparajita/capacitor-secure-storage`), QR scanning through the ML Kit plugin's camera view (`NSCameraUsageDescription`), `mahcode://pair` registered in `CFBundleURLTypes`, app icon from `ios/AppIcon.svg`.
-- **TestFlight:** team `N853W9Q344`, bundle id `dev.mahcode.app`, App Store Connect app "mahcode" (iPhone only), internal group "Internal" with automatic distribution. Bump `CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj`, then:
+- **TestFlight:** team `N853W9Q344`, bundle id `dev.mahcode.app`, App Store Connect app "mahcode" (iPhone only), internal group "Internal" with automatic distribution. Bump `CURRENT_PROJECT_VERSION` (build N) and `MARKETING_VERSION` (`1.0.N`, always with the patch part so TestFlight shows which build it is) in `ios/App/App.xcodeproj`, then:
 
   ```sh
   npm run cap:sync
