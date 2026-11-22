@@ -1,9 +1,18 @@
 import { clsx } from 'clsx';
-import { History, Plus, Terminal as TerminalIcon, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { isTerminalExited, type TerminalRecord } from '../../api/terminals';
+import { History, Terminal as TerminalIcon, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import type { TerminalRecord } from '../../api/terminals';
 import type { Transport } from '../../api/transport';
+import { copyText } from '../../lib/clipboard';
+import { NO_MODIFIERS, type ExtraKeyId, type Modifiers } from '../../lib/termKeys';
+import { clampFontSize, loadTouchFontSize, pinchFontSize, saveTouchFontSize } from '../../lib/termTouch';
+import { toast } from '../ui/Toast';
+import { ExtraKeys } from './ExtraKeys';
+import { TerminalMenu } from './TerminalMenu';
 import { TerminalPane } from './TerminalPane';
+import { TerminalTabs } from './TerminalTabs';
+import type { TerminalHandle } from './terminalHandle';
+import { useCoarsePointer, useVisualViewport } from './useVisualViewport';
 
 interface TerminalOverlayProps {
   open: boolean;
@@ -21,19 +30,11 @@ interface TerminalOverlayProps {
   onCloseOverlay: () => void;
 }
 
-const MOBILE_KEYS: { label: string; sequence: string }[] = [
-  { label: 'Esc', sequence: '\x1b' },
-  { label: 'Tab', sequence: '\t' },
-  { label: '↑', sequence: '\x1b[A' },
-  { label: '↓', sequence: '\x1b[B' },
-  { label: '←', sequence: '\x1b[D' },
-  { label: '→', sequence: '\x1b[C' },
-];
-
 const HEIGHT_STORAGE_KEY = 'mahcode:terminal-height-vh';
 const DEFAULT_HEIGHT_VH = 48;
 const MIN_HEIGHT_VH = 20;
 const MAX_HEIGHT_VH = 85;
+const DESKTOP_FONT_SIZE = 13;
 
 function loadSavedHeightVh(): number {
   try {
@@ -55,6 +56,16 @@ function saveHeightVh(vh: number): void {
   }
 }
 
+/**
+ * Project terminal overlay. On desktop it drops down over the chat column with
+ * a resize handle. On touch devices it becomes a full-screen layer pinned to
+ * the *visual* viewport, so the tab strip stays below the notch/status bar and
+ * the extra-keys bar sits right above the on-screen keyboard. (Previously, as
+ * an absolutely positioned drop-down sized in `vh`, iOS scrolled the page to
+ * reveal xterm's focused textarea when the keyboard opened, sliding the header
+ * and tab strip under the status bar; low-contrast theme colors on the dark
+ * overlay made the remaining sliver hard to see.)
+ */
 export function TerminalOverlay({
   open,
   terminals,
@@ -70,15 +81,19 @@ export function TerminalOverlay({
   onTerminalExited,
   onCloseOverlay,
 }: TerminalOverlayProps) {
+  const mobile = useCoarsePointer();
+  const viewport = useVisualViewport(mobile && open);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
-  const [ctrlSticky, setCtrlSticky] = useState(false);
+  const [modifiers, setModifiers] = useState<Modifiers>(NO_MODIFIERS);
   const [heightVh, setHeightVh] = useState<number>(loadSavedHeightVh);
-  const ctrlStickyRef = useRef(false);
-  ctrlStickyRef.current = ctrlSticky;
-  const sendInputRef = useRef<((data: string) => void) | null>(null);
+  const [touchFont, setTouchFont] = useState<number>(loadTouchFontSize);
+  const modifiersRef = useRef<Modifiers>(NO_MODIFIERS);
+  modifiersRef.current = modifiers;
+  const handleRef = useRef<TerminalHandle | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const pinchStartRef = useRef(touchFont);
 
   const startResize = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -113,6 +128,17 @@ export function TerminalOverlay({
     }
   }, [editingId]);
 
+  // Closing on touch: drop focus so the keyboard hides, and undo any page
+  // scroll iOS applied to reveal xterm's textarea (it would hide the header).
+  useEffect(() => {
+    if (open || !mobile) return;
+    const section = sectionRef.current;
+    if (section && document.activeElement instanceof HTMLElement && section.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+    if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+  }, [open, mobile]);
+
   const activeTerminal = terminals.find((t) => t.id === activeTerminalId) ?? null;
 
   const commitRename = useCallback(() => {
@@ -122,221 +148,212 @@ export function TerminalOverlay({
     setEditingId(null);
   }, [editingId, draftTitle, onRenameTab]);
 
-  const consumeCtrl = useCallback(() => setCtrlSticky(false), []);
+  const startRename = useCallback((tab: TerminalRecord) => {
+    setEditingId(tab.id);
+    setDraftTitle(tab.title);
+  }, []);
+
+  const consumeModifiers = useCallback(() => setModifiers(NO_MODIFIERS), []);
+
+  const pressKey = useCallback((id: ExtraKeyId) => {
+    handleRef.current?.pressKey(id, modifiersRef.current);
+    setModifiers(NO_MODIFIERS);
+  }, []);
+
+  const toggleModifier = useCallback((id: 'ctrl' | 'alt') => {
+    setModifiers((m) => ({ ...m, [id]: !m[id] }));
+  }, []);
+
+  const changeFont = useCallback((size: number, persist = true) => {
+    const next = clampFontSize(size);
+    setTouchFont(next);
+    if (persist) saveTouchFontSize(next);
+  }, []);
+
+  const touchFontRef = useRef(touchFont);
+  touchFontRef.current = touchFont;
+  const onPinch = useCallback((phase: 'start' | 'move' | 'end', scale: number) => {
+    if (phase === 'start') pinchStartRef.current = touchFontRef.current;
+    else if (phase === 'move') changeFont(pinchFontSize(pinchStartRef.current, scale), false);
+    else saveTouchFontSize(touchFontRef.current);
+  }, [changeFont]);
+
+  const copyScreen = useCallback(async () => {
+    const text = handleRef.current?.copyText() ?? '';
+    if (!text) {
+      toast('Nothing to copy');
+      return;
+    }
+    toast((await copyText(text)) ? 'Copied to clipboard' : 'Copy failed', 'info', 1800);
+  }, []);
+
+  const paste = useCallback(async () => {
+    let text: string | null = null;
+    try {
+      if (navigator.clipboard?.readText) text = await navigator.clipboard.readText();
+    } catch {
+      text = null; // permission denied / unsupported: fall back to a prompt
+    }
+    if (text === null) text = window.prompt('Paste into terminal');
+    if (text) handleRef.current?.paste(text);
+  }, []);
+
+  const mobileStyle: CSSProperties | undefined = mobile
+    ? viewport
+      ? { top: viewport.top, left: viewport.left, width: viewport.width, height: viewport.height }
+      : undefined
+    : { height: `${heightVh}vh` };
 
   return (
     <section
       ref={sectionRef}
       aria-label="Project terminal"
       aria-hidden={!open}
-      style={{ height: `${heightVh}vh` }}
+      style={mobileStyle}
       className={clsx(
-        'absolute inset-x-0 top-0 z-30 flex min-h-[200px] max-h-[85vh] flex-col border-b border-white/10 bg-black/80 shadow-2xl backdrop-blur-md transition-opacity duration-150',
+        'flex flex-col transition-opacity duration-150',
+        mobile
+          ? clsx(
+              'pt-safe fixed z-drawer overscroll-none bg-[#0a0b0e]',
+              !viewport && 'inset-0',
+            )
+          : 'absolute inset-x-0 top-0 z-30 min-h-[200px] max-h-[85vh] border-b border-white/10 bg-black/80 shadow-2xl backdrop-blur-md',
         open ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0',
       )}
     >
-      {/* Top tab bar */}
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-white/10 bg-black/50 px-2">
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {terminals.map((tab) => {
-            const active = tab.id === activeTerminalId;
-            const exited = isTerminalExited(tab.status);
-            return (
-              <div
-                key={tab.id}
-                className={clsx(
-                  'group flex h-7 max-w-[180px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors',
-                  active
-                    ? 'border-border bg-surface text-fg'
-                    : 'border-transparent text-muted hover:bg-raised hover:text-fg',
-                )}
-              >
-                {editingId === tab.id ? (
-                  <input
-                    ref={renameInputRef}
-                    value={draftTitle}
-                    onChange={(e) => setDraftTitle(e.target.value)}
-                    onBlur={commitRename}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        commitRename();
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        setEditingId(null);
-                      }
-                    }}
-                    className="w-24 rounded bg-raised px-1 text-xs text-fg outline-none ring-1 ring-accent"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onSelectTab(tab.id)}
-                    onDoubleClick={() => {
-                      setEditingId(tab.id);
-                      setDraftTitle(tab.title);
-                    }}
-                    title={`${tab.title} (double-click to rename)`}
-                    className="flex min-w-0 items-center gap-1.5 truncate text-left"
-                  >
-                    <span
-                      className={clsx(
-                        'h-1.5 w-1.5 shrink-0 rounded-full',
-                        exited ? 'bg-faint' : 'bg-success',
-                      )}
-                    />
-                    <span className="truncate">{tab.title}</span>
-                  </button>
-                )}
+      <div className={clsx('flex min-h-0 flex-1 flex-col', mobile && 'pl-[var(--safe-left)] pr-[var(--safe-right)]')}>
+        <TerminalTabs
+          terminals={terminals}
+          activeTerminalId={activeTerminalId}
+          mobile={mobile}
+          editingId={editingId}
+          draftTitle={draftTitle}
+          renameInputRef={renameInputRef}
+          onDraftTitle={setDraftTitle}
+          onStartRename={startRename}
+          onCommitRename={commitRename}
+          onCancelRename={() => setEditingId(null)}
+          onSelectTab={onSelectTab}
+          onCreateTab={onCreateTab}
+          onCloseTab={onCloseTab}
+          actions={
+            <>
+              {mobile && (
+                <TerminalMenu
+                  fontSize={touchFont}
+                  onFontSize={changeFont}
+                  onCopy={() => void copyScreen()}
+                  onPaste={() => void paste()}
+                  onRename={activeTerminal ? () => startRename(activeTerminal) : undefined}
+                  saveHistory={activeTerminal?.save_history}
+                  onToggleHistory={activeTerminal ? () => onToggleSaveHistory(activeTerminal.id) : undefined}
+                />
+              )}
+              {!mobile && activeTerminal && (
                 <button
                   type="button"
-                  aria-label={`Close ${tab.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCloseTab(tab.id);
-                  }}
-                  className="rounded p-0.5 text-faint hover:bg-raised hover:text-fg"
+                  onClick={() => onToggleSaveHistory(activeTerminal.id)}
+                  aria-pressed={activeTerminal.save_history}
+                  title={
+                    activeTerminal.save_history
+                      ? 'Terminal history is saved across restarts (click to disable)'
+                      : 'Terminal history is not saved (click to enable)'
+                  }
+                  className={clsx(
+                    'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors',
+                    activeTerminal.save_history
+                      ? 'border-accent/40 bg-accent/15 text-accent'
+                      : 'border-border bg-surface text-muted hover:bg-raised hover:text-fg',
+                  )}
                 >
-                  <X className="h-3 w-3" />
+                  <History className="h-3 w-3" />
+                  <span className="hidden sm:inline">History</span>
                 </button>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            onClick={onCreateTab}
-            aria-label="New terminal"
-            title="New terminal"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          {activeTerminal && (
-            <button
-              type="button"
-              onClick={() => onToggleSaveHistory(activeTerminal.id)}
-              aria-pressed={activeTerminal.save_history}
-              title={
-                activeTerminal.save_history
-                  ? 'Terminal history is saved across restarts (click to disable)'
-                  : 'Terminal history is not saved (click to enable)'
-              }
-              className={clsx(
-                'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors',
-                activeTerminal.save_history
-                  ? 'border-accent/40 bg-accent/15 text-accent'
-                  : 'border-border bg-surface text-muted hover:bg-raised hover:text-fg',
               )}
-            >
-              <History className="h-3 w-3" />
-              <span className="hidden sm:inline">History</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onCloseOverlay}
-            aria-label="Close terminal overlay"
-            title="Collapse terminal (Ctrl+`)"
-            className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] text-muted hover:bg-raised hover:text-fg"
-          >
-            <kbd className="hidden rounded border border-border bg-surface px-1 font-mono text-[10px] text-faint sm:inline">
-              Ctrl+`
-            </kbd>
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="shrink-0 border-b border-danger/30 bg-danger/10 px-3 py-1 text-xs text-danger">
-          {error}
-        </div>
-      )}
-
-      {/* Mounted terminal panes */}
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-transparent">
-        {terminals.map((tab) => (
-          <TerminalPane
-            key={tab.id}
-            terminalId={tab.id}
-            transport={transport}
-            visible={open && tab.id === activeTerminalId}
-            ctrlStickyRef={ctrlStickyRef}
-            onConsumeCtrl={consumeCtrl}
-            sendInputRef={tab.id === activeTerminalId ? sendInputRef : undefined}
-            onExit={(code) => onTerminalExited(tab.id, code)}
-          />
-        ))}
-        {terminals.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted">
-            <TerminalIcon className="h-5 w-5 text-faint" />
-            <span>{loading ? 'Starting terminal…' : 'No open terminals for this project.'}</span>
-            {!loading && (
               <button
                 type="button"
-                onClick={onCreateTab}
-                className="rounded-md border border-border bg-surface px-3 py-1 text-xs font-medium text-fg hover:bg-raised"
+                onClick={onCloseOverlay}
+                aria-label="Close terminal overlay"
+                title="Collapse terminal (Ctrl+`)"
+                className={clsx(
+                  'inline-flex items-center gap-1.5',
+                  mobile
+                    ? 'h-9 w-10 justify-center rounded-lg text-white/80 active:bg-white/15'
+                    : 'h-7 rounded-md px-2 text-[11px] text-muted hover:bg-raised hover:text-fg',
+                )}
               >
-                New Terminal
+                {!mobile && (
+                  <kbd className="hidden rounded border border-border bg-surface px-1 font-mono text-[10px] text-faint sm:inline">
+                    Ctrl+`
+                  </kbd>
+                )}
+                <X className={mobile ? 'h-5 w-5' : 'h-3.5 w-3.5'} />
               </button>
-            )}
+            </>
+          }
+        />
+
+        {error && (
+          <div className="shrink-0 border-b border-danger/30 bg-danger/10 px-3 py-1 text-xs text-danger">
+            {error}
           </div>
         )}
-      </div>
 
-      {/* Mobile accessory key bar */}
-      <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-t border-white/10 bg-black/60 px-2 sm:hidden">
-        {MOBILE_KEYS.slice(0, 2).map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => sendInputRef.current?.(item.sequence)}
-            className="h-7 shrink-0 rounded border border-border bg-surface px-2.5 font-mono text-xs text-fg active:bg-raised"
-          >
-            {item.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          aria-pressed={ctrlSticky}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => setCtrlSticky((v) => !v)}
-          className={clsx(
-            'h-7 shrink-0 rounded border px-2.5 font-mono text-xs transition-colors',
-            ctrlSticky
-              ? 'border-accent bg-accent text-accent-fg'
-              : 'border-border bg-surface text-fg active:bg-raised',
+        {/* Mounted terminal panes */}
+        <div className="relative min-h-0 flex-1 overflow-hidden bg-transparent">
+          {terminals.map((tab) => (
+            <TerminalPane
+              key={tab.id}
+              terminalId={tab.id}
+              transport={transport}
+              visible={open && tab.id === activeTerminalId}
+              mobile={mobile}
+              fontSize={mobile ? touchFont : DESKTOP_FONT_SIZE}
+              modifiersRef={modifiersRef}
+              onConsumeModifiers={consumeModifiers}
+              handleRef={tab.id === activeTerminalId ? handleRef : undefined}
+              onPinch={onPinch}
+              onExit={(code) => onTerminalExited(tab.id, code)}
+            />
+          ))}
+          {terminals.length === 0 && (
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted">
+              <TerminalIcon className="h-5 w-5 text-faint" />
+              <span>{loading ? 'Starting terminal…' : 'No open terminals for this project.'}</span>
+              {!loading && (
+                <button
+                  type="button"
+                  onClick={onCreateTab}
+                  className="rounded-md border border-border bg-surface px-3 py-1 text-xs font-medium text-fg hover:bg-raised"
+                >
+                  New Terminal
+                </button>
+              )}
+            </div>
           )}
-        >
-          Ctrl
-        </button>
-        {MOBILE_KEYS.slice(2).map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => sendInputRef.current?.(item.sequence)}
-            className="h-7 min-w-[32px] shrink-0 rounded border border-border bg-surface px-2 font-mono text-xs text-fg active:bg-raised"
-          >
-            {item.label}
-          </button>
-        ))}
+        </div>
+
+        <ExtraKeys
+          modifiers={modifiers}
+          onKey={pressKey}
+          onToggleModifier={toggleModifier}
+          safeBottom={mobile && !viewport?.keyboardOpen}
+          className={mobile ? undefined : 'sm:hidden'}
+        />
       </div>
 
-      {/* Bottom resize handle */}
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize terminal height"
-        onPointerDown={startResize}
-        className="group flex h-2.5 shrink-0 cursor-ns-resize touch-none items-center justify-center bg-black/50 hover:bg-white/5"
-      >
-        <div className="h-1 w-10 rounded-full bg-white/20 transition-colors group-hover:bg-white/40" />
-      </div>
+      {/* Bottom resize handle (desktop drop-down only) */}
+      {!mobile && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize terminal height"
+          onPointerDown={startResize}
+          className="group flex h-2.5 shrink-0 cursor-ns-resize touch-none items-center justify-center bg-black/50 hover:bg-white/5"
+        >
+          <div className="h-1 w-10 rounded-full bg-white/20 transition-colors group-hover:bg-white/40" />
+        </div>
+      )}
     </section>
   );
 }

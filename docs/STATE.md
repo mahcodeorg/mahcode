@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.33 delivered (2026-11-22). GUI reconciles after every reconnect: subagent links/cards still 'running' are re-read via `getSession` (missed SubagentCompleted while a phone was backgrounded left "Waiting for N subagents" forever when the spawn message was outside the loaded page); stale running background processes absent from the server list are dropped; model picker list shows the Codex icon (id passed to `externalEngine`). Unit 12.32: Codex context/quota/icon/effort pill.
-**Working tree:** clean on `main` (Phase 12 Unit 33).
-**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 619/619 + build pass.
+**Current Status:** Phase 12 — Unit 12.35 delivered (2026-11-22). Mobile terminal: touch scroll with momentum (alt-screen apps get wheel/arrow input), jump top/bottom + "new output" hint, extra-keys bar (Esc/Tab/sticky Ctrl+Alt/arrows/Home/End/PgUp/PgDn), full-screen overlay pinned to visualViewport above the keyboard with safe areas, 48px high-contrast tab strip (fixes tabs pushed under the status bar when iOS scrolled the page for the keyboard), pinch/A± font size, Copy/Paste menu. Unit 12.34: Codex icon inlined with currentColor (was black on dark theme on light-mode iPhones).
+**Working tree:** clean on `main` (Phase 12 Unit 35).
+**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 658/658 + build pass.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---

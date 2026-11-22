@@ -3,9 +3,16 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { openTerminalSocket } from '../../api/terminals';
 import { SOCKET_OPEN, type Transport, type VirtualSocket } from '../../api/transport';
+import { applyModifiers, hasModifiers, type Modifiers } from '../../lib/termKeys';
+import { ScrollControls, usePaneScroll } from './ScrollControls';
+import { createTerminalHandle, type TerminalHandle } from './terminalHandle';
+import { useTouchScroll } from './useTouchScroll';
+
+/** Debounce for refits on touch devices, where the keyboard animates the viewport. */
+const TOUCH_FIT_DEBOUNCE_MS = 120;
 
 const TERMINAL_THEME = {
   background: 'rgba(0, 0, 0, 0)',
@@ -31,42 +38,46 @@ const TERMINAL_THEME = {
   brightWhite: '#ffffff',
 };
 
-/** Converts a single ASCII character to its Ctrl+<char> control code when sticky Ctrl is active. */
-function applyStickyCtrl(data: string): string {
-  if (data.length !== 1) return data;
-  const code = data.charCodeAt(0);
-  if (code >= 64 && code <= 95) return String.fromCharCode(code - 64);
-  if (code >= 97 && code <= 122) return String.fromCharCode(code - 96);
-  return data;
-}
-
 export function TerminalPane({
   terminalId,
   transport,
   visible,
-  ctrlStickyRef,
-  onConsumeCtrl,
-  sendInputRef,
+  mobile = false,
+  fontSize = 13,
+  modifiersRef,
+  onConsumeModifiers,
+  handleRef,
+  onPinch,
   onExit,
 }: {
   terminalId: string;
   transport: Transport;
   visible: boolean;
-  ctrlStickyRef?: MutableRefObject<boolean>;
-  onConsumeCtrl?: () => void;
-  sendInputRef?: MutableRefObject<((data: string) => void) | null>;
+  /** Touch-first device: touch scrolling, scroll controls, debounced refits. */
+  mobile?: boolean;
+  fontSize?: number;
+  modifiersRef?: MutableRefObject<Modifiers>;
+  onConsumeModifiers?: () => void;
+  handleRef?: MutableRefObject<TerminalHandle | null>;
+  onPinch?: (phase: 'start' | 'move' | 'end', scale: number) => void;
   onExit?: (code: number | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
+  const [term, setTerm] = useState<Terminal | null>(null);
+  const scheduleFitRef = useRef<() => void>(() => {});
+  const mobileRef = useRef(mobile);
+  mobileRef.current = mobile;
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
   const socketRef = useRef<VirtualSocket | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
-  const onConsumeCtrlRef = useRef(onConsumeCtrl);
-  onConsumeCtrlRef.current = onConsumeCtrl;
+  const onConsumeModifiersRef = useRef(onConsumeModifiers);
+  onConsumeModifiersRef.current = onConsumeModifiers;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -76,7 +87,7 @@ export function TerminalPane({
       allowTransparency: true,
       theme: TERMINAL_THEME,
       fontFamily: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: 13,
+      fontSize: fontSizeRef.current,
       lineHeight: 1.35,
       cursorBlink: true,
       scrollback: 5000,
@@ -89,6 +100,29 @@ export function TerminalPane({
 
     termRef.current = term;
     fitRef.current = fitAddon;
+    setTerm(term);
+
+    let fitTimer: ReturnType<typeof setTimeout> | null = null;
+    let fitFrame = 0;
+    const fitNow = () => {
+      if (!visibleRef.current) return;
+      if (container.clientWidth > 0 && container.clientHeight > 0) fitAddon.fit();
+    };
+    // Coalesce refits (each one may resize the PTY): per frame on desktop,
+    // debounced on touch while the on-screen keyboard animates the viewport.
+    const scheduleFit = () => {
+      if (mobileRef.current) {
+        if (fitTimer !== null) clearTimeout(fitTimer);
+        fitTimer = setTimeout(() => {
+          fitTimer = null;
+          fitNow();
+        }, TOUCH_FIT_DEBOUNCE_MS);
+      } else {
+        cancelAnimationFrame(fitFrame);
+        fitFrame = requestAnimationFrame(fitNow);
+      }
+    };
+    scheduleFitRef.current = scheduleFit;
 
     const sendRaw = (data: string) => {
       const ws = socketRef.current;
@@ -206,10 +240,12 @@ export function TerminalPane({
     window.addEventListener('online', onWake);
 
     const dataDisposable = term.onData((data) => {
-      if (ctrlStickyRef?.current) {
-        const mapped = applyStickyCtrl(data);
-        onConsumeCtrlRef.current?.();
-        sendRaw(mapped);
+      const mods = modifiersRef?.current;
+      // Sticky modifiers apply to (and are consumed by) one typed character;
+      // longer data (paste, autocorrect, terminal query replies) passes through.
+      if (mods && hasModifiers(mods) && Array.from(data).length === 1) {
+        onConsumeModifiersRef.current?.();
+        sendRaw(applyModifiers(data, mods));
         return;
       }
       sendRaw(data);
@@ -219,12 +255,7 @@ export function TerminalPane({
       sendResize(cols, rows);
     });
 
-    const observer = new ResizeObserver(() => {
-      if (!visibleRef.current) return;
-      if (container.clientWidth > 0 && container.clientHeight > 0) {
-        fitAddon.fit();
-      }
-    });
+    const observer = new ResizeObserver(scheduleFit);
     observer.observe(container);
 
     if (visibleRef.current && container.clientWidth > 0 && container.clientHeight > 0) {
@@ -237,6 +268,9 @@ export function TerminalPane({
     return () => {
       disposed = true;
       clearReconnectTimer();
+      if (fitTimer !== null) clearTimeout(fitTimer);
+      cancelAnimationFrame(fitFrame);
+      scheduleFitRef.current = () => {};
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('online', onWake);
       observer.disconnect();
@@ -254,13 +288,20 @@ export function TerminalPane({
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
+      setTerm(null);
     };
-  }, [terminalId, transport, ctrlStickyRef]);
+  }, [terminalId, transport, modifiersRef]);
+
+  useEffect(() => {
+    if (!term || term.options.fontSize === fontSize) return;
+    term.options.fontSize = fontSize;
+    scheduleFitRef.current();
+  }, [term, fontSize]);
 
   useEffect(() => {
     if (!visible) return;
-    if (sendInputRef) {
-      sendInputRef.current = (data: string) => {
+    if (handleRef) {
+      const send = (data: string) => {
         const ws = socketRef.current;
         if (ws && ws.readyState === SOCKET_OPEN) {
           try {
@@ -269,8 +310,8 @@ export function TerminalPane({
             // Ignore transient send error.
           }
         }
-        termRef.current?.focus();
       };
+      handleRef.current = createTerminalHandle(() => termRef.current, send);
     }
     const frame = requestAnimationFrame(() => {
       const container = containerRef.current;
@@ -280,17 +321,36 @@ export function TerminalPane({
       termRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [visible, sendInputRef]);
+  }, [visible, handleRef]);
+
+  useTouchScroll(containerRef, {
+    enabled: mobile && visible,
+    getTerm: () => termRef.current,
+    onTap: () => termRef.current?.focus(),
+    onPinch,
+  });
+  const scroll = usePaneScroll(term, mobile && visible);
 
   return (
     <div
-      onPointerDown={() => termRef.current?.focus()}
+      onPointerDown={(e) => {
+        // On touch, focusing here would pop the keyboard at the start of every
+        // scroll drag; useTouchScroll focuses on a real tap instead.
+        if (e.pointerType !== 'touch') termRef.current?.focus();
+      }}
       className={clsx(
         'absolute inset-0 bg-transparent p-1.5',
         visible ? 'visible z-10' : 'pointer-events-none invisible z-0',
       )}
     >
-      <div ref={containerRef} className="h-full w-full" />
+      <div ref={containerRef} className={clsx('h-full w-full', mobile && 'touch-none overscroll-none')} />
+      {mobile && visible && (
+        <ScrollControls
+          {...scroll}
+          onTop={() => termRef.current?.scrollToTop()}
+          onBottom={() => termRef.current?.scrollToBottom()}
+        />
+      )}
     </div>
   );
 }
