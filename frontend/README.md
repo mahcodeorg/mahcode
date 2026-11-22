@@ -88,10 +88,16 @@ npm run ios:open                     # run on a simulator or device from Xcode
     -archivePath ../build/mahcode.xcarchive -allowProvisioningUpdates archive
   env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive \
     -archivePath ../build/mahcode.xcarchive -exportOptionsPlist ../build/ExportOptions.plist \
-    -exportPath ../build/export -allowProvisioningUpdates
+    -exportPath ../build/export -allowProvisioningUpdates \
+    -authenticationKeyPath ~/apple-signing/AuthKey_PNX776L4UV.p8 \
+    -authenticationKeyID PNX776L4UV -authenticationKeyIssuerID b0b6e5ca-3cd8-43b6-992e-5c53e65b03ae
   ```
 
   `ios/build/ExportOptions.plist` (git-ignored): `method` = `app-store-connect`, `destination` = `upload`, `teamID` = `N853W9Q344`, `signingStyle` = `automatic`.
+
+  **Upload auth:** use the App Store Connect API key, not the Xcode account. The Xcode login (`en.varg@me.com`) expires and the export then fails with `Failed to Use Accounts` / `missing Xcode-Token`. Keys live in `~/apple-signing/` (0600, never commit, never print):
+  - `AuthKey_PNX776L4UV.p8`: the working key (the visky project uses the same one). Issuer `b0b6e5ca-3cd8-43b6-992e-5c53e65b03ae`.
+  - `AuthKey_KNCH5ZX7RR.p8`: dead. App Store Connect rejects it with `Auth error` (Code 1235).
 
 ## Server requirements
 
