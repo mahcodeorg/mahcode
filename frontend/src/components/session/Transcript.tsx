@@ -128,7 +128,7 @@ export function Transcript({
   return (
     <TranscriptSessionContext.Provider value={sessionId}>
     <div className="relative min-h-0 flex-1">
-      <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain" style={insetRight ? { paddingRight: insetRight } : undefined}>
+      <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
           <div className="mx-auto w-full max-w-3xl">
           {(loadingOlder || hasMoreHistory) && items.length > 0 && (
@@ -194,7 +194,7 @@ const Row = memo(function Row({ item }: { item: TranscriptItem }) {
     const { text, images } = splitAttachments(item.text);
     const hasBubble = images.length > 0 || Boolean(text);
     return (
-      <div className="transcript-row flex flex-col items-end">
+      <div className="flex flex-col items-end">
         {hasBubble && (
           <div className="group/user flex max-w-[85%] items-center gap-1.5">
             {text && (
@@ -239,7 +239,7 @@ const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem 
   const showFooter = !item.streaming && (Boolean(item.content) || (item.durationMs !== null && item.durationMs > 0));
   const toolSegments = useMemo(() => groupToolCards(item.tools), [item.tools]);
   return (
-    <div className="transcript-row group/msg min-w-0">
+    <div className="group/msg min-w-0">
       {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
       {item.content && <Markdown text={item.content} className="text-[15px]" />}
       {toolSegments.length > 0 && (
