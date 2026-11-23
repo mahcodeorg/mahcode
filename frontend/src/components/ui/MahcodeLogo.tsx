@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 
 /**
  * Animated mahcode geometric emblem: a subtle ambient glow behind a crisp
- * squircle badge containing the signature M-stroke and terminal spark.
+ * squircle badge containing the Kinetic Prompt chevron and glowing cursor block.
  */
 export function MahcodeLogo({
   size = 56,
@@ -38,10 +38,14 @@ export function MahcodeLogo({
             <stop offset="0%" stopColor="rgb(var(--raised))" />
             <stop offset="100%" stopColor="rgb(var(--surface))" />
           </linearGradient>
-          <linearGradient id="mahcode-stroke" x1="16" y1="18" x2="48" y2="46" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="rgb(var(--fg))" />
-            <stop offset="55%" stopColor="rgb(var(--fg))" />
-            <stop offset="100%" stopColor="rgb(var(--accent))" />
+          <linearGradient id="mahcode-chevron" x1="18.3" y1="32" x2="33.8" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#22d3ee" />
+            <stop offset="55%" stopColor="#38bdf8" />
+            <stop offset="100%" stopColor="#fb923c" />
+          </linearGradient>
+          <linearGradient id="mahcode-cursor" x1="41.75" y1="20.7" x2="41.75" y2="43.3" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fbbf24" />
+            <stop offset="100%" stopColor="#f97316" />
           </linearGradient>
         </defs>
 
@@ -68,18 +72,23 @@ export function MahcodeLogo({
           strokeWidth="1"
         />
 
-        {/* Signature M path */}
+        {/* Kinetic Prompt chevron */}
         <path
-          d="M19 43V22L32 35.5L45 22V43"
-          stroke="url(#mahcode-stroke)"
-          strokeWidth="4.25"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          d="M21.8 20L33.8 32L21.8 44L18.3 40.5L26.8 32L18.3 23.5Z"
+          fill="url(#mahcode-chevron)"
           className={animated ? 'mahcode-logo-path' : undefined}
         />
 
-        {/* Terminal cursor dot */}
-        <circle cx="45" cy="43" r="2.2" fill="rgb(var(--accent))" className={animated ? 'pulse-dot' : undefined} />
+        {/* Terminal cursor block */}
+        <rect
+          x="37.8"
+          y="20.7"
+          width="7.9"
+          height="22.6"
+          rx="1.5"
+          fill="url(#mahcode-cursor)"
+          className={animated ? 'pulse-dot' : undefined}
+        />
       </svg>
     </div>
   );
