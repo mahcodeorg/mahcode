@@ -3,7 +3,7 @@
 export async function pageCall(tabId, fn, args = {}) {
   let results;
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["content/agent.js"] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["lib/mask.js", "content/agent.js"] });
     results = await chrome.scripting.executeScript({
       target: { tabId },
       func: (name, input) => {

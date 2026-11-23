@@ -20,20 +20,34 @@
 
 pub mod bridge;
 pub mod extension;
+pub mod guard;
 pub mod host;
 pub mod install;
+pub mod mask;
+pub mod policy;
 pub mod protocol;
 pub mod tools;
+
+pub use policy::configure;
 
 #[cfg(test)]
 #[path = "bridge_tests.rs"]
 mod bridge_tests;
+#[cfg(test)]
+#[path = "guard_tests.rs"]
+mod guard_tests;
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod host_tests;
 #[cfg(test)]
 #[path = "install_tests.rs"]
 mod install_tests;
+#[cfg(test)]
+#[path = "mask_tests.rs"]
+mod mask_tests;
+#[cfg(test)]
+#[path = "policy_tests.rs"]
+mod policy_tests;
 #[cfg(test)]
 #[path = "protocol_tests.rs"]
 mod protocol_tests;

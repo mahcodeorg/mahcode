@@ -50,6 +50,7 @@ async fn start_daemon(dir: &std::path::Path) -> (String, tokio::sync::oneshot::S
         max_provider_retries: 0,
         api_token: None,
         allowed_origins: Default::default(),
+        browser: Default::default(),
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
     tokio::spawn(start_server(config, Some(rx), None, None));

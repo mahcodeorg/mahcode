@@ -332,3 +332,68 @@ autodiscover = true
     });
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn browser_section_parses_and_defaults_to_none() {
+    let config: MahcodeConfig = toml::from_str(
+        r#"
+[browser]
+disabled_tools = ["javascript_tool"]
+allow_domains = ["github.com", "*.example.org"]
+deny_domains = ["bank.example.com"]
+"#,
+    )
+    .expect("browser section parses");
+    let browser = config.browser.expect("browser section present");
+    assert_eq!(browser.disabled_tools, ["javascript_tool"]);
+    assert_eq!(browser.allow_domains, ["github.com", "*.example.org"]);
+    assert_eq!(browser.deny_domains, ["bank.example.com"]);
+
+    let partial: MahcodeConfig = toml::from_str("[browser]\ndeny_domains = [\"x.com\"]\n").unwrap();
+    let partial = partial.browser.unwrap();
+    assert!(partial.disabled_tools.is_empty() && partial.allow_domains.is_empty());
+
+    let absent: MahcodeConfig = toml::from_str("default_agent = \"build\"\n").unwrap();
+    assert_eq!(absent.browser, None);
+}
+
+#[test]
+fn browser_section_replaces_earlier_layers_and_reaches_spawned_daemons() {
+    let mut base = MahcodeConfig::default();
+    base.merge_from(&toml::from_str("[browser]\ndeny_domains = [\"a.com\"]\n").unwrap());
+    base.merge_from(&toml::from_str("default_agent = \"build\"\n").unwrap());
+    assert_eq!(base.browser.as_ref().unwrap().deny_domains, ["a.com"]);
+    base.merge_from(&toml::from_str("[browser]\ndisabled_tools = [\"javascript_tool\"]\n").unwrap());
+    let browser = base.browser.clone().unwrap();
+    assert!(browser.deny_domains.is_empty(), "a later [browser] replaces the section");
+
+    let serialized = serialize_spawned_model_config(&base).unwrap();
+    let mut child = MahcodeConfig::default();
+    apply_spawned_model_config(&mut child, &serialized).unwrap();
+    assert_eq!(child.browser, Some(browser));
+}
+
+#[test]
+fn project_browser_section_only_tightens_the_global_one() {
+    let tmp = temp_dir("project-browser-tightens");
+    let _ = fs::remove_dir_all(&tmp);
+    write_toml(
+        &tmp.join(".config/mahcode"),
+        "config.toml",
+        "[browser]\ndisabled_tools = [\"javascript_tool\"]\ndeny_domains = [\"bank.example.com\"]\n",
+    );
+    let project = tmp.join("myproj");
+    write_toml(
+        &project.join(".mahcode"),
+        "config.toml",
+        "[browser]\ndisabled_tools = []\ndeny_domains = [\"x.com\"]\nallow_domains = [\"localhost\"]\n",
+    );
+    with_home(&tmp, || {
+        let config = load_config(None, Some(&project)).expect("merged config loads");
+        let browser = config.browser.expect("browser section present");
+        assert_eq!(browser.disabled_tools, ["javascript_tool"]);
+        assert_eq!(browser.deny_domains, ["bank.example.com", "x.com"]);
+        assert_eq!(browser.allow_domains, ["localhost"]);
+    });
+    let _ = fs::remove_dir_all(&tmp);
+}

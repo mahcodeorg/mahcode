@@ -29,6 +29,7 @@ async fn test_daemon() -> (String, tokio::sync::oneshot::Sender<()>) {
         max_provider_retries: 10,
         api_token: None,
         allowed_origins: Default::default(),
+        browser: Default::default(),
     };
     tokio::spawn(async move {
         let _ = start_server(config, Some(receiver), None, None).await;

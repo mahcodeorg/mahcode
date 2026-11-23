@@ -139,6 +139,7 @@ fn daemon_config(host: &str, port: u16, config: &MahcodeConfig) -> DaemonConfig 
         max_provider_retries: config.max_provider_retries(),
         api_token: mahcode_core::secrets::get("MAHCODE_API_TOKEN"),
         allowed_origins: mahcode_server::cors::AllowedOrigins::from_env(),
+        browser: config.browser.clone().unwrap_or_default(),
     }
 }
 

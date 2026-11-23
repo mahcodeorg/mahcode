@@ -127,6 +127,8 @@ pub struct DaemonConfig {
     /// Exact origins (from `MAHCODE_ALLOWED_ORIGINS`) granted CORS access to
     /// `/api/*`; see [`crate::cors`].
     pub allowed_origins: crate::cors::AllowedOrigins,
+    /// `[browser]` safety controls, applied by the optional browser module.
+    pub browser: mahcode_core::BrowserSettings,
 }
 
 /// Require a loopback-only listener when ChatGPT subscription models are
@@ -216,6 +218,7 @@ impl Default for DaemonConfig {
             max_provider_retries: 10,
             api_token: None,
             allowed_origins: crate::cors::AllowedOrigins::default(),
+            browser: mahcode_core::BrowserSettings::default(),
         }
     }
 }
@@ -265,6 +268,8 @@ pub async fn start_server(
         ))
     })?;
     validate_chatgpt_bind_host(&config.host, &config.models)?;
+    #[cfg(all(unix, feature = "browser"))]
+    mahcode_browser::configure(&config.browser);
     let remote_api = requires_api_token(&config.host);
     let api_token = config
         .api_token

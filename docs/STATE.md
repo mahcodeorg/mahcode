@@ -430,3 +430,14 @@ Every completed unit must pass before commit:
 - Tests: `vision_tests.rs`, provider `tool_images_tests.rs` (4 providers text-only + vision default), catalog/registry modality parsing, `/api/models` override test.
 - Gates: `cargo test --workspace --features mahcode-cli/browser,mahcode-server/browser` 2166 passed · clippy `-D warnings` clean with and without the feature · largest .rs 998 lines.
 - Process note: worker session (claude-code/opus) hit its usage limit before finishing; the manager completed the last test fix and the server test.
+
+## 2026-11-23 — Browser safety: config gate, domain policy, masking (Phase 13 Unit 7)
+
+- `mahcode-core/src/browser.rs`: `BrowserSettings { disabled_tools, allow_domains, deny_domains }`, parsed from `[browser]` in `config.toml`, carried through `DaemonConfig` / spawned-daemon config to `mahcode_browser::configure()`.
+- `mahcode-browser/src/policy.rs`: `DomainPolicy` (`x.com` = host + subdomains, `*.x.com` = subdomains only, deny wins, non-http schemes denied under an allow list, `about:blank` always allowed, `view-source:`/`blob:` judged by the inner URL) and `BrowserPolicy` (disabled tools by Claude-in-Chrome or mahcode name).
+- `guard.rs`: daemon-side checks before relay (target URL for navigate/tabs_create, current tab URL via new extension op `tab_url` — fail-closed on old extensions), re-check after navigate/computer/form_input/javascript (denied → tab sent to `about:blank` + error), `browser_batch` now run step by step in Rust with the policy per step. Disabled tools are not registered.
+- Masking: `extension/lib/mask.js` ported from whg517/browser-bridge `masking.ts` (Apache-2.0, `crates/mahcode-browser/NOTICE`), applied to javascript results, console, network URLs/bodies, page text and field redaction; Rust `mask.rs` re-masks tool text (JWT, long hex/digits, provider keys, Bearer, sensitive `key=value`).
+- Manager review fixes: (1) a project `.mahcode/config.toml` could replace the user's `[browser]` section and lift restrictions — project layers now only tighten (`BrowserSettings::tightened_by`, tests in `mahcode-core/src/browser_tests.rs` + `config_tests.rs`); (2) `https://evil.com\@bank.com` was parsed as `bank.com` while Chrome opens `evil.com` — `\` now ends the authority (`policy_tests.rs`).
+- Docs: `[browser]` config, masking, "Security & threat model" in `docs/guides/browser.md`.
+- Gates: tests 2190 passed with the browser feature / 2189 without · clippy `-D warnings` clean both ways · JS `node --check` clean · largest .rs 999 lines.
+- Manual step: reinstall/reload the extension (`mahcode browser install`, reload in chrome://extensions) so `tab_url` exists; until then domain-policy calls are refused.

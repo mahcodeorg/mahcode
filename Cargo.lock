@@ -1765,6 +1765,7 @@ version = "0.1.0"
 dependencies = [
  "mahcode-agent",
  "mahcode-core",
+ "regex",
  "rust-embed",
  "serde",
  "serde_json",

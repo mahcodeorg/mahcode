@@ -172,6 +172,7 @@ async fn daemon_start_rejects_non_loopback_chatgpt_configuration_before_storage(
         max_provider_retries: 10,
         api_token: None,
         allowed_origins: Default::default(),
+        browser: Default::default(),
     };
     let error = super::daemon::start_server(config, None, None, None)
         .await
@@ -195,6 +196,7 @@ async fn daemon_start_rejects_remote_bind_without_api_token_before_storage() {
         max_provider_retries: 10,
         api_token: None,
         allowed_origins: Default::default(),
+        browser: Default::default(),
     };
     let error = super::daemon::start_server(config, None, None, None)
         .await

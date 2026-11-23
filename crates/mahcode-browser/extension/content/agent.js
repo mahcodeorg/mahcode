@@ -15,7 +15,8 @@
     "option", "combobox", "textbox", "searchbox", "slider", "spinbutton", "treeitem", "gridcell",
   ]);
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "META", "LINK", "HEAD"]);
-  const SENSITIVE = /password|passwd|card|cc-|cvc|cvv|ssn|secret|token|otp/i;
+  // Injected first by lib/page.js.
+  const { isSensitiveField, maskPatterns } = globalThis.__mahcodeMask;
 
   function refFor(el) {
     let ref = ids.get(el);
@@ -141,8 +142,7 @@
     if (tag === "INPUT" || tag === "TEXTAREA") {
       if (el.type === "checkbox" || el.type === "radio") bits.push(el.checked ? "checked" : "unchecked");
       else if (el.type !== "file" && el.value) {
-        const sensitive = el.type === "password" || SENSITIVE.test(`${el.name} ${el.id} ${el.autocomplete}`);
-        bits.push(`value="${sensitive ? "[redacted]" : clean(el.value, 80)}"`);
+        bits.push(`value="${isSensitiveField(el) ? "[redacted]" : maskPatterns(clean(el.value, 80))}"`);
       }
       if (tag === "INPUT" && !["text", "checkbox", "radio", "button", "submit"].includes(el.type)) bits.push(`type=${el.type}`);
     }

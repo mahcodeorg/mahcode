@@ -13,6 +13,9 @@ use mahcode_core::ToolResult;
 use serde_json::{Value, json};
 
 use crate::bridge::{BridgeError, BrowserBridge};
+use crate::guard::Guarded;
+use crate::mask::mask_secrets;
+use crate::policy::BrowserPolicy;
 use crate::protocol::BrowserResult;
 
 mod schemas;
@@ -26,6 +29,7 @@ pub struct RelayTool {
     description: &'static str,
     schema: Value,
     bridge: Arc<BrowserBridge>,
+    policy: Arc<BrowserPolicy>,
 }
 
 impl AsyncTool for RelayTool {
@@ -49,10 +53,13 @@ impl AsyncTool for RelayTool {
                 return Err(ToolError::Cancelled);
             }
             let session = ctx.session_id.to_string();
-            let reply = self
-                .bridge
-                .call(&session, self.remote, params, Arc::clone(&ctx.cancellation_flag))
-                .await;
+            let guarded = Guarded {
+                bridge: &self.bridge,
+                policy: &self.policy,
+                session: &session,
+                cancel: Arc::clone(&ctx.cancellation_flag),
+            };
+            let reply = guarded.run(self.remote, params).await;
             match reply {
                 Ok(result) => Ok(to_tool_result(call_id, result)),
                 Err(BridgeError::Cancelled) => Err(ToolError::Cancelled),
@@ -139,10 +146,31 @@ impl AsyncTool for SelectBrowserTool {
     }
 }
 
-/// Every browser tool over `bridge`.
-pub fn browser_tools(bridge: Arc<BrowserBridge>) -> Vec<Arc<dyn AsyncTool>> {
+/// Extension name of a tool given as its Claude-in-Chrome name
+/// (`javascript_tool`) or mahcode name with or without the `browser_`
+/// prefix (`browser_javascript`, `javascript`).
+pub fn remote_name(name: &str) -> Option<&'static str> {
+    let bare = name.trim();
+    let bare = bare.strip_prefix("browser_").filter(|b| !b.is_empty()).unwrap_or(bare);
+    RELAY_TOOLS
+        .iter()
+        .find(|spec| spec.name == bare || spec.remote == bare || spec.remote == name.trim())
+        .map(|spec| spec.remote)
+}
+
+/// Agent-facing name (`browser_javascript`) of an extension tool.
+pub fn agent_name(remote: &str) -> String {
+    RELAY_TOOLS
+        .iter()
+        .find(|spec| spec.remote == remote)
+        .map_or_else(|| remote.to_owned(), |spec| format!("browser_{}", spec.name))
+}
+
+/// Every browser tool over `bridge` that `policy` does not disable.
+pub fn browser_tools(bridge: Arc<BrowserBridge>, policy: Arc<BrowserPolicy>) -> Vec<Arc<dyn AsyncTool>> {
     let mut tools: Vec<Arc<dyn AsyncTool>> = RELAY_TOOLS
         .iter()
+        .filter(|spec| !policy.is_disabled(spec.remote))
         .map(|spec| {
             Arc::new(RelayTool {
                 name: format!("browser_{}", spec.name),
@@ -150,6 +178,7 @@ pub fn browser_tools(bridge: Arc<BrowserBridge>) -> Vec<Arc<dyn AsyncTool>> {
                 description: spec.description,
                 schema: (spec.schema)(),
                 bridge: Arc::clone(&bridge),
+                policy: Arc::clone(&policy),
             }) as Arc<dyn AsyncTool>
         })
         .collect();
@@ -163,7 +192,7 @@ pub fn register(registry: &mut mahcode_core::tool::ToolRegistry) {
     if !browser_tools_enabled(&mahcode_agent::discovery::mahcode_config_dir()) {
         return;
     }
-    for tool in browser_tools(BrowserBridge::global()) {
+    for tool in browser_tools(BrowserBridge::global(), crate::policy::policy()) {
         registry.register(tool);
     }
 }
@@ -175,7 +204,8 @@ pub fn browser_tools_enabled(config_dir: &std::path::Path) -> bool {
     crate::protocol::socket_dir(config_dir).is_dir()
 }
 
-/// MCP-shaped extension output → [`ToolResult`].
+/// MCP-shaped extension output → [`ToolResult`]; text is masked with
+/// [`mask_secrets`].
 pub fn to_tool_result(call_id: &str, result: BrowserResult) -> ToolResult {
     let mut text = Vec::new();
     let mut images = Vec::new();
@@ -192,7 +222,7 @@ pub fn to_tool_result(call_id: &str, result: BrowserResult) -> ToolResult {
             }
             _ => {
                 if let Some(t) = item.get("text").and_then(Value::as_str) {
-                    text.push(t.to_owned());
+                    text.push(mask_secrets(t).into_owned());
                 }
             }
         }

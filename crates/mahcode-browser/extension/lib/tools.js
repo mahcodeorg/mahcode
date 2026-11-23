@@ -1,11 +1,13 @@
 // Browser tools (Claude-in-Chrome names and parameters).
 // Each tool: async (args, ctx) => string | content[]; throw to report an error.
 
+import "./mask.js";
 import * as cdpLib from "./cdp.js";
 import { pressKeys } from "./keys.js";
 import { markControlled, pageCall } from "./page.js";
 import { createGroup, describeTabs, groupTabs, newTab, resolveTab, sessionGroup, waitForLoad } from "./tabs.js";
 
+const { maskSensitive, maskText, maskUrl } = globalThis.__mahcodeMask;
 const { cdp, consoleBuffer, insertText, mouseClick, mouseDrag, mouseMove, networkBuffer, screenshot, toCss, wheel } = cdpLib;
 
 // Short names the agent uses inside browser_batch → protocol names.
@@ -154,7 +156,9 @@ async function javascriptTool(args, ctx) {
   }
   const value = result.result;
   if (value.type === "undefined") return "undefined";
-  return "value" in value ? JSON.stringify(value.value, null, 2) ?? String(value.value) : value.description || value.type;
+  if (!("value" in value)) return maskText(value.description || value.type);
+  const masked = maskSensitive(value.value);
+  return typeof masked === "string" ? masked : JSON.stringify(masked, null, 2) ?? String(masked);
 }
 
 async function readConsole(args, ctx) {
@@ -163,7 +167,7 @@ async function readConsole(args, ctx) {
   let entries = consoleBuffer(t.id);
   if (args.onlyErrors) entries = entries.filter((e) => e.level === "error" || e.level === "assert");
   if (args.pattern) entries = entries.filter((e) => e.text.includes(args.pattern));
-  const out = entries.slice(-(args.limit || 50)).map((e) => `[${e.level}] ${e.text}`);
+  const out = entries.slice(-(args.limit || 50)).map((e) => `[${e.level}] ${maskText(e.text)}`);
   if (args.clear) consoleBuffer(t.id).length = 0;
   return out.length ? out.join("\n") : "No console messages (recording starts when mahcode first touches the tab).";
 }
@@ -173,12 +177,15 @@ async function readNetwork(args, ctx) {
   await cdpLib.attach(t.id);
   if (args.requestId) {
     const body = await cdp(t.id, "Network.getResponseBody", { requestId: args.requestId });
-    const text = body.base64Encoded ? `[base64, ${body.body.length} chars]` : body.body;
+    const text = body.base64Encoded ? `[base64, ${body.body.length} chars]` : maskText(body.body);
     return text.length > 50000 ? `${text.slice(0, 50000)}\n… truncated` : text;
   }
   let entries = Array.from(networkBuffer(t.id).values());
   if (args.urlPattern) entries = entries.filter((e) => e.url.includes(args.urlPattern));
-  const out = entries.slice(-(args.limit || 50)).map((e) => `${e.requestId} ${e.method} ${e.status ?? "pending"} ${e.type} ${e.url.length > 200 ? `${e.url.slice(0, 200)}…` : e.url}`);
+  const out = entries.slice(-(args.limit || 50)).map((e) => {
+    const url = maskUrl(e.url);
+    return `${e.requestId} ${e.method} ${e.status ?? "pending"} ${e.type} ${url.length > 200 ? `${url.slice(0, 200)}…` : url}`;
+  });
   if (args.clear) networkBuffer(t.id).clear();
   return out.length ? out.join("\n") : "No requests recorded (recording starts when mahcode first touches the tab).";
 }
@@ -212,6 +219,11 @@ async function batch(args, ctx) {
 
 export const TOOLS = {
   ping: async () => `mahcode extension ${chrome.runtime.getManifest().version}`,
+  // Where the tool's tab is; the daemon checks it against [browser] domains.
+  tab_url: async (args, ctx) => {
+    const t = await tab(args, ctx);
+    return JSON.stringify({ tabId: t.id, url: t.url || "", pendingUrl: t.pendingUrl || "" });
+  },
   tabs_context_mcp: tabsContext,
   tabs_create_mcp: async (_args, ctx) => {
     const t = await newTab(ctx.session);
@@ -227,7 +239,7 @@ export const TOOLS = {
   read_page: async (args, ctx) => pageCall((await tab(args, ctx)).id, "readPage", args),
   find: async (args, ctx) => pageCall((await tab(args, ctx)).id, "find", args),
   form_input: async (args, ctx) => pageCall((await tab(args, ctx)).id, "formInput", args),
-  get_page_text: async (args, ctx) => pageCall((await tab(args, ctx)).id, "pageText", args),
+  get_page_text: async (args, ctx) => maskText(await pageCall((await tab(args, ctx)).id, "pageText", args)),
   javascript_tool: javascriptTool,
   read_console_messages: readConsole,
   read_network_requests: readNetwork,

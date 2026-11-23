@@ -44,6 +44,10 @@ pub struct MahcodeConfig {
     pub provider: Option<String>,
     /// Maximum retries after the initial transient provider failure.
     pub max_provider_retries: Option<usize>,
+    /// `[browser]` safety controls (disabled tools, domain allow/deny lists).
+    /// A layer that sets the section replaces it as a whole.
+    #[serde(default)]
+    pub browser: Option<mahcode_core::BrowserSettings>,
     /// One-invocation `--model` selection, kept separate from configured defaults.
     #[serde(skip)]
     pub model_override: Option<String>,
@@ -99,6 +103,8 @@ struct SpawnedModelConfig {
     #[serde(default)]
     providers: BTreeMap<String, ConfiguredProvider>,
     max_provider_retries: Option<usize>,
+    #[serde(default)]
+    browser: Option<mahcode_core::BrowserSettings>,
 }
 
 /// Serialize the resolved model catalog for a detached daemon child.
@@ -108,6 +114,7 @@ pub(crate) fn serialize_spawned_model_config(config: &MahcodeConfig) -> Result<S
         models: config.models.clone(),
         providers: config.providers.clone(),
         max_provider_retries: config.max_provider_retries,
+        browser: config.browser.clone(),
     })
     .map_err(|error| CliError::Config(format!("failed to encode daemon model config: {error}")))
 }
@@ -123,6 +130,7 @@ fn apply_spawned_model_config(
     config.models = model_config.models;
     config.providers = model_config.providers;
     config.max_provider_retries = model_config.max_provider_retries;
+    config.browser = model_config.browser;
     Ok(())
 }
 
@@ -139,6 +147,7 @@ impl Default for MahcodeConfig {
             wirellm_key: None,
             provider: None,
             max_provider_retries: Some(10),
+            browser: None,
             model_override: None,
             no_navigation: false,
         }
@@ -228,6 +237,9 @@ impl MahcodeConfig {
         if other.max_provider_retries.is_some() {
             self.max_provider_retries = other.max_provider_retries;
         }
+        if other.browser.is_some() {
+            self.browser = other.browser.clone();
+        }
     }
 }
 
@@ -281,7 +293,14 @@ pub fn load_config(
     }
 
     if let Some(root) = project_root {
+        // A project's config ships with the repository, so it may only
+        // tighten the user's `[browser]` safety controls, never relax them.
+        let trusted_browser = config.browser.take();
         apply_layer(&mut config, &project_config_path(root), false)?;
+        config.browser = match (trusted_browser, config.browser.take()) {
+            (Some(trusted), Some(project)) => Some(trusted.tightened_by(&project)),
+            (trusted, project) => trusted.or(project),
+        };
     }
 
     if let Some(path) = custom_path {

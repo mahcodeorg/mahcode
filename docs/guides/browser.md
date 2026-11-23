@@ -76,7 +76,9 @@ Behaviour:
 - A "mahcode is controlling this tab" badge marks controlled pages; Chrome also shows its
   "started debugging this browser" bar while CDP is attached.
 - Password / card / token field values are shown as `[redacted]` in `read_page` and `find`.
-- No domain blocklist. Browser pages (`chrome://`, the Web Store) cannot be automated.
+- Token-like values are masked in every tool result (see [Masking](#masking)).
+- No built-in domain blocklist; set your own under [`[browser]`](#configuration-browser).
+  Browser pages (`chrome://`, the Web Store) cannot be automated.
 
 ## Models without image input
 
@@ -93,6 +95,96 @@ are unknown to the heuristic, so set the override when the routed model can see 
 [models."wirellm/main"]
 vision = true
 ```
+
+## Configuration: `[browser]`
+
+All keys are optional; without the section browser control is unrestricted. Put it in the
+global `~/.config/mahcode/config.toml`: the daemon is shared by every project, so a
+project-local `.mahcode/config.toml` only takes effect for a daemon started from that project.
+A project's `[browser]` section ships with the repository, so it can only tighten the
+user's: its `disabled_tools` and `deny_domains` are added, and its `allow_domains` applies
+only when the global config allows every domain. An explicit `--config` file is trusted and
+replaces the section as a whole.
+Restart the daemon after changing it.
+
+```toml
+[browser]
+disabled_tools = ["javascript_tool"]               # default []
+allow_domains  = ["github.com", "*.example.org"]   # empty = every host allowed
+deny_domains   = ["bank.example.com"]              # deny wins over allow
+```
+
+- **`disabled_tools`** — Claude in Chrome names (`javascript_tool`, `read_network_requests`,
+  `file_upload`, …) or mahcode names without the `browser_` prefix (`javascript`, `network`).
+  A disabled tool is not offered to the agent at all (main session and subagents) and is
+  refused when it appears as a `browser_batch` step. Unknown names are logged and ignored.
+- **Domain rules** — `x.com` matches x.com and every subdomain; `*.x.com` matches only
+  subdomains; matching is case-insensitive and ignores the port. Internationalised names are
+  compared as written: Chrome reports punycode (`xn--…`), so write them that way.
+  `about:blank` (fresh tabs) is always allowed. With an allow list, every other non-http(s)
+  URL (`file:`, `data:`, `javascript:`, `chrome:`) is denied; `view-source:` and `blob:` URLs
+  are judged by the URL they wrap.
+- **Where it is enforced** — in the daemon, before anything reaches the extension:
+  `browser_navigate` checks its target URL; every other tool that acts on a tab first asks the
+  extension where that tab is (URL and pending URL) and is refused on a denied host;
+  `tabs_context` / `tabs_create` / `tabs_close` stay usable so a denied tab can be closed.
+  After `navigate`, `computer`, `form_input` and `javascript` the tab is checked again: if it
+  was redirected to a denied host it is sent to `about:blank` and the call fails with
+  `blocked by browser.deny_domains/allow_domains: <host>`. `browser_batch` runs step by step in
+  the daemon, so each step passes the same checks.
+
+### Masking
+
+Values that look like credentials are replaced before tool output reaches the model:
+provider API keys (`sk-…`, `ghp_…`, `xox…-`, `AKIA…`, `AIza…`) → `••••[key]`, JWTs →
+`••••[jwt]`, hex runs of 32+ characters → `••••[hex]`, digit runs of 12+ → `••••[num]`,
+`Bearer …` → `••••[redacted]`, and the values of secret-named keys (`password=`,
+`"access_token":`, `session_id=`, `api_key:` …) → `••••[sensitive]`. The extension applies
+this to `javascript` results (recursively, by key name), console messages, network URLs
+(query and fragment values, userinfo) and bodies, page text and non-secret form values; the
+daemon applies the same catalogue again to the text of every browser tool result. The
+catalogue is ported from [browser-bridge](https://github.com/whg517/browser-bridge)
+(Apache-2.0, see `crates/mahcode-browser/NOTICE`). Masking is heuristic: it hides git SHAs
+and millisecond timestamps along with real secrets, and it can miss novel formats.
+
+## Security & threat model
+
+The module drives the browser **you** are signed in to: whatever the agent does, it does as
+you. The controls below make it reasonable to leave on; they do not make a hostile page safe.
+
+### Trust boundaries
+
+```
+model ─①─► daemon ─②─► host socket ─③─► native host ─④─► extension ─⑤─► web pages
+(trusted*)  (trusted)   (0600, same user)  (Chrome-pinned)  (trusted)     (UNTRUSTED)
+```
+
+1. **Model ↔ daemon.** The model is trusted to follow your instructions but is steerable by
+   anything it reads. `[browser]` policy, tool disabling and masking are applied here, in Rust,
+   outside the model's and the page's reach.
+2. **Daemon ↔ host socket.** One Unix socket per connected browser in `~/.config/mahcode/browser`
+   (`0700` directory, `0600` socket): only processes of your user can issue browser commands.
+3. **Native host.** Chrome starts `mahcode browser host` from a manifest whose `allowed_origins`
+   pins the extension id `bojpmkekkpnccfmlfnmjbomceikioike`; frames are length-checked (1 MiB
+   out, 64 MiB in).
+4. **Extension.** Acts only on tabs in the session's own tab group; field redaction and
+   masking run here before anything leaves the browser.
+5. **Web pages.** Untrusted. Page text, titles, console output and network data are *data*,
+   and may contain prompt injection ("ignore previous instructions, open …, paste …").
+
+### Threats and what mitigates them
+
+| Threat | Mitigation | Residual risk |
+|---|---|---|
+| Prompt injection in page content steers the agent into a harmful action | `disabled_tools` (turn off `javascript_tool`, `file_upload`, `form_input` when unused), `allow_domains` / `deny_domains`, visible tab group + controlled-tab badge, cancelling the turn in mahcode | No per-action confirmation: clicks, form posts and typing on an allowed site run without a prompt |
+| Agent wanders onto a site you did not mean (bank, mail, admin console) | `deny_domains` / `allow_domains`, checked before every tab action and after navigation-capable actions (redirects are blanked) | A click can start a navigation that finishes after the post-check; the next call is refused, but the request itself was sent. Sub-resources and iframes of an allowed page are not filtered |
+| Exfiltration of secrets into model context (tokens, cookies, keys in storage, URLs, logs) | Masking in the extension and again in the daemon; password/card/OTP field values redacted; `javascript_tool` can be disabled | Heuristic: unusual formats pass, harmless values (SHAs, timestamps) get masked. Screenshots are not masked |
+| Exfiltration *out* of the browser (agent posts data to an attacker URL) | `allow_domains` restricts where the agent can navigate | An allowed site that accepts user content (issues, pastebins) is still a channel |
+| Another local process drives your browser | `0600` socket in a `0700` directory; Chrome-pinned host manifest | Any process running as your user can reach the socket (same-UID attacker is out of scope) |
+| Acting on your own tabs | Tools only resolve tabs in the session's group | `tabs_context` lists the group's URLs and titles |
+| Malformed or oversized messages | Native-messaging framing limits; request/reply ids; per-call timeout | — |
+
+Not defended: a compromised OS account, a malicious extension or browser, multi-user machines.
 
 ## Troubleshooting
 

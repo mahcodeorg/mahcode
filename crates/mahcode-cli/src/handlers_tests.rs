@@ -513,6 +513,7 @@ async fn spawn_daemon(port: u16, dir: &std::path::Path) -> tokio::sync::oneshot:
         max_provider_retries: 10,
         api_token: None,
         allowed_origins: Default::default(),
+        browser: Default::default(),
     };
     tokio::spawn(async move {
         let _ = start_server(config, Some(rx), None, None).await;

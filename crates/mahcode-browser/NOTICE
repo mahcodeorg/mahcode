@@ -1,0 +1,17 @@
+mahcode-browser
+Copyright the mahcode authors. Licensed under MIT OR Apache-2.0.
+
+This crate contains code derived from browser-bridge
+(https://github.com/whg517/browser-bridge), Copyright its contributors,
+licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0):
+
+- extension/lib/mask.js and src/mask.rs: the sensitive-data masking pattern
+  catalogue (provider API keys, JWT, long hex and digit runs, bearer/key
+  patterns, sensitive key names), ported from
+  extension/src/shared/masking.ts of browser-bridge (source tarball retrieved
+  2026-11-23; newest release in its CHANGELOG: 0.7.1; no git commit available). Modified: rewritten in plain JavaScript and Rust,
+  key names kept readable, URL/fragment and form-field helpers added.
+- docs/guides/browser.md, "Security & threat model": structure adapted from
+  docs/security/{threat-model,trust-boundaries,tool-risk-matrix}.md of the
+  same release.
