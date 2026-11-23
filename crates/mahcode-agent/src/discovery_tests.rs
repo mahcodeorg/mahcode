@@ -132,3 +132,60 @@ fn automations_is_available_as_a_built_in_skill() {
         assert!(loaded.instructions.contains(needle), "{needle}");
     }
 }
+
+#[test]
+fn browser_skill_is_bundled_only_when_the_browser_module_is_installed() {
+    let workspace = tempdir().unwrap();
+    let config = tempdir().unwrap();
+    let registry = SkillRegistry::discover_with_config(workspace.path(), config.path());
+    assert!(!registry.list().iter().any(|skill| skill.name == "browser"));
+    assert!(registry.load("browser").unwrap().is_none());
+
+    fs::create_dir_all(config.path().join("browser")).unwrap();
+    let registry = SkillRegistry::discover_with_config(workspace.path(), config.path());
+    let info = registry
+        .list()
+        .into_iter()
+        .find(|skill| skill.name == "browser")
+        .expect("bundled browser skill should be listed");
+    assert_eq!(info.source_dir.to_string_lossy(), "bundled://mahcode/skills/browser");
+    assert!(info.description.contains("browser"));
+    let loaded = registry.load("browser").unwrap().unwrap();
+    for needle in ["untrusted", "stopped by user", "deny_domains", "createIfEmpty", "omitted"] {
+        assert!(loaded.instructions.contains(needle), "{needle}");
+    }
+}
+
+#[test]
+fn project_and_user_browser_skills_override_the_bundled_one() {
+    let workspace = tempdir().unwrap();
+    let config = tempdir().unwrap();
+    fs::create_dir_all(config.path().join("browser")).unwrap();
+    write_skill(config.path(), "skills/browser", "User browser skill");
+    let registry = SkillRegistry::discover_with_config(workspace.path(), config.path());
+    let info = registry.list().into_iter().find(|skill| skill.name == "browser").unwrap();
+    assert_eq!(info.description, "User browser skill");
+
+    write_skill(workspace.path(), ".mc/skills/browser", "Project browser skill");
+    let registry = SkillRegistry::discover_with_config(workspace.path(), config.path());
+    let loaded = registry.load("browser").unwrap().unwrap();
+    assert_eq!(loaded.info.description, "Project browser skill");
+    assert!(loaded.instructions.contains("body for Project browser skill"));
+}
+
+#[test]
+fn browser_skill_mentions_every_browser_tool() {
+    let schemas = include_str!("../../mahcode-browser/src/tools/schemas.rs");
+    let skill = include_str!("../skills/browser/SKILL.md");
+    let mut tools: Vec<String> = schemas
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("name: \""))
+        .filter_map(|rest| rest.split('"').next())
+        .map(|name| format!("browser_{name}"))
+        .collect();
+    assert!(tools.len() >= 15, "schemas.rs parse found {tools:?}");
+    tools.extend(["browser_list".to_owned(), "browser_select".to_owned()]);
+    for tool in &tools {
+        assert!(skill.contains(&format!("`{tool}`")), "{tool} missing from browser SKILL.md");
+    }
+}

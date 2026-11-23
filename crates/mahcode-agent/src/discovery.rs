@@ -43,7 +43,11 @@ pub struct SkillRegistry {
 impl SkillRegistry {
     /// Discover valid `<root>/<name>/SKILL.md` definitions in precedence order.
     pub fn discover(workspace_root: &Path) -> Self {
-        let config = mahcode_config_dir();
+        Self::discover_with_config(workspace_root, &mahcode_config_dir())
+    }
+
+    /// [`Self::discover`] with an explicit mahcode config directory.
+    pub(crate) fn discover_with_config(workspace_root: &Path, config: &Path) -> Self {
         let opencode = user_home().join(".config").join("opencode");
         let roots = [
             workspace_root.join(".mc").join("skills"),
@@ -59,7 +63,7 @@ impl SkillRegistry {
         for root in roots {
             registry.discover_root(&root);
         }
-        registry.discover_builtins();
+        registry.discover_builtins(config);
         registry
     }
 
@@ -108,7 +112,7 @@ impl SkillRegistry {
         }
     }
 
-    fn discover_builtins(&mut self) {
+    fn discover_builtins(&mut self, config: &Path) {
         self.register_embedded(
             "agent-authoring",
             "bundled://mahcode/skills/agent-authoring",
@@ -134,6 +138,16 @@ impl SkillRegistry {
             "bundled://mahcode/skills/automations",
             include_str!("../skills/automations/SKILL.md"),
         );
+        // Same check as `mahcode_browser::tools::browser_tools_enabled`
+        // (`<config>/browser` is the extension's socket directory); kept
+        // inline so this crate does not depend on mahcode-browser.
+        if config.join("browser").is_dir() {
+            self.register_embedded(
+                "browser",
+                "bundled://mahcode/skills/browser",
+                include_str!("../skills/browser/SKILL.md"),
+            );
+        }
     }
 
     fn register_embedded(&mut self, directory: &str, source: &str, markdown: &str) {

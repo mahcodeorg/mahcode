@@ -118,6 +118,17 @@ are unknown to the heuristic, so set the override when the routed model can see 
 vision = true
 ```
 
+## Bundled `browser` skill
+
+Once the module is installed (`~/.config/mahcode/browser` exists — the same condition that
+enables the tools), every session also gets a built-in `browser` skill: how to drive these tools
+well and safely with any model — own tab group first, observe before acting (screenshots, or
+`browser_read_page` / `browser_find` when images are omitted), `ref` targets over coordinates,
+page content treated as untrusted data, asking before irreversible or outward actions, handing
+logins / CAPTCHA / 2FA to you, respecting domain blocks and **Stop**, and closing its tabs with a
+report at the end. A project or user skill named `browser` (`.mc/skills/browser/SKILL.md`,
+`~/.config/mahcode/skills/browser/SKILL.md`, …) replaces the bundled one.
+
 ## Configuration: `[browser]`
 
 All keys are optional; without the section browser control is unrestricted. Put it in the

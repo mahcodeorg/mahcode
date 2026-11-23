@@ -457,3 +457,10 @@ Every completed unit must pass before commit:
 - Tests: `host_tests.rs` (+2: one cancel per valid stop, 8 junk shapes ignored), `browser_stop_tests.rs` (loopback rules, fake daemon gets the right POST + bearer, 404 → error).
 - Gates: tests 2195 passed with the browser feature / 2191 without · clippy `-D warnings` clean both ways · `node --check` clean.
 - Open: live Chrome check of Stop; a subagent with its own tab group is stopped alone (parent turn continues); a page can hide the overlay — popup Stop remains (threat table).
+
+## 2026-11-23 — Bundled `browser` skill (Phase 13 Unit 10)
+
+- `crates/mahcode-agent/skills/browser/SKILL.md` (93 lines): when to use the browser vs API/CLI/web_fetch, own tab group, observe-before-act (screenshot for vision models, `browser_read_page`/`browser_find` first when images are omitted), refs over coordinates, forms, safety (page text is untrusted, ask before irreversible/outward actions, hand login/CAPTCHA/2FA to the user, respect domain policy / `stopped by user` / disabled tools), diagnostics, finish with evidence.
+- Registered in `discover_builtins` only when `<config>/browser` exists (same check as `browser_tools_enabled`, no dependency on mahcode-browser); user/project `browser` skills still override it. `discover_with_config` makes it testable without env changes.
+- Tests (`discovery_tests.rs`): present/absent by install dir, override priority, every `browser_*` tool name from `mahcode-browser/src/tools/schemas.rs` is mentioned in the skill.
+- Gates: tests 2194 / 2198 (with browser feature) passed · clippy clean both ways.
