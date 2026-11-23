@@ -1,6 +1,8 @@
 // Chrome DevTools Protocol through chrome.debugger: input, screenshots,
 // evaluation, and per-tab console / network buffers.
 
+export { modifierMask } from "./keymap.js";
+
 const attached = new Set();
 const buffers = new Map(); // tabId -> { host, console: [], network: Map }
 const MAX_CONSOLE = 500;
@@ -161,16 +163,6 @@ export function toCss(tabId, [x, y]) {
 }
 
 // ---------------------------------------------------------------- input
-
-const BUTTON_MODIFIERS = { alt: 1, ctrl: 2, control: 2, cmd: 4, meta: 4, command: 4, shift: 8 };
-
-export function modifierMask(text) {
-  if (!text) return 0;
-  return text
-    .toLowerCase()
-    .split("+")
-    .reduce((mask, part) => mask | (BUTTON_MODIFIERS[part.trim()] || 0), 0);
-}
 
 export async function mouseClick(tabId, [x, y], { button = "left", clickCount = 1, modifiers = 0 } = {}) {
   await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y, modifiers });

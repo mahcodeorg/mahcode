@@ -464,3 +464,11 @@ Every completed unit must pass before commit:
 - Registered in `discover_builtins` only when `<config>/browser` exists (same check as `browser_tools_enabled`, no dependency on mahcode-browser); user/project `browser` skills still override it. `discover_with_config` makes it testable without env changes.
 - Tests (`discovery_tests.rs`): present/absent by install dir, override priority, every `browser_*` tool name from `mahcode-browser/src/tools/schemas.rs` is mentioned in the skill.
 - Gates: tests 2194 / 2198 (with browser feature) passed · clippy clean both ways.
+
+## 2026-11-23 — Extension JS tests (Phase 13 Unit 9)
+
+- `crates/mahcode-browser/extension-tests/` (not embedded — rust-embed ships `extension/` only): `node:test` + jsdom devDependency (`package.json` + lock, `node_modules/` ignored). 51 tests: `mask.test.mjs` (15: JWT, hex/digit thresholds, provider keys, Bearer, `maskUrl`, nested `maskSensitive`), `agent.test.mjs` (19: stable `ref_N` shared with find, open shadow DOM/slot/same-origin iframe, depth/max_chars/interactive, redaction in outline/find/form_input, overlay never in outline/find/page text, synthetic Stop click ignored, overlay hit margin), `keymap.test.mjs` (10), `stop.test.mjs` (4), `tabs.test.mjs` (3). Mutation check: removing redaction fails 5 tests.
+- Refactor: pure chord parsing moved from `lib/keys.js` to `lib/keymap.js` (no `chrome.*` at import). Bugs fixed: `"+"` / `"shift++"` threw `TypeError`; `cmd++` slipped past the zoom-shortcut ban.
+- Not coverable in jsdom: real layout/geometry, CDP paths (`background.js`, `tools.js`, key dispatch), trusted user clicks.
+- One command: `./scripts/test-browser-extension.sh` (npm ci if needed + `node --test`); added as gate 5 in AGENTS.md §4 and to the guide's Development section.
+- Gates: 51/51 JS tests · `node --check` clean · `cargo test -p mahcode-browser` 36 passed.

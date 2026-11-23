@@ -121,6 +121,7 @@ Before marking any work unit complete or committing:
 2. `cargo test --workspace` (All tests passing)
 3. `cargo clippy --workspace -- -D warnings` (Zero lints or warnings)
 4. Line count check: `find . -name "*.rs" -exec wc -l {} +` (No file > 1,000 lines)
+5. When `crates/mahcode-browser/extension/` changes: `./scripts/test-browser-extension.sh` (node:test suites green) and `node --check` on every changed extension `.js`
 
 ### Required Local Binary Install After Every Iteration
 - After committing and pushing each completed work unit, install the workspace build by running `./scripts/daemon.sh build` from the repository root. This builds release and debug binaries and force-installs `mahcode` into `$HOME/.cargo/bin/mahcode`. By default the command name is `mahcode`, overridable via `BINARY_NAME` in `.env` / `local.env` (e.g. `BINARY_NAME=mc` for this repo).

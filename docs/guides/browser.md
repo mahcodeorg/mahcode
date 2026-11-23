@@ -227,3 +227,23 @@ Not defended: a compromised OS account, a malicious extension or browser, multi-
 - A browser started with a custom `--user-data-dir` reads host manifests from
   `<user-data-dir>/NativeMessagingHosts/`, not from the default location.
 - Several browsers connected: `browser_list` then `browser_select` (per session).
+
+## Development
+
+The extension is plain JS (MV3 ES modules, no build step) embedded from
+`crates/mahcode-browser/extension/`. Its tests live next to it in
+`crates/mahcode-browser/extension-tests/` (outside the embedded folder, so they are not
+shipped) and use Node's built-in `node:test` with jsdom as the only dev dependency:
+
+```bash
+./scripts/test-browser-extension.sh            # npm ci on first run, then node --test
+./scripts/test-browser-extension.sh agent.test.mjs   # one suite
+```
+
+Covered: secret masking (`lib/mask.js`), the page agent (`content/agent.js`: stable refs,
+open shadow DOM, slots, same-origin iframes, field redaction, `find` ranking, overlay kept out
+of `read_page`/`find`/page text, synthetic Stop clicks ignored), Stop helpers (`lib/stop.js`),
+chord parsing (`lib/keymap.js`) and the session ↔ tab-group map (`lib/tabs.js`). jsdom has no
+layout, so the tests fake one client rect per rendered element; real geometry (viewport hits,
+iframe offsets in `refCenter`) and anything behind `chrome.debugger` are not covered.
+Pure logic goes in modules that do not touch `chrome.*` at import time so it stays testable.

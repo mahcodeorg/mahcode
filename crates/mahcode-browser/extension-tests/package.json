@@ -1,0 +1,12 @@
+{
+  "name": "mahcode-browser-extension-tests",
+  "private": true,
+  "description": "node:test suites for crates/mahcode-browser/extension (not shipped with the extension)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}
