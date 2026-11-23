@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 13 — Unit 11 delivered (2026-11-23). Browser and image-returning tool cards render pure-Rust ANSI half-block screenshot previews inline in `mahcode-tui` with compact `browser_*` summaries and click-to-expand views.
-**Working tree:** clean on `main` (Phase 13 Unit 11).
-**Latest gates (2026-11-23, Unit 11):** `cargo check --workspace` (with & without `browser` feature) clean · `cargo clippy --workspace -- -D warnings` (both ways) clean · `cargo test --workspace` 2213 passed with `browser` feature / 2209 without · `git diff --check` clean · largest `.rs` 999 lines (< 1,000).
+**Current Status:** Phase 13 — Unit 12 delivered (2026-11-23). `browser_computer` screenshots can be saved to a workspace file (`save_to`); step-by-step browser install guide. Phase 13 complete; generic `mahcode module …` deferred until a second module exists.
+**Working tree:** clean on `main` (Phase 13 Unit 12).
+**Latest gates (2026-11-23, Unit 12):** `cargo check --workspace` (with & without `browser` feature) clean · `cargo clippy --workspace -- -D warnings` (both ways) clean · `cargo test --workspace` 2219 passed with `browser` feature / 2215 without · largest `.rs` 999 lines (< 1,000).
 **Deployed:** local binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
@@ -482,6 +482,7 @@ Every completed unit must pass before commit:
 - Tests: `image_preview_tests.rs`, `tool_card_browser_tests.rs` (333 lines), `event_serde_tests.rs`, `transcript_click_tests.rs`, and end-to-end streaming PNG test in `app_stream_tests.rs`.
 - Gates: `cargo test --workspace` 2213 passed with `mahcode-cli/browser` / 2209 without · `cargo clippy --workspace -- -D warnings` clean both ways · `git diff --check` clean · largest `.rs` 999 lines.
 - Caveat: `ToolCallRecord` in SQLite does not persist image blobs yet, so hydrated historical sessions start with empty `card.images` while live turns display screenshots inline immediately.
+
 ## 2026-11-23 — Frontend UI/UX Polish (Header/Quota, Tool Grouping/Diffs, Sidebar, Composer)
 
 - **Header & Quota Consolidation**: Removed duplicate `ModelPicker`/`ReasoningPicker` from `SessionHeader.tsx` (kept in `Composer`), replaced top-right slot with static session telemetry (project path basename + full-path tooltip, server name + connection status dot). Moved `QuotaSection` into `TelemetryPanel.tsx` (opened via `TelemetryChip`) and removed duplicate quota + model/context footer from `OverviewCard.tsx`.
@@ -489,3 +490,12 @@ Every completed unit must pass before commit:
 - **Left Sidebar Hierarchy & Host Switcher**: Replaced truncated `ServerTabs.tsx` pills with a full-width host selector above `+ New conversation` showing `Local` vs `Relay` badges; added collapsible accordion chevrons and collapsed running/unread badges in `ProjectGroup.tsx`; moved session running/faulted/unread indicators to right-aligned badges in `SessionRow.tsx`; added `All | Active | Unread` filter chips in `Sidebar.tsx` / `sidebarModel.ts`.
 - **Composer & Attachment Ergonomics**: Anchored `SentImage` thumbnails inside the top edge of the user message bubble in `Transcript.tsx` with a hover-to-zoom `ZoomIn` trigger in `Attachments.tsx`; added a live `~N tok` draft token estimate badge (`estimateDraftTokens`) in `Composer.tsx` next to the submit button.
 - Gates: `cd frontend && npm test` (88 test files, 679 tests passed) · `npm run build` (`tsc -b && vite build` clean).
+
+## 2026-11-23 — Screenshot `save_to` + browser install guide (Phase 13 Unit 12)
+
+- Decision: the generic `mahcode module list/install/remove` + global `~/.config/mahcode/mcp.json` from the original 13.12 is deferred — browser is the only module and is already optional (cargo feature `browser`, inert until `mahcode browser install`). Revisit when a second module appears.
+- Found in live use (MakerWorld search on `wirellm/main`, 2026-11-23): screenshots reached only the model; there was no way to show one to the user (not in session history, `screencapture` lacks Screen Recording permission, headless Chrome stopped by Cloudflare).
+- `crates/mahcode-browser/src/save.rs` (96 lines): `save_to` on `browser_computer` (`screenshot` / `zoom`). Stripped from the params before relaying to the extension; the first image is base64-decoded and written via `mahcode_tools::path::resolve_path_with_permission` (`PermissionCapability::Write` — inside the workspace directly, outside asks like `write`); extension added from the media type when missing; output gains `Saved screenshot to <path> (N bytes).` and the image still reaches the model. No image / bad base64 / denied path / IO errors become an output line, not a tool failure (the screenshot still reaches the model); only cancellation fails the call. Schema + description updated in `tools/schemas.rs`; new deps `mahcode-tools`, `base64`.
+- Tests `save_tests.rs` (6): param stripping, extension mapping, write inside the workspace, no-image and invalid-base64 paths, outside the workspace without a permission service → not saved, image kept.
+- Docs: `docs/guides/browser.md` Install rewritten (requirements, 6 steps incl. expected `doctor` output, daemon restart incl. the macOS `mahcode Agent.app` caveat, first test prompt, upgrade, uninstall), `save_to` behaviour, troubleshooting (extension version mismatch, missing tools, CAPTCHA); README "Browser Control" section; `installation.md` §5 Optional Modules; bundled `browser` skill tells the agent to use `save_to` when the user wants to see a page; plan row 13.12 updated.
+- Gates: `cargo test --workspace` 2219 passed with `mahcode-cli/browser` / 2215 without · `cargo clippy --workspace -- -D warnings` clean both ways · `cargo test -p mahcode-browser` 42 passed · largest `.rs` 999 lines.

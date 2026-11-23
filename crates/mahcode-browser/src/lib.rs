@@ -26,6 +26,7 @@ pub mod install;
 pub mod mask;
 pub mod policy;
 pub mod protocol;
+pub mod save;
 pub mod tools;
 
 pub use policy::configure;
@@ -51,6 +52,9 @@ mod policy_tests;
 #[cfg(test)]
 #[path = "protocol_tests.rs"]
 mod protocol_tests;
+#[cfg(test)]
+#[path = "save_tests.rs"]
+mod save_tests;
 #[cfg(test)]
 #[path = "tools_tests.rs"]
 mod tools_tests;

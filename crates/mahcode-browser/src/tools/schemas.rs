@@ -53,7 +53,9 @@ pub const RELAY_TOOLS: &[RelaySpec] = &[
             `ref` (from browser_read_page/browser_find) may replace `coordinate` for clicks. Actions: left_click, right_click, \
             double_click, triple_click, hover, left_click_drag (start_coordinate → coordinate), type (text), key (space-separated \
             keys/chords such as \"Enter\", \"cmd+a\"), scroll (scroll_direction, scroll_amount), scroll_to (ref), wait (duration s), \
-            screenshot, zoom (region x0,y0,x1,y1). Take a screenshot before clicking by coordinate.",
+            screenshot, zoom (region x0,y0,x1,y1). Take a screenshot before clicking by coordinate. \
+            With `save_to`, a screenshot/zoom image is also written to that file (workspace-relative path; \
+            outside the workspace asks permission) so it can be shown to the user.",
         schema: || json!({"type": "object", "properties": {
             "action": {"type": "string", "enum": ["left_click", "right_click", "double_click", "triple_click", "hover",
                 "left_click_drag", "type", "key", "scroll", "scroll_to", "wait", "screenshot", "zoom"]},
@@ -67,6 +69,7 @@ pub const RELAY_TOOLS: &[RelaySpec] = &[
             "duration": {"type": "number", "description": "Seconds for `wait` (max 10)."},
             "repeat": {"type": "number", "description": "Repeat count for `key`."},
             "region": {"type": "array", "items": {"type": "number"}, "description": "[x0, y0, x1, y1] for `zoom`."},
+            "save_to": {"type": "string", "description": "screenshot/zoom: also save the image to this file (extension added from the format when missing)."},
             "tabId": tab_id()
         }, "required": ["action"]}),
     },

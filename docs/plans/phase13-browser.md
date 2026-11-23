@@ -87,7 +87,7 @@ anyway and its MCP server duplicates mahcode's tool system) and port browser-bri
 | 13.9 | extension | `node:test` suites for `content/agent.js` (refs, shadow DOM, redaction) and `lib/keys.js`; no build step. |
 | 13.10 | agent | Bundled `browser` skill (when to use, snapshot-first for non-vision models, safety rules). |
 | 13.11 | tui | Screenshot preview in browser tool cards. |
-| 13.12 | cli + server | Generic optional modules: `mahcode module list/install/remove`, global `~/.config/mahcode/mcp.json`; browser becomes the first module instead of a bare cargo feature. |
+| 13.12 | browser + docs | `save_to` on `browser_computer` screenshot/zoom (write the image to a workspace file through the `write` path guard) + step-by-step install guide. Generic `mahcode module …` / global `mcp.json` deferred until a second module exists (decided 2026-11-23). |
 
 ## 5. Out of scope (v1)
 

@@ -172,3 +172,12 @@ See [Local configuration](local-config.md).
   - Service environment: `daemon.env`
   - Custom agents: `~/.config/mahcode/agents/*.md`
   - Trusted MCP projects: `trusted-mcp-projects.json`
+
+## 5. Optional Modules
+
+Optional modules are compiled in with cargo features listed in `MAHCODE_FEATURES`
+(`local.env`, comma-separated) and are inert until installed:
+
+| Module | Feature | Install | Guide |
+|---|---|---|---|
+| Browser control (drive your real Chrome/Chromium) | `browser` | `mahcode browser install` + load the unpacked extension | [browser.md](browser.md#install) |

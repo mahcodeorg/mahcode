@@ -17,6 +17,7 @@ use crate::guard::Guarded;
 use crate::mask::mask_secrets;
 use crate::policy::BrowserPolicy;
 use crate::protocol::BrowserResult;
+use crate::save::{save_first_image, take_save_to};
 
 mod schemas;
 pub use schemas::RELAY_TOOLS;
@@ -59,9 +60,18 @@ impl AsyncTool for RelayTool {
                 session: &session,
                 cancel: Arc::clone(&ctx.cancellation_flag),
             };
+            let arguments = params.clone();
+            let mut params = params;
+            let save_to = if self.remote == "computer" { take_save_to(&mut params) } else { None };
             let reply = guarded.run(self.remote, params).await;
             match reply {
-                Ok(result) => Ok(to_tool_result(call_id, result)),
+                Ok(result) => {
+                    let mut result = to_tool_result(call_id, result);
+                    if let Some(path) = save_to {
+                        save_first_image(ctx, call_id, &self.name, arguments, &path, &mut result).await?;
+                    }
+                    Ok(result)
+                }
                 Err(BridgeError::Cancelled) => Err(ToolError::Cancelled),
                 Err(error) => Ok(error_result(call_id, error.to_string())),
             }

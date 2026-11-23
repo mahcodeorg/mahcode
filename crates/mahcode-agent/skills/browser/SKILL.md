@@ -91,3 +91,5 @@ their keyboard.
 - Report what you did with evidence: the final URL, what the page showed (a short text
   snippet or a screenshot), and anything left for the user (pending confirmation, a login,
   an error you could not resolve).
+- Screenshots reach only you. When the user asks to see a page, take it with
+  `save_to: "out/<name>.png"` (workspace-relative) and show that file to them.

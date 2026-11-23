@@ -9,6 +9,8 @@ description = "Optional browser-control module for mahcode (extension + native m
 [dependencies]
 mahcode-core = { path = "../mahcode-core" }
 mahcode-agent = { path = "../mahcode-agent" }
+mahcode-tools = { path = "../mahcode-tools" }
+base64 = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

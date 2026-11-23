@@ -11,39 +11,92 @@ agent ─► daemon (browser_* tools) ─► ~/.config/mahcode/browser/<pid>.soc
 
 ## Install
 
-1. Build with the module:
+The module is off in a default build and costs nothing until installed: without the
+`browser` feature the code is not compiled in, and with it the tools appear only after
+`mahcode browser install` (the socket directory it creates is the switch).
+
+### Requirements
+
+- macOS or Linux (the native host talks over a Unix socket; Windows is not supported).
+- A Chromium-family browser: Chrome, Chromium, Brave, Edge, Arc, Vivaldi or Opera.
+- A mahcode checkout and the Rust toolchain (the module is built from source).
+- For screenshots, a model that accepts images (Claude, GPT, Gemini). Text-only models work
+  through `browser_read_page` / `browser_find` instead — see
+  [Models without image input](#models-without-image-input).
+
+### Steps
+
+1. **Build mahcode with the module.** Put the feature in `local.env` once so every
+   `daemon.sh` build keeps it:
 
    ```sh
-   MAHCODE_FEATURES=browser ./scripts/daemon.sh deploy   # or put MAHCODE_FEATURES=browser in local.env
-   # plain cargo: cargo install --path crates/mahcode-cli --features browser
+   echo 'MAHCODE_FEATURES=browser' >> local.env
+   ./scripts/daemon.sh deploy      # build, install the binary, restart the service
    ```
 
-2. Register the native host and unpack the extension:
+   One-off alternatives: `MAHCODE_FEATURES=browser ./scripts/daemon.sh deploy`, or plain
+   cargo: `cargo install --path crates/mahcode-cli --features browser`.
+   `./scripts/daemon.sh build` installs the binary but leaves the running daemon on the old
+   one — use `deploy`, or `./scripts/daemon.sh restart` afterwards (see step 5).
+
+2. **Register the native host and unpack the extension:**
 
    ```sh
    mahcode browser install
    ```
 
    This writes `dev.mahcode.browser.json` into `NativeMessagingHosts/` of every installed
-   Chromium-family browser (Chrome, Chromium, Brave, Edge, Arc, Vivaldi, Opera), unpacks the
-   extension to `~/.config/mahcode/browser-extension`, and creates
-   `~/.config/mahcode/browser`, which switches the browser tools on for new agent turns.
+   Chromium-family browser, unpacks the extension to `~/.config/mahcode/browser-extension`,
+   and creates `~/.config/mahcode/browser`, which switches the browser tools on for new
+   agent turns.
 
-3. In the browser open `chrome://extensions`, enable **Developer mode**, click **Load
-   unpacked** and pick `~/.config/mahcode/browser-extension`. The extension id must be
-   `bojpmkekkpnccfmlfnmjbomceikioike` (fixed by the `key` in its manifest).
+3. **Load the extension.** In the browser open `chrome://extensions`, enable
+   **Developer mode**, click **Load unpacked** and pick `~/.config/mahcode/browser-extension`.
+   The extension id must be `bojpmkekkpnccfmlfnmjbomceikioike` (fixed by the `key` in its
+   manifest); a different id means the wrong folder was loaded and the host will refuse it.
 
-4. Check every link:
+4. **Check every link:**
 
    ```sh
    mahcode browser doctor
    ```
 
+   Expected output — the extension version on disk and the one the browser runs must match:
+
+   ```text
+   binary     /Users/you/.cargo/bin/mahcode
+   extension  ✓ 0.2.0 at /Users/you/.config/mahcode/browser-extension
+   host       ✓ Google Chrome
+   connected  ✓ Google Chrome 157.0.0.0 (extension 0.2.0, pid 51598) responds
+   ```
+
+5. **Restart the daemon** if it was running before step 1 (`deploy` already did this):
+   `./scripts/daemon.sh restart` (or `mahcode server restart`). On macOS the service runs from
+   `~/Library/Application Support/mahcode/mahcode Agent.app`; a process started before the
+   build keeps the old code in memory even though the bundle on disk is new. Sessions running
+   on that daemon are interrupted by the restart.
+
+6. **Try it** in a new session with a vision model:
+
+   ```text
+   Open https://example.com in the browser, take a screenshot and save it to out/example.png.
+   ```
+
+   The agent opens a purple `mahcode …` tab group, the page shows the
+   "mahcode is controlling this tab" badge, and `out/example.png` appears in the project.
+
+### Upgrade
+
 After upgrading mahcode, rerun `mahcode browser install` and press the reload button of the
-extension in `chrome://extensions` (Chrome keeps the old service worker otherwise).
+extension in `chrome://extensions` — Chrome keeps the old service worker otherwise, and
+`doctor` shows two different extension versions.
+
+### Uninstall
 
 `mahcode browser uninstall` removes the host registrations, the unpacked extension and the
-socket directory; remove the extension itself in `chrome://extensions`.
+socket directory (the tools disappear from new turns); remove the extension itself in
+`chrome://extensions`. To drop the code from the binary as well, remove
+`MAHCODE_FEATURES=browser` from `local.env` and rebuild.
 
 ## Tools
 
@@ -73,6 +126,10 @@ Behaviour:
 - Screenshots are JPEG in CSS pixels (long edge ≤ 1568); click coordinates use the same
   pixels. They reach the model as image attachments (`ToolResult.images`); only the newest
   three image-bearing results are resent in later requests.
+- `browser_computer` with `save_to` (on `screenshot` / `zoom`) also writes the image to a
+  file — workspace-relative, extension added from the format when missing, paths outside
+  the workspace ask for permission like `write`. Use it to show a page to the user or keep
+  it in a report; screenshots are not stored in session history otherwise.
 - A "mahcode is controlling this tab" badge marks controlled pages; Chrome also shows its
   "started debugging this browser" bar while CDP is attached.
 - Password / card / token field values are shown as `[redacted]` in `read_page` and `find`.
@@ -227,6 +284,13 @@ Not defended: a compromised OS account, a malicious extension or browser, multi-
 - A browser started with a custom `--user-data-dir` reads host manifests from
   `<user-data-dir>/NativeMessagingHosts/`, not from the default location.
 - Several browsers connected: `browser_list` then `browser_select` (per session).
+- `doctor` shows different extension versions (on disk vs connected): the browser still runs
+  the old service worker — press reload on the extension in `chrome://extensions`.
+- No `browser_*` tools in a session: the daemon was built without `MAHCODE_FEATURES=browser`,
+  was not restarted after the build, or `mahcode browser install` was not run (no
+  `~/.config/mahcode/browser`). Tools are picked up on the next agent turn.
+- A site shows a CAPTCHA / bot check (Cloudflare "Performing security verification"): the
+  agent must not solve it — finish the check yourself in that tab and tell the agent to go on.
 
 ## Development
 

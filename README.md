@@ -221,6 +221,10 @@ Schedule a prompt to run in a project: every weekday at 9, every 30 minutes duri
 
 ---
 
+## Browser Control (optional module)
+
+Let agents drive your real Chrome/Chromium — your tabs and sign-ins — with the Claude in Chrome tool surface (`browser_navigate`, `browser_computer` clicks/keys/screenshots, `browser_read_page`, …). Off by default: build with `MAHCODE_FEATURES=browser`, run `mahcode browser install`, load the unpacked extension, check with `mahcode browser doctor`. Step-by-step install, configuration and threat model: [`docs/guides/browser.md`](docs/guides/browser.md).
+
 ## Remote Access (Relay)
 
 Reach your daemons (home Mac, work laptop, cloud) from the Android app, a browser or the macOS app without opening ports or VPNs. Each daemon dials out to a small relay service; clients talk to it end-to-end encrypted (Noise IK), so the relay only forwards opaque bytes.
