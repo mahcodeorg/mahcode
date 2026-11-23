@@ -6,10 +6,18 @@
 //! doctor`). Request ids are rewritten to host-wide ids so concurrent
 //! clients never see each other's replies. The host exits when the browser
 //! closes stdin, removing its socket.
+//!
+//! The only unsolicited message the extension may send (besides `hello`) is
+//! `{type: "stop", session}`: the user pressed Stop on a controlled tab. The
+//! host hands a syntactically valid session id to its [`StopHandler`] (which
+//! cancels that session's turn in the daemon) and drops everything else.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
+
+use mahcode_core::model::SessionId;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -18,6 +26,24 @@ use tokio::sync::{Mutex, mpsc};
 use tracing::{debug, warn};
 
 use crate::protocol::{BrowserInfo, MAX_FROM_EXTENSION, MAX_TO_EXTENSION, read_frame, write_frame};
+
+/// Cancels the running turn of a session; called when the user presses Stop
+/// in the page. Must not block (spawn the request) and must not print to
+/// stdout, which carries native messaging frames.
+pub type StopHandler = Arc<dyn Fn(SessionId) + Send + Sync>;
+
+/// The session of an unsolicited `{type: "stop", session}` frame, or `None`
+/// when the frame is not a stop or its session is not a valid session id.
+pub fn stop_request(message: &Value) -> Option<SessionId> {
+    if message.get("type").and_then(Value::as_str) != Some("stop") {
+        return None;
+    }
+    let session = message.get("session")?.as_str()?;
+    if session.len() != 36 {
+        return None;
+    }
+    SessionId::from_str(session).ok()
+}
 
 /// A client waiting for the extension's reply to one of its requests.
 struct Pending {
@@ -38,7 +64,12 @@ pub fn socket_path(socket_dir: &Path, pid: u32) -> PathBuf {
 }
 
 /// Run the host until the browser closes `stdin`.
-pub async fn run_host<R, W>(stdin: R, stdout: W, socket_dir: &Path) -> std::io::Result<()>
+pub async fn run_host<R, W>(
+    stdin: R,
+    stdout: W,
+    socket_dir: &Path,
+    on_stop: StopHandler,
+) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -54,7 +85,7 @@ where
     let (to_extension, outgoing) = mpsc::unbounded_channel::<Vec<u8>>();
     let writer = tokio::spawn(write_to_extension(stdout, outgoing));
     let accept = tokio::spawn(accept_clients(listener, Arc::clone(&state), to_extension));
-    let result = read_from_extension(stdin, Arc::clone(&state)).await;
+    let result = read_from_extension(stdin, Arc::clone(&state), on_stop).await;
 
     accept.abort();
     writer.abort();
@@ -88,6 +119,7 @@ async fn write_to_extension<W: AsyncWrite + Unpin>(
 async fn read_from_extension<R: AsyncRead + Unpin>(
     mut stdin: R,
     state: Arc<Mutex<HostState>>,
+    on_stop: StopHandler,
 ) -> std::io::Result<()> {
     while let Some(frame) = read_frame(&mut stdin, MAX_FROM_EXTENSION).await? {
         let Ok(mut message) = serde_json::from_slice::<Value>(&frame) else {
@@ -100,6 +132,16 @@ async fn read_from_extension<R: AsyncRead + Unpin>(
             state.info = serde_json::from_value(message).unwrap_or_default();
             state.info.pid = pid;
             debug!(browser = %state.info.name, "browser host: extension connected");
+            continue;
+        }
+        if message.get("type").and_then(Value::as_str) == Some("stop") {
+            match stop_request(&message) {
+                Some(session) => {
+                    debug!(%session, "browser host: stop requested in the page");
+                    on_stop(session);
+                }
+                None => warn!("browser host: ignoring a stop without a valid session id"),
+            }
             continue;
         }
         let Some(id) = message.get("id").and_then(Value::as_u64) else {

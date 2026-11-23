@@ -7,16 +7,23 @@ use serde_json::{Value, json};
 use tokio::io::{DuplexStream, duplex};
 
 use super::bridge::{BridgeError, BrowserBridge};
-use super::host::{run_host, socket_path};
+use super::host::{StopHandler, run_host, socket_path, stop_request};
 use super::protocol::{MAX_FROM_EXTENSION, read_frame, write_frame};
 
 /// Start a host in `dir`; returns the extension side of its stdio.
 async fn start_host(dir: &std::path::Path) -> (DuplexStream, DuplexStream, tokio::task::JoinHandle<()>) {
+    start_host_with(dir, Arc::new(|_| {})).await
+}
+
+async fn start_host_with(
+    dir: &std::path::Path,
+    on_stop: StopHandler,
+) -> (DuplexStream, DuplexStream, tokio::task::JoinHandle<()>) {
     let (ext_out, host_in) = duplex(1 << 20);
     let (host_out, ext_in) = duplex(1 << 20);
     let host_dir = dir.to_owned();
     let task = tokio::spawn(async move {
-        run_host(host_in, host_out, &host_dir).await.unwrap();
+        run_host(host_in, host_out, &host_dir, on_stop).await.unwrap();
     });
     let socket = socket_path(dir, std::process::id());
     for _ in 0..100 {
@@ -104,4 +111,45 @@ async fn cancellation_stops_a_pending_call() {
     let _ = receive(&mut ext_in).await;
     cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(call.await.unwrap(), Err(BridgeError::Cancelled));
+}
+
+const SESSION: &str = "0b5c1f0e-6a2d-4f43-9f5e-2c7d8a9b1e23";
+
+#[tokio::test]
+async fn unsolicited_stop_cancels_exactly_that_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stops, mut stopped) = tokio::sync::mpsc::unbounded_channel();
+    let on_stop: StopHandler = Arc::new(move |session| {
+        let _ = stops.send(session);
+    });
+    let (mut ext_out, _ext_in, host) = start_host_with(dir.path(), on_stop).await;
+
+    send(&mut ext_out, json!({"type": "stop", "session": SESSION})).await;
+    // Ignored: invalid ids, other unsolicited types, stops for non-sessions.
+    for ignored in [
+        json!({"type": "stop", "session": "default"}),
+        json!({"type": "stop", "session": "../../api/shutdown"}),
+        json!({"type": "stop", "session": format!("{{{SESSION}}}")}),
+        json!({"type": "stop", "session": 7}),
+        json!({"type": "stop"}),
+        json!({"type": "cancel", "session": SESSION}),
+        json!({"type": "post", "url": "http://127.0.0.1/api/x", "session": SESSION}),
+        json!({"id": 99, "type": "stop", "session": "nope"}),
+    ] {
+        send(&mut ext_out, ignored).await;
+    }
+    drop(ext_out);
+    host.await.unwrap();
+
+    assert_eq!(stopped.recv().await.unwrap().to_string(), SESSION);
+    assert!(stopped.try_recv().is_err(), "exactly one stop is forwarded");
+}
+
+#[test]
+fn stop_request_accepts_only_canonical_session_ids() {
+    assert_eq!(stop_request(&json!({"type": "stop", "session": SESSION})).unwrap().to_string(), SESSION);
+    let simple = SESSION.replace('-', "");
+    assert!(stop_request(&json!({"type": "stop", "session": simple})).is_none());
+    assert!(stop_request(&json!({"type": "hello", "session": SESSION})).is_none());
+    assert!(stop_request(&json!({"type": "stop", "session": ""})).is_none());
 }

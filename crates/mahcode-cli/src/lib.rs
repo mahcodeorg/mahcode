@@ -20,6 +20,8 @@
 
 #[cfg(all(unix, feature = "browser"))]
 pub mod browser_cmd;
+#[cfg(all(unix, feature = "browser"))]
+pub mod browser_stop;
 pub mod cli;
 pub mod config;
 pub mod daemon_mgr;

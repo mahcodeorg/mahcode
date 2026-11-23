@@ -4,7 +4,8 @@
 import "./mask.js";
 import * as cdpLib from "./cdp.js";
 import { pressKeys } from "./keys.js";
-import { markControlled, pageCall } from "./page.js";
+import { withInput } from "./control.js";
+import { assertNotOverlay, markControlled, pageCall } from "./page.js";
 import { createGroup, describeTabs, groupTabs, newTab, resolveTab, sessionGroup, waitForLoad } from "./tabs.js";
 
 const { maskSensitive, maskText, maskUrl } = globalThis.__mahcodeMask;
@@ -32,6 +33,13 @@ function image(shot) {
 
 async function tab(args, ctx, options) {
   return resolveTab(ctx.session, args.tabId, options);
+}
+
+/** The tool's tab id, with the control overlay (and its Stop) shown. */
+async function controlledTab(args, ctx) {
+  const t = await tab(args, ctx);
+  await markControlled(t.id);
+  return t.id;
 }
 
 /** Target point for pointer actions: `ref` wins over `coordinate`. */
@@ -66,26 +74,31 @@ async function computer(args, ctx) {
       const at = await point(id, args);
       const button = args.action === "right_click" ? "right" : "left";
       const clickCount = { double_click: 2, triple_click: 3 }[args.action] || 1;
-      await mouseClick(id, at, { button, clickCount, modifiers });
+      await assertNotOverlay(id, at);
+      await withInput(id, () => mouseClick(id, at, { button, clickCount, modifiers }));
       return `${args.action} at ${at.map(Math.round).join(",")} (CSS px)`;
     }
     case "hover": {
       const at = await point(id, args);
-      await mouseMove(id, at);
+      await withInput(id, () => mouseMove(id, at));
       return `Hovering at ${at.map(Math.round).join(",")}`;
     }
     case "left_click_drag": {
       if (!args.start_coordinate) throw new Error("left_click_drag needs start_coordinate and coordinate.");
-      await mouseDrag(id, toCss(id, args.start_coordinate), toCss(id, args.coordinate));
+      const from = toCss(id, args.start_coordinate);
+      const to = toCss(id, args.coordinate);
+      await assertNotOverlay(id, from);
+      await assertNotOverlay(id, to);
+      await withInput(id, () => mouseDrag(id, from, to));
       return "Dragged";
     }
     case "type":
       if (typeof args.text !== "string") throw new Error("type needs text.");
-      await insertText(id, args.text);
+      await withInput(id, () => insertText(id, args.text));
       return `Typed ${args.text.length} characters`;
     case "key":
       if (!args.text) throw new Error("key needs text, e.g. \"Enter\" or \"cmd+a\".");
-      await pressKeys(id, args.text, args.repeat || 1);
+      await withInput(id, () => pressKeys(id, args.text, args.repeat || 1));
       return `Pressed ${args.text}`;
     case "scroll": {
       const { width, height } = await cdpLib.viewport(id);
@@ -94,7 +107,7 @@ async function computer(args, ctx) {
       const dir = args.scroll_direction || "down";
       const dx = dir === "left" ? -ticks : dir === "right" ? ticks : 0;
       const dy = dir === "up" ? -ticks : dir === "down" ? ticks : 0;
-      await wheel(id, at, dx, dy);
+      await withInput(id, () => wheel(id, at, dx, dy));
       await new Promise((r) => setTimeout(r, 300));
       return `Scrolled ${dir}`;
     }
@@ -205,6 +218,7 @@ async function batch(args, ctx) {
   const content = [];
   const actions = Array.isArray(args.actions) ? args.actions : [];
   for (let i = 0; i < actions.length; i++) {
+    if (ctx.isStopped && ctx.isStopped()) throw new Error(`stopped by user (before step ${i + 1} of ${actions.length})`);
     const { name, input } = actions[i] || {};
     const reply = await ctx.runTool(name, input || {}, ctx.session);
     const items = reply.error ? [{ type: "text", text: reply.error }] : reply.result.content;
@@ -236,10 +250,10 @@ export const TOOLS = {
   },
   navigate,
   computer,
-  read_page: async (args, ctx) => pageCall((await tab(args, ctx)).id, "readPage", args),
-  find: async (args, ctx) => pageCall((await tab(args, ctx)).id, "find", args),
-  form_input: async (args, ctx) => pageCall((await tab(args, ctx)).id, "formInput", args),
-  get_page_text: async (args, ctx) => maskText(await pageCall((await tab(args, ctx)).id, "pageText", args)),
+  read_page: async (args, ctx) => pageCall(await controlledTab(args, ctx), "readPage", args),
+  find: async (args, ctx) => pageCall(await controlledTab(args, ctx), "find", args),
+  form_input: async (args, ctx) => pageCall(await controlledTab(args, ctx), "formInput", args),
+  get_page_text: async (args, ctx) => maskText(await pageCall(await controlledTab(args, ctx), "pageText", args)),
   javascript_tool: javascriptTool,
   read_console_messages: readConsole,
   read_network_requests: readNetwork,

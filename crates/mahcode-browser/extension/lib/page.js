@@ -30,3 +30,19 @@ export async function markControlled(tabId) {
     await pageCall(tabId, "showControlled");
   } catch {}
 }
+
+/** Best effort: switch the tab's overlay to "stopped". */
+export async function markStopped(tabId) {
+  try {
+    await pageCall(tabId, "showStopped");
+  } catch {}
+}
+
+/** Refuse agent pointer actions on mahcode's own Stop control. */
+export async function assertNotOverlay(tabId, [x, y]) {
+  let hit = false;
+  try {
+    hit = await pageCall(tabId, "overlayHit", { x, y });
+  } catch {}
+  if (hit) throw new Error("That point is mahcode's Stop control; agents cannot click it. Pick another target.");
+}

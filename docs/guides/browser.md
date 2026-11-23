@@ -80,6 +80,28 @@ Behaviour:
 - No built-in domain blocklist; set your own under [`[browser]`](#configuration-browser).
   Browser pages (`chrome://`, the Web Store) cannot be automated.
 
+## Stopping the agent
+
+Every tab the agent acts on shows a small overlay in its bottom-right corner:
+**mahcode is controlling this tab** with a **Stop** button (keyboard-focusable). One click cancels
+the running turn of the mahcode session that owns the tab's group — exactly as cancelling it in
+the TUI or web UI; other sessions are not touched. The toolbar popup has the same **Stop agent**
+button for the current tab (shown only on tabs of an agent's tab group).
+
+```
+Stop (overlay / popup) ─► service worker: tab → tab group → session
+  ─► native message {type:"stop", session} ─► `mahcode browser host`
+  ─► POST http://127.0.0.1:<port>/api/sessions/<session>/cancel (CLI token)
+```
+
+- The in-flight browser call answers `stopped by user` at once; `browser_batch` stops before its
+  next step, and calls of that session arriving within 2 s are refused the same way. The overlay
+  switches to **mahcode stopped** and returns to normal on the agent's next action.
+- The host only contacts the daemon configured in `config.toml` (`server_host` / `server_port`), and
+  only on a loopback address; it uses the CLI's `MAHCODE_API_TOKEN` when one is set. Errors go to the
+  host's stderr (Chrome's log), never to stdout.
+- A subagent working in its own tab group is a session of its own: Stop cancels that subagent's turn.
+
 ## Models without image input
 
 The tools work with whatever model the session uses. Whether that model gets screenshots is
@@ -176,12 +198,13 @@ model ─①─► daemon ─②─► host socket ─③─► native host ─�
 
 | Threat | Mitigation | Residual risk |
 |---|---|---|
-| Prompt injection in page content steers the agent into a harmful action | `disabled_tools` (turn off `javascript_tool`, `file_upload`, `form_input` when unused), `allow_domains` / `deny_domains`, visible tab group + controlled-tab badge, cancelling the turn in mahcode | No per-action confirmation: clicks, form posts and typing on an allowed site run without a prompt |
+| Prompt injection in page content steers the agent into a harmful action | `disabled_tools` (turn off `javascript_tool`, `file_upload`, `form_input` when unused), `allow_domains` / `deny_domains`, visible tab group + controlled-tab overlay, **Stop** on the page or in the popup cancels the turn | No per-action confirmation: clicks, form posts and typing on an allowed site run without a prompt |
 | Agent wanders onto a site you did not mean (bank, mail, admin console) | `deny_domains` / `allow_domains`, checked before every tab action and after navigation-capable actions (redirects are blanked) | A click can start a navigation that finishes after the post-check; the next call is refused, but the request itself was sent. Sub-resources and iframes of an allowed page are not filtered |
 | Exfiltration of secrets into model context (tokens, cookies, keys in storage, URLs, logs) | Masking in the extension and again in the daemon; password/card/OTP field values redacted; `javascript_tool` can be disabled | Heuristic: unusual formats pass, harmless values (SHAs, timestamps) get masked. Screenshots are not masked |
 | Exfiltration *out* of the browser (agent posts data to an attacker URL) | `allow_domains` restricts where the agent can navigate | An allowed site that accepts user content (issues, pastebins) is still a channel |
 | Another local process drives your browser | `0600` socket in a `0700` directory; Chrome-pinned host manifest | Any process running as your user can reach the socket (same-UID attacker is out of scope) |
 | Acting on your own tabs | Tools only resolve tabs in the session's group | `tabs_context` lists the group's URLs and titles |
+| The agent (or a page) presses Stop, or suppresses it | Overlay lives in a closed shadow root (not in `read_page`/`find`/page text, unreachable by page scripts); synthetic clicks are ignored (`isTrusted`); agent clicks/drags on the overlay rect are refused and page Stops arriving during agent input on that tab are ignored; the host forwards only `stop` with a valid session id, to a fixed loopback route | A page (or `javascript_tool`) can remove or cover the overlay — the popup's **Stop agent** still works |
 | Malformed or oversized messages | Native-messaging framing limits; request/reply ids; per-call timeout | — |
 
 Not defended: a compromised OS account, a malicious extension or browser, multi-user machines.

@@ -1,5 +1,7 @@
 // One tab group per mahcode session. Tools act only on tabs in the group.
 
+import { sessionForGroup } from "./stop.js";
+
 const KEY = "mahcode-groups";
 
 async function load() {
@@ -28,6 +30,13 @@ export async function sessionGroup(session) {
     await save(groups);
     return null;
   }
+}
+
+/** The session whose tab group holds `tab`, or null. */
+export async function sessionForTab(tab) {
+  if (!tab || typeof tab.groupId !== "number" || tab.groupId < 0) return null;
+  const session = sessionForGroup(await load(), tab.groupId);
+  return session && (await sessionGroup(session)) ? session : null;
 }
 
 /** Create the group in a new window with one blank tab. */

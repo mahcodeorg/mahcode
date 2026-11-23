@@ -11,6 +11,9 @@
   .bad .dot { background: #dc2626; }
   #error { color: #6b6b75; font-size: 12px; word-break: break-word; }
   code { font-size: 11px; background: #f2f2f5; padding: 1px 4px; border-radius: 3px; }
+  #stop { background: #dc2626; }
+  #stop[hidden] { display: none; }
+  #stopped { margin-top: 6px; font-size: 12px; color: #6b6b75; }
   button { margin-top: 8px; width: 100%; padding: 6px; border: 0; border-radius: 6px; background: #7c3aed; color: #fff; cursor: pointer; }
   @media (prefers-color-scheme: dark) {
     body { background: #1f1f23; color: #ececf1; }
@@ -23,6 +26,8 @@
   <h1>mahcode browser control</h1>
   <div id="state"><span class="dot"></span><span id="label">checking…</span></div>
   <div id="error"></div>
+  <button id="stop" hidden>Stop agent</button>
+  <div id="stopped"></div>
   <button id="reconnect">Reconnect</button>
   <script src="popup.js"></script>
 </body>

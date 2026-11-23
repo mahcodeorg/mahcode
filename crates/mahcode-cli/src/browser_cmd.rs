@@ -18,13 +18,23 @@ pub fn is_native_host_launch(args: &[String]) -> bool {
 }
 
 /// Run the native host on stdio. stdout carries protocol frames only, so
-/// nothing else may print there.
+/// nothing else may print there; diagnostics go to stderr, which Chrome
+/// keeps in its own log.
 pub fn run_native_host() -> Result<(), CliError> {
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
+        .try_init();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(mahcode_browser::host::run_host(
         tokio::io::stdin(),
         tokio::io::stdout(),
         &socket_dir(&mahcode_config_dir()),
+        crate::browser_stop::daemon_stop_handler(),
     ))?;
     Ok(())
 }

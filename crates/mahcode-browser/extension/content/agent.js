@@ -186,7 +186,7 @@
     const interactiveOnly = filter === "interactive";
 
     const walk = (el, level) => {
-      if (truncated || SKIP_TAGS.has(el.tagName) || el.id === "__mahcode_badge") return;
+      if (truncated || SKIP_TAGS.has(el.tagName) || el.id === "__mahcode_badge" || (overlay && el === overlay.host)) return;
       if (!isVisible(el) && el.tagName !== "BODY" && !(el.tagName === "INPUT" && el.type === "file")) return;
       const r = role(el);
       const interactive = isInteractive(el);
@@ -324,19 +324,95 @@
     return true;
   }
 
-  function showControlled() {
-    if (document.getElementById("__mahcode_badge")) return;
-    // A closed shadow root keeps the label out of innerText and page scripts.
+  // The control overlay: "mahcode is controlling this tab" + Stop. A closed
+  // shadow root keeps it out of innerText, read_page/find and page scripts.
+  let overlay = null; // { host, label, button }
+
+  const OVERLAY_CSS = `
+    .panel { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border-radius: 14px;
+      background: rgba(124,58,237,.94); color: #fff; font: 12px/1.4 -apple-system, system-ui, sans-serif;
+      box-shadow: 0 2px 8px rgba(0,0,0,.25); pointer-events: auto; }
+    .panel.stopped { background: rgba(63,63,70,.94); padding-right: 10px; }
+    button { border: 0; border-radius: 10px; padding: 2px 10px; background: #fff; color: #b91c1c;
+      font: 600 12px/1.4 -apple-system, system-ui, sans-serif; cursor: pointer; }
+    button:hover { background: #fee2e2; }
+    button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    button[hidden] { display: none; }`;
+
+  function overlayElements() {
+    if (overlay && overlay.host.isConnected) return overlay;
     const host = document.createElement("div");
     host.id = "__mahcode_badge";
-    host.style.cssText = "position:fixed;z-index:2147483647;bottom:8px;right:8px;pointer-events:none";
-    const label = document.createElement("div");
-    label.textContent = "mahcode is controlling this tab";
-    label.style.cssText = "padding:4px 10px;border-radius:12px;background:rgba(124,58,237,.92);color:#fff;" +
-      "font:12px/1.4 -apple-system,system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25)";
-    host.attachShadow({ mode: "closed" }).appendChild(label);
+    for (const [name, value] of [["all", "initial"], ["position", "fixed"], ["z-index", "2147483647"],
+      ["bottom", "8px"], ["right", "8px"], ["pointer-events", "none"], ["display", "block"]]) {
+      host.style.setProperty(name, value, "important");
+    }
+    const root = host.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = OVERLAY_CSS;
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    panel.setAttribute("role", "status");
+    const label = document.createElement("span");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Stop";
+    button.title = "Stop the mahcode agent";
+    button.setAttribute("aria-label", "Stop the mahcode agent controlling this tab");
+    button.addEventListener("click", onStop);
+    panel.append(label, button);
+    root.append(style, panel);
     (document.body || document.documentElement).appendChild(host);
+    overlay = { host, panel, label, button };
+    return overlay;
   }
 
-  globalThis.__mahcode = { readPage, find, formInput, pageText, refCenter, markForUpload, showControlled };
+  function setOverlay(stateName, note) {
+    const o = overlayElements();
+    const stopped = stateName === "stopped";
+    o.panel.classList.toggle("stopped", stopped);
+    o.button.hidden = stopped;
+    o.button.disabled = stateName === "stopping";
+    o.label.textContent = note || (stopped ? "mahcode stopped" : stateName === "stopping" ? "Stopping…" : "mahcode is controlling this tab");
+  }
+
+  function onStop(event) {
+    // Synthetic clicks (page scripts) never stop the agent. Agent clicks are
+    // refused on this rect by the worker (overlayHit) and while its input runs.
+    if (!event.isTrusted) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOverlay("stopping");
+    try {
+      chrome.runtime.sendMessage({ type: "stop" }, (reply) => {
+        void chrome.runtime.lastError;
+        if (reply && reply.ok) setOverlay("stopped");
+        else setOverlay("controlling", (reply && reply.error) || "Stop failed — use the mahcode toolbar button");
+      });
+    } catch {
+      setOverlay("controlling", "Stop failed — use the mahcode toolbar button");
+    }
+  }
+
+  function showControlled() {
+    setOverlay("controlling");
+    return true;
+  }
+
+  function showStopped() {
+    if (overlay && overlay.host.isConnected) setOverlay("stopped");
+    return true;
+  }
+
+  /** Whether viewport point (CSS px) lies on the overlay (with a small margin). */
+  function overlayHit({ x, y }) {
+    if (!overlay || !overlay.host.isConnected) return false;
+    const r = overlay.host.getBoundingClientRect();
+    const m = 6;
+    return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
+  }
+
+  globalThis.__mahcode = {
+    readPage, find, formInput, pageText, refCenter, markForUpload, showControlled, showStopped, overlayHit,
+  };
 })();

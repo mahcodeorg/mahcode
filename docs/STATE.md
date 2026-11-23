@@ -447,3 +447,13 @@ Every completed unit must pass before commit:
 - `mahcode-server/src/codex_stream.rs`: suppress only item-level Codex diagnostics beginning with `Ignoring unknown features requirement` (with or without backticks around `features`). These nonfatal managed-feature warnings no longer prefix or merge with the assistant's completed `agent_message`.
 - Other item-level errors retain the existing visible diagnostic, and top-level `turn.failed` handling is unchanged.
 - Verification: workspace `cargo check`, workspace Clippy with warnings denied, `git diff --check`, and the tracked Rust source line-cap check passed. Tests were not run.
+
+## 2026-11-23 — In-page Stop control (Phase 13 Unit 8)
+
+- Extension: the "controlling this tab" badge is now an overlay with a **Stop** button (closed shadow root, hidden from read_page/find/page text); popup gets "Stop agent" for the current tab's session. Path: button → service worker (`sender.id` check, session from the tab group, `lib/tabs.js::sessionForTab`) → native `{type:"stop", session}` → host → `POST /api/sessions/<id>/cancel` on the loopback daemon.
+- Agent cannot stop itself: button ignores `!event.isTrusted`; agent CDP clicks/drags into the overlay rect are refused (`page.js::assertNotOverlay`); page Stop is ignored during agent input on that tab + 400 ms. Popup Stop always works.
+- In-flight call answers `stopped by user`; `browser_batch` stops before the next step; new calls of that session within 2 s are refused. Pure helpers in `lib/stop.js` (for Unit 13.9 tests), state in `lib/control.js`. Manifest 0.2.0 so `doctor` flags a stale unpacked copy.
+- Host (`mahcode-browser/src/host.rs`): only `type=="stop"` with a canonical 36-char UUID is forwarded; every other unsolicited frame is dropped. `mahcode-cli/src/browser_stop.rs`: daemon address from config, loopback only (`localhost`/`0.0.0.0` → 127.0.0.1), bearer from `secrets::resolve_one("MAHCODE_API_TOKEN")`, 5 s timeout, no proxy; host logs go to stderr.
+- Tests: `host_tests.rs` (+2: one cancel per valid stop, 8 junk shapes ignored), `browser_stop_tests.rs` (loopback rules, fake daemon gets the right POST + bearer, 404 → error).
+- Gates: tests 2195 passed with the browser feature / 2191 without · clippy `-D warnings` clean both ways · `node --check` clean.
+- Open: live Chrome check of Stop; a subagent with its own tab group is stopped alone (parent turn continues); a page can hide the overlay — popup Stop remains (threat table).
