@@ -158,6 +158,11 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             session_id,
             process: crate::BackgroundProcess::native(session_id, "make"),
         },
+        SystemEvent::UserMessageAdded {
+            session_id,
+            message_id,
+            content: "hello from another client".to_string(),
+        },
         SystemEvent::SessionHistoryChanged { session_id },
     ]
 }

@@ -111,6 +111,7 @@ impl Clone for App {
             history_input_generation: self.history_input_generation,
             history_request_sequence: self.history_request_sequence,
             local_turn_message_id: self.local_turn_message_id,
+            sent_user_message_ids: self.sent_user_message_ids.clone(),
             session_live_snapshots: self.session_live_snapshots.clone(),
             session_live_snapshot_order: self.session_live_snapshot_order.clone(),
             session_drafts: self.session_drafts.clone(),

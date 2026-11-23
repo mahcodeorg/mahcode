@@ -366,6 +366,16 @@ pub enum SystemEvent {
         /// Final record.
         process: BackgroundProcess,
     },
+    /// A user message was persisted to the session (from any client or MCP).
+    /// Clients that did not originate `message_id` append it to their view.
+    UserMessageAdded {
+        /// Session that received the user message.
+        session_id: SessionId,
+        /// Persisted message identifier (used by the sender to deduplicate).
+        message_id: MessageId,
+        /// Full user message text.
+        content: String,
+    },
     /// The Antigravity transcript of a session grew since the last poll: the
     /// followup watcher synced new assistant messages (a self-woken AG reply)
     /// into the history. Clients should refetch messages for the session.

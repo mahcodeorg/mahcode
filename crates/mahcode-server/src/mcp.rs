@@ -477,6 +477,15 @@ fn handle_tool_inject_message(
         created_at: Utc::now(),
     };
     state.db.insert_message(&message).map_err(sqlite_error)?;
+    if role == Role::User {
+        let _ = state
+            .event_bus
+            .publish(mahcode_core::SystemEvent::UserMessageAdded {
+                session_id,
+                message_id: message.id,
+                content: message.content.clone(),
+            });
+    }
 
     let existing = state
         .transcript_mgr

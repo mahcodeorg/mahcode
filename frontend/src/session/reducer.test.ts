@@ -296,6 +296,18 @@ describe('questions, permissions, and local actions', () => {
     expect(s.items.at(-1)).toMatchObject({ key: 'st', delivery: 'sending' });
     expect(s.running).toBe(true);
   });
+
+  it('appends user_message_added from other clients and deduplicates local sends', () => {
+    let s = sessionReducer(initialSessionState(S), { type: 'local_send', messageId: 'u1', text: 'mine', now: 1 });
+    s = run([{ type: 'user_message_added', session_id: S, message_id: 'u1', content: 'mine' }], s);
+    expect(s.items).toEqual([{ kind: 'user', key: 'u1', text: 'mine' }]);
+
+    s = run([{ type: 'user_message_added', session_id: S, message_id: 'u2', content: 'from tui' }], s);
+    expect(s.items).toEqual([
+      { kind: 'user', key: 'u1', text: 'mine' },
+      { kind: 'user', key: 'u2', text: 'from tui' },
+    ]);
+  });
 });
 
 describe('hydrate', () => {

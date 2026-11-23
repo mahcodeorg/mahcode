@@ -18,31 +18,16 @@ Operate with full autonomy:
 
 ---
 
-## 2. The Manager Role (Orchestrator, Not a Worker)
+## 2. The Manager Role & Native Agents
 
-The **main chat is the Manager / Orchestrator, not a worker.** Its product is *decisions, dispatches, gate verifications, and git commits* — never raw implementation code.
-- **Planning & Verification:** The Manager plans and structures work, coordinates implementation, verifies gates, and records delivery state.
-- **Coding & Implementation:** Heavy coding work (features, multi-file fixes, test suites) is delegated to **mahcode sessions** — see *Delegating to mahcode sessions* below. Small surgical fixes may be done inline.
-- **Review at Milestones:** At the conclusion of a phase or major milestone, the Manager dispatches available independent Codex reviewers appropriate to the changed area.
+- **Use Native Agents:** Always work in the host environment's **native** agent system (if running in Antigravity, use Antigravity's native subagents / direct execution; if running in Claude Code, use Claude Code's native subagents / direct execution). **Do not** delegate to external `mahcode` sessions or touch WireLLM unless the user explicitly asks for it.
+- **Planning & Verification:** Plan and structure work, coordinate implementation (directly or via native subagents), verify all gates, and record delivery state.
+- **Coding & Implementation:** Keep changes modular, follow the file-size and test-separation rules in §3, and run the required gates before committing.
+- **Review at Milestones:** At the conclusion of a phase or major milestone, dispatch native reviewers appropriate to the changed area.
 
-### Delegating to mahcode sessions (Standing Rule)
+### Specialized Agent Roles
 
-For any heavy job (coding a feature, a multi-file fix, a test suite):
-
-1. **Plan first.** Write a comprehensive brief: goal, root cause / design, exact files and functions to touch, contracts, tests to add (sibling `*_tests.rs`), gates to run, and forbidden actions (never `cargo fmt --all` / `rustfmt` on existing files, no commits/pushes, no `git stash`/`checkout`/`reset`, no daemon restarts, no `./scripts/daemon.sh` or any other install, no live API probing). Keep each brief to one area (one crate or the frontend); split larger jobs into sequential briefs.
-   - Delegated workers NEVER install or deploy. §4's "install local mc" step is done only by the Manager after it has verified and committed the work.
-2. **Ask the user which model** before creating the session (unless they already chose one for this job). Typical choices:
-   - `wirellm/main` — free
-   - `opencode-go/glm-5.3-flash#high` — cheap, strong
-   - any other `opencode-go/*` model (list with MCP `get_models`)
-3. **Create the session** via MCP `create_session` with that `model` and `ttl_seconds: 10800` (auto-deletes after 3 h of inactivity). Pass the same `model` again on `send_message`.
-4. **Confirm routing.** Make sure the turns actually reach the chosen provider (it must not silently fall back to the default model).
-5. **Wait with the MCP call only.** Call `wait_for_session` with `timeout_seconds: 600`. If it returns `timed_out: true`, call it again. Never use shell loops, `sleep` or background watcher scripts, and do not call `get_session_status` repeatedly.
-6. **Verify the work yourself.** Review the diff, run the gates, check line counts. Then update `docs/STATE.md`, commit and push, and install (see §4).
-
-### Specialized Codex Agent Roles
-
-Use the Codex agents available in the current environment. The role names below describe useful responsibilities; they are not a requirement to use WireLLM or to assume that a particular on-disk agent directory is automatically discovered.
+Use the native subagents available in the current environment. The role names below describe useful responsibilities:
 
 - `rust-coder`: Pure Rust 2024 developer. Slices before writing, enforces file caps (<400 lines), keeps tests in separate files.
 - `rust-build-resolver`: Surgically resolves `cargo check`, `cargo test`, or `cargo clippy` failures.

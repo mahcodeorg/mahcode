@@ -301,6 +301,8 @@ pub struct App {
     history_input_generation: u64,
     history_request_sequence: u64,
     local_turn_message_id: Option<MessageId>,
+    /// Message IDs sent from this TUI instance so `UserMessageAdded` echoes are ignored.
+    pub(crate) sent_user_message_ids: std::collections::HashSet<MessageId>,
     /// In-progress parent views retained while another session is selected.
     session_live_snapshots:
         std::collections::HashMap<SessionId, app_session_snapshots::SessionLiveSnapshot>,
@@ -394,6 +396,7 @@ impl Default for App {
             history_input_generation: 0,
             history_request_sequence: 0,
             local_turn_message_id: None,
+            sent_user_message_ids: std::collections::HashSet::new(),
             session_live_snapshots: std::collections::HashMap::new(),
             session_live_snapshot_order: std::collections::VecDeque::new(),
             session_drafts: std::collections::HashMap::new(),
@@ -838,6 +841,7 @@ impl App {
                             self.transcript.push(TranscriptItem::User(content.clone()));
                             let message_id = MessageId::new();
                             self.local_turn_message_id = Some(message_id);
+                            self.sent_user_message_ids.insert(message_id);
                             ws_sender.send(WsCommand::SendMessage {
                                 session_id,
                                 content,

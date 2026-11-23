@@ -42,6 +42,7 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ProcessStarted { session_id, .. }
         | SystemEvent::ProcessOutput { session_id, .. }
         | SystemEvent::ProcessFinished { session_id, .. }
+        | SystemEvent::UserMessageAdded { session_id, .. }
         | SystemEvent::SessionHistoryChanged { session_id } => Some(*session_id),
         SystemEvent::SubagentSpawned {
             parent_session_id, ..
@@ -405,6 +406,29 @@ impl App {
                     }
                     SystemEvent::SessionIdle { .. } => {
                         self.clear_provider_retry();
+                    }
+                    SystemEvent::UserMessageAdded {
+                        message_id,
+                        content,
+                        ..
+                    } => {
+                        if !self.sent_user_message_ids.remove(&message_id) {
+                            if let Some(pending) = self.pending_assistant.take() {
+                                let thinking = pending.thinking.map(|t| t.finish());
+                                let item = TranscriptItem::Assistant {
+                                    content: pending.content,
+                                    thinking,
+                                    tools: pending
+                                        .tools
+                                        .into_iter()
+                                        .map(|tool| tool.card)
+                                        .collect(),
+                                    duration: Some(pending.started_at.elapsed()),
+                                };
+                                self.transcript.replace_at(pending.transcript_index, item);
+                            }
+                            self.transcript.push(TranscriptItem::User(content));
+                        }
                     }
                     SystemEvent::StepProgress {
                         session_id,

@@ -171,6 +171,9 @@ impl App {
             .map(|message| (mahcode_core::MessageId::new(), message.content.clone()))
             .collect::<Vec<_>>();
         self.local_turn_message_id = messages.last().map(|(id, _)| *id);
+        for (id, _) in &messages {
+            self.sent_user_message_ids.insert(*id);
+        }
         let batch_id = mahcode_core::MessageId::new();
         for message in &queued {
             if let Some(pos) = self.transcript.items.iter().position(|item| {

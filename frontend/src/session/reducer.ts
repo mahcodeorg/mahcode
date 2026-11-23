@@ -315,6 +315,17 @@ function applyRoutedEvent(state: SessionViewState, event: SystemEvent, now: numb
       return pushNotice(state, { tone: 'watchdog', label: `Watchdog ${event.kind}`, text: event.content, markdown: true });
     case 'session_idle':
       return { ...state, retry: null };
+    case 'user_message_added': {
+      const existingIdx = state.items.findIndex((item) => item.kind === 'user' && item.key === event.message_id);
+      if (existingIdx !== -1) {
+        return setDelivery(state, event.message_id, undefined);
+      }
+      const next = finalizePending(state, now);
+      return {
+        ...next,
+        items: [...next.items, { kind: 'user', key: event.message_id, text: event.content }],
+      };
+    }
     default:
       return state;
   }
