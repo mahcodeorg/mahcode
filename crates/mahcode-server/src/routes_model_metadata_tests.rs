@@ -93,6 +93,7 @@ fn model_context_window_metadata_serializes_as_camel_case() {
         reasoning: true,
         reasoning_efforts: vec!["low".into(), "high".into()],
         vision: false,
+        secondary: false,
     };
     let value = serde_json::to_value(model).unwrap();
     assert_eq!(value["contextWindowTokens"], 128_000);

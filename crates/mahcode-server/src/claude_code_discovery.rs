@@ -25,6 +25,11 @@ const CLAUDE_ALIASES: [(&str, &str, bool); 5] = [
     ("haiku", "Claude Code · Haiku", true),
 ];
 
+/// True when `name` is one of Claude Code's rolling model aliases.
+pub fn is_claude_alias(name: &str) -> bool {
+    CLAUDE_ALIASES.iter().any(|(alias, _, _)| *alias == name)
+}
+
 /// Pinned model versions the CLI accepts via `--model <full name>`, matching
 /// the Claude app's "More models" picker. The CLI has no list command, so
 /// this mirrors the ids shipped in the installed `claude` build.

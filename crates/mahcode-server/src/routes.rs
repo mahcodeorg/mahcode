@@ -756,6 +756,7 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
                 reasoning,
                 reasoning_efforts,
                 vision: state.model_supports_images(id),
+                secondary: false,
             }
         })
         .collect();
@@ -791,10 +792,12 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
                     reasoning,
                     reasoning_efforts,
                     vision: state.model_supports_images(id),
+                    secondary: false,
                 }
             }),
     );
 
+    crate::model_tiers::mark_secondary(&mut models);
     models.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(Json(models))
 }
@@ -853,6 +856,9 @@ pub struct ModelInfo {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reasoning_efforts: Vec<String>,
     pub vision: bool,
+    /// Older/pinned version; UIs list it under "More models".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secondary: bool,
 }
 
 /// `GET /api/sessions/{id}/skills` — effective skill metadata for a session.

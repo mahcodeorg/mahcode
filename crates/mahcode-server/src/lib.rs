@@ -56,6 +56,7 @@ pub mod dispatch_compact;
 pub mod dispatch_external;
 pub mod dispatch_handoff;
 pub mod claude_code_discovery;
+pub mod model_tiers;
 pub mod codex_collab;
 pub mod codex_discovery;
 pub mod codex_stream;

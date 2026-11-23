@@ -115,6 +115,8 @@ export interface ModelInfo {
   contextWindowTokens?: number;
   reasoning?: boolean;
   reasoningEfforts?: string[];
+  /** Older/pinned version: hidden behind the picker's "More models" row when not searching. */
+  secondary?: boolean;
 }
 
 export interface CreateSessionRequest {

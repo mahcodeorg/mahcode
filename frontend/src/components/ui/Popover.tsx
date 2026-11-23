@@ -115,6 +115,8 @@ export function Popover({
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (panelRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      // Portalled satellites (e.g. the model picker's "More models" flyout) count as inside.
+      if (target instanceof Element && target.closest('[data-popover-inside]')) return;
       onClose();
     };
     const onKey = (event: KeyboardEvent) => {
