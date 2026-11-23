@@ -16,17 +16,24 @@ function render(text: string): string {
 }
 
 describe('Transcript user images', () => {
-  it('renders attachment paths as image thumbnails instead of text', () => {
+  it('renders attachment paths inside the user bubble alongside text', () => {
     const html = render(`what is this?\n\n${PATH}`);
     expect(html).toContain('what is this?');
     expect(html).not.toContain(PATH);
     expect(html).toContain('aria-label="Loading image"');
+    const bubbleStart = html.indexOf('rounded-2xl rounded-br-md bg-raised');
+    const imgIdx = html.indexOf('aria-label="Loading image"');
+    const textIdx = html.indexOf('what is this?');
+    expect(bubbleStart).toBeGreaterThan(-1);
+    expect(imgIdx).toBeGreaterThan(bubbleStart);
+    expect(textIdx).toBeGreaterThan(imgIdx);
   });
 
-  it('omits the text bubble for image-only messages', () => {
+  it('renders image-only messages inside the user bubble without a copy button', () => {
     const html = render(PATH);
     expect(html).toContain('aria-label="Loading image"');
-    expect(html).not.toContain('rounded-br-md');
+    expect(html).toContain('rounded-2xl rounded-br-md bg-raised');
+    expect(html).not.toContain('aria-label="Copy message"');
   });
 
   it('keeps plain messages as text', () => {
@@ -59,5 +66,45 @@ describe('Transcript copy buttons', () => {
       <Transcript items={[{ ...base, streaming: true }]} running retry={null} loaded />,
     );
     expect(streamingHtml).not.toContain('aria-label="Copy message"');
+  });
+});
+
+describe('Transcript tool grouping', () => {
+  it('groups consecutive quiet tools into QuietToolGroup while keeping diff cards standalone', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          {
+            kind: 'assistant',
+            key: 'a1',
+            messageId: 'm1',
+            startedAt: 1000,
+            thinking: '',
+            thinkingDone: true,
+            content: 'Checking files',
+            tools: [
+              { callId: 'r1', name: 'read', args: { path: 'a.ts' }, output: 'ok', isError: false, completed: true },
+              { callId: 'g1', name: 'glob', args: { pattern: '*.ts' }, output: 'a.ts', isError: false, completed: true },
+              {
+                callId: 'e1',
+                name: 'edit',
+                args: { path: 'a.ts', old_string: 'a', new_string: 'b' },
+                output: 'ok',
+                isError: false,
+                completed: true,
+              },
+            ],
+            durationMs: 500,
+            streaming: false,
+          },
+        ]}
+        running={false}
+        retry={null}
+        loaded
+      />,
+    );
+    expect(html).toContain('quiet-tool-group');
+    expect(html).toContain('Executed 2 steps');
+    expect(html).toContain('data-call-id="e1"');
   });
 });

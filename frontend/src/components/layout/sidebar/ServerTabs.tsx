@@ -1,8 +1,8 @@
 import { clsx } from 'clsx';
-import { Check, ChevronDown, Link2, Plus, QrCode, Settings2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Check, ChevronsUpDown, Link2, Plus, QrCode, Settings2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../../ui/Menu';
-import { overflowFades, shortcutLabel, type ServerTab, type TabStatus } from './serverTabModel';
+import { shortcutLabel, type ServerTab, type TabStatus } from './serverTabModel';
 
 const DOT: Record<TabStatus, string> = {
   connected: 'bg-success',
@@ -15,10 +15,29 @@ export function StatusDot({ status, className }: { status: TabStatus; className?
   return <span aria-hidden className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', DOT[status], className)} />;
 }
 
+export function ConnectionKindBadge({ relay }: { relay: boolean }) {
+  if (relay) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 rounded bg-accent/12 px-1.5 py-0.5 text-[10px] font-medium text-accent"
+        aria-label="via relay"
+      >
+        <Link2 className="h-2.5 w-2.5 shrink-0" aria-hidden />
+        Relay
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex shrink-0 items-center rounded border border-border/70 bg-bg/70 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+      Local
+    </span>
+  );
+}
+
 /**
- * Desktop server switcher: one compact pill per configured server, scrolling
- * horizontally (with fade edges) when they do not fit, plus a trailing menu
- * with every server and the add / pair / manage actions.
+ * Full-width host switcher at the top of the sidebar: displays the active
+ * machine name without tight tab truncation, a clear Local vs. Relay badge,
+ * and a dropdown menu with every configured server plus add / pair / manage.
  */
 export function ServerTabs({
   tabs,
@@ -37,94 +56,43 @@ export function ServerTabs({
   onManage: () => void;
   className?: string;
 }) {
-  const scroller = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [fades, setFades] = useState({ left: false, right: false });
-
-  const measure = () => {
-    const el = scroller.current;
-    if (el) setFades(overflowFades(el.scrollLeft, el.scrollWidth, el.clientWidth));
-  };
-
-  useLayoutEffect(measure, [tabs.length]);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  // Keep the active tab visible (e.g. after switching from the menu or by shortcut).
-  const activeId = tabs.find((t) => t.active)?.id;
-  useEffect(() => {
-    scroller.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [activeId]);
+  const activeTab = tabs.find((t) => t.active) ?? tabs[0];
 
   const pick = (run: () => void) => () => {
     setMenuOpen(false);
     run();
   };
 
+  if (!activeTab) return null;
+
   return (
-    <div className={clsx('flex items-center gap-0.5 px-2 pt-2', className)}>
-      <div className="relative min-w-0 flex-1">
-        <div
-          ref={scroller}
-          role="tablist"
-          aria-label="Servers"
-          className="no-scrollbar flex items-center gap-0.5 overflow-x-auto"
-          onScroll={measure}
-          onWheel={(event) => {
-            const el = scroller.current;
-            if (el && event.deltaY !== 0 && Math.abs(event.deltaY) > Math.abs(event.deltaX)) el.scrollLeft += event.deltaY;
-          }}
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={tab.active}
-              title={tab.title}
-              onClick={() => !tab.active && onSelect(tab.id)}
-              className={clsx(
-                'relative flex h-7 min-w-0 max-w-[132px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] transition-colors',
-                tab.active ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised/60 hover:text-fg',
-              )}
-            >
-              <StatusDot status={tab.status} />
-              <span className="truncate">{tab.name}</span>
-              {tab.relay && <Link2 className="h-3 w-3 shrink-0 text-faint" aria-label="via relay" />}
-              {tab.active && <span aria-hidden className="absolute inset-x-2.5 -bottom-px h-[2px] rounded-full bg-accent" />}
-            </button>
-          ))}
-        </div>
-        <Fade side="left" visible={fades.left} />
-        <Fade side="right" visible={fades.right} />
-      </div>
+    <div className={clsx('w-full px-2 pt-2', className)}>
       <button
         ref={menuRef}
         type="button"
-        aria-label="All servers"
-        title="All servers"
+        aria-label={`All servers · ${activeTab.name}`}
+        title={activeTab.title}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen((open) => !open)}
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg"
+        className="flex min-h-[38px] w-full min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-raised/60 px-2.5 py-1.5 text-left transition-colors hover:bg-raised can-hover:min-h-[32px]"
       >
-        <ChevronDown className="h-3.5 w-3.5" />
+        <StatusDot status={activeTab.status} />
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{activeTab.name}</span>
+        <ConnectionKindBadge relay={activeTab.relay} />
+        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
       </button>
       {menuOpen && (
-        <Menu anchorRef={menuRef} onClose={() => setMenuOpen(false)} label="Servers" width={248}>
+        <Menu anchorRef={menuRef} onClose={() => setMenuOpen(false)} label="Servers" width={264}>
           <MenuLabel>Servers</MenuLabel>
           {tabs.map((tab) => (
             <MenuItem key={tab.id} icon={<StatusDot status={tab.status} />} onSelect={pick(() => !tab.active && onSelect(tab.id))}>
-              <span className="flex min-w-0 items-center gap-2">
-                <span className={clsx('truncate', tab.active && 'font-medium')}>{tab.name}</span>
-                {tab.relay && <Link2 className="h-3 w-3 shrink-0 text-faint" aria-label="via relay" />}
-                <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-faint">
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className={clsx('min-w-0 flex-1 truncate', tab.active && 'font-medium')}>{tab.name}</span>
+                <ConnectionKindBadge relay={tab.relay} />
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-faint">
                   {tab.shortcut && shortcutLabel(tab.shortcut, mac)}
                   {tab.active && <Check className="h-3.5 w-3.5 text-muted" aria-label="current" />}
                 </span>
@@ -144,18 +112,5 @@ export function ServerTabs({
         </Menu>
       )}
     </div>
-  );
-}
-
-function Fade({ side, visible }: { side: 'left' | 'right'; visible: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={clsx(
-        'pointer-events-none absolute inset-y-0 w-8 from-surface to-surface/0 transition-opacity',
-        side === 'left' ? 'left-0 bg-gradient-to-r' : 'right-0 bg-gradient-to-l',
-        visible ? 'opacity-100' : 'opacity-0',
-      )}
-    />
   );
 }

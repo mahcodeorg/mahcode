@@ -66,8 +66,20 @@ export function SessionRow({
   let status: ReactNode = <span className="tabular-nums">{compactTime(session.updated_at)}</span>;
   if (running) {
     status = (
-      <span className="inline-flex items-center" role="img" aria-label="Running">
-        <Spinner className="h-3.5 w-3.5 text-accent" />
+      <span className="inline-flex items-center rounded-full bg-accent/12 px-1.5 py-0.5 text-accent" role="img" aria-label="Running">
+        <Spinner className="h-3 w-3 text-accent" />
+      </span>
+    );
+  } else if (session.status === 'faulted') {
+    status = (
+      <span className="rounded bg-danger/12 px-1.5 py-0.5 text-[10px] font-medium text-danger" role="img" aria-label="Faulted" title="Faulted">
+        Error
+      </span>
+    );
+  } else if (unread) {
+    status = (
+      <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent" role="img" aria-label="Unread">
+        New
       </span>
     );
   }
@@ -87,13 +99,6 @@ export function SessionRow({
           dimmed && 'opacity-60',
         )}
       >
-        {unread && !renaming && (
-          <span
-            className={clsx('absolute top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-accent', indent ? 'left-[18px]' : 'left-1.5')}
-            role="img"
-            aria-label="Unread"
-          />
-        )}
         {renaming ? (
           <RenameInput
             initial={session.title ?? ''}
@@ -143,9 +148,6 @@ export function SessionRow({
               </span>
               {suffix && <span className="max-w-[45%] shrink-0 truncate text-[12px] text-faint">{suffix}</span>}
             </span>
-            {session.status === 'faulted' && (
-              <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-danger" role="img" aria-label="Faulted" title="Faulted" />
-            )}
             <span
               className={clsx(
                 'flex shrink-0 items-center text-[12px] text-faint',

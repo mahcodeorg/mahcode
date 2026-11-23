@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundProcess } from '../../../api/types';
-import { contextView } from '../../../session/telemetry';
 import { OverviewCard, type OverviewData } from './OverviewCard';
 import { ProcessesSection } from './ProcessesSection';
 
@@ -88,10 +87,6 @@ describe('ProcessesSection', () => {
       changes: { added: 0, removed: 0, edits: 0, lastCallId: null },
       subagents: [],
       mcp: { data: [], loading: false, error: null, reload: () => undefined, refresh: () => undefined },
-      modelLabel: null,
-      selectedModel: null,
-      quota: null,
-      context: contextView(null, null, null),
       processes: { list: [proc()], tails: {}, onOpen: () => undefined },
     };
     const html = renderToStaticMarkup(<OverviewCard data={data} mode="popover" onJumpToChange={() => undefined} onOpenChild={() => undefined} />);

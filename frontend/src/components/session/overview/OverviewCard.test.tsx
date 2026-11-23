@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { contextView } from '../../../session/telemetry';
 import { OverviewCard, type OverviewData } from './OverviewCard';
 
 const data = (over: Partial<OverviewData> = {}): OverviewData => ({
@@ -21,10 +20,6 @@ const data = (over: Partial<OverviewData> = {}): OverviewData => ({
     error: null,
     reload: () => undefined, refresh: () => undefined,
   },
-  modelLabel: 'Claude Sonnet',
-  selectedModel: 'claude-sonnet-5-5',
-  quota: null,
-  context: contextView(42_000, 200_000, null),
   ...over,
 });
 
@@ -32,7 +27,7 @@ const render = (d: OverviewData, mode: 'floating' | 'popover' = 'floating') =>
   renderToStaticMarkup(<OverviewCard data={d} mode={mode} onJumpToChange={() => undefined} onOpenChild={() => undefined} onCollapse={() => undefined} />);
 
 describe('OverviewCard', () => {
-  it('renders changes, subagent counts, four MCP rows with see-all, and the footer', () => {
+  it('renders changes, subagent counts, and four MCP rows with see-all without a redundant footer', () => {
     const html = render(data());
     expect(html).toContain('+452');
     expect(html).toContain('−3');
@@ -40,8 +35,8 @@ describe('OverviewCard', () => {
     expect(html).toContain('12 tools');
     expect(html).toContain('See all (5)');
     expect(html).not.toContain('>c<');
-    expect(html).toContain('Claude Sonnet');
-    expect(html).toContain('21');
+    expect(html).not.toContain('<footer');
+    expect(html).not.toContain('Context window used');
     expect(html).toContain('aria-label="Collapse overview"');
   });
 
@@ -98,147 +93,22 @@ describe('OverviewCard', () => {
     expect(html).not.toContain('Check now');
   });
 
-  describe('Claude quota section', () => {
-    const claudeSnapshot: any = {
-      available: true,
-      stale: false,
-      fetchedAt: '2026-11-16T17:00:00Z',
-      error: null,
-      groups: [
-        {
-          displayName: 'All models',
-          buckets: [
-            { bucketId: 'session', displayName: '5-hour session limit', window: '5h', remainingFraction: 0.42, resetTime: new Date(Date.now() + 120 * 60_000 + 30_000).toISOString() },
-            { bucketId: 'weekly_all', displayName: 'Weekly limit', window: 'weekly', remainingFraction: 0.51, resetTime: new Date(Date.now() + (4 * 24 + 8) * 3_600_000 + 30_000).toISOString() },
-          ],
-        },
-        { displayName: 'Fable only', buckets: [{ bucketId: 'weekly_scoped', displayName: 'Weekly limit', window: 'weekly', remainingFraction: 1, resetTime: null }] },
-      ],
-    };
-
-    it('renders Claude title and limits for a claude-code model', () => {
-      const html = render(
-        data({ selectedModel: 'claude-code/opus', quota: { provider: 'claude', snapshot: claudeSnapshot, stale: false } }),
-      );
-      expect(html).toContain('Claude quota');
-      expect(html).not.toContain('Antigravity quota');
-      expect(html).toContain('All models');
-      expect(html).toContain('Fable only');
-      expect(html).toContain('58% used');
-      expect(html).toContain('49% used');
-      expect(html).toContain('0% used');
-      expect(html).toContain('2h');
-      expect(html).toContain('aria-label="Claude quota buckets"');
-    });
-
-    it('is hidden when the Claude snapshot is unavailable', () => {
-      const html = render(
-        data({
-          selectedModel: 'claude-code/opus',
-          quota: { provider: 'claude', snapshot: { ...claudeSnapshot, available: false, groups: [] }, stale: false },
-        }),
-      );
-      expect(html).not.toContain('Claude quota');
-    });
-  });
-
-  describe('OpenCode Go quota section', () => {
-    it('renders the OpenCode Go label and API groups', () => {
-      const snapshot: any = {
-        available: true,
-        stale: false,
-        fetchedAt: '2026-11-17T12:50:47Z',
-        error: null,
-        groups: [
-          { displayName: 'OpenCode Go', buckets: [{ bucketId: 'weekly', displayName: 'Weekly', window: 'weekly', remainingFraction: 0.59, resetTime: null }] },
-          { displayName: 'GLM-5.3-Flash', buckets: [{ bucketId: 'monthly-model-cap', displayName: 'Monthly model cap', window: 'monthly', remainingFraction: 1 }] },
-        ],
-      };
-      const html = render(
-        data({ selectedModel: 'opencode-go/glm-5.3-flash#high', quota: { provider: 'opencode', snapshot, stale: false } }),
-      );
-      expect(html).toContain('aria-label="OpenCode Go buckets"');
-      expect(html).toContain('GLM-5.3-Flash');
-      expect(html).toContain('41% used');
-    });
-  });
-
-  describe('Antigravity quota section', () => {
-    const antigravityData = (snapshot: any, stale = false) =>
+  it('lists modified files underneath Changes with per-file stats and inspect/jump actions', () => {
+    const html = render(
       data({
-        modelLabel: 'Gemini 3.8 Flash',
-        selectedModel: 'antigravity/gemini-3.8-flash-high',
-        quota: { snapshot, stale },
-      });
-
-    const quotaSnapshot = (available = true): any => ({
-      available,
-      stale: false,
-      fetchedAt: '2026-11-15T20:00:00Z',
-      error: null,
-      groups: [
-        {
-          displayName: 'Gemini Models',
-          description: 'Models within this group: Gemini 4 Hydrogen, Gemini 3.8 Flash',
-          buckets: [
-            {
-              bucketId: 'gemini-weekly',
-              displayName: 'Weekly Limit Remaining',
-              description: 'You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours.',
-              window: 'weekly',
-              remainingFraction: 0.62386996,
-              resetTime: new Date(Date.now() + (5 * 24 + 17) * 3_600_000 + 30_000).toISOString(),
-            },
-            {
-              bucketId: 'gemini-5h',
-              displayName: 'Five Hour Limit Remaining',
-              description: '...refresh in 1 hour, 38 minutes.',
-              window: '5h',
-              remainingFraction: 0.19619854,
-              resetTime: new Date(Date.now() + 98 * 60_000 + 30_000).toISOString(),
-            },
-          ],
-        },
-      ],
-    });
-
-    it('is hidden for a non-antigravity model', () => {
-      const html = render(data({ selectedModel: 'claude-sonnet-5-5', quota: null }));
-      expect(html).not.toContain('Antigravity quota');
-    });
-
-    it('is hidden when available is false (no error state)', () => {
-      const html = render(antigravityData({ ...quotaSnapshot(false), groups: [] }));
-      expect(html).not.toContain('Antigravity quota');
-      expect(html).not.toContain('error');
-      expect(html).not.toContain('Couldn’t');
-    });
-
-    it('shows condensed line bars and compact reset times for an antigravity model', () => {
-      const html = render(antigravityData(quotaSnapshot()));
-      expect(html).toContain('Antigravity quota');
-      expect(html).toContain('Gemini Models');
-      expect(html).toContain('>Weekly<');
-      expect(html).toContain('>5-hour<');
-      expect(html).toContain('5d 17h');
-      expect(html).toContain('1h 38m');
-      expect(html).toContain('38% used');
-      expect(html).toContain('80% used');
-      expect(html).toContain('role="progressbar"');
-      expect(html).toContain('aria-valuenow="38"');
-      expect(html).toContain('aria-valuenow="80"');
-      expect(html).toContain('aria-label="Weekly Limit Remaining"');
-      expect(html).toContain('aria-label="Five Hour Limit Remaining"');
-      expect(html).toContain('title="You have used some of your weekly limit, it will fully refresh in 5 days, 17 hours."');
-      expect(html).not.toContain('>You have used some of your weekly limit');
-      expect(html).not.toContain('>...refresh in 1 hour, 38 minutes.<');
-      expect(html).not.toContain('<svg width="16" height="16"');
-      expect(html).not.toContain('cached');
-    });
-
-    it('shows a subtle cached hint when stale', () => {
-      const html = render(antigravityData(quotaSnapshot(), true));
-      expect(html).toContain('cached');
-    });
+        fileChanges: [
+          { path: 'frontend/src/App.tsx', added: 12, removed: 4, edits: 2, lastCallId: 'e2', diffs: [] },
+          { path: 'README.md', added: 3, removed: 0, edits: 1, lastCallId: 'e3', diffs: [] },
+        ],
+      }),
+    );
+    expect(html).toContain('aria-label="Modified files"');
+    expect(html).toContain('App.tsx');
+    expect(html).toContain('title="frontend/src/App.tsx"');
+    expect(html).toContain('+12');
+    expect(html).toContain('−4');
+    expect(html).toContain('aria-label="Inspect diff for frontend/src/App.tsx"');
+    expect(html).toContain('aria-label="Jump to App.tsx in chat"');
+    expect(html).toContain('README.md');
   });
 });

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { prettyJson } from '../../../lib/format';
 import { toolPreviewPath } from '../../../lib/imagePaths';
 import type { ToolCard as ToolCardState } from '../../../session/state';
+import { CopyButton } from '../../ui/CopyButton';
 import { Spinner } from '../../ui/primitives';
 import { ToolImagePreview } from '../ImagePreviews';
 import { ProcessChip } from '../processes/ProcessChip';
@@ -36,15 +37,15 @@ export function QuietToolRow({
 
   return (
     <div className="quiet-tool" data-tool={card.name}>
-      <div className="flex max-w-full items-center gap-2">
+      <div className="group/quiet flex max-w-full items-center gap-1.5">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           title={card.name}
           className={clsx(
-            'group flex min-h-[24px] min-w-0 flex-1 items-center gap-1.5 rounded py-0.5 text-left text-xs leading-5 touch:min-h-[32px]',
-            card.isError ? 'text-danger/90' : 'text-muted hover:text-fg',
+            'group flex min-h-[24px] min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left text-xs leading-5 touch:min-h-[32px]',
+            card.isError ? 'bg-danger/5 text-danger hover:bg-danger/10' : 'text-muted hover:text-fg',
           )}
         >
           <span className="flex w-3.5 shrink-0 justify-center">
@@ -56,6 +57,11 @@ export function QuietToolRow({
               {label.subject}
             </span>
           )}
+          {card.completed && card.isError && (
+            <span className="shrink-0 rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-danger">
+              Failed
+            </span>
+          )}
           <ChevronRight
             className={clsx(
               'h-3 w-3 shrink-0 text-faint opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100',
@@ -64,13 +70,20 @@ export function QuietToolRow({
             aria-hidden
           />
         </button>
+        {command !== null && command.length > 0 && (
+          <CopyButton
+            text={command}
+            label="Copy command"
+            className="shrink-0 can-hover:opacity-0 can-hover:group-hover/quiet:opacity-100 can-hover:group-focus-within/quiet:opacity-100 can-hover:focus-visible:opacity-100"
+          />
+        )}
         <ProcessChip callId={card.callId} />
       </div>
       {previewPath && <ToolImagePreview path={previewPath} className="mb-2 ml-5 mt-1" />}
       {open && (
         <div className="mb-2 ml-[7px] mt-1 space-y-2.5 border-l-2 border-border pl-4">
           {command !== null ? (
-            <Section label="Command">{`$ ${command}`}</Section>
+            <Section label="Command" copyValue={command}>{`$ ${command}`}</Section>
           ) : (
             <Section label={`${card.name} arguments`}>{prettyJson(card.args)}</Section>
           )}

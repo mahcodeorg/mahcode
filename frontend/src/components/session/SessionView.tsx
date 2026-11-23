@@ -37,6 +37,7 @@ import { Transcript } from './Transcript';
 import { modelNeedsPersist, parseModelEffort } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
 import { useTelemetryPanel } from './useTelemetryPanel';
+import { useQuota } from '../../session/useQuota';
 
 type Dialog = 'help' | 'rename' | 'delete' | 'handoff' | null;
 
@@ -188,15 +189,12 @@ export function SessionView({
   const openProcess = processes.list.find((p) => p.id === openProcessId) ?? null;
 
   const columnRef = useRef<HTMLDivElement>(null);
+  const quota = useQuota({ api, socket, selectedModel: model });
   const overview = useSessionOverview({
     api,
-    socket,
     serverId: server.id,
     sessionId,
     items: state.items,
-    modelLabel: modelInfo?.name || model,
-    selectedModel: model,
-    context: view,
     columnRef,
     onOpenChild: openFromMain,
     processes,
@@ -265,6 +263,9 @@ export function SessionView({
     createdAt: record?.created_at ?? null,
     subagents: { total: subagentList.length, running: activeSubagents },
     connected: connection === 'open',
+    quota: quota.state.provider
+      ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
+      : null,
   };
   const telemetryPanel = (
     <TelemetryPanel
@@ -309,9 +310,10 @@ export function SessionView({
             onClick={panel.toggle}
           />
         }
-        models={models}
         model={model}
-        onModelChange={changeModel}
+        projectPath={projectPath}
+        serverName={server.name}
+        connection={connection}
         onStop={session.cancel}
         onOpenMenu={onOpenMenu}
         onExpandSidebar={onExpandSidebar}

@@ -1,37 +1,134 @@
 import { clsx } from 'clsx';
-import { Bot, ChevronDown, ChevronsDownUp, FileDiff, MoreVertical, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Bot, ChevronDown, ChevronsDownUp, FileCode2, FileDiff, MoreVertical, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { ContextView } from '../../../session/telemetry';
-import type { SessionChanges, SubagentEntry } from '../../../session/overviewModel';
+import type { FileChangeEntry, SessionChanges, SubagentEntry } from '../../../session/overviewModel';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { Menu, MenuItem } from '../../ui/Menu';
-import { Spinner } from '../../ui/primitives';
-import { ContextRing } from '../TelemetryChip';
+import { Sheet } from '../../ui/Sheet';
+import { Button, Spinner } from '../../ui/primitives';
+import { DiffStatsBadge } from '../tools/DiffToolCard';
+import { DiffView } from '../tools/DiffView';
 import type { ChildRef } from '../tools/subagent';
 import { STATUS_TEXT, SubagentGlyph } from '../tools/SubagentRow';
 import { McpSection } from './McpSection';
 import { ProcessesSection, type ProcessesOverview } from './ProcessesSection';
-import { QuotaSection } from './QuotaSection';
 import { DiffMeta, OverviewRow } from './parts';
-import type { AntigravityQuotaSnapshot } from '../../../api/types';
-import type { QuotaProvider } from '../../../session/quotaModel';
 
 export interface OverviewData {
   changes: SessionChanges;
+  fileChanges?: FileChangeEntry[];
   subagents: SubagentEntry[];
   mcp: SessionMcp;
-  modelLabel: string | null;
-  context: ContextView;
-  /** The session's currently selected model id; gates the Antigravity quota section. */
-  selectedModel: string | null;
-  /** Quota state from `useQuota`; null when polling is disabled. */
-  quota: { provider?: QuotaProvider; snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
   /** Background processes (`useSessionProcesses`); the section hides when empty. */
   processes?: ProcessesOverview;
 }
 
 const headerButton =
   'inline-flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg focus-visible:bg-raised focus-visible:outline-none';
+
+function fileBasename(path: string): string {
+  const parts = path.split('/').filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+function FileChangesList({
+  files,
+  onSelect,
+  onJumpToChange,
+}: {
+  files: FileChangeEntry[];
+  onSelect: (file: FileChangeEntry) => void;
+  onJumpToChange: (callId: string) => void;
+}) {
+  return (
+    <ul className="scroll-thin max-h-48 overflow-y-auto pb-0.5" aria-label="Modified files">
+      {files.map((file) => {
+        const name = fileBasename(file.path);
+        return (
+          <li key={file.path} className="group/file flex items-center gap-1 rounded-md pr-1 hover:bg-raised/70">
+            <button
+              type="button"
+              onClick={() => onSelect(file)}
+              title={file.path}
+              aria-label={`Inspect diff for ${file.path}`}
+              className="flex h-7 touch:h-9 min-w-0 flex-1 items-center gap-2 pl-2.5 pr-1 text-left focus-visible:bg-raised focus-visible:outline-none"
+            >
+              <FileCode2 className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
+              <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg/90">{name}</span>
+              <span className="shrink-0 text-[11px]">
+                <DiffMeta added={file.added} removed={file.removed} />
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onJumpToChange(file.lastCallId)}
+              title="Jump to latest in chat"
+              aria-label={`Jump to ${name} in chat`}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-faint transition-opacity hover:bg-raised hover:text-fg can-hover:opacity-0 can-hover:group-hover/file:opacity-100 can-hover:group-focus-within/file:opacity-100 can-hover:focus-visible:opacity-100"
+            >
+              <ArrowUpRight className="h-3 w-3" aria-hidden />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function FileDiffModal({
+  file,
+  onClose,
+  onJumpToChange,
+}: {
+  file: FileChangeEntry;
+  onClose: () => void;
+  onJumpToChange: (callId: string) => void;
+}) {
+  return (
+    <Sheet
+      title={fileBasename(file.path)}
+      onClose={onClose}
+      size="lg"
+      footer={
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onClose();
+              onJumpToChange(file.lastCallId);
+            }}
+          >
+            <ArrowUpRight className="h-4 w-4" aria-hidden />
+            Jump to latest in chat
+          </Button>
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-raised/50 px-3 py-2">
+          <span className="min-w-0 break-all font-mono text-xs text-muted">{file.path}</span>
+          <DiffStatsBadge added={file.added} removed={file.removed} />
+        </div>
+        {file.diffs.map((diff, i) => (
+          <div key={i} className="space-y-1.5">
+            {file.diffs.length > 1 && (
+              <div className="flex items-center justify-between text-xs text-faint">
+                <span>
+                  Edit {i + 1} of {file.diffs.length}
+                </span>
+                <DiffStatsBadge added={diff.stats.added} removed={diff.stats.removed} />
+              </div>
+            )}
+            <DiffView file={diff} />
+          </div>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
 
 function SubagentList({ entries, onOpen }: { entries: SubagentEntry[]; onOpen: (ref: ChildRef) => void }) {
   // Newest first; running ones float to the top.
@@ -63,7 +160,7 @@ function SubagentList({ entries, onOpen }: { entries: SubagentEntry[]; onOpen: (
 }
 
 /**
- * Session Overview: edits, subagents, background processes, MCP servers and a model/context footer.
+ * Session Overview: edits, subagents, background processes, and MCP servers.
  * `floating` is the gutter card (with collapse + ⋮ menu); `popover` is the body
  * of the header popover / phone sheet.
  */
@@ -80,7 +177,9 @@ export function OverviewCard({
   onOpenChild: (ref: ChildRef) => void;
   onCollapse?: () => void;
 }) {
-  const { changes, subagents, mcp, modelLabel, context, quota } = data;
+  const { changes, fileChanges = [], subagents, mcp } = data;
+  const [changesOpen, setChangesOpen] = useState(true);
+  const [selectedFile, setSelectedFile] = useState<FileChangeEntry | null>(null);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -129,9 +228,25 @@ export function OverviewCard({
           icon={<FileDiff className="h-4 w-4" />}
           label="Changes"
           meta={changes.edits > 0 ? <DiffMeta added={changes.added} removed={changes.removed} /> : <span className="text-faint">No edits yet</span>}
-          onClick={changes.lastCallId ? () => onJumpToChange(changes.lastCallId as string) : undefined}
-          title={changes.edits > 0 ? `${changes.edits} edit${changes.edits === 1 ? '' : 's'} · jump to the latest` : undefined}
+          onClick={
+            fileChanges.length > 0
+              ? () => setChangesOpen((v) => !v)
+              : changes.lastCallId
+                ? () => onJumpToChange(changes.lastCallId as string)
+                : undefined
+          }
+          expanded={fileChanges.length > 0 ? changesOpen : undefined}
+          title={
+            fileChanges.length > 0
+              ? `${changes.edits} edit${changes.edits === 1 ? '' : 's'} across ${fileChanges.length} file${fileChanges.length === 1 ? '' : 's'}`
+              : changes.edits > 0
+                ? `${changes.edits} edit${changes.edits === 1 ? '' : 's'} · jump to the latest`
+                : undefined
+          }
         />
+        {changesOpen && fileChanges.length > 0 && (
+          <FileChangesList files={fileChanges} onSelect={setSelectedFile} onJumpToChange={onJumpToChange} />
+        )}
         <OverviewRow
           icon={running > 0 ? <Spinner className="h-3.5 w-3.5 text-accent" /> : <Bot className="h-4 w-4" />}
           label="Subagents"
@@ -152,24 +267,7 @@ export function OverviewCard({
         {data.processes && <ProcessesSection data={data.processes} />}
         <div className="mx-2.5 my-1 h-px bg-border/70" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
-        {quota && (
-          <QuotaSection provider={quota.provider ?? 'antigravity'} snapshot={quota.snapshot} stale={quota.stale} />
-        )}
       </div>
-
-      {(modelLabel || context.used !== null) && (
-        <footer className="flex h-9 shrink-0 items-center gap-2 border-t border-border/70 px-3.5 text-xs text-faint">
-          <span className="min-w-0 flex-1 truncate" title={modelLabel ?? undefined}>
-            {modelLabel ?? 'Model'}
-          </span>
-          {context.percentKnown && (
-            <span className="flex shrink-0 items-center gap-1.5 tabular-nums" title="Context window used">
-              <ContextRing view={context} size={13} />
-              {context.percentLabel ?? '—'}
-            </span>
-          )}
-        </footer>
-      )}
 
       {menuOpen && (
         <Menu anchorRef={menuRef} onClose={() => setMenuOpen(false)} label="Overview options" width={180}>
@@ -194,6 +292,13 @@ export function OverviewCard({
             Refresh
           </MenuItem>
         </Menu>
+      )}
+      {selectedFile && (
+        <FileDiffModal
+          file={selectedFile}
+          onClose={() => setSelectedFile(null)}
+          onJumpToChange={onJumpToChange}
+        />
       )}
     </section>
   );

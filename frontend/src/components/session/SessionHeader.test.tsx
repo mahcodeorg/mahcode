@@ -1,0 +1,44 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { SessionHeader } from './SessionHeader';
+
+describe('SessionHeader', () => {
+  it('renders static workspace telemetry instead of duplicate model/reasoning pickers', () => {
+    const html = renderToStaticMarkup(
+      <SessionHeader
+        title="Unit 1 refactor"
+        running={false}
+        turnStartedAt={null}
+        activeSubagents={0}
+        model="claude-sonnet-5-5"
+        projectPath="/Users/nc/work/mahcode"
+        serverName="local-daemon"
+        connection="open"
+        onStop={() => undefined}
+        onOpenMenu={() => undefined}
+      />,
+    );
+    expect(html).toContain('Unit 1 refactor');
+    expect(html).toContain('mahcode');
+    expect(html).toContain('title="/Users/nc/work/mahcode"');
+    expect(html).toContain('local-daemon');
+    expect(html).toContain('title="local-daemon (open)"');
+    expect(html).not.toContain('Select model');
+    expect(html).not.toContain('Reasoning effort');
+  });
+
+  it('omits static telemetry container when neither projectPath nor serverName is provided', () => {
+    const html = renderToStaticMarkup(
+      <SessionHeader
+        title="Plain session"
+        running={false}
+        turnStartedAt={null}
+        activeSubagents={0}
+        onStop={() => undefined}
+        onOpenMenu={() => undefined}
+      />,
+    );
+    expect(html).toContain('Plain session');
+    expect(html).not.toContain('font-mono');
+  });
+});

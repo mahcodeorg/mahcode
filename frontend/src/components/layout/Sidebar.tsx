@@ -6,7 +6,7 @@ import type { ConnectionState } from '../../api/ws';
 import { copyText } from '../../lib/clipboard';
 import { loadFeatures } from '../../lib/features';
 import { projectSessionStats } from '../../session/projectActions';
-import { buildSidebarModel } from '../../session/sidebarModel';
+import { buildSidebarModel, type SidebarFilter } from '../../session/sidebarModel';
 import type { AuthView } from '../../session/useAuthState';
 import { authStatusText } from '../servers/AuthNotice';
 import { browserStore, type ServerConfig } from '../../store/servers';
@@ -89,6 +89,7 @@ export function Sidebar({
     setSearchOpen(false);
   };
   const [prefs, setPrefs] = useState<SidebarPrefs>(() => loadSidebarPrefs(store, server.id));
+  const [filter, setFilter] = useState<SidebarFilter>('all');
   const [seeAll, setSeeAll] = useState<ReadonlySet<string>>(() => new Set());
   const [sortOpen, setSortOpen] = useState(false);
   const sortRef = useRef<HTMLButtonElement>(null);
@@ -107,9 +108,39 @@ export function Sidebar({
     saveSidebarPrefs(store, server.id, next);
   };
 
+  const { activeCount, unreadCount, projectBadges } = useMemo(() => {
+    let active = 0;
+    let unread = 0;
+    const badges = new Map<string, { running: number; unread: number }>();
+    for (const s of sessions) {
+      if (s.parent_session_id || s.archived_at) continue;
+      const isRun = s.status === 'running';
+      const isUnr = handlers.isUnread(s);
+      if (isRun) active += 1;
+      if (isUnr) unread += 1;
+      if (isRun || isUnr) {
+        const cur = badges.get(s.project_id) ?? { running: 0, unread: 0 };
+        if (isRun) cur.running += 1;
+        if (isUnr) cur.unread += 1;
+        badges.set(s.project_id, cur);
+      }
+    }
+    return { activeCount: active, unreadCount: unread, projectBadges: badges };
+  }, [sessions, handlers]);
+
   const model = useMemo(
-    () => buildSidebarModel({ sessions, projects, query, sort: prefs.sort, showArchived: prefs.showArchived, seeAll }),
-    [sessions, projects, query, prefs.sort, prefs.showArchived, seeAll],
+    () =>
+      buildSidebarModel({
+        sessions,
+        projects,
+        query,
+        sort: prefs.sort,
+        filter,
+        isUnread: handlers.isUnread,
+        showArchived: prefs.showArchived,
+        seeAll,
+      }),
+    [sessions, projects, query, prefs.sort, filter, handlers.isUnread, prefs.showArchived, seeAll],
   );
 
   const orderedIds = useMemo(() => {
@@ -220,17 +251,47 @@ export function Sidebar({
 
       <nav className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3" aria-label="Sessions">
         {model.kind === 'tree' && (
-          <div className="mt-1 flex items-center justify-between py-0.5 pl-2.5 pr-1">
-            <h2 className="text-[12px] font-normal text-faint">Projects</h2>
-            <div className="flex items-center">
-              <SmallIconButton label="Sort and filter" onClick={() => setSortOpen((open) => !open)} buttonRef={sortRef} expanded={sortOpen}>
-                <ListFilter className="h-4 w-4" />
-              </SmallIconButton>
-              <SmallIconButton label="New project" onClick={onNewProject}>
-                <FolderPlus className="h-4 w-4" />
-              </SmallIconButton>
+          <>
+            <div className="mt-1 flex items-center justify-between py-0.5 pl-2.5 pr-1">
+              <h2 className="text-[12px] font-normal text-faint">Projects</h2>
+              <div className="flex items-center">
+                <SmallIconButton label="Sort and filter" onClick={() => setSortOpen((open) => !open)} buttonRef={sortRef} expanded={sortOpen}>
+                  <ListFilter className="h-4 w-4" />
+                </SmallIconButton>
+                <SmallIconButton label="New project" onClick={onNewProject}>
+                  <FolderPlus className="h-4 w-4" />
+                </SmallIconButton>
+              </div>
             </div>
-          </div>
+            <div className="mb-1.5 flex items-center gap-1 px-2" role="group" aria-label="Filter sessions">
+              {(
+                [
+                  { id: 'all', label: 'All', count: 0 },
+                  { id: 'active', label: 'Active', count: activeCount },
+                  { id: 'unread', label: 'Unread', count: unreadCount },
+                ] as const
+              ).map((chip) => {
+                const selectedChip = filter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={selectedChip}
+                    onClick={() => setFilter(chip.id)}
+                    className={clsx(
+                      'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                      selectedChip ? 'bg-raised text-fg' : 'text-faint hover:bg-raised/50 hover:text-fg',
+                    )}
+                  >
+                    <span>{chip.label}</span>
+                    {chip.count > 0 && (
+                      <span className={clsx('tabular-nums text-[10px]', selectedChip ? 'text-accent' : 'text-faint/80')}>{chip.count}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
         {sortOpen && (
           <Menu anchorRef={sortRef} onClose={() => setSortOpen(false)} label="Sort and filter">
@@ -309,25 +370,30 @@ export function Sidebar({
                 </ul>
               </li>
             )}
-            {model.groups.map((group) => (
-              <ProjectGroup
-                key={group.project.id}
-                group={group}
-                collapsed={prefs.collapsed.includes(group.project.id)}
-                activeId={activeId}
-                selectedIds={selection.selected}
-                onRowClick={onRowClick}
-                onBulkDelete={() => setConfirmBulkDelete(true)}
-                handlers={handlers}
-                creating={creatingIn === group.project.id}
-                onToggleCollapsed={() => updatePrefs(toggleCollapsed(prefs, group.project.id))}
-                onToggleSeeAll={() => toggleSeeAll(group.project.id)}
-                onNewSession={() => onNewInProject(group.project.id)}
-                onCopyPath={() => copyPath(group.project.path)}
-                stats={projectSessionStats(sessions, group.project.id)}
-                onRemove={() => onRemoveProject(group.project)}
-              />
-            ))}
+            {model.groups.map((group) => {
+              const badge = projectBadges.get(group.project.id);
+              return (
+                <ProjectGroup
+                  key={group.project.id}
+                  group={group}
+                  collapsed={prefs.collapsed.includes(group.project.id)}
+                  activeId={activeId}
+                  selectedIds={selection.selected}
+                  onRowClick={onRowClick}
+                  onBulkDelete={() => setConfirmBulkDelete(true)}
+                  handlers={handlers}
+                  creating={creatingIn === group.project.id}
+                  onToggleCollapsed={() => updatePrefs(toggleCollapsed(prefs, group.project.id))}
+                  onToggleSeeAll={() => toggleSeeAll(group.project.id)}
+                  onNewSession={() => onNewInProject(group.project.id)}
+                  onCopyPath={() => copyPath(group.project.path)}
+                  stats={projectSessionStats(sessions, group.project.id)}
+                  runningCount={badge?.running ?? 0}
+                  unreadCount={badge?.unread ?? 0}
+                  onRemove={() => onRemoveProject(group.project)}
+                />
+              );
+            })}
             {model.archived.length > 0 && (
               <li className="mt-3">
                 <SectionLabel icon={<Archive className="h-3.5 w-3.5" />}>Archived</SectionLabel>
@@ -350,7 +416,9 @@ export function Sidebar({
               </li>
             )}
             {!loading && !error && model.groups.length === 0 && model.pinned.length === 0 && (
-              <li className="px-3 py-6 text-center text-sm text-muted">No projects yet</li>
+              <li className="px-3 py-6 text-center text-sm text-muted">
+                {filter === 'active' ? 'No active sessions' : filter === 'unread' ? 'No unread sessions' : 'No projects yet'}
+              </li>
             )}
           </ul>
         )}

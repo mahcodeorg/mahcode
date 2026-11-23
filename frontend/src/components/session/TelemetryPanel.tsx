@@ -1,10 +1,18 @@
 import { clsx } from 'clsx';
 import { Pin, PinOff, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { TokenUsage } from '../../api/types';
+import type { AntigravityQuotaSnapshot, TokenUsage } from '../../api/types';
 import { formatDuration, formatTokens, relativeTime } from '../../lib/format';
+import type { QuotaProvider } from '../../session/quotaModel';
 import { groupDigits, usageTotal, watchdogLabel, type ContextView, type LiveTelemetry } from '../../session/telemetry';
 import { IconButton, Spinner } from '../ui/primitives';
+import { QuotaSection } from './overview/QuotaSection';
+
+export interface TelemetryQuota {
+  provider?: QuotaProvider;
+  snapshot: AntigravityQuotaSnapshot | null;
+  stale: boolean;
+}
 
 export interface TelemetryPanelData {
   view: ContextView;
@@ -19,6 +27,7 @@ export interface TelemetryPanelData {
   createdAt: string | null;
   subagents: { total: number; running: number };
   connected: boolean;
+  quota?: TelemetryQuota | null;
 }
 
 function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
@@ -219,6 +228,15 @@ export function TelemetryPanel({
             </div>
           )}
         </Section>
+        {data.quota?.snapshot?.available && data.quota.snapshot.groups.length > 0 && (
+          <Section title="Quotas">
+            <QuotaSection
+              provider={data.quota.provider ?? 'antigravity'}
+              snapshot={data.quota.snapshot}
+              stale={data.quota.stale}
+            />
+          </Section>
+        )}
       </div>
     </div>
   );

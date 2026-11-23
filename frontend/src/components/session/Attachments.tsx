@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ImageOff, X } from 'lucide-react';
+import { ImageOff, X, ZoomIn } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { attachmentUrl, type AttachmentFetcher } from '../../lib/attachmentCache';
 import type { Attachment, AttachmentRef } from '../../lib/attachments';
@@ -92,8 +92,28 @@ export function SentImage({ image }: { image: AttachmentRef }) {
   }
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-label="Open image" className={clsx(THUMB, 'h-16 w-16 cursor-zoom-in')}>
-        <img src={url} alt="" className="h-full w-full object-cover" draggable={false} />
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Open image"
+        title="Zoom image"
+        className={clsx(
+          THUMB,
+          'group/sent-img relative h-16 w-16 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+        )}
+      >
+        <img
+          src={url}
+          alt=""
+          className="h-full w-full object-cover transition-transform duration-150 group-hover/sent-img:scale-105"
+          draggable={false}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition-opacity duration-150 group-hover/sent-img:opacity-100 group-focus-visible/sent-img:opacity-100"
+        >
+          <ZoomIn className="h-4 w-4" />
+        </span>
       </button>
       {open && <Lightbox url={url} onClose={() => setOpen(false)} />}
     </>

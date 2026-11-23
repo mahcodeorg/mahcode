@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ChevronsDownUp, ChevronsUpDown, Copy, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from 'lucide-react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from 'lucide-react';
 import { useRef, useState, type MouseEvent } from 'react';
 import type { ProjectSessionStats } from '../../../session/projectActions';
 import { GROUP_LIMIT, type ProjectGroupModel } from '../../../session/sidebarModel';
@@ -23,6 +23,8 @@ export function ProjectGroup({
   onNewSession,
   onCopyPath,
   stats,
+  runningCount = 0,
+  unreadCount = 0,
   onRemove,
 }: {
   group: ProjectGroupModel;
@@ -38,6 +40,8 @@ export function ProjectGroup({
   onNewSession: () => void;
   onCopyPath: () => void;
   stats: ProjectSessionStats;
+  runningCount?: number;
+  unreadCount?: number;
   /** Delete the project and its sessions; resolves true on success. */
   onRemove: () => Promise<boolean>;
 }) {
@@ -63,13 +67,46 @@ export function ProjectGroup({
           aria-controls={listId}
           title={project.path || project.name}
           className={clsx(
-            'flex min-h-[40px] min-w-0 flex-1 items-center gap-2.5 rounded-md pl-2.5 pr-3 text-left text-[13px] text-muted transition-colors hover:text-fg can-hover:min-h-[30px]',
+            'flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 pr-3 text-left text-[13px] transition-colors hover:text-fg can-hover:min-h-[30px]',
+            collapsed ? 'text-muted' : 'font-medium text-fg/85',
             'touch:pr-20 can-hover:group-focus-within/proj:pr-16 can-hover:group-hover/proj:pr-16',
             menuOpen && 'can-hover:pr-16',
           )}
         >
+          <ChevronRight
+            className={clsx('h-3.5 w-3.5 shrink-0 text-faint transition-transform duration-150', !collapsed && 'rotate-90')}
+            aria-hidden
+          />
           {collapsed ? <Folder className="h-4 w-4 shrink-0" /> : <FolderOpen className="h-4 w-4 shrink-0" />}
-          <span className="truncate">{project.name}</span>
+          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+          {collapsed && (runningCount > 0 || unreadCount > 0) && (
+            <span
+              className={clsx(
+                'ml-auto flex shrink-0 items-center gap-1',
+                'can-hover:group-focus-within/proj:hidden can-hover:group-hover/proj:hidden',
+                menuOpen && 'can-hover:hidden',
+              )}
+            >
+              {runningCount > 0 ? (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-accent/12 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-accent"
+                  role="img"
+                  aria-label={`${runningCount} running`}
+                >
+                  <Spinner className="h-2.5 w-2.5 text-accent" />
+                  {runningCount > 1 && runningCount}
+                </span>
+              ) : (
+                <span
+                  className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-accent"
+                  role="img"
+                  aria-label={`${unreadCount} unread`}
+                >
+                  {unreadCount}
+                </span>
+              )}
+            </span>
+          )}
         </button>
         <div
           className={clsx(
@@ -134,7 +171,7 @@ export function ProjectGroup({
               <button
                 type="button"
                 onClick={onToggleSeeAll}
-                className="flex min-h-[40px] w-full items-center rounded-md pl-9 text-left text-[13px] text-faint transition-colors hover:bg-raised/60 hover:text-fg can-hover:min-h-[30px]"
+                className="flex min-h-[32px] w-full items-center rounded-md pl-9 text-left text-[11px] text-faint/80 transition-colors hover:bg-raised/50 hover:text-fg can-hover:min-h-[24px]"
               >
                 {group.showingAll ? 'Show less' : `See all (${group.total})`}
               </button>

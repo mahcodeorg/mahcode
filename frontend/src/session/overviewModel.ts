@@ -4,7 +4,7 @@
 import type { McpServerStatus } from '../api/types';
 import type { DiffStats } from '../lib/diff';
 import { canonicalTool } from '../components/session/tools/canonical';
-import { toolDiffFor } from '../components/session/tools/fileChanges';
+import { toolDiffFor, type FileDiffModel, type ToolDiff } from '../components/session/tools/fileChanges';
 import { childRefFor, subagentLabel, subagentState, type ChildRef } from '../components/session/tools/subagent';
 import { SUBAGENT_TOOLS, type ChildStatus, type ToolCard, type TranscriptItem } from './state';
 
@@ -93,16 +93,22 @@ export interface SessionChanges extends DiffStats {
   lastCallId: string | null;
 }
 
-// Tool cards are immutable once completed, so their diff stats are memoized.
-const statsCache = new WeakMap<ToolCard, DiffStats | null>();
+export interface FileChangeEntry extends DiffStats {
+  path: string;
+  edits: number;
+  lastCallId: string;
+  diffs: FileDiffModel[];
+}
 
-function cardStats(card: ToolCard): DiffStats | null {
-  if (statsCache.has(card)) return statsCache.get(card) ?? null;
+// Tool cards are immutable once completed, so their parsed diffs are memoized.
+const diffCache = new WeakMap<ToolCard, ToolDiff | null>();
+
+function cardDiff(card: ToolCard): ToolDiff | null {
+  if (diffCache.has(card)) return diffCache.get(card) ?? null;
   const tool = canonicalTool(card.name, card.args);
   const diff = toolDiffFor(tool.name, tool.args);
-  const stats = diff ? diff.stats : null;
-  statsCache.set(card, stats);
-  return stats;
+  diffCache.set(card, diff);
+  return diff;
 }
 
 /** Sums +/- lines over completed, successful edit/write/patch calls already in the transcript. */
@@ -112,15 +118,49 @@ export function sessionChanges(items: TranscriptItem[]): SessionChanges {
     if (item.kind !== 'assistant') continue;
     for (const card of item.tools) {
       if (!card.completed || card.isError) continue;
-      const stats = cardStats(card);
-      if (!stats) continue;
-      out.added += stats.added;
-      out.removed += stats.removed;
+      const diff = cardDiff(card);
+      if (!diff) continue;
+      out.added += diff.stats.added;
+      out.removed += diff.stats.removed;
       out.edits += 1;
       out.lastCallId = card.callId;
     }
   }
   return out;
+}
+
+/** Aggregates per-file +/- line stats and diff models over completed, successful edits. */
+export function sessionFileChanges(items: TranscriptItem[]): FileChangeEntry[] {
+  const byPath = new Map<string, FileChangeEntry>();
+  for (const item of items) {
+    if (item.kind !== 'assistant') continue;
+    for (const card of item.tools) {
+      if (!card.completed || card.isError) continue;
+      const diff = cardDiff(card);
+      if (!diff) continue;
+      for (const file of diff.files) {
+        const key = file.path || '(unknown file)';
+        const existing = byPath.get(key);
+        if (existing) {
+          existing.added += file.stats.added;
+          existing.removed += file.stats.removed;
+          existing.edits += 1;
+          existing.lastCallId = card.callId;
+          existing.diffs.push(file);
+        } else {
+          byPath.set(key, {
+            path: key,
+            added: file.stats.added,
+            removed: file.stats.removed,
+            edits: 1,
+            lastCallId: card.callId,
+            diffs: [file],
+          });
+        }
+      }
+    }
+  }
+  return Array.from(byPath.values());
 }
 
 // ---------------------------------------------------------------------------

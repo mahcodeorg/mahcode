@@ -10,6 +10,7 @@
 import type { ProjectRecord, SessionRecord } from '../api/types';
 
 export type SidebarSort = 'recent' | 'name';
+export type SidebarFilter = 'all' | 'active' | 'unread';
 
 export const GROUP_LIMIT = 6;
 
@@ -41,6 +42,8 @@ export interface SidebarModelInput {
   projects: readonly ProjectRecord[];
   query?: string;
   sort?: SidebarSort;
+  filter?: SidebarFilter;
+  isUnread?: (session: SessionRecord) => boolean;
   showArchived?: boolean;
   seeAll?: ReadonlySet<string>;
   limit?: number;
@@ -61,10 +64,15 @@ function placeholderProject(id: string): ProjectRecord {
 }
 
 export function buildSidebarModel(input: SidebarModelInput): SidebarModel {
-  const { projects, sort = 'recent', showArchived = false, seeAll = new Set<string>(), limit = GROUP_LIMIT } = input;
+  const { projects, sort = 'recent', filter = 'all', isUnread, showArchived = false, seeAll = new Set<string>(), limit = GROUP_LIMIT } = input;
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const nameOf = (id: string) => projectById.get(id)?.name ?? 'Unknown project';
-  const roots = input.sessions.filter((s) => !s.parent_session_id);
+  const matchesFilter = (s: SessionRecord) => {
+    if (filter === 'active') return s.status === 'running';
+    if (filter === 'unread') return isUnread?.(s) ?? false;
+    return true;
+  };
+  const roots = input.sessions.filter((s) => !s.parent_session_id && matchesFilter(s));
   const entry = (session: SessionRecord): SidebarEntry => ({ session, projectName: nameOf(session.project_id) });
 
   const term = (input.query ?? '').trim().toLowerCase();
@@ -93,7 +101,7 @@ export function buildSidebarModel(input: SidebarModelInput): SidebarModel {
     unpinnedByProject.set(s.project_id, list);
   }
 
-  const groupProjects = [...projects];
+  const groupProjects = filter === 'all' ? [...projects] : projects.filter((p) => (unpinnedByProject.get(p.id)?.length ?? 0) > 0);
   for (const id of unpinnedByProject.keys()) if (!projectById.has(id)) groupProjects.push(placeholderProject(id));
 
   const groups = groupProjects.map((project): ProjectGroupModel => {

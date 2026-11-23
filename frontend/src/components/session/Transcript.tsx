@@ -13,6 +13,7 @@ import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
+import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
 
 export function Transcript({
@@ -186,29 +187,33 @@ export function Transcript({
 const Row = memo(function Row({ item }: { item: TranscriptItem }) {
   if (item.kind === 'user') {
     const { text, images } = splitAttachments(item.text);
+    const hasBubble = images.length > 0 || Boolean(text);
     return (
       <div className="flex flex-col items-end">
-        {images.length > 0 && (
-          <div className={clsx('mb-1.5 flex max-w-[85%] flex-wrap justify-end gap-1.5', item.delivery && 'opacity-70')}>
-            {images.map((image) => (
-              <SentImage key={image.name} image={image} />
-            ))}
-          </div>
-        )}
-        {text && (
+        {hasBubble && (
           <div className="group/user flex max-w-[85%] items-center gap-1.5">
-            <CopyButton
-              text={text}
-              label="Copy message"
-              className="shrink-0 can-hover:opacity-0 can-hover:group-hover/user:opacity-100 can-hover:group-focus-within/user:opacity-100 can-hover:focus-visible:opacity-100"
-            />
+            {text && (
+              <CopyButton
+                text={text}
+                label="Copy message"
+                className="shrink-0 can-hover:opacity-0 can-hover:group-hover/user:opacity-100 can-hover:group-focus-within/user:opacity-100 can-hover:focus-visible:opacity-100"
+              />
+            )}
             <div
               className={clsx(
-                'min-w-0 whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-raised px-4 py-2.5 text-[15px]',
+                'min-w-0 rounded-2xl rounded-br-md bg-raised text-[15px]',
+                images.length > 0 && !text ? 'p-2' : 'px-4 py-2.5',
                 item.delivery && 'opacity-70',
               )}
             >
-              {text}
+              {images.length > 0 && (
+                <div className={clsx('flex flex-wrap justify-end gap-1.5', text && 'mb-2')}>
+                  {images.map((image) => (
+                    <SentImage key={image.name} image={image} />
+                  ))}
+                </div>
+              )}
+              {text && <div className="whitespace-pre-wrap break-words">{text}</div>}
             </div>
           </div>
         )}
@@ -227,15 +232,20 @@ const Row = memo(function Row({ item }: { item: TranscriptItem }) {
 
 function AssistantRow({ item }: { item: AssistantItem }) {
   const showFooter = !item.streaming && (Boolean(item.content) || (item.durationMs !== null && item.durationMs > 0));
+  const toolSegments = groupToolCards(item.tools);
   return (
     <div className="group/msg min-w-0">
       {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
       {item.content && <Markdown text={item.content} className="text-[15px]" />}
-      {item.tools.length > 0 && (
+      {toolSegments.length > 0 && (
         <div className={clsx('flex flex-col', item.content && 'mt-2')}>
-          {item.tools.map((card) => (
-            <ToolCard key={card.callId} card={card} />
-          ))}
+          {toolSegments.map((seg) =>
+            seg.kind === 'quiet-group' ? (
+              <QuietToolGroup key={seg.cards[0]!.callId} cards={seg.cards} />
+            ) : (
+              <ToolCard key={seg.card.callId} card={seg.card} />
+            ),
+          )}
         </div>
       )}
       {item.streaming && !item.content && !item.thinking && item.tools.length === 0 && (

@@ -1,12 +1,10 @@
 import { clsx } from 'clsx';
-import { CalendarClock, Menu, PanelLeftOpen, Square, Terminal } from 'lucide-react';
+import { CalendarClock, Folder, Menu, PanelLeftOpen, Square, Terminal } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { ModelInfo } from '../../api/types';
+import type { ConnectionState } from '../../api/ws';
 import { formatDuration } from '../../lib/format';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { IconButton } from '../ui/primitives';
-import { ModelPicker } from './ModelPicker';
-import { ReasoningPicker } from './ReasoningPicker';
 
 export interface AutomationLink {
   name: string;
@@ -22,6 +20,13 @@ function Elapsed({ since }: { since: number }) {
   return <>{formatDuration(now - since)}</>;
 }
 
+function projectBasename(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, '');
+  if (!trimmed) return path;
+  const parts = trimmed.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
 export function SessionHeader({
   title,
   running,
@@ -29,9 +34,10 @@ export function SessionHeader({
   activeSubagents,
   telemetry,
   overview,
-  models,
   model,
-  onModelChange,
+  projectPath,
+  serverName,
+  connection,
   onStop,
   onOpenMenu,
   onExpandSidebar,
@@ -50,9 +56,10 @@ export function SessionHeader({
   telemetry?: ReactNode;
   /** Session overview button (narrow layouts; wide ones float the card instead). */
   overview?: ReactNode;
-  models: ModelInfo[];
-  model: string | null;
-  onModelChange: (id: string) => void;
+  model?: string | null;
+  projectPath?: string | null;
+  serverName?: string | null;
+  connection?: ConnectionState;
   onStop: () => void;
   onOpenMenu: () => void;
   onExpandSidebar?: () => void;
@@ -125,10 +132,36 @@ export function SessionHeader({
         )}
         {overview}
         {telemetry}
-        <div className="hidden items-center gap-1.5 md:flex">
-          <ModelPicker models={models} value={model} onChange={onModelChange} placement="down" className="max-w-[220px]" />
-          <ReasoningPicker models={models} value={model} onChange={onModelChange} placement="down" />
-        </div>
+        {(projectPath || serverName) && (
+          <div className="hidden min-w-0 items-center gap-2 text-xs text-muted md:flex">
+            {projectPath && (
+              <span
+                className="inline-flex max-w-[200px] items-center gap-1 truncate rounded-md bg-raised/60 px-2 py-1 font-mono text-[11px] text-muted"
+                title={projectPath}
+              >
+                <Folder className="h-3 w-3 shrink-0 text-faint" aria-hidden />
+                <span className="truncate">{projectBasename(projectPath)}</span>
+              </span>
+            )}
+            {serverName && (
+              <span
+                className="inline-flex max-w-[140px] items-center gap-1.5 truncate text-[11px] text-faint"
+                title={connection ? `${serverName} (${connection})` : serverName}
+              >
+                {connection && (
+                  <span
+                    className={clsx(
+                      'h-1.5 w-1.5 shrink-0 rounded-full',
+                      connection === 'open' ? 'bg-accent' : connection === 'connecting' ? 'bg-warn' : 'bg-danger',
+                    )}
+                    aria-hidden
+                  />
+                )}
+                <span className="truncate">{serverName}</span>
+              </span>
+            )}
+          </div>
+        )}
         {running && (
           <IconButton label="Stop" onClick={onStop} className="hidden md:inline-flex">
             <Square className="h-4 w-4 fill-current" />

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ToolCard as ToolCardState } from '../../session/state';
 import { SubagentOverlayPanel } from './SubagentOverlay';
 import { ToolCard } from './ToolCard';
+import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { QuietToolRow } from './tools/QuietToolRow';
 import { OpenChildContext } from './tools/subagent';
 import { SubagentRow } from './tools/SubagentRow';
@@ -51,7 +52,17 @@ describe('quiet tool rows', () => {
     expect(html).toContain('>Ran<');
     expect(html).toContain('$ cargo test');
     expect(html).toContain('aria-label="failed"');
+    expect(html).toContain('Failed');
     expect(html).toContain('text-danger');
+  });
+
+  it('renders a quick-copy button for shell commands but not for read tools', () => {
+    const shell = { ...read, callId: 'sh1', name: 'shell', args: { command: 'npm test' } };
+    const shellHtml = renderToStaticMarkup(<QuietToolRow card={shell} command="npm test" />);
+    expect(shellHtml).toContain('aria-label="Copy command"');
+
+    const readHtml = renderToStaticMarkup(<QuietToolRow card={read} command={null} />);
+    expect(readHtml).not.toContain('aria-label="Copy command"');
   });
 
   it('shows a spinner while running', () => {
@@ -65,6 +76,44 @@ describe('quiet tool rows', () => {
     const html = renderToStaticMarkup(<ToolCard card={edit} />);
     expect(html).toContain('rounded-lg border');
     expect(html).toContain('aria-expanded="true"');
+  });
+});
+
+describe('quiet tool groups', () => {
+  const glob: ToolCardState = { ...read, callId: 'g1', name: 'glob', args: { pattern: '*.ts' } };
+  const shell: ToolCardState = { ...read, callId: 'sh1', name: 'shell', args: { command: 'npm test' } };
+  const edit: ToolCardState = { ...read, callId: 'e1', name: 'edit', args: { path: 'a.ts', old_string: 'a', new_string: 'b' } };
+
+  it('groups 2+ consecutive quiet tools while preserving non-quiet and isolated tools in order', () => {
+    const segments = groupToolCards([read, glob, edit, shell]);
+    expect(segments).toEqual([
+      { kind: 'quiet-group', cards: [read, glob] },
+      { kind: 'single', card: edit },
+      { kind: 'single', card: shell },
+    ]);
+  });
+
+  it('shows Executing N steps… while any tool is running', () => {
+    const html = renderToStaticMarkup(<QuietToolGroup cards={[read, { ...glob, completed: false, output: null }]} />);
+    expect(html).toContain('Executing 2 steps…');
+    expect(html).toContain('Running');
+    expect(html).toContain('animate-spin');
+  });
+
+  it('shows Executed N steps and failed count badge when any tool failed', () => {
+    const failedRead: ToolCardState = { ...read, callId: 'r2', isError: true, output: 'not found' };
+    const html = renderToStaticMarkup(<QuietToolGroup cards={[read, glob, failedRead, shell]} />);
+    expect(html).toContain('Executed 4 steps (1 failed)');
+    expect(html).toContain('1 failed');
+    expect(html).toContain('border-danger/40');
+  });
+
+  it('renders child quiet rows and shell quick-copy when expanded', () => {
+    const html = renderToStaticMarkup(<QuietToolGroup cards={[read, shell]} defaultOpen />);
+    expect(html).toContain('Executed 2 steps');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('src/foo.rs');
+    expect(html).toContain('aria-label="Copy command"');
   });
 });
 

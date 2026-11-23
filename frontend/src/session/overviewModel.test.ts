@@ -8,6 +8,7 @@ import {
   overviewMode,
   readCollapsed,
   sessionChanges,
+  sessionFileChanges,
   subagentEntries,
   transcriptInset,
   writeCollapsed,
@@ -120,6 +121,28 @@ describe('sessionChanges', () => {
       ]),
     ];
     expect(sessionChanges(items)).toEqual({ added: 0, removed: 0, edits: 0, lastCallId: null });
+  });
+});
+
+describe('sessionFileChanges', () => {
+  it('aggregates per-file stats, lastCallId, and diff models across multiple edits', () => {
+    const items: TranscriptItem[] = [
+      assistant('m1', [
+        card('e1', 'edit', { path: 'src/a.rs', old_string: 'one', new_string: 'one\ntwo' }),
+        card('r1', 'read', { path: 'src/a.rs' }),
+      ]),
+      assistant('m2', [
+        card('e2', 'edit', { path: 'src/a.rs', old_string: 'two', new_string: 'THREE' }),
+        card('w1', 'write', { path: 'src/b.rs', content: 'x\ny\n' }),
+        card('e3', 'edit', { path: 'src/b.rs', old_string: 'x', new_string: 'z' }, { isError: true }),
+      ]),
+    ];
+    const files = sessionFileChanges(items);
+    expect(files).toHaveLength(2);
+    expect(files[0]).toMatchObject({ path: 'src/a.rs', added: 2, removed: 1, edits: 2, lastCallId: 'e2' });
+    expect(files[0]!.diffs).toHaveLength(2);
+    expect(files[1]).toMatchObject({ path: 'src/b.rs', added: 2, removed: 0, edits: 1, lastCallId: 'w1' });
+    expect(files[1]!.diffs).toHaveLength(1);
   });
 });
 

@@ -3,13 +3,13 @@ import { ChevronDown, LayoutList } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ApiClient } from '../../../api/http';
 import type { TranscriptItem } from '../../../session/state';
-import type { ContextView } from '../../../session/telemetry';
 import {
   CARD_WIDTH,
   mcpRow,
   overviewMode,
   readCollapsed,
   sessionChanges,
+  sessionFileChanges,
   subagentEntries,
   transcriptInset,
   writeCollapsed,
@@ -19,8 +19,6 @@ import { Popover } from '../../ui/Popover';
 import { Spinner } from '../../ui/primitives';
 import type { ChildRef } from '../tools/subagent';
 import { OverviewCard, type OverviewData } from './OverviewCard';
-import { useQuota } from '../../../session/useQuota';
-import type { MahcodeSocket } from '../../../api/ws';
 import type { BackgroundProcess } from '../../../api/types';
 
 function storage(): Storage | null {
@@ -63,28 +61,18 @@ function jumpTo(callId: string) {
  */
 export function useSessionOverview({
   api,
-  socket,
   serverId,
   sessionId,
   items,
-  modelLabel,
-  selectedModel,
-  context,
   columnRef,
   onOpenChild,
   processes,
   onOpenProcess,
 }: {
   api: ApiClient;
-  /** WebSocket for reconnect-triggered quota refetches. */
-  socket?: MahcodeSocket;
   serverId: string;
   sessionId: string;
   items: TranscriptItem[];
-  modelLabel: string | null;
-  /** Currently selected model id (used to pick the Antigravity / Claude quota section). */
-  selectedModel: string | null | undefined;
-  context: ContextView;
   columnRef: RefObject<HTMLElement>;
   onOpenChild: (ref: ChildRef) => void;
   /** Background processes of the session (`useSessionProcesses`). */
@@ -97,11 +85,11 @@ export function useSessionOverview({
   const [popoverOpen, setPopoverOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const mcp = useSessionMcp(api, serverId, sessionId);
-  const quota = useQuota({ api, socket, selectedModel });
 
   useEffect(() => setPopoverOpen(false), [sessionId, mode]);
 
   const changes = useMemo(() => sessionChanges(items), [items]);
+  const fileChanges = useMemo(() => sessionFileChanges(items), [items]);
   const subagents = useMemo(() => subagentEntries(items), [items]);
   const openProcess = useCallback(
     (id: string) => {
@@ -112,14 +100,9 @@ export function useSessionOverview({
   );
   const data: OverviewData = {
     changes,
+    fileChanges,
     subagents,
     mcp,
-    modelLabel,
-    context,
-    selectedModel: selectedModel ?? null,
-    quota: quota.state.provider
-      ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
-      : null,
     processes: processes && onOpenProcess ? { list: processes.list, tails: processes.tails, onOpen: openProcess } : undefined,
   };
   const running = subagents.some((s) => s.state === 'running') || (processes?.list ?? []).some((p) => p.status === 'running');

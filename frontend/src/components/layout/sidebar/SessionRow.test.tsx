@@ -53,4 +53,26 @@ describe('SessionRow', () => {
     expect(html).not.toContain('aria-label="Running"');
     expect(html).not.toContain('animate-spin');
   });
+
+  it('renders a right-aligned New badge for unread sessions instead of a left-side dot', () => {
+    const html = renderToStaticMarkup(
+      <ul>
+        <SessionRow session={session({ status: 'idle' })} active={false} handlers={{ ...handlers, isUnread: () => true }} />
+      </ul>,
+    );
+    expect(html).toContain('aria-label="Unread"');
+    expect(html).toContain('>New<');
+    expect(html).not.toContain('left-[18px]');
+    expect(html).not.toContain('left-1.5');
+  });
+
+  it('renders a right-aligned Error badge for faulted sessions', () => {
+    const html = renderToStaticMarkup(
+      <ul>
+        <SessionRow session={session({ status: 'faulted' })} active={false} handlers={handlers} />
+      </ul>,
+    );
+    expect(html).toContain('aria-label="Faulted"');
+    expect(html).toContain('>Error<');
+  });
 });

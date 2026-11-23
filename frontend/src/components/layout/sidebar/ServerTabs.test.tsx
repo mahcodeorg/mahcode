@@ -17,14 +17,19 @@ const tab = (over: Partial<ServerTab>): ServerTab => ({
 const noop = () => {};
 
 describe('ServerTabs', () => {
-  it('renders one tab per server with status, tooltip, relay glyph and the current tab selected', () => {
+  it('renders a full-width host selector for the active local server without tight tab truncation', () => {
     const html = renderToStaticMarkup(
       <ServerTabs
         mac
         tabs={[
-          tab({ id: 'a', active: true, status: 'connected', title: 'Main — ⌘1 · connected' }),
-          tab({ id: 'b', name: 'Oracle', status: 'error', shortcut: 2, title: 'Oracle — ⌘2 · unreachable' }),
-          tab({ id: 'c', name: 'Studio (via relay)', relay: true, shortcut: 3, title: 'Studio — ⌘3' }),
+          tab({
+            id: 'a',
+            name: 'Home MacBook Pro',
+            active: true,
+            status: 'connected',
+            title: 'Home MacBook Pro — ⌘1 · connected',
+          }),
+          tab({ id: 'b', name: 'Studio', relay: true, status: 'idle', shortcut: 2, title: 'Studio — ⌘2 · status unknown · via relay' }),
         ]}
         onSelect={noop}
         onAddServer={noop}
@@ -32,13 +37,41 @@ describe('ServerTabs', () => {
         onManage={noop}
       />,
     );
-    expect(html).toContain('role="tablist"');
-    expect(html.match(/role="tab"/g)).toHaveLength(3);
-    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
-    expect(html).toContain('title="Main — ⌘1 · connected"');
+    expect(html).toContain('w-full');
+    expect(html).not.toContain('max-w-[132px]');
+    expect(html).toContain('Home MacBook Pro');
+    expect(html).toContain('>Local<');
     expect(html).toContain('bg-success');
-    expect(html).toContain('bg-danger');
+    expect(html).toContain('title="Home MacBook Pro — ⌘1 · connected"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-label="All servers · Home MacBook Pro"');
+  });
+
+  it('renders a Relay badge when the active server is relayed', () => {
+    const html = renderToStaticMarkup(
+      <ServerTabs
+        mac
+        tabs={[
+          tab({
+            id: 'c',
+            name: 'Studio',
+            relay: true,
+            active: true,
+            status: 'connecting',
+            shortcut: 1,
+            title: 'Studio — ⌘1 · connecting · via relay',
+          }),
+        ]}
+        onSelect={noop}
+        onAddServer={noop}
+        onPair={noop}
+        onManage={noop}
+      />,
+    );
+    expect(html).toContain('Studio');
+    expect(html).toContain('Relay');
     expect(html).toContain('aria-label="via relay"');
-    expect(html).toContain('aria-label="All servers"');
+    expect(html).toContain('bg-warn pulse-dot');
+    expect(html).not.toContain('>Local<');
   });
 });

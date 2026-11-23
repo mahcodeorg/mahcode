@@ -3,6 +3,7 @@ import { ArrowUp, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
 import type { Attachment } from '../../lib/attachments';
+import { formatTokens } from '../../lib/format';
 import type { MentionItem } from '../../lib/mentions';
 import { Spinner } from '../ui/primitives';
 import { AttachmentStrip } from './Attachments';
@@ -21,6 +22,14 @@ import { useComposerAttachments } from './useComposerAttachments';
 import { useMentionMenu } from './useMentionMenu';
 
 const MAX_HEIGHT_PX = 240;
+const TOKENS_PER_IMAGE = 850;
+
+/** Heuristic token count for the unsent draft (~4 chars/token + ~850 tokens/image). */
+export function estimateDraftTokens(text: string, imageCount: number): number {
+  const trimmed = text.trim();
+  const textTokens = trimmed.length > 0 ? Math.ceil(trimmed.length / 4) : 0;
+  return textTokens + Math.max(0, imageCount) * TOKENS_PER_IMAGE;
+}
 
 /** True on devices whose primary pointer is coarse (phones/tablets): Enter inserts a newline there. */
 function isTouchPrimary(): boolean {
@@ -178,6 +187,11 @@ export function Composer({
 
   const hasContent = text.trim().length > 0 || images.attachments.length > 0;
   const canSend = hasContent && !disabled && !sending && !images.preparing;
+  const estimatedTokens = hasContent ? estimateDraftTokens(text, images.attachments.length) : 0;
+  const estimateTitle =
+    images.attachments.length > 0
+      ? `Estimated draft size: ~${estimatedTokens.toLocaleString()} tokens (${images.attachments.length} image${images.attachments.length === 1 ? '' : 's'} × ~${TOKENS_PER_IMAGE} tok)`
+      : `Estimated draft size: ~${estimatedTokens.toLocaleString()} tokens`;
 
   return (
     <div className="pb-safe shrink-0 bg-gradient-to-t from-bg via-bg to-bg/0 px-4 pt-2 sm:px-8">
@@ -286,6 +300,16 @@ export function Composer({
             }}
           />
           <div className="min-w-0 flex-1">{toolbar}</div>
+          {hasContent && (
+            <span
+              data-testid="draft-token-estimate"
+              title={estimateTitle}
+              aria-label={`Estimated ${estimatedTokens} tokens`}
+              className="shrink-0 select-none px-1.5 text-[11px] tabular-nums text-faint"
+            >
+              ~{formatTokens(estimatedTokens)} tok
+            </span>
+          )}
           {running && (
             <button
               type="button"

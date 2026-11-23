@@ -102,4 +102,38 @@ describe('buildSidebarModel', () => {
     const model = tree(buildSidebarModel({ sessions: [orphan], projects: [] }));
     expect(model.groups.map((g) => [g.project.id, g.project.name])).toEqual([['zzz', 'Unknown project']]);
   });
+
+  it('filters to active (running) sessions and omits empty project groups', () => {
+    const running = session('a', 2, { status: 'running' });
+    const idle = session('b', 3, { status: 'idle' });
+    const pinnedRunning = session('c', 1, { status: 'running', pinned_at: '2026-11-02T00:00:00Z' });
+    const model = tree(buildSidebarModel({ sessions: [running, idle, pinnedRunning], projects, filter: 'active' }));
+    expect(model.pinned.map((e) => e.session.id)).toEqual([pinnedRunning.id]);
+    expect(model.groups.map((g) => g.project.id)).toEqual(['a']);
+    expect(model.groups[0]!.visible.map((s) => s.id)).toEqual([running.id]);
+  });
+
+  it('filters to unread sessions using isUnread and applies filter to search results', () => {
+    const unread = session('a', 2, { title: 'Fix auth' });
+    const read = session('b', 3, { title: 'Fix tests' });
+    const model = tree(
+      buildSidebarModel({
+        sessions: [unread, read],
+        projects,
+        filter: 'unread',
+        isUnread: (s) => s.id === unread.id,
+      }),
+    );
+    expect(model.groups.map((g) => g.project.id)).toEqual(['a']);
+    expect(model.groups[0]!.visible.map((s) => s.id)).toEqual([unread.id]);
+
+    const search = buildSidebarModel({
+      sessions: [unread, read],
+      projects,
+      query: 'Fix',
+      filter: 'unread',
+      isUnread: (s) => s.id === unread.id,
+    });
+    expect(search).toEqual({ kind: 'search', results: [{ session: unread, projectName: 'alpha' }] });
+  });
 });
