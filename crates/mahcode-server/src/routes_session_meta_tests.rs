@@ -310,6 +310,7 @@ async fn patch_selected_model_emits_session_model_changed_event() {
         crate::routes::ConfiguredModel {
             name: Some("Test model".to_string()),
             context_window_tokens: None,
+            vision: None,
         },
     )]);
     let harness = harness_with_models(models).await;
@@ -338,6 +339,7 @@ async fn send_message_with_model_emits_session_model_changed_event() {
         crate::routes::ConfiguredModel {
             name: Some("Test model".to_string()),
             context_window_tokens: None,
+            vision: None,
         },
     )]);
     let harness = harness_with_models(models).await;

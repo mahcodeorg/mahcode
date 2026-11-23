@@ -6,6 +6,7 @@ use std::time::Duration;
 use url::Url;
 
 use crate::ProviderError;
+use crate::model_registry::Modalities;
 
 const OPENCODE_MODELS_URL: &str = "https://opencode.ai/inference/v1/models";
 const OPENCODE_CHAT_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
@@ -26,6 +27,9 @@ pub struct DiscoveredModel {
     pub reasoning: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reasoning_efforts: Vec<String>,
+    /// Image input support published by the catalog, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vision: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +46,8 @@ struct CatalogEntry {
     cost: Option<Cost>,
     limit: Option<ModelLimits>,
     api: Option<ApiRoutes>,
+    #[serde(default)]
+    modalities: Option<Modalities>,
 }
 
 #[derive(Deserialize)]
@@ -124,6 +130,11 @@ fn discovered_models(catalog: ModelCatalog) -> Vec<DiscoveredModel> {
                 .limit
                 .and_then(|limit| limit.context)
                 .or_else(|| meta.as_ref().and_then(|m| m.context_window_tokens));
+            let vision = model
+                .modalities
+                .as_ref()
+                .and_then(Modalities::accepts_images)
+                .or_else(|| meta.as_ref().and_then(|m| m.vision));
 
             Some(DiscoveredModel {
                 id,
@@ -134,6 +145,7 @@ fn discovered_models(catalog: ModelCatalog) -> Vec<DiscoveredModel> {
                 context_window_tokens,
                 reasoning,
                 reasoning_efforts,
+                vision,
             })
         })
         .collect()
@@ -199,6 +211,10 @@ struct OpenAiModelEntry {
     capabilities: Option<OpenAiModelCapabilities>,
     #[serde(default)]
     limit: Option<OpenAiModelLimit>,
+    #[serde(default)]
+    modalities: Option<Modalities>,
+    #[serde(default)]
+    input_modalities: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -209,6 +225,8 @@ struct OpenAiModelCapabilities {
     reasoning_efforts: Vec<String>,
     #[serde(default)]
     reasoning_options: Vec<OpenAiReasoningOption>,
+    #[serde(default)]
+    vision: Option<bool>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -373,6 +391,7 @@ pub async fn discover_gateway_provider_models(
                                     context_window_tokens,
                                     reasoning,
                                     reasoning_efforts,
+                                    vision: meta.as_ref().and_then(|m| m.vision),
                                 }
                             })
                             .collect();
@@ -404,6 +423,18 @@ pub async fn discover_gateway_provider_models(
         .map(|entry| {
             let model_id = entry.id;
             let meta = crate::model_registry::lookup_model_metadata(&model_id);
+            let vision = entry
+                .capabilities
+                .as_ref()
+                .and_then(|caps| caps.vision)
+                .or_else(|| entry.modalities.as_ref().and_then(Modalities::accepts_images))
+                .or_else(|| {
+                    entry
+                        .input_modalities
+                        .as_ref()
+                        .map(|input| input.iter().any(|kind| kind.eq_ignore_ascii_case("image")))
+                })
+                .or_else(|| meta.as_ref().and_then(|m| m.vision));
             let name = entry
                 .name
                 .filter(|n| !n.trim().is_empty())
@@ -465,6 +496,7 @@ pub async fn discover_gateway_provider_models(
                 context_window_tokens,
                 reasoning,
                 reasoning_efforts,
+                vision,
             }
         })
         .collect())

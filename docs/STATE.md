@@ -418,3 +418,15 @@ Every completed unit must pass before commit:
 - Bug found by the end-to-end run: `SessionRunner` recorded tool results with `Message::tool(text)` and dropped `images`, so the model never saw screenshots (provider unit tests did not cover the runner). Fixed with `Message::from_tool_result`; regression test `runner_image_tests.rs`. Extension fixes from the live run: screenshots resized in the worker (CDP ignores `clip.scale` < DPR on Retina), debugger attached before navigation (network from the first request), badge in a closed shadow root (kept out of page text).
 - End-to-end (2026-11-23, feature-built debug daemon on :4141, `wirellm/main`): agent navigated, took screenshots and answered from the image correctly ("Submit order", purple "mahcode is controlling this tab" badge). Test install removed afterwards (`mahcode browser uninstall`).
 - Open: Stop button in the page overlay (needs a host→daemon cancel path); `gif_creator`/`upload_image`; screenshots are not shown in the TUI/web tool cards yet.
+
+## 2026-11-23 — Per-model vision gate (Phase 13 Unit 6)
+
+- Review of Units 1–5 against the agreed design found gaps; gap-closing plan Units 13.6–13.12 added to `docs/plans/phase13-browser.md` (keep own extension, port browser-bridge's masking / per-tool disable / threat model).
+- `mahcode-provider/src/vision.rs`: `resolve_vision(id, override, catalog)` and `default_vision_for_model` (Claude / claude-code, GPT-4o/4.1/5, o-series except o1-mini/o3-mini, Gemini, Grok 4+, `-vl`/`vision`; unknown → false).
+- Catalog: `DiscoveredModel.vision` and registry metadata read models.dev `modalities.input`. Config: `[models."<id>"] vision = true|false` (`ConfiguredModel.vision`).
+- `CompletionRequest.supports_images` (serde default true). `image_policy::request_messages` strips tool-result images for text-only models and appends `[N image(s) omitted: model <id> has no image input. Use browser_read_page / …]`; used by Anthropic, OpenAI, ChatGPT and Gemini. OpenAI user-message image files are skipped too.
+- Daemon: `AppState::model_supports_images` (`mahcode-server/src/model_vision.rs`) feeds dispatch, compaction, handoff and subagents (per-child resolver); `/api/models` and MCP `get_models` expose `vision`.
+- User config: `vision = true` added for `wirellm/main` (backup `config.toml.bak-20261123`), since the alias is unknown to the heuristic and the routed model sees images.
+- Tests: `vision_tests.rs`, provider `tool_images_tests.rs` (4 providers text-only + vision default), catalog/registry modality parsing, `/api/models` override test.
+- Gates: `cargo test --workspace --features mahcode-cli/browser,mahcode-server/browser` 2166 passed · clippy `-D warnings` clean with and without the feature · largest .rs 998 lines.
+- Process note: worker session (claude-code/opus) hit its usage limit before finishing; the manager completed the last test fix and the server test.

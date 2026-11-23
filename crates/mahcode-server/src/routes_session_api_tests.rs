@@ -40,6 +40,7 @@ fn harness() -> Harness {
             ConfiguredModel {
                 name: Some("Test model".into()),
                 context_window_tokens: None,
+                vision: None,
             },
         )]),
         discovered_models: Arc::default(),
@@ -650,6 +651,7 @@ fn latest_model_uses_explicit_root_selection_not_child_or_status_timestamps() {
         ConfiguredModel {
             name: Some("Child model".into()),
             context_window_tokens: None,
+            vision: None,
         },
     );
     let project = crate::ProjectRecord {

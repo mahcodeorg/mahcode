@@ -88,6 +88,7 @@ mod mcp_send_message;
 pub mod mcp_relay_tools;
 pub mod mcp_automation_tools;
 pub mod model_cache;
+mod model_vision;
 pub mod permissions;
 pub mod process_registry;
 mod process_signals;

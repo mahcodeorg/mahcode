@@ -359,7 +359,8 @@ async fn synthesize_handoff_summary(
         "Generate the comprehensive session handoff document now.",
     ));
 
-    let request = CompletionRequest::new(normalized_model, request_messages);
+    let mut request = CompletionRequest::new(normalized_model, request_messages);
+    request.supports_images = state.model_supports_images(selected_model_id);
     let mut stream = tokio::time::timeout(HANDOFF_STREAM_IDLE_TIMEOUT, provider.stream(&request))
         .await
         .map_err(|_| {

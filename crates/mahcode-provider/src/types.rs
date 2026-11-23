@@ -71,6 +71,15 @@ pub struct CompletionRequest {
     /// `x-opencode-session` header to preserve inference session affinity.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opencode_session_id: Option<String>,
+    /// Whether the target model accepts image input. When `false`, providers
+    /// send no image bytes and replace tool-result images with a text note
+    /// (see [`crate::image_policy::text_only_messages`]).
+    #[serde(default = "default_supports_images")]
+    pub supports_images: bool,
+}
+
+fn default_supports_images() -> bool {
+    true
 }
 
 impl CompletionRequest {
@@ -84,6 +93,7 @@ impl CompletionRequest {
             max_tokens: None,
             thinking: None,
             opencode_session_id: None,
+            supports_images: true,
         }
     }
 

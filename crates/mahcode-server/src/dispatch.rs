@@ -624,6 +624,7 @@ pub(crate) async fn dispatch_turn_locked(
         let state = state.clone();
         move |model_id| state.model_context_window(model_id)
     })
+    .with_model_vision_resolver(crate::model_vision::vision_resolver(&state))
     .with_external_child_engine(crate::external_child_turn::is_external_child_model, {
         let state = state.clone();
         move |turn| crate::external_child_turn::run_external_child_turn(state.clone(), turn)
@@ -656,6 +657,7 @@ pub(crate) async fn dispatch_turn_locked(
         let state = state.clone();
         move |model_id| state.model_context_window(model_id)
     })
+    .with_model_vision_resolver(crate::model_vision::vision_resolver(&state))
     .with_external_child_engine(crate::external_child_turn::is_external_child_model, {
         let state = state.clone();
         move |turn| crate::external_child_turn::run_external_child_turn(state.clone(), turn)
@@ -692,7 +694,9 @@ pub(crate) async fn dispatch_turn_locked(
         thinking,
         opencode_session_id,
     };
-    let assembler = ContextAssembler::new(config).with_messages(history);
+    let assembler = ContextAssembler::new(config)
+        .with_messages(history)
+        .with_supports_images(state.model_supports_images(&base_model_id));
 
     let session = Session {
         id: session_record.id,

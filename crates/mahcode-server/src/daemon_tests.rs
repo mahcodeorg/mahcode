@@ -117,6 +117,7 @@ fn configured_chatgpt_model() -> BTreeMap<String, crate::routes::ConfiguredModel
         crate::routes::ConfiguredModel {
             name: Some("Configured model".into()),
             context_window_tokens: None,
+            vision: None,
         },
     )])
 }
@@ -151,6 +152,7 @@ fn non_chatgpt_models_do_not_restrict_bind_host() {
         crate::routes::ConfiguredModel {
             name: None,
             context_window_tokens: None,
+            vision: None,
         },
     )]);
     assert!(validate_chatgpt_bind_host("0.0.0.0", &models).is_ok());

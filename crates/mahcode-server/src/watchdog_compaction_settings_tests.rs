@@ -35,6 +35,7 @@ fn project_compaction_snapshot_uses_session_model_window_and_project_config() {
         crate::routes::ConfiguredModel {
             name: None,
             context_window_tokens: Some(128_000),
+            vision: None,
         },
     );
     state.models.insert(
@@ -42,6 +43,7 @@ fn project_compaction_snapshot_uses_session_model_window_and_project_config() {
         crate::routes::ConfiguredModel {
             name: None,
             context_window_tokens: Some(64_000),
+            vision: None,
         },
     );
 

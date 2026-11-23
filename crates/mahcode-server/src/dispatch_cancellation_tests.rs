@@ -46,6 +46,7 @@ async fn cancelled_turn_sets_status_to_idle_and_publishes_idle_status() {
             crate::routes::ConfiguredModel {
                 name: Some("Main".to_string()),
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into_iter()

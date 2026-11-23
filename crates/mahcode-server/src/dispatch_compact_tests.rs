@@ -175,6 +175,7 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
             crate::routes::ConfiguredModel {
                 name: Some("Test Model".into()),
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into_iter()
@@ -272,6 +273,7 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
             crate::routes::ConfiguredModel {
                 name: Some("Test Model".into()),
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into_iter()

@@ -136,6 +136,9 @@ pub struct SubagentTool {
     /// child sessions use the provider for their configured model ID.
     provider_resolver: Option<Arc<ProviderResolver>>,
     model_context_window_resolver: Option<Arc<ModelContextWindowResolver>>,
+    /// Whether a child model accepts image input; the provider-family
+    /// heuristic answers when unset.
+    model_vision_resolver: Option<Arc<ModelVisionResolver>>,
     /// Parent tool registry used to build filtered child registries.
     tools: ToolRegistry,
     /// Broadcast bus for lifecycle notifications.
@@ -163,6 +166,7 @@ pub struct SubagentTool {
 
 type ProviderResolver = dyn Fn(&str) -> Option<Arc<dyn LlmProvider>> + Send + Sync;
 type ModelContextWindowResolver = dyn Fn(&str) -> Option<usize> + Send + Sync;
+type ModelVisionResolver = dyn Fn(&str) -> bool + Send + Sync;
 
 impl SubagentTool {
     /// Create a new [`SubagentTool`] named `"subagent"`.
@@ -179,6 +183,7 @@ impl SubagentTool {
             provider,
             provider_resolver: None,
             model_context_window_resolver: None,
+            model_vision_resolver: None,
             tools,
             event_bus,
             workspace_root,
@@ -235,6 +240,15 @@ impl SubagentTool {
         resolver: impl Fn(&str) -> Option<usize> + Send + Sync + 'static,
     ) -> Self {
         self.model_context_window_resolver = Some(Arc::new(resolver));
+        self
+    }
+
+    /// Resolve whether the active child model accepts image input.
+    pub fn with_model_vision_resolver(
+        mut self,
+        resolver: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.model_vision_resolver = Some(Arc::new(resolver));
         self
     }
 
@@ -453,7 +467,12 @@ impl SubagentTool {
             thinking: None,
             opencode_session_id: Some(mahcode_core::opencode_session_id()),
         };
-        let context_assembler = ContextAssembler::new(context_config);
+        let supports_images = selected_model.is_some_and(|model| match &self.model_vision_resolver {
+            Some(resolve) => resolve(model),
+            None => mahcode_provider::default_vision_for_model(model),
+        });
+        let context_assembler =
+            ContextAssembler::new(context_config).with_supports_images(supports_images);
 
         let mut runner = SessionRunner::new(
             child_session,

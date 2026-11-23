@@ -27,6 +27,7 @@ fn spawned_daemon_receives_resolved_model_catalog_in_environment() {
             ConfiguredModel {
                 name: Some("Selected".to_string()),
                 context_window_tokens: Some(180_000),
+                vision: None,
             },
         )]
         .into(),

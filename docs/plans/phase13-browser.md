@@ -71,6 +71,24 @@ Deferred: `gif_creator`, `upload_image`, `shortcuts_*`.
 
 Each unit follows AGENTS.md §4 (gates, separate `*_tests.rs`, <1000 lines/file, commit, push, install).
 
+### Gap-closing units (review 2026-11-23)
+
+Delivered Units 1–5 diverged from the agreed design: whg517/browser-bridge was not used, there is no
+vision gate, no skill, no Stop, no config gate and no JS tests. Decision (user, 2026-11-23): keep the
+own extension (Claude-in-Chrome surface, CDP input; browser-bridge would need that layer rewritten
+anyway and its MCP server duplicates mahcode's tool system) and port browser-bridge's strengths
+(masking patterns, per-tool disable, threat model; Apache-2.0, attributed).
+
+| Unit | Area | Deliverable |
+|---|---|---|
+| 13.6 | provider + agent | Per-model `vision` capability (family defaults + config override). Non-vision models get a text note instead of images, pointing to `browser_read_page`. |
+| 13.7 | browser + server | `[browser]` config: `javascript_tool` on/off, `allow_domains` / `deny_domains` enforced in the daemon before relay; browser-bridge masking (JWT, long hex/digit runs, API keys, sensitive names); threat model in `docs/guides/browser.md`. |
+| 13.8 | extension + browser + server | In-page Stop control: overlay → native host → daemon → cancels the session turn. |
+| 13.9 | extension | `node:test` suites for `content/agent.js` (refs, shadow DOM, redaction) and `lib/keys.js`; no build step. |
+| 13.10 | agent | Bundled `browser` skill (when to use, snapshot-first for non-vision models, safety rules). |
+| 13.11 | tui | Screenshot preview in browser tool cards. |
+| 13.12 | cli + server | Generic optional modules: `mahcode module list/install/remove`, global `~/.config/mahcode/mcp.json`; browser becomes the first module instead of a bare cargo feature. |
+
 ## 5. Out of scope (v1)
 
 Cloud daemon (k3s) driving a local browser through the relay; headless/cloud browsers

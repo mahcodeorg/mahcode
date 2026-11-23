@@ -918,3 +918,29 @@ fn test_subagent_tool_definition() {
     assert_eq!(schema["properties"]["model"]["type"], "string");
     assert_eq!(schema["properties"]["mode"]["type"], "string");
 }
+
+async fn child_request_supports_images(
+    configure: impl FnOnce(SubagentTool) -> SubagentTool,
+) -> bool {
+    let (tool, provider, _bus, _dir) = build_provider_and_tool(build_registry());
+    let tool = configure(tool.with_tool_name("spawn_agent"));
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["done".into()],
+        ..Default::default()
+    });
+    let params = json!({"name": "looker", "prompt": "look", "system_prompt": "Look."});
+    tool.execute(&test_ctx(), "call-v", params).await.unwrap();
+    provider.requests()[0].supports_images
+}
+
+#[tokio::test]
+async fn test_child_image_support_uses_resolver_then_family_heuristic() {
+    assert!(!child_request_supports_images(|t| t.with_default_model("wirellm/main")).await);
+    assert!(child_request_supports_images(|t| t.with_default_model("anthropic/claude-sonnet-4")).await);
+    assert!(
+        child_request_supports_images(|t| t
+            .with_default_model("wirellm/main")
+            .with_model_vision_resolver(|model| model == "wirellm/main"))
+        .await
+    );
+}

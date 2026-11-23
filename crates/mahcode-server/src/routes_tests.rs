@@ -440,6 +440,7 @@ async fn session_model_patch_persists_only_explicitly_configured_models() {
         crate::routes::ConfiguredModel {
             name: Some("GPT-4o".to_string()),
             context_window_tokens: Some(128_000),
+            vision: None,
         },
     );
     let harness = harness_with_models(models).await;

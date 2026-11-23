@@ -66,6 +66,7 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
         context_window_tokens: Some(1_000_000),
         reasoning: false,
         reasoning_efforts: Vec::new(),
+        vision: None,
     });
 
     for line in raw.lines() {
@@ -121,6 +122,7 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
             context_window_tokens: Some(ctx),
             reasoning,
             reasoning_efforts,
+            vision: None,
         });
     }
 

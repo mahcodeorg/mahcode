@@ -60,6 +60,10 @@ pub struct ConfiguredModel {
     /// Total context window in tokens, when known for an explicitly configured model.
     #[serde(default)]
     pub context_window_tokens: Option<u64>,
+    /// Override whether the model accepts image input (`vision = false` for a
+    /// text-only model). Unset defers to catalog metadata and family defaults.
+    #[serde(default)]
+    pub vision: Option<bool>,
 }
 
 /// Configuration for one remote/gateway provider with optional model autodiscovery.
@@ -354,6 +358,7 @@ pub fn auto_detect_wirellm_and_configure(config: &mut MahcodeConfig) {
             .or_insert_with(|| ConfiguredModel {
                 name: Some("WireLLM Main".to_string()),
                 context_window_tokens: None,
+                vision: None,
             });
 
         let _ = mahcode_tui::integration_config::configure_wirellm_in_config(

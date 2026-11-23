@@ -146,9 +146,9 @@ impl AnthropicProvider {
             .join("\n\n");
         let system = (!system_text.is_empty()).then_some(system_text);
 
-        let with_images = crate::image_policy::image_message_indices(&req.messages);
-        let messages: Vec<AnthropicMessage> = req
-            .messages
+        let source = crate::image_policy::request_messages(req);
+        let with_images = crate::image_policy::image_message_indices(&source);
+        let messages: Vec<AnthropicMessage> = source
             .iter()
             .enumerate()
             .filter(|(_, m)| m.role != Role::System)

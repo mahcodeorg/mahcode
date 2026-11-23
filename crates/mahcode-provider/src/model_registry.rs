@@ -23,6 +23,9 @@ pub struct ModelMetadata {
     pub reasoning_efforts: Vec<String>,
     pub context_window_tokens: Option<u64>,
     pub display_name: Option<String>,
+    /// Whether the model accepts image input, when the catalog says so.
+    #[serde(default)]
+    pub vision: Option<bool>,
 }
 
 impl ModelMetadata {
@@ -42,6 +45,9 @@ impl ModelMetadata {
         }
         if self.display_name.is_none() {
             self.display_name = other.display_name.clone();
+        }
+        if self.vision.is_none() {
+            self.vision = other.vision;
         }
     }
 }
@@ -86,6 +92,25 @@ struct RawModelEntry {
     limit: Option<RawModelLimit>,
     #[serde(default)]
     canonical_model_id: Option<String>,
+    #[serde(default)]
+    modalities: Option<Modalities>,
+}
+
+/// models.dev-style `modalities` block: `{"input": ["text", "image"], ...}`.
+#[derive(Deserialize)]
+pub(crate) struct Modalities {
+    #[serde(default)]
+    input: Option<Vec<String>>,
+}
+
+impl Modalities {
+    /// `Some(true)` when the input list contains `"image"`, `None` when the
+    /// catalog does not publish an input list.
+    pub(crate) fn accepts_images(&self) -> Option<bool> {
+        self.input
+            .as_ref()
+            .map(|input| input.iter().any(|kind| kind.eq_ignore_ascii_case("image")))
+    }
 }
 
 #[derive(Deserialize)]
@@ -122,6 +147,7 @@ impl RawModelEntry {
             reasoning_efforts,
             context_window_tokens: self.limit.as_ref().and_then(|l| l.context),
             display_name: self.name.clone().filter(|s| !s.trim().is_empty()),
+            vision: self.modalities.as_ref().and_then(Modalities::accepts_images),
         }
     }
 }

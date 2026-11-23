@@ -124,6 +124,7 @@ fn fixture(script: Vec<Step>, watchdog: bool) -> Fixture {
             crate::routes::ConfiguredModel {
                 name: Some("Main".to_string()),
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into_iter()

@@ -93,6 +93,7 @@ pub(super) fn test_state() -> (AppState, EventBus) {
             crate::routes::ConfiguredModel {
                 name: Some("Main".to_string()),
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into_iter()
@@ -145,6 +146,7 @@ fn fixture() -> Fixture {
             crate::routes::ConfiguredModel {
                 name: Some("Main".to_string()),
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into_iter()
@@ -345,6 +347,7 @@ async fn dispatch_rejects_requests_when_no_models_are_configured() {
         crate::routes::ConfiguredModel {
             name: Some("Main".to_string()),
             context_window_tokens: None,
+            vision: None,
         },
     );
     state.default_model = Some("wirellm/main".to_string());
@@ -924,7 +927,7 @@ async fn turn_without_message_model_uses_session_selected_model() {
     let Fixture { mut state, session_id, .. } = fixture();
     state.models.insert(
         "opencode-go/glm-5.3-flash".to_string(),
-        crate::routes::ConfiguredModel { name: None, context_window_tokens: None },
+        crate::routes::ConfiguredModel { name: None, context_window_tokens: None, vision: None },
     );
     state
         .db

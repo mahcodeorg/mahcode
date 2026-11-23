@@ -78,6 +78,22 @@ Behaviour:
 - Password / card / token field values are shown as `[redacted]` in `read_page` and `find`.
 - No domain blocklist. Browser pages (`chrome://`, the Web Store) cannot be automated.
 
+## Models without image input
+
+The tools work with whatever model the session uses. Whether that model gets screenshots is
+decided per model, in this order: `vision = true|false` on its `[models."<id>"]` entry in
+`config.toml`, then catalog metadata (models.dev `modalities.input`), then a family heuristic
+(Claude, GPT-4o/4.1/5, o-series, Gemini, Grok 4+, `*-vl` → yes; anything unknown → no).
+A model without image input gets no image bytes; each screenshot is replaced by a note telling
+it to use `browser_read_page` / `browser_find` / `browser_get_page_text`. `/api/models` and
+the `get_models` MCP tool report the resolved `vision` flag. Aliases such as `wirellm/main`
+are unknown to the heuristic, so set the override when the routed model can see images:
+
+```toml
+[models."wirellm/main"]
+vision = true
+```
+
 ## Troubleshooting
 
 - `doctor` says *connected ✗ none*: the extension is not loaded, or its host manifest is

@@ -136,11 +136,16 @@ impl OpenAiProvider {
         // Prune raw base64 image payloads from historical user turns where the assistant
         // has already completed its response, reserving heavy image_url data only for
         // the active/latest user turn to save context window tokens and bandwidth.
-        let last_user_idx = req.messages.iter().rposition(|m| m.role == Role::User);
-        let tool_images = crate::image_policy::image_message_indices(&req.messages);
-        let mut messages: Vec<ChatMessage> = Vec::with_capacity(req.messages.len());
+        // Models without image input get no attached files either.
+        let source = crate::image_policy::request_messages(req);
+        let last_user_idx = source
+            .iter()
+            .rposition(|m| m.role == Role::User)
+            .filter(|_| req.supports_images);
+        let tool_images = crate::image_policy::image_message_indices(&source);
+        let mut messages: Vec<ChatMessage> = Vec::with_capacity(source.len());
         let mut pending_images: Vec<ChatContentPart> = Vec::new();
-        for (idx, m) in req.messages.iter().enumerate() {
+        for (idx, m) in source.iter().enumerate() {
             // Tool-role content must be text, so images returned by a run of
             // tool calls follow it as one user message.
             if m.role != Role::Tool && !pending_images.is_empty() {

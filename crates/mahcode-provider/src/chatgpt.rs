@@ -47,9 +47,10 @@ impl ChatGptProvider {
     /// developer messages; unsupported sampling and output caps are omitted.
     pub fn build_request_body(req: &CompletionRequest) -> Value {
         let mut input = Vec::new();
-        let with_images = crate::image_policy::image_message_indices(&req.messages);
+        let source = crate::image_policy::request_messages(req);
+        let with_images = crate::image_policy::image_message_indices(&source);
         let mut pending_images: Vec<Value> = Vec::new();
-        for (index, message) in req.messages.iter().enumerate() {
+        for (index, message) in source.iter().enumerate() {
             if message.role != Role::Tool && !pending_images.is_empty() {
                 input.push(tool_images_message(std::mem::take(&mut pending_images)));
             }

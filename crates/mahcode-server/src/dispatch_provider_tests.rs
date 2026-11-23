@@ -47,6 +47,7 @@ fn discovered_gateway_model_resolves_to_openai_provider() {
         context_window_tokens: Some(200_000),
         reasoning: true,
         reasoning_efforts: vec!["low".to_string(), "high".to_string()],
+        vision: None,
     };
     state
         .discovered_models
@@ -88,6 +89,7 @@ fn discovered_model_precedes_state_injected_provider() {
         context_window_tokens: Some(1_048_576),
         reasoning: false,
         reasoning_efforts: Vec::new(),
+        vision: None,
     };
     state
         .discovered_models
@@ -114,6 +116,7 @@ fn opencode_go_resolves_to_openai_provider_when_discovered() {
         context_window_tokens: None,
         reasoning: false,
         reasoning_efforts: Vec::new(),
+        vision: None,
     };
     state
         .discovered_models

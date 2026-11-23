@@ -89,6 +89,7 @@ fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
             ConfiguredModel {
                 name: Some("Main".to_string()),
                 context_window_tokens: Some(250_000),
+                vision: None,
             },
         )]
         .into(),
@@ -108,6 +109,7 @@ fn spawned_model_config_replaces_child_catalog_without_serializing_secrets() {
             ConfiguredModel {
                 name: None,
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into(),
@@ -239,6 +241,7 @@ fn merge_from_keeps_unset_fields_from_earlier_layers() {
             ConfiguredModel {
                 name: None,
                 context_window_tokens: None,
+                vision: None,
             },
         )]
         .into_iter()
@@ -273,6 +276,7 @@ fn model_override_is_one_invocation_and_supports_discovered_opencode_ids() {
         ConfiguredModel {
             name: Some("GPT-5".to_string()),
             context_window_tokens: None,
+            vision: None,
         },
     );
     config.apply_model_override(Some("openai/gpt-5")).unwrap();

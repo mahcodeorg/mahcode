@@ -109,9 +109,9 @@ impl GeminiProvider {
                 }],
             });
 
-        let with_images = crate::image_policy::image_message_indices(&req.messages);
-        let contents: Vec<Content> = req
-            .messages
+        let source = crate::image_policy::request_messages(req);
+        let with_images = crate::image_policy::image_message_indices(&source);
+        let contents: Vec<Content> = source
             .iter()
             .enumerate()
             .filter(|(_, m)| m.role != Role::System)

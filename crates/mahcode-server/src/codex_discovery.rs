@@ -62,6 +62,7 @@ fn entry(slug: &str, name: String, context_window_tokens: Option<u64>, reasoning
         context_window_tokens,
         reasoning: !reasoning_efforts.is_empty(),
         reasoning_efforts,
+        vision: None,
     }
 }
 

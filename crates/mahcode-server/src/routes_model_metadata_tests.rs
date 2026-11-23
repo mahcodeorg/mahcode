@@ -9,6 +9,7 @@ async fn models_endpoint_exposes_configured_context_window_tokens() {
         crate::routes::ConfiguredModel {
             name: Some("Custom model".to_string()),
             context_window_tokens: Some(250_000),
+            vision: None,
         },
     )]
     .into();
@@ -35,6 +36,7 @@ async fn models_endpoint_uses_only_known_provider_context_fallbacks() {
             crate::routes::ConfiguredModel {
                 name: None,
                 context_window_tokens: None,
+                vision: None,
             },
         ),
         (
@@ -42,6 +44,7 @@ async fn models_endpoint_uses_only_known_provider_context_fallbacks() {
             crate::routes::ConfiguredModel {
                 name: None,
                 context_window_tokens: None,
+                vision: None,
             },
         ),
         (
@@ -49,6 +52,7 @@ async fn models_endpoint_uses_only_known_provider_context_fallbacks() {
             crate::routes::ConfiguredModel {
                 name: None,
                 context_window_tokens: None,
+                vision: None,
             },
         ),
     ]
@@ -88,6 +92,7 @@ fn model_context_window_metadata_serializes_as_camel_case() {
         context_window_tokens: Some(128_000),
         reasoning: true,
         reasoning_efforts: vec!["low".into(), "high".into()],
+        vision: false,
     };
     let value = serde_json::to_value(model).unwrap();
     assert_eq!(value["contextWindowTokens"], 128_000);
@@ -102,6 +107,7 @@ async fn model_is_available_matches_base_when_effort_suffix_present() {
         crate::routes::ConfiguredModel {
             name: Some("DeepSeek V4.1 Flash".to_string()),
             context_window_tokens: Some(200_000),
+            vision: None,
         },
     )]
     .into();
@@ -134,4 +140,34 @@ fn test_parse_model_and_effort_helper() {
     let (base_plain, effort_plain) = crate::dispatch_provider::parse_model_and_effort("simple/model");
     assert_eq!(base_plain, "simple/model");
     assert_eq!(effort_plain, None);
+}
+
+#[tokio::test]
+async fn models_endpoint_resolves_vision_from_override_then_heuristic() {
+    let configured = |vision| crate::routes::ConfiguredModel {
+        name: None,
+        context_window_tokens: None,
+        vision,
+    };
+    let models = [
+        ("wirellm/main".to_string(), configured(Some(true))),
+        ("anthropic/claude-sonnet-5-5".to_string(), configured(Some(false))),
+        ("custom/text-model".to_string(), configured(None)),
+    ]
+    .into();
+    let harness = harness_with_models(models).await;
+    let body = response_json(&harness.router, Method::GET, "/api/models", None).await;
+    let vision = |id: &str| {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .find(|model| model["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is listed"))["vision"]
+            .clone()
+    };
+    assert_eq!(vision("wirellm/main"), true);
+    assert_eq!(vision("anthropic/claude-sonnet-5-5"), false);
+    assert_eq!(vision("custom/text-model"), false);
+    assert!(harness.state.model_supports_images("wirellm/main#high"));
+    assert!(!harness.state.model_supports_images("anthropic/claude-sonnet-5-5"));
 }

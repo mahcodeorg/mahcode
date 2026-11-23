@@ -59,7 +59,7 @@ fn model_display_label_uses_catalog_name_and_strips_effort_suffix() {
         provider: None,
         wirellm_url: None,
         wirellm_key: None,
-        models: [("claude-code/opus".to_string(), crate::routes::ConfiguredModel { name: Some("Opus".to_string()), context_window_tokens: None })]
+        models: [("claude-code/opus".to_string(), crate::routes::ConfiguredModel { name: Some("Opus".to_string()), context_window_tokens: None, vision: None })]
             .into_iter()
             .collect(),
         discovered_models: std::sync::Arc::default(),

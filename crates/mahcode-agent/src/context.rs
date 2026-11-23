@@ -66,6 +66,8 @@ pub struct ContextConfig {
 pub struct ContextAssembler {
     config: ContextConfig,
     messages: Vec<Message>,
+    /// Whether the selected model accepts image input (default `true`).
+    supports_images: bool,
 }
 
 impl ContextAssembler {
@@ -74,7 +76,15 @@ impl ContextAssembler {
         Self {
             config,
             messages: Vec::new(),
+            supports_images: true,
         }
+    }
+
+    /// Declare whether the selected model accepts image input. When `false`,
+    /// providers replace tool-result images with a text note.
+    pub fn with_supports_images(mut self, supports_images: bool) -> Self {
+        self.supports_images = supports_images;
+        self
     }
 
     /// Replace the message history with `messages`.
@@ -347,6 +357,7 @@ impl ContextAssembler {
         let mut request = CompletionRequest::new(model, messages).with_tools(tools.to_vec());
         request.thinking = self.config.thinking.clone();
         request.opencode_session_id = self.config.opencode_session_id.clone();
+        request.supports_images = self.supports_images;
 
         Ok(request)
     }

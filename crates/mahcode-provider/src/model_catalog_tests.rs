@@ -118,3 +118,40 @@ fn openai_model_list_deserializes_opencode_structured_reasoning_capabilities() {
     let is_structured = matches!(caps.reasoning, Some(ReasoningField::Structured(_)));
     assert!(is_structured);
 }
+
+fn catalog_with_modalities(input: serde_json::Value) -> ModelCatalog {
+    serde_json::from_value(serde_json::json!({
+        "data": [{
+            "id": "free-vision-model",
+            "name": "Free vision model",
+            "type": "chat",
+            "cost": {"text": {"input": {"price": 0.0}, "output": {"price": 0.0}}},
+            "api": {"chat-completions": {"base_url": OPENCODE_CHAT_BASE_URL}},
+            "modalities": {"input": input, "output": ["text"]}
+        }]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn discovered_model_reads_image_input_modality() {
+    let models = discovered_models(catalog_with_modalities(serde_json::json!(["text", "image"])));
+    assert_eq!(models[0].vision, Some(true));
+    let models = discovered_models(catalog_with_modalities(serde_json::json!(["text"])));
+    assert_eq!(models[0].vision, Some(false));
+}
+
+#[test]
+fn registry_reads_image_input_modality() {
+    let registry = crate::model_registry::ModelRegistry::from_json_str(
+        r#"{"p": {"models": {
+            "seeing": {"modalities": {"input": ["text", "image", "pdf"]}},
+            "blind": {"modalities": {"input": ["text"]}},
+            "silent": {}
+        }}}"#,
+    )
+    .unwrap();
+    assert_eq!(registry.lookup("p/seeing").unwrap().vision, Some(true));
+    assert_eq!(registry.lookup("blind").unwrap().vision, Some(false));
+    assert_eq!(registry.lookup("silent").unwrap().vision, None);
+}

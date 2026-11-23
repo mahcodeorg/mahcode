@@ -755,6 +755,7 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
                     .and_then(|tokens| u64::try_from(tokens).ok()),
                 reasoning,
                 reasoning_efforts,
+                vision: state.model_supports_images(id),
             }
         })
         .collect();
@@ -789,6 +790,7 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
                         .and_then(|tokens| u64::try_from(tokens).ok()),
                     reasoning,
                     reasoning_efforts,
+                    vision: state.model_supports_images(id),
                 }
             }),
     );
@@ -831,6 +833,9 @@ pub struct ConfiguredModel {
     pub name: Option<String>,
     #[serde(default)]
     pub context_window_tokens: Option<u64>,
+    /// Explicit image input override; `None` defers to catalog and heuristic.
+    #[serde(default)]
+    pub vision: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -847,6 +852,7 @@ pub struct ModelInfo {
     pub reasoning: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reasoning_efforts: Vec<String>,
+    pub vision: bool,
 }
 
 /// `GET /api/sessions/{id}/skills` — effective skill metadata for a session.

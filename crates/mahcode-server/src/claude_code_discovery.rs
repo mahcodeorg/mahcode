@@ -34,6 +34,7 @@ pub fn claude_code_models() -> Vec<DiscoveredModel> {
         context_window_tokens: Some(200_000),
         reasoning,
         reasoning_efforts: if reasoning { CLAUDE_EFFORTS.iter().map(|e| e.to_string()).collect() } else { Vec::new() },
+        vision: Some(true),
     })
     .collect()
 }

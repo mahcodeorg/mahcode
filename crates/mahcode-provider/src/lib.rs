@@ -25,6 +25,7 @@ pub mod model_registry;
 pub mod openai;
 pub mod traits;
 pub mod types;
+pub mod vision;
 
 pub use accumulator::StreamAccumulator;
 pub use anthropic::{AnthropicConfig, AnthropicProvider};
@@ -39,6 +40,7 @@ pub use model_registry::{ModelMetadata, lookup_model_metadata};
 pub use openai::{OpenAiConfig, OpenAiProvider};
 pub use traits::{BoxStreamChunk, LlmProvider};
 pub use types::{CompletionRequest, StreamChunk, ThinkingConfig, ToolCallDelta};
+pub use vision::{default_vision_for_model, resolve_vision};
 
 #[cfg(test)]
 mod accumulator_tests;
@@ -56,3 +58,5 @@ mod tool_images_tests;
 mod traits_tests;
 #[cfg(test)]
 mod types_tests;
+#[cfg(test)]
+mod vision_tests;

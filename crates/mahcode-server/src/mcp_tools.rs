@@ -130,6 +130,7 @@ pub fn tools_catalog() -> Vec<Value> {
                     "model_id": { "type": "string", "description": "Model ID to register (e.g. 'LocalPC/qwen', 'anthropic/claude-3-7-sonnet')." },
                     "name": { "type": "string", "description": "Display name for the model." },
                     "context_window_tokens": { "type": "number", "description": "Context window in tokens." },
+                    "vision": { "type": "boolean", "description": "Override whether the model accepts image input (screenshots). Omit to use catalog metadata / family defaults." },
                     "set_as_default": { "type": "boolean", "description": "Whether to set this model as default_model (defaults to false)." },
                     "provider_name": { "type": "string", "description": "Optional provider name if registering a new provider gateway." },
                     "base_url": { "type": "string", "description": "Provider base URL (required if provider_name is specified)." },
@@ -610,7 +611,8 @@ pub fn handle_get_models(
             "name": model.name.clone().unwrap_or_else(|| id.clone()),
             "status": "configured",
             "is_default": state.default_model.as_deref() == Some(id.as_str()),
-            "context_window_tokens": state.model_context_window(id).and_then(|t| u64::try_from(t).ok())
+            "context_window_tokens": state.model_context_window(id).and_then(|t| u64::try_from(t).ok()),
+            "vision": state.model_supports_images(id)
         }));
     }
 
@@ -635,7 +637,8 @@ pub fn handle_get_models(
             "name": model.name.clone(),
             "status": "discovered",
             "is_default": state.default_model.as_deref() == Some(id.as_str()),
-            "context_window_tokens": state.model_context_window(&id).and_then(|t| u64::try_from(t).ok())
+            "context_window_tokens": state.model_context_window(&id).and_then(|t| u64::try_from(t).ok()),
+            "vision": state.model_supports_images(&id)
         }));
     }
 
@@ -701,6 +704,9 @@ pub fn handle_register_model(
             }
             if let Some(tokens) = arguments.get("context_window_tokens").and_then(Value::as_u64) {
                 entry.push_str(&format!("context_window_tokens = {tokens}\n"));
+            }
+            if let Some(vision) = arguments.get("vision").and_then(Value::as_bool) {
+                entry.push_str(&format!("vision = {vision}\n"));
             }
             content.push_str(&entry);
             updated = true;

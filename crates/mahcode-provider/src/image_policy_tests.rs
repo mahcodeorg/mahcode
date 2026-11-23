@@ -36,3 +36,19 @@ fn ignores_messages_without_images() {
     ];
     assert!(image_message_indices(&messages).is_empty());
 }
+
+#[test]
+fn text_only_messages_replace_images_with_a_note() {
+    let session = SessionId::new();
+    let messages = vec![Message::user(session, "go"), tool_with_image(session)];
+    let stripped = crate::image_policy::text_only_messages(&messages, "glm-5");
+    let note = crate::image_policy::omitted_images_note(1, "glm-5");
+    assert_eq!(stripped[0].content, "go");
+    assert!(stripped[1].tool_results[0].images.is_empty());
+    assert_eq!(stripped[1].tool_results[0].output, format!("shot\n{note}"));
+    assert_eq!(stripped[1].content, format!("shot\n{note}"));
+    assert_eq!(
+        note,
+        "[1 image(s) omitted: model glm-5 has no image input. Use browser_read_page / browser_find / browser_get_page_text to inspect the page.]"
+    );
+}

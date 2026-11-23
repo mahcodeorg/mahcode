@@ -63,6 +63,7 @@ fn test_state(
         crate::routes::ConfiguredModel {
             name: Some("Main".into()),
             context_window_tokens: None,
+            vision: None,
         },
     );
     let state = AppState {

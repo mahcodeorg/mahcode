@@ -28,6 +28,7 @@ fn persist_and_load_cached_models() {
             context_window_tokens: Some(200_000),
             reasoning: false,
             reasoning_efforts: Vec::new(),
+            vision: None,
         },
     );
     models.insert(
@@ -41,6 +42,7 @@ fn persist_and_load_cached_models() {
             context_window_tokens: Some(1_000_000),
             reasoning: false,
             reasoning_efforts: Vec::new(),
+            vision: None,
         },
     );
     // Legacy CLI entries are filtered out when loading the cache
@@ -55,6 +57,7 @@ fn persist_and_load_cached_models() {
             context_window_tokens: None,
             reasoning: false,
             reasoning_efforts: Vec::new(),
+            vision: None,
         },
     );
 

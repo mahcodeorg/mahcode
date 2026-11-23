@@ -446,3 +446,12 @@ fn test_assembler_forwards_thinking_config() {
         Some(mahcode_provider::ThinkingConfig::for_effort("high"))
     );
 }
+
+#[test]
+fn test_request_carries_model_image_support() {
+    let session = test_session();
+    let assembler = ContextAssembler::new(base_config(PathBuf::from(".")));
+    assert!(assembler.assemble(&session, &[]).unwrap().supports_images);
+    let assembler = assembler.with_supports_images(false);
+    assert!(!assembler.assemble(&session, &[]).unwrap().supports_images);
+}
