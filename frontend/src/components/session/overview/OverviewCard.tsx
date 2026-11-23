@@ -1,7 +1,9 @@
 import { clsx } from 'clsx';
 import { ArrowUpRight, Bot, ChevronDown, ChevronsDownUp, FileCode2, FileDiff, MoreVertical, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { AntigravityQuotaSnapshot } from '../../../api/types';
 import type { FileChangeEntry, SessionChanges, SubagentEntry } from '../../../session/overviewModel';
+import type { QuotaProvider } from '../../../session/quotaModel';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { Menu, MenuItem } from '../../ui/Menu';
 import { Sheet } from '../../ui/Sheet';
@@ -12,6 +14,7 @@ import type { ChildRef } from '../tools/subagent';
 import { STATUS_TEXT, SubagentGlyph } from '../tools/SubagentRow';
 import { McpSection } from './McpSection';
 import { ProcessesSection, type ProcessesOverview } from './ProcessesSection';
+import { QuotaSection } from './QuotaSection';
 import { DiffMeta, OverviewRow } from './parts';
 
 export interface OverviewData {
@@ -19,6 +22,8 @@ export interface OverviewData {
   fileChanges?: FileChangeEntry[];
   subagents: SubagentEntry[];
   mcp: SessionMcp;
+  /** Quota state from `useQuota`; null when polling is disabled. */
+  quota?: { provider?: QuotaProvider; snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
   /** Background processes (`useSessionProcesses`); the section hides when empty. */
   processes?: ProcessesOverview;
 }
@@ -267,6 +272,9 @@ export function OverviewCard({
         {data.processes && <ProcessesSection data={data.processes} />}
         <div className="mx-2.5 my-1 h-px bg-border/70" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />
+        {data.quota && (
+          <QuotaSection provider={data.quota.provider ?? 'antigravity'} snapshot={data.quota.snapshot} stale={data.quota.stale} />
+        )}
       </div>
 
       {menuOpen && (

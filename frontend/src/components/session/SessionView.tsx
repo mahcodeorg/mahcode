@@ -190,6 +190,9 @@ export function SessionView({
 
   const columnRef = useRef<HTMLDivElement>(null);
   const quota = useQuota({ api, socket, selectedModel: model });
+  const quotaData = quota.state.provider
+    ? { provider: quota.state.provider, snapshot: quota.state.snapshot, stale: quota.state.stale }
+    : null;
   const overview = useSessionOverview({
     api,
     serverId: server.id,
@@ -199,6 +202,7 @@ export function SessionView({
     onOpenChild: openFromMain,
     processes,
     onOpenProcess: setOpenProcessId,
+    quota: quotaData,
   });
 
   const rename = useCallback(
