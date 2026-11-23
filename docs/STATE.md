@@ -499,3 +499,9 @@ Every completed unit must pass before commit:
 - Tests `save_tests.rs` (6): param stripping, extension mapping, write inside the workspace, no-image and invalid-base64 paths, outside the workspace without a permission service → not saved, image kept.
 - Docs: `docs/guides/browser.md` Install rewritten (requirements, 6 steps incl. expected `doctor` output, daemon restart incl. the macOS `mahcode Agent.app` caveat, first test prompt, upgrade, uninstall), `save_to` behaviour, troubleshooting (extension version mismatch, missing tools, CAPTCHA); README "Browser Control" section; `installation.md` §5 Optional Modules; bundled `browser` skill tells the agent to use `save_to` when the user wants to see a page; plan row 13.12 updated.
 - Gates: `cargo test --workspace` 2219 passed with `mahcode-cli/browser` / 2215 without · `cargo clippy --workspace -- -D warnings` clean both ways · `cargo test -p mahcode-browser` 42 passed · largest `.rs` 999 lines.
+
+## 2026-11-23 — Full Claude Code model catalog
+
+- **Bug:** model picker showed only `claude-code/{default,opus,sonnet,haiku}`; the Claude app's "More models" (Fable, pinned Opus/Sonnet/Haiku versions) were missing. Root cause: `claude_code_discovery.rs` hardcoded 4 aliases.
+- **Fix:** added `fable` alias plus 13 pinned ids (`claude-code/claude-opus-5-5` … `claude-code/claude-haiku-4-5`), passed straight through as `claude --model <full id>`. Ids taken from the installed `claude` 2.1.326 build; live-probed `claude-haiku-4-5`.
+- **Gates:** `cargo test -p mahcode-server` 729 passed · `cargo clippy -p mahcode-server --all-targets -- -D warnings` clean. New entries appear after model rediscovery (daemon restart / catalog refresh).
