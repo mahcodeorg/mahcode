@@ -122,6 +122,32 @@ pub enum Commands {
         #[command(subcommand)]
         action: ServerAction,
     },
+    /// Browser control module: extension + native messaging host.
+    #[cfg(all(unix, feature = "browser"))]
+    Browser {
+        #[command(subcommand)]
+        action: BrowserAction,
+    },
+}
+
+/// `mahcode browser …` operations (optional `browser` feature).
+#[cfg(all(unix, feature = "browser"))]
+#[derive(Debug, Clone, PartialEq, clap::Subcommand)]
+pub enum BrowserAction {
+    /// Unpack the extension and register the native host with every
+    /// installed Chromium-family browser. Enables the browser tools.
+    Install {
+        /// Binary the browser launches as host (default: this executable).
+        #[arg(long, value_name = "PATH")]
+        binary: Option<PathBuf>,
+    },
+    /// Remove the native host registrations, the unpacked extension and the
+    /// socket directory (disables the browser tools).
+    Uninstall,
+    /// Check each link: manifests, extension files, connected browsers.
+    Doctor,
+    /// Run the native messaging host (Chrome starts this itself).
+    Host,
 }
 
 /// `mahcode server …` operations.

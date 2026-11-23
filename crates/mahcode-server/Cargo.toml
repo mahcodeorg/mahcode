@@ -6,7 +6,12 @@ rust-version = "1.85"
 version = "0.1.0"
 license = "MIT OR Apache-2.0"
 
+[features]
+# Optional browser-control module (crates/mahcode-browser). Off by default.
+browser = ["dep:mahcode-browser"]
+
 [dependencies]
+mahcode-browser = { path = "../mahcode-browser", optional = true }
 mahcode-core = { path = "../mahcode-core" }
 mahcode-tools = { path = "../mahcode-tools" }
 mahcode-provider = { path = "../mahcode-provider" }

@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 260px; margin: 0; padding: 12px; font: 13px/1.4 -apple-system, system-ui, sans-serif; color: #1f1f23; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  #state { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #aaa; }
+  .ok .dot { background: #16a34a; }
+  .bad .dot { background: #dc2626; }
+  #error { color: #6b6b75; font-size: 12px; word-break: break-word; }
+  code { font-size: 11px; background: #f2f2f5; padding: 1px 4px; border-radius: 3px; }
+  button { margin-top: 8px; width: 100%; padding: 6px; border: 0; border-radius: 6px; background: #7c3aed; color: #fff; cursor: pointer; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1f1f23; color: #ececf1; }
+    code { background: #2e2e35; }
+    #error { color: #a1a1aa; }
+  }
+</style>
+</head>
+<body>
+  <h1>mahcode browser control</h1>
+  <div id="state"><span class="dot"></span><span id="label">checking…</span></div>
+  <div id="error"></div>
+  <button id="reconnect">Reconnect</button>
+  <script src="popup.js"></script>
+</body>
+</html>

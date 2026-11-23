@@ -1760,6 +1760,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mahcode-browser"
+version = "0.1.0"
+dependencies = [
+ "mahcode-agent",
+ "mahcode-core",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "mahcode-cli"
 version = "0.1.0"
 dependencies = [
@@ -1771,6 +1786,7 @@ dependencies = [
  "getrandom 0.2.17",
  "libc",
  "mahcode-agent",
+ "mahcode-browser",
  "mahcode-core",
  "mahcode-provider",
  "mahcode-server",
@@ -1848,6 +1864,7 @@ dependencies = [
  "iana-time-zone",
  "libc",
  "mahcode-agent",
+ "mahcode-browser",
  "mahcode-core",
  "mahcode-provider",
  "mahcode-tools",

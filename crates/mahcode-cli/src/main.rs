@@ -17,8 +17,30 @@ use tracing_subscriber::{EnvFilter, fmt};
 /// threads, so the privilege drop applies to a single-threaded process.
 /// Failures are reported on stderr with a non-zero exit code.
 fn main() {
+    // Chrome starts the native host as `<binary> chrome-extension://<id>/`.
+    // Route it before clap and tracing: stdout must carry protocol frames only.
+    #[cfg(all(unix, feature = "browser"))]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        if mahcode_cli::browser_cmd::is_native_host_launch(&args) {
+            if let Err(e) = mahcode_cli::browser_cmd::run_native_host() {
+                eprintln!("mahcode browser host: {e}");
+                process::exit(1);
+            }
+            return;
+        }
+    }
     let cli = Cli::parse();
     let command = cli.resolved_command();
+    #[cfg(all(unix, feature = "browser"))]
+    if let Commands::Browser { action: mahcode_cli::cli::BrowserAction::Host } = &command {
+        // Same as a Chrome launch: no tracing on stdout.
+        if let Err(e) = mahcode_cli::browser_cmd::run_native_host() {
+            eprintln!("mahcode browser host: {e}");
+            process::exit(1);
+        }
+        return;
+    }
     init_tracing(&command);
     if let Commands::Serve { run_as, .. } = &command {
         if let Err(e) = privilege::prepare_daemon(run_as.as_deref()) {

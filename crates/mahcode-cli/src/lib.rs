@@ -18,6 +18,8 @@
 //! - [`handlers`] — subcommand handlers (`handle_serve`, `handle_web`,
 //!   `handle_tui`, `handle_run`, `handle_config`) and [`dispatch`]
 
+#[cfg(all(unix, feature = "browser"))]
+pub mod browser_cmd;
 pub mod cli;
 pub mod config;
 pub mod daemon_mgr;

@@ -1,6 +1,6 @@
 # Phase 13 — Browser control (Claude-in-Chrome parity)
 
-Status: DRAFT (2026-11-23). Goal: let a mahcode agent drive the user's **real Chromium
+Status: Units 1–4 delivered (2026-11-23); user guide `docs/guides/browser.md`. Goal: let a mahcode agent drive the user's **real Chromium
 browser** (their tabs, their sign-ins) with the same tool surface as Claude in Chrome, so
 prompts and skills written for Claude in Chrome work unchanged.
 
@@ -32,12 +32,17 @@ agent tool call ─► mahcode daemon (BrowserBridge) ─► Unix socket ~/.conf
 ```
 
 - **Native host is the mahcode binary itself** (`mahcode browser host`, like `claude --chrome-native-host`): no Node runtime needed.
+- **Optional module** (user decision 2026-11-23): everything lives in `crates/mahcode-browser`
+  (Rust + `extension/`), compiled in only with the `browser` cargo feature of
+  `mahcode-server` / `mahcode-cli` (`MAHCODE_FEATURES=browser ./scripts/daemon.sh build`).
 - **Tools are native Rust tools** registered by the daemon (not an external MCP), so they work for every session, subagent, the TUI, web UI and the iOS app (the daemon on the Mac drives the Mac's Chrome).
 - **Extension** is plain JS, no build step, fixed `key` in `manifest.json` → stable extension ID for `allowed_origins`. Loaded unpacked from the repo (store publishing later, optional).
 - Multiple browsers (Chrome, Brave, Arc, Edge…) may connect; `list_connected_browsers` / `select_browser` pick one.
 
-### Tool surface (Claude-in-Chrome names and params)
+### Tool surface (Claude-in-Chrome params, `browser_` prefixed names)
 
+Agent names are `browser_<name>` (e.g. `browser_navigate`) so `find`/`computer` are not
+mistaken for workspace tools; the extension protocol uses the Claude-in-Chrome names:
 `tabs_context_mcp`, `tabs_create_mcp`, `tabs_close_mcp`, `navigate`, `computer`
 (click variants, type, key, scroll, scroll_to, hover, drag, wait, screenshot, zoom),
 `read_page` (a11y outline with `ref_N`), `find`, `form_input`, `get_page_text`,

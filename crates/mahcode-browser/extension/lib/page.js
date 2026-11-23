@@ -1,0 +1,32 @@
+// Calls into the page agent (content/agent.js) of a tab's main frame.
+
+export async function pageCall(tabId, fn, args = {}) {
+  let results;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["content/agent.js"] });
+    results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (name, input) => {
+        try {
+          return { ok: globalThis.__mahcode[name](input) };
+        } catch (error) {
+          return { error: error && error.message ? error.message : String(error) };
+        }
+      },
+      args: [fn, args],
+    });
+  } catch (error) {
+    throw new Error(`Cannot read this page (${error.message || error}). Browser pages such as chrome:// and the Web Store cannot be automated.`);
+  }
+  const outcome = results && results[0] && results[0].result;
+  if (!outcome) throw new Error("The page did not answer (it may be navigating). Try again.");
+  if (outcome.error) throw new Error(outcome.error);
+  return outcome.ok;
+}
+
+/** Best effort: the "controlled by mahcode" badge. */
+export async function markControlled(tabId) {
+  try {
+    await pageCall(tabId, "showControlled");
+  } catch {}
+}

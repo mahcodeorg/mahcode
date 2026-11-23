@@ -592,11 +592,8 @@ impl SessionRunner {
                     .iter()
                     .enumerate()
                     .map(|(index, call)| {
-                        let result = results[index].take().unwrap_or_else(|| ToolResult {
-                            call_id: call.id.clone(),
-                            output: "interrupted by user steering".into(),
-                            is_error: true,
-                            images: Vec::new(),
+                        let result = results[index].take().unwrap_or_else(|| {
+                            ToolResult::error(call.id.clone(), "interrupted by user steering")
                         });
                         (call.clone(), result)
                     })
@@ -930,12 +927,7 @@ impl SessionRunner {
                 let tool_res = match exec_result {
                     Ok(result) => result,
                     Err(ToolError::Cancelled) => return Err(AgentError::Cancelled),
-                    Err(error) => ToolResult {
-                        call_id: call.id.clone(),
-                        output: error.to_string(),
-                        is_error: true,
-                        images: Vec::new(),
-                    },
+                    Err(error) => ToolResult::error(call.id.clone(), error.to_string()),
                 };
                 if let Ok(mut lock) = results.lock() {
                     lock[index] = Some(tool_res);

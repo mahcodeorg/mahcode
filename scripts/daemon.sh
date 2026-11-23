@@ -103,13 +103,20 @@ build() {
     local alias_name="${1:-${BINARY_NAME:-${ALIAS_NAME:-mahcode}}}"
     local bin_dir="${2:-${BIN_DIR:-}}"
 
+    # Optional cargo features, e.g. MAHCODE_FEATURES=browser (local.env).
+    local feature_args=()
+    if [ -n "${MAHCODE_FEATURES:-}" ]; then
+        feature_args=(--features "$MAHCODE_FEATURES")
+        echo "==> Optional modules: $MAHCODE_FEATURES"
+    fi
+
     build_frontend
     echo "==> Building release binary..."
-    cargo build --release -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
+    cargo build --release -p mahcode-cli ${feature_args[@]+"${feature_args[@]}"} --manifest-path "$PROJECT_ROOT/Cargo.toml"
     echo "==> Building debug binary (so target/debug/mahcode is also fresh)..."
-    cargo build -p mahcode-cli --manifest-path "$PROJECT_ROOT/Cargo.toml"
+    cargo build -p mahcode-cli ${feature_args[@]+"${feature_args[@]}"} --manifest-path "$PROJECT_ROOT/Cargo.toml"
     echo "==> Installing to $CARGO_BIN..."
-    cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force
+    cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force ${feature_args[@]+"${feature_args[@]}"}
     sign_installed_binary
     refresh_agent_bundle
 
@@ -220,6 +227,7 @@ case "${1:-status}" in
         echo "  alias_name   Custom CLI/TUI command name (default: 'mahcode'; override via BINARY_NAME in .env)"
         echo "  bin_dir      Custom installation directory (auto-detects ~/.local/bin or ~/.bin)"
         echo "  BINARY_NAME  Override command name (e.g. 'mc', 'mac', 'none')"
+        echo "  MAHCODE_FEATURES  Optional modules to build in (comma-separated), e.g. 'browser'"
         echo "  PORT         Daemon HTTP port (default: 4040)"
         echo "  HOST         Daemon bind host (default: 127.0.0.1)"
         echo ""

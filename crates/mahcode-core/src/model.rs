@@ -174,6 +174,13 @@ pub struct ToolResult {
     pub images: Vec<ImageAttachment>,
 }
 
+impl ToolResult {
+    /// A text-only failed result.
+    pub fn error(call_id: impl Into<String>, output: impl Into<String>) -> Self {
+        Self { call_id: call_id.into(), output: output.into(), is_error: true, images: Vec::new() }
+    }
+}
+
 /// A base64-encoded image attached to a [`ToolResult`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageAttachment {

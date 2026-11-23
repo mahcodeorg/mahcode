@@ -1,0 +1,214 @@
+//! Agent-facing browser tools.
+//!
+//! Parameters match Claude in Chrome one-to-one; names carry a `browser_`
+//! prefix so `find`/`navigate`/`computer` are not mistaken for workspace
+//! tools. Most tools are thin relays executed by the extension; browser
+//! listing and selection run in the daemon.
+
+use std::sync::Arc;
+
+use mahcode_core::model::ImageAttachment;
+use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::ToolResult;
+use serde_json::{Value, json};
+
+use crate::bridge::{BridgeError, BrowserBridge};
+use crate::protocol::BrowserResult;
+
+mod schemas;
+pub use schemas::RELAY_TOOLS;
+
+/// A tool executed by the extension.
+pub struct RelayTool {
+    name: String,
+    /// Tool name in the extension protocol (Claude-in-Chrome name).
+    remote: &'static str,
+    description: &'static str,
+    schema: Value,
+    bridge: Arc<BrowserBridge>,
+}
+
+impl AsyncTool for RelayTool {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn description(&self) -> &str {
+        self.description
+    }
+    fn parameters_schema(&self) -> Value {
+        self.schema.clone()
+    }
+    fn execute<'a>(
+        &'a self,
+        ctx: &'a ToolContext,
+        call_id: &'a str,
+        params: Value,
+    ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
+        Box::pin(async move {
+            if ctx.is_cancelled() {
+                return Err(ToolError::Cancelled);
+            }
+            let session = ctx.session_id.to_string();
+            let reply = self
+                .bridge
+                .call(&session, self.remote, params, Arc::clone(&ctx.cancellation_flag))
+                .await;
+            match reply {
+                Ok(result) => Ok(to_tool_result(call_id, result)),
+                Err(BridgeError::Cancelled) => Err(ToolError::Cancelled),
+                Err(error) => Ok(error_result(call_id, error.to_string())),
+            }
+        })
+    }
+}
+
+/// `browser_list`: connected browsers.
+pub struct ListBrowsersTool(Arc<BrowserBridge>);
+/// `browser_select`: pin this session to one browser.
+pub struct SelectBrowserTool(Arc<BrowserBridge>);
+
+impl AsyncTool for ListBrowsersTool {
+    fn name(&self) -> &str {
+        "browser_list"
+    }
+    fn description(&self) -> &str {
+        "List the browsers connected through the mahcode extension (name, version, pid). \
+         The newest one is used unless browser_select picked another."
+    }
+    fn parameters_schema(&self) -> Value {
+        json!({"type": "object", "properties": {}})
+    }
+    fn execute<'a>(
+        &'a self,
+        ctx: &'a ToolContext,
+        call_id: &'a str,
+        _params: Value,
+    ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
+        Box::pin(async move {
+            let browsers = self.0.browsers().await;
+            if browsers.is_empty() {
+                return Ok(error_result(call_id, BridgeError::NoBrowser.to_string()));
+            }
+            let active = self.0.target(&ctx.session_id.to_string()).await.ok();
+            let lines: Vec<String> = browsers
+                .iter()
+                .map(|b| {
+                    let marker = if active.as_ref().is_some_and(|a| a.info.pid == b.info.pid) {
+                        " (active)"
+                    } else {
+                        ""
+                    };
+                    format!("pid {}: {} {}{marker}", b.info.pid, b.info.name, b.info.version)
+                })
+                .collect();
+            Ok(text_result(call_id, lines.join("\n")))
+        })
+    }
+}
+
+impl AsyncTool for SelectBrowserTool {
+    fn name(&self) -> &str {
+        "browser_select"
+    }
+    fn description(&self) -> &str {
+        "Use the browser with this pid (from browser_list) for the rest of the session."
+    }
+    fn parameters_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {"pid": {"type": "integer", "description": "Browser pid from browser_list."}},
+            "required": ["pid"]
+        })
+    }
+    fn execute<'a>(
+        &'a self,
+        ctx: &'a ToolContext,
+        call_id: &'a str,
+        params: Value,
+    ) -> BoxFuture<'a, Result<ToolResult, ToolError>> {
+        Box::pin(async move {
+            let Some(pid) = params.get("pid").and_then(Value::as_u64) else {
+                return Err(ToolError::InvalidArguments("pid must be an integer".into()));
+            };
+            let session = ctx.session_id.to_string();
+            match self.0.select(&session, pid as u32).await {
+                Ok(b) => Ok(text_result(call_id, format!("Using {} {} (pid {}).", b.info.name, b.info.version, pid))),
+                Err(error) => Ok(error_result(call_id, error.to_string())),
+            }
+        })
+    }
+}
+
+/// Every browser tool over `bridge`.
+pub fn browser_tools(bridge: Arc<BrowserBridge>) -> Vec<Arc<dyn AsyncTool>> {
+    let mut tools: Vec<Arc<dyn AsyncTool>> = RELAY_TOOLS
+        .iter()
+        .map(|spec| {
+            Arc::new(RelayTool {
+                name: format!("browser_{}", spec.name),
+                remote: spec.remote,
+                description: spec.description,
+                schema: (spec.schema)(),
+                bridge: Arc::clone(&bridge),
+            }) as Arc<dyn AsyncTool>
+        })
+        .collect();
+    tools.push(Arc::new(ListBrowsersTool(Arc::clone(&bridge))));
+    tools.push(Arc::new(SelectBrowserTool(bridge)));
+    tools
+}
+
+/// Add the browser tools to `registry` when browser control is set up.
+pub fn register(registry: &mut mahcode_core::tool::ToolRegistry) {
+    if !browser_tools_enabled(&mahcode_agent::discovery::mahcode_config_dir()) {
+        return;
+    }
+    for tool in browser_tools(BrowserBridge::global()) {
+        registry.register(tool);
+    }
+}
+
+/// Browser tools are offered once `mahcode browser install` (or a host) has
+/// created the socket directory, so machines without the extension do not
+/// pay their schema tokens.
+pub fn browser_tools_enabled(config_dir: &std::path::Path) -> bool {
+    crate::protocol::socket_dir(config_dir).is_dir()
+}
+
+/// MCP-shaped extension output → [`ToolResult`].
+pub fn to_tool_result(call_id: &str, result: BrowserResult) -> ToolResult {
+    let mut text = Vec::new();
+    let mut images = Vec::new();
+    for item in result.content {
+        match item.get("type").and_then(Value::as_str) {
+            Some("image") => {
+                let (Some(data), Some(mime)) = (
+                    item.get("data").and_then(Value::as_str),
+                    item.get("mimeType").and_then(Value::as_str),
+                ) else {
+                    continue;
+                };
+                images.push(ImageAttachment { media_type: mime.to_owned(), data: data.to_owned() });
+            }
+            _ => {
+                if let Some(t) = item.get("text").and_then(Value::as_str) {
+                    text.push(t.to_owned());
+                }
+            }
+        }
+    }
+    ToolResult {
+        call_id: call_id.to_owned(),
+        output: text.join("\n"),
+        is_error: result.is_error,
+        images,
+    }
+}
+
+fn text_result(call_id: &str, output: String) -> ToolResult {
+    ToolResult { call_id: call_id.to_owned(), output, is_error: false, images: Vec::new() }
+}
+
+fn error_result(call_id: &str, output: String) -> ToolResult {
+    ToolResult { call_id: call_id.to_owned(), output, is_error: true, images: Vec::new() }
+}

@@ -402,3 +402,17 @@ Every completed unit must pass before commit:
 - MCP client: `image` content items become attachments (text keeps an `[image <mime> attached]` marker), so image-returning MCP servers (browser MCPs etc.) now reach the model.
 - Tests: `mahcode-provider/src/{image_policy,tool_images}_tests.rs`, MCP `keeps_image_content_as_attachments`.
 - Gates: `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## 2026-11-23 — Browser control module (Phase 13 Units 2–4)
+
+- New optional crate `crates/mahcode-browser` (unix only), compiled in only with the `browser` cargo feature (`mahcode-server/browser`, `mahcode-cli/browser`; `MAHCODE_FEATURES=browser` in `scripts/daemon.sh build|deploy`). Default builds are unchanged. Guide: `docs/guides/browser.md`.
+- `protocol.rs`: native messaging framing (4-byte LE), socket NDJSON request/reply types, host name `dev.mahcode.browser`, fixed extension id `bojpmkekkpnccfmlfnmjbomceikioike` (private key: `~/.config/mahcode/secrets/browser-extension-key.pem`, only needed for store packing).
+- `host.rs`: `mahcode browser host` / Chrome launch (`<binary> chrome-extension://…/`, routed in `main` before clap/tracing so stdout carries frames only). Listens on `~/.config/mahcode/browser/<pid>.sock` (0600 in 0700 dir), rewrites request ids per client, removes the socket on exit.
+- `bridge.rs`: daemon side; discovers sockets, drops stale ones, per-session `browser_select`, 120 s call timeout, cancellation via the tool context flag.
+- `tools.rs` + `tools/schemas.rs`: 15 relay tools (`browser_*`, Claude-in-Chrome parameters) + `browser_list` / `browser_select`; registered for parent and child agents only when `~/.config/mahcode/browser` exists (created by `mahcode browser install`).
+- `install.rs` / `extension.rs`: host manifests for Chrome/Chromium/Brave/Edge/Arc/Vivaldi/Opera (macOS) and Linux equivalents; extension embedded with rust-embed and unpacked to `~/.config/mahcode/browser-extension`. CLI: `mahcode browser install|uninstall|doctor|host`.
+- `extension/` (MV3, no build step): `background.js` (native port, reconnect with backoff + alarm), `lib/tabs.js` (one tab group per session), `lib/cdp.js` (chrome.debugger input, console/network buffers, screenshots captured at device resolution and resized with OffscreenCanvas to CSS px, long edge ≤ 1568), `lib/keys.js` (chords, macOS editing commands), `lib/tools.js`, `content/agent.js` (a11y outline with stable `ref_N`, shadow DOM + same-origin iframes, find, form_input with redaction, page text, badge in a closed shadow root), popup with status/reconnect.
+- `ToolResult::error(call_id, output)` helper (kept `runner.rs` under the 1,000-line cap).
+- Live check (2026-11-23, Chrome 157 isolated profile, extension loaded via CDP `Extensions.loadUnpacked`): doctor → connected/responds; tabs_context, navigate, screenshot (1200×818 on a 2× screen), zoom, read_page, find, coordinate and ref clicks, type, `cmd+a Backspace`, form_input (radio/checkbox/email), javascript, console, network (from first request), batch — all as expected.
+- Gates: `cargo test --workspace` + `cargo test --features mahcode-cli/browser,mahcode-server/browser` all pass; clippy `-D warnings` clean with and without the feature.
+- Open: Stop button in the page overlay (needs a host→daemon cancel path); `gif_creator`/`upload_image`; end-to-end agent turn through the daemon not yet run.

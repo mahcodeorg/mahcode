@@ -100,6 +100,8 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
         }
         Commands::Relay { action } => crate::relay_cmd::handle_relay(action, config).await,
         Commands::Server { action } => crate::service::cmd::handle_server(action, config).await,
+        #[cfg(all(unix, feature = "browser"))]
+        Commands::Browser { action } => crate::browser_cmd::handle_browser(action).await,
     }
 }
 
