@@ -609,13 +609,10 @@ impl SessionRunner {
                     output: Some(result.output.clone()),
                 });
             }
-            for (call, result) in tool_results {
-                self.record_message(Message::tool(
-                    self.session.id,
-                    &call.id,
-                    &result.output,
-                    result.is_error,
-                ));
+            for (call, mut result) in tool_results {
+                // Keep images (browser screenshots) on the recorded message.
+                result.call_id = call.id;
+                self.record_message(Message::from_tool_result(self.session.id, result));
             }
 
             if let Some(steer_input) = steer_interrupted {

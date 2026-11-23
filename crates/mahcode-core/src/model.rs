@@ -333,6 +333,13 @@ impl Message {
         }
     }
 
+    /// A tool message carrying a full [`ToolResult`], images included.
+    pub fn from_tool_result(session_id: SessionId, result: ToolResult) -> Self {
+        let mut message = Self::tool(session_id, result.call_id.clone(), result.output.clone(), result.is_error);
+        message.tool_results[0].images = result.images;
+        message
+    }
+
     /// Attach a reasoning trace to this message.
     ///
     /// Replaces any previously attached trace.

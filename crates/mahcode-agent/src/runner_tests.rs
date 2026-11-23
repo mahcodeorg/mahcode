@@ -27,6 +27,8 @@ use tempfile::TempDir;
 mod runner_cancellation_tests;
 #[path = "runner_compaction_tests.rs"]
 mod runner_compaction_tests;
+#[path = "runner_image_tests.rs"]
+mod runner_image_tests;
 #[path = "runner_retry_tests.rs"]
 mod runner_retry_tests;
 
