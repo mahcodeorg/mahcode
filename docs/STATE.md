@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 12 — Unit 12.36 delivered (2026-11-22). Mobile bottom sheets (model picker, session overview/telemetry, all `Sheet` dialogs) close on swipe-down: pull down while the content is scrolled to the top drags the sheet, release past 25% (≤140px) or a fast flick dismisses, otherwise it springs back; backdrop fades with the drag; grab handle shown. Logic in `lib/swipeDismiss.ts` (tested), hook `components/ui/useSwipeDismiss.ts`.
-**Working tree:** clean on `main` (Phase 12 Unit 36).
-**Latest gates (2026-11-22):** `cargo check --workspace` clean · `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` zero warnings · all touched `.rs` files < 1,000 lines · frontend tsc + vitest 662/662 + build pass.
+**Current Status:** Phase 13 — Unit 8 delivered (2026-11-23). The Codex CLI's nonfatal unknown managed-feature warning is filtered from assistant prose; the actual `agent_message` is displayed separately, while unrelated item diagnostics remain visible.
+**Working tree:** clean on `main` (Phase 13 Unit 8).
+**Latest gates (2026-11-23, Unit 8):** `cargo check --workspace` clean · `cargo clippy --workspace -- -D warnings` clean · `git diff --check` clean · tracked Rust files under 1,000 lines. Tests were not run.
 **Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
@@ -441,3 +441,9 @@ Every completed unit must pass before commit:
 - Docs: `[browser]` config, masking, "Security & threat model" in `docs/guides/browser.md`.
 - Gates: tests 2190 passed with the browser feature / 2189 without · clippy `-D warnings` clean both ways · JS `node --check` clean · largest .rs 999 lines.
 - Manual step: reinstall/reload the extension (`mahcode browser install`, reload in chrome://extensions) so `tab_url` exists; until then domain-policy calls are refused.
+
+## 2026-11-23 — Keep Codex diagnostics out of assistant prose (Phase 13 Unit 8)
+
+- `mahcode-server/src/codex_stream.rs`: suppress only item-level Codex diagnostics beginning with `Ignoring unknown features requirement` (with or without backticks around `features`). These nonfatal managed-feature warnings no longer prefix or merge with the assistant's completed `agent_message`.
+- Other item-level errors retain the existing visible diagnostic, and top-level `turn.failed` handling is unchanged.
+- Verification: workspace `cargo check`, workspace Clippy with warnings denied, `git diff --check`, and the tracked Rust source line-cap check passed. Tests were not run.

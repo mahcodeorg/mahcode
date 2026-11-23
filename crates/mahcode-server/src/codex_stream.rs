@@ -136,9 +136,20 @@ fn parse_item(phase: &str, item: &Value) -> Vec<ExternalEngineEvent> {
         "agent_message" if phase == "item.completed" => text_event(item, false),
         "reasoning" if phase == "item.completed" => text_event(item, true),
         "collab_tool_call" => crate::codex_collab::parse_collab(phase, item),
-        "error" => vec![ExternalEngineEvent::ContentDelta {
-            delta: format!("\n\n> Codex: {}\n", str_field(item, "message").unwrap_or("error")),
-        }],
+        // This nonfatal CLI warning is diagnostic, not assistant prose. Accept
+        // both spellings because Codex versions differ on quoting `features`.
+        "error" => {
+            let message = str_field(item, "message").unwrap_or("error");
+            if message.starts_with("Ignoring unknown features requirement")
+                || message.starts_with("Ignoring unknown `features` requirement")
+            {
+                Vec::new()
+            } else {
+                vec![ExternalEngineEvent::ContentDelta {
+                    delta: format!("\n\n> Codex: {message}\n"),
+                }]
+            }
+        }
         _ => {
             let Some((tool_name, parameters)) = tool_of(item) else {
                 return Vec::new();
