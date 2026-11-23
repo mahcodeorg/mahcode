@@ -100,6 +100,7 @@ impl AsyncTool for PatchTool {
                         call_id: call_id.to_string(),
                         output: error.to_string(),
                         is_error: true,
+                        images: Vec::new(),
                     });
                 }
             };
@@ -111,6 +112,7 @@ impl AsyncTool for PatchTool {
                         call_id: call_id.to_string(),
                         output: msg,
                         is_error: true,
+                        images: Vec::new(),
                     });
                 }
             };
@@ -133,6 +135,7 @@ impl AsyncTool for PatchTool {
                         call_id: call_id.to_string(),
                         output: msg,
                         is_error: true,
+                        images: Vec::new(),
                     });
                 }
             };
@@ -147,6 +150,7 @@ impl AsyncTool for PatchTool {
                 call_id: call_id.to_string(),
                 output: format!("Successfully applied patch to {}", args.path),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

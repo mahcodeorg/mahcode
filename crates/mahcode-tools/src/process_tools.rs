@@ -83,6 +83,7 @@ fn ok(call_id: &str, output: String) -> ToolResult {
         call_id: call_id.to_string(),
         output,
         is_error: false,
+        images: Vec::new(),
     }
 }
 

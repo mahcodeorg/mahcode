@@ -285,6 +285,7 @@ impl AsyncTool for TodoTool {
                 call_id: call_id.to_string(),
                 output,
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

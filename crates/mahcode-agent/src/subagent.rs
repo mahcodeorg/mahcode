@@ -583,6 +583,7 @@ impl SubagentTool {
                 call_id: call_id.to_string(),
                 output: final_message.content,
                 is_error: false,
+                images: Vec::new(),
             }),
             Ok(crate::runner::TurnResult::QuestionAsked { .. }) => Err(ToolError::ExecutionFailed(
                 "subagent requested an interactive question".to_string(),
@@ -759,6 +760,7 @@ impl SubagentTool {
             call_id: call_id.to_string(),
             output: status.to_string(),
             is_error: false,
+            images: Vec::new(),
         })
     }
 }

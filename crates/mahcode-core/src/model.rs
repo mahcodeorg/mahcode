@@ -166,6 +166,28 @@ pub struct ToolResult {
     pub output: String,
     /// `true` when the tool invocation failed.
     pub is_error: bool,
+    /// Images returned alongside the text output (e.g. browser screenshots).
+    ///
+    /// Providers that support multimodal tool results forward these to the
+    /// model; older transcripts deserialize with an empty list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ImageAttachment>,
+}
+
+/// A base64-encoded image attached to a [`ToolResult`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageAttachment {
+    /// MIME type, e.g. `"image/png"` or `"image/jpeg"`.
+    pub media_type: String,
+    /// Standard (padded) base64 payload without a `data:` prefix.
+    pub data: String,
+}
+
+impl ImageAttachment {
+    /// The image as a `data:` URL, as OpenAI-style APIs expect.
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.media_type, self.data)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -296,6 +318,7 @@ impl Message {
                 call_id,
                 output: content,
                 is_error,
+                images: Vec::new(),
             }],
             thinking: None,
             token_usage: None,

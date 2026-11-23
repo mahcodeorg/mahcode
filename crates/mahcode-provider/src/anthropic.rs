@@ -146,11 +146,13 @@ impl AnthropicProvider {
             .join("\n\n");
         let system = (!system_text.is_empty()).then_some(system_text);
 
+        let with_images = crate::image_policy::image_message_indices(&req.messages);
         let messages: Vec<AnthropicMessage> = req
             .messages
             .iter()
-            .filter(|m| m.role != Role::System)
-            .map(AnthropicMessage::from_core)
+            .enumerate()
+            .filter(|(_, m)| m.role != Role::System)
+            .map(|(index, m)| AnthropicMessage::from_core(m, with_images.contains(&index)))
             .collect();
 
         let tools = (!req.tools.is_empty()).then(|| {
@@ -303,10 +305,36 @@ enum ContentBlock {
     #[serde(rename = "tool_result")]
     ToolResult {
         tool_use_id: String,
-        content: String,
+        content: ToolResultContent,
         #[serde(skip_serializing_if = "is_false")]
         is_error: bool,
     },
+}
+
+/// `tool_result.content`: a plain string, or text + image blocks when the
+/// tool returned images (e.g. a browser screenshot).
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ToolResultContent {
+    Text(String),
+    Blocks(Vec<ToolResultBlock>),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type")]
+enum ToolResultBlock {
+    #[serde(rename = "text")]
+    Text { text: String },
+    #[serde(rename = "image")]
+    Image { source: ImageSource },
+}
+
+#[derive(Serialize)]
+struct ImageSource {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    media_type: String,
+    data: String,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -315,7 +343,7 @@ fn is_false(value: &bool) -> bool {
 
 impl AnthropicMessage {
     /// Convert a core [`Message`] into an Anthropic message.
-    fn from_core(message: &Message) -> Self {
+    fn from_core(message: &Message, include_images: bool) -> Self {
         let role = match message.role {
             Role::User | Role::Tool => "user",
             Role::Assistant => "assistant",
@@ -323,7 +351,7 @@ impl AnthropicMessage {
         };
 
         let content = match message.role {
-            Role::Tool => AnthropicContent::Blocks(tool_result_blocks(message)),
+            Role::Tool => AnthropicContent::Blocks(tool_result_blocks(message, include_images)),
             Role::Assistant => {
                 let mut blocks = Vec::new();
                 if !message.content.is_empty() {
@@ -352,7 +380,7 @@ impl AnthropicMessage {
 
 /// Turn a tool [`Message`] into content blocks: text (if any) plus one
 /// `tool_result` block per recorded result.
-fn tool_result_blocks(message: &Message) -> Vec<ContentBlock> {
+fn tool_result_blocks(message: &Message, include_images: bool) -> Vec<ContentBlock> {
     let mut blocks = Vec::new();
     if !message.content.is_empty() {
         blocks.push(ContentBlock::Text {
@@ -360,9 +388,27 @@ fn tool_result_blocks(message: &Message) -> Vec<ContentBlock> {
         });
     }
     for result in &message.tool_results {
+        let content = if result.images.is_empty() || !include_images {
+            ToolResultContent::Text(result.output.clone())
+        } else {
+            let mut parts = Vec::with_capacity(result.images.len() + 1);
+            if !result.output.is_empty() {
+                parts.push(ToolResultBlock::Text {
+                    text: result.output.clone(),
+                });
+            }
+            parts.extend(result.images.iter().map(|image| ToolResultBlock::Image {
+                source: ImageSource {
+                    kind: "base64",
+                    media_type: image.media_type.clone(),
+                    data: image.data.clone(),
+                },
+            }));
+            ToolResultContent::Blocks(parts)
+        };
         blocks.push(ContentBlock::ToolResult {
             tool_use_id: result.call_id.clone(),
-            content: result.output.clone(),
+            content,
             is_error: result.is_error,
         });
     }

@@ -109,6 +109,7 @@ impl AsyncTool for WatchdogActionTool {
                 call_id: call_id.to_string(),
                 output: "Watchdog action queued for coordinator validation.".to_string(),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

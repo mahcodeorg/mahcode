@@ -179,6 +179,7 @@ fn result(call_id: &str, output: String, is_error: bool) -> ToolResult {
         call_id: call_id.to_string(),
         output,
         is_error,
+        images: Vec::new(),
     }
 }
 

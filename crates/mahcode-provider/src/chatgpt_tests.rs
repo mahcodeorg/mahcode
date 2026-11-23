@@ -67,6 +67,7 @@ fn request_maps_history_tool_calls_and_results() {
         call_id: "call-test".into(),
         output: "contents".into(),
         is_error: false,
+        images: Vec::new(),
     });
     let body = ChatGptProvider::build_request_body(&CompletionRequest::new(
         "slug",

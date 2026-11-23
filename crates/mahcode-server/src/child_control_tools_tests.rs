@@ -155,6 +155,7 @@ async fn inspection_caps_serialized_bytes_and_marks_truncated_fields() {
         call_id: "large-call".into(),
         output: "result".repeat(20_000),
         is_error: false,
+        images: Vec::new(),
     });
     history.push(oversized);
 

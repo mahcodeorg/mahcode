@@ -109,11 +109,13 @@ impl GeminiProvider {
                 }],
             });
 
+        let with_images = crate::image_policy::image_message_indices(&req.messages);
         let contents: Vec<Content> = req
             .messages
             .iter()
-            .filter(|m| m.role != Role::System)
-            .map(content_from_core)
+            .enumerate()
+            .filter(|(_, m)| m.role != Role::System)
+            .map(|(index, m)| content_from_core(m, with_images.contains(&index)))
             .collect();
 
         let generation_config = match (
@@ -250,6 +252,18 @@ enum Part {
         #[serde(rename = "functionCall")]
         function_call: FunctionCallPayload,
     },
+    InlineData {
+        #[serde(rename = "inlineData")]
+        inline_data: InlineDataPayload,
+    },
+}
+
+/// Base64 media carried inline: `{"inlineData": {"mimeType", "data"}}`.
+#[derive(Serialize)]
+struct InlineDataPayload {
+    #[serde(rename = "mimeType")]
+    mime_type: String,
+    data: String,
 }
 
 /// A function call carried in an assistant message part.
@@ -306,7 +320,7 @@ struct SystemInstruction {
 /// Gemini only knows the `user` and `model` roles, so `user` and `tool`
 /// messages are emitted as `user`, and assistant messages as `model`.
 /// Assistant tool calls become `functionCall` parts.
-fn content_from_core(message: &Message) -> Content {
+fn content_from_core(message: &Message, include_images: bool) -> Content {
     let role = match message.role {
         Role::User | Role::Tool => "user",
         Role::Assistant => "model",
@@ -319,6 +333,16 @@ fn content_from_core(message: &Message) -> Content {
         parts.push(Part::Text {
             text: message.content.clone(),
         });
+    }
+    if include_images {
+        for image in message.tool_results.iter().flat_map(|r| &r.images) {
+            parts.push(Part::InlineData {
+                inline_data: InlineDataPayload {
+                    mime_type: image.media_type.clone(),
+                    data: image.data.clone(),
+                },
+            });
+        }
     }
     for tool_call in &message.tool_calls {
         parts.push(Part::FunctionCall {

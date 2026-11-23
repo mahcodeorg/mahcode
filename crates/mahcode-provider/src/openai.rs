@@ -137,15 +137,28 @@ impl OpenAiProvider {
         // has already completed its response, reserving heavy image_url data only for
         // the active/latest user turn to save context window tokens and bandwidth.
         let last_user_idx = req.messages.iter().rposition(|m| m.role == Role::User);
-        let messages: Vec<ChatMessage> = req
-            .messages
-            .iter()
-            .enumerate()
-            .map(|(idx, m)| {
-                let include_images = Some(idx) == last_user_idx;
-                ChatMessage::from_core_with_image_policy(m, include_images)
-            })
-            .collect();
+        let tool_images = crate::image_policy::image_message_indices(&req.messages);
+        let mut messages: Vec<ChatMessage> = Vec::with_capacity(req.messages.len());
+        let mut pending_images: Vec<ChatContentPart> = Vec::new();
+        for (idx, m) in req.messages.iter().enumerate() {
+            // Tool-role content must be text, so images returned by a run of
+            // tool calls follow it as one user message.
+            if m.role != Role::Tool && !pending_images.is_empty() {
+                messages.push(ChatMessage::tool_images(std::mem::take(&mut pending_images)));
+            }
+            let include_images = Some(idx) == last_user_idx;
+            messages.push(ChatMessage::from_core_with_image_policy(m, include_images));
+            if m.role == Role::Tool && tool_images.contains(&idx) {
+                pending_images.extend(m.tool_results.iter().flat_map(|r| &r.images).map(|image| {
+                    ChatContentPart::ImageUrl {
+                        image_url: ImageUrlObject { url: image.data_url() },
+                    }
+                }));
+            }
+        }
+        if !pending_images.is_empty() {
+            messages.push(ChatMessage::tool_images(pending_images));
+        }
 
         let tools: Vec<ChatTool> = req
             .tools
@@ -394,6 +407,20 @@ pub(crate) fn find_image_files_in_text(text: &str) -> Vec<std::path::PathBuf> {
 }
 
 impl ChatMessage {
+    /// A user message carrying the images returned by preceding tool calls.
+    fn tool_images(images: Vec<ChatContentPart>) -> Self {
+        let mut parts = vec![ChatContentPart::Text {
+            text: "Images returned by the tool calls above:".to_string(),
+        }];
+        parts.extend(images);
+        Self {
+            role: "user".to_string(),
+            content: ChatContent::Parts(parts),
+            tool_call_id: None,
+            tool_calls: None,
+        }
+    }
+
     #[allow(dead_code)]
     fn from_core(message: &Message) -> Self {
         Self::from_core_with_image_policy(message, true)

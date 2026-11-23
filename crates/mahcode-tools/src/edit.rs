@@ -112,6 +112,7 @@ impl AsyncTool for EditTool {
                     call_id: call_id.to_string(),
                     output: format!("Error: file not found: {}", args.path),
                     is_error: true,
+                    images: Vec::new(),
                 });
             }
 
@@ -127,6 +128,7 @@ impl AsyncTool for EditTool {
                         args.path
                     ),
                     is_error: true,
+                    images: Vec::new(),
                 });
             }
 
@@ -140,6 +142,7 @@ impl AsyncTool for EditTool {
                         args.path
                     ),
                     is_error: true,
+                    images: Vec::new(),
                 });
             }
 
@@ -151,6 +154,7 @@ impl AsyncTool for EditTool {
                         count, args.path
                     ),
                     is_error: true,
+                    images: Vec::new(),
                 });
             }
 
@@ -169,6 +173,7 @@ impl AsyncTool for EditTool {
                     count, args.path
                 ),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

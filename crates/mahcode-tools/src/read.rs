@@ -134,6 +134,7 @@ impl AsyncTool for ReadTool {
                             args.path
                         ),
                         is_error: true,
+                        images: Vec::new(),
                     });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -141,6 +142,7 @@ impl AsyncTool for ReadTool {
                         call_id: call_id.to_string(),
                         output: format!("Error: file or directory not found: {}", args.path),
                         is_error: true,
+                        images: Vec::new(),
                     });
                 }
                 Err(e) => {
@@ -155,6 +157,7 @@ impl AsyncTool for ReadTool {
                 call_id: call_id.to_string(),
                 output,
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

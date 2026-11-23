@@ -92,6 +92,7 @@ pub(super) async fn run_foreground_registered(
             call_id: call_id.to_string(),
             output,
             is_error: false,
+            images: Vec::new(),
         })
         .map_err(ToolError::ExecutionFailed)
 }
@@ -151,6 +152,7 @@ pub(super) fn spawn_background_registered(
         })
         .to_string(),
         is_error: false,
+        images: Vec::new(),
     })
 }
 

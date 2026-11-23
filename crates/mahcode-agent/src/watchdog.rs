@@ -164,6 +164,7 @@ impl WatchdogEvaluator {
                         call_id: call.id.clone(),
                         output: error.to_string(),
                         is_error: true,
+                        images: Vec::new(),
                     },
                 };
                 evaluation.actions_taken += 1;

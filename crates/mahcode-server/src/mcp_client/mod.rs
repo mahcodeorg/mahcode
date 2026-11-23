@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use config::{discover_configs, project_is_trusted};
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::model::ImageAttachment;
 use mahcode_core::{ToolDefinition, ToolResult};
 use serde_json::{Value, json};
 use tracing::{debug, warn};
@@ -177,6 +178,7 @@ impl AsyncTool for McpStatusTool {
                 call_id: call_id.to_owned(),
                 output,
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }
@@ -234,6 +236,7 @@ impl AsyncTool for McpRemoteTool {
                 call_id: call_id.to_owned(),
                 output: body,
                 is_error,
+                images: tool_images(&output),
             })
         })
     }
@@ -267,6 +270,11 @@ fn tool_output(result: &Value) -> String {
         .map(|item| {
             if let Some(text) = item.get("text").and_then(Value::as_str) {
                 text.to_owned()
+            } else if item.get("type").and_then(Value::as_str) == Some("image") {
+                format!(
+                    "[image {} attached]",
+                    item.get("mimeType").and_then(Value::as_str).unwrap_or("image")
+                )
             } else if let Some(resource) = item.get("resource") {
                 serde_json::to_string(resource).unwrap_or_else(|_| resource.to_string())
             } else {
@@ -282,6 +290,23 @@ fn tool_output(result: &Value) -> String {
         .join("\n")
 }
 
+/// MCP `image` content items (`{"type":"image","data","mimeType"}`).
+fn tool_images(result: &Value) -> Vec<ImageAttachment> {
+    let Some(content) = result.get("content").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    content
+        .iter()
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("image"))
+        .filter_map(|item| {
+            Some(ImageAttachment {
+                media_type: item.get("mimeType").and_then(Value::as_str)?.to_owned(),
+                data: item.get("data").and_then(Value::as_str)?.to_owned(),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "../mcp_client_tests.rs"]
 mod tests;
@@ -291,7 +316,7 @@ mod status_cache_tests;
 
 #[cfg(test)]
 mod helper_tests {
-    use super::{tool_name_segment, tool_output};
+    use super::{tool_images, tool_name_segment, tool_output};
     use serde_json::json;
 
     #[test]
@@ -309,5 +334,18 @@ mod helper_tests {
             tool_output(&json!({"content":[{"type":"text","text":"done"}]})),
             "done"
         );
+    }
+
+    #[test]
+    fn keeps_image_content_as_attachments() {
+        let result = json!({"content":[
+            {"type":"text","text":"shot"},
+            {"type":"image","data":"QUJD","mimeType":"image/png"}
+        ]});
+        assert_eq!(tool_output(&result), "shot\n[image image/png attached]");
+        let images = tool_images(&result);
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].media_type, "image/png");
+        assert_eq!(images[0].data, "QUJD");
     }
 }

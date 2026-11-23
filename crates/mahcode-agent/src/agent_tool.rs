@@ -155,6 +155,7 @@ impl AsyncTool for AgentTool {
                 }))
                 .unwrap_or_else(|_| "{\"agents\":[]}".to_string()),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

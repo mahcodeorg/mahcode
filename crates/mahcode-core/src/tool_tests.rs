@@ -56,6 +56,7 @@ impl AsyncTool for EchoTool {
                 call_id: call_id.to_string(),
                 output: text.to_string(),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

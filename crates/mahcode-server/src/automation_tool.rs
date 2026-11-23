@@ -227,6 +227,7 @@ impl AsyncTool for AutomationsTool {
                 call_id: call_id.to_string(),
                 output: serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string()),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

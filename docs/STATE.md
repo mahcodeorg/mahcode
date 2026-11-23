@@ -392,3 +392,13 @@ Every completed unit must pass before commit:
 - Child models with an effort suffix (`codex/gpt-6-luna#low`) pass the configured-model check when their base model is configured (before: "is not configured", and the parent silently retried on its own model).
 - Live check (2026-11-22): native `wirellm/main` parent → `spawn_agent(model="codex/gpt-6-luna#low")` → child `external_model=codex/gpt-6-luna#low`, `completed`, reply returned to the parent.
 - Open: foreground external children ignore parent cancellation until the engine turn ends; no live controls (`child_controls`) for them.
+
+## 2026-11-23 — Images in tool results (Phase 13 Unit 1)
+
+- Plan for browser control: `docs/plans/phase13-browser.md` (Claude-in-Chrome-compatible tools over own MV3 extension + `mahcode browser host` native messaging + daemon bridge).
+- `mahcode-core`: `ToolResult.images: Vec<ImageAttachment { media_type, data }>` (`serde(default)`, skipped when empty, so old transcripts and clients are unchanged). Images are not persisted to SQLite (tool-call rows keep the text only); they live in the turn's in-memory context.
+- `mahcode-provider/src/image_policy.rs`: only the newest `MAX_HISTORY_IMAGES = 3` image-bearing tool messages resend their images; older ones go as text.
+- Wire formats: Anthropic `tool_result.content` = `[text, image{source:base64}]`; Gemini `inlineData` parts; OpenAI chat-completions and ChatGPT Responses append one user message with `image_url` / `input_image` parts after the whole run of tool messages (tool-role content must stay text).
+- MCP client: `image` content items become attachments (text keeps an `[image <mime> attached]` marker), so image-returning MCP servers (browser MCPs etc.) now reach the model.
+- Tests: `mahcode-provider/src/{image_policy,tool_images}_tests.rs`, MCP `keeps_image_content_as_attachments`.
+- Gates: `cargo test --workspace` all pass · `cargo clippy --workspace --all-targets -- -D warnings` clean.

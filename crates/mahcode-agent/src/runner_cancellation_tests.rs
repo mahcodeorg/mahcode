@@ -99,6 +99,7 @@ async fn sequential_tool_loop_aborts_between_calls_on_cancellation() {
                     call_id: id,
                     output: "ok".into(),
                     is_error: false,
+                    images: Vec::new(),
                 })
             })
         }

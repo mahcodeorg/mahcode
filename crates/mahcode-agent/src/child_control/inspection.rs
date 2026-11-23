@@ -140,6 +140,7 @@ fn full_projection(message: &Message, text_limit: usize) -> ChildInspectionMessa
                 call_id: report.text(&result.call_id, bounded_text(&result.call_id, text_limit)),
                 output: report.text(&result.output, bounded_text(&result.output, text_limit)),
                 is_error: result.is_error,
+                images: Vec::new(),
             })
             .collect(),
         thinking: message

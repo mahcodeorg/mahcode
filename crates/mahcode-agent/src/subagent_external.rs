@@ -140,7 +140,7 @@ impl SubagentTool {
             summary: None,
         });
         match result {
-            Ok(output) => Ok(ToolResult { call_id: call_id.to_string(), output, is_error: false }),
+            Ok(output) => Ok(ToolResult { call_id: call_id.to_string(), output, is_error: false, images: Vec::new() }),
             Err(error) => Err(ToolError::ExecutionFailed(error)),
         }
     }
@@ -204,7 +204,7 @@ impl SubagentTool {
             "child_session_id": child_session_id.to_string(),
             "mode": "background",
         });
-        Ok(ToolResult { call_id: call_id.to_string(), output: status.to_string(), is_error: false })
+        Ok(ToolResult { call_id: call_id.to_string(), output: status.to_string(), is_error: false, images: Vec::new() })
     }
 }
 

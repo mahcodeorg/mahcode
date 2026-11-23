@@ -140,6 +140,7 @@ impl AsyncTool for WriteTool {
                     args.path
                 ),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

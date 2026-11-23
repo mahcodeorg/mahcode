@@ -596,6 +596,7 @@ impl SessionRunner {
                             call_id: call.id.clone(),
                             output: "interrupted by user steering".into(),
                             is_error: true,
+                            images: Vec::new(),
                         });
                         (call.clone(), result)
                     })
@@ -933,6 +934,7 @@ impl SessionRunner {
                         call_id: call.id.clone(),
                         output: error.to_string(),
                         is_error: true,
+                        images: Vec::new(),
                     },
                 };
                 if let Ok(mut lock) = results.lock() {

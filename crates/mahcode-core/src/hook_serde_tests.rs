@@ -62,6 +62,7 @@ fn hook_event_roundtrips_through_json() {
                 call_id: "call_1".to_string(),
                 output: "hi\n".to_string(),
                 is_error: false,
+                images: Vec::new(),
             },
         },
         HookEvent::WatchdogTick {

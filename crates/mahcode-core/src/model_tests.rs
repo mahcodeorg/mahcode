@@ -329,6 +329,7 @@ fn tool_result_serde_roundtrip() {
         call_id: "call-1".to_string(),
         output: "file contents".to_string(),
         is_error: false,
+        images: Vec::new(),
     };
     let json = serde_json::to_string(&result).unwrap();
     let back: ToolResult = serde_json::from_str(&json).unwrap();

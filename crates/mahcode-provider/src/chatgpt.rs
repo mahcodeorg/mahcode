@@ -47,7 +47,12 @@ impl ChatGptProvider {
     /// developer messages; unsupported sampling and output caps are omitted.
     pub fn build_request_body(req: &CompletionRequest) -> Value {
         let mut input = Vec::new();
-        for message in &req.messages {
+        let with_images = crate::image_policy::image_message_indices(&req.messages);
+        let mut pending_images: Vec<Value> = Vec::new();
+        for (index, message) in req.messages.iter().enumerate() {
+            if message.role != Role::Tool && !pending_images.is_empty() {
+                input.push(tool_images_message(std::mem::take(&mut pending_images)));
+            }
             match message.role {
                 Role::System => input.push(json!({"role":"developer", "content":message.content})),
                 Role::User => input.push(json!({"role":"user", "content":message.content})),
@@ -62,9 +67,17 @@ impl ChatGptProvider {
                 Role::Tool => {
                     for result in &message.tool_results {
                         input.push(json!({"type":"function_call_output", "call_id":result.call_id, "output":result.output}));
+                        if with_images.contains(&index) {
+                            pending_images.extend(result.images.iter().map(|image| {
+                                json!({"type":"input_image", "image_url": image.data_url()})
+                            }));
+                        }
                     }
                 }
             }
+        }
+        if !pending_images.is_empty() {
+            input.push(tool_images_message(pending_images));
         }
         let tools: Vec<ResponseTool> = req
             .tools
@@ -81,6 +94,14 @@ impl ChatGptProvider {
         }
         json!({"model":req.model, "input":input, "store":false, "stream":true})
     }
+}
+
+/// Images returned by tool calls travel in a user message right after the
+/// tool outputs, since `function_call_output` is text in every API version.
+fn tool_images_message(images: Vec<Value>) -> Value {
+    let mut content = vec![json!({"type":"input_text", "text":"Images returned by the tool calls above:"})];
+    content.extend(images);
+    json!({"role":"user", "content":content})
 }
 
 #[derive(Serialize)]

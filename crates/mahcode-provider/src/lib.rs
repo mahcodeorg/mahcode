@@ -19,6 +19,7 @@ pub mod chatgpt;
 pub mod chatgpt_auth;
 pub mod error;
 pub mod gemini;
+pub mod image_policy;
 pub mod model_catalog;
 pub mod model_registry;
 pub mod openai;
@@ -46,7 +47,11 @@ mod anthropic_tests;
 #[cfg(test)]
 mod gemini_tests;
 #[cfg(test)]
+mod image_policy_tests;
+#[cfg(test)]
 mod openai_tests;
+#[cfg(test)]
+mod tool_images_tests;
 #[cfg(test)]
 mod traits_tests;
 #[cfg(test)]

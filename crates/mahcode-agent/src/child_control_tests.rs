@@ -283,6 +283,7 @@ impl AsyncTool for EchoTool {
                 call_id: "call_once".into(),
                 output: "ok".into(),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }

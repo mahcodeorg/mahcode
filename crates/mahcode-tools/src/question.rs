@@ -148,6 +148,7 @@ impl AsyncTool for QuestionTool {
                     call_id: call_id.to_string(),
                     output: "Error: a question must provide at least 2 options.".to_string(),
                     is_error: true,
+                    images: Vec::new(),
                 });
             }
 
@@ -181,6 +182,7 @@ impl AsyncTool for QuestionTool {
                 call_id: call_id.to_string(),
                 output: lines.join("\n"),
                 is_error: false,
+                images: Vec::new(),
             })
         })
     }
