@@ -149,6 +149,15 @@ export function TelemetryPanel({
         <Section title="Context">
           <ContextMeter view={view} />
         </Section>
+        {data.quota?.snapshot?.available && data.quota.snapshot.groups.length > 0 && (
+          <Section title="Quotas">
+            <QuotaSection
+              provider={data.quota.provider ?? 'antigravity'}
+              snapshot={data.quota.snapshot}
+              stale={data.quota.stale}
+            />
+          </Section>
+        )}
         <Section title="Tokens" aside={<span className="text-[11px] text-faint">session total</span>}>
           <Row label="Input">{groupDigits(usage.input_tokens)}</Row>
           <Row label="Output">{groupDigits(usage.output_tokens)}</Row>
@@ -228,15 +237,6 @@ export function TelemetryPanel({
             </div>
           )}
         </Section>
-        {data.quota?.snapshot?.available && data.quota.snapshot.groups.length > 0 && (
-          <Section title="Quotas">
-            <QuotaSection
-              provider={data.quota.provider ?? 'antigravity'}
-              snapshot={data.quota.snapshot}
-              stale={data.quota.stale}
-            />
-          </Section>
-        )}
       </div>
     </div>
   );

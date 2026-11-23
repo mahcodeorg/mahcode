@@ -47,7 +47,7 @@ export function groupToolCards(cards: ToolCardState[]): ToolSegment[] {
  */
 export function QuietToolGroup({
   cards,
-  defaultOpen = false,
+  defaultOpen = true,
 }: {
   cards: ToolCardState[];
   defaultOpen?: boolean;

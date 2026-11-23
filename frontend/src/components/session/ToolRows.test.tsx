@@ -108,12 +108,17 @@ describe('quiet tool groups', () => {
     expect(html).toContain('border-danger/40');
   });
 
-  it('renders child quiet rows and shell quick-copy when expanded', () => {
-    const html = renderToStaticMarkup(<QuietToolGroup cards={[read, shell]} defaultOpen />);
+  it('renders child quiet rows and shell quick-copy unfolded by default', () => {
+    const html = renderToStaticMarkup(<QuietToolGroup cards={[read, shell]} />);
     expect(html).toContain('Executed 2 steps');
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('src/foo.rs');
     expect(html).toContain('aria-label="Copy command"');
+  });
+
+  it('can start collapsed when defaultOpen is false', () => {
+    const html = renderToStaticMarkup(<QuietToolGroup cards={[read, shell]} defaultOpen={false} />);
+    expect(html).toContain('aria-expanded="false"');
   });
 });
 
