@@ -48,6 +48,9 @@ mod tool_card_details;
 #[path = "tool_card_subagent.rs"]
 mod tool_card_subagent;
 
+#[path = "tool_card_browser.rs"]
+mod tool_card_browser;
+
 /// State for a tool card.
 #[derive(Clone, Debug)]
 pub struct ToolCardState {
@@ -57,6 +60,8 @@ pub struct ToolCardState {
     pub arguments: Value,
     /// Tool output, if any has been captured.
     pub output: Option<String>,
+    /// Images returned alongside the tool output (e.g. browser screenshots).
+    pub images: Vec<mahcode_core::ImageAttachment>,
     /// Whether the tool finished with an error.
     pub is_error: bool,
     /// Whether the tool has finished running (`true` once its
@@ -80,6 +85,7 @@ impl Default for ToolCardState {
             tool_name: String::new(),
             arguments: Value::Null,
             output: None,
+            images: Vec::new(),
             is_error: false,
             completed: false,
             is_expanded: false,
@@ -97,14 +103,7 @@ impl ToolCardState {
         Self {
             tool_name: "bash".to_string(),
             arguments: serde_json::json!({ "command": command.into() }),
-            output: None,
-            is_error: false,
-            completed: false,
-            is_expanded: false,
-            subagent_session_id: None,
-            subagent_model_id: None,
-            subagent_started_at: None,
-            subagent_elapsed: None,
+            ..Self::default()
         }
     }
 
@@ -113,14 +112,7 @@ impl ToolCardState {
         Self {
             tool_name: "read".to_string(),
             arguments: serde_json::json!({ "path": path.into() }),
-            output: None,
-            is_error: false,
-            completed: false,
-            is_expanded: false,
-            subagent_session_id: None,
-            subagent_model_id: None,
-            subagent_started_at: None,
-            subagent_elapsed: None,
+            ..Self::default()
         }
     }
 
@@ -129,14 +121,7 @@ impl ToolCardState {
         Self {
             tool_name: "write".to_string(),
             arguments: serde_json::json!({ "path": path.into() }),
-            output: None,
-            is_error: false,
-            completed: false,
-            is_expanded: false,
-            subagent_session_id: None,
-            subagent_model_id: None,
-            subagent_started_at: None,
-            subagent_elapsed: None,
+            ..Self::default()
         }
     }
 
@@ -145,14 +130,7 @@ impl ToolCardState {
         Self {
             tool_name: "edit".to_string(),
             arguments: serde_json::json!({ "path": path.into(), "patch": patch.into() }),
-            output: None,
-            is_error: false,
-            completed: false,
-            is_expanded: false,
-            subagent_session_id: None,
-            subagent_model_id: None,
-            subagent_started_at: None,
-            subagent_elapsed: None,
+            ..Self::default()
         }
     }
 
@@ -161,20 +139,19 @@ impl ToolCardState {
         Self {
             tool_name: "subagent".to_string(),
             arguments: serde_json::json!({ "agent": agent.into(), "task": task.into() }),
-            output: None,
-            is_error: false,
-            completed: false,
-            is_expanded: false,
-            subagent_session_id: None,
-            subagent_model_id: None,
-            subagent_started_at: None,
-            subagent_elapsed: None,
+            ..Self::default()
         }
     }
 
     /// Sets the tool output and returns the state for chaining.
     pub fn with_output(mut self, output: impl Into<String>) -> Self {
         self.output = Some(output.into());
+        self
+    }
+
+    /// Attaches tool result images (e.g. browser screenshots) for inline preview.
+    pub fn with_images(mut self, images: Vec<mahcode_core::ImageAttachment>) -> Self {
+        self.images = images;
         self
     }
 
@@ -317,9 +294,17 @@ impl<'a> ToolCardWidget<'a> {
             return lines;
         }
         let mut lines = vec![self.title_line(width)];
-        // Keep the transcript quiet by default: every tool, including edits
-        // and delegated agents, occupies exactly one compact summary row.
+        // Keep the transcript quiet by default: every tool occupies one compact
+        // summary row unless it carries images (e.g. screenshots) to preview inline.
         if !self.state.is_expanded {
+            if !self.state.images.is_empty() {
+                tool_card_browser::render_collapsed_previews(
+                    self.state,
+                    self.theme,
+                    width,
+                    &mut lines,
+                );
+            }
             return lines;
         }
         match self.state.tool_name.as_str() {
@@ -328,7 +313,10 @@ impl<'a> ToolCardWidget<'a> {
             "todo" => self.render_todo(&mut lines),
             "skill" => self.render_skill(&mut lines, width),
             "agents" | "glob" | "question" => self.render_compact_details(&mut lines, width),
-            _ => self.render_generic(&mut lines),
+            name if name.starts_with("browser_") => {
+                tool_card_browser::render_expanded(self, &mut lines, width);
+            }
+            _ => self.render_generic(&mut lines, width),
         }
         lines
     }
@@ -340,7 +328,10 @@ impl<'a> ToolCardWidget<'a> {
         let name = self.state.tool_name.as_str();
         let (icon, icon_style) = if self.state.is_error {
             ("●", self.theme.danger)
-        } else if self.state.completed || self.state.output.is_some() {
+        } else if self.state.completed
+            || self.state.output.is_some()
+            || !self.state.images.is_empty()
+        {
             ("●", self.theme.success_muted)
         } else {
             ("●", self.theme.accent)
@@ -372,6 +363,7 @@ impl<'a> ToolCardWidget<'a> {
                     .unwrap_or("agent");
                 (name.to_string(), single_line(agent))
             }
+            name if name.starts_with("browser_") => tool_card_browser::title_parts(self.state),
             _ => (
                 name.to_string(),
                 tool_card_compact::summarize_generic_args(name, &self.state.arguments),
@@ -690,15 +682,17 @@ impl<'a> ToolCardWidget<'a> {
         }
     }
 
-    /// Fallback body for unknown tools: pretty-printed arguments.
+    /// Fallback body for unknown tools: optional image previews plus pretty-printed arguments.
     ///
     /// `null` arguments (or anything that fails to serialize) render nothing
     /// instead of a raw `"null"` line.
-    fn render_generic(&self, lines: &mut Vec<Line<'static>>) {
-        if self.state.arguments.is_null() {
-            return;
+    fn render_generic(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+        if !self.state.images.is_empty() {
+            tool_card_browser::render_expanded_previews(self.state, self.theme, width, lines);
         }
-        if let Ok(pretty) = serde_json::to_string_pretty(&self.state.arguments) {
+        if !self.state.arguments.is_null()
+            && let Ok(pretty) = serde_json::to_string_pretty(&self.state.arguments)
+        {
             for line in pretty.split('\n') {
                 lines.push(
                     Span::styled(line.to_string(), Style::default().fg(self.theme.text_muted))

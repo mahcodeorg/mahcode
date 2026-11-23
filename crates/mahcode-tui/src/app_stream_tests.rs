@@ -166,6 +166,7 @@ fn tool_completed_marks_tool_card() {
             call_id,
             is_error: false,
             output: None,
+            images: Vec::new(),
         }),
         &ws_sender(),
     );
@@ -196,6 +197,7 @@ fn tool_completed_marks_tool_card() {
             call_id: "call_bad".to_string(),
             is_error: true,
             output: None,
+            images: Vec::new(),
         }),
         &ws_sender(),
     );
@@ -255,6 +257,7 @@ fn turn_completed_pushes_finalized_assistant_message() {
             call_id,
             is_error: false,
             output: None,
+            images: Vec::new(),
         }),
         &ws_sender(),
     );
@@ -600,4 +603,100 @@ fn tool_started_and_next_step_freeze_thinking_timer_and_ctrl_t_expands() {
         panic!("expected assistant item with thinking");
     };
     assert!(thinking.transcript_expanded);
+}
+
+#[test]
+fn browser_computer_screenshot_images_survive_turn_completion_and_render_preview() {
+    use base64::Engine as _;
+    use image::{ImageFormat, Rgb, RgbImage};
+    use std::io::Cursor;
+
+    let mut img = RgbImage::new(8, 4);
+    for x in 0..8 {
+        for y in 0..4 {
+            img.put_pixel(
+                x,
+                y,
+                if y < 2 {
+                    Rgb([255, 40, 40])
+                } else {
+                    Rgb([40, 120, 255])
+                },
+            );
+        }
+    }
+    let mut png = Cursor::new(Vec::new());
+    img.write_to(&mut png, ImageFormat::Png)
+        .expect("encode png");
+    let attachment = mahcode_core::ImageAttachment {
+        media_type: "image/png".to_string(),
+        data: base64::engine::general_purpose::STANDARD.encode(png.into_inner()),
+    };
+
+    let mut app = App::new();
+    let session = SessionId::new();
+    let message_id = MessageId::new();
+    app.handle_server_message(
+        WsServerMessage::Subscribed {
+            session_id: Some(session),
+        },
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ToolStarted {
+            session_id: session,
+            message_id,
+            call_id: "call_shot".into(),
+            tool_name: "browser_computer".into(),
+            arguments: Some(serde_json::json!({ "action": "screenshot" })),
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ToolCompleted {
+            session_id: session,
+            message_id,
+            call_id: "call_shot".into(),
+            is_error: false,
+            output: Some("Captured viewport".into()),
+            images: vec![attachment.clone()],
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::TurnCompleted {
+            session_id: session,
+            duration_ms: 85,
+        }),
+        &ws_sender(),
+    );
+
+    let items = app.transcript.items();
+    assert_eq!(items.len(), 1);
+    let TranscriptItem::Assistant { tools, .. } = &items[0] else {
+        panic!("expected finalized assistant item");
+    };
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].tool_name, "browser_computer");
+    assert_eq!(tools[0].images, vec![attachment]);
+
+    let lines = crate::widgets::ToolCardWidget {
+        state: &tools[0],
+        theme: &app.theme,
+        renderer: &app.renderer,
+    }
+    .render_lines(80);
+    let rendered: String = lines
+        .iter()
+        .map(|l| {
+            l.spans
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(rendered.contains("browser_computer screenshot"));
+    assert!(rendered.contains("8×4"));
+    assert!(rendered.contains('▀'));
 }

@@ -46,6 +46,7 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
             call_id: "call-1".to_string(),
             is_error: false,
             output: None,
+            images: Vec::new(),
         },
         SystemEvent::SubagentSpawned {
             parent_session_id: parent,

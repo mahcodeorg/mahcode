@@ -1,9 +1,9 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 13 — Unit 8 delivered (2026-11-23). The Codex CLI's nonfatal unknown managed-feature warning is filtered from assistant prose; the actual `agent_message` is displayed separately, while unrelated item diagnostics remain visible.
-**Working tree:** clean on `main` (Phase 13 Unit 8).
-**Latest gates (2026-11-23, Unit 8):** `cargo check --workspace` clean · `cargo clippy --workspace -- -D warnings` clean · `git diff --check` clean · tracked Rust files under 1,000 lines. Tests were not run.
-**Deployed:** local `mc` binary rebuilt & installed (`./scripts/daemon.sh build`).
+**Current Status:** Phase 13 — Unit 11 delivered (2026-11-23). Browser and image-returning tool cards render pure-Rust ANSI half-block screenshot previews inline in `mahcode-tui` with compact `browser_*` summaries and click-to-expand views.
+**Working tree:** clean on `main` (Phase 13 Unit 11).
+**Latest gates (2026-11-23, Unit 11):** `cargo check --workspace` (with & without `browser` feature) clean · `cargo clippy --workspace -- -D warnings` (both ways) clean · `cargo test --workspace` 2213 passed with `browser` feature / 2209 without · `git diff --check` clean · largest `.rs` 999 lines (< 1,000).
+**Deployed:** local binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
 
@@ -472,3 +472,13 @@ Every completed unit must pass before commit:
 - Not coverable in jsdom: real layout/geometry, CDP paths (`background.js`, `tools.js`, key dispatch), trusted user clicks.
 - One command: `./scripts/test-browser-extension.sh` (npm ci if needed + `node --test`); added as gate 5 in AGENTS.md §4 and to the guide's Development section.
 - Gates: 51/51 JS tests · `node --check` clean · `cargo test -p mahcode-browser` 36 passed.
+
+## 2026-11-23 — TUI screenshot previews in browser tool cards (Phase 13 Unit 11)
+
+- Protocol & runner: `SystemEvent::ToolCompleted` (`mahcode-core/src/event.rs`) now carries `#[serde(default, skip_serializing_if = "Vec::is_empty")] images: Vec<ImageAttachment>`; `SessionRunner` (`mahcode-agent/src/runner.rs`, 992 lines) forwards `result.images` on tool completion while omitting the field when empty (backward-compatible JSON).
+- Pure-Rust image renderer (`crates/mahcode-tui/src/widgets/image_preview.rs`, 484 lines): replaced the `python3` + `PIL` subprocess with `image` (`jpeg`, `png`, `gif`, `webp`, zero C deps) + `base64` (`FilterType::Triangle`), bounded 64-entry caches for file thumbnails and attachment previews, decompression-bomb limits (28 MiB encoded / 20 MiB decoded / 16384×16384 / 128 MiB alloc), narrow `< 12` borderless caption fallback, graceful decode-error fallback, and strict `<= max_width` cell-width bounds. Tests split to sibling `image_preview_tests.rs` (218 lines).
+- Browser & image tool cards (`crates/mahcode-tui/src/widgets/tool_card_browser.rs`, 319 lines; `tool_card.rs` 974 lines): concise single-line `browser_*` summaries (omitting raw `type` text and `form_input` values for privacy), inline half-block screenshot preview under collapsed cards (`max_width = 50`, `max_rows = 12`, overflow note when `> 1`), and expanded multi-image previews (up to 8 at `76 × 22`) plus call arguments/output; generic MCP tools with images render previews too.
+- Wiring & click handling: `app_events.rs` and `app_modal_subagent.rs` store `ToolCompleted.images` on pending cards; `transcript_click.rs` enables click-to-expand on image-only cards.
+- Tests: `image_preview_tests.rs`, `tool_card_browser_tests.rs` (333 lines), `event_serde_tests.rs`, `transcript_click_tests.rs`, and end-to-end streaming PNG test in `app_stream_tests.rs`.
+- Gates: `cargo test --workspace` 2213 passed with `mahcode-cli/browser` / 2209 without · `cargo clippy --workspace -- -D warnings` clean both ways · `git diff --check` clean · largest `.rs` 999 lines.
+- Caveat: `ToolCallRecord` in SQLite does not persist image blobs yet, so hydrated historical sessions start with empty `card.images` while live turns display screenshots inline immediately.

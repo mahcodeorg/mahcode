@@ -137,6 +137,7 @@ fn thinking_delta_after_tool_execution_splits_into_second_assistant_card() {
             call_id: "c1".into(),
             is_error: false,
             output: Some("file contents".into()),
+            images: Vec::new(),
         }),
         &ws_sender(),
     );

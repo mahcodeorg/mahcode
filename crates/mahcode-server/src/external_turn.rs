@@ -341,6 +341,7 @@ impl TurnAccum {
             call_id,
             is_error,
             output: Some(output),
+            images: Vec::new(),
         });
     }
 

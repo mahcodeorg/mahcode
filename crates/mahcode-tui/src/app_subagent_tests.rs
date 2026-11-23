@@ -350,6 +350,7 @@ fn background_cards_wait_for_the_matching_child_to_finish() {
                 call_id: call_id.to_string(),
                 is_error: false,
                 output: Some("Spawned child session".to_string()),
+                images: Vec::new(),
             }),
             &sender,
         );

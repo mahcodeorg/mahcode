@@ -169,6 +169,7 @@ impl<'a> TranscriptWidget<'a> {
                                     });
                                 } else if tool.output.is_some()
                                     || tool.is_error
+                                    || !tool.images.is_empty()
                                     || tool.tool_name == "question"
                                 {
                                     clicked_tool = Some(t_idx);

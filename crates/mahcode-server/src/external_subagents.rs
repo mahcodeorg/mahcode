@@ -207,6 +207,7 @@ pub fn child_step_events(
                 call_id: engine_call_id(engine, conversation_id, step.step_index),
                 is_error: step.status.as_deref() == Some("ERROR"),
                 output: step.content.clone(),
+                images: Vec::new(),
             });
         }
         _ => {}

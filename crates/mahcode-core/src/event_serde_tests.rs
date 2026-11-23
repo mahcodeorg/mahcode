@@ -290,3 +290,59 @@ fn session_model_changed_serde_roundtrip() {
         }
     );
 }
+
+#[test]
+fn tool_completed_images_omitted_when_empty_and_backward_compatible() {
+    let session_id = SessionId::new();
+    let message_id = MessageId::new();
+
+    let empty = SystemEvent::ToolCompleted {
+        session_id,
+        message_id,
+        call_id: "call-empty".to_string(),
+        is_error: false,
+        output: Some("ok".to_string()),
+        images: Vec::new(),
+    };
+    let encoded = serde_json::to_value(&empty).expect("event serializes");
+    assert!(
+        encoded.get("images").is_none(),
+        "empty images must be omitted from JSON: {encoded}"
+    );
+    let decoded: SystemEvent = serde_json::from_value(encoded).expect("event deserializes");
+    assert_eq!(decoded, empty);
+
+    // Legacy payloads without an `images` key deserialize with `images: []`.
+    let legacy: SystemEvent = serde_json::from_value(json!({
+        "type": "tool_completed",
+        "session_id": session_id.to_string(),
+        "message_id": message_id.to_string(),
+        "call_id": "call-legacy",
+        "is_error": false,
+        "output": "legacy output"
+    }))
+    .expect("legacy ToolCompleted without images deserializes");
+    assert!(matches!(
+        legacy,
+        SystemEvent::ToolCompleted { ref images, .. } if images.is_empty()
+    ));
+
+    // Populated images round-trip intact.
+    let with_image = SystemEvent::ToolCompleted {
+        session_id,
+        message_id,
+        call_id: "call-shot".to_string(),
+        is_error: false,
+        output: Some("captured screenshot".to_string()),
+        images: vec![crate::model::ImageAttachment {
+            media_type: "image/png".to_string(),
+            data: "iVBORw0KGgo=".to_string(),
+        }],
+    };
+    let encoded = serde_json::to_value(&with_image).expect("event with image serializes");
+    assert_eq!(encoded["images"][0]["media_type"], json!("image/png"));
+    assert_eq!(encoded["images"][0]["data"], json!("iVBORw0KGgo="));
+    let roundtrip: SystemEvent =
+        serde_json::from_value(encoded).expect("event with image deserializes");
+    assert_eq!(roundtrip, with_image);
+}

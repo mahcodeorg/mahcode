@@ -170,6 +170,7 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
                             tool_name,
                             arguments,
                             output: tc.result,
+                            images: Vec::new(),
                             is_error: tc.is_error || failed,
                             // Unknown after a cold restart is shown statically;
                             // only a child known live in this daemon animates.
@@ -377,6 +378,7 @@ pub(crate) fn populate_child_view_from_messages(
                         tool_name,
                         arguments,
                         output: result,
+                        images: Vec::new(),
                         is_error,
                         completed: true,
                         is_expanded: false,

@@ -243,6 +243,7 @@ impl App {
                         call_id,
                         is_error,
                         output,
+                        images,
                         ..
                     } => {
                         if let Some(pending) = &mut self.pending_assistant {
@@ -265,6 +266,9 @@ impl App {
                                 }
                                 if let Some(out) = output {
                                     tool.card.output = Some(out);
+                                }
+                                if !images.is_empty() {
+                                    tool.card.images = images;
                                 }
                             }
                             self.refresh_pending();

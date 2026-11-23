@@ -122,6 +122,9 @@ pub enum SystemEvent {
         /// Tool execution output / result text, if captured.
         #[serde(default)]
         output: Option<String>,
+        /// Images returned alongside the tool output (e.g. browser screenshots).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<crate::model::ImageAttachment>,
     },
     /// A child subagent session was spawned from a parent session.
     SubagentSpawned {

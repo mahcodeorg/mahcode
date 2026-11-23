@@ -85,6 +85,7 @@ impl App {
                         "mode": "background",
                     }),
                     output: Some(summary),
+                    images: Vec::new(),
                     is_error: !success,
                     completed: true,
                     is_expanded: false,

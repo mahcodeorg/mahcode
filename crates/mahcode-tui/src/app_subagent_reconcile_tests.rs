@@ -917,6 +917,7 @@ fn durable_report_finalizes_live_child_stream_before_history_hydration() {
             call_id: "read-call".into(),
             is_error: false,
             output: Some("live tool output".into()),
+            images: Vec::new(),
         }),
         &ws_sender(),
     );

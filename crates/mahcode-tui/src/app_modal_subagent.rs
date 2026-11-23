@@ -185,6 +185,7 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
             call_id,
             is_error,
             output,
+            images,
             ..
         } => {
             if let Some(pending) = &mut view.pending_assistant {
@@ -193,6 +194,9 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
                     tool.card.completed = true;
                     if let Some(out) = output {
                         tool.card.output = Some(out.clone());
+                    }
+                    if !images.is_empty() {
+                        tool.card.images = images.clone();
                     }
                 }
             }

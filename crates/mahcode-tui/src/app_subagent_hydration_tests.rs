@@ -236,6 +236,7 @@ fn subagent_completion_finalizes_live_row_before_persisted_history_hydration() {
             call_id: "tool-1".into(),
             is_error: false,
             output: Some("source contents".into()),
+            images: Vec::new(),
         }),
         &ws_sender(),
     );

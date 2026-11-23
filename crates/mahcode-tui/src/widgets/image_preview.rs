@@ -1,13 +1,75 @@
-//! In-memory cached ANSI half-block image thumbnail generator for the TUI transcript.
+//! Pure-Rust, in-memory cached ANSI half-block (`▀`) image preview renderer for the TUI.
 
-use ratatui::style::{Color, Style};
+use base64::Engine as _;
+use image::ImageReader;
+use image::imageops::FilterType;
+use ratatui::buffer::CellWidth;
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, VecDeque};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
-static THUMBNAIL_CACHE: LazyLock<RwLock<HashMap<PathBuf, Vec<Line<'static>>>>> =
-    LazyLock::new(|| RwLock::new(HashMap::new()));
+use crate::widgets::single_line;
+
+const MAX_CACHE_ENTRIES: usize = 64;
+const MAX_ENCODED_BYTES: usize = 28 * 1024 * 1024;
+const MAX_DECODED_BYTES: usize = 20 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION: u32 = 16_384;
+const MAX_DECODE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
+
+struct BoundedCache<K, V> {
+    max_entries: usize,
+    map: HashMap<K, V>,
+    order: VecDeque<K>,
+}
+
+impl<K: Eq + Hash + Clone, V> BoundedCache<K, V> {
+    fn new(max_entries: usize) -> Self {
+        Self {
+            max_entries: max_entries.max(1),
+            map: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&self, key: &K) -> Option<&V> {
+        self.map.get(key)
+    }
+
+    fn insert(&mut self, key: K, value: V) {
+        if !self.map.contains_key(&key) {
+            while self.map.len() >= self.max_entries {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.map.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            self.order.push_back(key.clone());
+        }
+        self.map.insert(key, value);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct AttachmentCacheKey {
+    hash: u64,
+    data_len: usize,
+    max_width: u16,
+    max_rows: u16,
+}
+
+type PreviewLines = Vec<Line<'static>>;
+
+static FILE_THUMBNAIL_CACHE: LazyLock<RwLock<BoundedCache<(PathBuf, u16), PreviewLines>>> =
+    LazyLock::new(|| RwLock::new(BoundedCache::new(MAX_CACHE_ENTRIES)));
+
+static ATTACHMENT_PREVIEW_CACHE: LazyLock<RwLock<BoundedCache<AttachmentCacheKey, PreviewLines>>> =
+    LazyLock::new(|| RwLock::new(BoundedCache::new(MAX_CACHE_ENTRIES)));
 
 /// Scans text for file paths ending in image extensions (.png, .jpg, .jpeg, .webp, .gif, .bmp),
 /// only returning paths that **actually exist on disk as a file**.
@@ -32,7 +94,6 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
             if prefix.starts_with('/') || prefix.starts_with('~') {
                 candidates.push(prefix);
             }
-            // Candidate starting at any '/' or '~'
             let mut slash_from = 0;
             while let Some(rel_slash) = prefix[slash_from..].find(['/', '~']) {
                 let slash_idx = slash_from + rel_slash;
@@ -51,16 +112,15 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
 
             for cand in candidates {
                 let clean = cand.trim_matches(|c| {
-                    c == '\'' || c == '"' || c == '(' || c == ')' || c == '<' || c == '>' || c == '`' || c == '[' || c == ']'
+                    matches!(c, '\'' | '"' | '(' | ')' | '<' | '>' | '`' | '[' | ']')
                 });
-                let path = if clean.starts_with("~/") {
+                let path = if let Some(rest) = clean.strip_prefix("~/") {
                     std::env::home_dir()
-                        .map(|h| h.join(&clean[2..]))
+                        .map(|h| h.join(rest))
                         .unwrap_or_else(|| PathBuf::from(clean))
                 } else {
                     PathBuf::from(clean)
                 };
-                // Confirm the path actually exists on disk so random examples like "hello.png" are ignored
                 if path.is_file() {
                     if !found.contains(&path) {
                         found.push(path);
@@ -77,154 +137,348 @@ pub fn extract_existing_image_files(text: &str) -> Vec<PathBuf> {
 
 /// Returns a cached or newly generated half-block thumbnail for the given image file.
 pub fn get_cached_image_thumbnail(path: &Path, max_width: u16) -> Option<Vec<Line<'static>>> {
-    if !path.is_file() {
+    if !path.is_file() || max_width == 0 {
         return None;
     }
+    let cache_key = (path.to_path_buf(), max_width);
+    if let Ok(cache) = FILE_THUMBNAIL_CACHE.read()
+        && let Some(lines) = cache.get(&cache_key)
     {
-        if let Ok(cache) = THUMBNAIL_CACHE.read() {
-            if let Some(lines) = cache.get(path) {
-                return Some(lines.clone());
-            }
-        }
+        return Some(lines.clone());
     }
 
-    let lines = generate_thumbnail(path, max_width);
-    if let Some(ref l) = lines {
-        if let Ok(mut cache) = THUMBNAIL_CACHE.write() {
-            cache.insert(path.to_path_buf(), l.clone());
-        }
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > MAX_DECODED_BYTES as u64 {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let (rgb, orig_w, orig_h) = decode_rgb_image(&bytes, None)?;
+    let filename = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("image");
+    let lines = render_rgb_preview(
+        &rgb,
+        orig_w,
+        orig_h,
+        filename,
+        max_width.min(54),
+        18,
+        Color::Rgb(90, 90, 110),
+        Color::Cyan,
+    );
+
+    if let Ok(mut cache) = FILE_THUMBNAIL_CACHE.write() {
+        cache.insert(cache_key, lines.clone());
+    }
+    Some(lines)
+}
+
+/// Renders an inline ANSI half-block (`▀`) preview for a base64-encoded
+/// [`mahcode_core::ImageAttachment`], using a bounded cache for O(1) redraws.
+///
+/// Every returned [`Line`] is guaranteed to have display width `<= max_width`.
+/// Decode failures return a single muted fallback line and never panic.
+pub fn render_attachment_preview(
+    attachment: &mahcode_core::ImageAttachment,
+    label: Option<&str>,
+    max_width: u16,
+    max_rows: u16,
+    border_color: Color,
+    caption_color: Color,
+) -> Vec<Line<'static>> {
+    if max_width == 0 {
+        return vec![Line::from("")];
+    }
+
+    let cache_key = attachment_cache_key(
+        attachment,
+        label,
+        max_width,
+        max_rows,
+        border_color,
+        caption_color,
+    );
+    if let Ok(cache) = ATTACHMENT_PREVIEW_CACHE.read()
+        && let Some(lines) = cache.get(&cache_key)
+    {
+        return lines.clone();
+    }
+
+    let title = label
+        .map(single_line)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "screenshot".to_string());
+
+    let lines = decode_base64_payload(&attachment.data)
+        .and_then(|bytes| decode_rgb_image(&bytes, Some(&attachment.media_type)))
+        .map(|(rgb, orig_w, orig_h)| {
+            render_rgb_preview(
+                &rgb,
+                orig_w,
+                orig_h,
+                &title,
+                max_width,
+                max_rows,
+                border_color,
+                caption_color,
+            )
+        })
+        .unwrap_or_else(|| fallback_preview_line(&attachment.media_type, max_width, caption_color));
+
+    if let Ok(mut cache) = ATTACHMENT_PREVIEW_CACHE.write() {
+        cache.insert(cache_key, lines.clone());
     }
     lines
 }
 
-fn generate_thumbnail(path: &Path, max_width: u16) -> Option<Vec<Line<'static>>> {
-    let max_w = (max_width.saturating_sub(4)).clamp(20, 52) as usize;
-    let max_h = 36; // up to 18 terminal text rows (36 vertical pixels)
-    let script = r#"
-import json, sys
-try:
-    from PIL import Image
-    im = Image.open(sys.argv[1]).convert("RGB")
-    w, h = im.size
-    max_w = int(sys.argv[2])
-    max_h = int(sys.argv[3])
-    scale = min(max_w / w, max_h / h)
-    tw = max(10, int(round(w * scale)))
-    th = max(6, int(round(h * scale)))
-    if th % 2 != 0: th += 1
-    im = im.resize((tw, th), Image.Resampling.LANCZOS)
-    rows = []
-    for y in range(0, th, 2):
-        row = []
-        for x in range(tw):
-            r1, g1, b1 = im.getpixel((x, y))
-            r2, g2, b2 = im.getpixel((x, y+1)) if y+1 < th else (0,0,0)
-            row.append([r1, g1, b1, r2, g2, b2])
-        rows.append(row)
-    print(json.dumps({"w": w, "h": h, "tw": tw, "rows": rows}))
-except Exception:
-    pass
-"#;
+fn attachment_cache_key(
+    attachment: &mahcode_core::ImageAttachment,
+    label: Option<&str>,
+    max_width: u16,
+    max_rows: u16,
+    border_color: Color,
+    caption_color: Color,
+) -> AttachmentCacheKey {
+    let mut hasher = DefaultHasher::new();
+    attachment.media_type.hash(&mut hasher);
+    attachment.data.hash(&mut hasher);
+    label.hash(&mut hasher);
+    max_width.hash(&mut hasher);
+    max_rows.hash(&mut hasher);
+    border_color.hash(&mut hasher);
+    caption_color.hash(&mut hasher);
+    AttachmentCacheKey {
+        hash: hasher.finish(),
+        data_len: attachment.data.len(),
+        max_width,
+        max_rows,
+    }
+}
 
-    let output = std::process::Command::new("python3")
-        .arg("-c")
-        .arg(script)
-        .arg(path)
-        .arg(max_w.to_string())
-        .arg(max_h.to_string())
-        .output()
-        .ok()?;
-
-    if !output.status.success() {
+fn decode_base64_payload(raw: &str) -> Option<Vec<u8>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_ENCODED_BYTES {
         return None;
     }
 
-    let data: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    let w = data.get("w")?.as_u64()?;
-    let h = data.get("h")?.as_u64()?;
-    let tw = data.get("tw")?.as_u64()? as usize;
-    let rows = data.get("rows")?.as_array()?;
+    let payload = if trimmed.starts_with("data:") {
+        let (_, rest) = trimmed.split_once(";base64,")?;
+        rest.trim()
+    } else {
+        trimmed
+    };
+    if payload.is_empty() || payload.len() > MAX_ENCODED_BYTES {
+        return None;
+    }
 
-    let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("image");
-    let mut lines = Vec::new();
+    let cleaned: Cow<'_, str> = if payload.bytes().any(|b| b.is_ascii_whitespace()) {
+        Cow::Owned(
+            payload
+                .bytes()
+                .filter(|b| !b.is_ascii_whitespace())
+                .map(char::from)
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(payload)
+    };
+    if cleaned.is_empty() || cleaned.len() > MAX_ENCODED_BYTES {
+        return None;
+    }
 
-    let border_style = Style::default().fg(Color::Rgb(90, 90, 110));
-    let title_style = Style::default().fg(Color::Cyan);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(cleaned.as_bytes())
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(cleaned.as_bytes()))
+        .ok()?;
+    if bytes.is_empty() || bytes.len() > MAX_DECODED_BYTES {
+        return None;
+    }
+    Some(bytes)
+}
 
-    // Title line above the box
-    lines.push(Line::from(vec![
-        Span::styled(format!("🖼️  {filename} ({w}×{h}px)"), title_style),
-    ]));
+fn decode_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
+    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+    limits
+}
 
-    // Top border exactly matching width
-    lines.push(Line::from(vec![
-        Span::styled(format!("┌{}┐", "─".repeat(tw)), border_style),
-    ]));
+fn decode_rgb_image(
+    bytes: &[u8],
+    media_type_hint: Option<&str>,
+) -> Option<(image::RgbImage, u32, u32)> {
+    if bytes.is_empty() || bytes.len() > MAX_DECODED_BYTES {
+        return None;
+    }
+    let guessed = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let format = guessed.format().or_else(|| {
+        media_type_hint
+            .map(str::trim)
+            .and_then(image::ImageFormat::from_mime_type)
+    })?;
 
-    // Half-block pixel rows
-    for row in rows {
-        let Some(pixels) = row.as_array() else { continue };
-        let mut spans = Vec::new();
+    let mut dim_reader = ImageReader::with_format(Cursor::new(bytes), format);
+    dim_reader.limits(decode_limits());
+    let (orig_w, orig_h) = dim_reader.into_dimensions().ok()?;
+    if orig_w == 0 || orig_h == 0 || orig_w > MAX_IMAGE_DIMENSION || orig_h > MAX_IMAGE_DIMENSION {
+        return None;
+    }
+
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(decode_limits());
+    let img = reader.decode().ok()?;
+    Some((img.to_rgb8(), orig_w, orig_h))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_rgb_preview(
+    rgb: &image::RgbImage,
+    orig_w: u32,
+    orig_h: u32,
+    label: &str,
+    max_width: u16,
+    max_rows: u16,
+    border_color: Color,
+    caption_color: Color,
+) -> Vec<Line<'static>> {
+    let title = single_line(label);
+    let title = if title.is_empty() {
+        "screenshot"
+    } else {
+        title.as_str()
+    };
+
+    if max_width < 12 {
+        let caption = truncate_cells(&format!("[{title} {orig_w}×{orig_h}]"), usize::from(max_width));
+        return vec![Line::from(Span::styled(
+            caption,
+            Style::default()
+                .fg(caption_color)
+                .add_modifier(Modifier::DIM),
+        ))];
+    }
+
+    let max_inner_w = usize::from(max_width.saturating_sub(2)).max(1);
+    let max_pixel_h = (usize::from(max_rows.max(1)) * 2).max(2);
+    let scale = (max_inner_w as f64 / orig_w as f64)
+        .min(max_pixel_h as f64 / orig_h as f64)
+        .min(1.0);
+    let tw = ((orig_w as f64 * scale).round() as usize).clamp(1, max_inner_w);
+    let mut th = ((orig_h as f64 * scale).round() as usize).clamp(2, max_pixel_h);
+    if th % 2 != 0 {
+        if th < max_pixel_h {
+            th += 1;
+        } else {
+            th = th.saturating_sub(1).max(2);
+        }
+    }
+
+    let resized: Cow<'_, image::RgbImage> =
+        if rgb.width() == tw as u32 && rgb.height() == th as u32 {
+            Cow::Borrowed(rgb)
+        } else {
+            Cow::Owned(image::imageops::resize(
+                rgb,
+                tw as u32,
+                th as u32,
+                FilterType::Triangle,
+            ))
+        };
+
+    let border_style = Style::default().fg(border_color);
+    let caption_style = Style::default().fg(caption_color);
+
+    let mut lines = Vec::with_capacity(3 + th / 2);
+    let caption = truncate_cells(&format!("{title} · {orig_w}×{orig_h}"), usize::from(max_width));
+    lines.push(Line::from(Span::styled(caption, caption_style)));
+    lines.push(Line::from(Span::styled(
+        format!("┌{}┐", "─".repeat(tw)),
+        border_style,
+    )));
+
+    for y in (0..th).step_by(2) {
+        let mut spans = Vec::with_capacity(tw + 2);
         spans.push(Span::styled("│", border_style));
-        for p in pixels {
-            let Some(rgb) = p.as_array() else { continue };
-            if rgb.len() >= 6 {
-                let r1 = rgb[0].as_u64().unwrap_or(0) as u8;
-                let g1 = rgb[1].as_u64().unwrap_or(0) as u8;
-                let b1 = rgb[2].as_u64().unwrap_or(0) as u8;
-                let r2 = rgb[3].as_u64().unwrap_or(0) as u8;
-                let g2 = rgb[4].as_u64().unwrap_or(0) as u8;
-                let b2 = rgb[5].as_u64().unwrap_or(0) as u8;
-                spans.push(Span::styled(
-                    "▀",
-                    Style::default()
-                        .fg(Color::Rgb(r1, g1, b1))
-                        .bg(Color::Rgb(r2, g2, b2)),
-                ));
-            }
+        for x in 0..tw {
+            let top = resized.get_pixel(x as u32, y as u32).0;
+            let bot = if y + 1 < th {
+                resized.get_pixel(x as u32, (y + 1) as u32).0
+            } else {
+                top
+            };
+            spans.push(Span::styled(
+                "▀",
+                Style::default()
+                    .fg(Color::Rgb(top[0], top[1], top[2]))
+                    .bg(Color::Rgb(bot[0], bot[1], bot[2])),
+            ));
         }
         spans.push(Span::styled("│", border_style));
         lines.push(Line::from(spans));
     }
 
-    // Bottom border exactly matching width
-    lines.push(Line::from(vec![
-        Span::styled(format!("└{}┘", "─".repeat(tw)), border_style),
-    ]));
+    lines.push(Line::from(Span::styled(
+        format!("└{}┘", "─".repeat(tw)),
+        border_style,
+    )));
 
-    Some(lines)
+    lines
+}
+
+fn fallback_preview_line(
+    media_type: &str,
+    max_width: u16,
+    caption_color: Color,
+) -> Vec<Line<'static>> {
+    let mime = single_line(media_type);
+    let mime = if mime.is_empty() {
+        "unknown"
+    } else {
+        mime.as_str()
+    };
+    let text = truncate_cells(
+        &format!("[image · {mime} · preview unavailable]"),
+        usize::from(max_width),
+    );
+    vec![Line::from(Span::styled(
+        text,
+        Style::default()
+            .fg(caption_color)
+            .add_modifier(Modifier::DIM),
+    ))]
+}
+
+/// Truncates `text` at grapheme boundaries so its terminal display width is
+/// strictly `<= max_width`, appending `…` when truncated.
+pub(crate) fn truncate_cells(text: &str, max_width: usize) -> String {
+    if usize::from(text.cell_width()) <= max_width {
+        return text.to_string();
+    }
+    if max_width == 0 {
+        return String::new();
+    }
+    if max_width == 1 {
+        return "…".to_string();
+    }
+    let limit = max_width - 1;
+    let mut output = String::new();
+    let mut used = 0;
+    for grapheme in Line::from(text.to_string()).styled_graphemes(Style::default()) {
+        let cw = usize::from(grapheme.symbol.cell_width());
+        if used + cw > limit {
+            break;
+        }
+        output.push_str(grapheme.symbol);
+        used += cw;
+    }
+    output.push('…');
+    output
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ignores_nonexistent_files() {
-        let text = "Here is an example image like hello.png or test.jpg in text";
-        let found = extract_existing_image_files(text);
-        assert!(found.is_empty());
-    }
-
-    #[test]
-    fn finds_real_image_with_spaces() {
-        let path = std::env::temp_dir().join(format!("test_img_{}.png", std::process::id()));
-        let _ = std::fs::write(&path, b"test");
-        let text = format!("Check this out: {} right now", path.display());
-        let found = extract_existing_image_files(&text);
-        let _ = std::fs::remove_file(&path);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0], path);
-    }
-
-    #[test]
-    fn finds_real_image_glued_to_surrounding_text_without_spaces() {
-        let path = std::env::temp_dir().join(format!("test_glued_{}.png", std::process::id()));
-        let _ = std::fs::write(&path, b"test");
-        let sample = format!("someText[{}]moreTextAfter", path.display());
-        let found = extract_existing_image_files(&sample);
-        let _ = std::fs::remove_file(&path);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0], path);
-    }
-}
+#[path = "image_preview_tests.rs"]
+mod tests;

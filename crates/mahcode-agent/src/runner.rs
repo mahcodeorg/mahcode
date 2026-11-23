@@ -498,6 +498,7 @@ impl SessionRunner {
                         call_id: call.id.clone(),
                         is_error: true,
                         output: Some("tool execution skipped due to user steering".into()),
+                        images: Vec::new(),
                     });
                     self.record_message(Message::tool(
                         self.session.id,
@@ -607,6 +608,7 @@ impl SessionRunner {
                     call_id: call.id.clone(),
                     is_error: result.is_error,
                     output: Some(result.output.clone()),
+                    images: result.images.clone(),
                 });
             }
             for (call, mut result) in tool_results {
