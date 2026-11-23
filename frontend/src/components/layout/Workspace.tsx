@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import { apiClientFor, transportFor } from '../../api/transportFor';
 import type { ProjectRecord, SessionRecord } from '../../api/types';
@@ -13,23 +13,24 @@ import { useUnread } from '../../session/useUnread';
 import { useAuthState } from '../../session/useAuthState';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
 import { automationHash, parseAutomationHash, type AutomationRoute } from '../../lib/automations/route';
-import { AutomationsView } from '../automations/AutomationsView';
 import { useAutomations } from '../automations/useAutomations';
 import { browserStore, type ServerConfig, type ServerDraft } from '../../store/servers';
 import { initialSession, isStaleSession, rememberSession } from '../../store/lastSession';
 import { AuthNotice } from '../servers/AuthNotice';
-import { RelayDevices } from '../servers/RelayDevices';
-import { ServerForm } from '../servers/ServerForm';
 import { SessionView } from '../session/SessionView';
 import { Spinner } from '../ui/primitives';
 import { toast, Toaster } from '../ui/Toast';
 import { EmptyState } from './EmptyState';
-import { NewSessionDialog } from './NewSessionDialog';
 import { useWorkspaceCommands } from './useWorkspaceCommands';
 import { Sidebar } from './Sidebar';
 import { ServerTabs } from './sidebar/ServerTabs';
 import { useServerTabs } from './useServerTabs';
 import type { RowHandlers } from './sidebar/rowHandlers';
+
+const AutomationsView = lazy(() => import('../automations/AutomationsView').then((m) => ({ default: m.AutomationsView })));
+const NewSessionDialog = lazy(() => import('./NewSessionDialog').then((m) => ({ default: m.NewSessionDialog })));
+const RelayDevices = lazy(() => import('../servers/RelayDevices').then((m) => ({ default: m.RelayDevices })));
+const ServerForm = lazy(() => import('../servers/ServerForm').then((m) => ({ default: m.ServerForm })));
 
 function sessionFromHash(): string | null {
   const match = /^#\/s\/([0-9a-f-]{36})$/i.exec(window.location.hash);
@@ -331,18 +332,26 @@ function WorkspaceInner({
 
       <main className="flex min-w-0 flex-1 flex-col">
         {autoRoute ? (
-          <AutomationsView
-            api={api}
-            socket={socket}
-            route={autoRoute}
-            model={automations}
-            projects={data.projects}
-            models={data.models}
-            navigate={openAutomations}
-            onOpenSession={select}
-            onOpenMenu={() => setDrawerOpen(true)}
-            onExpandSidebar={collapsed ? () => setCollapsed(false) : undefined}
-          />
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center text-muted">
+                <Spinner className="h-5 w-5" />
+              </div>
+            }
+          >
+            <AutomationsView
+              api={api}
+              socket={socket}
+              route={autoRoute}
+              model={automations}
+              projects={data.projects}
+              models={data.models}
+              navigate={openAutomations}
+              onOpenSession={select}
+              onOpenMenu={() => setDrawerOpen(true)}
+              onExpandSidebar={collapsed ? () => setCollapsed(false) : undefined}
+            />
+          </Suspense>
         ) : activeId ? (
           <SessionView
             key={activeId}
@@ -383,38 +392,40 @@ function WorkspaceInner({
         )}
       </main>
 
-      {creating && (
-        <NewSessionDialog
-          api={api}
-          projects={data.projects}
-          defaultProjectId={active?.project_id}
-          registerProject={creating === 'project'}
-          onClose={() => setCreating(null)}
-          onCreated={onCreated}
-          onProjectCreated={data.refresh}
-        />
-      )}
-      {addingServer && (
-        <ServerForm
-          onClose={() => setAddingServer(false)}
-          onSave={(draft) => {
-            setAddingServer(false);
-            onAddServer?.(draft);
-          }}
-        />
-      )}
-      {editingServer && relayed && <RelayDevices api={api} serverName={server.name} onClose={() => setEditingServer(false)} />}
-      {editingServer && !relayed && (
-        <ServerForm
-          initial={server}
-          notice={auth.state.kind === 'token_rejected' ? 'The server rejected this token. Enter a valid token to reconnect.' : undefined}
-          onClose={() => setEditingServer(false)}
-          onSave={(draft) => {
-            setEditingServer(false);
-            onUpdateServer(draft);
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {creating && (
+          <NewSessionDialog
+            api={api}
+            projects={data.projects}
+            defaultProjectId={active?.project_id}
+            registerProject={creating === 'project'}
+            onClose={() => setCreating(null)}
+            onCreated={onCreated}
+            onProjectCreated={data.refresh}
+          />
+        )}
+        {addingServer && (
+          <ServerForm
+            onClose={() => setAddingServer(false)}
+            onSave={(draft) => {
+              setAddingServer(false);
+              onAddServer?.(draft);
+            }}
+          />
+        )}
+        {editingServer && relayed && <RelayDevices api={api} serverName={server.name} onClose={() => setEditingServer(false)} />}
+        {editingServer && !relayed && (
+          <ServerForm
+            initial={server}
+            notice={auth.state.kind === 'token_rejected' ? 'The server rejected this token. Enter a valid token to reconnect.' : undefined}
+            onClose={() => setEditingServer(false)}
+            onSave={(draft) => {
+              setEditingServer(false);
+              onUpdateServer(draft);
+            }}
+          />
+        )}
+      </Suspense>
       <Toaster />
     </div>
   );

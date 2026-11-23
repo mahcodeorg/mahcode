@@ -1,5 +1,5 @@
 import { WifiOff } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import { transportFor } from '../../api/transportFor';
 import type { ModelInfo, SessionRecord } from '../../api/types';
@@ -10,7 +10,6 @@ import { useSession } from '../../session/useSession';
 import { useSessionTelemetry } from '../../session/useSessionTelemetry';
 import { useSessionProcesses } from '../../session/useSessionProcesses';
 import { useProjectTerminals } from '../../session/useProjectTerminals';
-import { TerminalOverlay } from '../terminal/TerminalOverlay';
 import type { AuthView } from '../../session/useAuthState';
 import { AuthNotice } from '../servers/AuthNotice';
 import { Popover } from '../ui/Popover';
@@ -31,8 +30,10 @@ import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
-import { ProcessLogViewer } from './processes/ProcessLogViewer';
 import { OpenChildContext, type ChildRef } from './tools/subagent';
+
+const TerminalOverlay = lazy(() => import('../terminal/TerminalOverlay').then((m) => ({ default: m.TerminalOverlay })));
+const ProcessLogViewer = lazy(() => import('./processes/ProcessLogViewer').then((m) => ({ default: m.ProcessLogViewer })));
 import { Transcript } from './Transcript';
 import { modelNeedsPersist, parseModelEffort } from '../../lib/models';
 import { useSlashCommands, type WorkspaceCommandActions } from './useSlashCommands';
@@ -343,22 +344,24 @@ export function SessionView({
         </div>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      {projectId && (
-        <TerminalOverlay
-          open={terminals.overlayOpen}
-          terminals={terminals.terminals}
-          activeTerminalId={terminals.activeTerminalId}
-          loading={terminals.loading}
-          error={terminals.error}
-          transport={transport}
-          onSelectTab={terminals.setActiveTerminalId}
-          onCreateTab={() => void terminals.createTab()}
-          onCloseTab={(id) => void terminals.closeTab(id)}
-          onRenameTab={(id, nextTitle) => void terminals.renameTab(id, nextTitle)}
-          onToggleSaveHistory={(id) => void terminals.toggleSaveHistory(id)}
-          onTerminalExited={terminals.markTerminalExited}
-          onCloseOverlay={() => terminals.setOverlayOpen(false)}
-        />
+      {projectId && (terminals.overlayOpen || terminals.terminals.length > 0) && (
+        <Suspense fallback={null}>
+          <TerminalOverlay
+            open={terminals.overlayOpen}
+            terminals={terminals.terminals}
+            activeTerminalId={terminals.activeTerminalId}
+            loading={terminals.loading}
+            error={terminals.error}
+            transport={transport}
+            onSelectTab={terminals.setActiveTerminalId}
+            onCreateTab={() => void terminals.createTab()}
+            onCloseTab={(id) => void terminals.closeTab(id)}
+            onRenameTab={(id, nextTitle) => void terminals.renameTab(id, nextTitle)}
+            onToggleSaveHistory={(id) => void terminals.toggleSaveHistory(id)}
+            onTerminalExited={terminals.markTerminalExited}
+            onCloseOverlay={() => terminals.setOverlayOpen(false)}
+          />
+        </Suspense>
       )}
       <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -420,14 +423,16 @@ export function SessionView({
       )}
       {overlay}
       {openProcess && (
-        <ProcessLogViewer
-          key={openProcess.id}
-          api={api}
-          process={openProcess}
-          tail={processes.tails[openProcess.id]}
-          onClose={closeProcess}
-          onUpdate={processes.upsert}
-        />
+        <Suspense fallback={null}>
+          <ProcessLogViewer
+            key={openProcess.id}
+            api={api}
+            process={openProcess}
+            tail={processes.tails[openProcess.id]}
+            onClose={closeProcess}
+            onUpdate={processes.upsert}
+          />
+        </Suspense>
       )}
       {dialog === 'help' && <HelpSheet onClose={() => setDialog(null)} />}
       {dialog === 'rename' && <RenameSheet initial={title} onClose={() => setDialog(null)} onRename={(next) => rename(next).then(() => undefined)} />}

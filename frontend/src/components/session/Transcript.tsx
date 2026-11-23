@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, RotateCw } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
 import type { ActivitySource } from '../../session/activity';
@@ -57,6 +57,11 @@ export function Transcript({
   const prevScrollRef = useRef<{ scrollHeight: number; scrollTop: number }>({ scrollHeight: 0, scrollTop: 0 });
   const scrollbarWidthRef = useRef(0);
 
+  const onLoadMoreRef = useRef(onLoadMore);
+  onLoadMoreRef.current = onLoadMore;
+  const onScrollbarWidthRef = useRef(onScrollbarWidth);
+  onScrollbarWidthRef.current = onScrollbarWidth;
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -87,12 +92,12 @@ export function Transcript({
     const sbw = Math.max(0, el.offsetWidth - el.clientWidth);
     if (sbw !== scrollbarWidthRef.current) {
       scrollbarWidthRef.current = sbw;
-      onScrollbarWidth?.(sbw);
+      onScrollbarWidthRef.current?.(sbw);
     }
     if (loaded && hasMoreHistory && !loadingOlder && el.scrollHeight <= el.clientHeight + 120) {
-      onLoadMore?.();
+      onLoadMoreRef.current?.();
     }
-  });
+  }, [items, running, retry, loaded, hasMoreHistory, loadingOlder]);
 
   // Keep pinned to the bottom when the viewport shrinks (on-screen keyboard).
   useEffect(() => {
@@ -189,7 +194,7 @@ const Row = memo(function Row({ item }: { item: TranscriptItem }) {
     const { text, images } = splitAttachments(item.text);
     const hasBubble = images.length > 0 || Boolean(text);
     return (
-      <div className="flex flex-col items-end">
+      <div className="transcript-row flex flex-col items-end">
         {hasBubble && (
           <div className="group/user flex max-w-[85%] items-center gap-1.5">
             {text && (
@@ -230,11 +235,11 @@ const Row = memo(function Row({ item }: { item: TranscriptItem }) {
   return <NoticeRow item={item} />;
 });
 
-function AssistantRow({ item }: { item: AssistantItem }) {
+const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem }) {
   const showFooter = !item.streaming && (Boolean(item.content) || (item.durationMs !== null && item.durationMs > 0));
-  const toolSegments = groupToolCards(item.tools);
+  const toolSegments = useMemo(() => groupToolCards(item.tools), [item.tools]);
   return (
-    <div className="group/msg min-w-0">
+    <div className="transcript-row group/msg min-w-0">
       {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
       {item.content && <Markdown text={item.content} className="text-[15px]" />}
       {toolSegments.length > 0 && (
@@ -265,7 +270,7 @@ function AssistantRow({ item }: { item: AssistantItem }) {
       )}
     </div>
   );
-}
+});
 
 function NoticeRow({ item }: { item: NoticeItem }) {
   if (item.tone === 'error') {

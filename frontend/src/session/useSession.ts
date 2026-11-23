@@ -48,8 +48,50 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
   const modelRef = useRef<string | null>(null);
   /** Bumped after every (re)hydrate: triggers one child-status reconciliation. */
   const [hydrations, setHydrations] = useState(0);
+  const deltaQueueRef = useRef<ServerMessage[]>([]);
+  const deltaFrameRef = useRef<number | ReturnType<typeof setTimeout> | null>(null);
+
+  const flushDeltas = useCallback(() => {
+    if (deltaFrameRef.current !== null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(deltaFrameRef.current as number);
+      else clearTimeout(deltaFrameRef.current as ReturnType<typeof setTimeout>);
+      deltaFrameRef.current = null;
+    }
+    const queued = deltaQueueRef.current;
+    if (queued.length === 0) return;
+    deltaQueueRef.current = [];
+    const now = Date.now();
+    for (const msg of queued) dispatch({ type: 'server', message: msg, now });
+  }, []);
+
+  const enqueueDelta = useCallback(
+    (message: ServerMessage) => {
+      if (message.kind !== 'event' || (message.type !== 'token_delta' && message.type !== 'thinking_delta')) return;
+      const queue = deltaQueueRef.current;
+      const last = queue[queue.length - 1];
+      if (
+        last &&
+        last.kind === 'event' &&
+        last.type === message.type &&
+        last.session_id === message.session_id &&
+        last.message_id === message.message_id
+      ) {
+        last.delta += message.delta;
+      } else {
+        queue.push({ ...message });
+      }
+      if (deltaFrameRef.current === null) {
+        deltaFrameRef.current =
+          typeof requestAnimationFrame === 'function'
+            ? requestAnimationFrame(flushDeltas)
+            : setTimeout(flushDeltas, 16);
+      }
+    },
+    [flushDeltas],
+  );
 
   const load = useCallback(() => {
+    flushDeltas();
     const generation = ++generationRef.current;
     loadingOlderRef.current = false;
     setLoadingOlder(false);
@@ -90,8 +132,17 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
         load();
         return;
       }
-      if (bufferRef.current) bufferRef.current.push(message);
-      else dispatch({ type: 'server', message, now: Date.now() });
+      if (bufferRef.current) {
+        bufferRef.current.push(message);
+      } else if (
+        message.kind === 'event' &&
+        (message.type === 'token_delta' || message.type === 'thinking_delta')
+      ) {
+        enqueueDelta(message);
+      } else {
+        flushDeltas();
+        dispatch({ type: 'server', message, now: Date.now() });
+      }
     });
     let first = true;
     const offState = socket.onState((connection) => {
@@ -104,10 +155,11 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     if (socket.connectionState !== 'open') load();
     return () => {
       generationRef.current += 1;
+      flushDeltas();
       offMessage();
       offState();
     };
-  }, [socket, sessionId, load]);
+  }, [socket, sessionId, load, enqueueDelta, flushDeltas]);
 
   // After each (re)hydrate, re-read children still shown as running: their
   // completion events may have been missed while the socket was down.

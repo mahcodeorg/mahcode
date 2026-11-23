@@ -79,6 +79,7 @@ const components: Components = {
   ),
 };
 
+const remarkPlugins = [remarkGfm];
 const rehypePlugins = [[rehypeHighlight, { detect: false }]] as const;
 
 /**
@@ -90,7 +91,7 @@ export const Markdown = memo(function Markdown({ text, className }: { text: stri
   return (
     <div className={`markdown ${className ?? ''}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins as never}
         components={components}
         urlTransform={safeUrlTransform}

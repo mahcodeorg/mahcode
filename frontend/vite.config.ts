@@ -40,7 +40,32 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       sourcemap: false,
-      chunkSizeWarningLimit: 1200,
+      chunkSizeWarningLimit: 600,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('@xterm/')) return 'xterm';
+            if (id.includes('highlight.js') || id.includes('lowlight')) return 'highlight';
+            if (
+              id.includes('react-markdown') ||
+              id.includes('remark-') ||
+              id.includes('rehype-') ||
+              id.includes('micromark') ||
+              id.includes('mdast-') ||
+              id.includes('hast-') ||
+              id.includes('unist-') ||
+              id.includes('unified')
+            ) {
+              return 'markdown';
+            }
+            if (id.includes('@capacitor') || id.includes('@aparajita')) return 'capacitor';
+            if (id.includes('@noble/')) return 'crypto';
+            if (id.includes('lucide-react')) return 'icons';
+            if (id.includes('react-dom') || id.includes('/react/')) return 'react';
+          },
+        },
+      },
     },
     test: {
       environment: 'node',

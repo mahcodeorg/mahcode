@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClientFor, releaseTransport } from './api/transportFor';
-import { PairScreen } from './components/servers/PairScreen';
-import { ServersScreen } from './components/servers/ServersScreen';
 import { Workspace } from './components/layout/Workspace';
 import { Spinner } from './components/ui/primitives';
+
+const PairScreen = lazy(() => import('./components/servers/PairScreen').then((m) => ({ default: m.PairScreen })));
+const ServersScreen = lazy(() => import('./components/servers/ServersScreen').then((m) => ({ default: m.ServersScreen })));
 import {
   addServer,
   browserStore,
@@ -162,7 +163,9 @@ export function App() {
 
   const pairScreen =
     pairing !== null ? (
-      <PairScreen key={pairing} initialLink={pairing || undefined} onPaired={onPaired} onClose={() => setPairing(null)} />
+      <Suspense fallback={null}>
+        <PairScreen key={pairing} initialLink={pairing || undefined} onPaired={onPaired} onClose={() => setPairing(null)} />
+      </Suspense>
     ) : null;
 
   if (restoring) {
@@ -200,22 +203,30 @@ export function App() {
 
   return (
     <>
-      <ServersScreen
-        servers={servers}
-        storageWarning={storageWarning}
-        onAdd={(draft: ServerDraft) => {
-          const next = addServer(servers, draft);
-          save(next, next[next.length - 1]!.id);
-        }}
-        onUpdate={(id, draft) => void update(id, draft)}
-        onDelete={(id) => {
-          releaseTransport(id);
-          persist(removeServer(servers, id));
-          void repo.forget(id);
-        }}
-        onConnect={connect}
-        onPair={() => setPairing('')}
-      />
+      <Suspense
+        fallback={
+          <div className="app-shell flex items-center justify-center text-muted">
+            <Spinner className="h-5 w-5" />
+          </div>
+        }
+      >
+        <ServersScreen
+          servers={servers}
+          storageWarning={storageWarning}
+          onAdd={(draft: ServerDraft) => {
+            const next = addServer(servers, draft);
+            save(next, next[next.length - 1]!.id);
+          }}
+          onUpdate={(id, draft) => void update(id, draft)}
+          onDelete={(id) => {
+            releaseTransport(id);
+            persist(removeServer(servers, id));
+            void repo.forget(id);
+          }}
+          onConnect={connect}
+          onPair={() => setPairing('')}
+        />
+      </Suspense>
       {pairScreen}
     </>
   );

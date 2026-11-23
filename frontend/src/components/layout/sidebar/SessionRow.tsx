@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { Archive, ArchiveRestore, CalendarClock, MoreHorizontal, Pin } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { SessionRecord } from '../../../api/types';
 import { compactTime, sessionTitle } from '../../../lib/sessionLabels';
 import { EngineIcon, externalEngine } from '../../ui/EngineIcon';
@@ -10,7 +10,7 @@ import { DeleteSessionDialog, SessionMenu } from './SessionMenu';
 
 const LONG_PRESS_MS = 500;
 
-export function SessionRow({
+export const SessionRow = memo(function SessionRow({
   session,
   active,
   selected = false,
@@ -206,7 +206,7 @@ export function SessionRow({
       )}
     </li>
   );
-}
+});
 
 /** Small clock glyph on sessions started by an automation run. */
 function AutomationBadge({ name }: { name?: string }) {

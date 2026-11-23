@@ -331,6 +331,10 @@ body {
 .mahcode-hero-enter {
   animation: hero-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+.transcript-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
 @media (prefers-reduced-motion: reduce) {
   .mahcode-logo-path,
   .mahcode-logo-float,
