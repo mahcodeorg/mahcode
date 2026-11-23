@@ -41,7 +41,8 @@ pub fn mark_secondary(models: &mut [ModelInfo]) {
         model.secondary = if model.status == "configured" {
             false
         } else if let Some(rest) = model.id.strip_prefix(CLAUDE_CODE_PREFIX) {
-            !crate::claude_code_discovery::is_claude_alias(strip_effort(rest))
+            // The CLI treats ids not starting with `claude-` as rolling aliases.
+            strip_effort(rest).starts_with("claude-")
         } else if let Some((provider, family, version)) = parsed {
             !version.is_empty()
                 && max_versions

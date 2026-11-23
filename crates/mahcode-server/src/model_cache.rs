@@ -202,8 +202,12 @@ pub async fn run_discovery() -> BTreeMap<String, DiscoveredModel> {
             discovered.insert(model.id.clone(), model);
         }
     }
-    if crate::claude_code_discovery::is_claude_code_installed() {
-        for model in crate::claude_code_discovery::claude_code_models() {
+    if let Some(claude_path) = crate::dispatch_external::find_claude_binary() {
+        let models = match crate::claude_code_models_probe::probe_claude_models(&claude_path).await {
+            Some(entries) => crate::claude_code_discovery::claude_code_models_from(&entries),
+            None => crate::claude_code_discovery::claude_code_models(),
+        };
+        for model in models {
             discovered.insert(model.id.clone(), model);
         }
     }
