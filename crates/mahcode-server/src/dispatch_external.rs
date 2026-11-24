@@ -223,16 +223,80 @@ fn existing_conversation(
 /// message is baked into AG's history and a model line would go stale).
 /// Claude Code gets its note via `--append-system-prompt` instead, so its
 /// stdin carries only the history preamble and the user's message.
-async fn first_message_with_note(
+pub(crate) struct FirstMessageResult {
+    pub prompt: String,
+    pub carried: usize,
+    pub omitted: usize,
+    pub has_prior_context: bool,
+    pub method: crate::engine_bridge_summary::MigrationMethod,
+    pub bridge_model: Option<String>,
+    pub strategy: mahcode_core::MigrationStrategy,
+}
+
+pub(crate) async fn first_message_with_note(
     state: &AppState,
     session_id: SessionId,
     engine: ExternalEngineKind,
     user_prompt: &str,
-) -> (
-    String,
-    Option<crate::engine_migration::PortableContext>,
-    crate::engine_bridge_summary::MigrationMethod,
-) {
+    is_migration: bool,
+    strategy: mahcode_core::MigrationStrategy,
+) -> FirstMessageResult {
+    if strategy == mahcode_core::MigrationStrategy::Fresh {
+        let prompt = wrap_with_identity_note(engine, session_id, user_prompt);
+        let has_prior = is_migration && state.db.session_has_messages(&session_id).unwrap_or(false);
+        return FirstMessageResult {
+            prompt,
+            carried: 0,
+            omitted: 0,
+            has_prior_context: has_prior,
+            method: crate::engine_bridge_summary::MigrationMethod::Direct,
+            bridge_model: None,
+            strategy: mahcode_core::MigrationStrategy::Fresh,
+        };
+    }
+
+    let (effective_strategy, summary_model_label) =
+        if strategy == mahcode_core::MigrationStrategy::Summarize && is_migration {
+            let session = state.db.get_session(&session_id).ok().flatten();
+            if let Some(summary_model_id) =
+                crate::engine_bridge_summary::resolve_bridge_model(state, session.as_ref())
+            {
+                match crate::dispatch_handoff::handoff_session(
+                    state,
+                    session_id,
+                    Some(summary_model_id),
+                    true,
+                    true,
+                )
+                .await
+                {
+                    Ok(resp) => {
+                        let _ = state
+                            .db
+                            .insert_message(&mahcode_core::Message::user(session_id, user_prompt));
+                        let label = crate::engine_prompt::model_display_label(state, &resp.model);
+                        (mahcode_core::MigrationStrategy::Summarize, Some(label))
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            %session_id,
+                            error = %error,
+                            "migration handoff failed; falling back to as_is"
+                        );
+                        (mahcode_core::MigrationStrategy::AsIs, None)
+                    }
+                }
+            } else {
+                tracing::warn!(
+                    %session_id,
+                    "migration summarize skipped: no native summarizing model available; falling back to as_is"
+                );
+                (mahcode_core::MigrationStrategy::AsIs, None)
+            }
+        } else {
+            (mahcode_core::MigrationStrategy::AsIs, None)
+        };
+
     let migration = crate::engine_migration::portable_context(
         state,
         session_id,
@@ -251,13 +315,35 @@ async fn first_message_with_note(
         Some(ctx) => format!("{}\n\nUser: {user_prompt}", ctx.text),
         None => user_prompt.to_string(),
     };
+    let prompt = wrap_with_identity_note(engine, session_id, &body);
+    let (carried, omitted, has_prior_context, bridge_model) = match migration {
+        Some(ctx) => (
+            ctx.included,
+            ctx.omitted,
+            true,
+            ctx.bridge_model.or(summary_model_label),
+        ),
+        None => (0, 0, false, summary_model_label),
+    };
+    FirstMessageResult {
+        prompt,
+        carried,
+        omitted,
+        has_prior_context,
+        method,
+        bridge_model,
+        strategy: effective_strategy,
+    }
+}
+
+fn wrap_with_identity_note(engine: ExternalEngineKind, session_id: SessionId, body: &str) -> String {
     if !crate::external_turn::identity_note_in_stdin(engine) {
-        return (body, migration, method);
+        return body.to_string();
     }
     let mut composed = engine_identity_note(engine.display_name(), session_id, None);
     composed.push_str("\n\n---\n\n");
-    composed.push_str(&body);
-    (composed, migration, method)
+    composed.push_str(body);
+    composed
 }
 
 fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &Path) -> (CancellationToken, tokio::sync::mpsc::UnboundedReceiver<SteerInput>) {
@@ -306,8 +392,41 @@ pub(crate) async fn run_external_turn(
     let conversation_id_for_watcher = conversation_id.clone();
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
-    let (first_prompt, migration_context, migration_method) = if conversation_id.is_none() {
-        first_message_with_note(&state, session_id, engine, &user_prompt).await
+    let first_prompt = if conversation_id.is_none() {
+        let is_migration = session_record
+            .last_engine
+            .as_deref()
+            .is_some_and(|from| from != engine.key());
+        let strategy = session_record
+            .migration_strategy
+            .as_deref()
+            .and_then(|s| s.parse::<mahcode_core::MigrationStrategy>().ok())
+            .unwrap_or_default();
+        let res = first_message_with_note(
+            &state,
+            session_id,
+            engine,
+            &user_prompt,
+            is_migration,
+            strategy,
+        )
+        .await;
+        if res.has_prior_context
+            && let Some(notice) = crate::engine_migration::migration_notice(
+                session_record.last_engine.as_deref(),
+                engine.key(),
+                model_label.clone(),
+                res.carried,
+                res.omitted,
+                true,
+                res.method,
+                res.bridge_model,
+                res.strategy,
+            )
+        {
+            crate::engine_migration::emit_migration_card(&state, session_id, &notice);
+        }
+        res.prompt
     } else {
         // Messages exchanged while another model was active come first,
         // then the model-change marker, then the prompt.
@@ -321,26 +440,8 @@ pub(crate) async fn run_external_turn(
             Some(marker) => format!("{marker}\n\n{user_prompt}"),
             None => user_prompt.clone(),
         };
-        (
-            format!("{}{prompt}", catch_up.unwrap_or_default()),
-            None,
-            crate::engine_bridge_summary::MigrationMethod::Direct,
-        )
+        format!("{}{prompt}", catch_up.unwrap_or_default())
     };
-    if let Some(ctx) = migration_context
-        && let Some(notice) = crate::engine_migration::migration_notice(
-            session_record.last_engine.as_deref(),
-            engine.key(),
-            model_label.clone(),
-            ctx.included,
-            ctx.omitted,
-            true,
-            migration_method,
-            ctx.bridge_model.clone(),
-        )
-    {
-        crate::engine_migration::emit_migration_card(&state, session_id, &notice);
-    }
     let mut cmd = build_command(
         engine,
         &bin,

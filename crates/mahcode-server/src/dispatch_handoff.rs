@@ -27,6 +27,7 @@ use crate::session_launch::{NewSession, create_session_in_project};
 use crate::{AppState, ProjectRecord, ServerError, SessionRecord};
 
 pub const HANDOFF_MODEL_PREF_KEY: &str = "handoff_model";
+pub const MIGRATION_SUMMARY_MODEL_PREF_KEY: &str = "migration_summary_model";
 const HANDOFF_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Deserialize, Default)]
@@ -78,6 +79,7 @@ struct PreparedHandoff {
     prompt: String,
     history: Vec<Message>,
     override_current: bool,
+    allow_running: bool,
 }
 
 fn prepare_handoff(
@@ -85,13 +87,14 @@ fn prepare_handoff(
     source_session_id: SessionId,
     requested_model: Option<String>,
     override_current: bool,
+    allow_running: bool,
 ) -> Result<PreparedHandoff, ServerError> {
     let source_record = state
         .db
         .get_session(&source_session_id)?
         .ok_or_else(|| ServerError::NotFoundSession(source_session_id.to_string()))?;
 
-    if override_current && source_record.status == SessionStatus::Running {
+    if override_current && !allow_running && source_record.status == SessionStatus::Running {
         return Err(ServerError::BadRequest(
             "Cannot override current session while a turn is running; stop it first.".into(),
         ));
@@ -145,6 +148,7 @@ fn prepare_handoff(
             .unwrap_or_else(|| DEFAULT_HANDOFF_PROMPT.to_string()),
         history,
         override_current,
+        allow_running,
     })
 }
 
@@ -158,7 +162,7 @@ fn finalize_handoff(
             .db
             .get_session(&prepared.source_session_id)?
             .ok_or_else(|| ServerError::NotFoundSession(prepared.source_session_id.to_string()))?;
-        if current.status == SessionStatus::Running {
+        if !prepared.allow_running && current.status == SessionStatus::Running {
             return Err(ServerError::BadRequest(
                 "Cannot override current session while a turn is running; stop it first.".into(),
             ));
@@ -222,13 +226,23 @@ fn finalize_handoff(
 /// external CLI engine, create a new session in the same project (or replace
 /// the current session in place when `override_current` is `true`), seed it
 /// with the summary, and cache the selected model preference.
+///
+/// `allow_running`: the caller already owns this session's turn (engine
+/// migration), so the usual "a turn is in flight" guard does not apply.
 pub async fn handoff_session(
     state: &AppState,
     source_session_id: SessionId,
     requested_model: Option<String>,
     override_current: bool,
+    allow_running: bool,
 ) -> Result<HandoffResponse, ServerError> {
-    let prepared = prepare_handoff(state, source_session_id, requested_model, override_current)?;
+    let prepared = prepare_handoff(
+        state,
+        source_session_id,
+        requested_model,
+        override_current,
+        allow_running,
+    )?;
     let summary = synthesize_handoff_summary(
         state,
         prepared.source_session_id,
@@ -249,7 +263,13 @@ pub async fn handoff_session_stream(
     requested_model: Option<String>,
     override_current: bool,
 ) -> Result<Response, ServerError> {
-    let prepared = prepare_handoff(&state, source_session_id, requested_model, override_current)?;
+    let prepared = prepare_handoff(
+        &state,
+        source_session_id,
+        requested_model,
+        override_current,
+        false,
+    )?;
     let (tx, rx) = mpsc::unbounded_channel::<HandoffStreamEvent>();
 
     tokio::spawn(async move {

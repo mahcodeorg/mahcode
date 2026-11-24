@@ -686,3 +686,11 @@ non-empty content. Not yet fixed.
 - Model resolution prefers `HANDOFF_MODEL_PREF_KEY`, rejects any external-engine model, falls back to the configured default; no native model means no bridge.
 - 90s timeout; any error, timeout or empty response falls back to the verbatim (truncated) context. A migration never fails the user's turn.
 - The `session_migration` card now reports `"method": "direct" | "bridged"` and names the summarizing model.
+
+## 2026-11-25 — Migration strategy, preflight API, summary model (engine migration, Unit 5a)
+- `MigrationStrategy` (`as_is` | `summarize` | `fresh`) in `mahcode-core`, persisted per session (`sessions.migration_strategy`, TRANSITIONAL ADD COLUMN). Default `as_is`, so MCP/automation callers are unaffected.
+- `GET /api/sessions/{id}/migration-preview?model=<id>` is a dry run: `required`, `from`/`to` keys and display names, message count, `carried`/`omitted`/`fits`, `remembered`, `remembered_model`, `summary_available`. No writes, no provider calls. `required: false` for same-engine switches, message-less sessions and NULL `last_engine` — native-to-native model changes never prompt.
+- `PATCH /api/sessions/{id}` accepts `migration_strategy` and `migration_summary_model` (validated available AND native; external-engine models rejected with 400), remembering the model under `migration_summary_model` like the handoff preference.
+- Summary model resolution, shared by the bridge and the summarize path: session override -> `migration_summary_model` -> `handoff_model` -> configured default, native at every step. A free model such as `wirellm/main` is never silently overridden.
+- `summarize` reuses `handoff_session(override_current: true)` rather than a second summarizer; a new `allow_running` opt-out lets the migration path through the "turn in flight" guard because it *is* the turn, while the user-triggered handoff route keeps the guard unchanged. The session stays `Running` for the whole migration.
+- Migration card gains `strategy`, `summary_model` and a ready-to-render `headline` ("Summarizing with <model> and migrating to Claude Code from Codex").

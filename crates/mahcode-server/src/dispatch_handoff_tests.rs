@@ -117,7 +117,7 @@ async fn handoff_from_claude_session_uses_native_provider_and_caches_model() {
         .insert_message(&Message::assistant(source.id, "Updated auth.rs"))
         .unwrap();
 
-    let result = handoff_session(&state, source.id, Some("wirellm/main".into()), false)
+    let result = handoff_session(&state, source.id, Some("wirellm/main".into()), false, false)
         .await
         .unwrap();
 
@@ -158,7 +158,7 @@ async fn handoff_uses_custom_mc_handoff_md_when_present() {
         .insert_message(&Message::user(source.id, "Investigate bug"))
         .unwrap();
 
-    let result = handoff_session(&state, source.id, Some("wirellm/main".into()), false)
+    let result = handoff_session(&state, source.id, Some("wirellm/main".into()), false, false)
         .await
         .unwrap();
     assert_eq!(result.summary, "Custom handoff output");
@@ -180,12 +180,12 @@ async fn handoff_rejects_external_cli_models_and_empty_sessions() {
     let source = Session::new("coder", &project.id, None);
     state.db.insert_session(&source).unwrap();
 
-    let err = handoff_session(&state, source.id, Some("claude-code/sonnet".into()), false)
+    let err = handoff_session(&state, source.id, Some("claude-code/sonnet".into()), false, false)
         .await
         .unwrap_err();
     assert!(matches!(err, ServerError::BadRequest(_)));
 
-    let err = handoff_session(&state, source.id, Some("wirellm/main".into()), false)
+    let err = handoff_session(&state, source.id, Some("wirellm/main".into()), false, false)
         .await
         .unwrap_err();
     assert!(matches!(err, ServerError::BadRequest(_)));
@@ -264,7 +264,7 @@ async fn handoff_override_current_resets_external_engine_and_preserves_session_a
             .insert_message(&Message::assistant(source.id, "Old reply"))
             .unwrap();
 
-        let result = handoff_session(&state, source.id, Some("wirellm/main".into()), true)
+        let result = handoff_session(&state, source.id, Some("wirellm/main".into()), true, false)
             .await
             .unwrap();
 
@@ -317,10 +317,17 @@ async fn handoff_override_current_clears_uuid_title_and_rejects_running_session(
         .insert_message(&Message::user(running.id, "In flight"))
         .unwrap();
 
-    let err = handoff_session(&state, running.id, Some("wirellm/main".into()), true)
+    let err = handoff_session(&state, running.id, Some("wirellm/main".into()), true, false)
         .await
         .unwrap_err();
-    assert!(matches!(err, ServerError::BadRequest(_)));
+    assert!(matches!(err, ServerError::BadRequest(ref msg) if msg.contains("while a turn is running")));
+
+    // `allow_running: true` (migration path) succeeds while the session is Running.
+    let mig_res = handoff_session(&state, running.id, Some("wirellm/main".into()), true, true)
+        .await
+        .unwrap();
+    assert_eq!(mig_res.session.id, running.id);
+    assert_eq!(mig_res.session.status, SessionStatus::Running);
 
     // Once idle, a UUID title (legacy external resume fallback) is cleared on override.
     state
@@ -334,7 +341,7 @@ async fn handoff_override_current_clears_uuid_title_and_rejects_running_session(
             Some("11111111-2222-3333-4444-555555555555".to_string()),
         )
         .unwrap();
-    let result = handoff_session(&state, running.id, Some("wirellm/main".into()), true)
+    let result = handoff_session(&state, running.id, Some("wirellm/main".into()), true, false)
         .await
         .unwrap();
     assert_eq!(result.session.id, running.id);

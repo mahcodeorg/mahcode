@@ -19,9 +19,10 @@ use mahcode_provider::{CompletionRequest, LlmProvider, StreamChunk};
 use tracing::warn;
 
 use crate::AppState;
+use crate::db::SessionRecord;
 use crate::dispatch::{resolve_configured_model, resolve_provider_for_model};
 use crate::dispatch_external::detect_external_engine;
-use crate::dispatch_handoff::HANDOFF_MODEL_PREF_KEY;
+use crate::dispatch_handoff::{HANDOFF_MODEL_PREF_KEY, MIGRATION_SUMMARY_MODEL_PREF_KEY};
 use crate::engine_migration::{OMITTED, PortableContext, fit_newest};
 use crate::engine_prompt::model_display_label;
 
@@ -82,7 +83,8 @@ where
         return (ctx, MigrationMethod::Direct);
     };
 
-    let Some(selected_model_id) = resolve_bridge_model(state) else {
+    let session = state.db.get_session(&session_id).ok().flatten();
+    let Some(selected_model_id) = resolve_bridge_model(state, session.as_ref()) else {
         warn!(%session_id, "bridge summary skipped: no native model available");
         return (ctx, MigrationMethod::Direct);
     };
@@ -143,22 +145,52 @@ pub(crate) fn render_dropped_for_summary(dropped: &[String], max_chars: usize) -
     Some(out)
 }
 
-/// Resolve a native model for bridge summarization: `HANDOFF_MODEL_PREF_KEY`
-/// when set, available, and native; otherwise the configured default native
-/// model. Returns `None` if neither yields an available native model.
-pub(crate) fn resolve_bridge_model(state: &AppState) -> Option<String> {
-    if let Some(pref) = state
-        .db
-        .get_preference(HANDOFF_MODEL_PREF_KEY)
-        .ok()
-        .flatten()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        && !is_external_model(&pref)
-        && let Ok(resolved) = resolve_configured_model(state, Some(&pref))
-        && !is_external_model(&resolved)
+fn validate_native_summary_model(state: &AppState, candidate: &str) -> Option<String> {
+    let trimmed = candidate.trim();
+    if trimmed.is_empty() || is_external_model(trimmed) {
+        return None;
+    }
+    let resolved = resolve_configured_model(state, Some(trimmed)).ok()?;
+    if is_external_model(&resolved) {
+        return None;
+    }
+    Some(resolved)
+}
+
+/// Steps 1–3 of the summarizing model resolution order:
+/// 1. the session's `migration_summary_model`, if set, available, and native;
+/// 2. the `MIGRATION_SUMMARY_MODEL_PREF_KEY` preference, same checks;
+/// 3. the `HANDOFF_MODEL_PREF_KEY` preference, same checks.
+pub(crate) fn resolve_remembered_summary_model(
+    state: &AppState,
+    session: Option<&SessionRecord>,
+) -> Option<String> {
+    if let Some(model) = session.and_then(|s| s.migration_summary_model.as_deref())
+        && let Some(resolved) = validate_native_summary_model(state, model)
     {
         return Some(resolved);
+    }
+
+    for key in [MIGRATION_SUMMARY_MODEL_PREF_KEY, HANDOFF_MODEL_PREF_KEY] {
+        if let Some(pref) = state.db.get_preference(key).ok().flatten()
+            && let Some(resolved) = validate_native_summary_model(state, &pref)
+        {
+            return Some(resolved);
+        }
+    }
+
+    None
+}
+
+/// Resolve a native model for bridge summarization or `Summarize` migration:
+/// steps 1–3 from [`resolve_remembered_summary_model`], then step 4 (the
+/// configured default model, if native), otherwise `None`.
+pub(crate) fn resolve_bridge_model(
+    state: &AppState,
+    session: Option<&SessionRecord>,
+) -> Option<String> {
+    if let Some(remembered) = resolve_remembered_summary_model(state, session) {
+        return Some(remembered);
     }
 
     let default_id = resolve_configured_model(state, None).ok()?;

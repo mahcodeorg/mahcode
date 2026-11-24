@@ -108,6 +108,20 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     if !session_column_exists(conn, "last_engine")? {
         conn.execute("ALTER TABLE sessions ADD COLUMN last_engine TEXT", [])?;
     }
+    // TRANSITIONAL: persist the user's remembered cross-engine migration
+    // strategy (`as_is`, `summarize`, `fresh`) per session.
+    if !session_column_exists(conn, "migration_strategy")? {
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN migration_strategy TEXT",
+            [],
+        )?;
+    }
+    if !session_column_exists(conn, "migration_summary_model")? {
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN migration_summary_model TEXT",
+            [],
+        )?;
+    }
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE inference_session_id IS NULL")?;

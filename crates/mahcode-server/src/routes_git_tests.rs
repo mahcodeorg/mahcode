@@ -67,6 +67,8 @@ fn resolve_session_workspace_prefers_working_dir() {
         external_synced_at: None,
         working_dir: None,
         last_engine: None,
+        migration_strategy: None,
+        migration_summary_model: None,
     };
     assert_eq!(
         resolve_session_workspace(&project, &session),

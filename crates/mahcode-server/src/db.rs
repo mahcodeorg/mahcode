@@ -123,7 +123,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     pinned_at INTEGER,
     archived_at INTEGER,
     working_dir TEXT,
-    last_engine TEXT
+    last_engine TEXT,
+    migration_strategy TEXT,
+    migration_summary_model TEXT
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -278,6 +280,13 @@ pub struct SessionRecord {
     pub working_dir: Option<String>,
     #[serde(default)]
     pub last_engine: Option<String>,
+    /// Remembered cross-engine migration strategy (`as_is`, `summarize`,
+    /// `fresh`), or `None` when the user has not chosen a persistent default.
+    #[serde(default)]
+    pub migration_strategy: Option<String>,
+    /// Per-session summarizing model override for `Summarize` migrations.
+    #[serde(default)]
+    pub migration_summary_model: Option<String>,
 }
 
 /// A persisted message record.
@@ -427,10 +436,7 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         title: row.get(4)?,
         status: status_from_string(&row.get::<_, String>(5)?)?,
         selected_model: row.get(6)?,
-        model_selected_at: row
-            .get::<_, Option<i64>>(7)?
-            .map(timestamp_to_datetime)
-            .transpose()?,
+        model_selected_at: row.get::<_, Option<i64>>(7)?.map(timestamp_to_datetime).transpose()?,
         last_outcome: row.get(8)?,
         inference_session_id: row.get(9)?,
         created_at: timestamp_to_datetime(row.get::<_, i64>(10)?)?,
@@ -444,18 +450,19 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         external_synced_at: row.get::<_, Option<i64>>(18)?.map(timestamp_to_datetime).transpose()?,
         working_dir: row.get(19)?,
         last_engine: row.get(20)?,
+        migration_strategy: row.get(21)?,
+        migration_summary_model: row.get(22)?,
     })
 }
 
 fn message_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageRecord> {
-    let token_usage: Option<String> = row.get(5)?;
-    let token_usage = match token_usage {
-        Some(text) => Some(
+    let token_usage = row
+        .get::<_, Option<String>>(5)?
+        .map(|text| {
             serde_json::from_str(&text)
-                .map_err(|_| Error::InvalidColumnType(0, "token_usage".to_string(), Type::Text))?,
-        ),
-        None => None,
-    };
+                .map_err(|_| Error::InvalidColumnType(0, "token_usage".to_string(), Type::Text))
+        })
+        .transpose()?;
     Ok(MessageRecord {
         id: MessageId(row.get(0)?),
         session_id: SessionId(row.get(1)?),

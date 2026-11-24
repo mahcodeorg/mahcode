@@ -205,9 +205,10 @@ fn engine_display_maps_known_keys_and_falls_back() {
 
 #[test]
 fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
+    use mahcode_core::MigrationStrategy;
     // Fresh session (last_engine = None) -> None
-    assert!(migration_notice(None, "codex", None, 0, 0, false, MigrationMethod::Direct, None).is_none());
-    assert!(migration_notice(None, "codex", None, 2, 0, true, MigrationMethod::Direct, None).is_none());
+    assert!(migration_notice(None, "codex", None, 0, 0, false, MigrationMethod::Direct, None, MigrationStrategy::AsIs).is_none());
+    assert!(migration_notice(None, "codex", None, 2, 0, true, MigrationMethod::Direct, None, MigrationStrategy::AsIs).is_none());
     // Same-engine second turn / same-engine model change -> None
     assert!(
         migration_notice(
@@ -219,6 +220,7 @@ fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
             true,
             MigrationMethod::Direct,
             None,
+            MigrationStrategy::AsIs,
         )
         .is_none()
     );
@@ -233,6 +235,7 @@ fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
             false,
             MigrationMethod::Direct,
             None,
+            MigrationStrategy::AsIs,
         )
         .is_none()
     );
@@ -246,6 +249,7 @@ fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
         true,
         MigrationMethod::Bridged,
         Some("Main (wirellm/main)".into()),
+        MigrationStrategy::Summarize,
     )
     .expect("migration notice should trigger");
     assert_eq!(notice.from, "claude_code");
@@ -254,10 +258,12 @@ fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
     assert_eq!(notice.omitted, 2);
     assert_eq!(notice.method, MigrationMethod::Bridged);
     assert_eq!(notice.bridge_model.as_deref(), Some("Main (wirellm/main)"));
+    assert_eq!(notice.strategy, MigrationStrategy::Summarize);
 }
 
 #[test]
 fn migration_card_payloads_include_omitted_note_only_when_omitted() {
+    use mahcode_core::MigrationStrategy;
     let full = MigrationNotice {
         from: "claude_code".into(),
         to: "codex".into(),
@@ -266,6 +272,7 @@ fn migration_card_payloads_include_omitted_note_only_when_omitted() {
         omitted: 0,
         method: MigrationMethod::Direct,
         bridge_model: None,
+        strategy: MigrationStrategy::AsIs,
     };
     let (args, output_str) = migration_card_payloads(&full);
     assert_eq!(args["from"], "Claude Code");
@@ -273,7 +280,9 @@ fn migration_card_payloads_include_omitted_note_only_when_omitted() {
     assert_eq!(args["model"], "GPT-5 (codex/gpt-5)");
     let out: serde_json::Value = serde_json::from_str(&output_str).unwrap();
     assert_eq!(out["status"], "migrated");
+    assert_eq!(out["headline"], "Migrating to Codex from Claude Code");
     assert_eq!(out["method"], "direct");
+    assert_eq!(out["strategy"], "as_is");
     assert_eq!(out["carried"], 4);
     assert_eq!(out["omitted"], 0);
     assert_eq!(out["notes"].as_array().unwrap().len(), 1);
@@ -285,6 +294,7 @@ fn migration_card_payloads_include_omitted_note_only_when_omitted() {
     let (_, trunc_output_str) = migration_card_payloads(&truncated);
     let trunc_out: serde_json::Value = serde_json::from_str(&trunc_output_str).unwrap();
     assert_eq!(trunc_out["method"], "direct");
+    assert_eq!(trunc_out["strategy"], "as_is");
     let notes = trunc_out["notes"].as_array().unwrap();
     assert_eq!(notes.len(), 2);
     assert!(notes[1].as_str().unwrap().contains("3 older messages did not fit"));
@@ -293,7 +303,7 @@ fn migration_card_payloads_include_omitted_note_only_when_omitted() {
         omitted: 3,
         method: MigrationMethod::Bridged,
         bridge_model: Some("Main (wirellm/main)".into()),
-        ..full
+        ..full.clone()
     };
     let (_, bridged_output_str) = migration_card_payloads(&bridged);
     let bridged_out: serde_json::Value = serde_json::from_str(&bridged_output_str).unwrap();
@@ -303,4 +313,38 @@ fn migration_card_payloads_include_omitted_note_only_when_omitted() {
     let note = bridged_notes[1].as_str().unwrap();
     assert!(note.contains("summarized by Main (wirellm/main)"));
     assert!(note.contains("3 older messages"));
+
+    let fresh = MigrationNotice {
+        carried: 0,
+        omitted: 0,
+        strategy: MigrationStrategy::Fresh,
+        ..full.clone()
+    };
+    let (_, fresh_output_str) = migration_card_payloads(&fresh);
+    let fresh_out: serde_json::Value = serde_json::from_str(&fresh_output_str).unwrap();
+    assert_eq!(fresh_out["strategy"], "fresh");
+    assert_eq!(fresh_out["carried"], 0);
+    assert_eq!(fresh_out["omitted"], 0);
+    let fresh_notes = fresh_out["notes"].as_array().unwrap();
+    assert_eq!(fresh_notes.len(), 2);
+    assert!(fresh_notes[1].as_str().unwrap().contains("not carried over"));
+
+    let summarized = MigrationNotice {
+        carried: 1,
+        omitted: 0,
+        strategy: MigrationStrategy::Summarize,
+        bridge_model: Some("Main (wirellm/main)".into()),
+        ..full
+    };
+    let (_, sum_output_str) = migration_card_payloads(&summarized);
+    let sum_out: serde_json::Value = serde_json::from_str(&sum_output_str).unwrap();
+    assert_eq!(sum_out["strategy"], "summarize");
+    assert_eq!(sum_out["summary_model"], "Main (wirellm/main)");
+    assert_eq!(
+        sum_out["headline"],
+        "Summarizing with Main (wirellm/main) and migrating to Codex from Claude Code"
+    );
+    let sum_notes = sum_out["notes"].as_array().unwrap();
+    assert_eq!(sum_notes.len(), 2);
+    assert!(sum_notes[1].as_str().unwrap().contains("summarized by Main (wirellm/main)"));
 }

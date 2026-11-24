@@ -289,7 +289,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/handoff/model", get(get_handoff_model_handler))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
-        .merge(crate::routes_git::router())
+        .merge(crate::routes_git::router()).merge(crate::routes_migration::router())
         .route("/api/models", get(list_models))
         .route("/api/models/refresh", post(refresh_models))
         .route("/api/web/status", get(routes_web::web_status))
@@ -589,33 +589,19 @@ async fn update_session(
         None => return Err(ServerError::NotFoundSession(id.clone())),
     };
     if let Some(title) = payload.title {
-        state
-            .db
-            .update_session_title(&session_id, Some(title.clone()))?;
+        state.db.update_session_title(&session_id, Some(title.clone()))?;
         session.title = Some(title.clone());
-        let _ = state
-            .event_bus
-            .publish(mahcode_core::SystemEvent::SessionRenamed { session_id, title });
+        let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionRenamed { session_id, title });
     }
+    crate::routes_migration::apply_migration_patch(&state, &mut session, payload.migration_strategy, payload.migration_summary_model.as_deref())?;
     if let Some(selected_model) = payload.selected_model.as_deref() {
         if !state.model_is_available(selected_model) {
-            return Err(ServerError::BadRequest(format!(
-                "selected_model is not configured: {selected_model}"
-            )));
+            return Err(ServerError::BadRequest(format!("selected_model is not configured: {selected_model}")));
         }
-        state
-            .db
-            .update_session_selected_model(&session_id, Some(selected_model))?;
+        state.db.update_session_selected_model(&session_id, Some(selected_model))?;
         session.selected_model = Some(selected_model.to_string());
-        let _ = state
-            .event_bus
-            .publish(mahcode_core::SystemEvent::SessionModelChanged {
-                session_id,
-                selected_model: session.selected_model.clone(),
-            });
-        let _ = state.event_bus.publish(
-            crate::watchdog_runtime::compaction_settings_event(&state, session_id),
-        );
+        let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionModelChanged { session_id, selected_model: session.selected_model.clone() });
+        let _ = state.event_bus.publish(crate::watchdog_runtime::compaction_settings_event(&state, session_id));
     }
     crate::routes_session_meta::apply_session_flags(
         &state,
@@ -640,6 +626,10 @@ pub struct UpdateSessionRequest {
     /// `true` archives (keeping an existing archive time), `false` unarchives.
     #[serde(default)]
     pub archived: Option<bool>,
+    #[serde(default)]
+    pub migration_strategy: Option<mahcode_core::MigrationStrategy>,
+    #[serde(default)]
+    pub migration_summary_model: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -699,6 +689,7 @@ async fn handoff_session_handler(
         session_id,
         payload.model,
         payload.override_current,
+        false,
     )
     .await?;
     Ok(Json(response))

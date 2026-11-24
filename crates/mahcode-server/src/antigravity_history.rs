@@ -754,6 +754,8 @@ pub fn read_antigravity_subagent_session_from_path(
         external_synced_at: None,
         working_dir: None,
         last_engine: None,
+        migration_strategy: None,
+        migration_summary_model: None,
     })
 }
 

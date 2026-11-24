@@ -104,6 +104,7 @@ pub(crate) mod charges_observer;
 #[cfg(test)]
 mod routes_processes_tests;
 pub mod routes;
+pub(crate) mod routes_migration;
 pub mod routes_git;
 pub mod routes_attachments;
 #[cfg(test)]

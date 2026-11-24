@@ -280,6 +280,8 @@ pub(crate) struct MigrationNotice {
     pub method: crate::engine_bridge_summary::MigrationMethod,
     /// Display label of the native model that generated the bridge summary, if any.
     pub bridge_model: Option<String>,
+    /// Strategy chosen for this migration (`as_is`, `summarize`, `fresh`).
+    pub strategy: mahcode_core::MigrationStrategy,
 }
 
 /// Display name for an engine key (`antigravity` -> `Antigravity`,
@@ -305,6 +307,7 @@ pub(crate) fn migration_notice(
     has_prior_context: bool,
     method: crate::engine_bridge_summary::MigrationMethod,
     bridge_model: Option<String>,
+    strategy: mahcode_core::MigrationStrategy,
 ) -> Option<MigrationNotice> {
     let from = last_engine?;
     if from == to_engine || !has_prior_context {
@@ -318,6 +321,7 @@ pub(crate) fn migration_notice(
         omitted,
         method,
         bridge_model,
+        strategy,
     })
 }
 
@@ -337,7 +341,20 @@ pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::
     let mut notes = vec![
         "The previous engine's own conversation state (its todo list, running subagents and open tool calls) stays behind.".to_string(),
     ];
-    if notice.method == crate::engine_bridge_summary::MigrationMethod::Bridged {
+    if notice.strategy == mahcode_core::MigrationStrategy::Fresh {
+        notes.push(
+            "The prior conversation was intentionally not carried over (fresh start).".to_string(),
+        );
+    } else if notice.strategy == mahcode_core::MigrationStrategy::Summarize {
+        let by = notice
+            .bridge_model
+            .as_deref()
+            .map(|m| format!(" by {m}"))
+            .unwrap_or_default();
+        notes.push(format!(
+            "The prior conversation was summarized{by} before migrating."
+        ));
+    } else if notice.method == crate::engine_bridge_summary::MigrationMethod::Bridged {
         let by = notice
             .bridge_model
             .as_deref()
@@ -353,9 +370,24 @@ pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::
             notice.omitted
         ));
     }
+    let headline = match notice.strategy {
+        mahcode_core::MigrationStrategy::Summarize => match notice.bridge_model.as_deref() {
+            Some(m) => format!("Summarizing with {m} and migrating to {to_name} from {from_name}"),
+            None => format!("Summarizing and migrating to {to_name} from {from_name}"),
+        },
+        mahcode_core::MigrationStrategy::Fresh => {
+            format!("Migrating to {to_name} from {from_name} (fresh start)")
+        }
+        mahcode_core::MigrationStrategy::AsIs => {
+            format!("Migrating to {to_name} from {from_name}")
+        }
+    };
     let output = serde_json::json!({
         "status": "migrated",
+        "headline": headline,
         "method": method_str,
+        "strategy": notice.strategy.as_str(),
+        "summary_model": notice.bridge_model,
         "from": from_name,
         "to": to_name,
         "model": notice.to_model,
@@ -381,12 +413,99 @@ pub(crate) fn emit_migration_card(
     card.flush(state, session_id);
 }
 
+/// Emit a migration card when a native turn takes over from an external engine,
+/// summarizing the session in-place via `handoff_session(..., override_current: true)`
+/// when the session's strategy is `Summarize`.
+pub(crate) async fn prepare_native_migration(
+    state: &AppState,
+    session_record: &crate::db::SessionRecord,
+    history: &mut Vec<mahcode_core::Message>,
+    user_content: &str,
+    model_id: &str,
+) {
+    let is_migration = session_record
+        .last_engine
+        .as_deref()
+        .is_some_and(|from| from != "native")
+        && !history.is_empty();
+    if !is_migration {
+        return;
+    }
+    let requested = session_record
+        .migration_strategy
+        .as_deref()
+        .and_then(|s| s.parse::<mahcode_core::MigrationStrategy>().ok())
+        .unwrap_or_default();
+    let (effective, summary_model) = match requested {
+        mahcode_core::MigrationStrategy::AsIs => (mahcode_core::MigrationStrategy::AsIs, None),
+        mahcode_core::MigrationStrategy::Summarize => {
+            if let Some(summary_model_id) =
+                crate::engine_bridge_summary::resolve_bridge_model(state, Some(session_record))
+            {
+                match crate::dispatch_handoff::handoff_session(
+                    state,
+                    session_record.id,
+                    Some(summary_model_id),
+                    true,
+                    true,
+                )
+                .await
+                {
+                    Ok(resp) => {
+                        *history = crate::dispatch::load_session_history(&state.db, &session_record.id)
+                            .unwrap_or_default();
+                        let _ = state.db.insert_message(&mahcode_core::Message::user(
+                            session_record.id,
+                            user_content,
+                        ));
+                        let label = crate::engine_prompt::model_display_label(state, &resp.model);
+                        (mahcode_core::MigrationStrategy::Summarize, Some(label))
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            session_id = %session_record.id,
+                            error = %error,
+                            "native migration handoff failed; falling back to as_is"
+                        );
+                        (mahcode_core::MigrationStrategy::AsIs, None)
+                    }
+                }
+            } else {
+                tracing::warn!(
+                    session_id = %session_record.id,
+                    "native migration summarize skipped: no native summarizing model available; falling back to as_is"
+                );
+                (mahcode_core::MigrationStrategy::AsIs, None)
+            }
+        }
+        mahcode_core::MigrationStrategy::Fresh => {
+            // Native Fresh falls back to AsIs: handoff/compaction has no empty-checkpoint
+            // primitive and we do not invent a new transcript-hiding mechanism.
+            tracing::warn!(
+                session_id = %session_record.id,
+                "fresh migration strategy is not supported for native targets; falling back to as_is"
+            );
+            (mahcode_core::MigrationStrategy::AsIs, None)
+        }
+    };
+    maybe_emit_native_migration(
+        state,
+        session_record,
+        history.len(),
+        model_id,
+        effective,
+        summary_model,
+    );
+}
+
 /// Emit a migration card when a native turn takes over from an external engine.
 pub(crate) fn maybe_emit_native_migration(
     state: &AppState,
     session_record: &crate::db::SessionRecord,
     carried: usize,
     model_id: &str,
+    strategy: mahcode_core::MigrationStrategy,
+    summary_model: Option<String>,
 ) {
     let has_messages = carried > 0 && state.db.session_has_messages(&session_record.id).unwrap_or(false);
     let to_model = Some(crate::engine_prompt::model_display_label(state, model_id));
@@ -398,7 +517,8 @@ pub(crate) fn maybe_emit_native_migration(
         0,
         has_messages,
         crate::engine_bridge_summary::MigrationMethod::Direct,
-        None,
+        summary_model,
+        strategy,
     ) {
         emit_migration_card(state, session_record.id, &notice);
     }

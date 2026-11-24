@@ -279,7 +279,7 @@ pub(crate) async fn dispatch_turn_locked(
         );
         return;
     }
-    let history: Vec<Message> = match load_session_history(&state.db, &session_id) {
+    let mut history: Vec<Message> = match load_session_history(&state.db, &session_id) {
         Ok(messages) => messages,
         Err(error) => {
             publish_error(
@@ -458,7 +458,6 @@ pub(crate) async fn dispatch_turn_locked(
     };
     let (base_model_id, effort) =
         crate::dispatch_provider::parse_model_and_effort(&selected_model_id);
-    crate::engine_migration::maybe_emit_native_migration(&state, &session_record, history.len(), &selected_model_id);
 
     let _ = state.event_bus.publish(
         crate::watchdog_runtime::compaction_settings_event_for_model(
@@ -484,6 +483,7 @@ pub(crate) async fn dispatch_turn_locked(
         session_id,
         status: SessionStatus::Running,
     });
+    crate::engine_migration::prepare_native_migration(&state, &session_record, &mut history, &user_content, &selected_model_id).await;
 
     // --- 6. Register a cancellation token -----------------------------------
     let cancel_token = CancellationToken::new();

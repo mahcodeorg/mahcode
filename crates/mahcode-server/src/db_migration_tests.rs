@@ -220,6 +220,54 @@ fn legacy_database_adds_last_engine_and_round_trips() {
             .as_deref(),
         Some("codex")
     );
+    assert_eq!(
+        db.get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .migration_strategy,
+        None
+    );
+    for (strategy, expected) in [
+        (mahcode_core::MigrationStrategy::AsIs, "as_is"),
+        (mahcode_core::MigrationStrategy::Summarize, "summarize"),
+        (mahcode_core::MigrationStrategy::Fresh, "fresh"),
+    ] {
+        db.set_migration_strategy(&session_id, Some(strategy)).unwrap();
+        assert_eq!(
+            db.get_session(&session_id)
+                .unwrap()
+                .unwrap()
+                .migration_strategy
+                .as_deref(),
+            Some(expected)
+        );
+    }
+    db.set_migration_strategy(&session_id, None).unwrap();
+    assert_eq!(
+        db.get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .migration_strategy,
+        None
+    );
+    db.set_migration_summary_model(&session_id, Some("wirellm/main"))
+        .unwrap();
+    assert_eq!(
+        db.get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .migration_summary_model
+            .as_deref(),
+        Some("wirellm/main")
+    );
+    db.set_migration_summary_model(&session_id, None).unwrap();
+    assert_eq!(
+        db.get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .migration_summary_model,
+        None
+    );
 }
 
 fn assert_native_inference_session_id(id: &str) {
