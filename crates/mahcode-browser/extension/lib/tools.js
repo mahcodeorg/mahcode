@@ -240,7 +240,7 @@ export const TOOLS = {
   },
   tabs_context_mcp: tabsContext,
   tabs_create_mcp: async (args, ctx) => {
-    const t = await newTab(ctx.session, args.active === true);
+    const t = await newTab(ctx.session, args.active !== false);
     return `Opened tab ${t.id}`;
   },
   tabs_close_mcp: async (args, ctx) => {
