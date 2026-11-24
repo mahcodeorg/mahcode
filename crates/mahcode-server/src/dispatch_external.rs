@@ -20,7 +20,7 @@ use std::time::Instant;
 use mahcode_agent::runner::{CancellationToken, SteerInput};
 use mahcode_agent::SkillRegistry;
 use mahcode_core::{ProcessEngine, ProcessHost, SessionId, SessionStatus, SystemEvent};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::AppState;
 use crate::db::SessionRecord;
@@ -343,6 +343,22 @@ pub(crate) async fn run_external_turn(
     };
 
     let mut stdin = child.stdin.take();
+    // Drain stderr concurrently to prevent a full pipe from blocking the CLI.
+    // Keep a bounded tail for diagnostics when the turn fails.
+    let stderr_tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let stderr_task = child.stderr.take().map(|mut stderr| {
+        let tail = stderr_tail.clone();
+        tokio::spawn(async move {
+        let mut buf = [0_u8; 4096];
+        while let Ok(n) = stderr.read(&mut buf).await {
+            if n == 0 { break; }
+            let mut tail = tail.lock().expect("stderr lock poisoned");
+            tail.extend_from_slice(&buf[..n]);
+            let excess = tail.len().saturating_sub(65536);
+            if excess > 0 { tail.drain(..excess); }
+        }
+        })
+    });
     let mut turn = TurnState::new(engine, session_id, conversation_id);
     if let Some(pipe) = stdin.as_mut()
         && pipe.write_all(encode_user_message(engine, &first_prompt).as_bytes()).await.is_ok()
@@ -356,6 +372,7 @@ pub(crate) async fn run_external_turn(
         stdin = None;
     }
     let mut reader = child.stdout.take().map(|s| BufReader::new(s).lines());
+    let mut stdout_refusal = None;
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(1500));
     let mut deferred_steers: Vec<DeferredSteer> = Vec::new();
 
@@ -364,6 +381,7 @@ pub(crate) async fn run_external_turn(
             _ = cancel_token.cancelled() => {
                 tracing::info!(%session_id, "external engine turn cancelled by user");
                 let _ = child.kill().await;
+                if let Some(task) = &stderr_task { task.abort(); }
                 turn.accum.flush(&state, session_id);
                 turn.finish_children(&state, false, Some("Stopped: the parent session was cancelled."));
                 let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
@@ -414,7 +432,11 @@ pub(crate) async fn run_external_turn(
                         break;
                     }
                 };
-                for event in parse_engine_line(engine, &line) {
+                let events = parse_engine_line(engine, &line);
+                if events.is_empty() && let Some(error) = quota_refusal(&line) {
+                    stdout_refusal = Some(error);
+                }
+                for event in events {
                     if turn.apply(&state, event) {
                         // Every prompt answered and no subagent still working:
                         // EOF lets the engine exit.
@@ -426,18 +448,27 @@ pub(crate) async fn run_external_turn(
     }
 
     drop(stdin);
-    let _ = child.wait().await;
-    let had_output = !turn.accum.is_empty();
+    let exit = child.wait().await;
+    if let Some(mut task) = stderr_task
+        && tokio::time::timeout(std::time::Duration::from_millis(250), &mut task).await.is_err()
+    {
+        task.abort();
+    }
+    let stderr = String::from_utf8_lossy(&stderr_tail.lock().expect("stderr lock poisoned")).trim().to_string();
     turn.accum.flush(&state, session_id);
     // Engines report subagents before exiting, so children still unresolved
     // here finished with the turn (or died with a failed one).
-    let succeeded_turn = turn.turn_succeeded;
+    let refusal = quota_refusal(&turn.final_text);
+    let fatal_stderr = stderr.lines().find_map(fatal_quota_line);
+    let succeeded_turn = turn.turn_succeeded && !turn.final_text.trim().is_empty()
+        && refusal.is_none() && fatal_stderr.is_none() && stdout_refusal.is_none()
+        && exit.as_ref().is_ok_and(|status| status.success());
     turn.finish_children_at_exit(&state, succeeded_turn);
 
-    let succeeded = succeeded_turn || had_output || turn.results > 0;
+    let succeeded = succeeded_turn;
     // Record the model the engine context now runs under, so the next resume
     // can detect a model switch.
-    if succeeded_turn || turn.results > 0 {
+    if succeeded_turn {
         crate::external_turn::sync_external_identity(&state, session_id, model.as_deref());
     }
     if turn.results == 0 {
@@ -447,12 +478,14 @@ pub(crate) async fn run_external_turn(
     if succeeded {
         set_status(&state, session_id, status, Some(outcome));
     } else {
-        let error = turn
-            .last_error
-            .clone()
-            .unwrap_or_else(|| format!("{} exited without completing the turn", engine.display_name()));
+        let error = turn.last_error.clone().or(refusal)
+            .or(stdout_refusal)
+            .or(fatal_stderr).or_else(|| quota_refusal(&stderr))
+            .or_else(|| (!stderr.is_empty()).then_some(stderr))
+            .unwrap_or_else(|| format!("{} exited without a final message", engine.display_name()));
         let _ = state.db.finish_session_run_with_error(&session_id, status, outcome, Some(&error));
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status });
+        crate::dispatch::publish_error(&state.event_bus, session_id, error);
     }
     tracing::info!(%session_id, duration_ms = elapsed_ms(start_time), outcome, "external engine turn finished");
     clean_up_active_controls(&state, session_id);
@@ -474,6 +507,20 @@ pub(crate) async fn run_external_turn(
     if !deferred_steers.is_empty() {
         spawn_deferred_steer_turn(state, session_id, deferred_steers, model, engine, bin);
     }
+}
+
+fn quota_refusal(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let lower = lower.strip_prefix("> codex:").unwrap_or(&lower).trim_start();
+    ["you've hit your usage limit", "you have hit your usage limit", "individual quota reached", "resource_exhausted", "agy_error"]
+        .iter().any(|prefix| lower.starts_with(prefix)).then(|| trimmed.to_string())
+}
+
+fn fatal_quota_line(line: &str) -> Option<String> {
+    let lower = line.trim().to_ascii_lowercase();
+    (lower.contains("agy_error") && (lower.contains("resource_exhausted") || lower.contains("quota")))
+        .then(|| line.trim().to_string())
 }
 
 /// A steer that reached the turn after the engine's stdin closed. It is

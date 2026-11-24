@@ -83,6 +83,8 @@ pub struct TurnState {
     pub child_stall_limit: Duration,
     /// Last non-success result text reported by the engine, if any.
     pub last_error: Option<String>,
+    /// Text in the most recent final response, excluding thinking and tool output.
+    pub final_text: String,
 }
 
 impl TurnState {
@@ -115,6 +117,7 @@ impl TurnState {
             call_ns: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
             child_stall_limit: CHILD_STALL_LIMIT,
             last_error: None,
+            final_text: String::new(),
         }
     }
 
@@ -213,6 +216,7 @@ impl TurnState {
     /// A user message was forwarded to the running engine.
     pub fn note_prompt_sent(&mut self) {
         self.prompts_sent += 1;
+        self.final_text.clear();
         self.quiet_after_result = false;
         self.last_activity = Instant::now();
     }
@@ -241,6 +245,12 @@ impl TurnState {
             return false;
         }
         self.last_activity = Instant::now();
+        if self.quiet_after_result && matches!(&event,
+            ExternalEngineEvent::ContentDelta { .. } | ExternalEngineEvent::CallStarted { scope: None, .. }
+                | ExternalEngineEvent::ToolStarted { .. } | ExternalEngineEvent::Result { .. })
+        {
+            self.final_text.clear();
+        }
         self.quiet_after_result = matches!(event, ExternalEngineEvent::Result { .. });
         self.track_progress(&event);
         let event = match self.engine {
@@ -264,6 +274,7 @@ impl TurnState {
             }
             ExternalEngineEvent::Init { conversation_id: None } => {}
             ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
+                self.final_text.clear();
                 let id = step_id(self.conversation_id.as_deref(), step_index);
                 self.accum.tool_started(state, session_id, id.clone(), tool_name, parameters.clone());
                 self.tool_args.insert(id, parameters);
@@ -320,6 +331,7 @@ impl TurnState {
                 self.inline.tool_started(state, &scope, call_id, tool_name, parameters);
             }
             ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope: None } => {
+                self.final_text.clear();
                 if self.engine == ExternalEngineKind::ClaudeCode {
                     self.claude_tool_args.insert(call_id.clone(), parameters.clone());
                 }
@@ -399,6 +411,7 @@ impl TurnState {
                 let _ = state.event_bus.publish(SystemEvent::ThinkingDelta { session_id, message_id: self.accum.message_id, delta });
             }
             ExternalEngineEvent::ContentDelta { delta } => {
+                self.final_text.push_str(&delta);
                 self.accum.split_after_tools(state, session_id, &delta);
                 self.accum.content.push_str(&delta);
                 if self.engine == ExternalEngineKind::Antigravity {
@@ -408,6 +421,7 @@ impl TurnState {
             }
             ExternalEngineEvent::RateLimit { .. } => {}
             ExternalEngineEvent::Result { response, status, usage } => {
+                if !response.trim().is_empty() { self.final_text = response.clone(); }
                 if !response.is_empty() && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {
                     self.accum.content = response.clone();
                 }
@@ -420,10 +434,8 @@ impl TurnState {
                         usage
                     });
                 }
-                self.turn_succeeded |= status == "SUCCESS";
-                if status != "SUCCESS" && !response.trim().is_empty() {
-                    self.last_error = Some(response.clone());
-                }
+                self.turn_succeeded = status == "SUCCESS";
+                self.last_error = (status != "SUCCESS" && !response.trim().is_empty()).then_some(response.clone());
                 self.accum.flush(state, session_id);
                 if self.engine == ExternalEngineKind::Antigravity {
                     apply_task_messages(&state.processes, session_id, &response);

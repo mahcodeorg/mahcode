@@ -87,7 +87,7 @@ fn codex_args(cmd: &mut tokio::process::Command, conversation_id: Option<&str>, 
 fn finish_command(mut cmd: tokio::process::Command) -> tokio::process::Command {
     cmd.stdin(std::process::Stdio::piped());
     cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::piped());
     cmd.kill_on_drop(true);
     cmd
 }

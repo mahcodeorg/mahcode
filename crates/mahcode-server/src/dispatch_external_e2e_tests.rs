@@ -428,3 +428,56 @@ async fn resumed_agy_catch_up_precedes_the_model_change_marker() {
         "[mahcode: messages exchanged while another model was active in this session]\n\nUser: native question\n\nAssistant: native answer\n\n[end of catch-up]\n\n[mahcode: the model for this session is now antigravity/gemini-new]\n\ncontinue"
     );
 }
+
+async fn assert_engine_outcome(engine: ExternalEngineKind, script: &str, expected_error: Option<&str>) {
+    let dir = TempDir::new().unwrap();
+    let (state, _) = test_state(&dir);
+    state.db.insert_project(&ProjectRecord {
+        id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now(),
+    }).unwrap();
+    let session_id = state.db.insert_session(&Session::new("test", "p", None)).unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    let binary = dir.path().join("fake-engine");
+    std::fs::write(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), run_external_turn(
+        state.clone(), session_id, record, dir.path().to_path_buf(), "hello".into(), None, engine, binary,
+    )).await.expect("engine exits");
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    let error = state.db.get_session_last_error(&session_id).unwrap();
+    if let Some(expected) = expected_error {
+        assert_eq!(record.status, SessionStatus::Faulted);
+        assert!(error.as_deref().unwrap().contains(expected), "{error:?}");
+    } else {
+        assert_eq!(record.status, SessionStatus::Idle);
+        assert_eq!(error, None);
+    }
+}
+
+#[tokio::test]
+async fn external_quota_failures_and_empty_finals_are_persisted() {
+    assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' '{"type":"turn.failed","error":{"message":"You have hit your usage limit"}}'"#,
+        Some("You have hit your usage limit")).await;
+    assert_engine_outcome(ExternalEngineKind::Antigravity,
+        r#"printf '%s\n' 'AGY_ERROR RESOURCE_EXHAUSTED: Individual quota reached' >&2; printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":"intermediate output"}}'"#,
+        Some("AGY_ERROR RESOURCE_EXHAUSTED: Individual quota reached")).await;
+    assert_engine_outcome(ExternalEngineKind::Antigravity,
+        r#"sleep 3 >/dev/null & printf '%s\n' 'AGY_ERROR RESOURCE_EXHAUSTED: quota reached' >&2; printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":""}}'"#,
+        Some("AGY_ERROR RESOURCE_EXHAUSTED: quota reached")).await;
+    assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' '{"type":"turn.completed"}'"#,
+        Some("without a final message")).await;
+    assert_engine_outcome(ExternalEngineKind::Antigravity,
+        r#"printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":""}}'"#,
+        Some("without a final message")).await;
+    assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Done"}}' '{"type":"turn.completed"}'"#,
+        None).await;
+    assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"A 429 means an API usage limit was reached."}}' '{"type":"turn.completed"}'"#,
+        None).await;
+    assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Working"}}' '{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"true","exit_code":0}}' '{"type":"turn.completed"}'"#,
+        Some("without a final message")).await;
+}
