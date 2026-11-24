@@ -584,7 +584,8 @@ fn spawn_deferred_steer_turn(
 fn session_workspace(state: &AppState, session_id: SessionId) -> Option<(SessionRecord, std::path::PathBuf)> {
     let record = state.db.get_session(&session_id).ok()??;
     let project = state.db.get_project_by_id(&record.project_id).ok()??;
-    Some((record, std::path::PathBuf::from(project.path)))
+    let workspace = crate::routes_git::resolve_session_workspace(&project, &record);
+    Some((record, workspace))
 }
 
 /// The steers travel as the follow-up's prompt, so the resume catch-up

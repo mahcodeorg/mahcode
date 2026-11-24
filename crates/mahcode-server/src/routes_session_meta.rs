@@ -64,10 +64,21 @@ pub(crate) async fn delete_session(
     cancel_tree(&state, root, &tree).await;
     let (tree, _guards) = wait_until_quiescent(&state, root, &id).await?;
     let ids = tree.iter().map(|session| session.id).collect::<Vec<_>>();
+    let worktrees: Vec<(String, String)> = tree
+        .iter()
+        .filter_map(|session| {
+            let working_dir = session.working_dir.clone()?;
+            let project = state.db.get_project_by_id(&session.project_id).ok().flatten()?;
+            Some((project.path, working_dir))
+        })
+        .collect();
     // Remove files first: a filesystem error leaves all rows intact so the
     // same deletion can be retried safely.
     state.transcript_mgr.delete_sessions(&ids)?;
     state.db.delete_session_unchecked(&root)?;
+    for (project_path, working_dir) in worktrees {
+        crate::routes_git::cleanup_session_worktree(&state.db, &project_path, &working_dir).await;
+    }
     {
         let mut todos = state.todo_tools.write().map_err(|_| {
             ServerError::BadRequest("session tool state lock is unavailable".into())

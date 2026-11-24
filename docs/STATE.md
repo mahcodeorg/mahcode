@@ -599,3 +599,14 @@ Every completed unit must pass before commit:
 - Redesigned `components/settings/SettingsDialog.tsx` into a two-pane modal (left nav rail with `General`, `Appearance`, and `Daemon`; right content pane with grouped setting cards, `Enter` / `Cmd+Enter` segmented control, and top-right circular close button; horizontal tab bar on narrow screens).
 - Updated `SettingsDialog.test.tsx`.
 - **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 704 passed (92 files) · `npm --prefix frontend run build` clean.
+
+## 2026-11-24 — Per-session git branch switcher and isolated worktree support
+
+- **Backend (`mahcode-server`):**
+  - Added nullable `working_dir` column to `sessions` (`db.rs`, `db_migrations.rs`, `db_session_api.rs`, `SessionRecord`) and `resolve_session_workspace(&project, &session)` so turns, external engines, handoff, compaction, skills/MCP discovery, and catalog endpoints honor per-session worktrees.
+  - Added `routes_git.rs` + `routes_git_tests.rs` with `GET /api/sessions/{id}/git`, `POST /api/sessions/{id}/git/checkout` (clean-tree check + branch validation + turn lock), and `POST /api/sessions/{id}/git/worktree` (attaches to empty sessions in place or creates a new session in an isolated worktree under `~/.local/share/mahcode/worktrees/`, copying `.env`/`local.env`).
+  - Wired best-effort clean worktree cleanup into `delete_session` (`routes_session_meta.rs`).
+- **Frontend (`frontend`):**
+  - Added `SessionGitStatus` / `CreateWorktreeResponse` types and API client methods in `api/types.ts` and `api/http.ts`.
+  - Added `components/session/BranchPicker.tsx` in `SessionView.tsx` composer toolbar (branch list + "Work in a New Worktree" action) and `onSelectSession` navigation in `Workspace.tsx`.
+- **Gates:** `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `npm --prefix frontend run typecheck`, `npm --prefix frontend run test` (704 passed), and `npm --prefix frontend run build` clean.

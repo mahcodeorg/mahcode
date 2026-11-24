@@ -9,7 +9,6 @@
 //! while streaming lifecycle events to the event bus, and writes every assistant
 //! message and tool invocation back to the database.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -269,7 +268,7 @@ pub(crate) async fn dispatch_turn_locked(
             return;
         }
     };
-    let workspace_root = PathBuf::from(&project.path);
+    let workspace_root = crate::routes_git::resolve_session_workspace(&project, &session_record);
 
     // --- 3. Snapshot history before the user message is appended ------------
     if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {

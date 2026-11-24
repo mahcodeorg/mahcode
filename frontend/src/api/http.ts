@@ -27,6 +27,7 @@ import type {
   CancelResponse,
   CreateProjectRequest,
   CreateSessionRequest,
+  CreateWorktreeResponse,
   HealthResponse,
   McpServerStatus,
   MessageRecord,
@@ -34,6 +35,7 @@ import type {
   ProcessLogResponse,
   ProjectRecord,
   RelayDevice,
+  SessionGitStatus,
   SessionRecord,
   SkillEntry,
   UpdateSessionRequest,
@@ -158,6 +160,21 @@ export class ApiClient {
 
   deleteSession(id: string): Promise<void> {
     return this.request('DELETE', `/api/sessions/${encodeURIComponent(id)}`);
+  }
+
+  getSessionGit(id: string): Promise<SessionGitStatus> {
+    return this.request('GET', `/api/sessions/${encodeURIComponent(id)}/git`);
+  }
+
+  checkoutSessionBranch(id: string, branch: string): Promise<SessionGitStatus> {
+    return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/git/checkout`, { branch });
+  }
+
+  createSessionWorktree(
+    id: string,
+    body: { base_branch?: string; branch_name?: string } = {},
+  ): Promise<CreateWorktreeResponse> {
+    return this.request('POST', `/api/sessions/${encodeURIComponent(id)}/git/worktree`, body);
   }
 
   listMessages(id: string): Promise<MessageRecord[]> {

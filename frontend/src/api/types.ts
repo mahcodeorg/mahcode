@@ -61,6 +61,24 @@ export interface SessionRecord {
   archived_at?: Timestamp | null;
   /** Automation whose run created this session; absent on older daemons. */
   automation_id?: string | null;
+  /** Optional per-session working directory override (e.g. an isolated git worktree). */
+  working_dir?: string | null;
+}
+
+export interface SessionGitStatus {
+  is_git_repo: boolean;
+  current_branch: string | null;
+  branches: string[];
+  is_dirty: boolean;
+  is_worktree: boolean;
+  working_dir: string;
+  has_messages: boolean;
+}
+
+export interface CreateWorktreeResponse {
+  session: SessionRecord;
+  git: SessionGitStatus;
+  created_new_session: boolean;
 }
 
 export interface ToolCallRecord {

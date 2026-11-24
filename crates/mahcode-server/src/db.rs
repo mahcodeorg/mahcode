@@ -115,7 +115,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     updated_at INTEGER NOT NULL,
     status_changed_at INTEGER,
     pinned_at INTEGER,
-    archived_at INTEGER
+    archived_at INTEGER,
+    working_dir TEXT
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -253,9 +254,10 @@ pub struct SessionRecord {
     /// switches for external engines.
     #[serde(default)]
     pub external_model: Option<String>,
-    /// When [`SessionRecord::external_model`] was last stamped.
     #[serde(default)]
     pub external_synced_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub working_dir: Option<String>,
 }
 
 /// A persisted message record.
@@ -413,25 +415,14 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         opencode_session_id: row.get(9)?,
         created_at: timestamp_to_datetime(row.get::<_, i64>(10)?)?,
         updated_at: timestamp_to_datetime(row.get::<_, i64>(11)?)?,
-        status_changed_at: row
-            .get::<_, Option<i64>>(12)?
-            .map(timestamp_to_datetime)
-            .transpose()?,
-        pinned_at: row
-            .get::<_, Option<i64>>(13)?
-            .map(timestamp_to_datetime)
-            .transpose()?,
-        archived_at: row
-            .get::<_, Option<i64>>(14)?
-            .map(timestamp_to_datetime)
-            .transpose()?,
+        status_changed_at: row.get::<_, Option<i64>>(12)?.map(timestamp_to_datetime).transpose()?,
+        pinned_at: row.get::<_, Option<i64>>(13)?.map(timestamp_to_datetime).transpose()?,
+        archived_at: row.get::<_, Option<i64>>(14)?.map(timestamp_to_datetime).transpose()?,
         ttl_seconds: row.get(15)?,
         automation_id: row.get(16)?,
         external_model: row.get(17)?,
-        external_synced_at: row
-            .get::<_, Option<i64>>(18)?
-            .map(timestamp_to_datetime)
-            .transpose()?,
+        external_synced_at: row.get::<_, Option<i64>>(18)?.map(timestamp_to_datetime).transpose()?,
+        working_dir: row.get(19)?,
     })
 }
 

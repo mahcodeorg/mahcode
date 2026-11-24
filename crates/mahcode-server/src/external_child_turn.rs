@@ -4,8 +4,6 @@
 //! module runs the one engine turn (the same path a top-level `codex/…`
 //! session takes) and hands back the child's final assistant text.
 
-use std::path::PathBuf;
-
 use mahcode_agent::{ExternalChildFuture, ExternalChildTurn};
 use mahcode_core::{Role, SessionStatus};
 
@@ -34,7 +32,7 @@ pub(crate) fn run_external_child_turn(state: AppState, turn: ExternalChildTurn) 
             .get_project_by_id(&record.project_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("project {} not found", record.project_id))?;
-        let workspace_root = PathBuf::from(&project.path);
+        let workspace_root = crate::routes_git::resolve_session_workspace(&project, &record);
 
         crate::dispatch_external::dispatch_external_turn(
             state.clone(),

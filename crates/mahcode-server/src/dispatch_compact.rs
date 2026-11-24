@@ -166,7 +166,7 @@ async fn dispatch_compact_locked(
             return;
         }
     };
-    let workspace_root = std::path::PathBuf::from(project.path);
+    let workspace_root = crate::routes_git::resolve_session_workspace(&project, &session_record);
     let settings = match CompactionSettings::load(&workspace_root) {
         Ok(settings) => settings,
         Err(error) => {
@@ -560,7 +560,7 @@ fn watchdog_compact_is_current(
     let Ok(Some(project)) = state.db.get_project_by_id(&session.project_id) else {
         return false;
     };
-    let root = std::path::PathBuf::from(project.path);
+    let root = crate::routes_git::resolve_session_workspace(&project, &session);
     if mahcode_agent::WatchdogSettings::load(&root)
         .ok()
         .flatten()

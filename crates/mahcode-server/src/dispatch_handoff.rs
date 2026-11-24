@@ -102,7 +102,7 @@ fn prepare_handoff(
         .get_project_by_id(&source_record.project_id)?
         .ok_or_else(|| ServerError::NotFoundProject(source_record.project_id.clone()))?;
 
-    let workspace_root = std::path::PathBuf::from(&project.path);
+    let workspace_root = crate::routes_git::resolve_session_workspace(&project, &source_record);
     let settings = HandoffSettings::load(&workspace_root)
         .map_err(|err| ServerError::BadRequest(err.to_string()))?;
 

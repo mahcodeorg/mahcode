@@ -371,6 +371,7 @@ function WorkspaceInner({
             onOpenMenu={() => setDrawerOpen(true)}
             onExpandSidebar={collapsed ? () => setCollapsed(false) : undefined}
             onSessionChanged={data.upsertSession}
+            onSelectSession={select}
             projectPath={data.projects.find((p) => p.id === active?.project_id)?.path ?? null}
             commands={slash.commands}
             automation={

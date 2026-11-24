@@ -67,23 +67,26 @@ pub(crate) fn classify(location: &Path, workspace: Option<&Path>) -> CatalogSour
 
 /// Resolve the project directory selected by the query, if any.
 fn resolve_workspace(state: &AppState, query: &CatalogQuery) -> Result<Option<PathBuf>, ServerError> {
-    let project_id = match (&query.project_id, &query.session_id) {
-        (Some(project_id), _) if !project_id.is_empty() => project_id.clone(),
-        (_, Some(session_id)) if !session_id.is_empty() => {
-            let id = parse_session_id(session_id)?;
-            state
-                .db
-                .get_session(&id)?
-                .ok_or_else(|| ServerError::NotFoundSession(session_id.clone()))?
-                .project_id
-        }
-        _ => return Ok(None),
-    };
-    let project = state
-        .db
-        .get_project_by_id(&project_id)?
-        .ok_or_else(|| ServerError::NotFoundProject(project_id.clone()))?;
-    Ok(Some(PathBuf::from(project.path)))
+    if let Some(project_id) = query.project_id.as_deref().filter(|s| !s.is_empty()) {
+        let project = state
+            .db
+            .get_project_by_id(project_id)?
+            .ok_or_else(|| ServerError::NotFoundProject(project_id.to_string()))?;
+        return Ok(Some(PathBuf::from(project.path)));
+    }
+    if let Some(session_id) = query.session_id.as_deref().filter(|s| !s.is_empty()) {
+        let id = parse_session_id(session_id)?;
+        let session = state
+            .db
+            .get_session(&id)?
+            .ok_or_else(|| ServerError::NotFoundSession(session_id.to_string()))?;
+        let project = state
+            .db
+            .get_project_by_id(&session.project_id)?
+            .ok_or_else(|| ServerError::NotFoundProject(session.project_id.clone()))?;
+        return Ok(Some(crate::routes_git::resolve_session_workspace(&project, &session)));
+    }
+    Ok(None)
 }
 
 /// A root with no project-local definitions, for context-free discovery.

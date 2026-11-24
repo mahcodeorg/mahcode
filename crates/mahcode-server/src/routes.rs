@@ -289,6 +289,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/handoff/model", get(get_handoff_model_handler))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
+        .merge(crate::routes_git::router())
         .route("/api/models", get(list_models))
         .route("/api/models/refresh", post(refresh_models))
         .route("/api/web/status", get(routes_web::web_status))
@@ -886,7 +887,8 @@ async fn list_session_skills(
         .db
         .get_project_by_id(&session.project_id)?
         .ok_or_else(|| ServerError::NotFoundProject(session.project_id.clone()))?;
-    let registry = SkillRegistry::discover(std::path::Path::new(&project.path));
+    let workspace = crate::routes_git::resolve_session_workspace(&project, &session);
+    let registry = SkillRegistry::discover(&workspace);
     Ok(Json(registry.list()))
 }
 
@@ -917,8 +919,14 @@ async fn list_session_mcp(
     let workspace = parse_session_id(&id)
         .ok()
         .and_then(|sid| state.db.get_session(&sid).ok().flatten())
-        .and_then(|sess| state.db.get_project_by_id(&sess.project_id).ok().flatten())
-        .map(|proj| std::path::PathBuf::from(proj.path))
+        .and_then(|sess| {
+            state
+                .db
+                .get_project_by_id(&sess.project_id)
+                .ok()
+                .flatten()
+                .map(|proj| crate::routes_git::resolve_session_workspace(&proj, &sess))
+        })
         .or_else(|| std::env::current_dir().ok());
     let flag = |v: &Option<String>| {
         v.as_deref()

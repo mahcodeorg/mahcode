@@ -20,6 +20,7 @@ import { loadMentionCatalog } from '../../lib/mentions';
 import { composeWithAttachments } from '../../session/sendAttachments';
 import { AttachmentFetcherContext } from './Attachments';
 import { SessionImageFetcherContext } from './ImagePreviews';
+import { BranchPicker } from './BranchPicker';
 import { Composer } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { ReasoningPicker } from './ReasoningPicker';
@@ -73,6 +74,7 @@ export function SessionView({
   onOpenMenu,
   onExpandSidebar,
   onSessionChanged,
+  onSelectSession,
   projectPath = null,
   commands,
   onDeleted,
@@ -92,6 +94,7 @@ export function SessionView({
   onOpenMenu: () => void;
   onExpandSidebar?: () => void;
   onSessionChanged: (session: SessionRecord) => void;
+  onSelectSession?: (id: string) => void;
   projectPath?: string | null;
   /** Workspace actions for `/new`, `/sessions`, `/refresh-models`, `/exit`. */
   commands?: WorkspaceCommandActions;
@@ -407,6 +410,15 @@ export function SessionView({
             <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
               <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} className="min-w-0 shrink" />
               <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
+              <BranchPicker
+                api={api}
+                sessionId={sessionId}
+                disabled={connection !== 'open'}
+                running={state.running}
+                workingDir={record?.working_dir}
+                onSessionChanged={onSessionChanged}
+                onSelectSession={onSelectSession}
+              />
             </div>
           }
         />

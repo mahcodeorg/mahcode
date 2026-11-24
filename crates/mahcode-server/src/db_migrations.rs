@@ -96,6 +96,9 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
             )?;
         }
     }
+    if !session_column_exists(conn, "working_dir")? {
+        conn.execute("ALTER TABLE sessions ADD COLUMN working_dir TEXT", [])?;
+    }
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE opencode_session_id IS NULL")?;

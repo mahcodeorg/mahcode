@@ -46,16 +46,16 @@ const BODY_LIMIT: usize = 16 * 1024 * 1024;
 /// In-router test fixture: the [`Router`] plus handles the tests need to
 /// seed state directly (the database handle, transcript manager, and
 /// cancellation map).
-struct Harness {
-    router: Router,
-    state: AppState,
-    db: Arc<Database>,
-    transcript_mgr: Arc<TranscriptManager>,
-    _temp_dir: TempDir, // keeps the transcript base directory alive
-    cancellations: Arc<RwLock<HashMap<SessionId, CancellationToken>>>,
+pub(crate) struct Harness {
+    pub(crate) router: Router,
+    pub(crate) state: AppState,
+    pub(crate) db: Arc<Database>,
+    pub(crate) transcript_mgr: Arc<TranscriptManager>,
+    pub(crate) _temp_dir: TempDir, // keeps the transcript base directory alive
+    pub(crate) cancellations: Arc<RwLock<HashMap<SessionId, CancellationToken>>>,
 }
 
-async fn harness() -> Harness {
+pub(crate) async fn harness() -> Harness {
     harness_with_models(Default::default()).await
 }
 
@@ -177,7 +177,7 @@ async fn request_status(
 
 /// Issue a request and return the decoded JSON body.
 /// Every endpoint (including error responses) returns JSON.
-async fn response_json(router: &Router, method: Method, path: &str, json: Option<String>) -> Value {
+pub(crate) async fn response_json(router: &Router, method: Method, path: &str, json: Option<String>) -> Value {
     let mut builder = Request::builder().method(method).uri(path);
     let body = match json {
         Some(text) => {
@@ -198,7 +198,7 @@ async fn response_json(router: &Router, method: Method, path: &str, json: Option
 }
 
 /// POST a project and return its id.
-async fn seed_project(router: &Router, path: &str, name: &str) -> String {
+pub(crate) async fn seed_project(router: &Router, path: &str, name: &str) -> String {
     let payload = serde_json::to_string(&CreateProjectRequest {
         path: path.to_string(),
         name: name.to_string(),
@@ -822,6 +822,7 @@ fn _record_type_guard() {
         automation_id: None,
         external_model: None,
         external_synced_at: None,
+        working_dir: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),
