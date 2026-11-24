@@ -1,9 +1,10 @@
-import { CheckCircle2, Link2, Pencil, Plus, Server, Smartphone, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Link2, Pencil, Plus, Server, Smartphone, Trash2, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { MISSING_PAIRING_MESSAGE, apiClientFor } from '../../api/transportFor';
 import { RELAY_REVOKED_MESSAGE, TOKEN_REJECTED_MESSAGE, getAuthState, throttledMessage } from '../../store/authState';
 import { isRelayServer, needsToken, type ServerConfig, type ServerDraft } from '../../store/servers';
 import { useAuthClock } from '../../session/useAuthState';
+import { ConnectionKindBadge } from '../layout/sidebar/ServerTabs';
 import { Button, IconButton, Spinner } from '../ui/primitives';
 import { RelayDevices } from './RelayDevices';
 import { ServerForm } from './ServerForm';
@@ -94,9 +95,9 @@ export function ServersScreen({
         {storageWarning && <p className="mb-4 text-sm text-danger">{storageWarning}</p>}
 
         {servers.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-8 text-center">
-            <p className="mb-4 text-sm text-muted">
-              No servers yet. Add the address of a running mahcode daemon, or pair with a computer through the relay.
+          <div className="rounded-2xl border border-dashed border-border bg-surface/50 p-8 text-center">
+            <p className="mx-auto mb-5 max-w-sm text-sm text-muted">
+              No servers configured yet. Add the address of a running mahcode daemon, or pair with a computer through the relay.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="primary" onClick={() => edit('new')}>
@@ -108,27 +109,28 @@ export function ServersScreen({
             </div>
           </div>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {servers.map((server) => {
               const check = checks[server.id];
               const auth = getAuthState(server.id, now);
               const relayed = isRelayServer(server);
               return (
-                <li key={server.id} className="rounded-xl border border-border bg-surface">
-                  <div className="flex items-center gap-1 pr-1">
+                <li key={server.id} className="overflow-hidden rounded-xl border border-border bg-surface transition-colors hover:border-border/80">
+                  <div className="flex items-center gap-1 pr-2">
                     <button
                       type="button"
-                      className="flex min-h-[60px] min-w-0 flex-1 flex-col justify-center rounded-l-xl px-4 py-2 text-left hover:bg-raised/60"
+                      className="flex min-h-[64px] min-w-0 flex-1 flex-col justify-center rounded-l-xl px-4 py-2.5 text-left transition-colors hover:bg-raised/60"
                       onClick={() => void connect(server)}
                       disabled={check?.state === 'checking'}
                     >
-                      <span className="flex items-center gap-2 font-medium">
-                        {server.name}
+                      <span className="flex items-center gap-2 font-medium text-fg">
+                        <span className="truncate">{server.name}</span>
+                        <ConnectionKindBadge relay={relayed} />
                         {check?.state === 'checking' && <Spinner className="text-muted" />}
                         {check?.state === 'ok' && <CheckCircle2 className="h-4 w-4 text-success" />}
                         {check?.state === 'error' && <XCircle className="h-4 w-4 text-danger" />}
                       </span>
-                      <span className="truncate font-mono text-xs text-muted">
+                      <span className="mt-0.5 truncate font-mono text-xs text-muted">
                         {relayed ? (
                           `via relay · ${hostOf(server.relay!.relayUrl)}`
                         ) : (
@@ -139,9 +141,9 @@ export function ServersScreen({
                         )}
                       </span>
                       {auth.kind === 'token_rejected' && (
-                        <span className="text-xs text-danger">{relayed ? RELAY_REVOKED_MESSAGE : TOKEN_REJECTED_MESSAGE}</span>
+                        <span className="mt-0.5 text-xs text-danger">{relayed ? RELAY_REVOKED_MESSAGE : TOKEN_REJECTED_MESSAGE}</span>
                       )}
-                      {auth.kind === 'throttled' && <span className="text-xs text-warn">{throttledMessage(auth.until, now)}</span>}
+                      {auth.kind === 'throttled' && <span className="mt-0.5 text-xs text-warn">{throttledMessage(auth.until, now)}</span>}
                     </button>
                     {relayed ? (
                       <IconButton label={`Paired devices of ${server.name}`} onClick={() => setDevicesOf(server)}>
@@ -160,18 +162,19 @@ export function ServersScreen({
                     >
                       <Trash2 className="h-4 w-4" />
                     </IconButton>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-faint" aria-hidden />
                   </div>
                   {check?.state === 'error' && auth.kind === 'ok' && (
-                    <p className="border-t border-border px-4 py-2 text-xs text-danger">{check.message}</p>
+                    <p className="border-t border-border bg-danger/5 px-4 py-2 text-xs text-danger">{check.message}</p>
                   )}
                 </li>
               );
             })}
-            <li className="flex flex-wrap gap-1">
-              <Button variant="ghost" className="flex-1 justify-start" onClick={() => edit('new')}>
+            <li className="flex flex-wrap gap-2 pt-2">
+              <Button variant="secondary" className="flex-1 justify-center" onClick={() => edit('new')}>
                 <Plus className="h-4 w-4" /> Add server
               </Button>
-              <Button variant="ghost" className="flex-1 justify-start" onClick={onPair}>
+              <Button variant="secondary" className="flex-1 justify-center" onClick={onPair}>
                 <Link2 className="h-4 w-4" /> Pair via relay
               </Button>
             </li>

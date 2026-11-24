@@ -564,3 +564,14 @@ Every completed unit must pass before commit:
 - **Fix (`mahcode-server`):** `antigravity_quota.rs` now reads `~/.gemini/antigravity/daemon/*.json` (newest mtime first), validates `pid` liveness via `ps -p <pid> -o pid=`, and returns `(httpsPort, csrfToken)`, falling back to the `ps` + `lsof`/`ss` path for older `language_server` builds.
 - **Tests:** Added `parse_daemon_discovery_extracts_valid_payload`, `parse_daemon_discovery_rejects_invalid_or_incomplete_payloads`, and `discover_from_daemon_dir_skips_stale_and_picks_live_pid` in `antigravity_quota_tests.rs`.
 - **Gates:** `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace -- -D warnings` clean. File sizes: `antigravity_quota.rs` (634 lines), `antigravity_quota_tests.rs` (468 lines).
+
+## 2026-11-24 — Separate Settings dialog, theme/composer prefs, and localhost auto-connect
+
+- **Settings separation (`frontend`):**
+  - Added `store/appSettings.ts` (`mahcode.settings.v1`) with `theme` (`system` / `light` / `dark` via `data-theme`), `fontSize` (`compact` / `default` / `large` via `--app-font-size`), and `sendOnEnter`. Applied on startup in `main.tsx` and wired to `Composer.tsx`.
+  - Added `components/settings/SettingsDialog.tsx` using `Sheet`, `Segmented`, and `Switch`, with a "Connected daemon" summary and "Manage servers" action.
+  - Updated `Sidebar.tsx` and `Workspace.tsx` so the bottom **Settings** button opens `SettingsDialog` instead of disconnecting, while keeping `ServerTabs` at the top of the sidebar (on both desktop and mobile drawer) for switching/managing servers.
+- **First-launch localhost auto-connect & `ServersScreen` polish:**
+  - `App.tsx` probes `http://127.0.0.1:4040` (2s timeout) when no servers are configured yet and auto-connects if healthy, falling back to `ServersScreen` otherwise.
+  - `ServersScreen.tsx` now displays `Local` / `Relay` badges and cleaner card spacing.
+- **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 704 passed (92 files) · `npm --prefix frontend run build` clean.

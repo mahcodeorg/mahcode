@@ -40,7 +40,7 @@ export function Sidebar({
   onNewInProject,
   onRemoveProject,
   onRefresh,
-  onSwitchServer,
+  onOpenSettings,
   onCollapse,
   onAutomations,
   automationsActive,
@@ -66,7 +66,7 @@ export function Sidebar({
   /** Delete a project and its sessions; resolves true on success. */
   onRemoveProject: (project: ProjectRecord) => Promise<boolean>;
   onRefresh: () => void;
-  onSwitchServer: () => void;
+  onOpenSettings: () => void;
   onCollapse: () => void;
   /** Open the Automations view in the main pane. */
   onAutomations: () => void;
@@ -455,7 +455,7 @@ export function Sidebar({
       )}
 
       <div className="pb-safe flex items-center gap-1 border-t border-border px-2 py-1.5">
-        <button type="button" onClick={onSwitchServer} className={clsx(navRowClass, 'flex-1')} title={version ? `Settings and servers · ${server.name} v${version}` : 'Settings and servers'}>
+        <button type="button" onClick={onOpenSettings} className={clsx(navRowClass, 'flex-1')} title={version ? `Settings · ${server.name} v${version}` : 'Settings'}>
           <Settings className="h-4 w-4 shrink-0 text-muted" aria-hidden />
           <span className="shrink-0">Settings</span>
           {/* On desktop the server tabs show name and status; phones keep them here. */}

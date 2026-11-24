@@ -17,6 +17,7 @@
   --danger: 210 52 52;
   --success: 22 150 90;
   --warn: 196 130 10;
+  --app-font-size: 15px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -25,7 +26,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --bg: 7 7 9;
     --surface: 14 15 18;
     --raised: 26 28 33;
@@ -42,6 +43,22 @@
   }
 }
 
+:root[data-theme='dark'] {
+  --bg: 7 7 9;
+  --surface: 14 15 18;
+  --raised: 26 28 33;
+  --border: 38 40 46;
+  --fg: 244 245 248;
+  --muted: 164 168 178;
+  --faint: 112 116 126;
+  --accent: 139 128 255;
+  --accent-fg: 255 255 255;
+  --danger: 244 98 98;
+  --success: 62 200 130;
+  --warn: 230 170 60;
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
@@ -50,7 +67,7 @@ body,
 
 body {
   @apply bg-bg font-sans text-fg antialiased;
-  font-size: 15px;
+  font-size: var(--app-font-size, 15px);
   line-height: 1.55;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;

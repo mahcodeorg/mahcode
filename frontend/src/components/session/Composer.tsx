@@ -20,6 +20,7 @@ import {
 import { SlashMenu } from './SlashMenu';
 import { useComposerAttachments } from './useComposerAttachments';
 import { useMentionMenu } from './useMentionMenu';
+import { useAppSettings } from '../../store/appSettings';
 
 const MAX_HEIGHT_PX = 240;
 const TOKENS_PER_IMAGE = 850;
@@ -71,6 +72,7 @@ export function Composer({
   const [historyNav, setHistoryNav] = useState<HistoryNavState>({ index: null, draft: '' });
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const { sendOnEnter } = useAppSettings();
   const images = useComposerAttachments(!disabled);
   const [sending, setSending] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -254,9 +256,12 @@ export function Composer({
                 return;
               }
             }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isTouchPrimary()) {
-              e.preventDefault();
-              submit();
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && !isTouchPrimary()) {
+              const shouldSend = sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey;
+              if (shouldSend) {
+                e.preventDefault();
+                submit();
+              }
             }
           }}
           rows={1}

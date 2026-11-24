@@ -52,7 +52,8 @@ export function App() {
   );
 
   // Load servers (migrating legacy tokens), then re-enter the last used server
-  // if it is still reachable and its token is available.
+  // if it is still reachable and its token is available. On first launch (no
+  // servers configured yet), probe localhost:4040 and auto-connect if live.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -62,7 +63,27 @@ export function App() {
       const id = loadSelectedServerId(store);
       const server = id ? loaded.find((s) => s.id === id) : undefined;
       if (!server || needsToken(server)) {
-        setRestoring(false);
+        if (loaded.length === 0) {
+          const probeServer: ServerConfig = { id: 'local-probe', name: 'Local', baseUrl: 'http://127.0.0.1:4040' };
+          try {
+            const health = await Promise.race([
+              apiClientFor(probeServer).health(),
+              new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000)),
+            ]);
+            if (!cancelled) {
+              const next = addServer([], { name: 'Local', baseUrl: 'http://127.0.0.1:4040' });
+              const local = next[0]!;
+              versions.current.set(local.id, health.version);
+              saveSelectedServerId(store, local.id);
+              setServers(next);
+              void repo.persist(next, local);
+              setConnection({ server: local, version: health.version });
+            }
+          } catch {
+            releaseTransport(probeServer.id);
+          }
+        }
+        if (!cancelled) setRestoring(false);
         return;
       }
       try {

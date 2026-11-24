@@ -31,6 +31,7 @@ const AutomationsView = lazy(() => import('../automations/AutomationsView').then
 const NewSessionDialog = lazy(() => import('./NewSessionDialog').then((m) => ({ default: m.NewSessionDialog })));
 const RelayDevices = lazy(() => import('../servers/RelayDevices').then((m) => ({ default: m.RelayDevices })));
 const ServerForm = lazy(() => import('../servers/ServerForm').then((m) => ({ default: m.ServerForm })));
+const SettingsDialog = lazy(() => import('../settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog })));
 
 function sessionFromHash(): string | null {
   const match = /^#\/s\/([0-9a-f-]{36})$/i.exec(window.location.hash);
@@ -112,6 +113,7 @@ function WorkspaceInner({
   const auth = useAuthState(server.id);
   const [editingServer, setEditingServer] = useState(false);
   const [addingServer, setAddingServer] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const relayed = server.kind === 'relay';
   const revoked = relayed && auth.state.kind === 'token_rejected';
   // Relay servers have no token form: a revoked device pairs again, otherwise
@@ -272,7 +274,6 @@ function WorkspaceInner({
       serverTabs={
         onSelectServer && (
           <ServerTabs
-            className="hidden lg:flex"
             tabs={serverTabs.tabs}
             mac={serverTabs.mac}
             onSelect={selectServer}
@@ -298,7 +299,10 @@ function WorkspaceInner({
       onNewInProject={(projectId) => void newInProject(projectId)}
       onRemoveProject={onRemoveProject}
       onRefresh={data.refresh}
-      onSwitchServer={onSwitchServer}
+      onOpenSettings={() => {
+        setDrawerOpen(false);
+        setSettingsOpen(true);
+      }}
       onCollapse={() => (drawerOpen ? setDrawerOpen(false) : setCollapsed(true))}
       onAutomations={() => openAutomations({ kind: 'list' })}
       automationsActive={autoRoute !== null}
@@ -423,6 +427,15 @@ function WorkspaceInner({
               setEditingServer(false);
               onUpdateServer(draft);
             }}
+          />
+        )}
+        {settingsOpen && (
+          <SettingsDialog
+            server={server}
+            version={version}
+            connection={connection}
+            onClose={() => setSettingsOpen(false)}
+            onManageServers={onSwitchServer}
           />
         )}
       </Suspense>
