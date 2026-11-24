@@ -10,7 +10,7 @@ import { buildSidebarModel, type SidebarFilter } from '../../session/sidebarMode
 import type { AuthView } from '../../session/useAuthState';
 import { authStatusText } from '../servers/AuthNotice';
 import { browserStore, type ServerConfig } from '../../store/servers';
-import { loadSidebarPrefs, saveSidebarPrefs, toggleCollapsed, toggleFavorite, type SidebarPrefs } from '../../store/sidebarPrefs';
+import { loadSidebarPrefs, saveSidebarPrefs, toggleCollapsed, type SidebarPrefs } from '../../store/sidebarPrefs';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu';
 import { Spinner } from '../ui/primitives';
 import { toast } from '../ui/Toast';
@@ -128,8 +128,6 @@ export function Sidebar({
     return { activeCount: active, unreadCount: unread, projectBadges: badges };
   }, [sessions, handlers]);
 
-  const favorites = useMemo(() => new Set(prefs.favorites), [prefs.favorites]);
-
   const model = useMemo(
     () =>
       buildSidebarModel({
@@ -141,9 +139,8 @@ export function Sidebar({
         isUnread: handlers.isUnread,
         showArchived: prefs.showArchived,
         seeAll,
-        favorites,
       }),
-    [sessions, projects, query, prefs.sort, filter, handlers.isUnread, prefs.showArchived, seeAll, favorites],
+    [sessions, projects, query, prefs.sort, filter, handlers.isUnread, prefs.showArchived, seeAll],
   );
 
   const orderedIds = useMemo(() => {
@@ -380,7 +377,6 @@ export function Sidebar({
                   key={group.project.id}
                   group={group}
                   collapsed={prefs.collapsed.includes(group.project.id)}
-                  favorite={group.favorite}
                   activeId={activeId}
                   selectedIds={selection.selected}
                   onRowClick={onRowClick}
@@ -388,7 +384,6 @@ export function Sidebar({
                   handlers={handlers}
                   creating={creatingIn === group.project.id}
                   onToggleCollapsed={() => updatePrefs(toggleCollapsed(prefs, group.project.id))}
-                  onToggleFavorite={() => updatePrefs(toggleFavorite(prefs, group.project.id))}
                   onToggleSeeAll={() => toggleSeeAll(group.project.id)}
                   onNewSession={() => onNewInProject(group.project.id)}
                   onCopyPath={() => copyPath(group.project.path)}

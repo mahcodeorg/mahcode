@@ -21,8 +21,6 @@ export interface SidebarEntry {
 
 export interface ProjectGroupModel {
   project: ProjectRecord;
-  /** Whether the project is marked as a favourite. */
-  favorite: boolean;
   /** Sessions to render (limited unless the group is in `seeAll`). */
   visible: SessionRecord[];
   /** Unpinned, unarchived sessions in the project. */
@@ -48,7 +46,6 @@ export interface SidebarModelInput {
   isUnread?: (session: SessionRecord) => boolean;
   showArchived?: boolean;
   seeAll?: ReadonlySet<string>;
-  favorites?: ReadonlySet<string>;
   limit?: number;
 }
 
@@ -67,7 +64,7 @@ function placeholderProject(id: string): ProjectRecord {
 }
 
 export function buildSidebarModel(input: SidebarModelInput): SidebarModel {
-  const { projects, sort = 'recent', filter = 'all', isUnread, showArchived = false, seeAll = new Set<string>(), favorites = new Set<string>(), limit = GROUP_LIMIT } = input;
+  const { projects, sort = 'recent', filter = 'all', isUnread, showArchived = false, seeAll = new Set<string>(), limit = GROUP_LIMIT } = input;
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const nameOf = (id: string) => projectById.get(id)?.name ?? 'Unknown project';
   const matchesFilter = (s: SessionRecord) => {
@@ -113,7 +110,6 @@ export function buildSidebarModel(input: SidebarModelInput): SidebarModel {
     const visible = showingAll ? all : all.slice(0, limit);
     return {
       project,
-      favorite: favorites.has(project.id),
       visible,
       total: all.length,
       hidden: all.length - visible.length,
@@ -123,7 +119,6 @@ export function buildSidebarModel(input: SidebarModelInput): SidebarModel {
   });
 
   groups.sort((a, b) => {
-    if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
     if (sort === 'name') return a.project.name.localeCompare(b.project.name, undefined, { sensitivity: 'base' });
     return b.lastActivity - a.lastActivity || a.project.name.localeCompare(b.project.name);
   });

@@ -8,12 +8,11 @@ const PREFIX = 'mahcode.sidebar.v1.';
 
 export interface SidebarPrefs {
   collapsed: string[];
-  favorites: string[];
   sort: SidebarSort;
   showArchived: boolean;
 }
 
-export const DEFAULT_PREFS: SidebarPrefs = { collapsed: [], favorites: [], sort: 'recent', showArchived: false };
+export const DEFAULT_PREFS: SidebarPrefs = { collapsed: [], sort: 'recent', showArchived: false };
 
 export function loadSidebarPrefs(store: KeyValueStore | null, serverId: string): SidebarPrefs {
   try {
@@ -22,7 +21,6 @@ export function loadSidebarPrefs(store: KeyValueStore | null, serverId: string):
     const parsed = JSON.parse(raw) as Partial<SidebarPrefs>;
     return {
       collapsed: Array.isArray(parsed.collapsed) ? parsed.collapsed.filter((id): id is string => typeof id === 'string') : [],
-      favorites: Array.isArray(parsed.favorites) ? parsed.favorites.filter((id): id is string => typeof id === 'string') : [],
       sort: parsed.sort === 'name' ? 'name' : 'recent',
       showArchived: parsed.showArchived === true,
     };
@@ -44,11 +42,4 @@ export function toggleCollapsed(prefs: SidebarPrefs, projectId: string): Sidebar
     ? prefs.collapsed.filter((id) => id !== projectId)
     : [...prefs.collapsed, projectId];
   return { ...prefs, collapsed };
-}
-
-export function toggleFavorite(prefs: SidebarPrefs, projectId: string): SidebarPrefs {
-  const favorites = prefs.favorites.includes(projectId)
-    ? prefs.favorites.filter((id) => id !== projectId)
-    : [...prefs.favorites, projectId];
-  return { ...prefs, favorites };
 }

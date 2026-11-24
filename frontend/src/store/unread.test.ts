@@ -69,7 +69,7 @@ describe('sidebar prefs', () => {
     expect(loadSidebarPrefs(store, 'srv')).toEqual(DEFAULT_PREFS);
     const prefs = { ...toggleCollapsed(DEFAULT_PREFS, 'p1'), sort: 'name' as const, showArchived: true };
     saveSidebarPrefs(store, 'srv', prefs);
-    expect(loadSidebarPrefs(store, 'srv')).toEqual({ collapsed: ['p1'], favorites: [], sort: 'name', showArchived: true });
+    expect(loadSidebarPrefs(store, 'srv')).toEqual({ collapsed: ['p1'], sort: 'name', showArchived: true });
     expect(toggleCollapsed(prefs, 'p1').collapsed).toEqual([]);
     expect(loadSidebarPrefs(throwingStore, 'srv')).toEqual(DEFAULT_PREFS);
   });

@@ -551,3 +551,9 @@ Every completed unit must pass before commit:
 - **Favourite projects (web sidebar):** per-server persisted favourites keep their project groups stuck to the top of the sidebar list. `store/sidebarPrefs.ts` gains `favorites: string[]` (defensive parse, legacy payloads → `[]`) and `toggleFavorite`; `session/sidebarModel.ts` gains `SidebarModelInput.favorites` + `ProjectGroupModel.favorite` and sorts favourites as a top block with the existing `recent`/`name` order inside each block; `ProjectGroup.tsx` gains a Star header toggle (stays visible when favourite, `fill-current text-accent`, `aria-pressed`) plus an "Add/Remove from favourites" menu item; `Sidebar.tsx` wires the memoised set and the toggle. Session pinning (`pinned_at`) is untouched.
 - Tests: `store/sidebarPrefs.test.ts` (new), `components/layout/sidebar/ProjectGroup.test.tsx` (new), extra case in `session/sidebarModel.test.ts`, `store/unread.test.ts` round-trip updated.
 - Gates: `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run build` clean · `npm --prefix frontend run test` 706 passed (92 files). No Rust touched.
+
+## 2026-11-24 — Sidebar favourite projects reverted
+
+- Reverted the frontend half of `5a22897`: project favourites were built on a misread of the request — the user wanted favourite *sessions*, which session pinning (`pinned_at`, the "Pinned" block above all project groups) already provides. No second favourites concept is needed.
+- Kept: the AGENTS.md §2 executor rule and the 1h TTL rule for delegated Antigravity sessions.
+- Gates after revert: `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 700 passed. No `favorite`/`favourite` references left in `frontend/src`.
