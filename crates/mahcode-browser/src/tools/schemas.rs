@@ -28,8 +28,10 @@ pub const RELAY_TOOLS: &[RelaySpec] = &[
     RelaySpec {
         name: "tabs_create",
         remote: "tabs_create_mcp",
-        description: "Open a new empty tab in the session's tab group and make it active.",
-        schema: || json!({"type": "object", "properties": {}}),
+        description: "Open a new empty tab in the session's tab group. By default the tab is created inactive; pass active: true to make it active.",
+        schema: || json!({"type": "object", "properties": {
+            "active": {"type": "boolean", "description": "Whether the new tab should be active (default false)."}
+        }}),
     },
     RelaySpec {
         name: "tabs_close",

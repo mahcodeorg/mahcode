@@ -215,6 +215,33 @@ Safety and authorization:
 - **Separate from model allowlists:** the direct client's tool set is independent of agent profile `tools` allowlists and model-side `[browser].disabled_tools`, so models never gain access to direct-client tools. `browser_select`, `browser_list`, `browser_batch`, unknown tools, and internal ops (`tab_url`) are refused (`400 unknown_tool` / `403 tool_not_allowed`). Pass an optional `tools: ["browser_..."]` array on the session's browser pin to narrow direct calls per session, or set `[browser].direct_disabled_tools` in `config.toml` to disable specific tools for direct clients globally.
 - **Shared domain & Stop controls:** `[browser].allow_domains` / `deny_domains` (`403 policy_denied`), per-call timeouts (`504 timeout`, default 30 s, max 120 s), and session Stop/cancel (`409 cancelled`) all apply. All error responses return structured JSON `{ "code", "message" }`.
 
+## Visible tab management (direct API)
+
+External clients can create, manage, and close tabs inside the session's tab group via the
+direct browser API without starting an LLM turn:
+
+- `POST /api/v1/sessions/{id}/browser/call` with `{ "tool": "browser_tabs_create", "args": { "active": false } }`
+  opens a new blank tab in the session's group in the **last focused normal window** (never a new window).
+  The tab is created **inactive by default** (`active: false`) so the user's focus is not stolen.
+  Pass `"active": true` to make it the active tab.
+- `POST /api/v1/sessions/{id}/browser/call` with `{ "tool": "browser_navigate", "args": { "url": "https://example.com", "tabId": 123 } }`
+  loads a URL in a specific tab of the group.
+- `POST /api/v1/sessions/{id}/browser/call` with `{ "tool": "browser_tabs_close", "args": { "tabId": 123 } }`
+  closes a tab **only if it belongs to the session's tab group**; tabs outside the group are rejected.
+
+**Group adoption rules:**
+- If the session has no tab group yet, `browser_tabs_create` or `browser_navigate` creates one
+  in the last focused normal window with the session's title (`mahcode <first 6 chars>`) and purple colour.
+- If a matching group already exists (titled exactly `mahcode <first 6 chars>`), the extension
+  adopts it automatically on the first tool call — no pre-populated `chrome.storage.session` entry is needed.
+- If **multiple** groups share the same title, adoption is **rejected** with a structured error
+  (`403 ambiguous_group`) instead of guessing. The client must resolve the ambiguity externally.
+
+**Tab closing:**
+- `browser_tabs_close` only closes tabs that belong to the session's tab group.
+- Closing the last tab in the group does not remove the group; the next `browser_tabs_create`
+  will reuse the existing group.
+
 ## Stopping the agent
 
 Every tab the agent acts on shows a small overlay in its bottom-right corner:

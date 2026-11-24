@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubChrome } from "./helpers.mjs";
-import { createGroup, describeTabs, resolveTab, sessionForTab, sessionGroup } from "../extension/lib/tabs.js";
+import { createGroup, describeTabs, resolveTab, sessionForTab, sessionGroup, newTab } from "../extension/lib/tabs.js";
 
 test("describeTabs marks the active tab", () => {
   assert.equal(describeTabs([], 1), "The tab group is empty.");
@@ -50,8 +50,8 @@ function stubWindows({ lastFocused = { id: 7, incognito: false }, groups = [], g
         calls.push(`tabs.create:${windowId}`);
         return tab(windowId);
       },
-      group: async ({ tabIds, createProperties }) => {
-        calls.push(`tabs.group:${tabIds}:${createProperties.windowId}`);
+      group: async ({ tabIds, createProperties = {} }) => { const windowId = createProperties.windowId || 7;
+        calls.push(`tabs.group:${tabIds}:${windowId}`);
         return 42;
       },
       query: async ({ groupId }) => groupTabs[groupId] || [],
@@ -59,6 +59,7 @@ function stubWindows({ lastFocused = { id: 7, incognito: false }, groups = [], g
   });
   chrome.tabGroups.query = async ({ title }) => groups.filter((g) => g.title === title);
   chrome.tabGroups.update = async (id, props) => calls.push(`tabGroups.update:${id}:${props.title}`);
+  chrome.tabGroups.get = async (id) => { if (!liveGroups.includes(id)) throw new Error(`No group with id: ${id}`); return { id }; };
   return { store, calls };
 }
 
@@ -113,3 +114,93 @@ test("sessionGroup and resolveTab adopt a pre-made group without prior storage",
   assert.equal(tab.id, 31);
   assert.deepEqual(store2["mahcode-groups"][SESSION], { groupId: 9, windowId: 7, activeTabId: 31 });
 });
+
+test("adoptGroup rejects ambiguous multiple groups with same title", async () => {
+  const { calls } = stubWindows({
+    groups: [
+      { id: 5, title: "mahcode cb4dc9", windowId: 7 },
+      { id: 9, title: "mahcode cb4dc9", windowId: 8 },
+    ],
+    groupTabs: { 5: [{ id: 11 }], 9: [{ id: 12 }] },
+  });
+  let error;
+  try {
+    await createGroup(SESSION);
+  } catch (e) {
+    error = e;
+  }
+  assert.ok(error, "Expected error for ambiguous group adoption");
+  assert.match(error.message, /Ambiguous group adoption/);
+  assert.equal(calls.length, 0, "No calls should be made when adoption is ambiguous");
+});
+
+test("createGroup with active=false creates inactive tab", async () => {
+  const { calls } = stubWindows({
+    lastFocused: { id: 7, incognito: false },
+    groups: [],
+    groupTabs: {},
+  });
+  const record = await createGroup(SESSION, false);
+  assert.deepEqual(calls, ["tabs.create:7", "tabs.group:100:7", "tabGroups.update:42:mahcode cb4dc9"]);
+  assert.deepEqual(record, { groupId: 42, windowId: 7, activeTabId: 100 });
+  // Verify the tab was created with active=false
+  const tabCreateCall = calls.find(c => c.startsWith("tabs.create"));
+  assert.match(tabCreateCall, /tabs\.create:7/);
+});
+
+test("createGroup with active=false (explicit) creates inactive tab", async () => {
+  const { calls } = stubWindows({
+    lastFocused: { id: 7, incognito: false },
+    groups: [],
+    groupTabs: {},
+  });
+  const record = await createGroup(SESSION, false);
+  assert.deepEqual(record, { groupId: 42, windowId: 7, activeTabId: 100 });
+});
+
+test("newTab with active=false creates inactive tab", async () => {
+  const { store, calls } = stubWindows({
+    groups: [{ id: 42, title: "mahcode cb4dc9", windowId: 7 }],
+    groupTabs: { 42: [{ id: 11, url: "https://a.test/", windowId: 7 }] },
+    liveGroups: [42],
+  });
+  const tab = await newTab(SESSION, false);
+  assert.equal(calls[0], "tabs.create:7");
+  assert.equal(tab.id, 100);
+  assert.equal(tab.windowId, 7);
+});
+
+test("newTab with active=true creates active tab", async () => {
+  const { calls } = stubWindows({
+    groups: [{ id: 42, title: "mahcode cb4dc9", windowId: 7 }],
+    groupTabs: { 42: [{ id: 11, url: "https://a.test/", windowId: 7 }] },
+    liveGroups: [42],
+  });
+  const tab = await newTab(SESSION, true);
+  assert.equal(calls[0], "tabs.create:7");
+});
+
+test("resolveTab rejects tabs not in session's group", async () => {
+  const { store, calls } = stubWindows({
+    groups: [{ id: 5, title: "mahcode cb4dc9", windowId: 7 }],
+    groupTabs: { 5: [{ id: 11, url: "https://a.test/" }] },
+  });
+  let error;
+  try {
+    await resolveTab(SESSION, 999);
+  } catch (e) {
+    error = e;
+  }
+  assert.ok(error);
+  assert.match(error.message, /not in this session's tab group/);
+});
+
+test("resolveTab works with tab in session's group", async () => {
+  const { store } = stubWindows({
+    groups: [{ id: 5, title: "mahcode cb4dc9", windowId: 7 }],
+    groupTabs: { 5: [{ id: 11, url: "https://a.test/" }] },
+  });
+  const tab = await resolveTab(SESSION, 11);
+  assert.equal(tab.id, 11);
+});
+

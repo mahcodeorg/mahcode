@@ -239,8 +239,8 @@ export const TOOLS = {
     return JSON.stringify({ tabId: t.id, url: t.url || "", pendingUrl: t.pendingUrl || "" });
   },
   tabs_context_mcp: tabsContext,
-  tabs_create_mcp: async (_args, ctx) => {
-    const t = await newTab(ctx.session);
+  tabs_create_mcp: async (args, ctx) => {
+    const t = await newTab(ctx.session, args.active === true);
     return `Opened tab ${t.id}`;
   },
   tabs_close_mcp: async (args, ctx) => {
