@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubChrome } from "./helpers.mjs";
-import { describeTabs, sessionForTab, sessionGroup } from "../extension/lib/tabs.js";
+import { createGroup, describeTabs, sessionForTab, sessionGroup } from "../extension/lib/tabs.js";
 
 test("describeTabs marks the active tab", () => {
   assert.equal(describeTabs([], 1), "The tab group is empty.");
@@ -26,4 +26,68 @@ test("a closed group is dropped from the map", async () => {
   assert.deepEqual(store["mahcode-groups"], { s2: { groupId: 9 } });
   assert.deepEqual(await sessionGroup("s2"), { groupId: 9 });
   assert.equal(await sessionGroup("missing"), null);
+});
+
+/** chrome.* stub for createGroup: windows, tabs and tab groups with call log. */
+function stubWindows({ lastFocused = { id: 7, incognito: false }, groups = [], groupTabs = {} } = {}) {
+  const store = stubChrome();
+  const calls = [];
+  let nextTab = 100;
+  const tab = (windowId) => ({ id: nextTab++, windowId });
+  Object.assign(globalThis.chrome, {
+    windows: {
+      getLastFocused: async () => {
+        if (!lastFocused) throw new Error("No last-focused window");
+        return lastFocused;
+      },
+      create: async () => {
+        calls.push("windows.create");
+        return { id: 9, tabs: [tab(9)] };
+      },
+    },
+    tabs: {
+      create: async ({ windowId }) => {
+        calls.push(`tabs.create:${windowId}`);
+        return tab(windowId);
+      },
+      group: async ({ tabIds, createProperties }) => {
+        calls.push(`tabs.group:${tabIds}:${createProperties.windowId}`);
+        return 42;
+      },
+      query: async ({ groupId }) => groupTabs[groupId] || [],
+    },
+  });
+  chrome.tabGroups.query = async ({ title }) => groups.filter((g) => g.title === title);
+  chrome.tabGroups.update = async (id, props) => calls.push(`tabGroups.update:${id}:${props.title}`);
+  return { store, calls };
+}
+
+const SESSION = "cb4dc982-e94b-4c1c-8063-7035a32c7280";
+
+test("createGroup opens a tab in the last focused window, not a new window", async () => {
+  const { store, calls } = stubWindows();
+  const record = await createGroup(SESSION);
+  assert.deepEqual(calls, ["tabs.create:7", "tabs.group:100:7", "tabGroups.update:42:mahcode cb4dc9"]);
+  assert.deepEqual(record, { groupId: 42, windowId: 7, activeTabId: 100 });
+  assert.deepEqual(store["mahcode-groups"][SESSION], record);
+});
+
+test("createGroup opens a window only when there is no normal one", async () => {
+  for (const lastFocused of [null, { id: 3, incognito: true }]) {
+    const { calls } = stubWindows({ lastFocused });
+    const record = await createGroup(SESSION);
+    assert.deepEqual(calls.slice(0, 2), ["windows.create", "tabs.group:100:9"]);
+    assert.equal(record.windowId, 9);
+  }
+});
+
+test("createGroup adopts a group left from an earlier extension run", async () => {
+  const { store, calls } = stubWindows({
+    groups: [{ id: 5, title: "mahcode cb4dc9", windowId: 7 }],
+    groupTabs: { 5: [{ id: 11 }, { id: 12 }] },
+  });
+  const record = await createGroup(SESSION);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(record, { groupId: 5, windowId: 7, activeTabId: 11 });
+  assert.deepEqual(store["mahcode-groups"][SESSION], record);
 });

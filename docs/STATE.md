@@ -1,8 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 13 — Unit 12 delivered (2026-11-23). `browser_computer` screenshots can be saved to a workspace file (`save_to`); step-by-step browser install guide. Phase 13 complete; generic `mahcode module …` deferred until a second module exists.
-**Working tree:** clean on `main` (Phase 13 Unit 12).
-**Latest gates (2026-11-23, Unit 12):** `cargo check --workspace` (with & without `browser` feature) clean · `cargo clippy --workspace -- -D warnings` (both ways) clean · `cargo test --workspace` 2219 passed with `browser` feature / 2215 without · largest `.rs` 999 lines (< 1,000).
+**Current Status:** Phase 13 follow-up delivered (2026-11-24): browser tab groups open in the user's last focused window instead of a new window per session; extension 0.2.1.
+**Working tree:** clean on `main` (browser tab group fix).
+**Latest gates (2026-11-24, tab group fix):** `cargo clippy --workspace` (with `browser` feature) `-D warnings` clean · `cargo test --workspace` 2231 passed with `browser` feature · extension JS 54/54 · largest `.rs` 999 lines (< 1,000).
 **Deployed:** local binary rebuilt & installed (`./scripts/daemon.sh build`).
 
 ---
@@ -518,3 +518,11 @@ Every completed unit must pass before commit:
 - New `claude_code_models_probe.rs` (spawn `claude -p --input-format stream-json --output-format stream-json --verbose`, write the request, read the `control_response`, kill; 15 s timeout). `run_discovery` uses it, falling back to the hardcoded catalog (fixed: Haiku 4.5 id `claude-haiku-4-5-20251001`, latest pinned ids dropped).
 - Labels now carry real versions (`Claude Code · Opus 5.5`, `Default (Opus 5.5)`); per-model effort levels (4.6 models lack `xhigh`). Tiering: claude-code ids starting with `claude-` are secondary.
 - Gates: clippy clean · `cargo test --workspace` 2227 passed · live probe (`probe_real_cli`, ignored test) lists 14 models.
+
+## 2026-11-24 — Browser tab group in the current window (Phase 13 follow-up)
+
+- Bug (user report): every new mahcode session — and every session after an extension reload/Chrome restart, since `chrome.storage.session` is cleared — opened a new Chrome window: `lib/tabs.js::createGroup` always called `chrome.windows.create`.
+- Fix: `createGroup` first adopts a live group titled for the session (`mahcode <6 chars>`, left from an earlier extension run); otherwise it opens a blank tab in the last focused non-incognito normal window and groups it there. A new window is opened only when no normal window exists.
+- Note: `browser_resize_window` now resizes the window the group lives in (usually the user's).
+- Tests: `extension-tests/tabs.test.mjs` +3 (current window, fallback to new window incl. incognito, adoption). Manifest 0.2.1 so `doctor` flags the stale unpacked copy.
+- Manual step: `mahcode browser install`, then reload the extension in `chrome://extensions`.

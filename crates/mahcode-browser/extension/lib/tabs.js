@@ -39,16 +39,50 @@ export async function sessionForTab(tab) {
   return session && (await sessionGroup(session)) ? session : null;
 }
 
-/** Create the group in a new window with one blank tab. */
+/**
+ * A group left over from an earlier extension run (chrome.storage.session
+ * is cleared on reload/restart), found by its title, or null.
+ */
+async function adoptGroup(session) {
+  const [group] = await chrome.tabGroups.query({ title: shortName(session) });
+  if (!group) return null;
+  const [tab] = await chrome.tabs.query({ groupId: group.id });
+  if (!tab) return null;
+  return { groupId: group.id, windowId: group.windowId, activeTabId: tab.id };
+}
+
+/** The user's last focused normal window, or null when there is none. */
+async function lastNormalWindow() {
+  try {
+    const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    return win && !win.incognito ? win : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Create the session's group with one blank tab in the last focused
+ * window; open a new window only when no normal window exists.
+ */
 export async function createGroup(session) {
-  const win = await chrome.windows.create({ url: "about:blank", focused: true });
-  const tabId = win.tabs[0].id;
-  const groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: win.id } });
-  await chrome.tabGroups.update(groupId, { title: shortName(session), color: "purple", collapsed: false });
+  let record = await adoptGroup(session);
+  if (!record) {
+    const win = await lastNormalWindow();
+    let tab;
+    if (win) {
+      tab = await chrome.tabs.create({ windowId: win.id, url: "about:blank", active: true });
+    } else {
+      tab = (await chrome.windows.create({ url: "about:blank", focused: true })).tabs[0];
+    }
+    const groupId = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });
+    await chrome.tabGroups.update(groupId, { title: shortName(session), color: "purple", collapsed: false });
+    record = { groupId, windowId: tab.windowId, activeTabId: tab.id };
+  }
   const groups = await load();
-  groups[session] = { groupId, windowId: win.id, activeTabId: tabId };
+  groups[session] = record;
   await save(groups);
-  return groups[session];
+  return record;
 }
 
 export async function groupTabs(record) {
