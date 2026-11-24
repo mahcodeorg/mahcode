@@ -136,4 +136,15 @@ describe('buildSidebarModel', () => {
     });
     expect(search).toEqual({ kind: 'search', results: [{ session: unread, projectName: 'alpha' }] });
   });
+
+  it('pins favourite projects as a top block while preserving sort order within each block', () => {
+    const sessions = [session('a', 1), session('b', 5), session('c', 2)];
+    const recent = tree(buildSidebarModel({ sessions, projects, favorites: new Set(['c', 'a']) }));
+    expect(recent.groups.map((g) => g.project.id)).toEqual(['c', 'a', 'b']);
+    expect(recent.groups.map((g) => g.favorite)).toEqual([true, true, false]);
+
+    const byName = tree(buildSidebarModel({ sessions, projects, sort: 'name', favorites: new Set(['c']) }));
+    expect(byName.groups.map((g) => g.project.id)).toEqual(['c', 'a', 'b']);
+    expect(byName.groups.map((g) => g.favorite)).toEqual([true, false, false]);
+  });
 });

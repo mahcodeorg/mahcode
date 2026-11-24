@@ -18,16 +18,20 @@ Operate with full autonomy:
 
 ---
 
-## 2. The Manager Role & Native Agents
+## 2. The Manager Role & Execution Agents
 
-- **Use Native Agents:** Always work in the host environment's **native** agent system (if running in Antigravity, use Antigravity's native subagents / direct execution; if running in Claude Code, use Claude Code's native subagents / direct execution). **Do not** delegate to external `mahcode` sessions or touch WireLLM unless the user explicitly asks for it.
-- **Planning & Verification:** Plan and structure work, coordinate implementation (directly or via native subagents), verify all gates, and record delivery state.
+- **Coding Execution Depends on the Host Environment:**
+  - **Running in Antigravity:** Use Antigravity's **own native** flow — native subagents / direct execution. Do **not** route coding work through `mahcode` sessions.
+  - **Running in Claude Code:** Do **not** code with Claude Code's own subagents. Instead, spawn a **`mahcode` session running the Antigravity Hydrogen model on medium** (`antigravity/gemini-4-hydrogen-medium`, via the `local-mahcode` MCP `create_session` / `send_message` tools) and hand it the work unit. Claude Code stays the manager: it plans, reviews the resulting diff, and runs the gates.
+  - Everything else is identical in both environments — same work-unit slicing, same gates, same commit discipline; only the executor differs.
+- **No WireLLM:** Do not touch WireLLM unless the user explicitly asks for it.
+- **Planning & Verification:** Plan and structure work, coordinate implementation (via the host's executor per the rule above), verify all gates, and record delivery state.
 - **Coding & Implementation:** Keep changes modular, follow the file-size and test-separation rules in §3, and run the required gates before committing.
-- **Review at Milestones:** At the conclusion of a phase or major milestone, dispatch native reviewers appropriate to the changed area.
+- **Review at Milestones:** At the conclusion of a phase or major milestone, dispatch reviewers appropriate to the changed area (Antigravity: native reviewers; Claude Code: a `mahcode` Hydrogen-medium session in a review role, or Claude Code reviewers for read-only review).
 
 ### Specialized Agent Roles
 
-Use the native subagents available in the current environment. The role names below describe useful responsibilities:
+Map these roles onto the host's executor (Antigravity native subagents, or `mahcode` Hydrogen-medium sessions when running in Claude Code). The role names below describe useful responsibilities:
 
 - `rust-coder`: Pure Rust 2024 developer. Slices before writing, enforces file caps (<400 lines), keeps tests in separate files.
 - `rust-build-resolver`: Surgically resolves `cargo check`, `cargo test`, or `cargo clippy` failures.

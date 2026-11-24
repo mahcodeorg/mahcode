@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from 'lucide-react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Star, StarOff, Trash2 } from 'lucide-react';
 import { useRef, useState, type MouseEvent } from 'react';
 import type { ProjectSessionStats } from '../../../session/projectActions';
 import { GROUP_LIMIT, type ProjectGroupModel } from '../../../session/sidebarModel';
@@ -12,6 +12,7 @@ import { SessionRow } from './SessionRow';
 export function ProjectGroup({
   group,
   collapsed,
+  favorite,
   activeId,
   selectedIds,
   onRowClick,
@@ -19,6 +20,7 @@ export function ProjectGroup({
   handlers,
   creating,
   onToggleCollapsed,
+  onToggleFavorite,
   onToggleSeeAll,
   onNewSession,
   onCopyPath,
@@ -29,6 +31,7 @@ export function ProjectGroup({
 }: {
   group: ProjectGroupModel;
   collapsed: boolean;
+  favorite: boolean;
   activeId: string | null;
   selectedIds?: ReadonlySet<string>;
   onRowClick?: (id: string, event: MouseEvent) => void;
@@ -36,6 +39,7 @@ export function ProjectGroup({
   handlers: RowHandlers;
   creating: boolean;
   onToggleCollapsed: () => void;
+  onToggleFavorite: () => void;
   onToggleSeeAll: () => void;
   onNewSession: () => void;
   onCopyPath: () => void;
@@ -69,8 +73,9 @@ export function ProjectGroup({
           className={clsx(
             'flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 pr-3 text-left text-[13px] transition-colors hover:text-fg can-hover:min-h-[30px]',
             collapsed ? 'text-muted' : 'font-medium text-fg/85',
-            'touch:pr-20 can-hover:group-focus-within/proj:pr-16 can-hover:group-hover/proj:pr-16',
-            menuOpen && 'can-hover:pr-16',
+            'touch:pr-[116px] can-hover:group-focus-within/proj:pr-[84px] can-hover:group-hover/proj:pr-[84px]',
+            favorite && 'can-hover:pr-8',
+            menuOpen && 'can-hover:pr-[84px]',
           )}
         >
           <ChevronRight
@@ -111,14 +116,32 @@ export function ProjectGroup({
         <div
           className={clsx(
             'absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5',
-            'can-hover:opacity-0 can-hover:group-focus-within/proj:opacity-100 can-hover:group-hover/proj:opacity-100',
+            !favorite && 'can-hover:opacity-0 can-hover:group-focus-within/proj:opacity-100 can-hover:group-hover/proj:opacity-100',
             (menuOpen || creating) && 'can-hover:opacity-100',
           )}
         >
-          <HeaderAction label={`${project.name} actions`} onClick={() => setMenuOpen((open) => !open)} buttonRef={moreRef} expanded={menuOpen}>
+          <HeaderAction
+            label={favorite ? `Remove ${project.name} from favourites` : `Add ${project.name} to favourites`}
+            onClick={onToggleFavorite}
+            pressed={favorite}
+          >
+            <Star className={clsx('h-3.5 w-3.5', favorite && 'fill-current text-accent')} />
+          </HeaderAction>
+          <HeaderAction
+            label={`${project.name} actions`}
+            onClick={() => setMenuOpen((open) => !open)}
+            buttonRef={moreRef}
+            expanded={menuOpen}
+            className={clsx(favorite && !menuOpen && !creating && 'can-hover:opacity-0 can-hover:group-focus-within/proj:opacity-100 can-hover:group-hover/proj:opacity-100')}
+          >
             <MoreHorizontal className="h-4 w-4" />
           </HeaderAction>
-          <HeaderAction label={`New session in ${project.name}`} onClick={onNewSession} disabled={creating}>
+          <HeaderAction
+            label={`New session in ${project.name}`}
+            onClick={onNewSession}
+            disabled={creating}
+            className={clsx(favorite && !menuOpen && !creating && 'can-hover:opacity-0 can-hover:group-focus-within/proj:opacity-100 can-hover:group-hover/proj:opacity-100')}
+          >
             {creating ? <Spinner className="h-3.5 w-3.5" /> : <Plus className="h-4 w-4" />}
           </HeaderAction>
         </div>
@@ -127,6 +150,12 @@ export function ProjectGroup({
         <Menu anchorRef={moreRef} onClose={close} label={`${project.name} actions`}>
           <MenuItem icon={<SquarePen className="h-4 w-4" />} onSelect={pick(onNewSession)}>
             New session
+          </MenuItem>
+          <MenuItem
+            icon={favorite ? <StarOff className="h-4 w-4" /> : <Star className="h-4 w-4" />}
+            onSelect={pick(onToggleFavorite)}
+          >
+            {favorite ? 'Remove from favourites' : 'Add to favourites'}
           </MenuItem>
           <MenuItem
             icon={collapsed ? <ChevronsUpDown className="h-4 w-4" /> : <ChevronsDownUp className="h-4 w-4" />}
@@ -189,6 +218,8 @@ function HeaderAction({
   children,
   disabled,
   expanded,
+  pressed,
+  className,
   buttonRef,
 }: {
   label: string;
@@ -196,6 +227,8 @@ function HeaderAction({
   children: React.ReactNode;
   disabled?: boolean;
   expanded?: boolean;
+  pressed?: boolean;
+  className?: string;
   buttonRef?: React.Ref<HTMLButtonElement>;
 }) {
   return (
@@ -207,8 +240,12 @@ function HeaderAction({
       disabled={disabled}
       aria-haspopup={expanded === undefined ? undefined : 'menu'}
       aria-expanded={expanded}
+      aria-pressed={pressed}
       onClick={onClick}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-border/60 hover:text-fg disabled:opacity-60 can-hover:h-6 can-hover:w-6"
+      className={clsx(
+        'inline-flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-border/60 hover:text-fg disabled:opacity-60 can-hover:h-6 can-hover:w-6',
+        className,
+      )}
     >
       {children}
     </button>
