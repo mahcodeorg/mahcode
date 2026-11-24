@@ -42,6 +42,7 @@ pub mod automation_schedule;
 pub(crate) mod automation_tool;
 pub mod automations;
 mod background_reaction;
+pub(crate) mod browser_direct;
 pub(crate) mod browser_pin;
 pub mod child_control_tools;
 pub mod cors;
@@ -153,6 +154,10 @@ pub use ws::{ClientCommand, ServerMessage, ws_handler};
 mod assets_tests;
 #[cfg(test)]
 mod automation_test_support;
+#[cfg(all(test, unix, feature = "browser"))]
+mod browser_direct_batch_tests;
+#[cfg(test)]
+mod browser_direct_tests;
 #[cfg(test)]
 mod browser_pin_tests;
 #[cfg(test)]

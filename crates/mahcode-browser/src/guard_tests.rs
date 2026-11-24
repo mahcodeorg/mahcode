@@ -59,6 +59,7 @@ fn policy(allow: &[&str], deny: &[&str], disabled: &[&str]) -> BrowserPolicy {
     let own = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect();
     BrowserPolicy::from_settings(&BrowserSettings {
         disabled_tools: own(disabled),
+        direct_disabled_tools: Vec::new(),
         allow_domains: own(allow),
         deny_domains: own(deny),
     })

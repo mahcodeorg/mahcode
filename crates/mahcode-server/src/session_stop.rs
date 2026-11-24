@@ -131,6 +131,9 @@ fn fire_tokens(state: &AppState, tree: &[SessionRecord]) {
     for token in tokens {
         token.cancel();
     }
+    for session in tree {
+        crate::browser_direct::cancel_session_direct_calls(session.id);
+    }
 }
 
 /// Fire every cancellation handle owned by the subtree rooted at `id`:

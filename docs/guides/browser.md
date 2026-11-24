@@ -199,6 +199,22 @@ To hand an already-open tab to a pinned session:
    `browser_computer`, etc.), the extension finds the group by title, records it in
    `chrome.storage.session`, prefers the group's active tab, and operates only inside it.
 
+## Direct (non-LLM) browser API
+
+External clients (such as deterministic form-filling scripts) can run `browser_*` tools directly
+in a session's pinned browser and tab group without starting an LLM turn or writing messages to
+the conversation transcript. Both endpoints live under `/api/v1/` and require the configured
+`MAHCODE_API_TOKEN` bearer token (`401 Unauthorized` without it):
+
+- `POST /api/v1/sessions/{id}/browser/call` — body `{ "tool": "browser_read_page", "args": { ... }, "timeout_ms": 15000 }`, returns `{ "call_id", "tool", "output", "is_error", "images" }`.
+- `POST /api/v1/sessions/{id}/browser/batch` — body `{ "calls": [ { "tool": "...", "args": { ... }, "timeout_ms": ... } ], "timeout_ms": 15000 }`, executes steps sequentially in order and stops on the first error (`{ "results": [...], "stopped_at", "error" }`).
+
+Safety and authorization:
+
+- **Pin required (fail closed):** unpinned sessions are refused with `409 unpinned_session`; disconnected pinned browsers fail with `503 pinned_browser_disconnected` without falling back.
+- **Separate from model allowlists:** the direct client's tool set is independent of agent profile `tools` allowlists and model-side `[browser].disabled_tools`, so models never gain access to direct-client tools. `browser_select`, `browser_list`, `browser_batch`, unknown tools, and internal ops (`tab_url`) are refused (`400 unknown_tool` / `403 tool_not_allowed`). Pass an optional `tools: ["browser_..."]` array on the session's browser pin to narrow direct calls per session, or set `[browser].direct_disabled_tools` in `config.toml` to disable specific tools for direct clients globally.
+- **Shared domain & Stop controls:** `[browser].allow_domains` / `deny_domains` (`403 policy_denied`), per-call timeouts (`504 timeout`, default 30 s, max 120 s), and session Stop/cancel (`409 cancelled`) all apply. All error responses return structured JSON `{ "code", "message" }`.
+
 ## Stopping the agent
 
 Every tab the agent acts on shows a small overlay in its bottom-right corner:

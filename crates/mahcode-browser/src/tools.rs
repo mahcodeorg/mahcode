@@ -20,7 +20,7 @@ use crate::protocol::BrowserResult;
 use crate::save::{save_first_image, take_save_to};
 
 mod schemas;
-pub use schemas::RELAY_TOOLS;
+pub use schemas::{RELAY_TOOLS, RelaySpec};
 
 /// A tool executed by the extension.
 pub struct RelayTool {
@@ -198,6 +198,24 @@ pub fn agent_name(remote: &str) -> String {
         .iter()
         .find(|spec| spec.remote == remote)
         .map_or_else(|| remote.to_owned(), |spec| format!("browser_{}", spec.name))
+}
+
+/// Look up a direct-callable `browser_*` relay tool by its exact agent-facing
+/// name (e.g. `browser_read_page`, `browser_javascript`).
+///
+/// Excludes `browser_batch` (no nested batch), `browser_select`, `browser_list`,
+/// and bare/internal extension op names such as `tab_url`.
+pub fn direct_tool_spec(name: &str) -> Option<&'static RelaySpec> {
+    let bare = name.strip_prefix("browser_")?;
+    RELAY_TOOLS
+        .iter()
+        .find(|spec| spec.name == bare && spec.remote != "browser_batch")
+}
+
+/// Whether `name` is a known browser tool that is explicitly forbidden on the
+/// direct browser API (e.g. browser selection/listing or nested batch).
+pub fn is_forbidden_direct_tool(name: &str) -> bool {
+    matches!(name, "browser_select" | "browser_list" | "browser_batch")
 }
 
 /// Every browser tool over `bridge` that `policy` does not disable.

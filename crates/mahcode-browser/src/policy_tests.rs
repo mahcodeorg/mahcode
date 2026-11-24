@@ -102,3 +102,22 @@ fn backslash_userinfo_trick_does_not_spoof_the_host() {
     let deny = DomainPolicy::new(&[], &["evil.com".into()]);
     assert!(deny.check(r"https://evil.com\@bank.com/").is_err());
 }
+
+#[test]
+fn direct_client_policy_keeps_domains_but_separates_disabled_tools() {
+    let settings = BrowserSettings {
+        disabled_tools: vec!["javascript_tool".into()],
+        direct_disabled_tools: vec!["file_upload".into()],
+        allow_domains: vec!["jobs.example.com".into()],
+        deny_domains: vec!["bank.example.com".into()],
+    };
+    let model_policy = BrowserPolicy::from_settings(&settings);
+    assert!(model_policy.is_disabled("javascript_tool"));
+    assert!(!model_policy.is_disabled("file_upload"));
+
+    let direct_policy = model_policy.for_direct_client();
+    assert!(!direct_policy.is_disabled("javascript_tool"));
+    assert!(direct_policy.is_disabled("file_upload"));
+    assert!(direct_policy.domains.check("https://jobs.example.com/apply").is_ok());
+    assert!(direct_policy.domains.check("https://bank.example.com/").is_err());
+}

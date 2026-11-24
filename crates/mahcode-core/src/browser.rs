@@ -12,6 +12,10 @@ pub struct BrowserSettings {
     /// Chrome name (`javascript_tool`, `read_network_requests`, …) or the
     /// mahcode name without the `browser_` prefix (`javascript`, `network`).
     pub disabled_tools: Vec<String>,
+    /// Tools disabled for direct (non-LLM) browser API clients. Kept separate
+    /// from `disabled_tools` so model restrictions do not affect trusted
+    /// external clients and vice versa.
+    pub direct_disabled_tools: Vec<String>,
     /// When non-empty, only these hosts may be opened or acted on.
     /// `x.com` matches x.com and its subdomains, `*.x.com` only subdomains.
     pub allow_domains: Vec<String>,
@@ -36,6 +40,10 @@ impl BrowserSettings {
         };
         BrowserSettings {
             disabled_tools: union(&self.disabled_tools, &untrusted.disabled_tools),
+            direct_disabled_tools: union(
+                &self.direct_disabled_tools,
+                &untrusted.direct_disabled_tools,
+            ),
             allow_domains: if self.allow_domains.is_empty() {
                 untrusted.allow_domains.clone()
             } else {

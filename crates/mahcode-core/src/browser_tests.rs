@@ -4,6 +4,7 @@ fn settings(disabled: &[&str], allow: &[&str], deny: &[&str]) -> BrowserSettings
     let owned = |items: &[&str]| items.iter().map(|item| (*item).to_string()).collect();
     BrowserSettings {
         disabled_tools: owned(disabled),
+        direct_disabled_tools: Vec::new(),
         allow_domains: owned(allow),
         deny_domains: owned(deny),
     }

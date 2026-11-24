@@ -145,8 +145,10 @@ fn scheme_of(url: &str) -> Option<String> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BrowserPolicy {
     pub domains: DomainPolicy,
-    /// Extension (Claude in Chrome) names of disabled tools.
+    /// Extension (Claude in Chrome) names of tools disabled for model turns.
     disabled: BTreeSet<&'static str>,
+    /// Extension names of tools disabled for direct (non-LLM) API calls.
+    direct_disabled: BTreeSet<&'static str>,
 }
 
 impl BrowserPolicy {
@@ -160,12 +162,41 @@ impl BrowserPolicy {
                 None => tracing::warn!(tool = %name, "unknown tool in browser.disabled_tools"),
             }
         }
-        Self { domains: DomainPolicy::new(&settings.allow_domains, &settings.deny_domains), disabled }
+        let mut direct_disabled = BTreeSet::new();
+        for name in &settings.direct_disabled_tools {
+            match remote_name(name) {
+                Some(remote) => {
+                    direct_disabled.insert(remote);
+                }
+                None => tracing::warn!(tool = %name, "unknown tool in browser.direct_disabled_tools"),
+            }
+        }
+        Self {
+            domains: DomainPolicy::new(&settings.allow_domains, &settings.deny_domains),
+            disabled,
+            direct_disabled,
+        }
     }
 
-    /// Whether the tool with this extension name is switched off.
+    /// Whether the tool with this extension name is switched off for model turns.
     pub fn is_disabled(&self, remote: &str) -> bool {
         self.disabled.contains(remote)
+    }
+
+    /// Whether the tool with this extension name is switched off for direct API calls.
+    pub fn is_direct_disabled(&self, remote: &str) -> bool {
+        self.direct_disabled.contains(remote)
+    }
+
+    /// Derived policy for direct (non-LLM) API calls: preserves all domain
+    /// rules (`allow_domains` / `deny_domains`) while enforcing
+    /// `direct_disabled_tools` instead of model-only `disabled_tools`.
+    pub fn for_direct_client(&self) -> Self {
+        Self {
+            domains: self.domains.clone(),
+            disabled: self.direct_disabled.clone(),
+            direct_disabled: self.direct_disabled.clone(),
+        }
     }
 }
 

@@ -39,6 +39,17 @@ fn refused(message: String) -> BrowserResult {
     BrowserResult { content: vec![json!({"type": "text", "text": message})], is_error: true }
 }
 
+/// Structured failure from a guarded direct-client tool step.
+#[derive(Debug, thiserror::Error)]
+pub enum GuardError {
+    #[error("{0}")]
+    Bridge(#[from] BridgeError),
+    #[error("{0}")]
+    ToolDisabled(String),
+    #[error("{0}")]
+    PolicyDenied(String),
+}
+
 /// The tab a tool acts on and where it is (or is about to be).
 struct TabUrl {
     id: Option<i64>,
@@ -54,13 +65,35 @@ impl Guarded<'_> {
         self.step(remote, args).await
     }
 
+    /// Run a single non-batch extension tool for a direct API client, preserving
+    /// structured policy vs bridge errors instead of flattening them into text.
+    pub async fn run_direct(&self, remote: &str, args: Value) -> Result<BrowserResult, GuardError> {
+        if remote == "browser_batch" {
+            return Err(GuardError::ToolDisabled(
+                "browser_batch is not callable as a single direct step; use /browser/batch".into(),
+            ));
+        }
+        self.step_strict(remote, args).await
+    }
+
     async fn step(&self, remote: &str, args: Value) -> Result<BrowserResult, BridgeError> {
+        match self.step_strict(remote, args).await {
+            Ok(result) => Ok(result),
+            Err(GuardError::ToolDisabled(msg) | GuardError::PolicyDenied(msg)) => Ok(refused(msg)),
+            Err(GuardError::Bridge(err)) => Err(err),
+        }
+    }
+
+    async fn step_strict(&self, remote: &str, args: Value) -> Result<BrowserResult, GuardError> {
         if self.policy.is_disabled(remote) {
-            return Ok(refused(format!("{} is disabled by browser.disabled_tools", agent_name(remote))));
+            return Err(GuardError::ToolDisabled(format!(
+                "{} is disabled by browser.disabled_tools",
+                agent_name(remote)
+            )));
         }
         let domains = &self.policy.domains;
         if !domains.is_active() || is_tab_management(remote) {
-            return self.call(remote, args).await;
+            return Ok(self.call(remote, args).await?);
         }
         let tab_arg = args.get("tabId").cloned();
         let mut tab_id = tab_arg.as_ref().and_then(Value::as_i64);
@@ -69,19 +102,19 @@ impl Guarded<'_> {
             if !matches!(url, "back" | "forward")
                 && let Err(message) = domains.check(url)
             {
-                return Ok(refused(message));
+                return Err(GuardError::PolicyDenied(message));
             }
         } else {
             match self.tab_url(tab_arg.clone()).await? {
                 Ok(Some(tab)) => {
                     if let Err(message) = self.check_tab(&tab) {
-                        return Ok(refused(message));
+                        return Err(GuardError::PolicyDenied(message));
                     }
                     tab_id = tab.id;
                 }
                 // No group / unknown tab: the tool reports that itself.
                 Ok(None) => {}
-                Err(message) => return Ok(refused(message)),
+                Err(message) => return Err(GuardError::PolicyDenied(message)),
             }
         }
         let result = self.call(remote, args).await?;
@@ -96,7 +129,7 @@ impl Guarded<'_> {
             if let Err(error) = self.call("navigate", blank).await {
                 tracing::warn!(%error, "could not blank a tab that left the allowed domains");
             }
-            return Ok(refused(message));
+            return Err(GuardError::PolicyDenied(message));
         }
         Ok(result)
     }

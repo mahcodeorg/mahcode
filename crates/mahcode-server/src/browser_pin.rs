@@ -33,6 +33,10 @@ pub struct BrowserPinRequest {
     /// Chrome `--user-data-dir` profile directory (`BrowserInfo.user_data_dir`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_data_dir: Option<String>,
+    /// Optional per-session allowlist of `browser_*` tools for the direct
+    /// (non-LLM) browser API. Kept strictly separate from agent profile `tools`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
 }
 
 impl BrowserPinRequest {
@@ -103,10 +107,31 @@ fn parse_pin_arguments(arguments: &Map<String, Value>) -> Result<BrowserPinReque
                 .to_owned(),
         ),
     };
+    let tools = match arguments.get("tools") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let s = item.as_str().ok_or_else(|| {
+                    (ERR_INVALID_PARAMS, "`tools` entries must be strings".into(), None)
+                })?;
+                out.push(s.to_owned());
+            }
+            Some(out)
+        }
+        Some(_) => {
+            return Err((
+                ERR_INVALID_PARAMS,
+                "`tools` must be an array of browser_* tool names".into(),
+                None,
+            ));
+        }
+    };
     let pin = BrowserPinRequest {
         pid: parse_u32("pid")?,
         browser_pid: parse_u32("browser_pid")?,
         user_data_dir,
+        tools,
     };
     if pin.is_empty() {
         return Err((
@@ -157,11 +182,12 @@ mod imp {
         .normalized()
     }
 
-    fn from_browser_pin(pin: &BrowserPin) -> BrowserPinRequest {
+    fn from_browser_pin(pin: &BrowserPin, tools: Option<Vec<String>>) -> BrowserPinRequest {
         BrowserPinRequest {
             pid: pin.pid,
             browser_pid: pin.browser_pid,
             user_data_dir: pin.user_data_dir.clone(),
+            tools,
         }
     }
 
@@ -179,11 +205,18 @@ mod imp {
     }
 
     pub(crate) async fn validate_pin(req: &BrowserPinRequest) -> Result<ValidatedPin, ServerError> {
+        let validated_tools = match req.tools.as_deref() {
+            Some(tools) => Some(
+                crate::browser_direct::validate_direct_tools_allowlist(tools)
+                    .map_err(ServerError::BadRequest)?,
+            ),
+            None => None,
+        };
         let pin = to_browser_pin(req);
         let bridge = current_bridge();
         let matched = bridge.resolve_pin(&pin).await.map_err(map_bridge_error)?;
         Ok(ValidatedPin {
-            pin: from_browser_pin(&pin),
+            pin: from_browser_pin(&pin, validated_tools),
             browser: serde_json::to_value(matched.info).unwrap_or_default(),
         })
     }
@@ -191,10 +224,12 @@ mod imp {
     pub(crate) fn store_pin(session_id: mahcode_core::SessionId, validated: &ValidatedPin) {
         let bridge = current_bridge();
         bridge.store_pin(&session_id.to_string(), to_browser_pin(&validated.pin));
+        crate::browser_direct::set_session_direct_tools(session_id, validated.pin.tools.as_deref());
     }
 
     pub(crate) fn clear_pin(session_id: mahcode_core::SessionId) {
         current_bridge().clear_session(&session_id.to_string());
+        crate::browser_direct::clear_session_direct_state(session_id);
     }
 }
 
@@ -252,13 +287,14 @@ pub(crate) async fn pin_session_browser(
     })
 }
 
-/// REST routes for browser listing and per-session browser pinning.
+/// REST routes for browser listing, per-session pinning, and direct browser calls.
 pub(crate) fn browser_routes() -> Router<AppState> {
     Router::new()
         .route("/api/browsers", get(list_browsers_handler))
         .route("/api/v1/browsers", get(list_browsers_handler))
         .route("/api/sessions/{id}/browser", post(pin_browser_handler))
         .route("/api/v1/sessions/{id}/browser", post(pin_browser_handler))
+        .merge(crate::browser_direct::direct_browser_routes())
 }
 
 async fn list_browsers_handler() -> Result<Json<BrowserListResponse>, ServerError> {
@@ -285,7 +321,8 @@ pub(crate) fn create_session_browser_schema() -> Value {
         "properties": {
             "pid": { "type": "integer", "description": "Native-messaging host PID (BrowserInfo.pid)." },
             "browser_pid": { "type": "integer", "description": "Chrome browser process PID (the host's parent PID)." },
-            "user_data_dir": { "type": "string", "description": "Chrome --user-data-dir profile directory path." }
+            "user_data_dir": { "type": "string", "description": "Chrome --user-data-dir profile directory path." },
+            "tools": { "type": "array", "items": { "type": "string" }, "description": "Optional per-session allowlist of browser_* tools for the direct (non-LLM) browser API." }
         }
     })
 }
