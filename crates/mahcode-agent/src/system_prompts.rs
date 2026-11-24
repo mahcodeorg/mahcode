@@ -146,3 +146,18 @@ pub const DEFAULT_HANDOFF_PROMPT: &str = concat!(
     "Be thorough yet concise. Preserve exact file paths, symbol names, error messages, and identifiers. ",
     "Do not invent facts or call tools; return only the handoff document."
 );
+
+/// Prompt used to summarize the earlier, truncated portion of a session when
+/// migrating to a new engine whose context window cannot fit the full transcript.
+pub const BRIDGE_SUMMARY_PROMPT: &str = concat!(
+    "You are summarizing the earlier part of an ongoing coding session. ",
+    "The most recent turns will be replayed verbatim right after your summary, so focus ",
+    "strictly on the earlier portion provided to you.\n\n",
+    "Produce a compact, factual briefing covering:\n",
+    "- **User Goal & Scope**: What the user asked for and any constraints or preferences.\n",
+    "- **Key Decisions**: Architectural, design, or implementation choices made.\n",
+    "- **Workspace Changes**: Files created or modified, key symbols/APIs, and any tests or commands run with their outcomes.\n",
+    "- **Open Items**: Unresolved issues, pending tasks, or questions still open.\n\n",
+    "Be concise and preserve exact file paths, symbol names, and error messages. ",
+    "Do not invent facts or call tools; return only the briefing."
+);

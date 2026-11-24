@@ -680,3 +680,9 @@ non-empty content. Not yet fixed.
 - `emit_migration_card` persists a `session_migration` tool card through `TurnAccum`, so it survives reload and renders on TUI, web and mobile with no new event type. Output carries `carried` / `omitted` counts plus human notes on what stays behind (the old engine's todo list, running subagents, open tool calls).
 - Both directions: external dispatch emits before spawning the engine; native dispatch emits when taking over from an external engine (`omitted` is always 0 there — the native runner reads SQLite directly).
 - Client labels: web `Migrating/Migrated session · Claude Code → Codex`; TUI `session_migration · migrate · <from> → <to>`.
+
+## 2026-11-25 — Bridge summary for oversized migrations (engine migration, Unit 4)
+- `engine_bridge_summary.rs`: when a migrated transcript exceeds `MIGRATION_MAX_CHARS`, the turns that would have been dropped are summarized by a NATIVE model instead of being thrown away. `PortableContext.dropped` carries them; `BRIDGE_DROPPED_MAX_CHARS` (120k) caps what is summarized, keeping the newest.
+- Model resolution prefers `HANDOFF_MODEL_PREF_KEY`, rejects any external-engine model, falls back to the configured default; no native model means no bridge.
+- 90s timeout; any error, timeout or empty response falls back to the verbatim (truncated) context. A migration never fails the user's turn.
+- The `session_migration` card now reports `"method": "direct" | "bridged"` and names the summarizing model.

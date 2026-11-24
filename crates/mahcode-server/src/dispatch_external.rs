@@ -223,29 +223,41 @@ fn existing_conversation(
 /// message is baked into AG's history and a model line would go stale).
 /// Claude Code gets its note via `--append-system-prompt` instead, so its
 /// stdin carries only the history preamble and the user's message.
-fn first_message_with_note(
+async fn first_message_with_note(
     state: &AppState,
     session_id: SessionId,
     engine: ExternalEngineKind,
     user_prompt: &str,
-) -> (String, Option<crate::engine_migration::PortableContext>) {
+) -> (
+    String,
+    Option<crate::engine_migration::PortableContext>,
+    crate::engine_bridge_summary::MigrationMethod,
+) {
     let migration = crate::engine_migration::portable_context(
         state,
         session_id,
         user_prompt,
         crate::engine_migration::MIGRATION_MAX_CHARS,
     );
+    let (migration, method) = match migration {
+        Some(ctx) => {
+            let (ctx, method) =
+                crate::engine_bridge_summary::bridge_if_truncated(state, session_id, ctx).await;
+            (Some(ctx), method)
+        }
+        None => (None, crate::engine_bridge_summary::MigrationMethod::Direct),
+    };
     let body = match &migration {
         Some(ctx) => format!("{}\n\nUser: {user_prompt}", ctx.text),
         None => user_prompt.to_string(),
     };
     if !crate::external_turn::identity_note_in_stdin(engine) {
-        return (body, migration);
+        return (body, migration, method);
     }
     let mut composed = engine_identity_note(engine.display_name(), session_id, None);
     composed.push_str("\n\n---\n\n");
     composed.push_str(&body);
-    (composed, migration)
+    (composed, migration, method)
 }
 
 fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &Path) -> (CancellationToken, tokio::sync::mpsc::UnboundedReceiver<SteerInput>) {
@@ -294,8 +306,8 @@ pub(crate) async fn run_external_turn(
     let conversation_id_for_watcher = conversation_id.clone();
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
-    let (first_prompt, migration_context) = if conversation_id.is_none() {
-        first_message_with_note(&state, session_id, engine, &user_prompt)
+    let (first_prompt, migration_context, migration_method) = if conversation_id.is_none() {
+        first_message_with_note(&state, session_id, engine, &user_prompt).await
     } else {
         // Messages exchanged while another model was active come first,
         // then the model-change marker, then the prompt.
@@ -309,7 +321,11 @@ pub(crate) async fn run_external_turn(
             Some(marker) => format!("{marker}\n\n{user_prompt}"),
             None => user_prompt.clone(),
         };
-        (format!("{}{prompt}", catch_up.unwrap_or_default()), None)
+        (
+            format!("{}{prompt}", catch_up.unwrap_or_default()),
+            None,
+            crate::engine_bridge_summary::MigrationMethod::Direct,
+        )
     };
     if let Some(ctx) = migration_context
         && let Some(notice) = crate::engine_migration::migration_notice(
@@ -319,6 +335,8 @@ pub(crate) async fn run_external_turn(
             ctx.included,
             ctx.omitted,
             true,
+            migration_method,
+            ctx.bridge_model.clone(),
         )
     {
         crate::engine_migration::emit_migration_card(&state, session_id, &notice);

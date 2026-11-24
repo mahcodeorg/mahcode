@@ -70,6 +70,7 @@ pub mod external_child_turn;
 pub mod external_events;
 pub mod external_inline_subagents;
 pub mod engine_prompt;
+pub(crate) mod engine_bridge_summary;
 pub(crate) mod engine_catch_up;
 pub(crate) mod engine_migration;
 pub mod external_stream;

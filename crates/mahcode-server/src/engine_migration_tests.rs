@@ -9,6 +9,7 @@ use super::{
     migration_notice, portable_context_from_records,
 };
 use crate::db::{MessageRecord, ToolCallRecord};
+use crate::engine_bridge_summary::MigrationMethod;
 use crate::engine_catch_up::catch_up_block;
 
 fn msg(role: Role, content: &str) -> MessageRecord {
@@ -205,12 +206,36 @@ fn engine_display_maps_known_keys_and_falls_back() {
 #[test]
 fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
     // Fresh session (last_engine = None) -> None
-    assert!(migration_notice(None, "codex", None, 0, 0, false).is_none());
-    assert!(migration_notice(None, "codex", None, 2, 0, true).is_none());
+    assert!(migration_notice(None, "codex", None, 0, 0, false, MigrationMethod::Direct, None).is_none());
+    assert!(migration_notice(None, "codex", None, 2, 0, true, MigrationMethod::Direct, None).is_none());
     // Same-engine second turn / same-engine model change -> None
-    assert!(migration_notice(Some("codex"), "codex", Some("Codex".into()), 2, 0, true).is_none());
+    assert!(
+        migration_notice(
+            Some("codex"),
+            "codex",
+            Some("Codex".into()),
+            2,
+            0,
+            true,
+            MigrationMethod::Direct,
+            None,
+        )
+        .is_none()
+    );
     // Different engine without prior messages -> None
-    assert!(migration_notice(Some("claude_code"), "codex", None, 0, 0, false).is_none());
+    assert!(
+        migration_notice(
+            Some("claude_code"),
+            "codex",
+            None,
+            0,
+            0,
+            false,
+            MigrationMethod::Direct,
+            None,
+        )
+        .is_none()
+    );
     // Real switch with history -> Some
     let notice = migration_notice(
         Some("claude_code"),
@@ -219,12 +244,16 @@ fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
         5,
         2,
         true,
+        MigrationMethod::Bridged,
+        Some("Main (wirellm/main)".into()),
     )
     .expect("migration notice should trigger");
     assert_eq!(notice.from, "claude_code");
     assert_eq!(notice.to, "codex");
     assert_eq!(notice.carried, 5);
     assert_eq!(notice.omitted, 2);
+    assert_eq!(notice.method, MigrationMethod::Bridged);
+    assert_eq!(notice.bridge_model.as_deref(), Some("Main (wirellm/main)"));
 }
 
 #[test]
@@ -235,6 +264,8 @@ fn migration_card_payloads_include_omitted_note_only_when_omitted() {
         to_model: Some("GPT-5 (codex/gpt-5)".into()),
         carried: 4,
         omitted: 0,
+        method: MigrationMethod::Direct,
+        bridge_model: None,
     };
     let (args, output_str) = migration_card_payloads(&full);
     assert_eq!(args["from"], "Claude Code");
@@ -242,17 +273,34 @@ fn migration_card_payloads_include_omitted_note_only_when_omitted() {
     assert_eq!(args["model"], "GPT-5 (codex/gpt-5)");
     let out: serde_json::Value = serde_json::from_str(&output_str).unwrap();
     assert_eq!(out["status"], "migrated");
+    assert_eq!(out["method"], "direct");
     assert_eq!(out["carried"], 4);
     assert_eq!(out["omitted"], 0);
     assert_eq!(out["notes"].as_array().unwrap().len(), 1);
 
     let truncated = MigrationNotice {
         omitted: 3,
-        ..full
+        ..full.clone()
     };
     let (_, trunc_output_str) = migration_card_payloads(&truncated);
     let trunc_out: serde_json::Value = serde_json::from_str(&trunc_output_str).unwrap();
+    assert_eq!(trunc_out["method"], "direct");
     let notes = trunc_out["notes"].as_array().unwrap();
     assert_eq!(notes.len(), 2);
     assert!(notes[1].as_str().unwrap().contains("3 older messages did not fit"));
+
+    let bridged = MigrationNotice {
+        omitted: 3,
+        method: MigrationMethod::Bridged,
+        bridge_model: Some("Main (wirellm/main)".into()),
+        ..full
+    };
+    let (_, bridged_output_str) = migration_card_payloads(&bridged);
+    let bridged_out: serde_json::Value = serde_json::from_str(&bridged_output_str).unwrap();
+    assert_eq!(bridged_out["method"], "bridged");
+    let bridged_notes = bridged_out["notes"].as_array().unwrap();
+    assert_eq!(bridged_notes.len(), 2);
+    let note = bridged_notes[1].as_str().unwrap();
+    assert!(note.contains("summarized by Main (wirellm/main)"));
+    assert!(note.contains("3 older messages"));
 }

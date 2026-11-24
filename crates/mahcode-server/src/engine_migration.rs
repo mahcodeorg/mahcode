@@ -17,7 +17,7 @@ use crate::dispatch::is_compaction_continuation;
 pub(crate) const MIGRATION_MAX_CHARS: usize = 60_000;
 
 const HEADER: &str = "[mahcode: this conversation started with another model. The prior conversation from this session follows so you can continue it.]";
-const OMITTED: &str = "[earlier messages omitted]";
+pub(crate) const OMITTED: &str = "[earlier messages omitted]";
 const FOOTER: &str = "[end of prior conversation. Respond to the user's latest message below.]";
 const CHECKPOINT_PREFIX: &str = "<conversation-checkpoint>";
 const CHECKPOINT_SUFFIX: &str = "</conversation-checkpoint>";
@@ -35,6 +35,10 @@ pub(crate) struct PortableContext {
     pub omitted: usize,
     /// True when `omitted > 0`.
     pub truncated: bool,
+    /// Formatted entries that were dropped because the cap was reached (oldest first).
+    pub dropped: Vec<String>,
+    /// Display label of the native model that summarized `dropped`, when bridged.
+    pub bridge_model: Option<String>,
 }
 
 /// Render the session's prior conversation for an engine that has no
@@ -115,6 +119,7 @@ pub(crate) fn portable_context_from_records(
     let (start, omitted) = fit_newest(&kept, remaining_chars);
     let included = kept.len() - start;
     let truncated = omitted > 0;
+    let dropped = kept[..start].to_vec();
 
     let mut text = format!("{HEADER}\n\n");
     if let Some(summary) = summary_block {
@@ -133,6 +138,8 @@ pub(crate) fn portable_context_from_records(
         included,
         omitted,
         truncated,
+        dropped,
+        bridge_model: None,
     })
 }
 
@@ -269,6 +276,10 @@ pub(crate) struct MigrationNotice {
     pub carried: usize,
     /// Messages dropped because the transcript did not fit.
     pub omitted: usize,
+    /// Whether the dropped turns were left out (`Direct`) or summarized (`Bridged`).
+    pub method: crate::engine_bridge_summary::MigrationMethod,
+    /// Display label of the native model that generated the bridge summary, if any.
+    pub bridge_model: Option<String>,
 }
 
 /// Display name for an engine key (`antigravity` -> `Antigravity`,
@@ -284,6 +295,7 @@ pub(crate) fn engine_display(key: &str) -> &str {
 }
 
 /// Decide whether a turn is migrating between engines and build its notice.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn migration_notice(
     last_engine: Option<&str>,
     to_engine: &str,
@@ -291,6 +303,8 @@ pub(crate) fn migration_notice(
     carried: usize,
     omitted: usize,
     has_prior_context: bool,
+    method: crate::engine_bridge_summary::MigrationMethod,
+    bridge_model: Option<String>,
 ) -> Option<MigrationNotice> {
     let from = last_engine?;
     if from == to_engine || !has_prior_context {
@@ -302,6 +316,8 @@ pub(crate) fn migration_notice(
         to_model,
         carried,
         omitted,
+        method,
+        bridge_model,
     })
 }
 
@@ -309,6 +325,10 @@ pub(crate) fn migration_notice(
 pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::Value, String) {
     let from_name = engine_display(&notice.from);
     let to_name = engine_display(&notice.to);
+    let method_str = match notice.method {
+        crate::engine_bridge_summary::MigrationMethod::Direct => "direct",
+        crate::engine_bridge_summary::MigrationMethod::Bridged => "bridged",
+    };
     let args = serde_json::json!({
         "from": from_name,
         "to": to_name,
@@ -317,7 +337,17 @@ pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::
     let mut notes = vec![
         "The previous engine's own conversation state (its todo list, running subagents and open tool calls) stays behind.".to_string(),
     ];
-    if notice.omitted > 0 {
+    if notice.method == crate::engine_bridge_summary::MigrationMethod::Bridged {
+        let by = notice
+            .bridge_model
+            .as_deref()
+            .map(|m| format!(" by {m}"))
+            .unwrap_or_default();
+        notes.push(format!(
+            "The earlier part of the conversation ({} older messages) was summarized{by} instead of being dropped.",
+            notice.omitted
+        ));
+    } else if notice.omitted > 0 {
         notes.push(format!(
             "{} older messages did not fit and were left out; a summary of the earlier conversation is included when one exists.",
             notice.omitted
@@ -325,6 +355,7 @@ pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::
     }
     let output = serde_json::json!({
         "status": "migrated",
+        "method": method_str,
         "from": from_name,
         "to": to_name,
         "model": notice.to_model,
@@ -359,7 +390,16 @@ pub(crate) fn maybe_emit_native_migration(
 ) {
     let has_messages = carried > 0 && state.db.session_has_messages(&session_record.id).unwrap_or(false);
     let to_model = Some(crate::engine_prompt::model_display_label(state, model_id));
-    if let Some(notice) = migration_notice(session_record.last_engine.as_deref(), "native", to_model, carried, 0, has_messages) {
+    if let Some(notice) = migration_notice(
+        session_record.last_engine.as_deref(),
+        "native",
+        to_model,
+        carried,
+        0,
+        has_messages,
+        crate::engine_bridge_summary::MigrationMethod::Direct,
+        None,
+    ) {
         emit_migration_card(state, session_record.id, &notice);
     }
 }
