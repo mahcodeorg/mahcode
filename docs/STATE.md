@@ -544,6 +544,7 @@ Every completed unit must pass before commit:
   - `wait_for_session` / `wait_idle`, `get_session_status`, and REST `GET /api/v1/sessions/{id}/wait` (via `SessionStatusReport.error`) now include `error` with the `ErrorOccurred` failure message (e.g. HTTP 429 / quota limit) when `status == "failed"`.
 - **Docs & tests:** added `process_info_tests.rs`, expanded `bridge_tests.rs` and `extension-tests/tabs.test.mjs`, added `browser_pin_tests.rs` and `wait_error_tests.rs`, updated `docs/guides/browser.md` and `docs/mcp-interoperability.md`.
 - **Gates:** `cargo check` and `cargo clippy --workspace --all-targets -- -D warnings` clean both with and without `mahcode-cli/browser`; `cargo test --workspace` **2,245 passed / 1 ignored** with `browser`, **2,240 passed / 1 ignored** without; `./scripts/test-browser-extension.sh` **55/55 passed**; largest `.rs` file **999 lines**.
+
 ## 2026-11-24 — Sidebar favourite projects + AGENTS.md executor rule
 
 - **AGENTS.md §2** rewritten: Antigravity keeps its own native subagent flow; Claude Code must not code via its own subagents and instead spawns a `mahcode` session on `antigravity/gemini-4-hydrogen-medium` (local-mahcode MCP) to execute each work unit, staying the manager (plan, diff review, gates). Surrounding bullets (heading, planning, milestone review, role list intro) aligned.
