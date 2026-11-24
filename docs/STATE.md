@@ -557,3 +557,10 @@ Every completed unit must pass before commit:
 - Reverted the frontend half of `5a22897`: project favourites were built on a misread of the request — the user wanted favourite *sessions*, which session pinning (`pinned_at`, the "Pinned" block above all project groups) already provides. No second favourites concept is needed.
 - Kept: the AGENTS.md §2 executor rule and the 1h TTL rule for delegated Antigravity sessions.
 - Gates after revert: `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 700 passed. No `favorite`/`favourite` references left in `frontend/src`.
+
+## 2026-11-24 — Antigravity quota daemon file discovery
+
+- **Root cause:** Antigravity 2.34.0 `language_server` no longer passes `--csrf_token` on the command line and instead writes `~/.gemini/antigravity/daemon/*.json` with `{ pid, httpsPort, csrfToken }`.
+- **Fix (`mahcode-server`):** `antigravity_quota.rs` now reads `~/.gemini/antigravity/daemon/*.json` (newest mtime first), validates `pid` liveness via `ps -p <pid> -o pid=`, and returns `(httpsPort, csrfToken)`, falling back to the `ps` + `lsof`/`ss` path for older `language_server` builds.
+- **Tests:** Added `parse_daemon_discovery_extracts_valid_payload`, `parse_daemon_discovery_rejects_invalid_or_incomplete_payloads`, and `discover_from_daemon_dir_skips_stale_and_picks_live_pid` in `antigravity_quota_tests.rs`.
+- **Gates:** `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace -- -D warnings` clean. File sizes: `antigravity_quota.rs` (634 lines), `antigravity_quota_tests.rs` (468 lines).

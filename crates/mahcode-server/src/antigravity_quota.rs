@@ -7,8 +7,9 @@
 //! Results are kept in an in-process [`AntigravityQuotaCache`] with a 60s TTL
 //! and stale-while-revalidate behavior.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use axum::http::StatusCode;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -174,8 +175,105 @@ fn prefer_loopback(candidates: Vec<(bool, u16)>) -> Option<u16> {
         .map(|(_, port)| *port)
 }
 
+/// Discovery file written by Antigravity `language_server` under
+/// `~/.gemini/antigravity/daemon/*.json`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DaemonDiscoveryFile {
+    pid: u32,
+    #[serde(default)]
+    https_port: u16,
+    #[serde(default)]
+    csrf_token: String,
+}
+
+/// Parse a `language_server` daemon discovery JSON file into `(pid, https_port, csrf_token)`.
+fn parse_daemon_discovery(contents: &str) -> Option<(u32, u16, String)> {
+    let parsed: DaemonDiscoveryFile = serde_json::from_str(contents).ok()?;
+    if parsed.pid == 0 || parsed.https_port == 0 || parsed.csrf_token.trim().is_empty() {
+        return None;
+    }
+    Some((parsed.pid, parsed.https_port, parsed.csrf_token))
+}
+
+/// Default Antigravity daemon discovery directory (`~/.gemini/antigravity/daemon`).
+fn default_daemon_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| {
+        PathBuf::from(home)
+            .join(".gemini")
+            .join("antigravity")
+            .join("daemon")
+    })
+}
+
+/// Check whether `pid` is currently running.
+async fn is_pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let Ok(output) = tokio::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "pid="])
+        .output()
+        .await
+    else {
+        return false;
+    };
+    output.status.success() && !String::from_utf8_lossy(&output.stdout).trim().is_empty()
+}
+
+/// Discover a live `language_server` from `dir/*.json` (newest mtime first),
+/// verifying each candidate's `pid` via `pid_alive`.
+pub(crate) async fn discover_from_daemon_dir<F, Fut>(
+    dir: &Path,
+    pid_alive: F,
+) -> Option<DiscoveredServer>
+where
+    F: Fn(u32) -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let mut entries = tokio::fs::read_dir(dir).await.ok()?;
+    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let mtime = entry
+            .metadata()
+            .await
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        files.push((mtime, path));
+    }
+    files.sort_by_key(|a| std::cmp::Reverse(a.0));
+
+    for (_, path) in files {
+        let Ok(contents) = tokio::fs::read_to_string(&path).await else {
+            continue;
+        };
+        let Some((pid, port, csrf)) = parse_daemon_discovery(&contents) else {
+            continue;
+        };
+        if pid_alive(pid).await {
+            return Some((port, csrf));
+        }
+    }
+    None
+}
+
 /// Discover the Antigravity `language_server` and return its real port + CSRF.
+///
+/// Prefers the `~/.gemini/antigravity/daemon/*.json` discovery files written by
+/// modern `language_server` builds (which no longer pass `--csrf_token` on the
+/// command line), falling back to `ps` + `lsof`/`ss` for older builds.
 pub async fn discover_language_server() -> Option<DiscoveredServer> {
+    if let Some(dir) = default_daemon_dir()
+        && let Some(server) = discover_from_daemon_dir(&dir, is_pid_alive).await
+    {
+        return Some(server);
+    }
+
     let output = tokio::process::Command::new("ps")
         .args(["-ax", "-o", "pid=,command="])
         .output()

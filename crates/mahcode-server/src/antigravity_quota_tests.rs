@@ -410,3 +410,59 @@ fn to_rfc3339_utc_renders_z_suffix() {
     let dt = utc(2026, 11, 15, 12, 0, 0);
     assert_eq!(super::to_rfc3339_utc(dt), "2026-11-15T12:00:00Z");
 }
+
+// ---------------------------------------------------------------------------
+// Daemon discovery files (~/.gemini/antigravity/daemon/*.json)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn parse_daemon_discovery_extracts_valid_payload() {
+    let raw = r#"{"pid":10227,"httpsPort":60981,"httpPort":60982,"lsVersion":"2.34.0","csrfToken":"tok-123"}"#;
+    assert_eq!(
+        parse_daemon_discovery(raw),
+        Some((10227, 60981, "tok-123".to_string()))
+    );
+}
+
+#[test]
+fn parse_daemon_discovery_rejects_invalid_or_incomplete_payloads() {
+    assert_eq!(parse_daemon_discovery("not json"), None);
+    assert_eq!(
+        parse_daemon_discovery(r#"{"pid":0,"httpsPort":60981,"csrfToken":"tok"}"#),
+        None
+    );
+    assert_eq!(
+        parse_daemon_discovery(r#"{"pid":10,"httpsPort":0,"csrfToken":"tok"}"#),
+        None
+    );
+    assert_eq!(
+        parse_daemon_discovery(r#"{"pid":10,"httpsPort":60981,"csrfToken":"  "}"#),
+        None
+    );
+}
+
+#[tokio::test]
+async fn discover_from_daemon_dir_skips_stale_and_picks_live_pid() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("notes.txt"),
+        r#"{"pid":999,"httpsPort":11111,"csrfToken":"ignored"}"#,
+    )
+    .expect("write non-json");
+    std::fs::write(
+        dir.path().join("hub_11111.json"),
+        r#"{"pid":111,"httpsPort":11111,"csrfToken":"stale-token"}"#,
+    )
+    .expect("write stale");
+    std::fs::write(
+        dir.path().join("hub_22222.json"),
+        r#"{"pid":222,"httpsPort":22222,"csrfToken":"live-token"}"#,
+    )
+    .expect("write live");
+
+    let found = discover_from_daemon_dir(dir.path(), |pid| async move { pid == 222 }).await;
+    assert_eq!(found, Some((22222, "live-token".to_string())));
+
+    let none_alive = discover_from_daemon_dir(dir.path(), |_| async { false }).await;
+    assert_eq!(none_alive, None);
+}
