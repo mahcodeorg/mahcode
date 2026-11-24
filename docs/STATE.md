@@ -638,3 +638,16 @@ Every completed unit must pass before commit:
 - **Tests:** Added mock extension tests in `tabs.test.mjs` for ambiguous adoption rejection, inactive tab creation (`active: false`), active tab creation (`active: true`), and tab closing within group only. All 62 extension tests pass.
 - **Live test (manual):** Opened `https://example.com` inactive in session group, read title "Example Domain" via `browser_read_page`, closed the tab — all via direct API calls.
 - **Gates:** `cargo check` / `clippy` clean (default + `browser` feature); `cargo test --workspace` **2,251 passed / 1 ignored** (default) and **2,262 passed / 2 ignored** (with `browser`); 62 extension tests pass; max `.rs` file 999 lines.
+
+## Known issue (2026-11-24) — Claude Code subagent overlay shows no assistant text
+Reported from the subagent inspection overlay for an inline Claude Code subagent
+session ("Purge opencode naming (session id)", status Done): the overlay renders
+the initial prompt and the `Executed N steps` tool-call group, but no assistant
+prose at all — neither intermediate text nor the child's final report — even
+though the child finished and returned its report to the parent.
+
+Suspected area: `external_inline_subagents.rs` / `external_child_turn.rs` persist
+`ToolCallRecord`s for child steps but never flush the child's assistant message
+body (or flush it to the parent session only). Needs a repro test that a finished
+inline Claude Code child session has at least one assistant `MessageRecord` with
+non-empty content. Not yet fixed.
