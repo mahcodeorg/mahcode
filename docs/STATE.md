@@ -610,3 +610,9 @@ Every completed unit must pass before commit:
   - Added `SessionGitStatus` / `CreateWorktreeResponse` types and API client methods in `api/types.ts` and `api/http.ts`.
   - Added `components/session/BranchPicker.tsx` in `SessionView.tsx` composer toolbar (branch list + "Work in a New Worktree" action) and `onSelectSession` navigation in `Workspace.tsx`.
 - **Gates:** `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `npm --prefix frontend run typecheck`, `npm --prefix frontend run test` (704 passed), and `npm --prefix frontend run build` clean.
+
+## 2026-11-24 — Fix Antigravity subagent transcript sync ordering
+
+- Updated `match_turn_prompts` in `crates/mahcode-server/src/antigravity_history.rs` to pair an initial `SYSTEM_MESSAGE`-started `invoke_subagent` turn (`user_prompt: None`, `!system_triggered`) with the child's unmatched initial `User` prompt so the synced `Assistant` message always sorts after the prompt and updates existing live rows.
+- Added regression test `subagent_system_message_turn_sorts_after_initial_user_prompt` in `crates/mahcode-server/src/antigravity_history_tests.rs`.
+- **Gates:** `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings` clean.

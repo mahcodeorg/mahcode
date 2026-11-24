@@ -726,3 +726,65 @@ fn lookup_tool_call_args_extracts_decoded_multi_call_args() {
     assert_eq!(first, serde_json::json!({"Path": "/r/a.py", "Target": "old1", "Replacement": "new1"}));
     assert_eq!(second, serde_json::json!({"Path": "/r/a.py", "Target": "old2", "Replacement": "new2"}));
 }
+
+#[test]
+fn subagent_system_message_turn_sorts_after_initial_user_prompt() {
+    let db = Database::open_in_memory().unwrap();
+    let project = crate::db::ProjectRecord {
+        id: "proj".to_string(),
+        path: "/tmp".to_string(),
+        name: "proj".to_string(),
+        created_at: Utc::now(),
+    };
+    db.insert_project(&project).unwrap();
+
+    let mut session = mahcode_core::Session::new("subagent", "proj", None);
+    session.status = mahcode_core::SessionStatus::Idle;
+    let session_id = session.id;
+    db.insert_session(&session).unwrap();
+
+    // mahcode records the subagent's task prompt with microsecond precision
+    // slightly after the second-truncated transcript timestamp.
+    let mut prompt = mahcode_core::Message::user(session_id, "Perform a thorough code review");
+    prompt.created_at = chrono::DateTime::parse_from_rfc3339("2026-11-24T15:24:44.500000Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    db.insert_message(&prompt).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"step_index":0,"type":"SYSTEM_MESSAGE","created_at":"2026-11-24T15:24:44Z","content":"Perform a thorough code review"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-24T15:24:44Z","tool_calls":[{"name":"send_message","args":{"Message":"findings"}}]}
+{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2026-11-24T15:25:46Z","content":"sent"}
+"#,
+    )
+    .unwrap();
+
+    sync_antigravity_history_from_path(&db, &session_id, "35f09c7d", &path).unwrap();
+
+    // Final PLANNER_RESPONSE arrives 1s later and should update the existing assistant row.
+    std::fs::write(
+        &path,
+        r#"{"step_index":0,"type":"SYSTEM_MESSAGE","created_at":"2026-11-24T15:24:44Z","content":"Perform a thorough code review"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-24T15:24:44Z","tool_calls":[{"name":"send_message","args":{"Message":"findings"}}]}
+{"step_index":2,"type":"GENERIC","status":"DONE","created_at":"2026-11-24T15:25:46Z","content":"sent"}
+{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2026-11-24T15:25:47Z","content":"Code review complete; findings have been sent to the parent agent."}
+"#,
+    )
+    .unwrap();
+
+    sync_antigravity_history_from_path(&db, &session_id, "35f09c7d", &path).unwrap();
+
+    let messages = db.list_messages(&session_id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].role, mahcode_core::Role::User);
+    assert_eq!(messages[1].role, mahcode_core::Role::Assistant);
+    assert!(messages[1].created_at > messages[0].created_at);
+    assert_eq!(messages[1].tool_calls.len(), 1);
+    assert_eq!(
+        messages[1].content,
+        "Code review complete; findings have been sent to the parent agent."
+    );
+}

@@ -693,6 +693,17 @@ fn match_turn_prompts(turns: &[ParsedTurn], messages: &[MessageRecord]) -> Vec<O
             cursor = k;
         }
     }
+    // `invoke_subagent` transcripts begin with a `SYSTEM_MESSAGE` rather than
+    // `USER_INPUT`, so the initial turn has `user_prompt: None`. Pair it with
+    // the unmatched initial `User` prompt row so the synced assistant message
+    // sorts after it and matches any live-persisted assistant row.
+    if let Some(first_turn) = turns.first()
+        && first_turn.user_prompt.is_none()
+        && !first_turn.system_triggered
+        && cursor > 0
+    {
+        matched[0] = Some(user_positions[0]);
+    }
     matched
 }
 
