@@ -20,8 +20,23 @@
   overflow: hidden;
 }
 
+:root[data-theme='dark'] .diff-view {
+  --diff-panel: 20 20 20;
+  --diff-gutter-fg: 120 120 130;
+  --diff-sep-bg: 28 30 36;
+  --diff-sep-fg: 140 145 160;
+  --diff-add-bg: 20 50 20;
+  --diff-add-gutter: 18 42 22;
+  --diff-add-fg: 130 195 135;
+  --diff-add-word: 36 98 44;
+  --diff-del-bg: 50 20 20;
+  --diff-del-gutter: 42 18 20;
+  --diff-del-fg: 200 120 120;
+  --diff-del-word: 112 36 40;
+}
+
 @media (prefers-color-scheme: dark) {
-  .diff-view {
+  :root:not([data-theme='light']) .diff-view {
     --diff-panel: 20 20 20;
     --diff-gutter-fg: 120 120 130;
     --diff-sep-bg: 28 30 36;

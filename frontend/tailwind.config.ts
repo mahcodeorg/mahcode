@@ -6,6 +6,13 @@ import plugin from 'tailwindcss/plugin';
 const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
 
 export default {
+  darkMode: [
+    'variant',
+    [
+      '&:where([data-theme="dark"], [data-theme="dark"] *)',
+      '@media (prefers-color-scheme: dark) { &:where(:not([data-theme="light"], [data-theme="light"] *)) }',
+    ],
+  ],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
