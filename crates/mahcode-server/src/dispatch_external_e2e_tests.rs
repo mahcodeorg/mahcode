@@ -475,6 +475,15 @@ async fn external_quota_failures_and_empty_finals_are_persisted() {
         r#"printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Done"}}' '{"type":"turn.completed"}'"#,
         None).await;
     assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' 'HTTP 429 Too Many Requests' >&2; printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Working"}}' '{"type":"turn.completed"}'"#,
+        Some("HTTP 429 Too Many Requests")).await;
+    assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' '{"type":"error","message":"RESOURCE_EXHAUSTED: Individual quota reached"}' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Working"}}' '{"type":"turn.completed"}'"#,
+        Some("RESOURCE_EXHAUSTED: Individual quota reached")).await;
+    assert_engine_outcome(ExternalEngineKind::Codex,
+        r#"printf '%s\n' 'A prior HTTP 429 is documented here' >&2; printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Done"}}' '{"type":"turn.completed"}'"#,
+        None).await;
+    assert_engine_outcome(ExternalEngineKind::Codex,
         r#"printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"A 429 means an API usage limit was reached."}}' '{"type":"turn.completed"}'"#,
         None).await;
     assert_engine_outcome(ExternalEngineKind::Codex,

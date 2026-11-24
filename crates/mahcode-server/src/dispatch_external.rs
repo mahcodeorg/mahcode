@@ -433,7 +433,7 @@ pub(crate) async fn run_external_turn(
                     }
                 };
                 let events = parse_engine_line(engine, &line);
-                if events.is_empty() && let Some(error) = quota_refusal(&line) {
+                if events.is_empty() && let Some(error) = fatal_quota_line(&line) {
                     stdout_refusal = Some(error);
                 }
                 for event in events {
@@ -518,9 +518,17 @@ fn quota_refusal(text: &str) -> Option<String> {
 }
 
 fn fatal_quota_line(line: &str) -> Option<String> {
-    let lower = line.trim().to_ascii_lowercase();
-    (lower.contains("agy_error") && (lower.contains("resource_exhausted") || lower.contains("quota")))
-        .then(|| line.trim().to_string())
+    let trimmed = line.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let diagnostic = ["agy_error", "error", "fatal", "[error]", "http 429", "resource_exhausted", "individual quota reached"]
+        .iter().any(|prefix| lower.starts_with(prefix))
+        || serde_json::from_str::<serde_json::Value>(trimmed).ok().is_some_and(|value| {
+            value.get("error").is_some_and(|error| !error.is_null())
+                || ["type", "event"].iter().any(|key| value.get(key).and_then(|v| v.as_str()) == Some("error"))
+        });
+    let quota = ["resource_exhausted", "individual quota reached", "usage limit", "429", "too many requests"]
+        .iter().any(|marker| lower.contains(marker));
+    (diagnostic && quota).then(|| trimmed.to_string())
 }
 
 /// A steer that reached the turn after the engine's stdin closed. It is

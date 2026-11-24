@@ -7,7 +7,7 @@
 ---
 
 ### External engine failure reporting (2026-11-24)
-- External turns now fail for provider refusals and empty final messages; bounded stderr capture preserves diagnostics in `sessions.last_error`, including Codex and Antigravity quota errors. Regression coverage includes successful responses, misleading quota text, and inherited stderr pipes.
+- External turns now fail for provider refusals and empty final messages; bounded stderr capture preserves diagnostics in `sessions.last_error`, including Codex and Antigravity quota errors and standalone HTTP 429 / RESOURCE_EXHAUSTED diagnostics. Regression coverage includes successful responses, misleading quota text, and inherited stderr pipes.
 - Gates: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace -- -D warnings` passed; check and clippy also passed with `mahcode-cli/browser`. Tracked Rust files max 999 lines. The literal `find` also finds a 3,681-line generated bindgen file under an old worktree target directory; no tracked Rust file exceeds the limit.
 - Install with `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build`; the running daemon requires a user-initiated restart to load it.
 
