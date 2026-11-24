@@ -256,6 +256,121 @@ fn truncate_end(text: &str, max_chars: usize) -> String {
     format!("{head}...")
 }
 
+/// Human-facing description of a session moving between engines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MigrationNotice {
+    /// Engine key the session last ran on (`antigravity`, `claude_code`, `codex`, `native`).
+    pub from: String,
+    /// Engine key now taking over.
+    pub to: String,
+    /// Display label for the model now taking over, e.g. `Opus (claude-code/opus)`.
+    pub to_model: Option<String>,
+    /// Messages carried into the new engine.
+    pub carried: usize,
+    /// Messages dropped because the transcript did not fit.
+    pub omitted: usize,
+}
+
+/// Display name for an engine key (`antigravity` -> `Antigravity`,
+/// `claude_code` -> `Claude Code`, `codex` -> `Codex`, `native` -> `mahcode`).
+pub(crate) fn engine_display(key: &str) -> &str {
+    match key {
+        "antigravity" => "Antigravity",
+        "claude_code" => "Claude Code",
+        "codex" => "Codex",
+        "native" => "mahcode",
+        other => other,
+    }
+}
+
+/// Decide whether a turn is migrating between engines and build its notice.
+pub(crate) fn migration_notice(
+    last_engine: Option<&str>,
+    to_engine: &str,
+    to_model: Option<String>,
+    carried: usize,
+    omitted: usize,
+    has_prior_context: bool,
+) -> Option<MigrationNotice> {
+    let from = last_engine?;
+    if from == to_engine || !has_prior_context {
+        return None;
+    }
+    Some(MigrationNotice {
+        from: from.to_string(),
+        to: to_engine.to_string(),
+        to_model,
+        carried,
+        omitted,
+    })
+}
+
+/// Format `(args, output)` JSON payloads for a `session_migration` tool card.
+pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::Value, String) {
+    let from_name = engine_display(&notice.from);
+    let to_name = engine_display(&notice.to);
+    let args = serde_json::json!({
+        "from": from_name,
+        "to": to_name,
+        "model": notice.to_model,
+    });
+    let mut notes = vec![
+        "The previous engine's own conversation state (its todo list, running subagents and open tool calls) stays behind.".to_string(),
+    ];
+    if notice.omitted > 0 {
+        notes.push(format!(
+            "{} older messages did not fit and were left out; a summary of the earlier conversation is included when one exists.",
+            notice.omitted
+        ));
+    }
+    let output = serde_json::json!({
+        "status": "migrated",
+        "from": from_name,
+        "to": to_name,
+        "model": notice.to_model,
+        "carried": notice.carried,
+        "omitted": notice.omitted,
+        "notes": notes,
+    })
+    .to_string();
+    (args, output)
+}
+
+/// Emit and persist a `session_migration` tool card in the session transcript.
+pub(crate) fn emit_migration_card(
+    state: &AppState,
+    session_id: SessionId,
+    notice: &MigrationNotice,
+) {
+    let (args, output) = migration_card_payloads(notice);
+    let call_id = format!("migration-{session_id}-{}", chrono::Utc::now().timestamp_micros());
+    let mut card = crate::external_turn::TurnAccum::default();
+    card.tool_started(state, session_id, call_id.clone(), "session_migration".to_string(), args);
+    card.tool_finished(state, session_id, call_id, "session_migration".to_string(), output, false, None);
+    card.flush(state, session_id);
+}
+
+/// Emit a migration card when a native turn takes over from an external engine.
+pub(crate) fn maybe_emit_native_migration(
+    state: &AppState,
+    session_record: &crate::db::SessionRecord,
+    carried: usize,
+    model_id: &str,
+) {
+    let has_messages = carried > 0 && state.db.session_has_messages(&session_record.id).unwrap_or(false);
+    let to_model = Some(crate::engine_prompt::model_display_label(state, model_id));
+    if let Some(notice) = migration_notice(session_record.last_engine.as_deref(), "native", to_model, carried, 0, has_messages) {
+        emit_migration_card(state, session_record.id, &notice);
+    }
+}
+
+/// Best-effort recording of the engine key that most recently ran a turn.
+pub(crate) fn record_last_engine(state: &AppState, session_id: SessionId, engine: &str) {
+    if let Err(error) = state.db.set_last_engine(&session_id, engine) {
+        tracing::warn!(%session_id, %engine, error = %error, "failed to record last_engine");
+    }
+}
+
 #[cfg(test)]
 #[path = "engine_migration_tests.rs"]
 mod engine_migration_tests;

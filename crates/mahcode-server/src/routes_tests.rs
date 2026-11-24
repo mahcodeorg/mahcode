@@ -823,6 +823,7 @@ fn _record_type_guard() {
         external_model: None,
         external_synced_at: None,
         working_dir: None,
+        last_engine: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),

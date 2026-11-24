@@ -41,9 +41,10 @@ const VERBS: Record<string, Verbs> = {
   write: ['Wrote', 'Writing'],
   patch: ['Patched', 'Patching'],
   apply_patch: ['Patched', 'Patching'],
+  session_migration: ['Migrated session', 'Migrating session'],
 };
 
-const PROSE_SUBJECT = new Set(['question', 'web_search', 'websearch', 'agents', 'skill']);
+const PROSE_SUBJECT = new Set(['question', 'web_search', 'websearch', 'agents', 'skill', 'session_migration']);
 
 function str(record: Record<string, unknown> | null, ...keys: string[]): string {
   for (const key of keys) {
@@ -80,6 +81,12 @@ function subjectFor(name: string, args: unknown): string {
     }
     case 'child_sessions':
       return str(record, 'action', 'child_session_id');
+    case 'session_migration': {
+      const from = str(record, 'from');
+      const to = str(record, 'to');
+      if (from && to) return `${from} → ${to}`;
+      return from || to;
+    }
     default:
       return toolSummary(name, args);
   }

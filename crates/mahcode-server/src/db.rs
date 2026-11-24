@@ -122,7 +122,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     status_changed_at INTEGER,
     pinned_at INTEGER,
     archived_at INTEGER,
-    working_dir TEXT
+    working_dir TEXT,
+    last_engine TEXT
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -275,6 +276,8 @@ pub struct SessionRecord {
     pub external_synced_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub working_dir: Option<String>,
+    #[serde(default)]
+    pub last_engine: Option<String>,
 }
 
 /// A persisted message record.
@@ -440,6 +443,7 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         external_model: row.get(17)?,
         external_synced_at: row.get::<_, Option<i64>>(18)?.map(timestamp_to_datetime).transpose()?,
         working_dir: row.get(19)?,
+        last_engine: row.get(20)?,
     })
 }
 

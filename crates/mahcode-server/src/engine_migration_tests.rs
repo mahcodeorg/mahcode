@@ -4,7 +4,10 @@ use chrono::Utc;
 use mahcode_core::{MessageId, Role, SessionId};
 use serde_json::json;
 
-use super::{MIGRATION_MAX_CHARS, portable_context_from_records};
+use super::{
+    MIGRATION_MAX_CHARS, MigrationNotice, engine_display, migration_card_payloads,
+    migration_notice, portable_context_from_records,
+};
 use crate::db::{MessageRecord, ToolCallRecord};
 use crate::engine_catch_up::catch_up_block;
 
@@ -188,4 +191,68 @@ fn catch_up_block_preserves_exact_output_after_refactor() {
         block,
         "[mahcode: messages exchanged while another model was active in this session]\n\n[earlier messages omitted]\n\nAssistant: newer\n\nUser: newest\n\n[end of catch-up]\n\n"
     );
+}
+
+#[test]
+fn engine_display_maps_known_keys_and_falls_back() {
+    assert_eq!(engine_display("antigravity"), "Antigravity");
+    assert_eq!(engine_display("claude_code"), "Claude Code");
+    assert_eq!(engine_display("codex"), "Codex");
+    assert_eq!(engine_display("native"), "mahcode");
+    assert_eq!(engine_display("custom"), "custom");
+}
+
+#[test]
+fn migration_notice_only_triggers_on_real_engine_switch_with_history() {
+    // Fresh session (last_engine = None) -> None
+    assert!(migration_notice(None, "codex", None, 0, 0, false).is_none());
+    assert!(migration_notice(None, "codex", None, 2, 0, true).is_none());
+    // Same-engine second turn / same-engine model change -> None
+    assert!(migration_notice(Some("codex"), "codex", Some("Codex".into()), 2, 0, true).is_none());
+    // Different engine without prior messages -> None
+    assert!(migration_notice(Some("claude_code"), "codex", None, 0, 0, false).is_none());
+    // Real switch with history -> Some
+    let notice = migration_notice(
+        Some("claude_code"),
+        "codex",
+        Some("GPT-5 (codex/gpt-5)".into()),
+        5,
+        2,
+        true,
+    )
+    .expect("migration notice should trigger");
+    assert_eq!(notice.from, "claude_code");
+    assert_eq!(notice.to, "codex");
+    assert_eq!(notice.carried, 5);
+    assert_eq!(notice.omitted, 2);
+}
+
+#[test]
+fn migration_card_payloads_include_omitted_note_only_when_omitted() {
+    let full = MigrationNotice {
+        from: "claude_code".into(),
+        to: "codex".into(),
+        to_model: Some("GPT-5 (codex/gpt-5)".into()),
+        carried: 4,
+        omitted: 0,
+    };
+    let (args, output_str) = migration_card_payloads(&full);
+    assert_eq!(args["from"], "Claude Code");
+    assert_eq!(args["to"], "Codex");
+    assert_eq!(args["model"], "GPT-5 (codex/gpt-5)");
+    let out: serde_json::Value = serde_json::from_str(&output_str).unwrap();
+    assert_eq!(out["status"], "migrated");
+    assert_eq!(out["carried"], 4);
+    assert_eq!(out["omitted"], 0);
+    assert_eq!(out["notes"].as_array().unwrap().len(), 1);
+
+    let truncated = MigrationNotice {
+        omitted: 3,
+        ..full
+    };
+    let (_, trunc_output_str) = migration_card_payloads(&truncated);
+    let trunc_out: serde_json::Value = serde_json::from_str(&trunc_output_str).unwrap();
+    let notes = trunc_out["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 2);
+    assert!(notes[1].as_str().unwrap().contains("3 older messages did not fit"));
 }

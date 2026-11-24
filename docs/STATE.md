@@ -673,3 +673,10 @@ non-empty content. Not yet fixed.
 - `PortableContext` reports `included` / `omitted` / `truncated` for the migration card in the next unit.
 - `engine_catch_up` now shares `format_entry` / `fit_newest`; its output is byte-identical.
 - Replaces `prompt_with_history`, which had no cap, ignored checkpoints, replayed System/Tool rows verbatim and carried no record of what the previous engine did to the workspace.
+
+## 2026-11-25 — Migration tool card (engine migration, Unit 3)
+- `sessions.last_engine` (TRANSITIONAL `ADD COLUMN`) records which engine ran the last turn: `antigravity` / `claude_code` / `codex` / `native`.
+- `engine_migration::migration_notice` fires only on a real cross-engine switch with prior context — never for a fresh session, a same-engine turn, or a model change within one engine.
+- `emit_migration_card` persists a `session_migration` tool card through `TurnAccum`, so it survives reload and renders on TUI, web and mobile with no new event type. Output carries `carried` / `omitted` counts plus human notes on what stays behind (the old engine's todo list, running subagents, open tool calls).
+- Both directions: external dispatch emits before spawning the engine; native dispatch emits when taking over from an external engine (`omitted` is always 0 there — the native runner reads SQLite directly).
+- Client labels: web `Migrating/Migrated session · Claude Code → Codex`; TUI `session_migration · migrate · <from> → <to>`.

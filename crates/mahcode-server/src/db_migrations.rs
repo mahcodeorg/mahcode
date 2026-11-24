@@ -102,6 +102,12 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     if !session_column_exists(conn, "working_dir")? {
         conn.execute("ALTER TABLE sessions ADD COLUMN working_dir TEXT", [])?;
     }
+    // TRANSITIONAL: track the engine key (`antigravity`, `claude_code`, `codex`,
+    // `native`) that last ran a turn on this session so engine switches can
+    // surface a migration card.
+    if !session_column_exists(conn, "last_engine")? {
+        conn.execute("ALTER TABLE sessions ADD COLUMN last_engine TEXT", [])?;
+    }
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE inference_session_id IS NULL")?;

@@ -67,6 +67,19 @@ pub(super) fn title(state: &ToolCardState) -> String {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("user"),
         ),
+        "session_migration" => {
+            let from = state
+                .arguments
+                .get("from")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("previous");
+            let to = state
+                .arguments
+                .get("to")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("next");
+            return summary("session_migration", "migrate", &format!("{from} → {to}"));
+        }
         _ => ("use", tool),
     };
     summary(tool, action, subject)

@@ -312,7 +312,9 @@ impl<'a> ToolCardWidget<'a> {
             "read" | "write" => self.render_file(&mut lines, width),
             "todo" => self.render_todo(&mut lines),
             "skill" => self.render_skill(&mut lines, width),
-            "agents" | "glob" | "question" => self.render_compact_details(&mut lines, width),
+            "agents" | "glob" | "question" | "session_migration" => {
+                self.render_compact_details(&mut lines, width)
+            }
             name if name.starts_with("browser_") => {
                 tool_card_browser::render_expanded(self, &mut lines, width);
             }
@@ -349,7 +351,7 @@ impl<'a> ToolCardWidget<'a> {
                     .unwrap_or_default(),
             ),
             "todo" => (self.todo_summary(), String::new()),
-            "skill" | "agents" | "glob" | "grep" | "question" => {
+            "skill" | "agents" | "glob" | "grep" | "question" | "session_migration" => {
                 (tool_card_compact::title(self.state), String::new())
             }
             "subagent" | "spawn_agent" => {

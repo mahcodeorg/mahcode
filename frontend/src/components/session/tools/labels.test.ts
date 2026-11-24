@@ -54,4 +54,13 @@ describe('quietLabel', () => {
   it('falls back to the raw tool name for unknown tools', () => {
     expect(quietLabel('mcp_thing', { url: 'https://x.dev' }, false)).toEqual({ verb: 'mcp_thing', subject: 'https://x.dev', mono: false });
   });
+
+  it('labels session_migration with prose arrow subject', () => {
+    expect(quietLabel('session_migration', { from: 'Claude Code', to: 'Codex' }, false)).toEqual({
+      verb: 'Migrated session',
+      subject: 'Claude Code → Codex',
+      mono: false,
+    });
+    expect(quietLabel('session_migration', { from: 'Claude Code', to: 'Codex' }, true).verb).toBe('Migrating session');
+  });
 });

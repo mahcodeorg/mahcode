@@ -458,6 +458,7 @@ pub(crate) async fn dispatch_turn_locked(
     };
     let (base_model_id, effort) =
         crate::dispatch_provider::parse_model_and_effort(&selected_model_id);
+    crate::engine_migration::maybe_emit_native_migration(&state, &session_record, history.len(), &selected_model_id);
 
     let _ = state.event_bus.publish(
         crate::watchdog_runtime::compaction_settings_event_for_model(
@@ -883,6 +884,7 @@ pub(crate) async fn dispatch_turn_locked(
             Err(error) => fault_turn(&state, session_id, error),
         },
         (Ok(_), Ok(())) => {
+            crate::engine_migration::record_last_engine(&state, session_id, "native");
             let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
                 session_id,
                 duration_ms: turn_start.elapsed().as_millis() as u64,

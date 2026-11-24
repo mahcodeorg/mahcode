@@ -978,3 +978,21 @@ fn tool_card_widget_renders_split_diff_block_at_wide_viewport() {
             .any(|c| c.style().bg == Some(Color::Rgb(20, 50, 20)))
     );
 }
+
+#[test]
+fn session_migration_renders_compact_arrow_title() {
+    let state = ToolCardState {
+        tool_name: "session_migration".into(),
+        arguments: json!({ "from": "Claude Code", "to": "Codex" }),
+        completed: true,
+        ..Default::default()
+    };
+    let widget = ToolCardWidget {
+        state: &state,
+        theme: &theme(),
+        renderer: &renderer(),
+    };
+    let lines = widget.render_lines(80);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].to_string().contains("session_migration · migrate · Claude Code → Codex"));
+}

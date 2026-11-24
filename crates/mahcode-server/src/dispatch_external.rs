@@ -277,7 +277,7 @@ fn set_status(state: &AppState, session_id: SessionId, status: SessionStatus, ou
 pub(crate) async fn run_external_turn(
     state: AppState,
     session_id: SessionId,
-    _session_record: SessionRecord,
+    session_record: SessionRecord,
     workspace_root: std::path::PathBuf,
     user_prompt: String,
     model: Option<String>,
@@ -294,7 +294,7 @@ pub(crate) async fn run_external_turn(
     let conversation_id_for_watcher = conversation_id.clone();
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
-    let (first_prompt, _migration_context) = if conversation_id.is_none() {
+    let (first_prompt, migration_context) = if conversation_id.is_none() {
         first_message_with_note(&state, session_id, engine, &user_prompt)
     } else {
         // Messages exchanged while another model was active come first,
@@ -311,6 +311,18 @@ pub(crate) async fn run_external_turn(
         };
         (format!("{}{prompt}", catch_up.unwrap_or_default()), None)
     };
+    if let Some(ctx) = migration_context
+        && let Some(notice) = crate::engine_migration::migration_notice(
+            session_record.last_engine.as_deref(),
+            engine.key(),
+            model_label.clone(),
+            ctx.included,
+            ctx.omitted,
+            true,
+        )
+    {
+        crate::engine_migration::emit_migration_card(&state, session_id, &notice);
+    }
     let mut cmd = build_command(
         engine,
         &bin,
@@ -463,6 +475,7 @@ pub(crate) async fn run_external_turn(
     // can detect a model switch.
     if succeeded_turn {
         crate::external_turn::sync_external_identity(&state, session_id, engine, model.as_deref());
+        crate::engine_migration::record_last_engine(&state, session_id, engine.key());
     }
     if turn.results == 0 {
         let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });

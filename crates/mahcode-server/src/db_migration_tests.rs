@@ -176,6 +176,52 @@ fn legacy_prefixed_inference_session_id_migrates_to_engine_binding() {
     );
 }
 
+#[test]
+fn legacy_database_adds_last_engine_and_round_trips() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let path = temp_dir.path().join("legacy-last-engine.sqlite");
+    let conn = rusqlite::Connection::open(&path).expect("legacy database opens");
+    conn.execute_batch(
+        "CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE sessions (
+             id TEXT PRIMARY KEY,
+             project_id TEXT NOT NULL,
+             parent_session_id TEXT,
+             agent TEXT NOT NULL,
+             title TEXT,
+             status TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )
+    .expect("legacy schema is created");
+    let session_id = SessionId::new();
+    conn.execute(
+        "INSERT INTO projects (id, path, name, created_at) VALUES ('p', '/tmp/le', 'le', 1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO sessions (id, project_id, agent, status, created_at, updated_at)
+         VALUES (?1, 'p', 'Code', 'idle', 1, 1)",
+        params![session_id.0],
+    )
+    .unwrap();
+    drop(conn);
+
+    let db = Database::open(&path).expect("legacy database migrates");
+    assert_eq!(db.get_session(&session_id).unwrap().unwrap().last_engine, None);
+    db.set_last_engine(&session_id, "codex").unwrap();
+    assert_eq!(
+        db.get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .last_engine
+            .as_deref(),
+        Some("codex")
+    );
+}
+
 fn assert_native_inference_session_id(id: &str) {
     assert!(id.starts_with("ses_"));
     let suffix = &id["ses_".len()..];
