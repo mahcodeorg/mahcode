@@ -55,7 +55,7 @@ fn resolve_session_workspace_prefers_working_dir() {
         selected_model: None,
         model_selected_at: None,
         last_outcome: None,
-        opencode_session_id: None,
+        inference_session_id: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
         status_changed_at: None,

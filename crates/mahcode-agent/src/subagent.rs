@@ -450,7 +450,7 @@ impl SubagentTool {
             max_context_tokens: context_window.unwrap_or(UNLIMITED_CONTEXT_TOKENS),
             model: provider_model_name(profile.model.as_deref()),
             thinking: None,
-            opencode_session_id: Some(mahcode_core::opencode_session_id()),
+            inference_session_id: Some(mahcode_core::inference_session_id()),
         };
         let supports_images = selected_model.is_some_and(|model| match &self.model_vision_resolver {
             Some(resolve) => resolve(model),

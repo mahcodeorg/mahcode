@@ -45,13 +45,16 @@ impl std::fmt::Display for SessionId {
     }
 }
 
-/// Mint an OpenCode-native session ID (`ses_` + 26 base62 characters).
+/// Mint a mahcode inference session ID (`ses_` + 26 base62 characters).
 ///
-/// The 12-character prefix is OpenCode's descending timestamp/counter layout;
-/// the 14-character suffix is random base62. Callers persist the result with
-/// the Mahcode conversation so resumed turns reuse the same ID. Legacy
-/// conversations receive a fresh ID when their database row is migrated.
-pub fn opencode_session_id() -> String {
+/// The 12-character prefix is a descending timestamp/counter layout; the
+/// 14-character suffix is random base62. Callers persist the result with the
+/// mahcode conversation so resumed turns reuse the same ID, which keeps
+/// inference session affinity stable for providers that accept a session
+/// header. Legacy conversations receive a fresh ID when their database row is
+/// migrated. The exact layout is load-bearing for those providers, so it must
+/// not change.
+pub fn inference_session_id() -> String {
     const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     static CLOCK: Mutex<(u64, u64)> = Mutex::new((0, 0));
 
@@ -60,7 +63,7 @@ pub fn opencode_session_id() -> String {
         .expect("system clock must be after Unix epoch")
         .as_millis() as u64;
     let counter = {
-        let mut clock = CLOCK.lock().expect("OpenCode ID clock mutex poisoned");
+        let mut clock = CLOCK.lock().expect("inference id clock mutex poisoned");
         if clock.0 == timestamp {
             clock.1 += 1;
         } else {

@@ -68,7 +68,7 @@ fn runner(
             max_context_tokens: usize::MAX,
             model: Some("wirellm/main".into()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         })
         .with_messages(history),
         RunnerConfig::default(),

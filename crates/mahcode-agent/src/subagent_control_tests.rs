@@ -199,7 +199,7 @@ fn runner(
             max_context_tokens: usize::MAX,
             model: Some("test-model".into()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         })
         .with_messages(history),
         RunnerConfig::default(),
@@ -328,7 +328,7 @@ async fn completed_monitor_stops_after_persistence_and_keeps_child_inspectable()
             max_context_tokens: usize::MAX,
             model: Some("test-model".into()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         }),
         RunnerConfig::default(),
     );
@@ -461,7 +461,7 @@ async fn background_cancel_then_resume_reports_only_natural_completion_and_reann
             max_context_tokens: usize::MAX,
             model: Some("test-model".into()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         }),
         RunnerConfig::default(),
     );
@@ -555,7 +555,7 @@ async fn spawn_and_wait_for_failure(provider: Arc<dyn LlmProvider>) -> Backgroun
             max_context_tokens: usize::MAX,
             model: Some("test-model".into()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         }),
         RunnerConfig::default(),
     );
@@ -617,7 +617,7 @@ async fn resumed_foreground_generation_publishes_one_completion_event() {
             max_context_tokens: usize::MAX,
             model: Some("test-model".into()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         }),
         RunnerConfig::default(),
     );

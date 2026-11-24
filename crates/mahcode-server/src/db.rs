@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     selected_model TEXT,
     model_selected_at INTEGER,
     last_outcome TEXT,
-    opencode_session_id TEXT,
+    inference_session_id TEXT,
     external_model TEXT,
     external_synced_at INTEGER,
     created_at INTEGER NOT NULL,
@@ -227,10 +227,10 @@ pub struct SessionRecord {
     /// Outcome of the most recent completed main-agent run.
     #[serde(default)]
     pub last_outcome: Option<String>,
-    /// OpenCode-native inference identity persisted for this conversation.
-    /// It is internal routing metadata and is not serialized to API clients.
+    /// mahcode's native inference identity persisted for this conversation.
+    /// It is internal metadata and is not serialized to API clients.
     #[serde(default, skip_serializing)]
-    pub opencode_session_id: Option<String>,
+    pub inference_session_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     #[serde(default)]
@@ -396,8 +396,8 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> 
 
 fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     // Columns: id(0), project_id(1), parent_session_id(2), agent(3),
-    // title(4), status(5), selected_model(6), opencode_session_id(7),
-    // created_at(8), updated_at(9).
+    // title(4), status(5), selected_model(6), model_selected_at(7),
+    // last_outcome(8), inference_session_id(9), created_at(10), updated_at(11).
     let parent: Option<Uuid> = row.get(2)?;
     Ok(SessionRecord {
         id: SessionId(row.get(0)?),
@@ -412,7 +412,7 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
             .map(timestamp_to_datetime)
             .transpose()?,
         last_outcome: row.get(8)?,
-        opencode_session_id: row.get(9)?,
+        inference_session_id: row.get(9)?,
         created_at: timestamp_to_datetime(row.get::<_, i64>(10)?)?,
         updated_at: timestamp_to_datetime(row.get::<_, i64>(11)?)?,
         status_changed_at: row.get::<_, Option<i64>>(12)?.map(timestamp_to_datetime).transpose()?,
@@ -644,9 +644,9 @@ impl Database {
     /// separately via [`Database::insert_message`]).
     pub fn insert_session(&self, session: &Session) -> Result<SessionId, ServerError> {
         let conn = self.lock();
-        let opencode_session_id = mahcode_core::opencode_session_id();
+        let inference_session_id = mahcode_core::inference_session_id();
         conn.execute(
-            "INSERT INTO sessions (id, project_id, parent_session_id, agent, title, status, opencode_session_id, created_at, updated_at)
+            "INSERT INTO sessions (id, project_id, parent_session_id, agent, title, status, inference_session_id, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 session.id.0,
@@ -655,7 +655,7 @@ impl Database {
                 session.agent,
                 session.title,
                 status_to_string(session.status),
-                opencode_session_id,
+                inference_session_id,
                 session.created_at.timestamp_micros(),
                 session.updated_at.timestamp_micros(),
             ],
@@ -721,16 +721,16 @@ impl Database {
         Ok(())
     }
 
-    /// Update the session's underlying external engine or OpenCode session ID.
-    pub fn update_session_opencode_id(
+    /// Update the session's underlying external engine or inference session ID.
+    pub fn update_session_inference_id(
         &self,
         id: &SessionId,
-        opencode_session_id: &str,
+        inference_session_id: &str,
     ) -> Result<(), ServerError> {
         let conn = self.lock();
         let changed = conn.execute(
-            "UPDATE sessions SET opencode_session_id = ?1, updated_at = ?2 WHERE id = ?3",
-            params![opencode_session_id, Utc::now().timestamp_micros(), id.0],
+            "UPDATE sessions SET inference_session_id = ?1, updated_at = ?2 WHERE id = ?3",
+            params![inference_session_id, Utc::now().timestamp_micros(), id.0],
         )?;
         if changed == 0 {
             return Err(ServerError::NotFoundSession(id.to_string()));

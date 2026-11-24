@@ -5,7 +5,7 @@ use rusqlite::params;
 use tempfile::tempdir;
 
 #[test]
-fn opening_legacy_database_migrates_and_persists_opencode_session_id() {
+fn opening_legacy_database_migrates_and_persists_inference_session_id() {
     let temp_dir = tempdir().expect("temporary directory is created");
     let path = temp_dir.path().join("legacy.sqlite");
     let conn = rusqlite::Connection::open(&path).expect("legacy database opens");
@@ -63,10 +63,10 @@ fn opening_legacy_database_migrates_and_persists_opencode_session_id() {
         session.model_selected_at.as_ref(),
         Some(&session.updated_at)
     );
-    let opencode_session_id = session
-        .opencode_session_id
-        .expect("legacy sessions receive an OpenCode ID during migration");
-    assert_native_opencode_session_id(&opencode_session_id);
+    let inference_session_id = session
+        .inference_session_id
+        .expect("legacy sessions receive an inference session ID during migration");
+    assert_native_inference_session_id(&inference_session_id);
     drop(db);
 
     let reopened = Database::open(&path).expect("legacy database reopens");
@@ -75,9 +75,9 @@ fn opening_legacy_database_migrates_and_persists_opencode_session_id() {
             .get_session(&session_id)
             .unwrap()
             .unwrap()
-            .opencode_session_id
+            .inference_session_id
             .as_deref(),
-        Some(opencode_session_id.as_str()),
+        Some(inference_session_id.as_str()),
         "migration must preserve the backfilled value on subsequent opens"
     );
 }
@@ -176,7 +176,7 @@ fn touch_external_sync_only_moves_forward() {
     assert!(record.external_model.is_none());
 }
 
-fn assert_native_opencode_session_id(id: &str) {
+fn assert_native_inference_session_id(id: &str) {
     assert!(id.starts_with("ses_"));
     let suffix = &id["ses_".len()..];
     assert_eq!(suffix.len(), 26);
@@ -251,4 +251,66 @@ fn opening_legacy_database_adds_pin_and_archive_columns() {
     assert_eq!(session.pinned_at, flags.pinned_at);
     assert_eq!(session.archived_at, flags.archived_at);
     assert_eq!(session.ttl_seconds, Some(3600));
+}
+
+#[test]
+fn opening_legacy_database_renames_opencode_session_id_column() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let path = temp_dir.path().join("legacy-rename.sqlite");
+    let conn = rusqlite::Connection::open(&path).expect("legacy database opens");
+    conn.execute_batch(
+        "CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE sessions (
+             id TEXT PRIMARY KEY,
+             project_id TEXT NOT NULL,
+             parent_session_id TEXT,
+             agent TEXT NOT NULL,
+             title TEXT,
+             status TEXT NOT NULL,
+             selected_model TEXT,
+             opencode_session_id TEXT,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )
+    .expect("legacy schema is created");
+    let legacy_session_id = SessionId::new();
+    let legacy_identity = mahcode_core::inference_session_id();
+    conn.execute(
+        "INSERT INTO projects (id, path, name, created_at) VALUES ('p', '/tmp/legacy-rename', 'rename', 1)",
+        [],
+    )
+    .expect("legacy project inserts");
+    conn.execute(
+        "INSERT INTO sessions (id, project_id, agent, status, opencode_session_id, created_at, updated_at)
+         VALUES (?1, 'p', 'Code', 'idle', ?2, 1, 1)",
+        params![legacy_session_id.0, legacy_identity],
+    )
+    .expect("legacy session inserts");
+    drop(conn);
+
+    let db = Database::open(&path).expect("legacy database migrates");
+    let legacy_column_present: bool = db
+        .conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'opencode_session_id')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("column lookup succeeds");
+    assert!(
+        !legacy_column_present,
+        "the legacy column must be renamed, not duplicated"
+    );
+    let session = db
+        .get_session(&legacy_session_id)
+        .expect("migrated session lookup succeeds")
+        .expect("legacy session remains available");
+    assert_eq!(
+        session.inference_session_id.as_deref(),
+        Some(legacy_identity.as_str()),
+        "the stored identity must survive the column rename"
+    );
 }

@@ -41,7 +41,7 @@ pub(super) async fn list_messages(
 
     // If this session is linked to an Antigravity engine conversation, sync any missing history
     let conv_id = session
-        .opencode_session_id
+        .inference_session_id
         .as_deref()
         .and_then(|ext_id| ext_id.strip_prefix("agy:"))
         .or_else(|| {

@@ -171,7 +171,7 @@ fn finalize_handoff(
         let assistant_seed = Message::assistant(prepared.source_session_id, summary.clone());
         state.db.replace_session_for_handoff(
             &prepared.source_session_id,
-            &mahcode_core::opencode_session_id(),
+            &mahcode_core::inference_session_id(),
             &user_seed,
             &assistant_seed,
         )?;

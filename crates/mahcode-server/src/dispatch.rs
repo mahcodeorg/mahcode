@@ -541,7 +541,7 @@ pub(crate) async fn dispatch_turn_locked(
         endpoint = %state.discovered_model(&base_model_id).map(|m| m.base_url).unwrap_or_else(|| "default provider".to_string()),
         "native turn model resolved"
     );
-    let opencode_session_id = session_record.opencode_session_id.clone();
+    let inference_session_id = session_record.inference_session_id.clone();
     let normalized_model = base_model_id
         .split_once('/')
         .expect("configured model IDs were validated")
@@ -715,7 +715,7 @@ pub(crate) async fn dispatch_turn_locked(
         max_context_tokens: model_context_window.unwrap_or(usize::MAX),
         model: Some(normalized_model.clone()),
         thinking,
-        opencode_session_id,
+        inference_session_id,
     };
     let assembler = ContextAssembler::new(config)
         .with_messages(history)

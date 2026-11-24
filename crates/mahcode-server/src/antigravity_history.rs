@@ -737,7 +737,7 @@ pub fn read_antigravity_subagent_session_from_path(
         selected_model: None,
         model_selected_at: None,
         last_outcome: None,
-        opencode_session_id: Some(format!("agy:{session_id}")),
+        inference_session_id: Some(format!("agy:{session_id}")),
         created_at,
         updated_at,
         status_changed_at: None,

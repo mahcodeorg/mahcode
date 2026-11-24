@@ -209,7 +209,7 @@ fn question_answer_completes_the_original_tool_call_once() {
     );
 }
 
-fn assert_native_opencode_session_id(id: &str) {
+fn assert_native_inference_session_id(id: &str) {
     assert!(id.starts_with("ses_"));
     let suffix = &id["ses_".len()..];
     assert_eq!(suffix.len(), 26);
@@ -357,15 +357,15 @@ fn test_session_crud() {
     assert_eq!(got.title, None);
     assert_eq!(got.status, SessionStatus::Running);
     assert_eq!(got.selected_model, None);
-    let opencode_session_id = got
-        .opencode_session_id
+    let inference_session_id = got
+        .inference_session_id
         .clone()
-        .expect("new sessions have a persisted OpenCode ID");
-    assert_native_opencode_session_id(&opencode_session_id);
+        .expect("new sessions have a persisted inference session ID");
+    assert_native_inference_session_id(&inference_session_id);
     assert!(
         serde_json::to_value(&got)
             .unwrap()
-            .get("opencode_session_id")
+            .get("inference_session_id")
             .is_none(),
         "upstream inference identity stays internal to Mahcode"
     );
@@ -381,8 +381,8 @@ fn test_session_crud() {
     assert_eq!(by_project.len(), 1);
     assert_eq!(by_project[0].id, session_id);
     assert_eq!(
-        by_project[0].opencode_session_id.as_deref(),
-        Some(opencode_session_id.as_str())
+        by_project[0].inference_session_id.as_deref(),
+        Some(inference_session_id.as_str())
     );
 
     // Rename title.
@@ -468,7 +468,7 @@ fn daemon_recovery_marks_interrupted_sessions_faulted_and_deletable() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn opencode_session_id_survives_database_reopen() {
+fn inference_session_id_survives_database_reopen() {
     let temp_dir = tempdir().expect("temporary directory is created");
     let path = temp_dir.path().join("session-affinity.sqlite");
     let session = test_session("proj-001", None);
@@ -480,7 +480,7 @@ fn opencode_session_id_survives_database_reopen() {
         db.get_session(&session_id)
             .unwrap()
             .unwrap()
-            .opencode_session_id
+            .inference_session_id
             .expect("session ID is persisted")
     };
 
@@ -490,7 +490,7 @@ fn opencode_session_id_survives_database_reopen() {
             .get_session(&session_id)
             .unwrap()
             .unwrap()
-            .opencode_session_id
+            .inference_session_id
             .as_deref(),
         Some(original_id.as_str())
     );

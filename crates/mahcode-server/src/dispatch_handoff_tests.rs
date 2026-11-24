@@ -249,7 +249,7 @@ async fn handoff_override_current_resets_external_engine_and_preserves_session_a
             .unwrap();
         state
             .db
-            .update_session_opencode_id(&source.id, external_id)
+            .update_session_inference_id(&source.id, external_id)
             .unwrap();
         state
             .db
@@ -279,12 +279,12 @@ async fn handoff_override_current_resets_external_engine_and_preserves_session_a
         assert!(result.session.external_synced_at.is_none());
 
         let persisted = state.db.get_session(&source.id).unwrap().unwrap();
-        let new_oc_id = persisted.opencode_session_id.unwrap();
+        let new_inference_id = persisted.inference_session_id.unwrap();
         assert!(
-            new_oc_id.starts_with("ses_"),
-            "external prefix should be cleared so next turn starts a new external session, got {new_oc_id}"
+            new_inference_id.starts_with("ses_"),
+            "external prefix should be cleared so next turn starts a new external session, got {new_inference_id}"
         );
-        assert_ne!(new_oc_id, external_id);
+        assert_ne!(new_inference_id, external_id);
 
         let messages = state.db.list_messages(&source.id).unwrap();
         assert_eq!(messages.len(), 2);

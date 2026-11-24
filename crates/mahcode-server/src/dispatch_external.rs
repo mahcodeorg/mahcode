@@ -201,7 +201,7 @@ pub fn dispatch_external_turn(
 
 fn existing_conversation(record: &SessionRecord, engine: ExternalEngineKind) -> Option<String> {
     record
-        .opencode_session_id
+        .inference_session_id
         .as_deref()
         .and_then(|id| id.strip_prefix(engine.prefix()))
         .or_else(|| record.title.as_deref().filter(|t| uuid::Uuid::parse_str(t).is_ok()))

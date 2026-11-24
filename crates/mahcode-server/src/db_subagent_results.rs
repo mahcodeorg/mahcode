@@ -28,7 +28,7 @@ impl Database {
         )?;
         conn.execute(
             "INSERT INTO sessions
-                (id, project_id, parent_session_id, agent, title, status, selected_model, opencode_session_id, created_at, updated_at, status_changed_at)
+                (id, project_id, parent_session_id, agent, title, status, selected_model, inference_session_id, created_at, updated_at, status_changed_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 'running', ?6, NULL, ?7, ?8, ?8)
              ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
@@ -202,7 +202,7 @@ impl Database {
         let now = Utc::now();
         tx.execute(
             "INSERT INTO sessions
-                (id, project_id, parent_session_id, agent, title, status, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at)
+                (id, project_id, parent_session_id, agent, title, status, last_outcome, inference_session_id, created_at, updated_at, status_changed_at)
              VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, NULL, ?7, ?8, ?8)
              ON CONFLICT(id) DO UPDATE SET status = excluded.status, last_outcome = excluded.last_outcome, updated_at = excluded.updated_at, status_changed_at = excluded.status_changed_at",
             params![

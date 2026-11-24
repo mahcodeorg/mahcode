@@ -125,7 +125,7 @@ async fn background_agent_becomes_a_live_child_session() {
 
     let parent = state.db.get_session(&session_id).unwrap().unwrap();
     assert_eq!(parent.status, SessionStatus::Idle);
-    assert_eq!(parent.opencode_session_id.as_deref(), Some(format!("claude:{CLAUDE_SESSION}").as_str()));
+    assert_eq!(parent.inference_session_id.as_deref(), Some(format!("claude:{CLAUDE_SESSION}").as_str()));
 
     let assistants: Vec<_> = state.db.list_messages(&session_id).unwrap().into_iter().filter(|m| m.role == Role::Assistant).collect();
     let card = &assistants[0].tool_calls[0];
@@ -156,7 +156,7 @@ async fn resumed_claude_conversation_gets_no_model_change_marker() {
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
-    state.db.update_session_opencode_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
+    state.db.update_session_inference_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
     state.db.establish_external_identity(&session_id, "claude-code/opus").unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
 
@@ -190,7 +190,7 @@ async fn resumed_claude_conversation_catches_up_on_missed_native_turns() {
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
-    state.db.update_session_opencode_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
+    state.db.update_session_inference_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
     state.db.establish_external_identity(&session_id, "claude-code/opus").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
     state.db.insert_message(&mahcode_core::Message::user(session_id, "native question")).unwrap();

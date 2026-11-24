@@ -765,7 +765,7 @@ async fn wirellm_prefix_is_stripped_from_client_model() {
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].model, "main");
-    assert!(requests[0].opencode_session_id.is_some());
+    assert!(requests[0].inference_session_id.is_some());
 }
 
 #[tokio::test]

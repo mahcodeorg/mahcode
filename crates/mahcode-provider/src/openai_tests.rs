@@ -70,7 +70,7 @@ fn opencode_compatibility_configures_identity_and_session_headers() {
         Some(&"mahcode".to_string())
     );
     assert_eq!(
-        config.opencode_session_id_headers,
+        config.inference_session_id_headers,
         vec!["x-opencode-session".to_string()]
     );
 }
@@ -79,7 +79,7 @@ fn opencode_compatibility_configures_identity_and_session_headers() {
 fn default_openai_config_does_not_enable_opencode_headers() {
     let config = OpenAiConfig::new("sk-test");
     assert!(!config.request_headers.contains_key("x-opencode-client"));
-    assert!(config.opencode_session_id_headers.is_empty());
+    assert!(config.inference_session_id_headers.is_empty());
 }
 
 #[tokio::test]
@@ -115,7 +115,7 @@ async fn request_emits_opencode_headers_only_when_compatibility_is_enabled() {
 
         let provider = OpenAiProvider::new(config.with_base_url(format!("http://{address}/v1")));
         let request = CompletionRequest::new("model", vec![user_message("hello")])
-            .with_opencode_session_id(session_id);
+            .with_inference_session_id(session_id);
         let _stream = provider.stream(&request).await.unwrap();
         server.await.unwrap()
     }

@@ -258,7 +258,7 @@ fn test_runner_with_config(
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
         thinking: None,
-        opencode_session_id: None,
+        inference_session_id: None,
     };
     let context_assembler = ContextAssembler::new(context_config);
     let runner = SessionRunner::new(

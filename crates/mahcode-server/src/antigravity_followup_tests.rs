@@ -35,7 +35,7 @@ fn test_state() -> (AppState, SessionId) {
     session.id = session_id;
     session.title = Some("followup session".to_string());
     db.insert_session(&session).expect("session insert");
-    db.update_session_opencode_id(&session_id, &format!("agy:{CONV}"))
+    db.update_session_inference_id(&session_id, &format!("agy:{CONV}"))
         .expect("set opencode id");
     // The watcher skips while a mahcode turn is running; set the session idle
     // so it will tail the transcript.

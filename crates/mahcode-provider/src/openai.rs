@@ -44,9 +44,10 @@ pub struct OpenAiConfig {
     pub request_headers: BTreeMap<String, String>,
     /// Optional header populated with the current conversation's session ID.
     pub session_id_headers: Vec<String>,
-    /// Headers populated with the OpenCode-compatible inference session ID.
-    /// These are enabled only by [`OpenAiConfig::with_opencode_compatibility`].
-    pub opencode_session_id_headers: Vec<String>,
+    /// Headers populated with the inference session ID of each request.
+    /// These are enabled only by [`OpenAiConfig::with_opencode_compatibility`],
+    /// which maps them onto OpenCode's `x-opencode-session` header.
+    pub inference_session_id_headers: Vec<String>,
 }
 
 impl OpenAiConfig {
@@ -58,7 +59,7 @@ impl OpenAiConfig {
             organization: None,
             request_headers: BTreeMap::new(),
             session_id_headers: Vec::new(),
-            opencode_session_id_headers: Vec::new(),
+            inference_session_id_headers: Vec::new(),
         }
     }
 
@@ -96,7 +97,7 @@ impl OpenAiConfig {
     pub fn with_opencode_compatibility(mut self) -> Self {
         self.request_headers
             .insert("x-opencode-client".to_string(), "mahcode".to_string());
-        self.opencode_session_id_headers = ["x-opencode-session"]
+        self.inference_session_id_headers = ["x-opencode-session"]
             .into_iter()
             .map(str::to_string)
             .collect();
@@ -235,7 +236,7 @@ impl LlmProvider for OpenAiProvider {
         let organization = self.config.organization.clone();
         let request_headers = self.config.request_headers.clone();
         let session_id_headers = self.config.session_id_headers.clone();
-        let opencode_session_id_headers = self.config.opencode_session_id_headers.clone();
+        let inference_session_id_headers = self.config.inference_session_id_headers.clone();
 
         let mut request = self
             .client
@@ -256,12 +257,12 @@ impl LlmProvider for OpenAiProvider {
                 request = request.header(name, session_id.to_string());
             }
         }
-        let opencode_session_id = req
-            .opencode_session_id
+        let inference_session_id = req
+            .inference_session_id
             .clone()
-            .unwrap_or_else(mahcode_core::opencode_session_id);
-        for name in opencode_session_id_headers {
-            request = request.header(name, &opencode_session_id);
+            .unwrap_or_else(mahcode_core::inference_session_id);
+        for name in inference_session_id_headers {
+            request = request.header(name, &inference_session_id);
         }
 
         let response = request.send().await.map_err(ProviderError::Http)?;

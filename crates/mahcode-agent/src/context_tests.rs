@@ -31,7 +31,7 @@ fn base_config(workspace_root: PathBuf) -> ContextConfig {
         max_context_tokens: usize::MAX,
         model: Some("test-agent".to_string()),
         thinking: None,
-        opencode_session_id: None,
+        inference_session_id: None,
     }
 }
 
@@ -103,7 +103,7 @@ fn test_loads_instruction_files_from_disk() {
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
         thinking: None,
-        opencode_session_id: None,
+        inference_session_id: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -126,7 +126,7 @@ fn test_missing_instruction_file_is_skipped() {
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
         thinking: None,
-        opencode_session_id: None,
+        inference_session_id: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -151,7 +151,7 @@ fn test_multiple_instruction_files_are_concatenated_in_order() {
         max_context_tokens: usize::MAX,
         model: Some("test-model".to_string()),
         thinking: None,
-        opencode_session_id: None,
+        inference_session_id: None,
     };
     let assembler = ContextAssembler::new(config);
     let request = assembler.assemble(&session, &[]).unwrap();
@@ -251,16 +251,16 @@ fn test_tool_definitions_propagate_to_request() {
 }
 
 #[test]
-fn assemble_propagates_opencode_session_identity_when_configured() {
+fn assemble_propagates_inference_session_identity_when_configured() {
     let session = test_session();
     let config = ContextConfig {
-        opencode_session_id: Some("ses_test".to_string()),
+        inference_session_id: Some("ses_test".to_string()),
         ..base_config(PathBuf::from("."))
     };
     let request = ContextAssembler::new(config)
         .assemble(&session, &[])
         .unwrap();
-    assert_eq!(request.opencode_session_id.as_deref(), Some("ses_test"));
+    assert_eq!(request.inference_session_id.as_deref(), Some("ses_test"));
 }
 
 // ---------------------------------------------------------------------------

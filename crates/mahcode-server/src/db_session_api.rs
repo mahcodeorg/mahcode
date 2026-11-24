@@ -52,7 +52,7 @@ impl Database {
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();
         match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir
              FROM sessions WHERE id = ?1",
             params![id.0],
             session_from_row,
@@ -74,7 +74,7 @@ impl Database {
         let rows: Vec<SessionRecord> = match project_id {
             Some(pid) => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir
                      FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
@@ -82,7 +82,7 @@ impl Database {
             }
             None => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, opencode_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir
                      FROM sessions ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?
@@ -138,7 +138,7 @@ impl Database {
 
         let sql = format!(
             "SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
-                    s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
+                    s.selected_model, s.model_selected_at, s.last_outcome, s.inference_session_id,
                     s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id,
                     s.external_model, s.external_synced_at, s.working_dir
              FROM sessions s JOIN projects p ON p.id = s.project_id
@@ -169,7 +169,7 @@ impl Database {
                 WHERE instr(parent.path, ',' || child.id || ',') = 0
              )
              SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
-                    s.selected_model, s.model_selected_at, s.last_outcome, s.opencode_session_id,
+                    s.selected_model, s.model_selected_at, s.last_outcome, s.inference_session_id,
                     s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id,
                     s.external_model, s.external_synced_at, s.working_dir
              FROM sessions s JOIN tree ON tree.id = s.id ORDER BY tree.depth, s.id",
@@ -489,12 +489,12 @@ impl Database {
     }
 
     /// Atomically flush a session's prior conversation history and external
-    /// engine bindings, rotate `opencode_session_id`, and seed the handoff
+    /// engine bindings, rotate `inference_session_id`, and seed the handoff
     /// messages in place while preserving `id` and `selected_model`.
     pub(crate) fn replace_session_for_handoff(
         &self,
         id: &SessionId,
-        new_opencode_session_id: &str,
+        new_inference_session_id: &str,
         user_seed: &Message,
         assistant_seed: &Message,
     ) -> Result<(), ServerError> {
@@ -526,7 +526,7 @@ impl Database {
         if clear_uuid_title {
             tx.execute(
                 "UPDATE sessions
-                 SET opencode_session_id = ?1,
+                 SET inference_session_id = ?1,
                      external_model = NULL,
                      external_synced_at = NULL,
                      last_outcome = NULL,
@@ -534,19 +534,19 @@ impl Database {
                      title = NULL,
                      updated_at = ?2
                  WHERE id = ?3",
-                params![new_opencode_session_id, now, id.0],
+                params![new_inference_session_id, now, id.0],
             )?;
         } else {
             tx.execute(
                 "UPDATE sessions
-                 SET opencode_session_id = ?1,
+                 SET inference_session_id = ?1,
                      external_model = NULL,
                      external_synced_at = NULL,
                      last_outcome = NULL,
                      last_error = NULL,
                      updated_at = ?2
                  WHERE id = ?3",
-                params![new_opencode_session_id, now, id.0],
+                params![new_inference_session_id, now, id.0],
             )?;
         }
 

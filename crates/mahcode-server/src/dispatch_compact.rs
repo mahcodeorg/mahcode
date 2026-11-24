@@ -291,7 +291,7 @@ async fn dispatch_compact_locked(
     ));
 
     let mut request = CompletionRequest::new(normalized_model, request_messages);
-    request.opencode_session_id = session_record.opencode_session_id;
+    request.inference_session_id = session_record.inference_session_id;
     request.supports_images = state.model_supports_images(&selected_model_id);
 
     let _ = state

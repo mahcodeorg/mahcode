@@ -130,7 +130,7 @@ fn test_read_antigravity_subagent_session_from_path() {
     assert_eq!(session.agent, "subagent");
     assert_eq!(session.project_id, "antigravity");
     assert_eq!(
-        session.opencode_session_id.as_deref(),
+        session.inference_session_id.as_deref(),
         Some(format!("agy:{session_id}").as_str())
     );
     assert_eq!(session.created_at.to_rfc3339(), "2026-11-15T18:00:00+00:00");

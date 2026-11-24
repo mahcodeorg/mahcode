@@ -29,7 +29,7 @@ async fn steer_skips_tool_execution_when_steer_arrived_during_generation() {
             max_context_tokens: usize::MAX,
             model: Some("test-model".to_string()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         };
         let mut tools = mahcode_core::tool::ToolRegistry::new();
         let tool_log = Arc::new(Mutex::new(Vec::new()));
@@ -130,7 +130,7 @@ async fn steer_interrupts_in_flight_tool_execution() {
             max_context_tokens: usize::MAX,
             model: Some("test-model".to_string()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         };
         let mut tools = mahcode_core::tool::ToolRegistry::new();
         // Slow tool takes 200ms
@@ -225,7 +225,7 @@ async fn steer_queues_and_does_not_interrupt_subagent_tool_execution() {
             max_context_tokens: usize::MAX,
             model: Some("test-model".to_string()),
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
         };
         let mut tools = mahcode_core::tool::ToolRegistry::new();
         // Subagent tool takes 100ms

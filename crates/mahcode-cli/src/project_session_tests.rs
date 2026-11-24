@@ -14,7 +14,7 @@ fn session(project: &str, parent: Option<SessionId>, minutes_ago: i64) -> Sessio
         selected_model: None,
         model_selected_at: None,
         last_outcome: None,
-        opencode_session_id: None,
+        inference_session_id: None,
         created_at: time,
         updated_at: time,
         status_changed_at: None,

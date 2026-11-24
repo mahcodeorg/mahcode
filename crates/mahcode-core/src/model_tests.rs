@@ -34,8 +34,8 @@ fn session_id_display_and_from_str() {
 }
 
 #[test]
-fn opencode_session_id_has_native_prefix_and_base62_suffix() {
-    let id = opencode_session_id();
+fn inference_session_id_has_native_prefix_and_base62_suffix() {
+    let id = inference_session_id();
     assert!(id.starts_with("ses_"));
     let suffix = &id["ses_".len()..];
     assert_eq!(suffix.len(), 26);
@@ -46,8 +46,8 @@ fn opencode_session_id_has_native_prefix_and_base62_suffix() {
 }
 
 #[test]
-fn opencode_session_ids_are_unique_when_minted() {
-    assert_ne!(opencode_session_id(), opencode_session_id());
+fn inference_session_ids_are_unique_when_minted() {
+    assert_ne!(inference_session_id(), inference_session_id());
 }
 
 #[test]

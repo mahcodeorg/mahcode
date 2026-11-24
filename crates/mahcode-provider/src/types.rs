@@ -65,12 +65,13 @@ pub struct CompletionRequest {
     pub max_tokens: Option<u32>,
     /// Thinking/reasoning budget, when the provider supports it.
     pub thinking: Option<ThinkingConfig>,
-    /// Optional OpenCode-native session identity (`ses_` plus 26 characters).
+    /// Optional mahcode inference session identity (`ses_` plus 26 characters).
     ///
-    /// When set on an OpenCode-compatible provider config, it is sent in the
-    /// `x-opencode-session` header to preserve inference session affinity.
+    /// When the provider config declares session-id headers, it is sent in
+    /// them to preserve inference session affinity; the OpenCode-compatible
+    /// config consumes it via the `x-opencode-session` header.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub opencode_session_id: Option<String>,
+    pub inference_session_id: Option<String>,
     /// Whether the target model accepts image input. When `false`, providers
     /// send no image bytes and replace tool-result images with a text note
     /// (see [`crate::image_policy::text_only_messages`]).
@@ -92,7 +93,7 @@ impl CompletionRequest {
             temperature: None,
             max_tokens: None,
             thinking: None,
-            opencode_session_id: None,
+            inference_session_id: None,
             supports_images: true,
         }
     }
@@ -121,9 +122,9 @@ impl CompletionRequest {
         self
     }
 
-    /// Attach an OpenCode-compatible session ID to the request.
-    pub fn with_opencode_session_id(mut self, id: impl Into<String>) -> Self {
-        self.opencode_session_id = Some(id.into());
+    /// Attach the inference session ID to the request.
+    pub fn with_inference_session_id(mut self, id: impl Into<String>) -> Self {
+        self.inference_session_id = Some(id.into());
         self
     }
 }

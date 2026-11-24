@@ -56,19 +56,22 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     if !has_last_outcome {
         conn.execute("ALTER TABLE sessions ADD COLUMN last_outcome TEXT", [])?;
     }
-    let has_opencode_session_id = {
-        let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
-        let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
-        columns
-            .collect::<rusqlite::Result<Vec<_>>>()?
-            .iter()
-            .any(|name| name == "opencode_session_id")
-    };
-    if !has_opencode_session_id {
-        conn.execute(
-            "ALTER TABLE sessions ADD COLUMN opencode_session_id TEXT",
-            [],
-        )?;
+    // `inference_session_id` was once called `opencode_session_id`. Live
+    // databases are renamed in place so the stored identities survive.
+    let has_inference_session_id = session_column_exists(conn, "inference_session_id")?;
+    let has_legacy_session_id = session_column_exists(conn, "opencode_session_id")?;
+    if !has_inference_session_id {
+        if has_legacy_session_id {
+            conn.execute(
+                "ALTER TABLE sessions RENAME COLUMN opencode_session_id TO inference_session_id",
+                [],
+            )?;
+        } else {
+            conn.execute(
+                "ALTER TABLE sessions ADD COLUMN inference_session_id TEXT",
+                [],
+            )?;
+        }
     }
     if !session_column_exists(conn, "automation_id")? {
         conn.execute("ALTER TABLE sessions ADD COLUMN automation_id TEXT", [])?;
@@ -101,15 +104,15 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     }
     let missing_session_ids = {
         let mut statement =
-            conn.prepare("SELECT id FROM sessions WHERE opencode_session_id IS NULL")?;
+            conn.prepare("SELECT id FROM sessions WHERE inference_session_id IS NULL")?;
         statement
             .query_map([], |row| row.get::<_, Uuid>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
     for session_id in missing_session_ids {
         conn.execute(
-            "UPDATE sessions SET opencode_session_id = ?1 WHERE id = ?2 AND opencode_session_id IS NULL",
-            params![mahcode_core::opencode_session_id(), session_id],
+            "UPDATE sessions SET inference_session_id = ?1 WHERE id = ?2 AND inference_session_id IS NULL",
+            params![mahcode_core::inference_session_id(), session_id],
         )?;
     }
     Ok(())

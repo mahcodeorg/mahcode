@@ -223,7 +223,7 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
 
     let parent = state.db.get_session(&session_id).unwrap().unwrap();
     assert_eq!(parent.status, SessionStatus::Idle);
-    assert_eq!(parent.opencode_session_id.as_deref(), Some(format!("agy:{PARENT_CONV}").as_str()));
+    assert_eq!(parent.inference_session_id.as_deref(), Some(format!("agy:{PARENT_CONV}").as_str()));
     assert_eq!(state.db.get_session(&child_id).unwrap().unwrap().status, SessionStatus::Completed);
     assert!(!state.active_steers.read().unwrap().contains_key(&session_id));
 }
@@ -246,7 +246,7 @@ async fn resumed_conversation_announces_a_model_change_exactly_once() {
     // established under the old model.
     state
         .db
-        .update_session_opencode_id(&session_id, &format!("agy:{PARENT_CONV}"))
+        .update_session_inference_id(&session_id, &format!("agy:{PARENT_CONV}"))
         .unwrap();
     state
         .db
@@ -305,7 +305,7 @@ async fn resumed_conversation_with_the_same_model_gets_no_marker() {
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("antigravity", "p", None)).unwrap();
-    state.db.update_session_opencode_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
+    state.db.update_session_inference_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
     state.db.establish_external_identity(&session_id, "antigravity/Gemini-Pro").unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
 
@@ -338,7 +338,7 @@ fn resumable_session(dir: &TempDir, stored_model: &str, missed: &[(mahcode_core:
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("antigravity", "p", None)).unwrap();
-    state.db.update_session_opencode_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
+    state.db.update_session_inference_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
     state.db.insert_message(&mahcode_core::Message::user(session_id, "already seen by agy")).unwrap();
     std::thread::sleep(Duration::from_millis(2));
     state.db.establish_external_identity(&session_id, stored_model).unwrap();

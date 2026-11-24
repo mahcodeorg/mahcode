@@ -535,7 +535,7 @@ pub fn start_child_session(
         tracing::warn!(%child_id, %error, "failed to persist external subagent session");
     }
     if let Some(external_id) = external_id {
-        let _ = state.db.update_session_opencode_id(&child_id, external_id);
+        let _ = state.db.update_session_inference_id(&child_id, external_id);
     }
     let _ = state.event_bus.publish(SystemEvent::SubagentSpawned {
         parent_session_id: parent,
