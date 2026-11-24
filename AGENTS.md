@@ -22,7 +22,7 @@ Operate with full autonomy:
 
 - **Coding Execution Depends on the Host Environment:**
   - **Running in Antigravity:** Use Antigravity's **own native** flow — native subagents / direct execution. Do **not** route coding work through `mahcode` sessions.
-  - **Running in Claude Code:** Do **not** code with Claude Code's own subagents. Instead, spawn a **`mahcode` session running the Antigravity Hydrogen model on medium** (`antigravity/gemini-4-hydrogen-medium`, via the `local-mahcode` MCP `create_session` / `send_message` tools) and hand it the work unit. Claude Code stays the manager: it plans, reviews the resulting diff, and runs the gates.
+  - **Running in Claude Code:** Do **not** code with Claude Code's own subagents. Instead, spawn a **`mahcode` session running the Antigravity Hydrogen model on medium** (`antigravity/gemini-4-hydrogen-medium`, via the `local-mahcode` MCP `create_session` / `send_message` tools) and hand it the work unit. Always create it with `ttl_seconds: 3600` so the session self-destructs after an hour of inactivity. Claude Code stays the manager: it plans, reviews the resulting diff, and runs the gates.
   - Everything else is identical in both environments — same work-unit slicing, same gates, same commit discipline; only the executor differs.
 - **No WireLLM:** Do not touch WireLLM unless the user explicitly asks for it.
 - **Planning & Verification:** Plan and structure work, coordinate implementation (via the host's executor per the rule above), verify all gates, and record delivery state.
