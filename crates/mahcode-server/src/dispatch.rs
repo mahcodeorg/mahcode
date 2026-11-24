@@ -45,7 +45,7 @@ mod live_persistence;
 #[path = "dispatch_question.rs"]
 mod question;
 pub(crate) use question::{event_from_pending_question, question_requested_event};
-pub(crate) use history::load_session_history;
+pub(crate) use history::{is_compaction_continuation, load_session_history};
 
 // ---------------------------------------------------------------------------
 // dispatch_turn

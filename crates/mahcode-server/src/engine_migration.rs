@@ -1,0 +1,261 @@
+//! Portable conversation context builder for external engine migrations.
+//!
+//! When a turn is dispatched to an external engine that has no conversation
+//! for the session yet, [`portable_context`] renders a bounded, checkpoint-aware
+//! summary of the prior conversation (with compact per-message tool activity)
+//! so the new engine can continue seamlessly without blowing its context window.
+
+use std::collections::HashMap;
+
+use mahcode_core::{MessageId, Role, SessionId};
+
+use crate::AppState;
+use crate::db::{MessageRecord, ToolCallRecord};
+use crate::dispatch::is_compaction_continuation;
+
+/// Upper bound on a migrated transcript; the newest messages are kept.
+pub(crate) const MIGRATION_MAX_CHARS: usize = 60_000;
+
+const HEADER: &str = "[mahcode: this conversation started with another model. The prior conversation from this session follows so you can continue it.]";
+const OMITTED: &str = "[earlier messages omitted]";
+const FOOTER: &str = "[end of prior conversation. Respond to the user's latest message below.]";
+const CHECKPOINT_PREFIX: &str = "<conversation-checkpoint>";
+const CHECKPOINT_SUFFIX: &str = "</conversation-checkpoint>";
+const MAX_NAMED_TOOLS: usize = 4;
+const MAX_SUBJECT_CHARS: usize = 60;
+
+/// A session transcript rendered for an engine that has never seen it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PortableContext {
+    /// The formatted block, ready to prefix the user's prompt.
+    pub text: String,
+    /// Messages actually included.
+    pub included: usize,
+    /// Messages dropped because the cap was reached.
+    pub omitted: usize,
+    /// True when `omitted > 0`.
+    pub truncated: bool,
+}
+
+/// Render the session's prior conversation for an engine that has no
+/// conversation of its own yet. `None` when there is nothing to carry.
+pub(crate) fn portable_context(
+    state: &AppState,
+    session_id: SessionId,
+    current_prompt: &str,
+    max_chars: usize,
+) -> Option<PortableContext> {
+    let messages = state.db.list_messages(&session_id).ok()?;
+    let tool_calls = state.db.list_tool_calls(&session_id).unwrap_or_default();
+    portable_context_from_records(&messages, &tool_calls, current_prompt, max_chars)
+}
+
+/// Pure implementation of [`portable_context`] operating on pre-loaded records.
+pub(crate) fn portable_context_from_records(
+    messages: &[MessageRecord],
+    tool_calls: &[ToolCallRecord],
+    current_prompt: &str,
+    max_chars: usize,
+) -> Option<PortableContext> {
+    let checkpoint_idx = messages
+        .iter()
+        .rposition(|r| r.role == Role::System && r.content.starts_with(CHECKPOINT_PREFIX));
+
+    let (summary_block, tail) = match checkpoint_idx {
+        Some(idx) => {
+            let body = strip_checkpoint_markers(&messages[idx].content);
+            let block = if body.is_empty() {
+                None
+            } else {
+                let capped = truncate_from_start(body, max_chars / 2);
+                Some(format!("[Earlier conversation summary]\n{capped}\n\n"))
+            };
+            (block, &messages[idx + 1..])
+        }
+        None => (None, messages),
+    };
+
+    let mut calls_by_message: HashMap<MessageId, Vec<ToolCallRecord>> = HashMap::new();
+    for call in tool_calls {
+        if let Some(message_id) = call.message_id {
+            calls_by_message
+                .entry(message_id)
+                .or_default()
+                .push(call.clone());
+        }
+    }
+
+    let current = tail
+        .iter()
+        .rposition(|m| m.role == Role::User && m.content == current_prompt);
+
+    let kept: Vec<String> = tail
+        .iter()
+        .enumerate()
+        .filter(|(i, m)| Some(*i) != current && !is_compaction_continuation(&m.content))
+        .filter_map(|(_, m)| {
+            let tools = if m.role == Role::Assistant {
+                calls_by_message
+                    .get(&m.id)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[])
+            } else {
+                &[]
+            };
+            format_entry(m.role, &m.content, tools)
+        })
+        .collect();
+
+    if summary_block.is_none() && kept.is_empty() {
+        return None;
+    }
+
+    let summary_chars = summary_block.as_ref().map_or(0, |s| s.chars().count());
+    let remaining_chars = max_chars.saturating_sub(summary_chars);
+    let (start, omitted) = fit_newest(&kept, remaining_chars);
+    let included = kept.len() - start;
+    let truncated = omitted > 0;
+
+    let mut text = format!("{HEADER}\n\n");
+    if let Some(summary) = summary_block {
+        text.push_str(&summary);
+    }
+    if truncated {
+        text.push_str(&format!("{OMITTED}\n\n"));
+    }
+    for entry in &kept[start..] {
+        text.push_str(entry);
+    }
+    text.push_str(FOOTER);
+
+    Some(PortableContext {
+        text,
+        included,
+        omitted,
+        truncated,
+    })
+}
+
+/// Format a single `User` or `Assistant` message entry for replay, returning
+/// `None` for `System`/`Tool` roles or empty trimmed content.
+pub(crate) fn format_entry(
+    role: Role,
+    content: &str,
+    tools: &[ToolCallRecord],
+) -> Option<String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let label = match role {
+        Role::User => "User",
+        Role::Assistant => "Assistant",
+        Role::System | Role::Tool => return None,
+    };
+    let mut out = format!("{label}: {trimmed}\n\n");
+    if role == Role::Assistant
+        && let Some(summary) = summarize_tools(tools)
+    {
+        out.push_str(&summary);
+        out.push_str("\n\n");
+    }
+    Some(out)
+}
+
+/// Walk backwards from the newest entry, accumulating whole entries while their
+/// total character count fits within `max_chars`. Returns `(start_index, omitted_count)`.
+pub(crate) fn fit_newest(entries: &[String], max_chars: usize) -> (usize, usize) {
+    let mut used = 0;
+    let mut start = entries.len();
+    while start > 0 && used + entries[start - 1].chars().count() <= max_chars {
+        used += entries[start - 1].chars().count();
+        start -= 1;
+    }
+    (start, start)
+}
+
+fn strip_checkpoint_markers(raw: &str) -> &str {
+    let stripped = raw.strip_prefix(CHECKPOINT_PREFIX).unwrap_or(raw).trim();
+    stripped
+        .strip_suffix(CHECKPOINT_SUFFIX)
+        .unwrap_or(stripped)
+        .trim()
+}
+
+fn truncate_from_start(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_string();
+    }
+    if max_chars <= 3 {
+        return "...".chars().take(max_chars).collect();
+    }
+    let keep = max_chars - 3;
+    let skip = count - keep;
+    let tail: String = text.chars().skip(skip).collect();
+    format!("...{tail}")
+}
+
+fn summarize_tools(tools: &[ToolCallRecord]) -> Option<String> {
+    if tools.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = tools
+        .iter()
+        .take(MAX_NAMED_TOOLS)
+        .map(format_tool_call)
+        .collect();
+    if tools.len() > MAX_NAMED_TOOLS {
+        parts.push(format!("+{} more", tools.len() - MAX_NAMED_TOOLS));
+    }
+    Some(format!("[tools: {}]", parts.join(" · ")))
+}
+
+fn format_tool_call(call: &ToolCallRecord) -> String {
+    let subject = extract_tool_subject(&call.arguments);
+    match subject {
+        Some((is_command, raw)) => {
+            let clean = collapse_whitespace(&raw);
+            let short = truncate_end(&clean, MAX_SUBJECT_CHARS);
+            if is_command {
+                format!("{} \"{short}\"", call.tool_name)
+            } else {
+                format!("{} {short}", call.tool_name)
+            }
+        }
+        None => call.tool_name.clone(),
+    }
+}
+
+fn extract_tool_subject(args: &serde_json::Value) -> Option<(bool, String)> {
+    let obj = args.as_object()?;
+    for key in ["path", "file_path", "filePath", "command", "pattern"] {
+        if let Some(val) = obj.get(key).and_then(|v| v.as_str()) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some((key == "command", trimmed.to_string()));
+            }
+        }
+    }
+    None
+}
+
+fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn truncate_end(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_string();
+    }
+    if max_chars <= 3 {
+        return "...".chars().take(max_chars).collect();
+    }
+    let head: String = text.chars().take(max_chars - 3).collect();
+    format!("{head}...")
+}
+
+#[cfg(test)]
+#[path = "engine_migration_tests.rs"]
+mod engine_migration_tests;

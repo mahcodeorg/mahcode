@@ -71,6 +71,7 @@ pub mod external_events;
 pub mod external_inline_subagents;
 pub mod engine_prompt;
 pub(crate) mod engine_catch_up;
+pub(crate) mod engine_migration;
 pub mod external_stream;
 pub mod external_subagents;
 pub mod external_turn;

@@ -667,3 +667,9 @@ non-empty content. Not yet fixed.
 - `inference_session_id` is now purely the native provider identity — external engines no longer overwrite it; the `record.title` UUID fallback (which could hand an Antigravity conversation id to Codex) is gone.
 - TRANSITIONAL migration `migrate_engine_bindings` backfills the legacy prefixed ids and resets the native identity; idempotent.
 - Verified on a copy of the live database: 48 legacy rows migrated to 39 antigravity + 9 claude_code bindings, no leftover prefixes, sessions and messages load, a second boot is a no-op, zero errors.
+
+## 2026-11-25 — Portable migration context (engine migration, Unit 2)
+- New `engine_migration.rs`: `portable_context()` renders the prior conversation for an engine that has never seen the session — starts at the last compaction checkpoint (summary rendered without the raw marker), keeps only User/Assistant rows, drops the current prompt, appends a compact `[tools: ...]` line per assistant message, and caps at `MIGRATION_MAX_CHARS` (60k) keeping the newest entries.
+- `PortableContext` reports `included` / `omitted` / `truncated` for the migration card in the next unit.
+- `engine_catch_up` now shares `format_entry` / `fit_newest`; its output is byte-identical.
+- Replaces `prompt_with_history`, which had no cap, ignored checkpoints, replayed System/Tool rows verbatim and carried no record of what the previous engine did to the workspace.

@@ -214,53 +214,38 @@ fn existing_conversation(
     state.db.engine_binding(&session_id, engine.key()).ok().flatten()
 }
 
-/// First prompt for a conversation the engine has never seen: replay the
-/// session's prior mahcode history so a mid-session model switch keeps context.
-fn prompt_with_history(state: &AppState, session_id: SessionId, user_prompt: &str) -> String {
-    let Ok(history) = state.db.list_messages(&session_id) else {
-        return user_prompt.to_string();
-    };
-    let prior: Vec<_> = history
-        .into_iter()
-        .filter(|m| m.content.trim() != user_prompt.trim() && !m.content.trim().is_empty())
-        .collect();
-    if prior.is_empty() {
-        return user_prompt.to_string();
-    }
-    let mut preamble = String::from(
-        "[System note: The user switched to your model midway through an ongoing session. Below is the prior conversation history from this session for your context.]\n\n",
-    );
-    for m in prior {
-        let role = match m.role {
-            mahcode_core::Role::User => "User",
-            mahcode_core::Role::Assistant => "Assistant",
-            mahcode_core::Role::System => "System",
-            mahcode_core::Role::Tool => "Tool",
-        };
-        preamble.push_str(&format!("{role}: {}\n\n", m.content.trim()));
-    }
-    preamble.push_str(&format!(
-        "[End of prior conversation history. Respond to the user's latest message below.]\n\nUser: {user_prompt}"
-    ));
-    preamble
-}
-
-/// Compose the very first message written to a NEW engine conversation.
+/// Compose the very first message written to a NEW engine conversation,
+/// returning `(message, migration_context)` so callers can inspect any
+/// carried-over transcript counts.
 ///
 /// Antigravity has no launch flag to carry the mahcode identity note, so it
 /// travels at the top of the first message, WITHOUT the model line (the
 /// message is baked into AG's history and a model line would go stale).
 /// Claude Code gets its note via `--append-system-prompt` instead, so its
 /// stdin carries only the history preamble and the user's message.
-fn first_message_with_note(state: &AppState, session_id: SessionId, engine: ExternalEngineKind, user_prompt: &str) -> String {
-    let body = prompt_with_history(state, session_id, user_prompt);
+fn first_message_with_note(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+    user_prompt: &str,
+) -> (String, Option<crate::engine_migration::PortableContext>) {
+    let migration = crate::engine_migration::portable_context(
+        state,
+        session_id,
+        user_prompt,
+        crate::engine_migration::MIGRATION_MAX_CHARS,
+    );
+    let body = match &migration {
+        Some(ctx) => format!("{}\n\nUser: {user_prompt}", ctx.text),
+        None => user_prompt.to_string(),
+    };
     if !crate::external_turn::identity_note_in_stdin(engine) {
-        return body;
+        return (body, migration);
     }
     let mut composed = engine_identity_note(engine.display_name(), session_id, None);
     composed.push_str("\n\n---\n\n");
     composed.push_str(&body);
-    composed
+    (composed, migration)
 }
 
 fn register_controls(state: &AppState, session_id: SessionId, workspace_root: &Path) -> (CancellationToken, tokio::sync::mpsc::UnboundedReceiver<SteerInput>) {
@@ -309,7 +294,7 @@ pub(crate) async fn run_external_turn(
     let conversation_id_for_watcher = conversation_id.clone();
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
-    let first_prompt = if conversation_id.is_none() {
+    let (first_prompt, _migration_context) = if conversation_id.is_none() {
         first_message_with_note(&state, session_id, engine, &user_prompt)
     } else {
         // Messages exchanged while another model was active come first,
@@ -324,7 +309,7 @@ pub(crate) async fn run_external_turn(
             Some(marker) => format!("{marker}\n\n{user_prompt}"),
             None => user_prompt.clone(),
         };
-        format!("{}{prompt}", catch_up.unwrap_or_default())
+        (format!("{}{prompt}", catch_up.unwrap_or_default()), None)
     };
     let mut cmd = build_command(
         engine,

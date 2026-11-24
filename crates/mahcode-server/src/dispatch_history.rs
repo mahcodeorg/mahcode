@@ -86,7 +86,7 @@ pub(crate) fn load_session_history(
     Ok(history)
 }
 
-fn is_compaction_continuation(content: &str) -> bool {
+pub(crate) fn is_compaction_continuation(content: &str) -> bool {
     content.starts_with("Automatic context compaction occurred.")
         || content.starts_with("Manual context compaction just completed.")
 }

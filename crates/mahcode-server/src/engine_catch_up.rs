@@ -8,6 +8,7 @@ use mahcode_core::{Role, SessionId};
 
 use crate::AppState;
 use crate::db::MessageRecord;
+use crate::engine_migration::{fit_newest, format_entry};
 
 /// Upper bound on replayed message text; the newest messages are kept.
 pub(crate) const CATCH_UP_MAX_CHARS: usize = 40_000;
@@ -28,25 +29,13 @@ pub(crate) fn catch_up_block(messages: &[MessageRecord], current_prompt: &str, m
     let kept: Vec<String> = messages
         .iter()
         .enumerate()
-        .filter(|(i, m)| Some(*i) != current && !m.content.trim().is_empty())
-        .filter_map(|(_, m)| {
-            let role = match m.role {
-                Role::User => "User",
-                Role::Assistant => "Assistant",
-                Role::System | Role::Tool => return None,
-            };
-            Some(format!("{role}: {}\n\n", m.content.trim()))
-        })
+        .filter(|(i, _)| Some(*i) != current)
+        .filter_map(|(_, m)| format_entry(m.role, &m.content, &[]))
         .collect();
     if kept.is_empty() {
         return None;
     }
-    let mut used = 0;
-    let mut start = kept.len();
-    while start > 0 && used + kept[start - 1].chars().count() <= max_chars {
-        used += kept[start - 1].chars().count();
-        start -= 1;
-    }
+    let (start, _) = fit_newest(&kept, max_chars);
     let mut block = format!("{HEADER}\n\n");
     if start > 0 {
         block.push_str(&format!("{OMITTED}\n\n"));

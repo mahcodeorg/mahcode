@@ -21,7 +21,7 @@ use crate::external_stream::{ExternalChild, engine_call_id};
 /// launch flag on EVERY launch — a flag is never written into Claude's own
 /// history, so the note is always current even across model switches.
 /// Antigravity has no such flag; its note travels inside the first message
-/// instead (see `prompt_with_history`'s caller in `dispatch_external.rs`).
+/// instead (see `first_message_with_note` in `dispatch_external.rs`).
 #[allow(clippy::too_many_arguments)]
 pub fn build_command(
     engine: ExternalEngineKind,
