@@ -1,9 +1,8 @@
 # Project State: `mahcode`
 
-**Current Status:** Phase 13 follow-up delivered (2026-11-24): browser tab groups open in the user's last focused window instead of a new window per session; extension 0.2.1.
-**Working tree:** clean on `main` (browser tab group fix).
-**Latest gates (2026-11-24, tab group fix):** `cargo clippy --workspace` (with `browser` feature) `-D warnings` clean · `cargo test --workspace` 2231 passed with `browser` feature · extension JS 54/54 · largest `.rs` 999 lines (< 1,000).
-**Deployed:** local binary rebuilt & installed (`./scripts/daemon.sh build`).
+**Current Status:** Top-level native sessions enforce agent profile tool allowlists (2026-11-24).
+**Latest gates (2026-11-24):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` 2232 passed, 1 ignored · largest `.rs` 999 lines.
+**Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
 
@@ -526,3 +525,10 @@ Every completed unit must pass before commit:
 - Note: `browser_resize_window` now resizes the window the group lives in (usually the user's).
 - Tests: `extension-tests/tabs.test.mjs` +3 (current window, fallback to new window incl. incognito, adoption). Manifest 0.2.1 so `doctor` flags the stale unpacked copy.
 - Manual step: `mahcode browser install`, then reload the extension in `chrome://extensions`.
+
+## 2026-11-24 — Top-level session tool allowlists
+
+- Native dispatch resolves the session's agent profile and applies the shared subagent policy after tool registration. The same registry supplies model definitions and executes calls. Missing profiles or `tools` keys retain the default registry, and `tools: []` yields an empty registry.
+- The runner requires registry membership for interactive `question` calls. Unknown allowlist entries and external CLI turns with explicit allowlists fail closed.
+- Five regression tests cover MCP-created sessions, including attempts to call unlisted `write` and `question` tools. Updated the README Agent Profiles section.
+- Workspace check, tests and strict Clippy passed. The build script can skip macOS bundle refresh to avoid reloading a running service during installation.

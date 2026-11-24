@@ -270,6 +270,8 @@ tools: ["read", "write", "edit", "grep", "glob", "shell"]
 # System prompt content...
 ```
 
+The `tools` allowlist applies to native mahcode sessions started with the profile as well as to subagents. Omit `tools` for the default tool set, use `tools: []` for text-only turns, or list tool names as shown to the model, including MCP and browser tools. As with subagents, `shell` also grants its process-management tools. Profiles with an explicit allowlist require a native mahcode model for top-level sessions.
+
 **Discovery paths** (in order):
 1. `.mahcode/agents/*.md` (project-local)
 2. `~/.config/mahcode/agents/*.md` (user global)

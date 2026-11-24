@@ -25,10 +25,8 @@ mod control_runtime;
 mod result_sink;
 #[path = "subagent_external.rs"]
 mod external;
-#[path = "subagent_tool_policy.rs"]
-mod tool_policy;
 pub use external::{ExternalChildFuture, ExternalChildTurn};
-use tool_policy::effective_tool_names;
+use crate::subagent_tool_policy::filter_registry;
 use mahcode_core::tool::{
     AsyncTool, BoxFuture, ToolContext, ToolError, ToolPermissionService, ToolRegistry,
 };
@@ -422,20 +420,7 @@ impl SubagentTool {
         requested_allowed: Option<&[String]>,
         denied: Option<&[String]>,
     ) -> Result<ToolRegistry, ToolError> {
-        let available: Vec<_> = self
-            .tools
-            .list()
-            .iter()
-            .map(|tool| tool.name().to_string())
-            .collect();
-        let names = effective_tool_names(&available, profile_allowed, requested_allowed, denied)?;
-        let mut child = ToolRegistry::new();
-        for name in names {
-            if let Some(tool) = self.tools.get(&name) {
-                child.register(tool);
-            }
-        }
-        Ok(child)
+        filter_registry(&self.tools, profile_allowed, requested_allowed, denied)
     }
 
     /// Build a child [`SessionRunner`] for `profile` using `child_tools`.

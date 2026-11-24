@@ -10,6 +10,7 @@ use mahcode_core::{
 use mahcode_provider::{
     BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk, ToolCallDelta,
 };
+use mahcode_tools::question::QuestionTool;
 use tempfile::TempDir;
 
 use super::super::control_runtime::{
@@ -540,10 +541,12 @@ async fn spawn_and_wait_for_failure(provider: Arc<dyn LlmProvider>) -> Backgroun
     let bus = EventBus::default();
     let registry = ChildControlRegistry::new();
     let sink = Arc::new(CapturingSink::default());
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(QuestionTool));
     let runner = SessionRunner::new(
         session.clone(),
         provider,
-        ToolRegistry::new(),
+        tools,
         bus.clone(),
         ContextAssembler::new(ContextConfig {
             system_prompt: Some("test child".into()),

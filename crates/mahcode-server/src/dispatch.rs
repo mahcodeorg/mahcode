@@ -20,6 +20,7 @@ use mahcode_agent::{
     error::AgentError,
     instruction_files,
     runner::{CancellationToken, RunnerConfig, SessionRunner},
+    subagent_tool_policy::filter_registry,
     system_prompts::manager_system_prompt,
 };
 use mahcode_core::{EventBus, Message, MessageId, Session, SessionId, SessionStatus, SystemEvent, tool::ToolRegistry};
@@ -32,7 +33,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::db::{Database, ProjectRecord, SessionRecord};
 use crate::error::ServerError;
-use crate::web_tools::{WebCrawlTool, WebFetchTool, WebScreenshotTool, WebSearchTool};
+use crate::web_tools::register_web_tools;
 
 #[cfg(test)]
 use crate::dispatch_provider::resolve_provider;
@@ -390,7 +391,18 @@ pub(crate) async fn dispatch_turn_locked(
         session_record.selected_model.as_deref(),
     );
 
+    let registry = AgentRegistry::discover(&workspace_root, None);
+    let profile_tools = registry
+        .get(&session_record.agent)
+        .and_then(|profile| profile.tools.clone());
+
     if let Some(engine) = external_engine {
+        if profile_tools.is_some() {
+            let engine = engine.display_name();
+            let error = format!("{engine} cannot enforce the agent profile's tool allowlist. Select a native mahcode model.");
+            fault_turn(&state, session_id, error);
+            return;
+        }
         let selected_model = requested_model;
         if let Some(ref m) = selected_model {
             let _ = state.db.update_session_selected_model(&session_id, Some(m));
@@ -441,14 +453,7 @@ pub(crate) async fn dispatch_turn_locked(
             id
         }
         Err(error) => {
-            let _ = state
-                .db
-                .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
-            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-                session_id,
-                status: SessionStatus::Faulted,
-            });
-            publish_error(&state.event_bus, session_id, error.to_string());
+            fault_turn(&state, session_id, error.to_string());
             return;
         }
     };
@@ -489,25 +494,6 @@ pub(crate) async fn dispatch_turn_locked(
             .expect("cancellation map lock poisoned");
         map.insert(session_id, cancel_token.clone());
     }
-    let watchdog_finished = CancellationToken::new();
-    let watchdog_updates = if session_record.parent_session_id.is_none() {
-        Some(crate::watchdog_runtime::register_turn_updates(session_id, &workspace_root))
-    } else {
-        None
-    };
-    let watchdog_owner = watchdog_updates.as_ref().map(|updates| updates.owner);
-    crate::watchdog_runtime::start_for_turn(
-        session_record.parent_session_id.is_none(),
-        crate::watchdog_runtime::RootTurnWatchdog {
-            state: state.clone(),
-            session_id,
-            workspace_root: workspace_root.clone(),
-            model_id: base_model_id.clone(),
-            runner_cancellation: cancel_token.clone(),
-            turn_finished: watchdog_finished.clone(),
-            updates: watchdog_updates,
-        },
-    );
 
     // --- 7. Tool registry ---------------------------------------------------
     let mut tools = ToolRegistry::new();
@@ -538,9 +524,6 @@ pub(crate) async fn dispatch_turn_locked(
         tools.register(Arc::new(crate::automation_tool::AutomationsTool::new(state.clone())));
     }
 
-    // Discover profiles through the priority registry; `agents` exposes only
-    // metadata, while `spawn_agent` resolves and loads the selected profile.
-    let registry = AgentRegistry::discover(&workspace_root, None);
     let skills = SkillRegistry::discover(&workspace_root);
     tools.register(Arc::new(AgentTool::new(&workspace_root, None)));
     tools.register(Arc::new(SkillTool::for_workspace(&workspace_root)));
@@ -668,6 +651,42 @@ pub(crate) async fn dispatch_turn_locked(
         move |turn| crate::external_child_turn::run_external_child_turn(state.clone(), turn)
     });
     tools.register(Arc::new(subagent_tool));
+
+    if let Some(allowed) = profile_tools.as_deref() {
+        match filter_registry(&tools, Some(allowed), None, None) {
+            Ok(filtered) => tools = filtered,
+            Err(error) => {
+                state
+                    .active_cancellations
+                    .write()
+                    .expect("cancellation map lock poisoned")
+                    .remove(&session_id);
+                let error = format!("agent profile '{}': {error}", session_record.agent);
+                fault_turn(&state, session_id, error);
+                return;
+            }
+        }
+    }
+
+    let watchdog_finished = CancellationToken::new();
+    let watchdog_updates = if session_record.parent_session_id.is_none() {
+        Some(crate::watchdog_runtime::register_turn_updates(session_id, &workspace_root))
+    } else {
+        None
+    };
+    let watchdog_owner = watchdog_updates.as_ref().map(|updates| updates.owner);
+    crate::watchdog_runtime::start_for_turn(
+        session_record.parent_session_id.is_none(),
+        crate::watchdog_runtime::RootTurnWatchdog {
+            state: state.clone(),
+            session_id,
+            workspace_root: workspace_root.clone(),
+            model_id: base_model_id.clone(),
+            runner_cancellation: cancel_token.clone(),
+            turn_finished: watchdog_finished.clone(),
+            updates: watchdog_updates,
+        },
+    );
 
     let system_instructions = manager_system_prompt();
     let env_context = mahcode_agent::system_prompts::environment_context(
@@ -862,16 +881,7 @@ pub(crate) async fn dispatch_turn_locked(
                     status: SessionStatus::Idle,
                 });
             }
-            Err(error) => {
-                let _ = state
-                    .db
-                    .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
-                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-                    session_id,
-                    status: SessionStatus::Faulted,
-                });
-                publish_error(&state.event_bus, session_id, error);
-            }
+            Err(error) => fault_turn(&state, session_id, error),
         },
         (Ok(_), Ok(())) => {
             let _ = state.event_bus.publish(SystemEvent::TurnCompleted {
@@ -887,13 +897,6 @@ pub(crate) async fn dispatch_turn_locked(
             });
         }
         (turn_result, persist_result) => {
-            let _ = state
-                .db
-                .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
-            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-                session_id,
-                status: SessionStatus::Faulted,
-            });
             let mut errors = Vec::new();
             if let Err(error) = turn_result {
                 errors.push(error.to_string());
@@ -901,7 +904,7 @@ pub(crate) async fn dispatch_turn_locked(
             if let Err(error) = persist_result {
                 errors.push(format!("failed to persist turn results: {error}"));
             }
-            publish_error(&state.event_bus, session_id, errors.join("; "));
+            fault_turn(&state, session_id, errors.join("; "));
         }
     }
 
@@ -913,16 +916,6 @@ pub(crate) async fn dispatch_turn_locked(
         selected_model_id,
         watchdog_owner,
     );
-}
-
-fn register_web_tools(
-    registry: &mut ToolRegistry,
-    provider: Arc<crate::web_provider::WebProvider>,
-) {
-    registry.register(Arc::new(WebSearchTool::new(Arc::clone(&provider))));
-    registry.register(Arc::new(WebFetchTool::new(Arc::clone(&provider))));
-    registry.register(Arc::new(WebCrawlTool::new(Arc::clone(&provider))));
-    registry.register(Arc::new(WebScreenshotTool::new(provider)));
 }
 
 /// Completes a persisted interactive question call and resumes the original
@@ -975,6 +968,15 @@ pub(crate) async fn dispatch_answer_question_locked(
             format!("failed to save question answer: {error}"),
         ),
     }
+}
+
+fn fault_turn(state: &AppState, session_id: SessionId, message: String) {
+    let _ = state.db.finish_session_run(&session_id, SessionStatus::Faulted, "failed");
+    let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+        session_id,
+        status: SessionStatus::Faulted,
+    });
+    publish_error(&state.event_bus, session_id, message);
 }
 
 /// Best-effort publication of an error event for `session_id`.

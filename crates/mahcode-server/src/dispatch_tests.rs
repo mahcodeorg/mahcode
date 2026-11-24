@@ -31,6 +31,8 @@ mod dispatch_compaction_tests;
 mod dispatch_live_persistence_tests;
 #[path = "dispatch_subagent_persistence_tests.rs"]
 mod dispatch_subagent_persistence_tests;
+#[path = "dispatch_tool_policy_tests.rs"]
+mod dispatch_tool_policy_tests;
 
 // ---------------------------------------------------------------------------
 // Fixtures

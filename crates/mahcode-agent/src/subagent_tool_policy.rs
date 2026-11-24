@@ -1,10 +1,32 @@
-//! Child tool allow/deny resolution for [`super::SubagentTool`].
+//! Shared tool allowlist and denylist policy for native sessions.
 
 use std::collections::HashSet;
 
-use mahcode_core::tool::ToolError;
+use mahcode_core::tool::{ToolError, ToolRegistry};
 
-pub(super) fn effective_tool_names(
+/// Build a registry enforcing the applicable allowlists and denylist.
+pub fn filter_registry(
+    registry: &ToolRegistry,
+    profile_allowed: Option<&[String]>,
+    requested_allowed: Option<&[String]>,
+    denied: Option<&[String]>,
+) -> Result<ToolRegistry, ToolError> {
+    let available: Vec<_> = registry
+        .list()
+        .iter()
+        .map(|tool| tool.name().to_string())
+        .collect();
+    let allowed = effective_tool_names(&available, profile_allowed, requested_allowed, denied)?;
+    let mut filtered = ToolRegistry::new();
+    for name in allowed {
+        if let Some(tool) = registry.get(&name) {
+            filtered.register(tool);
+        }
+    }
+    Ok(filtered)
+}
+
+fn effective_tool_names(
     available: &[String],
     profile_allowed: Option<&[String]>,
     requested_allowed: Option<&[String]>,
@@ -35,7 +57,7 @@ pub(super) fn effective_tool_names(
         .collect())
 }
 
-pub(super) fn resolve_profile_tool_names(
+fn resolve_profile_tool_names(
     names: Option<&[String]>,
     field: &str,
     available: &HashSet<String>,
@@ -58,13 +80,13 @@ pub(super) fn resolve_profile_tool_names(
                         "grep" => "grep",
                         _ => {
                             return Err(ToolError::InvalidArguments(format!(
-                                "unknown subagent tool '{name}' in '{field}'; use an exact Mahcode tool ID or a supported Claude builtin (Read, Write, Edit, Bash, Glob, Grep)"
+                                "unknown tool '{name}' in '{field}'; use an exact Mahcode tool ID or a supported Claude builtin (Read, Write, Edit, Bash, Glob, Grep)"
                             )));
                         }
                     };
                     if !available.contains(mapped) {
                         return Err(ToolError::InvalidArguments(format!(
-                            "subagent tool '{name}' maps to '{mapped}', but that tool is unavailable in the parent registry"
+                            "tool '{name}' maps to '{mapped}', but that tool is unavailable in the registry"
                         )));
                     }
                     Ok(mapped.to_string())

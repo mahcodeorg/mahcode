@@ -118,7 +118,10 @@ build() {
     echo "==> Installing to $CARGO_BIN..."
     cargo install --path "$PROJECT_ROOT/crates/mahcode-cli" --locked --force ${feature_args[@]+"${feature_args[@]}"}
     sign_installed_binary
-    refresh_agent_bundle
+    # Bundle refresh also syncs the service definition and may reload it.
+    if [[ "${MAHCODE_SKIP_AGENT_BUNDLE_REFRESH:-0}" != "1" ]]; then
+        refresh_agent_bundle
+    fi
 
     setup_alias "$alias_name" "$bin_dir"
     echo "==> Built and installed."

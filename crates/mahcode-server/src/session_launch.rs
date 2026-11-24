@@ -1,7 +1,7 @@
 //! Shared "create a session, then send it a prompt" path used by the MCP
 //! `create_session` / `send_message` tools and by automation runs, so every
-//! launched session gets the same full tooling (dispatch builds the tool
-//! registry, subagents, MCP servers and agent profiles per turn).
+//! launched session uses the same dispatch path for tool registration and
+//! profile allowlists.
 
 use mahcode_core::{MessageId, Session, SessionId, SessionStatus};
 

@@ -464,7 +464,7 @@ impl SessionRunner {
             if let Some(question_call) = message
                 .tool_calls
                 .iter()
-                .find(|call| call.name == "question")
+                .find(|call| call.name == "question" && self.tools.has("question"))
             {
                 return Ok(TurnResult::QuestionAsked {
                     question_tool_call: question_call.clone(),

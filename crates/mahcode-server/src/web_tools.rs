@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::Uri;
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError, ToolRegistry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -20,6 +20,13 @@ const FETCH_MAX_OFFSET: usize = 2_000_000;
 const CRAWL_MAX_PAGES: u32 = 10;
 const URL_MAX_CHARS: usize = 8_192;
 const CURSOR_MAX_CHARS: usize = 4_096;
+
+pub(crate) fn register_web_tools(registry: &mut ToolRegistry, provider: Arc<WebProvider>) {
+    registry.register(Arc::new(WebSearchTool::new(Arc::clone(&provider))));
+    registry.register(Arc::new(WebFetchTool::new(Arc::clone(&provider))));
+    registry.register(Arc::new(WebCrawlTool::new(Arc::clone(&provider))));
+    registry.register(Arc::new(WebScreenshotTool::new(provider)));
+}
 
 #[derive(Debug, Clone, Deserialize)]
 struct SearchArgs {
