@@ -588,3 +588,9 @@ Every completed unit must pass before commit:
 - Updated `components/session/overview/OverviewCard.tsx` (`defaultChangesOpen = false`) so the `Changes` file list starts collapsed and expands on click.
 - Updated `OverviewCard.test.tsx` to assert collapsed-by-default and expanded file list rendering.
 - **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 704 passed (92 files) · `npm --prefix frontend run build` clean.
+
+## 2026-11-24 — Two-pane AG-style Settings modal
+
+- Redesigned `components/settings/SettingsDialog.tsx` into a two-pane modal (left nav rail with `General`, `Appearance`, and `Daemon`; right content pane with grouped setting cards, `Enter` / `Cmd+Enter` segmented control, and top-right circular close button; horizontal tab bar on narrow screens).
+- Updated `SettingsDialog.test.tsx`.
+- **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 704 passed (92 files) · `npm --prefix frontend run build` clean.

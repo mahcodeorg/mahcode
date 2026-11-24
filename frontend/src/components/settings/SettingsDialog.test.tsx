@@ -1,17 +1,6 @@
-import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { SettingsDialog } from './SettingsDialog';
-
-vi.mock('../ui/Sheet', () => ({
-  Sheet: ({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) => (
-    <div>
-      <h2>{title}</h2>
-      {children}
-      {footer}
-    </div>
-  ),
-}));
 
 const SERVER = {
   id: 'srv-1',
@@ -20,7 +9,7 @@ const SERVER = {
 };
 
 describe('SettingsDialog', () => {
-  it('renders Appearance, Composer, and Connected daemon sections', () => {
+  it('renders the two-pane Settings modal with General active by default', () => {
     const html = renderToStaticMarkup(
       <SettingsDialog
         server={SERVER}
@@ -32,16 +21,12 @@ describe('SettingsDialog', () => {
     );
 
     expect(html).toContain('Settings');
+    expect(html).toContain('General');
     expect(html).toContain('Appearance');
-    expect(html).toContain('System');
-    expect(html).toContain('Light');
-    expect(html).toContain('Dark');
-    expect(html).toContain('Compact');
-    expect(html).toContain('Default');
-    expect(html).toContain('Large');
-    expect(html).toContain('Send on Enter');
-    expect(html).toContain('Connected daemon');
-    expect(html).toContain('http://127.0.0.1:4040 · v0.1.0');
-    expect(html).toContain('Manage servers');
+    expect(html).toContain('Daemon');
+    expect(html).toContain('Input Box');
+    expect(html).toContain('Send message');
+    expect(html).toContain('Enter');
+    expect(html).toContain('Cmd+Enter');
   });
 });
