@@ -137,13 +137,25 @@ async fn cmd_doctor(config: &Path) {
     }
     for b in browsers {
         let ping = bridge
-            .call("doctor", "ping", serde_json::json!({}), Default::default())
+            .call_browser(&b, "doctor", "ping", serde_json::json!({}), Default::default())
             .await
             .map(|_| "responds")
             .unwrap_or("does not respond");
+        let mut details = vec![
+            format!("extension {}", b.info.extension_version),
+            format!("pid {}", b.info.pid),
+        ];
+        if let Some(browser_pid) = b.info.browser_pid {
+            details.push(format!("browser_pid {browser_pid}"));
+        }
+        if let Some(dir) = b.info.user_data_dir.as_deref() {
+            details.push(format!("user_data_dir {dir}"));
+        }
         println!(
-            "connected  ✓ {} {} (extension {}, pid {}) {ping}",
-            b.info.name, b.info.version, b.info.extension_version, b.info.pid
+            "connected  ✓ {} {} ({}) {ping}",
+            b.info.name,
+            b.info.version,
+            details.join(", ")
         );
     }
 }

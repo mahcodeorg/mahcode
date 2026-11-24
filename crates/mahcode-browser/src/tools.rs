@@ -89,8 +89,9 @@ impl AsyncTool for ListBrowsersTool {
         "browser_list"
     }
     fn description(&self) -> &str {
-        "List the browsers connected through the mahcode extension (name, version, pid). \
-         The newest one is used unless browser_select picked another."
+        "List the browsers connected through the mahcode extension (name, version, host pid, \
+         browser_pid, user_data_dir). The newest one is used unless the session is pinned or \
+         browser_select picked another."
     }
     fn parameters_schema(&self) -> Value {
         json!({"type": "object", "properties": {}})
@@ -106,18 +107,40 @@ impl AsyncTool for ListBrowsersTool {
             if browsers.is_empty() {
                 return Ok(error_result(call_id, BridgeError::NoBrowser.to_string()));
             }
-            let active = self.0.target(&ctx.session_id.to_string()).await.ok();
-            let lines: Vec<String> = browsers
+            let session = ctx.session_id.to_string();
+            let pin = self.0.pin_for(&session);
+            let active = self.0.target(&session).await.ok();
+            let mut lines: Vec<String> = browsers
                 .iter()
                 .map(|b| {
-                    let marker = if active.as_ref().is_some_and(|a| a.info.pid == b.info.pid) {
-                        " (active)"
-                    } else {
-                        ""
+                    let is_active = active.as_ref().is_some_and(|a| a.info.pid == b.info.pid);
+                    let is_pinned = pin.as_ref().is_some_and(|p| p.matches(&b.info));
+                    let marker = match (is_active, is_pinned) {
+                        (true, true) => " (active, pinned)",
+                        (true, false) => " (active)",
+                        (false, true) => " (pinned)",
+                        (false, false) => "",
                     };
-                    format!("pid {}: {} {}{marker}", b.info.pid, b.info.name, b.info.version)
+                    let mut extra = Vec::new();
+                    if let Some(browser_pid) = b.info.browser_pid {
+                        extra.push(format!("browser_pid {browser_pid}"));
+                    }
+                    if let Some(dir) = b.info.user_data_dir.as_deref() {
+                        extra.push(format!("user_data_dir {dir}"));
+                    }
+                    let details = if extra.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", extra.join(", "))
+                    };
+                    format!("pid {}{details}: {} {}{marker}", b.info.pid, b.info.name, b.info.version)
                 })
                 .collect();
+            if let Some(pin) = pin
+                && active.is_none()
+            {
+                lines.push(format!("session pinned to ({}) — currently disconnected", pin.describe()));
+            }
             Ok(text_result(call_id, lines.join("\n")))
         })
     }
@@ -128,12 +151,13 @@ impl AsyncTool for SelectBrowserTool {
         "browser_select"
     }
     fn description(&self) -> &str {
-        "Use the browser with this pid (from browser_list) for the rest of the session."
+        "Use the browser with this host pid or browser_pid (from browser_list) for the rest of \
+         the session. Fails when the session was externally pinned to a specific browser."
     }
     fn parameters_schema(&self) -> Value {
         json!({
             "type": "object",
-            "properties": {"pid": {"type": "integer", "description": "Browser pid from browser_list."}},
+            "properties": {"pid": {"type": "integer", "description": "Host pid or browser_pid from browser_list."}},
             "required": ["pid"]
         })
     }
@@ -149,7 +173,7 @@ impl AsyncTool for SelectBrowserTool {
             };
             let session = ctx.session_id.to_string();
             match self.0.select(&session, pid as u32).await {
-                Ok(b) => Ok(text_result(call_id, format!("Using {} {} (pid {}).", b.info.name, b.info.version, pid))),
+                Ok(b) => Ok(text_result(call_id, format!("Using {} {} (pid {}).", b.info.name, b.info.version, b.info.pid))),
                 Err(error) => Ok(error_result(call_id, error.to_string())),
             }
         })
@@ -199,10 +223,18 @@ pub fn browser_tools(bridge: Arc<BrowserBridge>, policy: Arc<BrowserPolicy>) -> 
 
 /// Add the browser tools to `registry` when browser control is set up.
 pub fn register(registry: &mut mahcode_core::tool::ToolRegistry) {
-    if !browser_tools_enabled(&mahcode_agent::discovery::mahcode_config_dir()) {
+    register_with_bridge(registry, BrowserBridge::global());
+}
+
+/// Add the browser tools over `bridge` when `bridge.socket_dir()` exists.
+pub fn register_with_bridge(
+    registry: &mut mahcode_core::tool::ToolRegistry,
+    bridge: Arc<BrowserBridge>,
+) {
+    if !bridge.socket_dir().is_dir() {
         return;
     }
-    for tool in browser_tools(BrowserBridge::global(), crate::policy::policy()) {
+    for tool in browser_tools(bridge, crate::policy::policy()) {
         registry.register(tool);
     }
 }

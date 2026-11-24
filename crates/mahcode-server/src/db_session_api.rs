@@ -364,15 +364,44 @@ impl Database {
         status: SessionStatus,
         outcome: &str,
     ) -> Result<(), ServerError> {
+        self.finish_session_run_with_error(id, status, outcome, None)
+    }
+
+    pub fn finish_session_run_with_error(
+        &self,
+        id: &SessionId,
+        status: SessionStatus,
+        outcome: &str,
+        error: Option<&str>,
+    ) -> Result<(), ServerError> {
         let conn = self.lock();
         let changed = conn.execute(
-            "UPDATE sessions SET status = ?1, last_outcome = ?2, updated_at = ?3, status_changed_at = ?3 WHERE id = ?4",
-            params![status_to_string(status), outcome, Utc::now().timestamp_micros(), id.0],
+            "UPDATE sessions SET status = ?1, last_outcome = ?2, last_error = ?3, updated_at = ?4, status_changed_at = ?4 WHERE id = ?5",
+            params![
+                status_to_string(status),
+                outcome,
+                error,
+                Utc::now().timestamp_micros(),
+                id.0
+            ],
         )?;
         if changed == 0 {
             return Err(ServerError::NotFoundSession(id.to_string()));
         }
         Ok(())
+    }
+
+    /// Failure message recorded for the session's most recent failed run, if any.
+    pub fn get_session_last_error(&self, id: &SessionId) -> Result<Option<String>, ServerError> {
+        let conn = self.lock();
+        let error: Option<Option<String>> = conn
+            .query_row(
+                "SELECT last_error FROM sessions WHERE id = ?1",
+                params![id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(error.flatten())
     }
 
     /// Apply optional pin/archive toggles and return the resulting
@@ -462,6 +491,7 @@ impl Database {
                      external_model = NULL,
                      external_synced_at = NULL,
                      last_outcome = NULL,
+                     last_error = NULL,
                      title = NULL,
                      updated_at = ?2
                  WHERE id = ?3",
@@ -474,6 +504,7 @@ impl Database {
                      external_model = NULL,
                      external_synced_at = NULL,
                      last_outcome = NULL,
+                     last_error = NULL,
                      updated_at = ?2
                  WHERE id = ?3",
                 params![new_opencode_session_id, now, id.0],

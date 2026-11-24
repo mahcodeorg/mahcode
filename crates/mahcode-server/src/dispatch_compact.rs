@@ -409,18 +409,9 @@ async fn dispatch_compact_locked(
     }
 
     if let Some(err) = stream_err {
-        let _ = state
-            .db
-            .update_session_status(&session_id, SessionStatus::Faulted);
-        let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
-            session_id,
-            status: SessionStatus::Faulted,
-        });
-        publish_error(
-            &state.event_bus,
-            session_id,
-            format!("compaction failed: {err}"),
-        );
+        let error = format!("compaction failed: {err}");
+        mark_compaction_faulted(&state, session_id, &error);
+        publish_error(&state.event_bus, session_id, error);
         return;
     }
 
@@ -473,12 +464,9 @@ async fn dispatch_compact_locked(
             )
         });
         if let Err(error) = state.db.insert_message_once(&visual_msg) {
-            mark_compaction_faulted(&state, session_id);
-            publish_error(
-                &state.event_bus,
-                session_id,
-                format!("failed to persist compacted summary: {error}"),
-            );
+            let msg = format!("failed to persist compacted summary: {error}");
+            mark_compaction_faulted(&state, session_id, &msg);
+            publish_error(&state.event_bus, session_id, msg);
             return;
         }
         let mut checkpoint_messages = vec![sys_msg];
@@ -486,12 +474,9 @@ async fn dispatch_compact_locked(
             checkpoint_messages.push(continuation);
         }
         if let Err(error) = state.db.insert_checkpoint_messages(&checkpoint_messages) {
-            mark_compaction_faulted(&state, session_id);
-            publish_error(
-                &state.event_bus,
-                session_id,
-                format!("failed to persist compacted checkpoint: {error}"),
-            );
+            let msg = format!("failed to persist compacted checkpoint: {error}");
+            mark_compaction_faulted(&state, session_id, &msg);
+            publish_error(&state.event_bus, session_id, msg);
             return;
         }
 
@@ -599,10 +584,13 @@ fn watchdog_compact_is_current(
         == Some(validation.epoch)
 }
 
-fn mark_compaction_faulted(state: &AppState, session_id: SessionId) {
-    let _ = state
-        .db
-        .finish_session_run(&session_id, SessionStatus::Faulted, "failed");
+fn mark_compaction_faulted(state: &AppState, session_id: SessionId, error: &str) {
+    let _ = state.db.finish_session_run_with_error(
+        &session_id,
+        SessionStatus::Faulted,
+        "failed",
+        Some(error),
+    );
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
         status: SessionStatus::Faulted,

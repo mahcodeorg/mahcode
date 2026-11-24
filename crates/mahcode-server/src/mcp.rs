@@ -289,6 +289,7 @@ fn handle_tools_list() -> Value {
 
     tools.extend(crate::mcp_tools::tools_catalog());
     tools.extend(crate::session_ttl::tools_catalog());
+    tools.extend(crate::browser_pin::tools_catalog());
     tools.extend(crate::mcp_relay_tools::tools_catalog());
     tools.extend(crate::mcp_automation_tools::tools_catalog());
 
@@ -316,7 +317,7 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
         "debug_cancel_subagent" => handle_tool_cancel_subagent(state, &arguments).await,
         "search_sessions" => crate::mcp_tools::handle_search_sessions(state, &arguments),
         "get_session_logs" => crate::mcp_tools::handle_get_session_logs(state, &arguments),
-        "create_session" => crate::mcp_tools::handle_create_session(state, &arguments),
+        "create_session" => crate::mcp_tools::handle_create_session(state, &arguments).await,
         "set_session_ttl" => crate::session_ttl::handle_set_session_ttl(state, &arguments),
         "send_message" => crate::mcp_send_message::handle_send_message(state, &arguments).await,
         "wait_for_session" | "wait_idle" => {
@@ -325,11 +326,14 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
         "get_session_status" => crate::mcp_tools::handle_get_session_status(state, &arguments),
         "get_models" => crate::mcp_tools::handle_get_models(state, &arguments),
         "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
-        other => match crate::mcp_relay_tools::call(state, other, &arguments).await {
+        other => match crate::browser_pin::call(state, other, &arguments).await {
             Some(result) => result,
-            None => match crate::mcp_automation_tools::call(state, other, &arguments) {
+            None => match crate::mcp_relay_tools::call(state, other, &arguments).await {
                 Some(result) => result,
-                None => return Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+                None => match crate::mcp_automation_tools::call(state, other, &arguments) {
+                    Some(result) => result,
+                    None => return Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+                },
             },
         },
     };

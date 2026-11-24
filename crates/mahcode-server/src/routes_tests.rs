@@ -220,6 +220,7 @@ async fn seed_session(router: &Router, project_id: &str, title: &str) -> String 
         agent: "claude".to_string(),
         title: Some(title.to_string()),
         parent_session_id: None,
+        ..Default::default()
     })
     .expect("session payload serializes");
     let body = response_json(router, Method::POST, "/api/sessions", Some(payload)).await;
@@ -331,6 +332,7 @@ async fn session_lifecycle() {
         agent: "claude".to_string(),
         title: Some("first session".to_string()),
         parent_session_id: None,
+        ..Default::default()
     })
     .expect("payload serializes");
 
@@ -509,6 +511,7 @@ async fn session_creation_validates_project_and_parent() {
         agent: "claude".to_string(),
         title: None,
         parent_session_id: None,
+        ..Default::default()
     })
     .expect("payload serializes");
     let status = request_status(
@@ -527,6 +530,7 @@ async fn session_creation_validates_project_and_parent() {
         agent: "claude".to_string(),
         title: None,
         parent_session_id: Some("not-a-uuid".to_string()),
+        ..Default::default()
     })
     .expect("payload serializes");
     let status = request_status(

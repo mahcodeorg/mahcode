@@ -112,14 +112,15 @@ fn sweep_interval_defaults_and_clamps() {
     assert_eq!(sweep_interval_from(Some(" 600 ")), Duration::from_secs(600));
 }
 
-#[test]
-fn create_session_stores_ttl_and_rejects_out_of_range() {
+#[tokio::test]
+async fn create_session_stores_ttl_and_rejects_out_of_range() {
     let h = harness();
     let dir = h.dir.path().to_string_lossy().into_owned();
     let created = crate::mcp_tools::handle_create_session(
         &h.state,
         &args(json!({ "directory": dir, "ttl_seconds": 3600 })),
     )
+    .await
     .unwrap();
     assert_eq!(created["ttl_seconds"], 3600);
     let id: SessionId = serde_json::from_value(created["id"].clone()).unwrap();
@@ -127,6 +128,7 @@ fn create_session_stores_ttl_and_rejects_out_of_range() {
 
     let plain =
         crate::mcp_tools::handle_create_session(&h.state, &args(json!({ "directory": dir })))
+            .await
             .unwrap();
     assert_eq!(plain["ttl_seconds"], Value::Null);
 
@@ -135,6 +137,7 @@ fn create_session_stores_ttl_and_rejects_out_of_range() {
         &h.state,
         &args(json!({ "directory": dir, "ttl_seconds": 60 })),
     )
+    .await
     .unwrap_err();
     assert_eq!(code, crate::mcp::ERR_INVALID_PARAMS);
     assert!(message.contains("ttl_seconds"), "{message}");

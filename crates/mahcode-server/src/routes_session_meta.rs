@@ -79,6 +79,7 @@ pub(crate) async fn delete_session(
         for session_id in &ids {
             todos.remove(session_id);
             cancellations.remove(session_id);
+            crate::browser_pin::clear_session_browser_pin(*session_id);
         }
     }
     for session_id in &ids {

@@ -25,6 +25,7 @@ pub mod host;
 pub mod install;
 pub mod mask;
 pub mod policy;
+pub mod process_info;
 pub mod protocol;
 pub mod save;
 pub mod tools;
@@ -49,6 +50,9 @@ mod mask_tests;
 #[cfg(test)]
 #[path = "policy_tests.rs"]
 mod policy_tests;
+#[cfg(test)]
+#[path = "process_info_tests.rs"]
+mod process_info_tests;
 #[cfg(test)]
 #[path = "protocol_tests.rs"]
 mod protocol_tests;

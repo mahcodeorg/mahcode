@@ -17,19 +17,24 @@ function shortName(session) {
   return session === "default" || session === "doctor" ? "mahcode" : `mahcode ${session.slice(0, 6)}`;
 }
 
-/** The session's live group record, or null when it was closed. */
+/** The session's live group record, adopting a pre-made matching group when present. */
 export async function sessionGroup(session) {
   const groups = await load();
   const record = groups[session];
-  if (!record) return null;
-  try {
-    await chrome.tabGroups.get(record.groupId);
-    return record;
-  } catch {
-    delete groups[session];
-    await save(groups);
-    return null;
+  if (record) {
+    try {
+      await chrome.tabGroups.get(record.groupId);
+      return record;
+    } catch {
+      delete groups[session];
+      await save(groups);
+    }
   }
+  const adopted = await adoptGroup(session);
+  if (!adopted) return null;
+  groups[session] = adopted;
+  await save(groups);
+  return adopted;
 }
 
 /** The session whose tab group holds `tab`, or null. */
@@ -41,12 +46,15 @@ export async function sessionForTab(tab) {
 
 /**
  * A group left over from an earlier extension run (chrome.storage.session
- * is cleared on reload/restart), found by its title, or null.
+ * is cleared on reload/restart) or pre-created externally (e.g. a bot putting
+ * a tab into a group titled `mahcode <first 6 chars of session id>`), or null.
  */
 async function adoptGroup(session) {
+  if (!chrome.tabGroups || typeof chrome.tabGroups.query !== "function") return null;
   const [group] = await chrome.tabGroups.query({ title: shortName(session) });
   if (!group) return null;
-  const [tab] = await chrome.tabs.query({ groupId: group.id });
+  const tabs = await chrome.tabs.query({ groupId: group.id });
+  const tab = tabs.find((t) => t.active) || tabs[0];
   if (!tab) return null;
   return { groupId: group.id, windowId: group.windowId, activeTabId: tab.id };
 }

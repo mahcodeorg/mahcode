@@ -19,5 +19,8 @@ tracing = { workspace = true }
 rust-embed = { workspace = true }
 regex = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = { workspace = true }

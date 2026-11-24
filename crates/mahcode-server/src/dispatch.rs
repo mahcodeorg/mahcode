@@ -519,7 +519,7 @@ pub(crate) async fn dispatch_turn_locked(
     tools.register(Arc::clone(&mcp_status_tool));
     register_web_tools(&mut tools, Arc::clone(&state.web_provider));
     #[cfg(all(unix, feature = "browser"))]
-    mahcode_browser::tools::register(&mut tools);
+    mahcode_browser::tools::register_with_bridge(&mut tools, crate::browser_pin::current_bridge());
     if session_record.parent_session_id.is_none() {
         tools.register(Arc::new(crate::automation_tool::AutomationsTool::new(state.clone())));
     }
@@ -576,7 +576,7 @@ pub(crate) async fn dispatch_turn_locked(
         reg.register(Arc::clone(&mcp_status_tool));
         register_web_tools(&mut reg, Arc::clone(&state.web_provider));
         #[cfg(all(unix, feature = "browser"))]
-        mahcode_browser::tools::register(&mut reg);
+        mahcode_browser::tools::register_with_bridge(&mut reg, crate::browser_pin::current_bridge());
         reg
     };
 
@@ -971,7 +971,7 @@ pub(crate) async fn dispatch_answer_question_locked(
 }
 
 fn fault_turn(state: &AppState, session_id: SessionId, message: String) {
-    let _ = state.db.finish_session_run(&session_id, SessionStatus::Faulted, "failed");
+    let _ = state.db.finish_session_run_with_error(&session_id, SessionStatus::Faulted, "failed", Some(&message));
     let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
         session_id,
         status: SessionStatus::Faulted,

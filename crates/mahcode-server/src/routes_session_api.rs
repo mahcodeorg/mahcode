@@ -35,6 +35,8 @@ pub struct CreateSessionRequest {
     pub model: Option<String>,
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default)]
+    pub browser: Option<crate::browser_pin::BrowserPinRequest>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -105,6 +107,8 @@ pub struct SessionStatusReport {
     pub last_run_at: Option<DateTime<Utc>>,
     /// Most recent non-empty assistant response in the main session.
     pub result: Option<String>,
+    /// Failure message from the most recent failed run (e.g. provider 429 / quota error).
+    pub error: Option<String>,
     /// Outstanding structured question that requires an explicit answer.
     pub question: Option<PendingQuestion>,
 }
@@ -159,6 +163,10 @@ pub async fn create_session(
         .is_some_and(|model| !model.trim().is_empty());
     let model = resolve_requested_model(&state, payload.model.as_deref())?;
     let directory = resolve_directory(payload.directory.as_deref())?;
+    let validated_browser = match payload.browser.as_ref() {
+        Some(pin) => Some(crate::browser_pin::validate_pin(pin).await?),
+        None => None,
+    };
     let project = get_or_create_project(&state, &directory)?;
     let mut session = Session::new(
         payload.agent.as_deref().unwrap_or("Code"),
@@ -167,6 +175,9 @@ pub async fn create_session(
     );
     session.status = SessionStatus::Idle;
     state.db.insert_session(&session)?;
+    if let Some(pin) = validated_browser.as_ref() {
+        crate::browser_pin::apply_pin(session.id, pin);
+    }
     if explicitly_selected_model {
         state
             .db

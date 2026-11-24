@@ -309,7 +309,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .merge(crate::routes_relay::relay_routes())
         .merge(crate::routes_automations::automation_routes())
         .merge(crate::routes_processes::process_routes())
-        .merge(crate::routes_terminals::terminal_routes());
+        .merge(crate::routes_terminals::terminal_routes())
+        .merge(crate::browser_pin::browser_routes());
     if web_ui {
         router.fallback(static_handler).with_state(state)
     } else {
@@ -518,12 +519,19 @@ async fn create_session(
             None => None,
         };
 
+    let validated_browser = match payload.browser.as_ref() {
+        Some(pin) => Some(crate::browser_pin::validate_pin(pin).await?),
+        None => None,
+    };
     let mut session = Session::new(&payload.agent, &payload.project_id, parent_session_id);
     // Creating a session only allocates an empty conversation. No model turn
     // has started yet, so clients must not render it as actively thinking.
     session.status = SessionStatus::Idle;
     session.title = payload.title;
     state.db.insert_session(&session)?;
+    if let Some(pin) = validated_browser.as_ref() {
+        crate::browser_pin::apply_pin(session.id, pin);
+    }
     let record = state
         .db
         .get_session(&session.id)?
@@ -544,6 +552,8 @@ pub struct CreateSessionRequest {
     pub title: Option<String>,
     #[serde(default)]
     pub parent_session_id: Option<String>,
+    #[serde(default)]
+    pub browser: Option<crate::browser_pin::BrowserPinRequest>,
 }
 
 /// `GET /api/sessions/:id` — get a session by id.

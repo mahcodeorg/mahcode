@@ -296,11 +296,19 @@ fn tools_list() {
         .get("tools")
         .and_then(Value::as_array)
         .expect("tools is an array");
-    assert_eq!(tools.len(), 23);
+    #[cfg(all(unix, feature = "browser"))]
+    let expected_tool_count = 25;
+    #[cfg(not(all(unix, feature = "browser")))]
+    let expected_tool_count = 23;
+    assert_eq!(tools.len(), expected_tool_count);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|t| t.get("name").and_then(Value::as_str))
         .collect();
+    #[cfg(all(unix, feature = "browser"))]
+    for browser_tool in ["list_browsers", "pin_browser"] {
+        assert!(names.contains(&browser_tool), "{browser_tool}");
+    }
     for relay_tool in ["relay_status", "relay_list_devices", "relay_revoke_device"] {
         assert!(names.contains(&relay_tool), "{relay_tool}");
     }

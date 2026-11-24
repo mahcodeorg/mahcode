@@ -63,7 +63,8 @@ pub fn tools_catalog() -> Vec<Value> {
                     "title": { "type": "string", "description": "Optional title for the session." },
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
-                    "ttl_seconds": crate::session_ttl::create_session_ttl_schema()
+                    "ttl_seconds": crate::session_ttl::create_session_ttl_schema(),
+                    "browser": crate::browser_pin::create_session_browser_schema()
                 },
                 "required": []
             }
@@ -75,7 +76,7 @@ pub fn tools_catalog() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "wait_for_session",
-            "description": "Block until the session's agent stops working, then return. This is the correct way to wait for a turn: make ONE call with a long timeout (e.g. timeout_seconds=600) instead of polling get_session_status in a loop. The call returns immediately once the session is idle/completed or the agent asks a question (see `question`), with the final status, latest assistant result, and agents. Server-side it is event-driven, so a long wait costs nothing. If `timed_out` is true the agent is still working: call wait_for_session again. Timeout defaults to 60s, max 600s.",
+            "description": "Block until the session's agent stops working, then return. This is the correct way to wait for a turn: make ONE call with a long timeout (e.g. timeout_seconds=600) instead of polling get_session_status in a loop. The call returns immediately once the session is idle/completed/failed or the agent asks a question (see `question`), with the final status, latest assistant result (`latest_result`), failure message (`error`, populated when `status == \"failed\"`), and agents. Server-side it is event-driven, so a long wait costs nothing. If `timed_out` is true the agent is still working: call wait_for_session again. Timeout defaults to 60s, max 600s.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -370,12 +371,22 @@ pub fn handle_get_session_logs(
     }))
 }
 
-pub fn handle_create_session(
+pub async fn handle_create_session(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
 ) -> Result<Value, MethodError> {
     let ttl_seconds = crate::session_ttl::parse_ttl(arguments.get("ttl_seconds"))
         .map_err(|e| (ERR_INVALID_PARAMS, e, None))?;
+    let validated_browser = match arguments.get("browser") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let pin = crate::browser_pin::parse_browser_arg(value)?;
+            let validated = crate::browser_pin::validate_pin(&pin)
+                .await
+                .map_err(|e| (ERR_INVALID_PARAMS, e.to_string(), None))?;
+            Some(validated)
+        }
+    };
     let dir_arg = arguments.get("directory").and_then(Value::as_str);
     let directory = match dir_arg {
         Some(d) if !d.trim().is_empty() => {
@@ -425,7 +436,16 @@ pub fn handle_create_session(
     )
     .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to create session: {e}"), None))?;
 
-    Ok(serde_json::to_value(record).unwrap_or_default())
+    let mut out = serde_json::to_value(&record).unwrap_or_default();
+    if let Some(validated) = validated_browser {
+        crate::browser_pin::apply_pin(record.id, &validated);
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("browser_pin".into(), serde_json::to_value(&validated.pin).unwrap_or_default());
+            obj.insert("browser".into(), validated.browser);
+        }
+    }
+
+    Ok(out)
 }
 
 pub async fn wait_session_until_idle(
@@ -450,6 +470,7 @@ pub async fn wait_session_until_idle(
                 "processing": report.processing,
                 "timed_out": false,
                 "latest_result": report.result,
+                "error": report.error,
                 "question": report.question,
                 "agents": report.agents,
             }));
@@ -463,6 +484,7 @@ pub async fn wait_session_until_idle(
                 "processing": report.processing,
                 "timed_out": true,
                 "latest_result": report.result,
+                "error": report.error,
                 "question": report.question,
                 "agents": report.agents,
             }));
@@ -567,6 +589,17 @@ pub fn handle_get_session_status(
         })
         .collect();
 
+    let last_error = if session.status == SessionStatus::Faulted
+        || session.last_outcome.as_deref() == Some("failed")
+    {
+        state
+            .db
+            .get_session_last_error(&session_id)
+            .map_err(|e| (ERR_INTERNAL_ERROR, e.to_string(), None))?
+    } else {
+        None
+    };
+
     Ok(serde_json::json!({
         "session": session,
         "status": session.status,
@@ -574,6 +607,7 @@ pub fn handle_get_session_status(
         "subagent_count": subagents.len(),
         "subagents": subagents,
         "latest_result": activity.latest_result,
+        "error": last_error,
         "ttl_seconds": session.ttl_seconds,
         "expires_at": crate::session_ttl::expires_at(state, &session_id, session.ttl_seconds)
     }))

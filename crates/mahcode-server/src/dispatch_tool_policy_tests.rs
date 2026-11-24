@@ -25,10 +25,12 @@ fn workspace(frontmatter: Option<&str>) -> TempDir {
     workspace
 }
 
-fn session(state: &AppState, workspace: &Path) -> SessionId {
+async fn session(state: &AppState, workspace: &Path) -> SessionId {
     let args =
         json!({ "directory": workspace, "agent": PROFILE, "title": "Tool policy regression" });
-    let record = crate::mcp_tools::handle_create_session(state, args.as_object().unwrap()).unwrap();
+    let record = crate::mcp_tools::handle_create_session(state, args.as_object().unwrap())
+        .await
+        .unwrap();
     serde_json::from_value(record["id"].clone()).unwrap()
 }
 
@@ -50,7 +52,7 @@ fn advertised_tools(provider: &ScriptedProvider) -> BTreeSet<String> {
 async fn dispatch_and_collect_tools(frontmatter: Option<&str>) -> BTreeSet<String> {
     let workspace = workspace(frontmatter);
     let (mut state, _) = test_state();
-    let session_id = session(&state, workspace.path());
+    let session_id = session(&state, workspace.path()).await;
     let provider = Arc::new(ScriptedProvider::new(vec![text_response()]));
     state.provider = Some(provider.clone());
 
@@ -88,7 +90,7 @@ async fn top_level_missing_profile_or_tools_key_preserves_default_tools() {
 async fn top_level_empty_allowlist_rejects_unadvertised_tool_calls() {
     let workspace = workspace(Some("tools: []\n"));
     let (mut state, _) = test_state();
-    let session_id = session(&state, workspace.path());
+    let session_id = session(&state, workspace.path()).await;
     let provider = Arc::new(ScriptedProvider::new(vec![
         vec![
             StreamChunk::ToolCall(ToolCallDelta {
@@ -132,7 +134,7 @@ async fn top_level_invalid_allowlist_fails_closed() {
     let workspace = workspace(Some("tools: [unregistered-tool]\n"));
     let (mut state, bus) = test_state();
     let mut events = bus.subscribe();
-    let session_id = session(&state, workspace.path());
+    let session_id = session(&state, workspace.path()).await;
     let provider = Arc::new(ScriptedProvider::new(vec![text_response()]));
     state.provider = Some(provider.clone());
 

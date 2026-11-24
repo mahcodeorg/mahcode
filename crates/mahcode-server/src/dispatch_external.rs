@@ -333,12 +333,10 @@ pub(crate) async fn run_external_turn(
         Err(err) => {
             let bin_name = engine.binary_name();
             tracing::error!(%session_id, error = %err, binary = %bin_name, "failed to spawn external engine");
-            set_status(&state, session_id, SessionStatus::Faulted, Some("spawn_failed"));
-            crate::dispatch::publish_error(
-                &state.event_bus,
-                session_id,
-                format!("failed to start external agent '{bin_name}': {err}. Make sure '{bin_name}' is installed in your PATH."),
-            );
+            let error = format!("failed to start external agent '{bin_name}': {err}. Make sure '{bin_name}' is installed in your PATH.");
+            let _ = state.db.finish_session_run_with_error(&session_id, SessionStatus::Faulted, "spawn_failed", Some(&error));
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status: SessionStatus::Faulted });
+            crate::dispatch::publish_error(&state.event_bus, session_id, error);
             clean_up_active_controls(&state, session_id);
             return;
         }
@@ -446,7 +444,16 @@ pub(crate) async fn run_external_turn(
         let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
     }
     let (status, outcome) = if succeeded { (SessionStatus::Idle, "completed") } else { (SessionStatus::Faulted, "failed") };
-    set_status(&state, session_id, status, Some(outcome));
+    if succeeded {
+        set_status(&state, session_id, status, Some(outcome));
+    } else {
+        let error = turn
+            .last_error
+            .clone()
+            .unwrap_or_else(|| format!("{} exited without completing the turn", engine.display_name()));
+        let _ = state.db.finish_session_run_with_error(&session_id, status, outcome, Some(&error));
+        let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged { session_id, status });
+    }
     tracing::info!(%session_id, duration_ms = elapsed_ms(start_time), outcome, "external engine turn finished");
     clean_up_active_controls(&state, session_id);
 

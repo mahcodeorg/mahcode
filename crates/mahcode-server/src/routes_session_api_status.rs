@@ -71,6 +71,11 @@ pub(super) fn build_status_report(
         .count();
     let main_active = usize::from(main_dispatching || session.status == SessionStatus::Running);
     let root_id = session.id;
+    let error = if status == "failed" {
+        state.db.get_session_last_error(&root_id)?
+    } else {
+        None
+    };
     Ok(SessionStatusReport {
         session,
         status,
@@ -98,6 +103,7 @@ pub(super) fn build_status_report(
         },
         last_run_at,
         result: activity.latest_result,
+        error,
         question: pending_question,
     })
 }

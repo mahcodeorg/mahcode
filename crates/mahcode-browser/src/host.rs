@@ -25,6 +25,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Mutex, mpsc};
 use tracing::{debug, warn};
 
+use crate::process_info::{ParentBrowserInfo, detect_parent_browser};
 use crate::protocol::{BrowserInfo, MAX_FROM_EXTENSION, MAX_TO_EXTENSION, read_frame, write_frame};
 
 /// Cancels the running turn of a session; called when the user presses Stop
@@ -74,11 +75,39 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let pid = std::process::id();
+    run_host_with_identity(
+        stdin,
+        stdout,
+        socket_dir,
+        std::process::id(),
+        detect_parent_browser(),
+        on_stop,
+    )
+    .await
+}
+
+/// Like [`run_host`], with explicit host/parent identity (for multi-browser tests).
+pub async fn run_host_with_identity<R, W>(
+    stdin: R,
+    stdout: W,
+    socket_dir: &Path,
+    pid: u32,
+    parent: ParentBrowserInfo,
+    on_stop: StopHandler,
+) -> std::io::Result<()>
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
     let path = socket_path(socket_dir, pid);
     let listener = bind_private(socket_dir, &path)?;
     let state = Arc::new(Mutex::new(HostState {
-        info: BrowserInfo { pid, ..BrowserInfo::default() },
+        info: BrowserInfo {
+            pid,
+            browser_pid: parent.browser_pid,
+            user_data_dir: parent.user_data_dir,
+            ..BrowserInfo::default()
+        },
         ..HostState::default()
     }));
 
@@ -129,8 +158,12 @@ async fn read_from_extension<R: AsyncRead + Unpin>(
         if message.get("type").and_then(Value::as_str) == Some("hello") {
             let mut state = state.lock().await;
             let pid = state.info.pid;
+            let browser_pid = state.info.browser_pid;
+            let user_data_dir = state.info.user_data_dir.clone();
             state.info = serde_json::from_value(message).unwrap_or_default();
             state.info.pid = pid;
+            state.info.browser_pid = browser_pid;
+            state.info.user_data_dir = user_data_dir;
             debug!(browser = %state.info.name, "browser host: extension connected");
             continue;
         }

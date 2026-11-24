@@ -121,8 +121,13 @@ Parameters match Claude in Chrome; names carry a `browser_` prefix.
 
 Behaviour:
 
-- Each mahcode session gets its own purple tab group (`mahcode <session>`); tools act only on
-  tabs in that group. `navigate` and `tabs_create` create the group when missing.
+- Each mahcode session gets its own purple tab group (`mahcode <session>` — specifically
+  `mahcode <first 6 chars of the session UUID>`, e.g. `mahcode cb4dc9`). Tools act only on
+  tabs in that group. `navigate` and `tabs_create` create the group when missing. If a
+  matching group already exists in the browser (for example after an extension reload, or
+  pre-created externally by an automation bot before the first turn), the extension adopts it
+  automatically on the first tool call — no pre-populated `chrome.storage.session` entry is
+  needed.
 - Screenshots are JPEG in CSS pixels (long edge ≤ 1568); click coordinates use the same
   pixels. They reach the model as image attachments (`ToolResult.images`); only the newest
   three image-bearing results are resent in later requests.
@@ -136,6 +141,63 @@ Behaviour:
 - Token-like values are masked in every tool result (see [Masking](#masking)).
 - No built-in domain blocklist; set your own under [`[browser]`](#configuration-browser).
   Browser pages (`chrome://`, the Web Store) cannot be automated.
+
+## Pinning a session to a specific browser
+
+When more than one Chromium instance is connected to the daemon — for example, your everyday
+Chrome alongside a separate Playwright-launched Chromium window with its own
+`--user-data-dir` — an external orchestrator can pin a session to one browser **before the
+first turn**, so the model cannot choose or switch browsers.
+
+### How browsers are identified
+
+Each native-messaging host reports:
+
+- `pid`: the native-messaging host process ID.
+- `browser_pid`: the parent Chrome/Chromium main process ID (the host's `ppid`).
+- `user_data_dir`: the canonicalized `--user-data-dir` path from the parent browser's command
+  line (omitted when Chrome was launched without an explicit `--user-data-dir`).
+
+Inspect connected browsers externally with `GET /api/browsers` (or `GET /api/v1/browsers`) or
+the MCP tool `list_browsers`. Inside a session, `browser_list` and `mahcode browser doctor`
+also display `browser_pid` and `user_data_dir`.
+
+### Pinning APIs
+
+Pass a selector with at least one of `pid`, `browser_pid`, or `user_data_dir` (when multiple
+fields are supplied, all must match; `user_data_dir` is canonicalized on both sides so macOS
+symlinks such as `/tmp` → `/private/tmp` match):
+
+- **At session creation:**
+  - MCP `create_session`: optional `browser` object (`{ "user_data_dir": "/path/to/profile" }`
+    or `{ "browser_pid": 33509 }` or `{ "pid": 46955 }`).
+  - REST `POST /api/v1/sessions` or `POST /api/sessions`: same optional `browser` object.
+- **After creation (before the first turn):**
+  - MCP `pin_browser`: `{ "session_id": "<uuid>", "user_data_dir": "...", "browser_pid": ..., "pid": ... }`.
+  - REST `POST /api/sessions/{id}/browser` or `POST /api/v1/sessions/{id}/browser`: body
+    `{ "user_data_dir": "...", "browser_pid": ..., "pid": ... }`.
+
+### Guarantees
+
+- **Model cannot override:** while a session has an external pin, `browser_select` is refused
+  with an error and cannot switch the session to another browser.
+- **Fail closed (no fallback):** if the pinned browser disconnects or exits, every browser
+  tool call fails with `pinned browser (...) is not connected` — it never falls back to the
+  newest connected browser.
+- **Survives MV3 host reconnects:** pinning by `browser_pid` or `user_data_dir` keeps matching
+  even if Chrome restarts the extension's native-messaging host (which changes host `pid`).
+
+### Handing a pre-made tab group to a session
+
+To hand an already-open tab to a pinned session:
+
+1. Create the session (getting its UUID `<session_id>`) and pin it to the bot's Chromium.
+2. In that Chromium instance, place the target tab in a tab group titled exactly
+   `mahcode <first 6 chars of session_id>` (for example, `mahcode cb4dc9` for
+   `cb4dc982-...`). No extension storage writes are required.
+3. On the first browser tool call (`browser_tabs_context`, `browser_read_page`,
+   `browser_computer`, etc.), the extension finds the group by title, records it in
+   `chrome.storage.session`, prefers the group's active tab, and operates only inside it.
 
 ## Stopping the agent
 

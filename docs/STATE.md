@@ -532,3 +532,15 @@ Every completed unit must pass before commit:
 - The runner requires registry membership for interactive `question` calls. Unknown allowlist entries and external CLI turns with explicit allowlists fail closed.
 - Five regression tests cover MCP-created sessions, including attempts to call unlisted `write` and `question` tools. Updated the README Agent Profiles section.
 - Workspace check, tests and strict Clippy passed. The build script can skip macOS bundle refresh to avoid reloading a running service during installation.
+
+## 2026-11-24 — External browser pinning and wait error reporting
+
+- **Browser identity & pinning (`mahcode-browser`, `mahcode-server`, `mahcode-cli`):**
+  - `process_info.rs` inspects the native host's parent process (`browser_pid` via `ppid`, `user_data_dir` from macOS `KERN_PROCARGS2` / Linux `/proc/<ppid>/cmdline` `--user-data-dir`, canonicalized). `BrowserInfo` exposes `pid`, `browser_pid`, and `user_data_dir` across `browser_list`, `mahcode browser doctor`, REST `GET /api/browsers` (`GET /api/v1/browsers`), and MCP `list_browsers`.
+  - External pinning via `create_session` (`browser: { pid?, browser_pid?, user_data_dir? }` on MCP, `POST /api/v1/sessions`, and `POST /api/sessions`), MCP `pin_browser`, and REST `POST /api/sessions/{id}/browser` (`POST /api/v1/sessions/{id}/browser`). Once pinned, `browser_select` is refused and disconnects fail closed (`PinnedBrowserDisconnected`) without falling back to the newest browser; pinning by `browser_pid` or `user_data_dir` survives native-host reconnects.
+  - `extension/lib/tabs.js` (manifest `0.2.2`): `sessionGroup` now adopts an existing tab group titled `mahcode <first 6 chars of session id>` (preferring its active tab) without prior `chrome.storage.session` entries, so pre-made groups work immediately on `browser_tabs_context` (even with `createIfEmpty: false`) and direct tab tools.
+- **Wait failure text (`mahcode-server`):**
+  - Persisted `sessions.last_error` (cleared when a new turn starts or finishes cleanly) across native `fault_turn`, external engine failures, and compaction faults.
+  - `wait_for_session` / `wait_idle`, `get_session_status`, and REST `GET /api/v1/sessions/{id}/wait` (via `SessionStatusReport.error`) now include `error` with the `ErrorOccurred` failure message (e.g. HTTP 429 / quota limit) when `status == "failed"`.
+- **Docs & tests:** added `process_info_tests.rs`, expanded `bridge_tests.rs` and `extension-tests/tabs.test.mjs`, added `browser_pin_tests.rs` and `wait_error_tests.rs`, updated `docs/guides/browser.md` and `docs/mcp-interoperability.md`.
+- **Gates:** `cargo check` and `cargo clippy --workspace --all-targets -- -D warnings` clean both with and without `mahcode-cli/browser`; `cargo test --workspace` **2,245 passed / 1 ignored** with `browser`, **2,240 passed / 1 ignored** without; `./scripts/test-browser-extension.sh` **55/55 passed**; largest `.rs` file **999 lines**.

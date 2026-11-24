@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubChrome } from "./helpers.mjs";
-import { createGroup, describeTabs, sessionForTab, sessionGroup } from "../extension/lib/tabs.js";
+import { createGroup, describeTabs, resolveTab, sessionForTab, sessionGroup } from "../extension/lib/tabs.js";
 
 test("describeTabs marks the active tab", () => {
   assert.equal(describeTabs([], 1), "The tab group is empty.");
@@ -90,4 +90,26 @@ test("createGroup adopts a group left from an earlier extension run", async () =
   assert.deepEqual(calls, []);
   assert.deepEqual(record, { groupId: 5, windowId: 7, activeTabId: 11 });
   assert.deepEqual(store["mahcode-groups"][SESSION], record);
+});
+
+test("sessionGroup and resolveTab adopt a pre-made group without prior storage", async () => {
+  const { store, calls } = stubWindows({
+    groups: [{ id: 8, title: "mahcode cb4dc9", windowId: 7 }],
+    groupTabs: { 8: [{ id: 21, active: false }, { id: 22, active: true }] },
+  });
+  // chrome.storage.session has no entry for SESSION yet.
+  assert.equal(store["mahcode-groups"][SESSION], undefined);
+  const record = await sessionGroup(SESSION);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(record, { groupId: 8, windowId: 7, activeTabId: 22 });
+  assert.deepEqual(store["mahcode-groups"][SESSION], record);
+
+  // Direct tool calls (resolveTab with create: false) immediately work on the pre-made group.
+  const { store: store2 } = stubWindows({
+    groups: [{ id: 9, title: "mahcode cb4dc9", windowId: 7 }],
+    groupTabs: { 9: [{ id: 31, url: "https://jobs.example/apply" }] },
+  });
+  const tab = await resolveTab(SESSION, undefined, { create: false });
+  assert.equal(tab.id, 31);
+  assert.deepEqual(store2["mahcode-groups"][SESSION], { groupId: 9, windowId: 7, activeTabId: 31 });
 });

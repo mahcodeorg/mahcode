@@ -81,6 +81,8 @@ pub struct TurnState {
     pub call_ns: String,
     /// Silence that stops running children ([`CHILD_STALL_LIMIT`]).
     pub child_stall_limit: Duration,
+    /// Last non-success result text reported by the engine, if any.
+    pub last_error: Option<String>,
 }
 
 impl TurnState {
@@ -112,6 +114,7 @@ impl TurnState {
             prev_agy_cumulative_usage: None,
             call_ns: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
             child_stall_limit: CHILD_STALL_LIMIT,
+            last_error: None,
         }
     }
 
@@ -418,6 +421,9 @@ impl TurnState {
                     });
                 }
                 self.turn_succeeded |= status == "SUCCESS";
+                if status != "SUCCESS" && !response.trim().is_empty() {
+                    self.last_error = Some(response.clone());
+                }
                 self.accum.flush(state, session_id);
                 if self.engine == ExternalEngineKind::Antigravity {
                     apply_task_messages(&state.processes, session_id, &response);

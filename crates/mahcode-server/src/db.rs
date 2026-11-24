@@ -681,7 +681,8 @@ impl Database {
         let conn = self.lock();
         let changed = conn.execute(
             "UPDATE sessions SET status = ?1, updated_at = ?2, status_changed_at = ?2,
-                last_outcome = CASE WHEN ?1 = 'running' THEN NULL ELSE last_outcome END
+                last_outcome = CASE WHEN ?1 = 'running' THEN NULL ELSE last_outcome END,
+                last_error = CASE WHEN ?1 = 'running' THEN NULL ELSE last_error END
              WHERE id = ?3",
             params![
                 status_to_string(status),

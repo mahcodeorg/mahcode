@@ -84,6 +84,12 @@ pub struct BrowserInfo {
     /// Host process id (filled by the host).
     #[serde(default)]
     pub pid: u32,
+    /// Parent browser process id (Chrome main process, filled by the host).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_pid: Option<u32>,
+    /// Chrome `--user-data-dir` profile directory, when present on the parent browser argv.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_data_dir: Option<String>,
 }
 
 /// A tool call routed to the extension.
