@@ -1,6 +1,6 @@
 [package]
 name = "mahcode-tools"
-description = "Standard OpenCode-equivalent tooling suite for mahcode"
+description = "Standard tooling suite for mahcode"
 edition = "2024"
 rust-version = "1.85"
 version = "0.1.0"

@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `grep` tool.
+//! `grep` tool.
 //!
 //! Searches files in the workspace for a regular expression, respecting
 //! `.gitignore`, and returns matching lines with file paths and line
@@ -60,7 +60,7 @@ struct SearchOutcome {
 // GrepTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `grep` tool.
+/// `grep` tool.
 ///
 /// Searches workspace files for `pattern`, reporting
 /// `<path>:<line>: <text>` for every matching line. Binary and unreadable

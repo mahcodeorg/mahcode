@@ -7,7 +7,7 @@
 //! intentionally dependency-lean and defines only the shared contracts that
 //! every other crate consumes:
 //!
-//! - `mahcode-tools`   – OpenCode-equivalent tool implementations
+//! - `mahcode-tools`   – standard tool implementations
 //! - `mahcode-agent`   – session runner loop and subagent manager
 //! - `mahcode-provider`– unified LLM client with SSE streaming
 //! - `mahcode-server`  – Axum daemon, SQLite persistence, embedded MCP server

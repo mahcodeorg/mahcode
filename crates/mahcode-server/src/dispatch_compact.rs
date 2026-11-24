@@ -1,4 +1,4 @@
-//! OpenCode-style context compaction turn dispatcher for `mahcode-server`.
+//! Context compaction turn dispatcher for `mahcode-server`.
 //!
 //! [`dispatch_compact`] handles [`ClientCommand::Compact`](crate::ws::ClientCommand::Compact)
 //! (triggered by `/compact` in the TUI): it streams reasoning (`ThinkingDelta`)
@@ -53,7 +53,7 @@ async fn wait_for_watchdog_compact_change(
     }
 }
 
-/// Execute an OpenCode-style context compaction turn triggered by `/compact`.
+/// Execute a context compaction turn triggered by `/compact`.
 ///
 /// Streams reasoning (`ThinkingDelta`) and the synthesized compaction summary
 /// (`TokenDelta`) live to the TUI, persists the visual assistant summary and

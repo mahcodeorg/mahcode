@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `shell` tool.
+//! `shell` tool.
 //!
 //! Executes a shell command inside the caller's workspace directory,
 //! captures stdout and stderr, supports model-chosen timeouts, and guards
@@ -57,7 +57,7 @@ const DESCRIPTION: &str = "Executes a command with `sh -c` in the workspace dire
 // ShellTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `shell` tool.
+/// `shell` tool.
 ///
 /// Executes `command` with `sh -c` inside the tool context's workspace
 /// directory, capturing stdout and stderr. Combined output is truncated at

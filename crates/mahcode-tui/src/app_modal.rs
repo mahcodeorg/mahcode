@@ -606,7 +606,7 @@ pub(crate) fn refresh_models(app: &mut App) {
     app.pending_provider_refresh = true;
 }
 
-/// Triggers an OpenCode-style context compaction turn on the daemon for the
+/// Triggers a context compaction turn on the daemon for the
 /// active session: sets the session running so the thinking indicator and
 /// streamed summary appear in the transcript.
 pub(crate) fn trigger_compaction(app: &mut App, ws_sender: &crate::TuiWsSender) {

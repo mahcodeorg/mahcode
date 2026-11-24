@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `patch` tool.
+//! `patch` tool.
 //!
 //! Applies a unified diff patch to a file inside the caller's workspace
 //! directory. Each hunk is applied sequentially in the order it appears in
@@ -30,7 +30,7 @@ pub struct PatchArgs {
 // PatchTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `patch` tool.
+/// `patch` tool.
 ///
 /// Applies a unified diff to `path`, resolved relative to the tool
 /// context's workspace directory. Paths that escape the workspace are

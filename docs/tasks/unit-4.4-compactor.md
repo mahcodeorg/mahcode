@@ -1,7 +1,7 @@
 # Task: Implement Unit 4.4 — Context Compactor & Checkpoint Engine
 
 ## Objective
-Implement context compaction in `crates/mahcode-agent/src/compactor.rs` and its sibling tests in `crates/mahcode-agent/src/compactor_tests.rs`. This provides OpenCode-style buffer-based auto-compaction and manual `/compact` invocation. When context exceeds the token threshold or when manually requested, older conversation turns are synthesized into a structured `<conversation-checkpoint>` while preserving recent messages verbatim.
+Implement context compaction in `crates/mahcode-agent/src/compactor.rs` and its sibling tests in `crates/mahcode-agent/src/compactor_tests.rs`. This provides buffer-based auto-compaction and manual `/compact` invocation. When context exceeds the token threshold or when manually requested, older conversation turns are synthesized into a structured `<conversation-checkpoint>` while preserving recent messages verbatim.
 
 ## Scope of Work
 

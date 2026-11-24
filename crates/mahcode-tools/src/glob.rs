@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `glob` tool.
+//! `glob` tool.
 //!
 //! Finds files matching a glob pattern inside the workspace, respecting
 //! `.gitignore` while keeping `.mc` configuration discoverable, and returns
@@ -39,7 +39,7 @@ const CANCEL_POLL_INTERVAL: usize = 64;
 // GlobTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `glob` tool.
+/// `glob` tool.
 ///
 /// Walks the workspace directory (respecting `.gitignore` outside `.mc`) and
 /// returns matching file paths sorted alphabetically.

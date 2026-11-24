@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `todo` tool.
+//! `todo` tool.
 //!
 //! Maintains a structured checklist of tasks for the session. Tracks title,
 //! status (pending, in_progress, completed, cancelled), and formats markdown
@@ -169,7 +169,7 @@ impl TodoStore {
 // TodoTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `todo` tool.
+/// `todo` tool.
 ///
 /// Maintains a structured checklist of tasks for the session. Tracks title,
 /// status (pending, in_progress, completed, cancelled), and formats markdown

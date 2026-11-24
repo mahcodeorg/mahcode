@@ -60,7 +60,7 @@ pub(crate) use history::load_session_history;
 /// 3. Mark the session `Running` and emit [`SystemEvent::SessionStatusChanged`].
 /// 4. Register a [`CancellationToken`] in [`AppState::active_cancellations`] so
 ///    the turn (or the WebSocket `cancel` command) can abort it.
-/// 5. Set up the OpenCode-equivalent tool registry and resolve the provider.
+/// 5. Set up the standard tool registry and resolve the provider.
 /// 6. Assemble context from the message history and run
 ///    [`SessionRunner::run_turn`]. The runner streams `ThinkingDelta`,
 ///    `TokenDelta`, `ToolStarted`, and `ToolCompleted` events to the event bus,

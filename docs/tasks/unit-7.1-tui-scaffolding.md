@@ -4,7 +4,7 @@
 Establish `crates/mahcode-tui` as the 6th focused crate in the `mahcode` workspace, providing:
 1. Terminal event loop with Crossterm event polling (keys, mouse, resize, tick) and clean shutdown.
 2. RAII `TerminalGuard` entering raw mode, alternate screen, and ensuring cleanup on Drop or error.
-3. OpenCode-inspired terminal dark theme (`TuiTheme`) with semantic palette and Style helpers.
+3. Terminal dark theme (`TuiTheme`) with semantic palette and Style helpers.
 4. Clean crate exports and comprehensive sibling unit tests.
 
 ## Files to Create/Modify

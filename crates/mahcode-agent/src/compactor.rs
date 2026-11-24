@@ -1,6 +1,6 @@
 //! Context compaction engine for `mahcode-agent`.
 //!
-//! [`ContextCompactor`] implements OpenCode-style buffer-based
+//! [`ContextCompactor`] implements buffer-based
 //! auto-compaction: when a session's message history exceeds a token
 //! threshold, older turns are synthesized into a structured
 //! `<conversation-checkpoint>` message while the most recent turns are

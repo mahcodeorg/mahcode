@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `read` tool.
+//! `read` tool.
 //!
 //! Reads a file (numbered lines, optional offset/limit) or lists a
 //! directory, constrained to the caller's workspace directory.
@@ -42,7 +42,7 @@ pub struct ReadArgs {
 // ReadTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `read` tool.
+/// `read` tool.
 ///
 /// Reads a file or lists a directory, resolved relative to the tool
 /// context's workspace directory. Paths that escape the workspace are

@@ -2,7 +2,7 @@
 //!
 //! This module holds [`App::render`] — header bar, layout bands, transcript
 //! viewport, side drawer, input card, status line, running animation, and
-//! modal overlay — plus the OpenCode running animation itself.
+//! modal overlay — plus the running animation itself.
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -18,7 +18,7 @@ use crate::telemetry::shorten_cwd;
 use crate::widgets::commands::suggestion_popup_rect;
 use crate::widgets::{CommandSuggestionsWidget, InputWidget, TranscriptWidget};
 
-/// Colors for the OpenCode running animation gradient, cycling from dark
+/// Colors for the running animation gradient, cycling from dark
 /// purple to bright magenta.
 const RUNNING_GRADIENT: [Color; 5] = [
     Color::Rgb(58, 20, 60),

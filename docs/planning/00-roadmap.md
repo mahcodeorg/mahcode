@@ -6,7 +6,7 @@ This document details the multi-phase implementation roadmap for `mahcode`.
 
 ## Phase 0: Foundations & Architecture Alignment (Current)
 - Establish ground rules, autonomy directive, and documentation framework.
-- Finalize architectural specification comparing OpenCode and J-Code.
+- Finalize the architectural specification.
 - Commit initial documentation baseline.
 
 ## Phase 1: Workspace Skeleton & Core Domain (`mahcode-core`)
@@ -19,8 +19,8 @@ This document details the multi-phase implementation roadmap for `mahcode`.
   - `AsyncTool` trait: Specification, parameter schema (JSON Schema via `schemars`), async execution, error handling.
 - Verification: Unit tests in dedicated `*_tests.rs` files; zero compiler warnings.
 
-## Phase 2: OpenCode-Equivalent Tooling Suite (`mahcode-tools`)
-Implement tools matching OpenCode's interfaces:
+## Phase 2: Standard Tooling Suite (`mahcode-tools`)
+Implement the standard tool interfaces:
 1. `read`: File and directory reader with 1-based line numbering prefix `<line>: <content>`, offset, and line limit.
 2. `write`: File writer with recursive parent directory creation.
 3. `edit`: Exact string search & replace (`oldString`, `newString`, `replaceAll`), strictly verifying exact matches.
@@ -60,7 +60,7 @@ Implement tools matching OpenCode's interfaces:
   - Compaction policy is separate: a future `.mc/compact.md` configures compaction model, threshold, and prompt. It is not an Overseer recipe.
   - Legacy `.mahcode/overseer/compact.md` files are ignored and left untouched.
   - Do not add an `/overseer` command, modal, telemetry section, or dedicated TUI run-history drawer.
-- OpenCode-Style Context Compaction & Slash Commands:
+- Checkpoint Context Compaction & Slash Commands:
   - Buffer-based auto-compaction and overflow triggers.
   - Manual `/compact` invocation to force checkpoint generation on demand.
   - `/summary` command for structured session progress synopsis.
@@ -89,7 +89,7 @@ Implement tools matching OpenCode's interfaces:
 
 ## Phase 6: High-Fidelity Web UI (`frontend/`)
 - Modern React + TypeScript + Vite + Tailwind CSS workspace:
-  - Clean OpenCode-inspired typography, subtle 1px borders, and pure terminal aesthetic.
+  - Clean typography, subtle 1px borders, and pure terminal aesthetic.
   - **Inline Main Chat Stream:**
     - Tool calls and bash executions render strictly inline in the main chat (e.g. `$ <command>`, stdout/stderr, and `(N earlier lines)` collapsible logs).
     - Collapsible Thinking Accordion: live animated thinking spinner with elapsed timer (`Thinking... (4.2s)`), collapses to `Thought for 6s` when finished with expandable full CoT trace.
@@ -106,7 +106,7 @@ Implement tools matching OpenCode's interfaces:
 - Overseer concept retirement: no Overseer-branded frontend or TUI surface is part of current product work. Existing frontend code is outside this work unit; compatibility history APIs and stored records remain available.
 - Interactive Modals:
   - Interactive multi-choice modal for the `question` tool.
-- Centered Command Modals (Matching OpenCode Terminal Aesthetic):
+- Centered Command Modals (Terminal Aesthetic):
   - Model Picker Modal (`/models`): Centered modal with search filter, grouped by `Recent` and providers, cyan selected highlight, tags (`Free`, context), active model cyan dot (`●`), shortcuts `ctrl+a` (connect integration), `ctrl+f` (favorite).
   - Sessions Switcher Modal (`/sessions`): Centered modal with search filter, date grouping (`Today`, `Yesterday`), project directory badges, toggle for all projects vs current project (`ctrl+a`), rename session (`ctrl+r`), delete session (`ctrl+d`).
 - Interactive Slash Commands & Cancellation:

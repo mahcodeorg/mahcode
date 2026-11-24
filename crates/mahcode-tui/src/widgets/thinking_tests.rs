@@ -86,18 +86,18 @@ fn elapsed_text_formats_minutes_and_seconds() {
 }
 
 #[test]
-fn opencode_duration_text_matches_opencode_locale_rules() {
+fn duration_text_matches_locale_rules() {
     let mut state = ThinkingState {
         duration: Some(Duration::from_millis(0)),
         ..Default::default()
     };
-    assert_eq!(state.opencode_duration_text(), "0s");
+    assert_eq!(state.duration_text(), "0s");
     state.duration = Some(Duration::from_millis(201));
-    assert_eq!(state.opencode_duration_text(), "201ms");
+    assert_eq!(state.duration_text(), "201ms");
     state.duration = Some(Duration::from_millis(4_912));
-    assert_eq!(state.opencode_duration_text(), "4.9s");
+    assert_eq!(state.duration_text(), "4.9s");
     state.duration = Some(Duration::from_secs(75));
-    assert_eq!(state.opencode_duration_text(), "1m 15s");
+    assert_eq!(state.duration_text(), "1m 15s");
 }
 
 #[test]

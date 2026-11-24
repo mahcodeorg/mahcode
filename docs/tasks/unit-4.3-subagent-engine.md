@@ -1,7 +1,7 @@
 # Task: Implement Unit 4.3 — Subagent Parser & Lifecycle Manager
 
 ## Objective
-Implement agent profile discovery, YAML frontmatter parsing, and the `SubagentTool` in `crates/mahcode-agent/src/subagent.rs` with its sibling test file `crates/mahcode-agent/src/subagent_tests.rs`. Subagents operate hierarchically (OpenCode model) with isolated child session contexts, supporting foreground (synchronous return) and background (asynchronous green thread with event notification) modes.
+Implement agent profile discovery, YAML frontmatter parsing, and the `SubagentTool` in `crates/mahcode-agent/src/subagent.rs` with its sibling test file `crates/mahcode-agent/src/subagent_tests.rs`. Subagents operate hierarchically with isolated child session contexts, supporting foreground (synchronous return) and background (asynchronous green thread with event notification) modes.
 
 ## Architecture & Requirements
 

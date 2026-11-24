@@ -2,7 +2,7 @@
 
 **Language:** Pure **Rust** (2024 edition).
 **Core Mission:** Build `mahcode` — a high-performance, maintainable coding agent harness and terminal workspace.
-**Architectural Baseline:** Replicate **OpenCode**'s clean agent session model and battle-tested tooling, while borrowing and modernizing the best terminal UI (TUI) and markdown rendering concepts from **J-Code** without its monolithic anti-patterns.
+**Architectural Baseline:** A clean hierarchical agent session model with a complete, battle-tested tool suite, paired with a modern terminal UI (TUI) and markdown rendering — without monolithic anti-patterns.
 
 ---
 
@@ -35,7 +35,7 @@ Map these roles onto the host's executor (Antigravity native subagents, or `mahc
 
 - `rust-coder`: Pure Rust 2024 developer. Slices before writing, enforces file caps (<400 lines), keeps tests in separate files.
 - `rust-build-resolver`: Surgically resolves `cargo check`, `cargo test`, or `cargo clippy` failures.
-- `rust-reviewer`: Independent code review for file limits, test separation, and OpenCode tool contract parity.
+- `rust-reviewer`: Independent code review for file limits, test separation, and tool contract parity.
 - `rust-idiomatic-reviewer`: Reviews for Rust 2024 idioms, async tokio safety, memory efficiency, and zero-copy performance.
 - `rust-tdd-guide`: Authors deterministic unit tests in `*_tests.rs` or integration tests in `tests/`.
 - `tui-coder`: Implements the Rust terminal UI in `mahcode-tui`, matching the project's Ratatui design requirements.
@@ -61,13 +61,13 @@ Map these roles onto the host's executor (Antigravity native subagents, or `mahc
    - Avoid giant single-crate monoliths.
    - Maintain a balanced workspace of ~5–6 focused crates:
      - `mahcode-core`: Shared protocols, session models, event bus, errors, tool traits.
-     - `mahcode-tools`: OpenCode-equivalent tooling (`read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `subagent`, `question`, `todo`, etc.).
+     - `mahcode-tools`: The complete tool suite (`read`, `write`, `edit`, `patch`, `shell`, `glob`, `grep`, `subagent`, `question`, `todo`, etc.).
      - `mahcode-provider`: Unified LLM client (Anthropic, OpenAI, Gemini, OpenRouter) with SSE streaming.
      - `mahcode-agent`: Session runner loop, step coordinator, context management/compaction, subagent manager.
      - `mahcode-tui`: Terminal UI, markdown rendering, syntax highlighting, layout widgets.
      - `mahcode-cli`: CLI binary entry point, arguments, config.
 
-### B. Agent & Session Paradigm: OpenCode Hierarchy (No Swarms)
+### B. Agent & Session Paradigm: Hierarchy (No Swarms)
 - **Say NO to complex swarm graphs:** Do not introduce peer-to-peer gossip swarms, complex task DAGs, or custom swarm channels.
 - **Hierarchical Subagents:** The primary chat session is the user workspace. When specialized or background work is required, the agent calls the `subagent` tool.
 - **Subagent Lifecycle:**
@@ -77,7 +77,7 @@ Map these roles onto the host's executor (Antigravity native subagents, or `mahc
 - **Waiting for background subagents:** When running natively inside mahcode (the session is hosted by the mahcode daemon), background subagent results are delivered automatically to the parent session inbox on completion — just sit tight; do not poll, wait, sleep, or repeatedly inspect child sessions. Periodic polling (`sleep`, `wait_idle`, repeated `get_session_status`) burns context and is forbidden. The completed result arrives on its own.
 
 ### C. Agent Definition & Discovery
-- Specialized agents (e.g. `coder`, `reviewer`, `front-end`, `detective`) are defined as markdown files with YAML frontmatter headers (similar to OpenCode / J-Code).
+- Specialized agents (e.g. `coder`, `reviewer`, `front-end`, `detective`) are defined as markdown files with YAML frontmatter headers.
 - Discovery paths:
   1. System/Global: `~/.config/mahcode/agents/*.md`
   2. Project Local: `.mahcode/agents/*.md`
@@ -87,12 +87,17 @@ Map these roles onto the host's executor (Antigravity native subagents, or `mahc
 ### D. TUI & Visual Fidelity (Design Matters)
 - Terminal UI aesthetics are a **top priority**.
 - Current product work focuses on `mahcode-tui`. The React Web UI in `frontend/` is out of scope unless the user explicitly asks to work on it.
-- Replicate the polish of OpenCode:
+- Hold a high bar for polish:
   - Precise borders and padding (no misaligned edges or clipping).
   - Subtle status spinners and live token/elapsed time metrics.
   - Beautiful syntax-highlighted markdown code blocks via Syntect.
   - Distinct visual cards for tool invocations (showing tool name, brief arguments, and collapsible outputs).
   - Clear visual indicator when subagents are active, allowing inspection without cluttering the main transcript.
+
+### E. Naming Hygiene (No Borrowed Product Names)
+- mahcode's **own** types, struct fields, database columns, functions, modules, test names, doc comments and prose must **never** be named after another agent product. Describe what the thing does (`duration_text`, `inference_session_id`, "a clean hierarchical agent session model"), not whose product it resembles.
+- OpenCode is only two things to mahcode: a **provider** (`opencode-go` / `opencode-free`, its quota API and `x-opencode-*` headers) and an **interop target** (reading `.opencode/agents`, `opencode.json[c]` MCP config). Naming OpenCode is legitimate **only** in those two contexts. The same applies to Claude Code, Codex, Antigravity and any other external product.
+- Guard: `./scripts/check-naming.sh` fails on any `opencode` / `OpenCode` hit outside that allowlist. Run it alongside the gates in §4.
 
 ---
 
@@ -110,7 +115,8 @@ Before marking any work unit complete or committing:
 2. `cargo test --workspace` (All tests passing)
 3. `cargo clippy --workspace -- -D warnings` (Zero lints or warnings)
 4. Line count check: `find . -name "*.rs" -exec wc -l {} +` (No file > 1,000 lines)
-5. When `crates/mahcode-browser/extension/` changes: `./scripts/test-browser-extension.sh` (node:test suites green) and `node --check` on every changed extension `.js`
+5. Naming check: `./scripts/check-naming.sh` (no borrowed product names outside the provider/interop allowlist — see §3E)
+6. When `crates/mahcode-browser/extension/` changes: `./scripts/test-browser-extension.sh` (node:test suites green) and `node --check` on every changed extension `.js`
 
 ### Required Local Binary Install After Every Iteration
 - After committing and pushing each completed work unit, install the workspace build by running `./scripts/daemon.sh build` from the repository root. This builds release and debug binaries and force-installs `mahcode` into `$HOME/.cargo/bin/mahcode`. By default the command name is `mahcode`, overridable via `BINARY_NAME` in `.env` / `local.env` (e.g. `BINARY_NAME=mc` for this repo).

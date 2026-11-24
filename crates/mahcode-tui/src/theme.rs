@@ -1,4 +1,4 @@
-//! OpenCode-inspired terminal dark theme.
+//! Terminal dark theme.
 //!
 //! [`TuiTheme`] carries the semantic color palette used by every Ratatui
 //! widget in the TUI, plus pre-configured [`Style`] helpers so widgets never
@@ -6,7 +6,7 @@
 
 use ratatui::style::{Color, Style};
 
-/// The terminal dark theme, modeled on OpenCode's polished terminal aesthetic:
+/// The terminal dark theme, tuned for a polished terminal aesthetic:
 /// near-black background, subtle surface elevation, cyan accents, and muted
 /// secondary text.
 ///
@@ -45,7 +45,7 @@ impl Default for TuiTheme {
 }
 
 impl TuiTheme {
-    /// OpenCode terminal dark theme palette.
+    /// Terminal dark theme palette.
     pub fn dark() -> Self {
         Self {
             bg: Color::Rgb(10, 10, 10),

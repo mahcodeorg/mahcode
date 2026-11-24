@@ -944,7 +944,7 @@ fn compute_contextual_diff_separates_context_from_added_lines() {
 }
 
 #[test]
-fn tool_card_widget_renders_opencode_split_diff_block_at_wide_viewport() {
+fn tool_card_widget_renders_split_diff_block_at_wide_viewport() {
     let mut state = ToolCardState {
         tool_name: "edit".to_string(),
         arguments: json!({

@@ -2,7 +2,7 @@
 //!
 //! [`telemetry_lines`] builds the telemetry readout rendered inside the
 //! right-hand side drawer when [`crate::app::SidePanelMode::Telemetry`] is
-//! active, matching OpenCode's telemetry panel:
+//! active:
 //!
 //! - a bold session-title header,
 //! - separate current prompt occupancy and cumulative session token totals,

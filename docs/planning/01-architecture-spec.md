@@ -2,7 +2,7 @@
 
 ## 1. System Overview & Client-Server Architecture
 
-`mahcode` is an autonomous coding agent harness designed in pure Rust. It combines the clean, battle-tested agent session model of **OpenCode** with the rich terminal UI and rendering techniques of **J-Code**.
+`mahcode` is an autonomous coding agent harness designed in pure Rust. It combines a clean, battle-tested hierarchical agent session model with a rich terminal UI and modern rendering techniques.
 
 Crucially, **`mahcode` is architected as a Client-Server system with a background service daemon**:
 - The agent execution engine, session state, background subagents, and tools live in the **`mahcode-server`** daemon.
@@ -60,7 +60,7 @@ Crucially, **`mahcode` is architected as a Client-Server system with a backgroun
 
 ---
 
-## 2. Core Paradigms: OpenCode Hierarchy vs. J-Code Swarms
+## 2. Core Paradigms: Hierarchy, Not Swarms
 
 ### Why We Abandoned J-Code Swarms
 In `jcode`, a custom "swarm" coordination protocol was created with:
@@ -68,7 +68,7 @@ In `jcode`, a custom "swarm" coordination protocol was created with:
 - Result: Severe debugging complexity, race conditions, and massive 3,000+ line files (`communicate.rs`, `ui.rs`).
 - LLMs routinely struggled to coordinate via swarm gossip channels.
 
-### The OpenCode Subagent Model
+### The Subagent Model
 In `mahcode`:
 1. **The Main Chat is the primary workspace.** The user interacts directly with the primary agent.
 2. **Subagents are on-demand task delegates.** When complex tasks arise (e.g. "audit backend security", "implement frontend responsive styles"), the primary agent calls the `subagent` tool:
@@ -104,7 +104,7 @@ Project instructions are resolved separately from agent profiles. The manager lo
 
 ## 3.1 Skill Discovery and Mentions
 
-Skills use the OpenCode layout `<skills-root>/<skill-name>/SKILL.md`. Discovery order is:
+Skills use the layout `<skills-root>/<skill-name>/SKILL.md`. Discovery order is:
 1. Project `.mc/skills`
 2. Project `.mahcode/skills`
 3. Global Mahcode config `skills` (`$XDG_CONFIG_HOME/mahcode`, or `~/.config/mahcode`)
@@ -153,7 +153,7 @@ When the Manager calls `subagent(agent = "refactor-cleaner", prompt = "...")`:
 
 ---
 
-## 4. OpenCode-Equivalent Tool Specifications
+## 4. Tool Specifications
 
 All tools implement the standard `AsyncTool` trait in `mahcode-core`.
 
@@ -205,13 +205,13 @@ Aesthetics, precision padding, and visual clarity are paramount. To achieve pixe
 - **Embedded in Daemon:** The built single-page web assets are embedded into `mahcode-server` using `rust-embed`. When the user runs `mahcode` or `mahcode serve`, the daemon serves the UI directly at `http://localhost:4040`.
 - **Key UI Components:**
   1. **Main Chat Workspace:**
-     - Clean typography and spacing matching OpenCode's visual elegance.
+     - Clean typography and spacing tuned for visual elegance.
      - Streaming markdown renderer with code highlighting and KaTeX KaTeX support.
      - Tool invocation cards displaying input arguments, status badges, and expandable outputs strictly inline.
   2. **Subagent Inspector Drawer:**
      - Clicking on an active or completed subagent badge slides out an inspection drawer.
      - Streams the subagent's internal reasoning, tool calls, and outputs in **view-only mode**. The user cannot type into or disrupt the child session.
-  3. **Centered Command Modals (OpenCode Aesthetic):**
+  3. **Centered Command Modals (Terminal Aesthetic):**
      - **Model Picker Modal (`/models`):**
        - Triggered by `/models` or model chip click.
        - Centered terminal-style palette with `esc` close indicator.
@@ -509,7 +509,7 @@ Because Overseer runs are ephemeral background processes, **every run must be 10
 `mahcode` uses **SQLite** for robust, embedded, zero-dependency persistence:
 
 ### Single Central Database vs. Per-Project Databases
-- **Decision:** **Single Central Database** at `~/.local/share/mahcode/mahcode.db` (following OpenCode's proven pattern).
+- **Decision:** **Single Central Database** at `~/.local/share/mahcode/mahcode.db`.
 - **Why Centralized?**
   1. **Clean Workspaces:** It never litters target project repositories with `.db`, `-wal`, or `-shm` lockfiles, avoiding git conflicts and accidental commits.
   2. **Cross-Project Coordination:** The single background daemon can manage sessions across multiple workspaces without opening and locking dozens of different files.
@@ -594,9 +594,9 @@ To enable instantaneous live debugging when an agent drifts, stalls, or throws u
 
 ---
 
-## 9. Context Management & OpenCode-Style Compaction
+## 9. Context Management & Checkpoint Compaction
 
-Long-running autonomous workflows inevitably exceed LLM context windows (or degrade model attention). `mahcode` replicates OpenCode's battle-tested **Checkpoint Compaction Architecture**:
+Long-running autonomous workflows inevitably exceed LLM context windows (or degrade model attention). `mahcode` uses a battle-tested **Checkpoint Compaction Architecture**:
 
 ### A. Triggers
 1. **Auto-Compaction (`auto`):** Fires when active prompt tokens reach the compaction ceiling (keeping a configured `buffer` free, default: 15% or $\ge 16k$ tokens).
@@ -638,9 +638,9 @@ Instead of naive truncation, the conversation is split into:
 
 ---
 
-## 10. Main Chat Streaming, Thinking Protocol & OpenCode Parity
+## 10. Main Chat Streaming, Thinking Protocol & Telemetry
 
-To match and exceed **OpenCode**'s user experience, `mahcode` treats reasoning, streaming telemetry, tool cards, and structured logging as core protocol invariants rather than UI afterthoughts.
+`mahcode` treats reasoning, streaming telemetry, tool cards, and structured logging as core protocol invariants rather than UI afterthoughts.
 
 ### A. Streaming Thinking & Reasoning Protocol
 Modern frontier models (Claude 3.7 Sonnet in thinking mode, OpenAI o1/o3-mini, Gemini Flash Thinking, DeepSeek-R1) generate distinct reasoning blocks before emitting text.
@@ -653,7 +653,7 @@ Modern frontier models (Claude 3.7 Sonnet in thinking mode, OpenAI o1/o3-mini, G
 4. **Domain Persistence:** The `Message` struct in `mahcode-core` persists `thinking: Option<String>` alongside `content: String`, guaranteeing complete provenance in SQLite and JSONL transcripts.
 
 ### B. Live Token, Cost & Performance Telemetry
-OpenCode tracks real-time usage per step. `mahcode` emits:
+Real-time usage is tracked per step. `mahcode` emits:
 - `SystemEvent::StepProgress { step_index, input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, duration_ms }`.
 - Live calculation of token accumulation, cost estimation, and percentage towards the context compaction threshold (85% precomputation trigger).
 - Displayed persistently in the chat footer / TUI status bar.
@@ -666,7 +666,7 @@ Tool invocations are never dumped as raw JSON into the transcript. Each tool cal
 - **Scrollable Terminal:** For `shell`, displays an embedded terminal container with stderr/stdout separation and auto-scroll.
 
 ### D. Structured Transcripts & JSONL Logging
-Following OpenCode's auditing architecture:
+Auditing architecture:
 1. **Central SQLite:** Stores relational metadata, session trees, messages, and tool executions.
 2. **Append-Only JSONL Transcripts:** Written to `~/.local/share/mahcode/transcripts/<session_id>.jsonl`.
    - Records every step chronologically: prompt, thinking trace, tool arguments, stdout/stderr, token deltas, and hook events.

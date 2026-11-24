@@ -1,6 +1,6 @@
 [package]
 name = "mahcode-tui"
-description = "Terminal TUI client for the mahcode agent harness — Ratatui rendering, Crossterm event loop, and OpenCode-inspired dark theme"
+description = "Terminal TUI client for the mahcode agent harness — Ratatui rendering, Crossterm event loop, and polished dark theme"
 edition = "2024"
 rust-version = "1.85"
 version = "0.1.0"

@@ -2,7 +2,7 @@
 //!
 //! Implements agent profile discovery from Markdown and Codex TOML files,
 //! the [`AgentRegistry`], and the [`SubagentTool`] which spawns hierarchical
-//! child sessions (foreground and background) following the OpenCode model.
+//! child sessions (foreground and background) in a hierarchical model.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

@@ -1,7 +1,7 @@
 # Task: Implement Unit 6.1 — Frontend Workspace Scaffolding & Design System
 
 ## Objective
-Initialize the React + TypeScript + Vite + Tailwind CSS workspace in `frontend/`, configure the OpenCode-inspired dark terminal design system, establish Lucide icons, create UI primitives (buttons, badges, modals, spinners), and implement the typed HTTP and WebSocket client API layer connecting to `mahcode-server` at `http://localhost:4040`.
+Initialize the React + TypeScript + Vite + Tailwind CSS workspace in `frontend/`, configure the dark terminal design system, establish Lucide icons, create UI primitives (buttons, badges, modals, spinners), and implement the typed HTTP and WebSocket client API layer connecting to `mahcode-server` at `http://localhost:4040`.
 
 ## Scope of Work
 

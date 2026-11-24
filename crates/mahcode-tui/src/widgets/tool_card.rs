@@ -277,7 +277,7 @@ impl<'a> ToolCardWidget<'a> {
                 return lines;
             }
             let mut lines = Vec::new();
-            self.render_opencode_edit_block(&mut lines, width);
+            self.render_edit_block(&mut lines, width);
             if self.state.is_error {
                 self.render_call_arguments(&mut lines, width);
                 self.render_call_output(&mut lines, width);
@@ -491,10 +491,10 @@ impl<'a> ToolCardWidget<'a> {
         (old_start, new_start, entries)
     }
 
-    /// Renders an OpenCode-style `BlockTool` (`← Edit <path>`) with a `#141414`
+    /// Renders a `BlockTool` (`← Edit <path>`) with a `#141414`
     /// surface background, 1-row top/bottom padding, 1-row header gap, and a
     /// side-by-side split diff view.
-    fn render_opencode_edit_block(&self, lines: &mut Vec<Line<'static>>, width: u16) {
+    fn render_edit_block(&self, lines: &mut Vec<Line<'static>>, width: u16) {
         let w = width as usize;
         let panel_bg = Color::Rgb(20, 20, 20);
         let panel_style = Style::default().bg(panel_bg);
@@ -838,8 +838,8 @@ pub(crate) fn compute_contextual_diff(
         }
     }
 
-    // Keep at most 1 leading context line from the common prefix (matching
-    // OpenCode's compact hunk header offset).
+    // Keep at most 1 leading context line from the common prefix (compact
+    // hunk header offset).
     let skip_prefix = prefix_len.saturating_sub(1);
     let start_line = base_line.saturating_add(skip_prefix as u32);
     let keep_suffix = suffix_len.min(1);

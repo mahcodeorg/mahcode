@@ -1,6 +1,6 @@
-//! `mahcode-tools` — Standard OpenCode-equivalent tooling suite for mahcode.
+//! `mahcode-tools` — standard tooling suite for mahcode.
 //!
-//! Phase 2 delivers OpenCode's tool set (`read`, `write`, `edit`, `patch`,
+//! Phase 2 delivers the core tool set (`read`, `write`, `edit`, `patch`,
 //! `shell`, `glob`, `grep`, `todo`) on top of the `AsyncTool` contracts
 //! defined in `mahcode-core`.
 //!

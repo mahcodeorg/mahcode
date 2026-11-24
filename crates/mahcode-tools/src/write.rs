@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `write` tool.
+//! `write` tool.
 //!
 //! Writes content to a file, constrained to the caller's workspace
 //! directory. Parent directories are created automatically and existing
@@ -32,7 +32,7 @@ pub struct WriteArgs {
 // WriteTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `write` tool.
+/// `write` tool.
 ///
 /// Writes `content` to `path`, resolved relative to the tool context's
 /// workspace directory. Parent directories are created automatically.

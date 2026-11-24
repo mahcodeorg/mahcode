@@ -1,7 +1,7 @@
 # Unit 7.4: Interactive TUI Widgets — Thinking Accordion, Tool Cards, Transcript Stream & Input
 
 ## Objective
-Author the core interactive TUI widgets for Ratatui inside `crates/mahcode-tui/src/widgets/`, replicating OpenCode's polished terminal interface:
+Author the core interactive TUI widgets for Ratatui inside `crates/mahcode-tui/src/widgets/`, delivering a polished terminal interface:
 1. `ThinkingWidget`: Collapsible CoT drawer with live braille spinner (`⠋⠙⠹...`), elapsed seconds timer, completed summary (`Thought for Xs`), and expandable markdown content.
 2. `ToolCardWidget`: Inline tool cards displaying shell execution (`$ <command>` with exit status chip and collapsible stdout/stderr), read/write previews, and unified diff syntax highlighting (`-` red / `+` green).
 3. `TranscriptWidget`: Auto-scrolling chat viewport integrating Markdown messages, inline Thinking accordions, inline Tool cards, and amber Overseer poke banners with keyboard scroll controls.

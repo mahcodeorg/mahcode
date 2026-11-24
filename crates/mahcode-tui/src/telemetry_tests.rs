@@ -727,7 +727,7 @@ fn telemetry_lines_formats_compact_mcp_status_and_wraps_long_names() {
     let theme = TuiTheme::dark();
     let rows = vec![
         McpStatusRow::new(
-            "opencode-browser-plugin",
+            "example-browser-plugin",
             "connected; discovered 4 tools",
             true,
         ),
@@ -735,9 +735,9 @@ fn telemetry_lines_formats_compact_mcp_status_and_wraps_long_names() {
     ];
 
     // Narrow drawer (width = 30):
-    // "opencode-browser-plugin" (23 chars) + "  " (2) + "(4 tools)" (9) = 34 > 30.
+    // "example-browser-plugin" (22 chars) + "  " (2) + "(4 tools)" (9) = 33 > 30.
     // It should wrap:
-    // line 1: "● opencode-browser-plugin"
+    // line 1: "● example-browser-plugin"
     // line 2: "  (4 tools)"
     let lines_narrow = telemetry_lines(
         "Session",
@@ -749,25 +749,25 @@ fn telemetry_lines_formats_compact_mcp_status_and_wraps_long_names() {
         &rows,
     );
 
-    let opencode_line1 = lines_narrow
+    let plugin_line1 = lines_narrow
         .iter()
         .find(|line| {
             line.spans
                 .iter()
-                .any(|s| s.content == "opencode-browser-plugin")
+                .any(|s| s.content == "example-browser-plugin")
         })
-        .expect("opencode name line present");
-    assert_eq!(opencode_line1.spans[0].content, "● ");
-    assert_eq!(opencode_line1.spans[0].style.fg, Some(theme.success));
-    assert_eq!(opencode_line1.spans[1].content, "opencode-browser-plugin");
+        .expect("plugin name line present");
+    assert_eq!(plugin_line1.spans[0].content, "● ");
+    assert_eq!(plugin_line1.spans[0].style.fg, Some(theme.success));
+    assert_eq!(plugin_line1.spans[1].content, "example-browser-plugin");
 
-    let opencode_line2 = lines_narrow
+    let plugin_line2 = lines_narrow
         .iter()
         .find(|line| line.spans.iter().any(|s| s.content == "(4 tools)"))
         .expect("compact status line present");
-    assert_eq!(opencode_line2.spans[0].content, "  ");
-    assert_eq!(opencode_line2.spans[1].content, "(4 tools)");
-    assert_eq!(opencode_line2.spans[1].style.fg, Some(theme.success));
+    assert_eq!(plugin_line2.spans[0].content, "  ");
+    assert_eq!(plugin_line2.spans[1].content, "(4 tools)");
+    assert_eq!(plugin_line2.spans[1].style.fg, Some(theme.success));
 
     // Blocked server wraps description across lines if it exceeds width:
     let servers_row_idx = lines_narrow
@@ -803,12 +803,12 @@ fn telemetry_lines_formats_compact_mcp_status_and_wraps_long_names() {
         .find(|line| {
             line.spans
                 .iter()
-                .any(|s| s.content == "opencode-browser-plugin")
+                .any(|s| s.content == "example-browser-plugin")
         })
-        .expect("opencode row present");
+        .expect("plugin row present");
     assert_eq!(single_line.spans.len(), 4);
     assert_eq!(single_line.spans[0].content, "● ");
-    assert_eq!(single_line.spans[1].content, "opencode-browser-plugin");
+    assert_eq!(single_line.spans[1].content, "example-browser-plugin");
     assert_eq!(single_line.spans[2].content, "  ");
     assert_eq!(single_line.spans[3].content, "(4 tools)");
 }

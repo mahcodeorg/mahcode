@@ -4,7 +4,7 @@
 //! renders the active modal over a centered floating block with a [`Clear`]
 //! backdrop, so the underlying UI shows through blank space around it.
 //!
-//! [`TuiModal::ModelPicker`] and [`TuiModal::Sessions`] use an OpenCode-style
+//! [`TuiModal::ModelPicker`] and [`TuiModal::Sessions`] use a
 //! focused-search layout: a header with the modal title on the left and an
 //! `esc` hint on the right, a dedicated `Search <filter>█` row with a live
 //! cyan block caret, categorized rows with an inverted cyan selection bar,
@@ -382,7 +382,7 @@ pub(crate) struct ListModalContent<'a> {
     pub(crate) tick: u64,
 }
 
-/// Render a categorized, focused-search list modal in the OpenCode style.
+/// Render a categorized, focused-search list modal.
 ///
 /// Layout inside `inner`:
 /// - header line: title bold on the left, `esc` muted on the right

@@ -206,7 +206,7 @@ impl ImageAttachment {
 
 /// Token accounting for a single model turn.
 ///
-/// Mirrors the OpenCode `tokens` payload: input/output tokens are the
+/// Input/output tokens are the
 /// billable prompt and completion volume, while reasoning and cache
 /// counters expose provider-specific detail.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,7 +3,7 @@
 //! The terminal TUI client for the `mahcode` agent harness.
 //!
 //! This crate provides:
-//! - [`TuiTheme`] — the OpenCode-inspired terminal dark theme with semantic
+//! - [`TuiTheme`] — the terminal dark theme with semantic
 //!   palette and [`ratatui::style::Style`] helpers (`theme` module).
 //! - [`EventHandler`] — Crossterm event polling (keys, mouse, resize, tick)
 //!   with clean shutdown on drop (`event` module).

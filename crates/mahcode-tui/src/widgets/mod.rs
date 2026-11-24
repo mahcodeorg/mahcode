@@ -1,7 +1,7 @@
 //! Interactive TUI widgets for the `mahcode` terminal client.
 //!
 //! This module contains the core interactive widgets that make up the
-//! OpenCode-inspired terminal interface:
+//! terminal interface:
 //! - [`ThinkingWidget`] — collapsible chain-of-thought drawer with live
 //!   spinner and timer ([`thinking`])
 //! - [`ToolCardWidget`] — inline tool execution cards

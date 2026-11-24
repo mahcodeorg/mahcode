@@ -566,13 +566,13 @@ impl<'a> TranscriptWidget<'a> {
                 let inner_w = transcript_text_width(width);
 
                 // Render the thinking header and optional expanded body whenever
-                // a thinking trace exists (both while active and after completion,
-                // matching OpenCode's persistent ReasoningPart / ThoughtEntry).
+                // a thinking trace exists (both while active and after completion:
+                // the reasoning trace persists once the turn ends).
                 if let Some(thinking) = thinking
                     .as_ref()
                     .filter(|t| t.is_active || !t.thinking.trim().is_empty())
                 {
-                    let elapsed = thinking.opencode_duration_text();
+                    let elapsed = thinking.duration_text();
                     let prefix = if thinking.transcript_expanded {
                         "-"
                     } else {
@@ -701,7 +701,7 @@ impl<'a> TranscriptWidget<'a> {
                     .as_ref()
                     .filter(|t| t.is_active || !t.thinking.trim().is_empty())
                 {
-                    let elapsed = thinking.opencode_duration_text();
+                    let elapsed = thinking.duration_text();
                     let prefix = if thinking.is_active {
                         "*"
                     } else if thinking.transcript_expanded {

@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `question` tool.
+//! `question` tool.
 //!
 //! Asks the user a multiple-choice question to clarify requirements or
 //! solicit decisions. Supports single and multi-select.
@@ -72,7 +72,7 @@ impl QuestionOption {
 // QuestionTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `question` tool.
+/// `question` tool.
 ///
 /// Asks the user a multiple-choice question to clarify requirements or
 /// solicit decisions. Supports single and multi-select.

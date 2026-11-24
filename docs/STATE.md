@@ -651,3 +651,12 @@ Suspected area: `external_inline_subagents.rs` / `external_child_turn.rs` persis
 body (or flush it to the parent session only). Needs a repro test that a finished
 inline Claude Code child session has at least one assistant `MessageRecord` with
 non-empty content. Not yet fixed.
+
+## 2026-11-25 — Naming hygiene: purge borrowed product names
+- `inference_session_id` replaces `opencode_session_id` across core/provider/agent/server, including the `sessions` table column (TRANSITIONAL migration: `ALTER TABLE ... RENAME COLUMN`, with an `ADD COLUMN` fallback and a legacy-schema regression test).
+- TUI: `duration_text()` (was `opencode_duration_text`), `render_edit_block` (was `render_opencode_edit_block`), fixture and test names.
+- Comments, crate descriptions, `AGENTS.md`, `README.md` and `docs/planning|tasks/*` no longer describe mahcode's own concepts in another product's terms.
+- Repo agent definitions moved `.opencode/agent/*.md` -> `.mahcode/agents/` (first-class discovery path).
+- New gate `./scripts/check-naming.sh` + `AGENTS.md` §3E forbid borrowed product names outside the provider/interop allowlist.
+- Kept: `opencode-go`/`opencode-free` provider, quota module, `x-opencode-*` headers, `.opencode/agents` + `opencode.json[c]` interop discovery.
+- Verified the column rename against a copy of the live 70 MB database: daemon boots, 259 identities present, sessions and messages load, no errors.

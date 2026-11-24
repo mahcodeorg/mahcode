@@ -17,6 +17,6 @@ Deliver a clear verdict: PASS, PASS-WITH-NITS, REVISE, or BLOCK.
 Check:
 1. File length: Flag any file > 400 lines (hard cap 1,000 lines).
 2. Separation of tests: Verify that unit tests live in separate `*_tests.rs` or `tests/` files, not inside implementation files.
-3. OpenCode tool parity: When reviewing tools, verify exact schema and behavior parity with OpenCode.
+3. Tool contract parity: When reviewing tools, verify exact schema and behavior parity with the documented contracts.
 4. Clean Rust 2024: No unneeded clones, proper error propagation (`thiserror`/`anyhow`), zero Clippy warnings (`-D warnings`).
 </rules>

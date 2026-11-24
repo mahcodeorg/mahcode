@@ -1,7 +1,7 @@
 # Task: Implement Unit 6.4 — Centered Command Modals & Slash Commands
 
 ## Objective
-Implement OpenCode-aesthetic centered floating command modals in `frontend/src/components/modals/` (`ModelPickerModal.tsx`, `SessionsModal.tsx`, `OverseerModal.tsx`, `QuestionModal.tsx`, `HelpModal.tsx`), interactive slash commands (`/models`, `/sessions`, `/overseer`, `/summary`, `/compact`, `/clear`, `/help`), and the double-ESC cancellation workflow.
+Implement centered floating command modals in the terminal aesthetic in `frontend/src/components/modals/` (`ModelPickerModal.tsx`, `SessionsModal.tsx`, `OverseerModal.tsx`, `QuestionModal.tsx`, `HelpModal.tsx`), interactive slash commands (`/models`, `/sessions`, `/overseer`, `/summary`, `/compact`, `/clear`, `/help`), and the double-ESC cancellation workflow.
 
 ## Scope of Work
 

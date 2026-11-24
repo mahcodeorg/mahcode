@@ -20,7 +20,7 @@ use crate::theme::TuiTheme;
 #[path = "thinking_tests.rs"]
 mod thinking_tests;
 
-/// Braille spinner animation frames (OpenCode style).
+/// Braille spinner animation frames.
 const SPINNER_FRAMES: &str = "⠋⠙⠹⠸⠼⠴⠶⠵";
 
 /// Milliseconds spent on each spinner frame.
@@ -105,9 +105,9 @@ impl ThinkingState {
         }
     }
 
-    /// Formats duration matching OpenCode's `Locale.duration` rules:
+    /// Formats duration as `0s` / `201ms` / `4.9s` / `1m 15s`:
     /// `201ms` under 1s, `4.9s` under 60s, and `1m 15s` for 60s+.
-    pub fn opencode_duration_text(&self) -> String {
+    pub fn duration_text(&self) -> String {
         let ms = self.elapsed().as_millis();
         if ms == 0 {
             "0s".to_string()

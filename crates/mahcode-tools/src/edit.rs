@@ -1,4 +1,4 @@
-//! OpenCode-equivalent `edit` tool.
+//! `edit` tool.
 //!
 //! Performs exact string replacements in a file, constrained to the
 //! caller's workspace directory. The target `old_string` must match the
@@ -37,7 +37,7 @@ pub struct EditArgs {
 // EditTool
 // ---------------------------------------------------------------------------
 
-/// OpenCode-equivalent `edit` tool.
+/// `edit` tool.
 ///
 /// Performs exact string replacements in a file resolved relative to the
 /// tool context's workspace directory. Paths that escape the workspace are

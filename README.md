@@ -1,6 +1,6 @@
 # mahcode
 
-**A terminal-native coding agent harness** — pure Rust, OpenCode-compatible tool contracts, hierarchical subagents, and a beautiful TUI.
+**A terminal-native coding agent harness** — pure Rust, strict tool contracts, hierarchical subagents, and a beautiful TUI.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Rust-2024%20edition-orange.svg" />
@@ -12,14 +12,14 @@
 
 ## What is mahcode?
 
-`mahcode` is a coding agent harness built from scratch in Rust 2024 edition. It replicates **OpenCode**'s battle-tested session model and tool contracts while adopting **J-Code**'s polished TUI and markdown rendering — without J-Code's micro-crate explosion or monolithic files.
+`mahcode` is a coding agent harness built from scratch in Rust 2024 edition. It pairs a clean hierarchical session model and battle-tested tool contracts with a polished TUI and markdown rendering — without micro-crate explosion or monolithic files.
 
 ### Core Principles
 
 | Principle | Detail |
 |-----------|--------|
 | **Pure Rust** | Zero `unsafe`, 2024 edition, async Tokio |
-| **OpenCode parity** | Same tool names, schemas, and subagent hierarchy |
+| **Tool contract parity** | Stable tool names, schemas, and subagent hierarchy |
 | **Hierarchical subagents** | Parent spawns isolated children (foreground/background) |
 | **TUI-first polish** | Ratatui + Syntect syntax highlighting, collapsible thinking drawer |
 | **Daemon architecture** | Local HTTP/WebSocket server, multi-client (TUI, Web UI, CLI) |
@@ -426,7 +426,7 @@ Standalone browser/mobile clients on another origin: set `MAHCODE_ALLOWED_ORIGIN
 │- Subagents    │ │- OpenAI       │ │- edit/patch   │
 │- Compactor    │ │- Gemini       │ │- shell/grep   │
 │- Watchdog     │ │- Antigravity  │ │- glob/todo    │
-│- Overseer†    │ │- OpenCode CLI │ │- question     │
+│- Overseer†    │ │- OpenRouter   │ │- question     │
 └───────────────┘ └───────────────┘ └───────────────┘
                           ▲
                           │
@@ -446,7 +446,7 @@ Standalone browser/mobile clients on another origin: set `MAHCODE_ALLOWED_ORIGIN
 | Crate | Purpose |
 |-------|---------|
 | `mahcode-core` | Shared models, event bus, `AsyncTool` trait, hooks |
-| `mahcode-tools` | OpenCode-equivalent tools (read, write, edit, patch, shell, grep, glob, todo, question) |
+| `mahcode-tools` | Standard tools (read, write, edit, patch, shell, grep, glob, todo, question) |
 | `mahcode-provider` | Unified LLM client (Anthropic, OpenAI, Gemini, Antigravity, OpenCode CLI) |
 | `mahcode-agent` | Session runner, subagent engine, compactor, watchdog |
 | `mahcode-server` | SQLite persistence, Axum REST/WS, MCP debugger, asset serving |
