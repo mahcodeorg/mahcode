@@ -175,15 +175,17 @@ export function OverviewCard({
   onJumpToChange,
   onOpenChild,
   onCollapse,
+  defaultChangesOpen = false,
 }: {
   data: OverviewData;
   mode: 'floating' | 'popover';
   onJumpToChange: (callId: string) => void;
   onOpenChild: (ref: ChildRef) => void;
   onCollapse?: () => void;
+  defaultChangesOpen?: boolean;
 }) {
   const { changes, fileChanges = [], subagents, mcp } = data;
-  const [changesOpen, setChangesOpen] = useState(true);
+  const [changesOpen, setChangesOpen] = useState(defaultChangesOpen);
   const [selectedFile, setSelectedFile] = useState<FileChangeEntry | null>(null);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);

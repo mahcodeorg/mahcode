@@ -93,14 +93,25 @@ describe('OverviewCard', () => {
     expect(html).not.toContain('Check now');
   });
 
-  it('lists modified files underneath Changes with per-file stats and inspect/jump actions', () => {
-    const html = render(
-      data({
-        fileChanges: [
-          { path: 'frontend/src/App.tsx', added: 12, removed: 4, edits: 2, lastCallId: 'e2', diffs: [] },
-          { path: 'README.md', added: 3, removed: 0, edits: 1, lastCallId: 'e3', diffs: [] },
-        ],
-      }),
+  it('keeps Changes folded by default and lists modified files when expanded', () => {
+    const withFiles = data({
+      fileChanges: [
+        { path: 'frontend/src/App.tsx', added: 12, removed: 4, edits: 2, lastCallId: 'e2', diffs: [] },
+        { path: 'README.md', added: 3, removed: 0, edits: 1, lastCallId: 'e3', diffs: [] },
+      ],
+    });
+    const foldedHtml = render(withFiles);
+    expect(foldedHtml).toContain('aria-expanded="false"');
+    expect(foldedHtml).not.toContain('aria-label="Modified files"');
+
+    const html = renderToStaticMarkup(
+      <OverviewCard
+        data={withFiles}
+        mode="floating"
+        onJumpToChange={() => {}}
+        onOpenChild={() => {}}
+        defaultChangesOpen
+      />,
     );
     expect(html).toContain('aria-label="Modified files"');
     expect(html).toContain('App.tsx');

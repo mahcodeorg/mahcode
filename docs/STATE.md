@@ -582,3 +582,9 @@ Every completed unit must pass before commit:
   - Configured `darkMode` in `tailwind.config.ts` to match `[data-theme="dark"]` or `@media (prefers-color-scheme: dark)` when not `[data-theme="light"]`, fixing `dark:bg-[#18181b]` in `QuietToolGroup.tsx` and `dark:shadow-black/30` in `OverviewCard.tsx` when Light theme is selected on a dark-mode OS.
   - Updated `components/session/tools/diff.css` and `index.css` (`--hljs-*` tokens) to obey `[data-theme="light"]` / `[data-theme="dark"]` instead of raw `prefers-color-scheme: dark`.
 - **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 704 passed (92 files) · `npm --prefix frontend run build` clean.
+
+## 2026-11-24 — Fold Overview Changes list by default
+
+- Updated `components/session/overview/OverviewCard.tsx` (`defaultChangesOpen = false`) so the `Changes` file list starts collapsed and expands on click.
+- Updated `OverviewCard.test.tsx` to assert collapsed-by-default and expanded file list rendering.
+- **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 704 passed (92 files) · `npm --prefix frontend run build` clean.
