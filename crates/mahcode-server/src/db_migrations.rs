@@ -232,3 +232,71 @@ pub(super) fn migrate_relay_devices(conn: &Connection) -> Result<(), ServerError
     )?;
     Ok(())
 }
+
+// TRANSITIONAL: Backfill legacy single-slot `sessions.inference_session_id`
+// (`agy:` / `claude:` / `codex:` prefix) + `external_model` + `external_synced_at`
+// into `session_engine_bindings`, and reset `sessions.inference_session_id` to
+// a fresh native identity.
+//
+// Naturally idempotent: after the rewrite no row carries an engine prefix any
+// more, so subsequent boots match zero rows and skip the backfill. Delete this
+// migration once every live database has been migrated.
+pub(super) fn migrate_engine_bindings(conn: &Connection) -> Result<(), ServerError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS session_engine_bindings (
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            engine TEXT NOT NULL,
+            conversation_id TEXT NOT NULL,
+            model TEXT,
+            synced_at INTEGER,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (session_id, engine)
+        );",
+    )?;
+
+    let tx = conn.unchecked_transaction()?;
+    let rows = {
+        let mut stmt = tx.prepare(
+            "SELECT id, inference_session_id, external_model, external_synced_at
+             FROM sessions
+             WHERE inference_session_id LIKE 'agy:%'
+                OR inference_session_id LIKE 'claude:%'
+                OR inference_session_id LIKE 'codex:%'",
+        )?;
+        let mapped = stmt.query_map([], |row| {
+            let id: rusqlite::types::Value = row.get(0)?;
+            let inference_id: Option<String> = row.get(1).ok().flatten();
+            let model: Option<String> = row.get(2).ok().flatten();
+            let synced_at: Option<i64> = row.get(3).ok().flatten();
+            Ok((id, inference_id, model, synced_at))
+        })?;
+        mapped.filter_map(Result::ok).collect::<Vec<_>>()
+    };
+
+    let now = Utc::now().timestamp_micros();
+    for (id, inference_id, model, synced_at) in rows {
+        let Some(inf) = inference_id else { continue };
+        let parsed = inf
+            .strip_prefix("agy:")
+            .map(|c| ("antigravity", c))
+            .or_else(|| inf.strip_prefix("claude:").map(|c| ("claude_code", c)))
+            .or_else(|| inf.strip_prefix("codex:").map(|c| ("codex", c)));
+        if let Some((engine, conv_id)) = parsed {
+            if !conv_id.trim().is_empty() {
+                tx.execute(
+                    "INSERT OR IGNORE INTO session_engine_bindings
+                         (session_id, engine, conversation_id, model, synced_at, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                    params![&id, engine, conv_id, model, synced_at, now],
+                )?;
+            }
+            tx.execute(
+                "UPDATE sessions SET inference_session_id = ?1 WHERE id = ?2",
+                params![mahcode_core::inference_session_id(), &id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}

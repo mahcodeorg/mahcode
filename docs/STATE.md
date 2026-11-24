@@ -660,3 +660,10 @@ non-empty content. Not yet fixed.
 - New gate `./scripts/check-naming.sh` + `AGENTS.md` §3E forbid borrowed product names outside the provider/interop allowlist.
 - Kept: `opencode-go`/`opencode-free` provider, quota module, `x-opencode-*` headers, `.opencode/agents` + `opencode.json[c]` interop discovery.
 - Verified the column rename against a copy of the live 70 MB database: daemon boots, 259 identities present, sessions and messages load, no errors.
+
+## 2026-11-25 — Per-engine conversation bindings (engine migration, Unit 1)
+- New `session_engine_bindings` table: one `(session_id, engine)` row holding that engine's conversation id, model and catch-up watermark. Antigravity -> Codex -> Antigravity no longer loses the Antigravity thread.
+- `crates/mahcode-server/src/db_engine_bindings.rs` + tests: `engine_binding`, `bind_engine_conversation`, `establish_engine_identity`, `touch_engine_sync`, `clear_engine_bindings`; `ExternalEngineKind::key()` is the stable persistence key.
+- `inference_session_id` is now purely the native provider identity — external engines no longer overwrite it; the `record.title` UUID fallback (which could hand an Antigravity conversation id to Codex) is gone.
+- TRANSITIONAL migration `migrate_engine_bindings` backfills the legacy prefixed ids and resets the native identity; idempotent.
+- Verified on a copy of the live database: 48 legacy rows migrated to 39 antigravity + 9 claude_code bindings, no leftover prefixes, sessions and messages load, a second boot is a no-op, zero errors.

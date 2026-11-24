@@ -191,7 +191,16 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
     assert!(!first.contains("Model:"), "{first}");
     assert!(first.ends_with("dispatch a subagent"), "{first}");
     // The model is recorded after the turn.
-    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "antigravity/default");
+    assert_eq!(
+        state
+            .db
+            .engine_binding(&session_id, "antigravity")
+            .unwrap()
+            .unwrap()
+            .model
+            .as_deref(),
+        Some("antigravity/default")
+    );
     // mahcode's own persisted user message stays exactly what the user typed.
     let users: Vec<String> = state
         .db
@@ -223,7 +232,21 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
 
     let parent = state.db.get_session(&session_id).unwrap().unwrap();
     assert_eq!(parent.status, SessionStatus::Idle);
-    assert_eq!(parent.inference_session_id.as_deref(), Some(format!("agy:{PARENT_CONV}").as_str()));
+    assert!(
+        parent
+            .inference_session_id
+            .as_deref()
+            .is_some_and(|id| id.starts_with("ses_"))
+    );
+    assert_eq!(
+        state
+            .db
+            .engine_binding(&session_id, "antigravity")
+            .unwrap()
+            .unwrap()
+            .conversation_id,
+        PARENT_CONV
+    );
     assert_eq!(state.db.get_session(&child_id).unwrap().unwrap().status, SessionStatus::Completed);
     assert!(!state.active_steers.read().unwrap().contains_key(&session_id));
 }
@@ -246,11 +269,11 @@ async fn resumed_conversation_announces_a_model_change_exactly_once() {
     // established under the old model.
     state
         .db
-        .update_session_inference_id(&session_id, &format!("agy:{PARENT_CONV}"))
+        .bind_engine_conversation(&session_id, "antigravity", PARENT_CONV)
         .unwrap();
     state
         .db
-        .establish_external_identity(&session_id, "antigravity/gemini-old")
+        .establish_engine_identity(&session_id, "antigravity", "antigravity/gemini-old")
         .unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
 
@@ -279,8 +302,8 @@ async fn resumed_conversation_announces_a_model_change_exactly_once() {
     // The effort suffix never reaches the engine.
     assert!(!stdin.contains("gemini-new-high"));
 
-    let identity = state.db.external_identity_for(&session_id).unwrap().unwrap();
-    assert_eq!(identity.0, "antigravity/gemini-new#high", "identity stamped under the requested id");
+    let binding = state.db.engine_binding(&session_id, "antigravity").unwrap().unwrap();
+    assert_eq!(binding.model.as_deref(), Some("antigravity/gemini-new#high"), "identity stamped under the requested id");
 
     // After the stamp, the same model produces no catch-up (so the NEXT turn
     // gets no duplicate marker) while a different model still does.
@@ -305,8 +328,8 @@ async fn resumed_conversation_with_the_same_model_gets_no_marker() {
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("antigravity", "p", None)).unwrap();
-    state.db.update_session_inference_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
-    state.db.establish_external_identity(&session_id, "antigravity/Gemini-Pro").unwrap();
+    state.db.bind_engine_conversation(&session_id, "antigravity", PARENT_CONV).unwrap();
+    state.db.establish_engine_identity(&session_id, "antigravity", "antigravity/Gemini-Pro").unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
 
     let turn = run_external_turn(
@@ -324,7 +347,16 @@ async fn resumed_conversation_with_the_same_model_gets_no_marker() {
     let stdin = std::fs::read_to_string(dir.path().join("stdin.log")).unwrap();
     let prompt: serde_json::Value = serde_json::from_str(stdin.trim()).unwrap();
     assert_eq!(prompt["message"]["content"], "continue");
-    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "antigravity/gemini-pro#high");
+    assert_eq!(
+        state
+            .db
+            .engine_binding(&session_id, "antigravity")
+            .unwrap()
+            .unwrap()
+            .model
+            .as_deref(),
+        Some("antigravity/gemini-pro#high")
+    );
 }
 
 /// A resumed `agy` session with a stored engine conversation and sync point:
@@ -338,10 +370,10 @@ fn resumable_session(dir: &TempDir, stored_model: &str, missed: &[(mahcode_core:
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("antigravity", "p", None)).unwrap();
-    state.db.update_session_inference_id(&session_id, &format!("agy:{PARENT_CONV}")).unwrap();
+    state.db.bind_engine_conversation(&session_id, "antigravity", PARENT_CONV).unwrap();
     state.db.insert_message(&mahcode_core::Message::user(session_id, "already seen by agy")).unwrap();
     std::thread::sleep(Duration::from_millis(2));
-    state.db.establish_external_identity(&session_id, stored_model).unwrap();
+    state.db.establish_engine_identity(&session_id, "antigravity", stored_model).unwrap();
     std::thread::sleep(Duration::from_millis(2));
     for (role, content) in missed {
         let message = match role {
@@ -409,9 +441,18 @@ async fn resumed_agy_conversation_without_missed_turns_gets_only_the_prompt() {
 async fn resumed_agy_conversation_without_sync_point_gets_no_catch_up() {
     use mahcode_core::Role;
     let dir = TempDir::new().unwrap();
-    let missed = [(Role::User, "native question"), (Role::Assistant, "native answer")];
-    let (state, session_id, mut record) = resumable_session(&dir, "antigravity/gemini-pro", &missed, "continue");
-    record.external_synced_at = None;
+    let (state, _bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("antigravity", "p", None)).unwrap();
+    state.db.bind_engine_conversation(&session_id, "antigravity", PARENT_CONV).unwrap();
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "native question")).unwrap();
+    state.db.insert_message(&mahcode_core::Message::assistant(session_id, "native answer")).unwrap();
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "continue")).unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    let _ = Role::User;
     assert_eq!(resume_agy(&state, session_id, record, &dir, "continue", "antigravity/gemini-pro").await, "continue");
 }
 

@@ -664,7 +664,11 @@ pub fn sync_antigravity_history_from_path(
     // Advance only up to the newest synced engine message, never to "now":
     // native turns made before a late sync must still be replayed.
     if let Some(newest) = newest_synced {
-        let _ = db.touch_external_sync(session_id, newest);
+        let _ = db.touch_engine_sync(
+            session_id,
+            crate::dispatch_external::ExternalEngineKind::Antigravity.key(),
+            newest,
+        );
     }
     Ok(synced_count)
 }
@@ -737,6 +741,7 @@ pub fn read_antigravity_subagent_session_from_path(
         selected_model: None,
         model_selected_at: None,
         last_outcome: None,
+        // Synthetic read-only record for an Antigravity-owned transcript on disk, not a SQLite binding.
         inference_session_id: Some(format!("agy:{session_id}")),
         created_at,
         updated_at,

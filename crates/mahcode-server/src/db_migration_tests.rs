@@ -83,9 +83,9 @@ fn opening_legacy_database_migrates_and_persists_inference_session_id() {
 }
 
 #[test]
-fn opening_legacy_database_adds_external_identity_columns() {
+fn legacy_prefixed_inference_session_id_migrates_to_engine_binding() {
     let temp_dir = tempdir().expect("temporary directory is created");
-    let path = temp_dir.path().join("legacy-external.sqlite");
+    let path = temp_dir.path().join("legacy-engine-binding.sqlite");
     let conn = rusqlite::Connection::open(&path).expect("legacy database opens");
     conn.execute_batch(
         "CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -96,6 +96,9 @@ fn opening_legacy_database_adds_external_identity_columns() {
              agent TEXT NOT NULL,
              title TEXT,
              status TEXT NOT NULL,
+             inference_session_id TEXT,
+             external_model TEXT,
+             external_synced_at INTEGER,
              created_at INTEGER NOT NULL,
              updated_at INTEGER NOT NULL,
              status_changed_at INTEGER
@@ -103,77 +106,74 @@ fn opening_legacy_database_adds_external_identity_columns() {
     )
     .expect("legacy schema is created");
     let session_id = SessionId::new();
+    let conv_uuid = uuid::Uuid::new_v4().to_string();
+    let synced_ts = Utc::now().timestamp_micros();
     conn.execute(
         "INSERT INTO projects (id, path, name, created_at) VALUES ('p', '/tmp/ext', 'ext', 1)",
         [],
     )
     .expect("legacy project inserts");
     conn.execute(
-        "INSERT INTO sessions (id, project_id, agent, status, created_at, updated_at)
-         VALUES (?1, 'p', 'Code', 'idle', 1, 1)",
-        params![session_id.0],
+        "INSERT INTO sessions (id, project_id, agent, status, inference_session_id, external_model, external_synced_at, created_at, updated_at)
+         VALUES (?1, 'p', 'antigravity', 'idle', ?2, ?3, ?4, 1, 1)",
+        params![
+            session_id.0,
+            format!("agy:{conv_uuid}"),
+            "antigravity/gemini-pro",
+            synced_ts
+        ],
     )
     .expect("legacy session inserts");
     drop(conn);
 
     let db = Database::open(&path).expect("legacy database migrates");
-    for column in ["external_model", "external_synced_at"] {
-        let present: bool = db
-            .conn
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = ?1)",
-                [column],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(present, "{column} column is added");
-    }
     let record = db.get_session(&session_id).unwrap().unwrap();
-    assert!(record.external_model.is_none() && record.external_synced_at.is_none());
-    assert_eq!(db.external_identity_for(&session_id).unwrap(), None);
+    let native_id = record
+        .inference_session_id
+        .as_deref()
+        .expect("native inference_session_id is populated");
+    assert_native_inference_session_id(native_id);
+    assert!(!native_id.starts_with("agy:"));
 
-    db.establish_external_identity(&session_id, "claude-code/opus")
-        .expect("identity stamps");
-    let identity = db
-        .external_identity_for(&session_id)
+    let binding_count: i64 = db
+        .conn
+        .lock()
         .unwrap()
-        .expect("identity is readable");
-    assert_eq!(identity.0, "claude-code/opus");
+        .query_row(
+            "SELECT COUNT(*) FROM session_engine_bindings WHERE session_id = ?1",
+            params![session_id.0],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(binding_count, 1);
+
+    let binding = db
+        .engine_binding(&session_id, "antigravity")
+        .unwrap()
+        .expect("antigravity binding created");
+    assert_eq!(binding.conversation_id, conv_uuid);
+    assert_eq!(binding.model.as_deref(), Some("antigravity/gemini-pro"));
+    assert_eq!(
+        binding.synced_at.map(|t| t.timestamp_micros()),
+        Some(synced_ts)
+    );
     drop(db);
 
+    // Reopening is idempotent and preserves both the binding and the clean native id.
     let reopened = Database::open(&path).expect("migrated database reopens");
-    let identity = reopened
-        .external_identity_for(&session_id)
-        .unwrap()
-        .expect("stamped identity survives reopen");
-    assert_eq!(identity.0, "claude-code/opus");
-}
-
-#[test]
-fn touch_external_sync_only_moves_forward() {
-    let temp_dir = tempdir().expect("temporary directory is created");
-    let db = Database::open(temp_dir.path().join("touch.sqlite")).expect("database opens");
-    db.insert_project(&ProjectRecord { id: "p".into(), path: "/tmp/touch".into(), name: "touch".into(), created_at: Utc::now() })
-        .expect("project inserts");
-    let session_id = db.insert_session(&mahcode_core::Session::new("Code", "p", None)).expect("session inserts");
-    let synced = |db: &Database| db.get_session(&session_id).unwrap().unwrap().external_synced_at;
-    let t1 = Utc::now() - chrono::Duration::minutes(10);
-    let t2 = t1 + chrono::Duration::minutes(5);
-
-    // Legacy NULL: the first touch sets it.
-    db.touch_external_sync(&session_id, t2).unwrap();
-    assert_eq!(synced(&db).map(|t| t.timestamp_micros()), Some(t2.timestamp_micros()));
-    // An older engine message never moves the sync point back.
-    db.touch_external_sync(&session_id, t1).unwrap();
-    assert_eq!(synced(&db).map(|t| t.timestamp_micros()), Some(t2.timestamp_micros()));
-    // A newer one moves it forward, without touching the stored model.
-    let t3 = t2 + chrono::Duration::minutes(1);
-    db.touch_external_sync(&session_id, t3).unwrap();
-    let record = db.get_session(&session_id).unwrap().unwrap();
-    assert_eq!(record.external_synced_at.map(|t| t.timestamp_micros()), Some(t3.timestamp_micros()));
-    assert!(record.external_model.is_none());
+    assert_eq!(
+        reopened
+            .get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .inference_session_id
+            .as_deref(),
+        Some(native_id)
+    );
+    assert_eq!(
+        reopened.engine_binding(&session_id, "antigravity").unwrap(),
+        Some(binding)
+    );
 }
 
 fn assert_native_inference_session_id(id: &str) {

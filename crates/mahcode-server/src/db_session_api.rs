@@ -304,24 +304,6 @@ impl Database {
         Ok(())
     }
 
-    /// Stamp the engine's established external identity: the model id under
-    /// which mahcode last established its context on this session.
-    pub(crate) fn establish_external_identity(
-        &self,
-        id: &SessionId,
-        model: &str,
-    ) -> Result<(), ServerError> {
-        let conn = self.lock();
-        let changed = conn.execute(
-            "UPDATE sessions SET external_model = ?1, external_synced_at = ?2, updated_at = ?2 WHERE id = ?3",
-            params![model, Utc::now().timestamp_micros(), id.0],
-        )?;
-        if changed == 0 {
-            return Err(ServerError::NotFoundSession(id.to_string()));
-        }
-        Ok(())
-    }
-
     /// Set or clear the per-session working directory override (e.g. a git worktree).
     pub(crate) fn update_session_working_dir(
         &self,
@@ -359,42 +341,6 @@ impl Database {
             |row| row.get(0),
         )?;
         Ok(exists != 0)
-    }
-
-    /// Advance the external sync point to `at` (never backwards) without
-    /// changing the stored model or `updated_at`: used when engine-produced
-    /// messages are persisted after the turn's own stamp, so they are never
-    /// replayed back to the engine as catch-up, while native turns newer than
-    /// `at` still are.
-    pub(crate) fn touch_external_sync(&self, id: &SessionId, at: DateTime<Utc>) -> Result<(), ServerError> {
-        let conn = self.lock();
-        conn.execute(
-            "UPDATE sessions SET external_synced_at = MAX(COALESCE(external_synced_at, 0), ?1) WHERE id = ?2",
-            params![at.timestamp_micros(), id.0],
-        )?;
-        Ok(())
-    }
-
-    /// The engine's established external identity for `id`: the model id
-    /// under which mahcode last established its context, and when.
-    pub(crate) fn external_identity_for(
-        &self,
-        id: &SessionId,
-    ) -> Result<Option<(String, DateTime<Utc>)>, ServerError> {
-        let conn = self.lock();
-        let row: Option<(Option<String>, Option<i64>)> = conn
-            .query_row(
-                "SELECT external_model, external_synced_at FROM sessions WHERE id = ?1",
-                params![id.0],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        match row {
-            Some((Some(model), Some(ts))) => {
-                Ok(timestamp_to_datetime(ts).ok().map(|when| (model, when)))
-            }
-            _ => Ok(None),
-        }
     }
 
     pub fn finish_session_run(
@@ -517,7 +463,13 @@ impl Database {
             .as_deref()
             .is_some_and(|t| uuid::Uuid::parse_str(t).is_ok());
 
-        for table in ["messages", "tool_calls", "overseer_runs", "api_message_requests"] {
+        for table in [
+            "messages",
+            "tool_calls",
+            "overseer_runs",
+            "api_message_requests",
+            "session_engine_bindings",
+        ] {
             let sql = format!("DELETE FROM {table} WHERE session_id = ?1");
             tx.execute(&sql, params![id.0])?;
         }

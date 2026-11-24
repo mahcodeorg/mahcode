@@ -404,8 +404,15 @@ impl ExternalSubagentTracker {
             if self.running.contains_key(&child_id) {
                 continue;
             }
-            let external_id = format!("{}{conv}", self.engine.prefix());
-            start_child_session(state, self.parent, child_id, child, model, Some(&external_id), (idx == 0).then_some(call_id));
+            start_child_session(
+                state,
+                self.parent,
+                child_id,
+                child,
+                model,
+                Some((self.engine, conv)),
+                (idx == 0).then_some(call_id),
+            );
             let transcript = self.transcript_path(conv);
             self.running.insert(child_id, RunningChild::new(conv, transcript));
         }
@@ -519,7 +526,7 @@ pub fn start_child_session(
     child_id: SessionId,
     child: &ExternalChild,
     model: Option<&str>,
-    external_id: Option<&str>,
+    engine_conversation: Option<(ExternalEngineKind, &str)>,
     call_id: Option<&str>,
 ) {
     let mut session = Session::new(child.type_name.clone().unwrap_or_else(|| "subagent".into()), "", Some(parent));
@@ -534,8 +541,8 @@ pub fn start_child_session(
     if let Err(error) = stored {
         tracing::warn!(%child_id, %error, "failed to persist external subagent session");
     }
-    if let Some(external_id) = external_id {
-        let _ = state.db.update_session_inference_id(&child_id, external_id);
+    if let Some((engine, conv_id)) = engine_conversation {
+        let _ = state.db.bind_engine_conversation(&child_id, engine.key(), conv_id);
     }
     let _ = state.event_bus.publish(SystemEvent::SubagentSpawned {
         parent_session_id: parent,

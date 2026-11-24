@@ -124,7 +124,12 @@ pub(crate) fn resume_model_catch_up(
     model: Option<&str>,
 ) -> Option<String> {
     let model = model?;
-    let stored = state.db.external_identity_for(&session_id).ok().flatten().map(|(m, _)| m);
+    let stored = state
+        .db
+        .engine_binding(&session_id, engine.key())
+        .ok()
+        .flatten()
+        .and_then(|b| b.model);
     needs_model_change_marker(engine, model, stored.as_deref())
         .then(|| model_change_note(&model_display_label(state, model)))
 }
@@ -133,11 +138,16 @@ pub(crate) fn resume_model_catch_up(
 /// context was established under `model`. Called at the end of every turn
 /// that produced a result; errors are swallowed because a
 /// missed stamp only costs one redundant catch-up marker next turn.
-pub(crate) fn sync_external_identity(state: &AppState, session_id: SessionId, model: Option<&str>) {
-    if let Some(model) = model {
-        if let Err(error) = state.db.establish_external_identity(&session_id, model) {
-            tracing::warn!(%session_id, %model, error = %error, "failed to stamp external engine identity");
-        }
+pub(crate) fn sync_external_identity(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+    model: Option<&str>,
+) {
+    if let Some(model) = model
+        && let Err(error) = state.db.establish_engine_identity(&session_id, engine.key(), model)
+    {
+        tracing::warn!(%session_id, %model, engine = engine.key(), error = %error, "failed to stamp external engine identity");
     }
 }
 

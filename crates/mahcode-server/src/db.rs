@@ -8,6 +8,12 @@
 
 #[path = "db_migrations.rs"]
 mod db_migrations;
+#[path = "db_engine_bindings.rs"]
+mod engine_bindings;
+#[cfg(test)]
+#[path = "db_engine_bindings_tests.rs"]
+mod engine_bindings_tests;
+pub(crate) use engine_bindings::EngineBinding;
 #[path = "db_session_api.rs"]
 mod session_api;
 #[path = "db_session_ttl.rs"]
@@ -185,6 +191,17 @@ CREATE TABLE IF NOT EXISTS watchdog_processing (
 CREATE TABLE IF NOT EXISTS watchdog_stop_reservations (
     session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     reserved_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session_engine_bindings (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    engine TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    model TEXT,
+    synced_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, engine)
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id);
@@ -527,6 +544,7 @@ impl Database {
         )?;
         conn.execute_batch(SCHEMA)?;
         db_migrations::migrate_sessions(&conn)?;
+        db_migrations::migrate_engine_bindings(&conn)?;
         db_migrations::migrate_reaction_markers(&conn)?;
         db_migrations::migrate_relay_devices(&conn)?;
         db_migrations::migrate_provider_charges(&conn)?;
@@ -714,23 +732,6 @@ impl Database {
         let changed = conn.execute(
             "UPDATE sessions SET selected_model = ?1, model_selected_at = ?2, updated_at = ?2 WHERE id = ?3",
             params![selected_model, Utc::now().timestamp_micros(), id.0],
-        )?;
-        if changed == 0 {
-            return Err(ServerError::NotFoundSession(id.to_string()));
-        }
-        Ok(())
-    }
-
-    /// Update the session's underlying external engine or inference session ID.
-    pub fn update_session_inference_id(
-        &self,
-        id: &SessionId,
-        inference_session_id: &str,
-    ) -> Result<(), ServerError> {
-        let conn = self.lock();
-        let changed = conn.execute(
-            "UPDATE sessions SET inference_session_id = ?1, updated_at = ?2 WHERE id = ?3",
-            params![inference_session_id, Utc::now().timestamp_micros(), id.0],
         )?;
         if changed == 0 {
             return Err(ServerError::NotFoundSession(id.to_string()));

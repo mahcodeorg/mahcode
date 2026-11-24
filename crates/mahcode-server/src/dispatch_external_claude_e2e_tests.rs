@@ -100,7 +100,16 @@ async fn background_agent_becomes_a_live_child_session() {
     assert_eq!(prompt["type"], "user");
     // The note lives only in the launch flag, never in Claude's own history.
     assert!(!prompt.to_string().contains("You are running inside a mahcode session"), "note leaked into stdin: {prompt}");
-    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "claude-code/haiku#low");
+    assert_eq!(
+        state
+            .db
+            .engine_binding(&session_id, "claude_code")
+            .unwrap()
+            .unwrap()
+            .model
+            .as_deref(),
+        Some("claude-code/haiku#low")
+    );
     let users: Vec<_> = state.db.list_messages(&session_id).unwrap().into_iter().filter(|m| m.role == Role::User).map(|m| m.content).collect();
     assert_eq!(users, vec!["launch an agent".to_string()]);
 
@@ -125,7 +134,21 @@ async fn background_agent_becomes_a_live_child_session() {
 
     let parent = state.db.get_session(&session_id).unwrap().unwrap();
     assert_eq!(parent.status, SessionStatus::Idle);
-    assert_eq!(parent.inference_session_id.as_deref(), Some(format!("claude:{CLAUDE_SESSION}").as_str()));
+    assert!(
+        parent
+            .inference_session_id
+            .as_deref()
+            .is_some_and(|id| id.starts_with("ses_"))
+    );
+    assert_eq!(
+        state
+            .db
+            .engine_binding(&session_id, "claude_code")
+            .unwrap()
+            .unwrap()
+            .conversation_id,
+        CLAUDE_SESSION
+    );
 
     let assistants: Vec<_> = state.db.list_messages(&session_id).unwrap().into_iter().filter(|m| m.role == Role::Assistant).collect();
     let card = &assistants[0].tool_calls[0];
@@ -156,8 +179,8 @@ async fn resumed_claude_conversation_gets_no_model_change_marker() {
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
-    state.db.update_session_inference_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
-    state.db.establish_external_identity(&session_id, "claude-code/opus").unwrap();
+    state.db.bind_engine_conversation(&session_id, "claude_code", CLAUDE_SESSION).unwrap();
+    state.db.establish_engine_identity(&session_id, "claude_code", "claude-code/opus").unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
 
     let turn = run_external_turn(
@@ -176,7 +199,16 @@ async fn resumed_claude_conversation_gets_no_model_change_marker() {
     let text = prompt.to_string();
     assert!(!text.contains("[mahcode:"), "no marker for Claude: {text}");
     assert!(!text.contains("You are running inside a mahcode session"), "{text}");
-    assert_eq!(state.db.external_identity_for(&session_id).unwrap().unwrap().0, "claude-code/haiku");
+    assert_eq!(
+        state
+            .db
+            .engine_binding(&session_id, "claude_code")
+            .unwrap()
+            .unwrap()
+            .model
+            .as_deref(),
+        Some("claude-code/haiku")
+    );
 }
 
 /// Claude resumed after native turns receives the missed messages before the
@@ -190,8 +222,8 @@ async fn resumed_claude_conversation_catches_up_on_missed_native_turns() {
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
         .unwrap();
     let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
-    state.db.update_session_inference_id(&session_id, &format!("claude:{CLAUDE_SESSION}")).unwrap();
-    state.db.establish_external_identity(&session_id, "claude-code/opus").unwrap();
+    state.db.bind_engine_conversation(&session_id, "claude_code", CLAUDE_SESSION).unwrap();
+    state.db.establish_engine_identity(&session_id, "claude_code", "claude-code/opus").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
     state.db.insert_message(&mahcode_core::Message::user(session_id, "native question")).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));

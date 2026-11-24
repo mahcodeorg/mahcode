@@ -50,11 +50,12 @@ impl ExternalEngineKind {
         }
     }
 
-    pub fn prefix(&self) -> &str {
+    /// Stable persistence key for this engine (never change these strings).
+    pub fn key(&self) -> &'static str {
         match self {
-            Self::Antigravity => "agy:",
-            Self::ClaudeCode => "claude:",
-            Self::Codex => "codex:",
+            Self::Antigravity => "antigravity",
+            Self::ClaudeCode => "claude_code",
+            Self::Codex => "codex",
         }
     }
 
@@ -199,13 +200,18 @@ pub fn dispatch_external_turn(
     })
 }
 
-fn existing_conversation(record: &SessionRecord, engine: ExternalEngineKind) -> Option<String> {
-    record
-        .inference_session_id
-        .as_deref()
-        .and_then(|id| id.strip_prefix(engine.prefix()))
-        .or_else(|| record.title.as_deref().filter(|t| uuid::Uuid::parse_str(t).is_ok()))
-        .map(str::to_string)
+/// Look up the persisted engine binding for `(session_id, engine)`.
+///
+/// Reads `session_engine_bindings` directly; the legacy `record.title` UUID
+/// fallback was removed because it leaked Antigravity conversation ids into
+/// Codex/Claude resumes and the `session_engine_bindings` migration backfills
+/// legacy rows.
+fn existing_conversation(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+) -> Option<crate::db::EngineBinding> {
+    state.db.engine_binding(&session_id, engine.key()).ok().flatten()
 }
 
 /// First prompt for a conversation the engine has never seen: replay the
@@ -286,7 +292,7 @@ fn set_status(state: &AppState, session_id: SessionId, status: SessionStatus, ou
 pub(crate) async fn run_external_turn(
     state: AppState,
     session_id: SessionId,
-    session_record: SessionRecord,
+    _session_record: SessionRecord,
     workspace_root: std::path::PathBuf,
     user_prompt: String,
     model: Option<String>,
@@ -297,7 +303,9 @@ pub(crate) async fn run_external_turn(
     set_status(&state, session_id, SessionStatus::Running, None);
     let start_time = Instant::now();
 
-    let conversation_id = existing_conversation(&session_record, engine);
+    let binding = existing_conversation(&state, session_id, engine);
+    let conversation_id = binding.as_ref().map(|b| b.conversation_id.clone());
+    let synced_at = binding.as_ref().and_then(|b| b.synced_at);
     let conversation_id_for_watcher = conversation_id.clone();
     let model_label = crate::external_turn::engine_model_label(&state, model.as_deref());
     // Decided BEFORE this turn stamps the model (compares to the previous one).
@@ -309,7 +317,7 @@ pub(crate) async fn run_external_turn(
         let catch_up = crate::engine_catch_up::resume_catch_up(
             &state,
             session_id,
-            session_record.external_synced_at,
+            synced_at,
             &user_prompt,
         );
         let prompt = match crate::external_turn::resume_model_catch_up(&state, session_id, engine, model.as_deref()) {
@@ -469,7 +477,7 @@ pub(crate) async fn run_external_turn(
     // Record the model the engine context now runs under, so the next resume
     // can detect a model switch.
     if succeeded_turn {
-        crate::external_turn::sync_external_identity(&state, session_id, model.as_deref());
+        crate::external_turn::sync_external_identity(&state, session_id, engine, model.as_deref());
     }
     if turn.results == 0 {
         let _ = state.event_bus.publish(SystemEvent::TurnCompleted { session_id, duration_ms: elapsed_ms(start_time) });
@@ -576,7 +584,7 @@ fn spawn_deferred_steer_turn(
             tracing::warn!(%session_id, "deferred steers dropped: session or project missing");
             return;
         };
-        mark_steers_synced(&state, session_id, &ids);
+        mark_steers_synced(&state, session_id, engine, &ids);
         Box::pin(run_external_turn(state, session_id, record, workspace_root, content, model, engine, bin)).await;
     });
 }
@@ -590,10 +598,15 @@ fn session_workspace(state: &AppState, session_id: SessionId) -> Option<(Session
 
 /// The steers travel as the follow-up's prompt, so the resume catch-up
 /// (messages newer than the sync point) must not replay them as well.
-fn mark_steers_synced(state: &AppState, session_id: SessionId, ids: &[mahcode_core::MessageId]) {
+fn mark_steers_synced(
+    state: &AppState,
+    session_id: SessionId,
+    engine: ExternalEngineKind,
+    ids: &[mahcode_core::MessageId],
+) {
     let Ok(messages) = state.db.list_messages(&session_id) else { return };
     if let Some(newest) = messages.iter().filter(|m| ids.contains(&m.id)).map(|m| m.created_at).max() {
-        let _ = state.db.touch_external_sync(&session_id, newest);
+        let _ = state.db.touch_engine_sync(&session_id, engine.key(), newest);
     }
 }
 

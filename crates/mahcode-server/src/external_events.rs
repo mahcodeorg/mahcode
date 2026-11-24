@@ -265,7 +265,7 @@ impl TurnState {
         match event {
             ExternalEngineEvent::Init { conversation_id: Some(cid) } => {
                 if self.conversation_id.as_deref() != Some(cid.as_str()) {
-                    let _ = state.db.update_session_inference_id(&session_id, &format!("{}{cid}", engine.prefix()));
+                    let _ = state.db.bind_engine_conversation(&session_id, engine.key(), &cid);
                 }
                 if engine == ExternalEngineKind::Antigravity {
                     self.tracker.watch_parent(&cid);

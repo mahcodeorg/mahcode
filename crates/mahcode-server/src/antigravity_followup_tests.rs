@@ -35,8 +35,8 @@ fn test_state() -> (AppState, SessionId) {
     session.id = session_id;
     session.title = Some("followup session".to_string());
     db.insert_session(&session).expect("session insert");
-    db.update_session_inference_id(&session_id, &format!("agy:{CONV}"))
-        .expect("set opencode id");
+    db.bind_engine_conversation(&session_id, "antigravity", CONV)
+        .expect("bind antigravity conversation");
     // The watcher skips while a mahcode turn is running; set the session idle
     // so it will tail the transcript.
     db.update_session_status(&session_id, mahcode_core::SessionStatus::Idle)
@@ -126,7 +126,10 @@ async fn watcher_applies_completion_and_publishs_history_changed() {
     let (state, session_id) = test_state();
     register_ag_process(&state, session_id);
     // The engine turn that started the task ended and stamped its sync point.
-    state.db.establish_external_identity(&session_id, "antigravity/gemini-pro").unwrap();
+    state
+        .db
+        .establish_engine_identity(&session_id, "antigravity", "antigravity/gemini-pro")
+        .unwrap();
 
     let home = std::env::temp_dir().join(format!("followup-home-{}", session_id));
     let transcript = make_transcript(&home, &[]);
@@ -187,8 +190,13 @@ async fn watcher_applies_completion_and_publishs_history_changed() {
 
     // The self-woken reply moved the sync point, so it is never replayed to
     // the engine as catch-up.
-    let synced = state.db.get_session(&session_id).unwrap().unwrap().external_synced_at;
-    assert!(synced.is_some(), "follow-up sync bumps external_synced_at");
+    let synced = state
+        .db
+        .engine_binding(&session_id, "antigravity")
+        .unwrap()
+        .unwrap()
+        .synced_at;
+    assert!(synced.is_some(), "follow-up sync bumps binding synced_at");
     let messages = state.db.list_messages(&session_id).unwrap();
     let after: Vec<_> = messages.into_iter().filter(|m| Some(m.created_at) > synced).collect();
     assert!(crate::engine_catch_up::catch_up_block(&after, "next", 40_000).is_none());

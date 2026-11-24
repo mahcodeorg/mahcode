@@ -148,7 +148,15 @@ fn register_creates_running_child_session_and_announces_it() {
     assert_eq!(record.parent_session_id, Some(parent));
     assert_eq!(record.status, SessionStatus::Running);
     assert_eq!(record.title.as_deref(), Some("Echo tester"));
-    assert_eq!(record.inference_session_id.as_deref(), Some(format!("agy:{CHILD}").as_str()));
+    assert_eq!(
+        state
+            .db
+            .engine_binding(&child_id, "antigravity")
+            .unwrap()
+            .unwrap()
+            .conversation_id,
+        CHILD
+    );
     let messages = state.db.list_messages(&child_id).unwrap();
     assert_eq!(messages[0].content, "Reply BANANA");
     assert_eq!(state.db.list_descendant_session_ids(&parent).unwrap(), vec![child_id]);

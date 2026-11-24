@@ -231,10 +231,10 @@ async fn handoff_override_current_resets_external_engine_and_preserves_session_a
     let project_root = dir.path().join("proj");
     std::fs::create_dir_all(&project_root).unwrap();
 
-    for (agent, selected_model, external_id) in [
-        ("antigravity", "antigravity/hydrogen", "agy:conv-123"),
-        ("claude-code", "claude-code/sonnet", "claude:ses-456"),
-        ("codex", "codex/gpt-5", "codex:thr-789"),
+    for (agent, selected_model, engine_key, external_id) in [
+        ("antigravity", "antigravity/hydrogen", "antigravity", "conv-123"),
+        ("claude-code", "claude-code/sonnet", "claude_code", "ses-456"),
+        ("codex", "codex/gpt-5", "codex", "thr-789"),
     ] {
         let provider = Arc::new(CapturingHandoffProvider::new("Fresh handoff context"));
         let (state, project) = test_state(&project_root, provider);
@@ -249,11 +249,11 @@ async fn handoff_override_current_resets_external_engine_and_preserves_session_a
             .unwrap();
         state
             .db
-            .update_session_inference_id(&source.id, external_id)
+            .bind_engine_conversation(&source.id, engine_key, external_id)
             .unwrap();
         state
             .db
-            .establish_external_identity(&source.id, selected_model)
+            .establish_engine_identity(&source.id, engine_key, selected_model)
             .unwrap();
         state
             .db
@@ -277,6 +277,15 @@ async fn handoff_override_current_resets_external_engine_and_preserves_session_a
         assert_eq!(result.session.title.as_deref(), Some("Active Work"));
         assert!(result.session.external_model.is_none());
         assert!(result.session.external_synced_at.is_none());
+
+        assert!(
+            state
+                .db
+                .engine_binding(&source.id, engine_key)
+                .unwrap()
+                .is_none(),
+            "handoff must clear engine bindings"
+        );
 
         let persisted = state.db.get_session(&source.id).unwrap().unwrap();
         let new_inference_id = persisted.inference_session_id.unwrap();
