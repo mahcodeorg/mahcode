@@ -99,6 +99,14 @@ npm run ios:open                     # run on a simulator or device from Xcode
   - `AuthKey_PNX776L4UV.p8`: the working key (the visky project uses the same one). Issuer `b0b6e5ca-3cd8-43b6-992e-5c53e65b03ae`.
   - `AuthKey_KNCH5ZX7RR.p8`: dead. App Store Connect rejects it with `Auth error` (Code 1235).
 
+- **TestFlight for macOS:** the same app record "mahcode" (`dev.mahcode.app`) carries the macOS platform; ship the same `1.0.N` / `N` as the iOS build:
+
+  ```sh
+  ./scripts/macos-mas.sh --version 1.0.N --build N --upload
+  ```
+
+  It builds the thin client, signs it with the App Sandbox (`macos/entitlements.mas.plist`, outgoing network only) and the "3rd Party Mac Developer Application/Installer" identities, embeds the Mac App Store profile `~/apple-signing/mahcode-mas.provisionprofile`, and uploads the `.pkg` with the API key above. Internal group "Internal" gets every build automatically.
+
 ## Server requirements
 
 - Auth: when a token is set, HTTP requests send `Authorization: Bearer <token>`. WebSockets use subprotocols `['mahcode.v1', 'mahcode.bearer.<token>']`, and the server must echo `mahcode.v1`.
