@@ -42,3 +42,13 @@ syntect = { version = "5", default-features = false, features = ["default-syntax
 clap = { version = "4.6", features = ["derive"] }
 toml = "0.8"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+
+# Keep dev builds from ballooning the target/ directory.
+# Full debuginfo is the main driver of 100 GB+ dev builds; line tables keep
+# backtraces/symbolization useful without the bloat.
+[profile.dev]
+debug = "line-tables-only"
+
+# Release builds: line tables only, so release artifacts stay small too.
+[profile.release]
+debug = "line-tables-only"
