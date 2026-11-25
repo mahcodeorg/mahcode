@@ -218,6 +218,7 @@ export function hydrateSession(
     parentSessionId: session?.parent_session_id ?? previous.parentSessionId,
     hasMoreHistory,
     oldestMessageId: messages[0]?.id ?? null,
+    migration: session?.migration ?? null,
     // Pending questions and permission prompts are re-sent by the daemon on
     // every `subscribe`, and are replayed from the subscribe buffer.
   };

@@ -635,6 +635,13 @@ Every completed unit must pass before commit:
 - Updated `SessionView.tsx` and `Composer.tsx` (`clearSeq`) so cross-engine model switches no longer pop up the migration strategy dialog immediately; instead, `MigrationBanner` is shown only when the user sends a message, keeping the draft intact until they click `Next`.
 - **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 713 passed (94 files) · `npm --prefix frontend run build` clean.
 
+## 2026-11-25 — Active cross-engine migration state tracking & build profile
+
+- **Build (`Cargo.toml`):** Set `debug = "line-tables-only"` in `[profile.dev]` and `[profile.release]` to keep `target/` build artifacts compact.
+- **Backend (`mahcode-core`, `mahcode-server`, `mahcode-tui`):** Added `SessionMigrationStarted` / `SessionMigrationFinished` events, `migration_state.rs` (`active_migrations` on `AppState` and `SessionRecord.migration`), and TUI/WS event routing.
+- **Frontend (`frontend`):** Wired `ActiveMigration` types, `migration` reducer/hydration/useSession state, `nativeOnly` in `ModelPicker.tsx`, and `Composer.test.tsx` / `reducer.migration.test.ts`.
+- **Gates:** `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh`, `npm --prefix frontend run typecheck`, and `npm --prefix frontend run test` (713 passed) clean.
+
 ## 2026-11-24 — Direct (non-LLM) browser API (Unit M5)
 
 - **Endpoints (`mahcode-server`):** added `POST /api/v1/sessions/{id}/browser/call` (`{tool, args, timeout_ms?}`) and `POST /api/v1/sessions/{id}/browser/batch` (`{calls:[...], timeout_ms?}`, aliasing `actions`) in `browser_direct.rs` behind `/api/v1/` bearer-token auth (`401 Unauthorized` without token). Runs `browser_*` relay tools directly in the session's externally pinned browser and tab group via `Guarded::run_direct` without starting an LLM turn or writing transcript messages.

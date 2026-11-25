@@ -62,4 +62,24 @@ describe('Composer token estimate badge', () => {
     expect(html).toContain('~1.3k tok');
     expect(html).toContain('title="Estimated draft size: ~1,250 tokens"');
   });
+
+  it('visibly disables textarea, send, attach, and stop controls when disabled', () => {
+    stubLocalStorage({ 'draft.locked': 'hello' });
+    const html = renderToStaticMarkup(
+      <Composer
+        running
+        disabled
+        placeholder="Migrating session…"
+        onSend={() => true}
+        onStop={() => undefined}
+        draftKey="draft.locked"
+      />,
+    );
+    expect(html).toContain('cursor-not-allowed');
+    expect(html).toContain('placeholder="Migrating session…"');
+    expect(html).toMatch(/<textarea[^>]*disabled=""/);
+    expect(html).toMatch(/disabled=""[^>]*aria-label="Attach images"/);
+    expect(html).toMatch(/disabled=""[^>]*aria-label="Stop"/);
+    expect(html).toMatch(/disabled=""[^>]*aria-label="Steer"/);
+  });
 });

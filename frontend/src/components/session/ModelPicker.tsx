@@ -30,6 +30,10 @@ export function shortModelName(id: string | null, models: ModelInfo[]): string {
   return cleanModelName(base.split('/').slice(1).join('/') || base);
 }
 
+export function isNativeModel(model: Pick<ModelInfo, 'id'>): boolean {
+  return !/^(antigravity|agy|claude-code|claude-cli|codex|codex-cli)\//i.test(model.id);
+}
+
 export function ModelPicker({
   models,
   value,
@@ -38,6 +42,8 @@ export function ModelPicker({
   className,
   open: openProp,
   onOpenChange,
+  nativeOnly = false,
+  disabled = false,
 }: {
   models: ModelInfo[];
   value: string | null;
@@ -47,6 +53,9 @@ export function ModelPicker({
   /** Controlled open state (e.g. opened by the `/model` command). */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Exclude external CLI engine models (used when picking a native summary model). */
+  nativeOnly?: boolean;
+  disabled?: boolean;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
@@ -65,7 +74,11 @@ export function ModelPicker({
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Group models deduplicated by reasoning effort
-  const dedupedModels = useMemo(() => deduplicateModels(models), [models]);
+  const visibleModels = useMemo(
+    () => (nativeOnly ? models.filter(isNativeModel) : models),
+    [models, nativeOnly],
+  );
+  const dedupedModels = useMemo(() => deduplicateModels(visibleModels), [visibleModels]);
   const groups = useMemo(() => groupModels(dedupedModels, query), [dedupedModels, query]);
   const inline = flyout?.mode === 'inline';
   const items = useMemo(() => buildNavItems(groups, query, inline ? nav.open : null), [groups, query, inline, nav.open]);
@@ -145,15 +158,15 @@ export function ModelPicker({
 
   const choose = (id: string) => {
     clearHover();
-    const available = getAvailableEfforts(id, models);
+    const available = getAvailableEfforts(id, visibleModels);
     let resolved = id;
     if (available.length > 0) {
       const { effort } = parseModelEffort(value);
       if (effort && available.includes(effort)) {
-        resolved = resolveModelForEffort(id, effort, models);
+        resolved = resolveModelForEffort(id, effort, visibleModels);
       } else {
         const fallback = available.includes('high') ? 'high' : (available[0] ?? 'medium');
-        resolved = resolveModelForEffort(id, fallback, models);
+        resolved = resolveModelForEffort(id, fallback, visibleModels);
       }
     }
     onChange(resolved);
@@ -253,10 +266,11 @@ export function ModelPicker({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         onClick={() => (open ? close() : setOpen(true))}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-raised hover:text-fg"
+        className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
         title={value ?? 'Default model'}
       >
         {externalEngine(value) ? (

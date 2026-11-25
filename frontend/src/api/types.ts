@@ -63,6 +63,37 @@ export interface SessionRecord {
   automation_id?: string | null;
   /** Optional per-session working directory override (e.g. an isolated git worktree). */
   working_dir?: string | null;
+  /** Active cross-engine migration on the daemon, if one is currently in flight. */
+  migration?: ActiveMigration | null;
+}
+
+export type MigrationStrategy = 'as_is' | 'summarize' | 'fresh';
+
+export interface ActiveMigration {
+  from: string;
+  from_key: string;
+  to: string;
+  to_key: string;
+  model: string | null;
+  strategy: string;
+  summary_model: string | null;
+  headline: string;
+}
+
+export interface MigrationPreviewResponse {
+  required: boolean;
+  from: string;
+  from_key: string;
+  to: string;
+  to_key: string;
+  model_label: string;
+  messages: number;
+  carried: number;
+  omitted: number;
+  fits: boolean;
+  remembered: MigrationStrategy | null;
+  remembered_model: string | null;
+  summary_available: boolean;
 }
 
 export interface SessionGitStatus {
@@ -154,6 +185,8 @@ export interface UpdateSessionRequest {
   selected_model?: string;
   pinned?: boolean;
   archived?: boolean;
+  migration_strategy?: MigrationStrategy;
+  migration_summary_model?: string;
 }
 
 export interface CancelResponse {
@@ -328,7 +361,27 @@ export type SystemEvent =
   | { type: 'process_output'; session_id: Uuid; process_id: string; tail: string }
   | { type: 'process_finished'; session_id: Uuid; process: BackgroundProcess }
   | { type: 'user_message_added'; session_id: Uuid; message_id: Uuid; content: string }
-  | { type: 'session_history_changed'; session_id: Uuid };
+  | { type: 'session_history_changed'; session_id: Uuid }
+  | {
+      type: 'session_migration_started';
+      session_id: Uuid;
+      from: string;
+      from_key: string;
+      to: string;
+      to_key: string;
+      model?: string | null;
+      strategy: string;
+      summary_model?: string | null;
+      headline: string;
+    }
+  | {
+      type: 'session_migration_finished';
+      session_id: Uuid;
+      headline: string;
+      carried: number;
+      omitted: number;
+      method: string;
+    };
 
 export type SystemEventType = SystemEvent['type'];
 

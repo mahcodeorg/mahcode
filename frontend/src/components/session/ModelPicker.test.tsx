@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelInfo } from '../../api/types';
-import { groupModels, ModelPicker, shortModelName } from './ModelPicker';
+import { groupModels, isNativeModel, ModelPicker, shortModelName } from './ModelPicker';
 
 const TEST_MODELS: ModelInfo[] = [
   { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)', provider: 'antigravity', status: 'discovered', isActive: false },
@@ -53,5 +53,15 @@ describe('ModelPicker helpers', () => {
     );
     expect(html).toContain('Gemini 3.8 Flash');
     expect(html).toContain('aria-haspopup="listbox"');
+  });
+
+  it('filters out external engine models in isNativeModel while keeping free native models', () => {
+    expect(isNativeModel({ id: 'antigravity/gemini-4-hydrogen-medium' })).toBe(false);
+    expect(isNativeModel({ id: 'agy/gemini-4-hydrogen-medium' })).toBe(false);
+    expect(isNativeModel({ id: 'claude-code/sonnet' })).toBe(false);
+    expect(isNativeModel({ id: 'codex/gpt-5' })).toBe(false);
+    expect(isNativeModel({ id: 'opencode-free/glm-5-free' })).toBe(true);
+    expect(isNativeModel({ id: 'opencode-go/glm-5.2' })).toBe(true);
+    expect(isNativeModel({ id: 'wirellm/smart' })).toBe(true);
   });
 });

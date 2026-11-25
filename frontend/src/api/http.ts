@@ -158,6 +158,13 @@ export class ApiClient {
     return this.request('PATCH', `/api/sessions/${encodeURIComponent(id)}`, body);
   }
 
+  getMigrationPreview(id: string, model: string): Promise<import('./types').MigrationPreviewResponse> {
+    return this.request(
+      'GET',
+      `/api/sessions/${encodeURIComponent(id)}/migration-preview?model=${encodeURIComponent(model)}`,
+    );
+  }
+
   deleteSession(id: string): Promise<void> {
     return this.request('DELETE', `/api/sessions/${encodeURIComponent(id)}`);
   }

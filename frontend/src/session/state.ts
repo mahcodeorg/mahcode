@@ -3,6 +3,7 @@
 
 import {
   EMPTY_USAGE,
+  type ActiveMigration,
   type PermissionRequestedMessage,
   type QuestionOption,
   type TokenUsage,
@@ -130,6 +131,8 @@ export interface SessionViewState {
   hasMoreHistory: boolean;
   /** Oldest loaded message id used as the `before` cursor for scrollback. */
   oldestMessageId: string | null;
+  /** Active cross-engine migration on the daemon, if one is in flight. */
+  migration: ActiveMigration | null;
 }
 
 export function initialSessionState(sessionId: string | null = null): SessionViewState {
@@ -154,6 +157,7 @@ export function initialSessionState(sessionId: string | null = null): SessionVie
     seq: 0,
     hasMoreHistory: false,
     oldestMessageId: null,
+    migration: null,
   };
 }
 
