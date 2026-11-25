@@ -209,6 +209,8 @@ the conversation transcript. Both endpoints live under `/api/v1/` and require th
 - `POST /api/v1/sessions/{id}/browser/call` — body `{ "tool": "browser_read_page", "args": { ... }, "timeout_ms": 15000 }`, returns `{ "call_id", "tool", "output", "is_error", "images" }`.
 - `POST /api/v1/sessions/{id}/browser/batch` — body `{ "calls": [ { "tool": "...", "args": { ... }, "timeout_ms": ... } ], "timeout_ms": 15000 }`, executes steps sequentially in order and stops on the first error (`{ "results": [...], "stopped_at", "error" }`).
 
+Frame operations are direct-client only: `browser_list_frames` takes `{ "tabId": 7 }` and returns a JSON array in `output`, with `frameId`, `parentFrameId`, `url`, `documentId`, `origin`, and `crossOrigin` (relative to the top-level URL origin). `browser_evaluate_frame` takes `{ "tabId": 7, "frameId": 3, "expression": "document.title" }`; `output` is the JSON-encoded result, limited to 256 KiB. Expressions may access open shadow roots and return promises. These use Chrome frame IDs, including cross-origin frames, and require extension 0.2.3 plus its new `webNavigation` permission. Chrome page CSP can reject dynamic evaluation in the main world, reported as `eval_error`. Frame IDs can change on navigation; re-list them. A changed document is rejected. `frame_not_found`, `frame_detached`, `eval_error`, and `result_too_large` are structured HTTP errors. Existing per-call `timeout_ms` applies; timing out does not undo JavaScript already running in the page.
+
 Safety and authorization:
 
 - **Pin required (fail closed):** unpinned sessions are refused with `409 unpinned_session`; disconnected pinned browsers fail with `503 pinned_browser_disconnected` without falling back.

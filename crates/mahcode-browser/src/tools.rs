@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
+use mahcode_core::ToolResult;
 use mahcode_core::model::ImageAttachment;
 use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
-use mahcode_core::ToolResult;
 use serde_json::{Value, json};
 
 use crate::bridge::{BridgeError, BrowserBridge};
@@ -62,13 +62,18 @@ impl AsyncTool for RelayTool {
             };
             let arguments = params.clone();
             let mut params = params;
-            let save_to = if self.remote == "computer" { take_save_to(&mut params) } else { None };
+            let save_to = if self.remote == "computer" {
+                take_save_to(&mut params)
+            } else {
+                None
+            };
             let reply = guarded.run(self.remote, params).await;
             match reply {
                 Ok(result) => {
                     let mut result = to_tool_result(call_id, result);
                     if let Some(path) = save_to {
-                        save_first_image(ctx, call_id, &self.name, arguments, &path, &mut result).await?;
+                        save_first_image(ctx, call_id, &self.name, arguments, &path, &mut result)
+                            .await?;
                     }
                     Ok(result)
                 }
@@ -133,13 +138,19 @@ impl AsyncTool for ListBrowsersTool {
                     } else {
                         format!(" ({})", extra.join(", "))
                     };
-                    format!("pid {}{details}: {} {}{marker}", b.info.pid, b.info.name, b.info.version)
+                    format!(
+                        "pid {}{details}: {} {}{marker}",
+                        b.info.pid, b.info.name, b.info.version
+                    )
                 })
                 .collect();
             if let Some(pin) = pin
                 && active.is_none()
             {
-                lines.push(format!("session pinned to ({}) — currently disconnected", pin.describe()));
+                lines.push(format!(
+                    "session pinned to ({}) — currently disconnected",
+                    pin.describe()
+                ));
             }
             Ok(text_result(call_id, lines.join("\n")))
         })
@@ -173,7 +184,13 @@ impl AsyncTool for SelectBrowserTool {
             };
             let session = ctx.session_id.to_string();
             match self.0.select(&session, pid as u32).await {
-                Ok(b) => Ok(text_result(call_id, format!("Using {} {} (pid {}).", b.info.name, b.info.version, b.info.pid))),
+                Ok(b) => Ok(text_result(
+                    call_id,
+                    format!(
+                        "Using {} {} (pid {}).",
+                        b.info.name, b.info.version, b.info.pid
+                    ),
+                )),
                 Err(error) => Ok(error_result(call_id, error.to_string())),
             }
         })
@@ -185,7 +202,10 @@ impl AsyncTool for SelectBrowserTool {
 /// prefix (`browser_javascript`, `javascript`).
 pub fn remote_name(name: &str) -> Option<&'static str> {
     let bare = name.trim();
-    let bare = bare.strip_prefix("browser_").filter(|b| !b.is_empty()).unwrap_or(bare);
+    let bare = bare
+        .strip_prefix("browser_")
+        .filter(|b| !b.is_empty())
+        .unwrap_or(bare);
     RELAY_TOOLS
         .iter()
         .find(|spec| spec.name == bare || spec.remote == bare || spec.remote == name.trim())
@@ -197,7 +217,10 @@ pub fn agent_name(remote: &str) -> String {
     RELAY_TOOLS
         .iter()
         .find(|spec| spec.remote == remote)
-        .map_or_else(|| remote.to_owned(), |spec| format!("browser_{}", spec.name))
+        .map_or_else(
+            || remote.to_owned(),
+            |spec| format!("browser_{}", spec.name),
+        )
 }
 
 /// Look up a direct-callable `browser_*` relay tool by its exact agent-facing
@@ -205,10 +228,26 @@ pub fn agent_name(remote: &str) -> String {
 ///
 /// Excludes `browser_batch` (no nested batch), `browser_select`, `browser_list`,
 /// and bare/internal extension op names such as `tab_url`.
+static DIRECT_FRAME_TOOLS: &[RelaySpec] = &[
+    RelaySpec {
+        name: "list_frames",
+        remote: "direct_list_frames",
+        description: "List frames in a session tab.",
+        schema: || serde_json::json!({"type":"object", "properties":{"tabId":{"type":"integer"}}, "required":["tabId"]}),
+    },
+    RelaySpec {
+        name: "evaluate_frame",
+        remote: "direct_evaluate_frame",
+        description: "Evaluate JavaScript in a session tab frame.",
+        schema: || serde_json::json!({"type":"object", "properties":{"tabId":{"type":"integer"}, "frameId":{"type":"integer"}, "expression":{"type":"string"}}, "required":["tabId", "frameId", "expression"]}),
+    },
+];
+
 pub fn direct_tool_spec(name: &str) -> Option<&'static RelaySpec> {
     let bare = name.strip_prefix("browser_")?;
     RELAY_TOOLS
         .iter()
+        .chain(DIRECT_FRAME_TOOLS.iter())
         .find(|spec| spec.name == bare && spec.remote != "browser_batch")
 }
 
@@ -219,7 +258,10 @@ pub fn is_forbidden_direct_tool(name: &str) -> bool {
 }
 
 /// Every browser tool over `bridge` that `policy` does not disable.
-pub fn browser_tools(bridge: Arc<BrowserBridge>, policy: Arc<BrowserPolicy>) -> Vec<Arc<dyn AsyncTool>> {
+pub fn browser_tools(
+    bridge: Arc<BrowserBridge>,
+    policy: Arc<BrowserPolicy>,
+) -> Vec<Arc<dyn AsyncTool>> {
     let mut tools: Vec<Arc<dyn AsyncTool>> = RELAY_TOOLS
         .iter()
         .filter(|spec| !policy.is_disabled(spec.remote))
@@ -278,7 +320,10 @@ pub fn to_tool_result(call_id: &str, result: BrowserResult) -> ToolResult {
                 ) else {
                     continue;
                 };
-                images.push(ImageAttachment { media_type: mime.to_owned(), data: data.to_owned() });
+                images.push(ImageAttachment {
+                    media_type: mime.to_owned(),
+                    data: data.to_owned(),
+                });
             }
             _ => {
                 if let Some(t) = item.get("text").and_then(Value::as_str) {
@@ -296,9 +341,19 @@ pub fn to_tool_result(call_id: &str, result: BrowserResult) -> ToolResult {
 }
 
 fn text_result(call_id: &str, output: String) -> ToolResult {
-    ToolResult { call_id: call_id.to_owned(), output, is_error: false, images: Vec::new() }
+    ToolResult {
+        call_id: call_id.to_owned(),
+        output,
+        is_error: false,
+        images: Vec::new(),
+    }
 }
 
 fn error_result(call_id: &str, output: String) -> ToolResult {
-    ToolResult { call_id: call_id.to_owned(), output, is_error: true, images: Vec::new() }
+    ToolResult {
+        call_id: call_id.to_owned(),
+        output,
+        is_error: true,
+        images: Vec::new(),
+    }
 }

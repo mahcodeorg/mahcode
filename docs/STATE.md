@@ -11,6 +11,11 @@
 - Gates: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace -- -D warnings` passed; check and clippy also passed with `mahcode-cli/browser`. Tracked Rust files max 999 lines. The literal `find` also finds a 3,681-line generated bindgen file under an old worktree target directory; no tracked Rust file exceeds the limit.
 - Install with `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build`; the running daemon requires a user-initiated restart to load it.
 
+### Direct browser frames (M7, 2026-11-25)
+- Direct API adds session-group-scoped frame listing and frame JavaScript evaluation, with document-identity checks, per-call timeout, a 256 KiB result limit, structured frame errors, and frame-domain policy enforcement. The new operations are absent from model tool schemas and batch aliases. The Chrome extension needs reload and the `webNavigation` permission; page CSP can prevent evaluation.
+- Gates: workspace check, tests and strict all-target clippy passed with and without `mahcode-cli/browser`; 66 extension tests passed and changed extension JS passed `node --check`. Tracked Rust maximum 1,000 lines. Live check not run; daemon not restarted.
+- Install using `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build`; the user will restart the daemon and reload the extension.
+
 ## 1. Quick Resume Summary
 
 `mahcode` is a clean, pure-Rust coding-agent harness: OpenCode's tool contracts + hierarchical subagent session model, with a polished multi-client surface (Web UI, TUI, Android app, macOS thin client) over an Axum daemon.

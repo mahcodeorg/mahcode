@@ -97,6 +97,7 @@ export async function runTool(name, args, session) {
     const content = await tool(args, { session, runTool, isStopped: () => isStopped(session) });
     return { result: { content: Array.isArray(content) ? content : [text(content)] } };
   } catch (error) {
+    if (error?.directCode) return { result: { content: [text(JSON.stringify({ code: error.directCode, message: error.message }))], isError: true } };
     const content = error && Array.isArray(error.content) ? error.content : [text(error && error.message ? error.message : String(error))];
     return { result: { content, isError: true } };
   }

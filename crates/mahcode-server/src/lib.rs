@@ -161,6 +161,8 @@ mod automation_test_support;
 mod browser_direct_batch_tests;
 #[cfg(test)]
 mod browser_direct_tests;
+#[cfg(all(test, unix, feature = "browser"))]
+mod browser_direct_frame_tests;
 #[cfg(test)]
 mod browser_pin_tests;
 #[cfg(test)]

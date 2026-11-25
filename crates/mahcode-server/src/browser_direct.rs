@@ -343,7 +343,9 @@ mod imp {
     use mahcode_browser::guard::{GuardError, Guarded};
     use mahcode_browser::policy::BrowserPolicy;
     use mahcode_browser::save::{save_first_image, take_save_to};
-    use mahcode_browser::tools::{RelaySpec, direct_tool_spec, is_forbidden_direct_tool, to_tool_result};
+    use mahcode_browser::tools::{
+        RelaySpec, direct_tool_spec, is_forbidden_direct_tool, to_tool_result,
+    };
     use mahcode_core::tool::{ToolContext, ToolError};
     use mahcode_core::{MessageId, SessionId};
     use serde_json::Value;
@@ -397,13 +399,21 @@ mod imp {
         bridge: &mahcode_browser::bridge::BrowserBridge,
     ) -> Result<ResolvedSession, DirectError> {
         let session_id = parse_session_id(raw_id).map_err(|err| {
-            DirectError::new(StatusCode::BAD_REQUEST, "invalid_session_id", err.to_string())
+            DirectError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_session_id",
+                err.to_string(),
+            )
         })?;
         let session = state
             .db
             .get_session(&session_id)
             .map_err(|err| {
-                DirectError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string())
+                DirectError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    err.to_string(),
+                )
             })?
             .ok_or_else(|| {
                 DirectError::new(
@@ -432,7 +442,11 @@ mod imp {
             .db
             .get_project_by_id(&session.project_id)
             .map_err(|err| {
-                DirectError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", err.to_string())
+                DirectError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    err.to_string(),
+                )
             })?
             .map(|p| PathBuf::from(p.path))
             .unwrap_or_else(|| PathBuf::from("."));
@@ -523,7 +537,9 @@ mod imp {
                 format!("args for '{tool}' must be a JSON object"),
             ));
         };
-        let encoded_len = serde_json::to_vec(args).map(|v| v.len()).unwrap_or(usize::MAX);
+        let encoded_len = serde_json::to_vec(args)
+            .map(|v| v.len())
+            .unwrap_or(usize::MAX);
         if encoded_len > MAX_ARGS_BYTES {
             return Err(DirectError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -718,6 +734,41 @@ mod imp {
             }
         };
 
+        if matches!(
+            call.spec.remote,
+            "direct_list_frames" | "direct_evaluate_frame"
+        ) && browser_result.is_error
+        {
+            let parsed = browser_result
+                .content
+                .iter()
+                .filter_map(|item| item.get("text")?.as_str())
+                .find_map(|text| serde_json::from_str::<Value>(text).ok());
+            if let Some(error) = parsed {
+                let code = match error.get("code").and_then(Value::as_str) {
+                    Some("frame_not_found") => Some("frame_not_found"),
+                    Some("frame_detached") => Some("frame_detached"),
+                    Some("eval_error") => Some("eval_error"),
+                    Some("result_too_large") => Some("result_too_large"),
+                    _ => None,
+                };
+                if let Some(code) = code {
+                    let status = match code {
+                        "frame_not_found" => StatusCode::NOT_FOUND,
+                        "frame_detached" => StatusCode::CONFLICT,
+                        "result_too_large" => StatusCode::PAYLOAD_TOO_LARGE,
+                        _ => StatusCode::BAD_REQUEST,
+                    };
+                    return Err(DirectError::new(
+                        status,
+                        code,
+                        error["message"]
+                            .as_str()
+                            .unwrap_or("Frame operation failed"),
+                    ));
+                }
+            }
+        }
         let mut tool_result = to_tool_result(&call_id, browser_result);
         if let Some(path) = save_to {
             // `ToolContext` intentionally carries no interactive permission service:
@@ -728,10 +779,8 @@ mod imp {
                 MessageId::new(),
                 resolved.workspace_dir.clone(),
             );
-            ctx.cancellation_flag.store(
-                cancel_flag.load(Ordering::Relaxed),
-                Ordering::Relaxed,
-            );
+            ctx.cancellation_flag
+                .store(cancel_flag.load(Ordering::Relaxed), Ordering::Relaxed);
             match save_first_image(
                 &ctx,
                 &call_id,
@@ -819,8 +868,9 @@ mod imp {
         // Pre-validate every step so malformed batches execute zero side effects.
         let mut validated_calls = Vec::with_capacity(req.calls.len());
         for (index, step) in req.calls.into_iter().enumerate() {
-            let validated = validate_call(resolved.session_id, step, req.timeout_ms, &direct_policy)
-                .map_err(|err| err.at_step(index))?;
+            let validated =
+                validate_call(resolved.session_id, step, req.timeout_ms, &direct_policy)
+                    .map_err(|err| err.at_step(index))?;
             validated_calls.push(validated);
         }
 

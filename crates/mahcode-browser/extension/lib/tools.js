@@ -1,3 +1,4 @@
+import { listFrames, evaluateFrame } from "./frames.js";
 // Browser tools (Claude-in-Chrome names and parameters).
 // Each tool: async (args, ctx) => string | content[]; throw to report an error.
 
@@ -232,6 +233,8 @@ async function batch(args, ctx) {
 }
 
 export const TOOLS = {
+  direct_list_frames: async (args, ctx) => JSON.stringify(await listFrames((await tab(args, ctx)).id)),
+  direct_evaluate_frame: async (args, ctx) => evaluateFrame((await tab(args, ctx)).id, args),
   ping: async () => `mahcode extension ${chrome.runtime.getManifest().version}`,
   // Where the tool's tab is; the daemon checks it against [browser] domains.
   tab_url: async (args, ctx) => {

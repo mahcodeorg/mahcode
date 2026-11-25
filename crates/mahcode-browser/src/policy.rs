@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use mahcode_core::BrowserSettings;
 
-use crate::tools::remote_name;
+use crate::tools::{direct_tool_spec, remote_name};
 
 /// One `allow_domains` / `deny_domains` entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,7 +164,7 @@ impl BrowserPolicy {
         }
         let mut direct_disabled = BTreeSet::new();
         for name in &settings.direct_disabled_tools {
-            match remote_name(name) {
+            match remote_name(name).or_else(|| direct_tool_spec(name).map(|spec| spec.remote)) {
                 Some(remote) => {
                     direct_disabled.insert(remote);
                 }

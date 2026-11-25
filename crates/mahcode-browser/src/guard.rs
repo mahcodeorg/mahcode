@@ -32,7 +32,7 @@ fn is_tab_management(remote: &str) -> bool {
 
 /// Tools after which the tab may sit on a different (redirected) URL.
 fn may_navigate(remote: &str) -> bool {
-    matches!(remote, "navigate" | "computer" | "form_input" | "javascript_tool")
+    matches!(remote, "navigate" | "computer" | "form_input" | "javascript_tool" | "direct_evaluate_frame")
 }
 
 fn refused(message: String) -> BrowserResult {
@@ -115,6 +115,20 @@ impl Guarded<'_> {
                 // No group / unknown tab: the tool reports that itself.
                 Ok(None) => {}
                 Err(message) => return Err(GuardError::PolicyDenied(message)),
+            }
+        }
+        let mut args = args;
+        if remote == "direct_evaluate_frame" {
+            let frames = self.call("direct_list_frames", json!({"tabId": tab_id})).await?;
+            let text = frames.content.iter().find_map(|item| item.get("text").and_then(Value::as_str));
+            let frames: Vec<Value> = text.and_then(|text| serde_json::from_str(text).ok())
+                .ok_or_else(|| GuardError::PolicyDenied("Could not validate frame URL against domain policy".into()))?;
+            if let Some(frame) = frames.iter().find(|frame| frame.get("frameId") == args.get("frameId")) {
+                let url = frame.get("url").and_then(Value::as_str).unwrap_or("");
+                domains.check(url).map_err(GuardError::PolicyDenied)?;
+                let document_id = frame.get("documentId").and_then(Value::as_str)
+                    .ok_or_else(|| GuardError::PolicyDenied("Frame has no document identity".into()))?;
+                args["expectedDocumentId"] = json!(document_id);
             }
         }
         let result = self.call(remote, args).await?;
