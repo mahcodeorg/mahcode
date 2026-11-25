@@ -1,0 +1,548 @@
+// Direct-client frame-aware input, file upload, and wait operations.
+// All functions assume the caller has already verified that `tabId` belongs to
+// the session's tab group.
+
+import { attach, cdp, inFlightCount, insertText, modifierMask, mouseClick, sendSession, subscribeNetwork } from "./cdp.js";
+import { whenStopped } from "./control.js";
+import { fail, inventory, resolveFrame, withFrameCdpTarget } from "./frames.js";
+import { pressKeys } from "./keys.js";
+import { assertNotOverlay } from "./page.js";
+import { withInput } from "./control.js";
+
+/**
+ * Self-contained DOM query helper serialized into `executeScript` / CDP eval.
+ * Supports plain CSS selectors (walking open shadow roots in tree order) and
+ * explicit `>>>` shadow-piercing chains (e.g. `my-host >>> input[name=q]`).
+ */
+const QUERY_DEEP_SOURCE = `(function queryDeep(root, selector) {
+  function findIn(node, sel) {
+    if (!node || typeof node.querySelector !== "function") return null;
+    try {
+      const direct = node.querySelector(sel);
+      if (direct) return direct;
+    } catch (e) {
+      throw new Error("Invalid selector: " + (e && e.message ? e.message : sel));
+    }
+    const all = node.querySelectorAll("*");
+    for (const el of all) {
+      if (el.shadowRoot) {
+        const found = findIn(el.shadowRoot, sel);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  const parts = String(selector || "").split(">>>").map((s) => s.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  let current = root;
+  for (let i = 0; i < parts.length; i++) {
+    const found = findIn(current, parts[i]);
+    if (!found) return null;
+    current = i + 1 < parts.length ? (found.shadowRoot || found) : found;
+  }
+  return current;
+})`;
+
+/** Walk ancestor frames from root down to `frame` so we can sum viewport offsets. */
+function ancestorChain(frames, frame) {
+  const byId = new Map(frames.map((f) => [f.frameId, f]));
+  const chain = [];
+  let cur = frame;
+  const seen = new Set();
+  while (cur && !seen.has(cur.frameId)) {
+    seen.add(cur.frameId);
+    chain.push(cur);
+    if (cur.frameId === 0 || cur.parentFrameId < 0) break;
+    cur = byId.get(cur.parentFrameId);
+  }
+  chain.reverse(); // [root, ..., frame]
+  return chain;
+}
+
+/** Content-box offset of `childFrame` inside `parentFrame` (CSS px). */
+async function childFrameOffset(tabId, parentFrame, childFrame) {
+  // First try DOM-level iframe lookup in parentFrame (pierces open shadow roots,
+  // scrolls the iframe into view so the target is reachable in the top viewport).
+  const res = await chrome.scripting.executeScript({
+    target: { tabId, documentIds: [parentFrame.documentId] },
+    func: (childUrl) => {
+      function collectIframes(root, out) {
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        for (const el of root.querySelectorAll("iframe, frame")) out.push(el);
+        for (const el of root.querySelectorAll("*")) {
+          if (el.shadowRoot) collectIframes(el.shadowRoot, out);
+        }
+      }
+      const iframes = [];
+      collectIframes(document, iframes);
+      const match =
+        iframes.find((f) => f.src === childUrl) ||
+        iframes.find((f) => {
+          try { return f.contentWindow && f.contentWindow.location && f.contentWindow.location.href === childUrl; } catch { return false; }
+        }) ||
+        (iframes.length === 1 ? iframes[0] : null);
+      if (!match) return null;
+      match.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const rect = match.getBoundingClientRect();
+      const cs = getComputedStyle(match);
+      return {
+        x: rect.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0),
+        y: rect.top + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0),
+      };
+    },
+    args: [childFrame.url || ""],
+  });
+  const domOffset = res?.[0]?.result;
+  if (domOffset) return domOffset;
+
+  // Fallback for iframes whose src attribute was rewritten or omitted: ask CDP DOM.getFrameOwner.
+  try {
+    await attach(tabId);
+    const { frameTree } = await cdp(tabId, "Page.getFrameTree");
+    const stack = [frameTree];
+    let cdpChildId = null;
+    while (stack.length) {
+      const node = stack.pop();
+      if (node.frame && node.frame.url === childFrame.url && node.frame.parentId) {
+        cdpChildId = node.frame.id;
+        break;
+      }
+      for (const c of node.childFrames || []) stack.push(c);
+    }
+    if (cdpChildId) {
+      const { backendNodeId } = await cdp(tabId, "DOM.getFrameOwner", { frameId: cdpChildId });
+      const { model } = await cdp(tabId, "DOM.getBoxModel", { backendNodeId });
+      if (model && Array.isArray(model.content) && model.content.length >= 2) {
+        return { x: model.content[0], y: model.content[1] };
+      }
+    }
+  } catch {}
+
+  throw fail("frame_detached", `Could not locate iframe offset for frame ${childFrame.frameId} in parent frame ${parentFrame.frameId}.`);
+}
+
+/** Locate `selector` inside `frameId`, scroll into view, return tab viewport center `[x, y]`. */
+export async function locateInFrame(tabId, frameId, selector, expectedDocumentId) {
+  const { frame, frames } = await resolveFrame(tabId, frameId, expectedDocumentId);
+  const chain = ancestorChain(frames, frame);
+  let offsetX = 0;
+  let offsetY = 0;
+  for (let i = 0; i < chain.length - 1; i++) {
+    const delta = await childFrameOffset(tabId, chain[i], chain[i + 1]);
+    offsetX += delta.x;
+    offsetY += delta.y;
+  }
+
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [frame.documentId] },
+      func: (sel) => {
+        function findIn(node, s) {
+          if (!node || typeof node.querySelector !== "function") return null;
+          const direct = node.querySelector(s);
+          if (direct) return direct;
+          for (const el of node.querySelectorAll("*")) {
+            if (el.shadowRoot) {
+              const hit = findIn(el.shadowRoot, s);
+              if (hit) return hit;
+            }
+          }
+          return null;
+        }
+        try {
+          const parts = String(sel || "").split(">>>").map((p) => p.trim()).filter(Boolean);
+          let cur = document;
+          for (let i = 0; i < parts.length; i++) {
+            const hit = findIn(cur, parts[i]);
+            if (!hit) return { notFound: true };
+            cur = i + 1 < parts.length ? (hit.shadowRoot || hit) : hit;
+          }
+          if (!cur || cur === document) return { notFound: true };
+          if (typeof cur.scrollIntoView === "function") {
+            cur.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+          }
+          const r = cur.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) return { notVisible: true };
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height };
+        } catch (error) {
+          return { error: String(error?.message || error) };
+        }
+      },
+      args: [selector],
+    });
+  } catch (error) {
+    throw fail("frame_detached", `Frame ${frameId} detached while locating selector: ${error?.message || error}`);
+  }
+  const hit = results?.[0]?.result;
+  if (!hit || hit.notFound) throw fail("element_not_found", `Selector "${selector}" not found in frame ${frameId}.`);
+  if (hit.error) throw fail("eval_error", hit.error);
+  if (hit.notVisible) throw fail("element_not_visible", `Selector "${selector}" has zero size in frame ${frameId}.`);
+  return { x: offsetX + hit.x, y: offsetY + hit.y, frame };
+}
+
+/** Real CDP mouse click on an element inside `frameId` (piercing open shadow roots). */
+export async function frameClick(tabId, args) {
+  const { x, y } = await locateInFrame(tabId, args.frameId, args.selector, args.expectedDocumentId);
+  const button = args.button || "left";
+  const clickCount = Number.isInteger(args.clickCount) && args.clickCount > 0 ? args.clickCount : 1;
+  const modifiers = modifierMask(args.modifiers);
+  await assertNotOverlay(tabId, [x, y]);
+  await withInput(tabId, () => mouseClick(tabId, [x, y], { button, clickCount, modifiers }));
+  return JSON.stringify({ ok: true, frameId: args.frameId, x: Math.round(x), y: Math.round(y) });
+}
+
+/** Real CDP text insertion (`Input.insertText`) and/or key events (`Enter`, `Tab`, `ArrowDown`, ...). */
+export async function frameType(tabId, args) {
+  const hasText = typeof args.text === "string" && args.text.length > 0;
+  const keysList = Array.isArray(args.keys)
+    ? args.keys.map(String).filter(Boolean)
+    : typeof args.keys === "string" && args.keys.trim()
+      ? [args.keys.trim()]
+      : [];
+  if (!hasText && keysList.length === 0) {
+    throw fail("eval_error", "frame_type requires non-empty `text` or `keys`.");
+  }
+  if (args.selector) {
+    const { x, y } = await locateInFrame(tabId, args.frameId, args.selector, args.expectedDocumentId);
+    await assertNotOverlay(tabId, [x, y]);
+    await withInput(tabId, () => mouseClick(tabId, [x, y]));
+  } else if (args.frameId !== undefined && args.frameId !== null) {
+    await resolveFrame(tabId, args.frameId, args.expectedDocumentId);
+  }
+  if (args.clear) {
+    const selectAll = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || "") ? "cmd+a" : "ctrl+a";
+    await withInput(tabId, () => pressKeys(tabId, `${selectAll} Backspace`));
+  }
+  if (hasText) {
+    await withInput(tabId, () => insertText(tabId, args.text));
+  }
+  for (const chordSeq of keysList) {
+    await withInput(tabId, () => pressKeys(tabId, chordSeq));
+  }
+  return JSON.stringify({ ok: true, typed: hasText ? args.text.length : 0, keys: keysList });
+}
+
+/** Cheap React-compatible value setter inside a frame (native prototype setter + input/change events). */
+export async function frameSetValue(tabId, args) {
+  const { frame } = await resolveFrame(tabId, args.frameId, args.expectedDocumentId);
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [frame.documentId] },
+      world: "MAIN",
+      func: (sel, value) => {
+        function findIn(node, s) {
+          if (!node || typeof node.querySelector !== "function") return null;
+          const direct = node.querySelector(s);
+          if (direct) return direct;
+          for (const el of node.querySelectorAll("*")) {
+            if (el.shadowRoot) {
+              const hit = findIn(el.shadowRoot, s);
+              if (hit) return hit;
+            }
+          }
+          return null;
+        }
+        try {
+          const parts = String(sel || "").split(">>>").map((p) => p.trim()).filter(Boolean);
+          let cur = document;
+          for (let i = 0; i < parts.length; i++) {
+            const hit = findIn(cur, parts[i]);
+            if (!hit) return { notFound: true };
+            cur = i + 1 < parts.length ? (hit.shadowRoot || hit) : hit;
+          }
+          if (!cur || cur === document) return { notFound: true };
+          const tag = (cur.tagName || "").toLowerCase();
+          const type = (cur.type || "").toLowerCase();
+          if (typeof cur.focus === "function") cur.focus();
+          const fire = () => {
+            cur.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+            cur.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+          };
+          if (tag === "input" && (type === "checkbox" || type === "radio")) {
+            const prev = cur.checked;
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set;
+            if (setter) setter.call(cur, Boolean(value));
+            else cur.checked = Boolean(value);
+            if (cur._valueTracker && typeof cur._valueTracker.setValue === "function") {
+              cur._valueTracker.setValue(String(prev));
+            }
+            fire();
+            return { ok: true, tag, type };
+          }
+          if (tag === "select") {
+            const prev = cur.value;
+            const wanted = String(value);
+            const opt =
+              Array.from(cur.options || []).find((o) => o.value === wanted) ||
+              Array.from(cur.options || []).find((o) => (o.text || "").trim() === wanted);
+            if (!opt) return { error: `No option matching "${wanted}" in select.` };
+            const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+            if (setter) setter.call(cur, opt.value);
+            else cur.value = opt.value;
+            if (cur._valueTracker && typeof cur._valueTracker.setValue === "function") {
+              cur._valueTracker.setValue(prev);
+            }
+            fire();
+            return { ok: true, tag, type: "select" };
+          }
+          if (tag === "input" || tag === "textarea") {
+            const prev = cur.value;
+            const proto = tag === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+            if (setter) setter.call(cur, String(value));
+            else cur.value = String(value);
+            if (cur._valueTracker && typeof cur._valueTracker.setValue === "function") {
+              cur._valueTracker.setValue(prev);
+            }
+            fire();
+            return { ok: true, tag, type: type || tag };
+          }
+          if (cur.isContentEditable) {
+            cur.textContent = String(value);
+            fire();
+            return { ok: true, tag, type: "contenteditable" };
+          }
+          return { invalidElement: `Element <${tag}> does not accept a value.` };
+        } catch (error) {
+          return { error: String(error?.message || error) };
+        }
+      },
+      args: [args.selector, args.value],
+    });
+  } catch (error) {
+    throw fail("frame_detached", `Frame ${args.frameId} detached during set_value: ${error?.message || error}`);
+  }
+  const outcome = results?.[0]?.result;
+  if (!outcome || outcome.notFound) throw fail("element_not_found", `Selector "${args.selector}" not found in frame ${args.frameId}.`);
+  if (outcome.invalidElement) throw fail("invalid_element", outcome.invalidElement);
+  if (outcome.error) throw fail("eval_error", outcome.error);
+  return JSON.stringify(outcome);
+}
+
+/** Attach local files to an `<input type=file>` inside `frameId` via CDP `DOM.setFileInputFiles`. */
+export async function frameUpload(tabId, args) {
+  const { frame } = await resolveFrame(tabId, args.frameId, args.expectedDocumentId);
+  if (!Array.isArray(args.paths) || args.paths.length === 0) {
+    throw fail("eval_error", "frame_upload requires a non-empty `paths` array.");
+  }
+  const expr = `(() => {
+    const queryDeep = ${QUERY_DEEP_SOURCE};
+    const el = queryDeep(document, ${JSON.stringify(args.selector)});
+    if (!el) throw new Error("__MAHCODE_NOT_FOUND__");
+    if (String(el.tagName || "").toUpperCase() !== "INPUT" || String(el.type || "").toLowerCase() !== "file") {
+      throw new Error("__MAHCODE_NOT_FILE_INPUT__");
+    }
+    return el;
+  })()`;
+
+  return withFrameCdpTarget(tabId, frame, async ({ sessionId, contextId }) => {
+    const evalParams = { expression: expr, returnByValue: false, awaitPromise: false };
+    if (contextId !== null && contextId !== undefined) evalParams.contextId = contextId;
+    const evaluated = await sendSession(tabId, sessionId, "Runtime.evaluate", evalParams);
+    if (evaluated.exceptionDetails) {
+      const msg = (evaluated.exceptionDetails.exception && evaluated.exceptionDetails.exception.description) || evaluated.exceptionDetails.text || "";
+      if (msg.includes("__MAHCODE_NOT_FOUND__")) {
+        throw fail("element_not_found", `Selector "${args.selector}" not found in frame ${args.frameId}.`);
+      }
+      if (msg.includes("__MAHCODE_NOT_FILE_INPUT__")) {
+        throw fail("invalid_element", `Selector "${args.selector}" in frame ${args.frameId} is not an <input type="file">.`);
+      }
+      throw fail("eval_error", msg || "Failed to locate file input.");
+    }
+    const objectId = evaluated.result && evaluated.result.objectId;
+    if (!objectId) throw fail("element_not_found", `Selector "${args.selector}" did not resolve to a DOM node.`);
+    try {
+      const { node } = await sendSession(tabId, sessionId, "DOM.describeNode", { objectId });
+      if (!node || !node.backendNodeId) {
+        throw fail("element_not_found", `Could not resolve backendNodeId for "${args.selector}".`);
+      }
+      await sendSession(tabId, sessionId, "DOM.setFileInputFiles", {
+        files: args.paths,
+        backendNodeId: node.backendNodeId,
+      });
+      return JSON.stringify({ ok: true, frameId: args.frameId, count: args.paths.length });
+    } finally {
+      await sendSession(tabId, sessionId, "Runtime.releaseObject", { objectId }).catch(() => {});
+    }
+  });
+}
+
+// ---------------------------------------------------------------- waits
+
+function clampTimeout(ms, fallback) {
+  const n = Number(ms);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 120_000) : fallback;
+}
+
+/** Wait for tab navigation/load completion (optionally matching `urlPattern`). */
+export async function waitNavigation(tabId, args, ctx) {
+  const timeoutMs = clampTimeout(args.timeout_ms, 15_000);
+  const urlPattern = typeof args.urlPattern === "string" && args.urlPattern ? args.urlPattern : null;
+  const current = await chrome.tabs.get(tabId);
+  if (urlPattern && current.status === "complete" && (current.url || "").includes(urlPattern)) {
+    return JSON.stringify({ ok: true, tabId, url: current.url || "", title: current.title || "" });
+  }
+  let sawLoading = current.status === "loading";
+  const stop = whenStopped(ctx.session);
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const cleanup = () => {
+      done = true;
+      clearTimeout(timer);
+      stop.cancel();
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      if (chrome.webNavigation?.onCompleted) chrome.webNavigation.onCompleted.removeListener(onCompleted);
+    };
+    const finish = async () => {
+      if (done) return;
+      cleanup();
+      try {
+        const after = await chrome.tabs.get(tabId);
+        resolve(JSON.stringify({ ok: true, tabId, url: after.url || "", title: after.title || "" }));
+      } catch (error) {
+        reject(fail("frame_detached", `Tab ${tabId} closed during navigation wait: ${error?.message || error}`));
+      }
+    };
+    const onUpdated = (id, info, tab) => {
+      if (done || id !== tabId) return;
+      if (info.status === "loading") sawLoading = true;
+      if (info.status === "complete") {
+        const url = (tab && tab.url) || info.url || "";
+        if (urlPattern) {
+          if (url.includes(urlPattern)) finish();
+        } else if (sawLoading || info.url) {
+          finish();
+        }
+      }
+    };
+    const onCompleted = (details) => {
+      if (done || details.tabId !== tabId || details.frameId !== 0) return;
+      if (!urlPattern || (details.url || "").includes(urlPattern)) finish();
+    };
+    const timer = setTimeout(() => {
+      if (done) return;
+      cleanup();
+      reject(fail("timeout", `Timed out after ${timeoutMs}ms waiting for navigation on tab ${tabId}.`));
+    }, timeoutMs);
+    stop.promise.then(() => {
+      if (done) return;
+      cleanup();
+      reject(new Error("stopped by user"));
+    });
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    if (chrome.webNavigation?.onCompleted) chrome.webNavigation.onCompleted.addListener(onCompleted);
+  });
+}
+
+/** Wait until the tab has had zero in-flight network requests for `idle_ms`. */
+export async function waitNetworkIdle(tabId, args, ctx) {
+  await attach(tabId);
+  const idleMs = Math.max(50, Math.min(30_000, Number(args.idle_ms) || 500));
+  const timeoutMs = clampTimeout(args.timeout_ms, 15_000);
+  const stop = whenStopped(ctx.session);
+  return new Promise((resolve, reject) => {
+    let done = false;
+    let idleTimer = null;
+    const cleanup = () => {
+      done = true;
+      clearTimeout(deadlineTimer);
+      clearTimeout(idleTimer);
+      stop.cancel();
+      unsubscribe();
+    };
+    const check = () => {
+      if (done) return;
+      clearTimeout(idleTimer);
+      idleTimer = null;
+      if (inFlightCount(tabId) === 0) {
+        idleTimer = setTimeout(() => {
+          if (done) return;
+          cleanup();
+          resolve(JSON.stringify({ ok: true, tabId, idleMs }));
+        }, idleMs);
+      }
+    };
+    const unsubscribe = subscribeNetwork(tabId, check);
+    const deadlineTimer = setTimeout(() => {
+      if (done) return;
+      cleanup();
+      reject(fail("timeout", `Timed out after ${timeoutMs}ms waiting for network idle (${idleMs}ms quiet, ${inFlightCount(tabId)} in flight).`));
+    }, timeoutMs);
+    stop.promise.then(() => {
+      if (done) return;
+      cleanup();
+      reject(new Error("stopped by user"));
+    });
+    check();
+  });
+}
+
+/** Wait for `selector` (piercing open shadow roots) to appear in `frameId`. */
+export async function waitSelector(tabId, args, ctx) {
+  const timeoutMs = clampTimeout(args.timeout_ms, 10_000);
+  const pollMs = Math.max(25, Math.min(1000, Number(args.poll_ms) || 100));
+  const requireVisible = args.visible === true;
+  const deadline = Date.now() + timeoutMs;
+  let lastReason = "selector not matched";
+
+  while (Date.now() <= deadline) {
+    if (ctx.isStopped && ctx.isStopped()) throw new Error("stopped by user");
+    const frames = await inventory(tabId);
+    const frame = frames.find((f) => f.frameId === args.frameId);
+    if (!frame || !frame.documentId) {
+      lastReason = `frame ${args.frameId} not found`;
+    } else if (args.expectedDocumentId && frame.documentId !== args.expectedDocumentId) {
+      throw fail("frame_detached", `Frame ${args.frameId} changed while waiting for selector.`);
+    } else {
+      try {
+        const res = await chrome.scripting.executeScript({
+          target: { tabId, documentIds: [frame.documentId] },
+          func: (sel, visible) => {
+            function findIn(node, s) {
+              if (!node || typeof node.querySelector !== "function") return null;
+              const direct = node.querySelector(s);
+              if (direct) return direct;
+              for (const el of node.querySelectorAll("*")) {
+                if (el.shadowRoot) {
+                  const hit = findIn(el.shadowRoot, s);
+                  if (hit) return hit;
+                }
+              }
+              return null;
+            }
+            const parts = String(sel || "").split(">>>").map((p) => p.trim()).filter(Boolean);
+            let cur = document;
+            for (let i = 0; i < parts.length; i++) {
+              const hit = findIn(cur, parts[i]);
+              if (!hit) return { found: false };
+              cur = i + 1 < parts.length ? (hit.shadowRoot || hit) : hit;
+            }
+            if (!cur || cur === document) return { found: false };
+            if (visible) {
+              const r = cur.getBoundingClientRect();
+              const cs = getComputedStyle(cur);
+              if (r.width === 0 || r.height === 0 || cs.visibility === "hidden" || cs.display === "none") {
+                return { found: false, reason: "not visible" };
+              }
+            }
+            return { found: true };
+          },
+          args: [args.selector, requireVisible],
+        });
+        const hit = res?.[0]?.result;
+        if (hit && hit.found) {
+          return JSON.stringify({ ok: true, tabId, frameId: args.frameId, selector: args.selector });
+        }
+        if (hit && hit.reason) lastReason = hit.reason;
+      } catch (error) {
+        lastReason = String(error?.message || error);
+      }
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
+  }
+  throw fail("timeout", `Timed out after ${timeoutMs}ms waiting for selector "${args.selector}" in frame ${args.frameId} (${lastReason}).`);
+}

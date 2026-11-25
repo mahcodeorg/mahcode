@@ -3,6 +3,7 @@
 //! extension, so a compromised or confused page cannot opt out of it.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use mahcode_core::BrowserSettings;
@@ -149,6 +150,18 @@ pub struct BrowserPolicy {
     disabled: BTreeSet<&'static str>,
     /// Extension names of tools disabled for direct (non-LLM) API calls.
     direct_disabled: BTreeSet<&'static str>,
+    /// Allowlisted directories from which direct API clients may upload files.
+    direct_upload_dirs: Vec<PathBuf>,
+}
+
+fn expand_home(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/")
+        && let Ok(home) = std::env::var("HOME")
+    {
+        return PathBuf::from(home).join(rest);
+    }
+    PathBuf::from(trimmed)
 }
 
 impl BrowserPolicy {
@@ -171,10 +184,18 @@ impl BrowserPolicy {
                 None => tracing::warn!(tool = %name, "unknown tool in browser.direct_disabled_tools"),
             }
         }
+        let direct_upload_dirs = settings
+            .direct_upload_dirs
+            .iter()
+            .map(|raw| raw.trim())
+            .filter(|raw| !raw.is_empty())
+            .map(expand_home)
+            .collect();
         Self {
             domains: DomainPolicy::new(&settings.allow_domains, &settings.deny_domains),
             disabled,
             direct_disabled,
+            direct_upload_dirs,
         }
     }
 
@@ -188,14 +209,62 @@ impl BrowserPolicy {
         self.direct_disabled.contains(remote)
     }
 
+    /// Validate and canonicalize file paths for direct-client uploads against
+    /// `[browser].direct_upload_dirs`. Fails closed when no directories are configured.
+    pub fn check_direct_upload_paths(&self, paths: &[String]) -> Result<Vec<String>, String> {
+        if paths.is_empty() {
+            return Err("at least one file path is required for upload".into());
+        }
+        if self.direct_upload_dirs.is_empty() {
+            return Err(
+                "browser.direct_upload_dirs is not configured; direct file uploads are denied"
+                    .into(),
+            );
+        }
+        let allowed_roots: Vec<PathBuf> = self
+            .direct_upload_dirs
+            .iter()
+            .filter_map(|dir| std::fs::canonicalize(dir).ok())
+            .filter(|dir| dir.is_dir())
+            .collect();
+        if allowed_roots.is_empty() {
+            return Err(
+                "no existing allowlisted directory found in browser.direct_upload_dirs".into(),
+            );
+        }
+        let mut canonical_paths = Vec::with_capacity(paths.len());
+        for raw in paths {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || !Path::new(trimmed).is_absolute() {
+                return Err(format!(
+                    "upload path must be an absolute path under browser.direct_upload_dirs: {raw}"
+                ));
+            }
+            let canonical = std::fs::canonicalize(trimmed).map_err(|_| {
+                format!("upload path does not exist or cannot be resolved: {trimmed}")
+            })?;
+            if !canonical.is_file() {
+                return Err(format!("upload path is not a regular file: {trimmed}"));
+            }
+            if !allowed_roots.iter().any(|root| canonical.starts_with(root)) {
+                return Err(format!(
+                    "upload path is outside browser.direct_upload_dirs: {trimmed}"
+                ));
+            }
+            canonical_paths.push(canonical.to_string_lossy().into_owned());
+        }
+        Ok(canonical_paths)
+    }
+
     /// Derived policy for direct (non-LLM) API calls: preserves all domain
-    /// rules (`allow_domains` / `deny_domains`) while enforcing
-    /// `direct_disabled_tools` instead of model-only `disabled_tools`.
+    /// rules (`allow_domains` / `deny_domains`) and `direct_upload_dirs` while
+    /// enforcing `direct_disabled_tools` instead of model-only `disabled_tools`.
     pub fn for_direct_client(&self) -> Self {
         Self {
             domains: self.domains.clone(),
             disabled: self.direct_disabled.clone(),
             direct_disabled: self.direct_disabled.clone(),
+            direct_upload_dirs: self.direct_upload_dirs.clone(),
         }
     }
 }

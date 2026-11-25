@@ -1,4 +1,5 @@
 import { listFrames, evaluateFrame } from "./frames.js";
+import { frameClick, frameSetValue, frameType, frameUpload, waitNavigation, waitNetworkIdle, waitSelector } from "./frame_actions.js";
 // Browser tools (Claude-in-Chrome names and parameters).
 // Each tool: async (args, ctx) => string | content[]; throw to report an error.
 
@@ -235,6 +236,13 @@ async function batch(args, ctx) {
 export const TOOLS = {
   direct_list_frames: async (args, ctx) => JSON.stringify(await listFrames((await tab(args, ctx)).id)),
   direct_evaluate_frame: async (args, ctx) => evaluateFrame((await tab(args, ctx)).id, args),
+  direct_frame_click: async (args, ctx) => frameClick((await tab(args, ctx)).id, args),
+  direct_frame_type: async (args, ctx) => frameType((await tab(args, ctx)).id, args),
+  direct_frame_set_value: async (args, ctx) => frameSetValue((await tab(args, ctx)).id, args),
+  direct_frame_upload: async (args, ctx) => frameUpload((await tab(args, ctx)).id, args),
+  direct_wait_navigation: async (args, ctx) => waitNavigation((await tab(args, ctx)).id, args, ctx),
+  direct_wait_network_idle: async (args, ctx) => waitNetworkIdle((await tab(args, ctx)).id, args, ctx),
+  direct_wait_selector: async (args, ctx) => waitSelector((await tab(args, ctx)).id, args, ctx),
   ping: async () => `mahcode extension ${chrome.runtime.getManifest().version}`,
   // Where the tool's tab is; the daemon checks it against [browser] domains.
   tab_url: async (args, ctx) => {

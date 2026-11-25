@@ -43,6 +43,7 @@ pub(crate) mod automation_tool;
 pub mod automations;
 mod background_reaction;
 pub(crate) mod browser_direct;
+pub(crate) mod browser_direct_errors;
 pub(crate) mod browser_pin;
 pub mod child_control_tools;
 pub mod cors;
@@ -163,6 +164,8 @@ mod browser_direct_batch_tests;
 mod browser_direct_tests;
 #[cfg(all(test, unix, feature = "browser"))]
 mod browser_direct_frame_tests;
+#[cfg(all(test, unix, feature = "browser"))]
+mod browser_direct_m8_tests;
 #[cfg(test)]
 mod browser_pin_tests;
 #[cfg(test)]

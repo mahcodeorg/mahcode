@@ -32,7 +32,30 @@ fn is_tab_management(remote: &str) -> bool {
 
 /// Tools after which the tab may sit on a different (redirected) URL.
 fn may_navigate(remote: &str) -> bool {
-    matches!(remote, "navigate" | "computer" | "form_input" | "javascript_tool" | "direct_evaluate_frame")
+    matches!(
+        remote,
+        "navigate"
+            | "computer"
+            | "form_input"
+            | "javascript_tool"
+            | "direct_evaluate_frame"
+            | "direct_frame_click"
+            | "direct_frame_type"
+            | "direct_frame_set_value"
+    )
+}
+
+/// Direct ops that target a specific `frameId` and must satisfy frame-level domain policy.
+fn is_frame_targeted_direct(remote: &str) -> bool {
+    matches!(
+        remote,
+        "direct_evaluate_frame"
+            | "direct_frame_click"
+            | "direct_frame_type"
+            | "direct_frame_set_value"
+            | "direct_frame_upload"
+            | "direct_wait_selector"
+    )
 }
 
 fn refused(message: String) -> BrowserResult {
@@ -48,6 +71,8 @@ pub enum GuardError {
     ToolDisabled(String),
     #[error("{0}")]
     PolicyDenied(String),
+    #[error("{0}")]
+    UploadPathDenied(String),
 }
 
 /// The tab a tool acts on and where it is (or is about to be).
@@ -79,7 +104,11 @@ impl Guarded<'_> {
     async fn step(&self, remote: &str, args: Value) -> Result<BrowserResult, BridgeError> {
         match self.step_strict(remote, args).await {
             Ok(result) => Ok(result),
-            Err(GuardError::ToolDisabled(msg) | GuardError::PolicyDenied(msg)) => Ok(refused(msg)),
+            Err(
+                GuardError::ToolDisabled(msg)
+                | GuardError::PolicyDenied(msg)
+                | GuardError::UploadPathDenied(msg),
+            ) => Ok(refused(msg)),
             Err(GuardError::Bridge(err)) => Err(err),
         }
     }
@@ -90,6 +119,25 @@ impl Guarded<'_> {
                 "{} is disabled by browser.disabled_tools",
                 agent_name(remote)
             )));
+        }
+        let mut args = args;
+        if remote == "direct_frame_upload" {
+            let raw_paths: Vec<String> = args
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let canonical = self
+                .policy
+                .check_direct_upload_paths(&raw_paths)
+                .map_err(GuardError::UploadPathDenied)?;
+            args["paths"] = json!(canonical);
         }
         let domains = &self.policy.domains;
         if !domains.is_active() || is_tab_management(remote) {
@@ -117,8 +165,7 @@ impl Guarded<'_> {
                 Err(message) => return Err(GuardError::PolicyDenied(message)),
             }
         }
-        let mut args = args;
-        if remote == "direct_evaluate_frame" {
+        if is_frame_targeted_direct(remote) && args.get("frameId").is_some_and(|v| !v.is_null()) {
             let frames = self.call("direct_list_frames", json!({"tabId": tab_id})).await?;
             let text = frames.content.iter().find_map(|item| item.get("text").and_then(Value::as_str));
             let frames: Vec<Value> = text.and_then(|text| serde_json::from_str(text).ok())

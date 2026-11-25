@@ -5,6 +5,7 @@ fn settings(disabled: &[&str], allow: &[&str], deny: &[&str]) -> BrowserSettings
     BrowserSettings {
         disabled_tools: owned(disabled),
         direct_disabled_tools: Vec::new(),
+        direct_upload_dirs: Vec::new(),
         allow_domains: owned(allow),
         deny_domains: owned(deny),
     }
@@ -28,5 +29,21 @@ fn untrusted_layer_adds_restrictions() {
             &["localhost"],
             &["bank.example.com", "x.com"],
         )
+    );
+}
+
+#[test]
+fn untrusted_layer_cannot_widen_direct_upload_dirs() {
+    let trusted = BrowserSettings {
+        direct_upload_dirs: vec!["/Users/test/cv".into()],
+        ..Default::default()
+    };
+    let untrusted = BrowserSettings {
+        direct_upload_dirs: vec!["/etc".into(), "/Users/test/secrets".into()],
+        ..Default::default()
+    };
+    assert_eq!(
+        trusted.tightened_by(&untrusted).direct_upload_dirs,
+        vec!["/Users/test/cv"]
     );
 }

@@ -16,6 +16,10 @@ pub struct BrowserSettings {
     /// from `disabled_tools` so model restrictions do not affect trusted
     /// external clients and vice versa.
     pub direct_disabled_tools: Vec<String>,
+    /// Allowlisted directories from which direct browser API clients may attach
+    /// files via `browser_frame_upload`. Empty denies all direct uploads.
+    /// Untrusted project configs cannot widen this list.
+    pub direct_upload_dirs: Vec<String>,
     /// When non-empty, only these hosts may be opened or acted on.
     /// `x.com` matches x.com and its subdomains, `*.x.com` only subdomains.
     pub allow_domains: Vec<String>,
@@ -44,6 +48,7 @@ impl BrowserSettings {
                 &self.direct_disabled_tools,
                 &untrusted.direct_disabled_tools,
             ),
+            direct_upload_dirs: self.direct_upload_dirs.clone(),
             allow_domains: if self.allow_domains.is_empty() {
                 untrusted.allow_domains.clone()
             } else {

@@ -228,18 +228,105 @@ pub fn agent_name(remote: &str) -> String {
 ///
 /// Excludes `browser_batch` (no nested batch), `browser_select`, `browser_list`,
 /// and bare/internal extension op names such as `tab_url`.
-static DIRECT_FRAME_TOOLS: &[RelaySpec] = &[
+/// Direct-API-only operations: never exposed in `RELAY_TOOLS`, `remote_name`,
+/// or `browser_tools` so model turns cannot discover or invoke them.
+static DIRECT_ONLY_TOOLS: &[RelaySpec] = &[
     RelaySpec {
         name: "list_frames",
         remote: "direct_list_frames",
         description: "List frames in a session tab.",
-        schema: || serde_json::json!({"type":"object", "properties":{"tabId":{"type":"integer"}}, "required":["tabId"]}),
+        schema: || json!({"type": "object", "properties": {"tabId": {"type": "integer"}}, "required": ["tabId"]}),
     },
     RelaySpec {
         name: "evaluate_frame",
         remote: "direct_evaluate_frame",
-        description: "Evaluate JavaScript in a session tab frame.",
-        schema: || serde_json::json!({"type":"object", "properties":{"tabId":{"type":"integer"}, "frameId":{"type":"integer"}, "expression":{"type":"string"}}, "required":["tabId", "frameId", "expression"]}),
+        description: "Evaluate JavaScript in a session tab frame (with CDP fallback when page CSP blocks eval).",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "frameId": {"type": "integer"},
+            "expression": {"type": "string"}
+        }, "required": ["tabId", "frameId", "expression"]}),
+    },
+    RelaySpec {
+        name: "frame_click",
+        remote: "direct_frame_click",
+        description: "Scroll an element inside a frame (piercing open shadow roots) into view and click it via CDP.",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "frameId": {"type": "integer"},
+            "selector": {"type": "string"},
+            "button": {"type": "string", "enum": ["left", "right", "middle"]},
+            "clickCount": {"type": "integer"},
+            "modifiers": {"type": "string"}
+        }, "required": ["tabId", "frameId", "selector"]}),
+    },
+    RelaySpec {
+        name: "frame_type",
+        remote: "direct_frame_type",
+        description: "Optionally focus a selector in a frame, then insert text via CDP Input.insertText and/or press keys (Enter, Tab, ArrowDown).",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "frameId": {"type": "integer"},
+            "selector": {"type": "string"},
+            "text": {"type": "string"},
+            "keys": {},
+            "clear": {"type": "boolean"}
+        }, "required": ["tabId", "frameId"]}),
+    },
+    RelaySpec {
+        name: "frame_set_value",
+        remote: "direct_frame_set_value",
+        description: "Set a React-controlled input, textarea, select, checkbox, or radio value in a frame via native prototype setters and input/change events.",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "frameId": {"type": "integer"},
+            "selector": {"type": "string"},
+            "value": {}
+        }, "required": ["tabId", "frameId", "selector", "value"]}),
+    },
+    RelaySpec {
+        name: "frame_upload",
+        remote: "direct_frame_upload",
+        description: "Attach allowlisted local files (under browser.direct_upload_dirs) to an <input type=file> in a frame via CDP DOM.setFileInputFiles.",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "frameId": {"type": "integer"},
+            "selector": {"type": "string"},
+            "paths": {"type": "array", "items": {"type": "string"}}
+        }, "required": ["tabId", "frameId", "selector", "paths"]}),
+    },
+    RelaySpec {
+        name: "wait_navigation",
+        remote: "direct_wait_navigation",
+        description: "Wait for a tab navigation/load to complete (optional urlPattern substring).",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "urlPattern": {"type": "string"},
+            "timeout_ms": {"type": "integer"}
+        }, "required": ["tabId"]}),
+    },
+    RelaySpec {
+        name: "wait_network_idle",
+        remote: "direct_wait_network_idle",
+        description: "Wait until a tab has no in-flight network requests for idle_ms milliseconds.",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "idle_ms": {"type": "integer"},
+            "timeout_ms": {"type": "integer"}
+        }, "required": ["tabId"]}),
+    },
+    RelaySpec {
+        name: "wait_selector",
+        remote: "direct_wait_selector",
+        description: "Wait for a selector (piercing open shadow roots) to appear in a frame.",
+        schema: || json!({"type": "object", "properties": {
+            "tabId": {"type": "integer"},
+            "frameId": {"type": "integer"},
+            "selector": {"type": "string"},
+            "visible": {"type": "boolean"},
+            "timeout_ms": {"type": "integer"},
+            "poll_ms": {"type": "integer"}
+        }, "required": ["tabId", "frameId", "selector"]}),
     },
 ];
 
@@ -247,7 +334,7 @@ pub fn direct_tool_spec(name: &str) -> Option<&'static RelaySpec> {
     let bare = name.strip_prefix("browser_")?;
     RELAY_TOOLS
         .iter()
-        .chain(DIRECT_FRAME_TOOLS.iter())
+        .chain(DIRECT_ONLY_TOOLS.iter())
         .find(|spec| spec.name == bare && spec.remote != "browser_batch")
 }
 

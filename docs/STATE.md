@@ -16,6 +16,12 @@
 - Gates: workspace check, tests and strict all-target clippy passed with and without `mahcode-cli/browser`; 66 extension tests passed and changed extension JS passed `node --check`. Tracked Rust maximum 1,000 lines. Live check not run; daemon not restarted.
 - Install using `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build`; the user will restart the daemon and reload the extension.
 
+### Direct browser frame input, upload, waits & CSP fallback (M8, 2026-11-25)
+- Added direct-only CSP `EvalError` → CDP `Runtime.evaluate` fallback in `browser_evaluate_frame` (same-origin default/isolated world and cross-origin OOPIF flattened sessions, preserving `returnByValue`, `awaitPromise`, 256 KiB cap, and error codes).
+- Added direct-only frame ops (`browser_frame_click`, `browser_frame_type`, `browser_frame_set_value`, `browser_frame_upload`) and bounded waits (`browser_wait_navigation`, `browser_wait_network_idle`, `browser_wait_selector`), all session-group-scoped, open-shadow-root piercing, excluded from model tool schemas/`browser_batch`, and enforcing `[browser].direct_upload_dirs` (`403 upload_path_denied`, not widenable by untrusted project configs) and frame-domain policy. Extension bumped to `0.2.4`.
+- Gates: `cargo check` and strict all-target `clippy -- -D warnings` clean (default & `mahcode-cli/browser`); `cargo test --workspace` 2,281 passed / 1 ignored (default) and 2,299 passed / 2 ignored (with `browser`); 76/76 extension tests passed + `node --check` clean; tracked `.rs` max 1,000 lines; naming check clean outside `.claude/worktrees`. Live check not run; daemon not restarted.
+- Install using `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build`; the user will restart the daemon and reload the extension.
+
 ## 1. Quick Resume Summary
 
 `mahcode` is a clean, pure-Rust coding-agent harness: OpenCode's tool contracts + hierarchical subagent session model, with a polished multi-client surface (Web UI, TUI, Android app, macOS thin client) over an Axum daemon.

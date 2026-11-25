@@ -546,6 +546,7 @@ pub(crate) mod with_browser {
         let policy = Arc::new(BrowserPolicy::from_settings(&BrowserSettings {
             disabled_tools: vec!["javascript_tool".into()],
             direct_disabled_tools: Vec::new(),
+            direct_upload_dirs: Vec::new(),
             allow_domains: Vec::new(),
             deny_domains: vec!["bank.example.com".into()],
         }));

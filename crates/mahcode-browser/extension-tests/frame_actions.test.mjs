@@ -1,0 +1,307 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { resetCdpState } from "../extension/lib/cdp.js";
+import {
+  frameClick,
+  frameSetValue,
+  frameType,
+  frameUpload,
+  waitNavigation,
+  waitNetworkIdle,
+  waitSelector,
+} from "../extension/lib/frame_actions.js";
+
+function makeEvent() {
+  const listeners = new Set();
+  return {
+    addListener: (fn) => listeners.add(fn),
+    removeListener: (fn) => listeners.delete(fn),
+    emit: (...args) => { for (const fn of [...listeners]) fn(...args); },
+  };
+}
+
+function setupEnv({ frames, executeScript, sendCommand, tab } = {}) {
+  resetCdpState();
+  const onDebuggerEvent = makeEvent();
+  const onTabUpdated = makeEvent();
+  const onNavCompleted = makeEvent();
+  const noop = { addListener() {}, removeListener() {} };
+  const cdpCalls = [];
+  const defaultFrames = frames || [
+    { frameId: 0, parentFrameId: -1, documentId: "doc0", url: "https://jobs.example/apply" },
+    { frameId: 3, parentFrameId: 0, documentId: "doc3", url: "https://ats.example/embed" },
+  ];
+  const tabState = tab || { id: 7, status: "complete", url: "https://jobs.example/apply", title: "Apply" };
+
+  globalThis.chrome = {
+    webNavigation: {
+      getAllFrames: async () => defaultFrames,
+      onCompleted: onNavCompleted,
+    },
+    tabs: {
+      get: async () => ({ ...tabState }),
+      onRemoved: noop,
+      onUpdated: onTabUpdated,
+    },
+    debugger: {
+      attach: async () => {},
+      sendCommand: async (target, method, params) => {
+        cdpCalls.push({ target, method, params });
+        if (sendCommand) return sendCommand(target, method, params);
+        return {};
+      },
+      onDetach: noop,
+      onEvent: onDebuggerEvent,
+    },
+    scripting: {
+      executeScript: executeScript || (async () => [{ result: { ok: false } }]),
+    },
+  };
+  return { cdpCalls, onDebuggerEvent, onTabUpdated, onNavCompleted, tabState, frames: defaultFrames };
+}
+
+test("frameClick translates shadow-DOM element coords from iframe to tab viewport and dispatches CDP mouse events", async () => {
+  const parentDom = new JSDOM(`<iframe src="https://ats.example/embed"></iframe>`);
+  const iframeEl = parentDom.window.document.querySelector("iframe");
+  let iframeScrolled = false;
+  iframeEl.scrollIntoView = () => { iframeScrolled = true; };
+  iframeEl.getBoundingClientRect = () => ({ left: 100, top: 200, width: 500, height: 400 });
+  parentDom.window.getComputedStyle = () => ({ borderLeftWidth: "2px", paddingLeft: "4px", borderTopWidth: "3px", paddingTop: "5px" });
+
+  const childDom = new JSDOM(`<div id="host"></div>`);
+  const shadow = childDom.window.document.querySelector("#host").attachShadow({ mode: "open" });
+  shadow.innerHTML = `<button class="next-btn">Next</button>`;
+  const btn = shadow.querySelector(".next-btn");
+  let btnScrolled = false;
+  btn.scrollIntoView = () => { btnScrolled = true; };
+  btn.getBoundingClientRect = () => ({ left: 20, top: 30, width: 80, height: 40 });
+
+  const { cdpCalls } = setupEnv({
+    executeScript: async ({ target, func, args, files }) => {
+      if (files) return []; // assertNotOverlay best-effort pageCall
+      if (!target.documentIds) return [{ result: { ok: false } }];
+      const docId = target.documentIds[0];
+      const win = docId === "doc0" ? parentDom.window : childDom.window;
+      const prevDoc = globalThis.document;
+      const prevStyle = globalThis.getComputedStyle;
+      globalThis.document = win.document;
+      globalThis.getComputedStyle = win.getComputedStyle.bind(win);
+      try {
+        return [{ result: await func(...(args || [])) }];
+      } finally {
+        globalThis.document = prevDoc;
+        globalThis.getComputedStyle = prevStyle;
+      }
+    },
+  });
+
+  const out = JSON.parse(await frameClick(7, { frameId: 3, selector: "button.next-btn" }));
+  assert.equal(iframeScrolled, true);
+  assert.equal(btnScrolled, true);
+  // offsetX = 100 + 2 + 4 = 106; btn center x = 20 + 40 = 60 -> 166
+  // offsetY = 200 + 3 + 5 = 208; btn center y = 30 + 20 = 50 -> 258
+  assert.deepEqual(out, { ok: true, frameId: 3, x: 166, y: 258 });
+  const mouseEvents = cdpCalls.filter((c) => c.method === "Input.dispatchMouseEvent");
+  assert.deepEqual(
+    mouseEvents.map((e) => [e.params.type, e.params.x, e.params.y]),
+    [
+      ["mouseMoved", 166, 258],
+      ["mousePressed", 166, 258],
+      ["mouseReleased", 166, 258],
+    ],
+  );
+
+  await assert.rejects(frameClick(7, { frameId: 3, selector: "#missing" }), { directCode: "element_not_found" });
+});
+
+test("frameType inserts text via CDP Input.insertText and dispatches key events for ArrowDown/Enter/Tab", async () => {
+  const { cdpCalls } = setupEnv();
+  const out = JSON.parse(await frameType(7, { frameId: 0, text: "Rust Engineer", keys: ["ArrowDown", "Enter", "Tab"] }));
+  assert.deepEqual(out, { ok: true, typed: 13, keys: ["ArrowDown", "Enter", "Tab"] });
+
+  const insert = cdpCalls.find((c) => c.method === "Input.insertText");
+  assert.deepEqual(insert.params, { text: "Rust Engineer" });
+
+  const keyEvents = cdpCalls.filter((c) => c.method === "Input.dispatchKeyEvent");
+  assert.deepEqual(
+    keyEvents.map((e) => `${e.params.type}:${e.params.key}`),
+    [
+      "rawKeyDown:ArrowDown",
+      "keyUp:ArrowDown",
+      "keyDown:Enter",
+      "keyUp:Enter",
+      "rawKeyDown:Tab",
+      "keyUp:Tab",
+    ],
+  );
+});
+
+test("frameSetValue uses native prototype setter, resets React _valueTracker, and fires input/change in open shadow DOM", async () => {
+  const dom = new JSDOM(`<div id="host"></div>`);
+  const shadow = dom.window.document.querySelector("#host").attachShadow({ mode: "open" });
+  shadow.innerHTML = `<input name="email" value="old" /><input type="checkbox" name="agree" /><select name="country"><option value="fi">Finland</option></select>`;
+
+  const email = shadow.querySelector('input[name="email"]');
+  const events = [];
+  let trackerSet = null;
+  email._valueTracker = { setValue: (v) => { trackerSet = v; } };
+  email.addEventListener("input", (e) => events.push(`input:${e.bubbles}:${e.composed}:${email.value}`));
+  email.addEventListener("change", (e) => events.push(`change:${e.bubbles}:${e.composed}:${email.value}`));
+
+  setupEnv({
+    executeScript: async ({ func, args }) => {
+      const globals = {
+        document: dom.window.document,
+        Event: dom.window.Event,
+        HTMLInputElement: dom.window.HTMLInputElement,
+        HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+        HTMLSelectElement: dom.window.HTMLSelectElement,
+      };
+      const prev = {};
+      for (const [k, v] of Object.entries(globals)) { prev[k] = globalThis[k]; globalThis[k] = v; }
+      try {
+        return [{ result: await func(...args) }];
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete globalThis[k];
+          else globalThis[k] = v;
+        }
+      }
+    },
+  });
+
+  const r1 = JSON.parse(await frameSetValue(7, { frameId: 3, selector: 'input[name="email"]', value: "ada@example.com" }));
+  assert.equal(r1.ok, true);
+  assert.equal(email.value, "ada@example.com");
+  assert.equal(trackerSet, "old");
+  assert.deepEqual(events, ["input:true:true:ada@example.com", "change:true:true:ada@example.com"]);
+
+  await frameSetValue(7, { frameId: 3, selector: 'input[name="agree"]', value: true });
+  assert.equal(shadow.querySelector('input[name="agree"]').checked, true);
+
+  await frameSetValue(7, { frameId: 3, selector: 'select[name="country"]', value: "Finland" });
+  assert.equal(shadow.querySelector('select[name="country"]').value, "fi");
+});
+
+test("frameUpload resolves backendNodeId in OOPIF shadow root and calls DOM.setFileInputFiles", async () => {
+  const dom = new JSDOM(`<div id="host"></div>`);
+  dom.window.document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = `<input type="file" id="cv" /><input type="text" id="txt" />`;
+
+  const { cdpCalls } = setupEnv({
+    sendCommand: async (target, method, params) => {
+      if (method === "Page.getFrameTree") {
+        return {
+          frameTree: {
+            frame: { id: "F0", url: "https://jobs.example/apply" },
+            childFrames: [{ frame: { id: "OOPIF-3", parentId: "F0", url: "https://ats.example/embed" } }],
+          },
+        };
+      }
+      if (method === "Target.getTargets") {
+        return { targetInfos: [{ targetId: "OOPIF-3", type: "iframe", url: "https://ats.example/embed" }] };
+      }
+      if (method === "Target.attachToTarget") return { sessionId: "SID-UPLOAD" };
+      if (method === "Runtime.evaluate") {
+        assert.deepEqual(target, { tabId: 7, sessionId: "SID-UPLOAD" });
+        assert.equal(params.returnByValue, false);
+        const prevDoc = globalThis.document;
+        globalThis.document = dom.window.document;
+        try {
+          const el = (0, eval)(params.expression);
+          return { result: { type: "object", subtype: "node", objectId: `OBJ:${el.id}` } };
+        } catch (err) {
+          return { exceptionDetails: { text: "Uncaught", exception: { description: err.message } } };
+        } finally {
+          globalThis.document = prevDoc;
+        }
+      }
+      if (method === "DOM.describeNode") {
+        assert.equal(params.objectId, "OBJ:cv");
+        return { node: { backendNodeId: 9001 } };
+      }
+      return {};
+    },
+  });
+
+  const out = JSON.parse(await frameUpload(7, { frameId: 3, selector: "#cv", paths: ["/allowed/cv.pdf"] }));
+  assert.deepEqual(out, { ok: true, frameId: 3, count: 1 });
+  const setFiles = cdpCalls.find((c) => c.method === "DOM.setFileInputFiles");
+  assert.deepEqual(setFiles.target, { tabId: 7, sessionId: "SID-UPLOAD" });
+  assert.deepEqual(setFiles.params, { files: ["/allowed/cv.pdf"], backendNodeId: 9001 });
+  assert.ok(cdpCalls.some((c) => c.method === "Target.detachFromTarget" && c.params.sessionId === "SID-UPLOAD"));
+
+  await assert.rejects(frameUpload(7, { frameId: 3, selector: "#txt", paths: ["/allowed/cv.pdf"] }), { directCode: "invalid_element" });
+  await assert.rejects(frameUpload(7, { frameId: 3, selector: "#missing", paths: ["/allowed/cv.pdf"] }), { directCode: "element_not_found" });
+});
+
+test("waitNavigation resolves on load completion and rejects with timeout", async () => {
+  const { onTabUpdated, tabState } = setupEnv();
+  const ctx = { session: "s-nav", isStopped: () => false };
+
+  const pending = waitNavigation(7, { timeout_ms: 500, urlPattern: "/step2" }, ctx);
+  setTimeout(() => {
+    tabState.status = "loading";
+    onTabUpdated.emit(7, { status: "loading" }, tabState);
+    tabState.status = "complete";
+    tabState.url = "https://jobs.example/step2";
+    onTabUpdated.emit(7, { status: "complete", url: tabState.url }, tabState);
+  }, 20);
+  const res = JSON.parse(await pending);
+  assert.equal(res.ok, true);
+  assert.equal(res.url, "https://jobs.example/step2");
+
+  await assert.rejects(waitNavigation(7, { timeout_ms: 40, urlPattern: "/never" }, ctx), { directCode: "timeout" });
+});
+
+test("waitNetworkIdle waits for in-flight requests to finish + idle_ms, ignores WebSocket, and times out cleanly", async () => {
+  const { onDebuggerEvent } = setupEnv();
+  const ctx = { session: "s-net", isStopped: () => false };
+
+  // Start an HTTP fetch and a persistent WebSocket.
+  await waitNetworkIdle(7, { idle_ms: 50, timeout_ms: 300 }, ctx); // attaches debugger
+  onDebuggerEvent.emit({ tabId: 7 }, "Network.requestWillBeSent", { requestId: "ws1", type: "WebSocket", request: { method: "GET", url: "wss://x" } });
+  onDebuggerEvent.emit({ tabId: 7 }, "Network.requestWillBeSent", { requestId: "r1", type: "Fetch", request: { method: "POST", url: "https://api.example/save" } });
+
+  const start = Date.now();
+  const idlePromise = waitNetworkIdle(7, { idle_ms: 60, timeout_ms: 500 }, ctx);
+  setTimeout(() => {
+    onDebuggerEvent.emit({ tabId: 7 }, "Network.loadingFinished", { requestId: "r1" });
+  }, 40);
+  const res = JSON.parse(await idlePromise);
+  assert.equal(res.ok, true);
+  assert.ok(Date.now() - start >= 80, "must wait for finish + idle_ms");
+
+  // Hanging request causes timeout.
+  onDebuggerEvent.emit({ tabId: 7 }, "Network.requestWillBeSent", { requestId: "r2", type: "XHR", request: { method: "GET", url: "https://api.example/slow" } });
+  await assert.rejects(waitNetworkIdle(7, { idle_ms: 50, timeout_ms: 80 }, ctx), { directCode: "timeout" });
+});
+
+test("waitSelector polls shadow DOM in frame until element appears, or rejects with timeout", async () => {
+  const dom = new JSDOM(`<div id="host"></div>`);
+  const shadow = dom.window.document.querySelector("#host").attachShadow({ mode: "open" });
+  const ctx = { session: "s-sel", isStopped: () => false };
+
+  setupEnv({
+    executeScript: async ({ func, args }) => {
+      const prevDoc = globalThis.document;
+      globalThis.document = dom.window.document;
+      try {
+        return [{ result: await func(...args) }];
+      } finally {
+        globalThis.document = prevDoc;
+      }
+    },
+  });
+
+  setTimeout(() => {
+    shadow.innerHTML = `<span class="ready">Loaded</span>`;
+  }, 45);
+  const found = JSON.parse(await waitSelector(7, { frameId: 3, selector: ".ready", timeout_ms: 400, poll_ms: 25 }, ctx));
+  assert.equal(found.ok, true);
+
+  await assert.rejects(
+    waitSelector(7, { frameId: 3, selector: ".never-appears", timeout_ms: 70, poll_ms: 25 }, ctx),
+    { directCode: "timeout" },
+  );
+});

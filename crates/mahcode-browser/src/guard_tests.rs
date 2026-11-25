@@ -60,6 +60,7 @@ fn policy(allow: &[&str], deny: &[&str], disabled: &[&str]) -> BrowserPolicy {
     BrowserPolicy::from_settings(&BrowserSettings {
         disabled_tools: own(disabled),
         direct_disabled_tools: Vec::new(),
+        direct_upload_dirs: Vec::new(),
         allow_domains: own(allow),
         deny_domains: own(deny),
     })

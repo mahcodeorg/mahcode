@@ -125,13 +125,13 @@ pub struct DirectBrowserErrorBody {
 }
 
 #[derive(Debug)]
-struct DirectError {
+pub(crate) struct DirectError {
     status: StatusCode,
     body: DirectBrowserErrorBody,
 }
 
 impl DirectError {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             status,
             body: DirectBrowserErrorBody {
@@ -339,8 +339,7 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use axum::http::StatusCode;
-    use mahcode_browser::bridge::BridgeError;
-    use mahcode_browser::guard::{GuardError, Guarded};
+    use mahcode_browser::guard::Guarded;
     use mahcode_browser::policy::BrowserPolicy;
     use mahcode_browser::save::{save_first_image, take_save_to};
     use mahcode_browser::tools::{
@@ -357,6 +356,7 @@ mod imp {
         DirectBrowserStepError, DirectBrowserStepResult, DirectError, MAX_ARGS_BYTES,
         MAX_BATCH_CALLS, MAX_CALL_TIMEOUT_MS, direct_allowlists,
     };
+    use crate::browser_direct_errors::{map_direct_extension_error, map_guard_error};
     use crate::routes::{AppState, parse_session_id};
 
     #[cfg(test)]
@@ -615,49 +615,6 @@ mod imp {
         Ok(())
     }
 
-    fn map_guard_error(err: GuardError) -> DirectError {
-        match err {
-            GuardError::ToolDisabled(msg) => {
-                DirectError::new(StatusCode::FORBIDDEN, "tool_not_allowed", msg)
-            }
-            GuardError::PolicyDenied(msg) => {
-                DirectError::new(StatusCode::FORBIDDEN, "policy_denied", msg)
-            }
-            GuardError::Bridge(bridge_err) => match bridge_err {
-                BridgeError::PinnedBrowserDisconnected(pin) => DirectError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "pinned_browser_disconnected",
-                    format!("pinned browser ({pin}) is not connected"),
-                ),
-                BridgeError::AmbiguousBrowser(pin) => DirectError::new(
-                    StatusCode::CONFLICT,
-                    "ambiguous_browser",
-                    format!("more than one connected browser matches ({pin}); narrow the selector"),
-                ),
-                BridgeError::NoBrowser => DirectError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "pinned_browser_disconnected",
-                    bridge_err.to_string(),
-                ),
-                BridgeError::Timeout(secs) => DirectError::new(
-                    StatusCode::GATEWAY_TIMEOUT,
-                    "timeout",
-                    format!("browser did not answer within {secs} seconds"),
-                ),
-                BridgeError::Cancelled => DirectError::new(
-                    StatusCode::CONFLICT,
-                    "cancelled",
-                    "browser call was cancelled",
-                ),
-                other => DirectError::new(
-                    StatusCode::BAD_GATEWAY,
-                    "transport_error",
-                    other.to_string(),
-                ),
-            },
-        }
-    }
-
     async fn run_one(
         resolved: &ResolvedSession,
         bridge: &mahcode_browser::bridge::BrowserBridge,
@@ -734,40 +691,8 @@ mod imp {
             }
         };
 
-        if matches!(
-            call.spec.remote,
-            "direct_list_frames" | "direct_evaluate_frame"
-        ) && browser_result.is_error
-        {
-            let parsed = browser_result
-                .content
-                .iter()
-                .filter_map(|item| item.get("text")?.as_str())
-                .find_map(|text| serde_json::from_str::<Value>(text).ok());
-            if let Some(error) = parsed {
-                let code = match error.get("code").and_then(Value::as_str) {
-                    Some("frame_not_found") => Some("frame_not_found"),
-                    Some("frame_detached") => Some("frame_detached"),
-                    Some("eval_error") => Some("eval_error"),
-                    Some("result_too_large") => Some("result_too_large"),
-                    _ => None,
-                };
-                if let Some(code) = code {
-                    let status = match code {
-                        "frame_not_found" => StatusCode::NOT_FOUND,
-                        "frame_detached" => StatusCode::CONFLICT,
-                        "result_too_large" => StatusCode::PAYLOAD_TOO_LARGE,
-                        _ => StatusCode::BAD_REQUEST,
-                    };
-                    return Err(DirectError::new(
-                        status,
-                        code,
-                        error["message"]
-                            .as_str()
-                            .unwrap_or("Frame operation failed"),
-                    ));
-                }
-            }
+        if let Some(err) = map_direct_extension_error(call.spec.remote, &browser_result) {
+            return Err(err);
         }
         let mut tool_result = to_tool_result(&call_id, browser_result);
         if let Some(path) = save_to {

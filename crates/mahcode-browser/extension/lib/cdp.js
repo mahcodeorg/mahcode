@@ -1,19 +1,80 @@
 // Chrome DevTools Protocol through chrome.debugger: input, screenshots,
-// evaluation, and per-tab console / network buffers.
+// evaluation, per-tab console / network buffers, and frame target routing.
 
 export { modifierMask } from "./keymap.js";
 
 const attached = new Set();
-const buffers = new Map(); // tabId -> { host, console: [], network: Map }
+const buffers = new Map(); // tabId -> { host, console: [], network: Map, inFlight: Set, contexts: Map, netListeners: Set }
+let listenersChrome = null;
 const MAX_CONSOLE = 500;
 const MAX_NETWORK = 500;
+const IGNORED_IDLE_TYPES = new Set(["WebSocket", "EventSource"]);
+
+function ensureListeners() {
+  if (typeof chrome === "undefined" || !chrome || listenersChrome === chrome) return;
+  listenersChrome = chrome;
+  attached.clear();
+  if (chrome.debugger?.onDetach?.addListener) {
+    chrome.debugger.onDetach.addListener((source) => {
+      attached.delete(source.tabId);
+      const buffer = buffers.get(source.tabId);
+      if (buffer) {
+        buffer.contexts.clear();
+        buffer.inFlight.clear();
+        notifyNetwork(buffer);
+      }
+    });
+  }
+  if (chrome.tabs?.onRemoved?.addListener) {
+    chrome.tabs.onRemoved.addListener((tabId) => {
+      attached.delete(tabId);
+      buffers.delete(tabId);
+    });
+  }
+  if (chrome.tabs?.onUpdated?.addListener) {
+    chrome.tabs.onUpdated.addListener((tabId, info) => {
+      if (!info.url) return;
+      let host = "";
+      try {
+        host = new URL(info.url).host;
+      } catch {}
+      const buffer = bufferFor(tabId);
+      if (buffer.host && buffer.host !== host) {
+        buffer.console = [];
+        buffer.network.clear();
+        buffer.inFlight.clear();
+        notifyNetwork(buffer);
+      }
+      buffer.host = host;
+    });
+  }
+  if (chrome.debugger?.onEvent?.addListener) {
+    chrome.debugger.onEvent.addListener(onDebuggerEvent);
+  }
+}
 
 function bufferFor(tabId) {
-  if (!buffers.has(tabId)) buffers.set(tabId, { host: "", console: [], network: new Map() });
+  if (!buffers.has(tabId)) {
+    buffers.set(tabId, {
+      host: "",
+      console: [],
+      network: new Map(),
+      inFlight: new Set(),
+      contexts: new Map(), // `${sessionId}:${cdpFrameId}` -> executionContextId
+      netListeners: new Set(),
+    });
+  }
   return buffers.get(tabId);
 }
 
+function notifyNetwork(buffer) {
+  for (const fn of buffer.netListeners) {
+    try { fn(); } catch {}
+  }
+}
+
 export async function attach(tabId) {
+  ensureListeners();
   if (attached.has(tabId)) return;
   try {
     await chrome.debugger.attach({ tabId }, "1.3");
@@ -32,32 +93,23 @@ export function send(tabId, method, params = {}) {
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
+/** Send a CDP command to the main tab target or a flattened child target session. */
+export function sendSession(tabId, sessionId, method, params = {}) {
+  const target = sessionId ? { tabId, sessionId } : { tabId };
+  return chrome.debugger.sendCommand(target, method, params);
+}
+
 /** Attach (once) and send. */
 export async function cdp(tabId, method, params = {}) {
   await attach(tabId);
   return send(tabId, method, params);
 }
 
-chrome.debugger.onDetach.addListener((source) => attached.delete(source.tabId));
-chrome.tabs.onRemoved.addListener((tabId) => {
-  attached.delete(tabId);
-  buffers.delete(tabId);
-});
-
-// Buffers reset when the tab moves to another host.
-chrome.tabs.onUpdated.addListener((tabId, info) => {
-  if (!info.url) return;
-  let host = "";
-  try {
-    host = new URL(info.url).host;
-  } catch {}
-  const buffer = bufferFor(tabId);
-  if (buffer.host && buffer.host !== host) {
-    buffer.console = [];
-    buffer.network.clear();
-  }
-  buffer.host = host;
-});
+/** Attach (once) and send on a specific flattened session (or main target if null). */
+export async function cdpSession(tabId, sessionId, method, params = {}) {
+  await attach(tabId);
+  return sendSession(tabId, sessionId, method, params);
+}
 
 function remoteValue(arg) {
   if (!arg) return "";
@@ -66,11 +118,27 @@ function remoteValue(arg) {
   return arg.description || arg.type;
 }
 
-chrome.debugger.onEvent.addListener((source, method, params) => {
+function onDebuggerEvent(source, method, params) {
   const tabId = source.tabId;
   if (tabId === undefined) return;
+  const sessionKey = source.sessionId || "";
   const buffer = bufferFor(tabId);
-  if (method === "Runtime.consoleAPICalled") {
+  if (method === "Runtime.executionContextCreated") {
+    const ctx = params && params.context;
+    const aux = ctx && ctx.auxData;
+    if (ctx && aux && aux.isDefault && aux.frameId) {
+      buffer.contexts.set(`${sessionKey}:${aux.frameId}`, ctx.id);
+    }
+  } else if (method === "Runtime.executionContextDestroyed") {
+    const deadId = params && params.executionContextId;
+    for (const [k, id] of buffer.contexts) {
+      if (id === deadId && k.startsWith(`${sessionKey}:`)) buffer.contexts.delete(k);
+    }
+  } else if (method === "Runtime.executionContextsCleared") {
+    for (const k of Array.from(buffer.contexts.keys())) {
+      if (k.startsWith(`${sessionKey}:`)) buffer.contexts.delete(k);
+    }
+  } else if (method === "Runtime.consoleAPICalled") {
     buffer.console.push({ level: params.type, text: params.args.map(remoteValue).join(" "), time: Date.now() });
   } else if (method === "Runtime.exceptionThrown") {
     const d = params.exceptionDetails;
@@ -83,19 +151,28 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       type: params.type || "",
       status: null,
     });
+    if (!IGNORED_IDLE_TYPES.has(params.type || "")) {
+      buffer.inFlight.add(params.requestId);
+      notifyNetwork(buffer);
+    }
   } else if (method === "Network.responseReceived") {
     const entry = buffer.network.get(params.requestId);
     if (entry) {
       entry.status = params.response.status;
       entry.mimeType = params.response.mimeType;
     }
+  } else if (method === "Network.loadingFinished") {
+    if (buffer.inFlight.delete(params.requestId)) notifyNetwork(buffer);
   } else if (method === "Network.loadingFailed") {
     const entry = buffer.network.get(params.requestId);
     if (entry) entry.status = `failed: ${params.errorText}`;
+    if (buffer.inFlight.delete(params.requestId)) notifyNetwork(buffer);
   }
   if (buffer.console.length > MAX_CONSOLE) buffer.console.splice(0, buffer.console.length - MAX_CONSOLE);
   if (buffer.network.size > MAX_NETWORK) buffer.network.delete(buffer.network.keys().next().value);
-});
+}
+
+ensureListeners();
 
 export function consoleBuffer(tabId) {
   return bufferFor(tabId).console;
@@ -103,6 +180,30 @@ export function consoleBuffer(tabId) {
 
 export function networkBuffer(tabId) {
   return bufferFor(tabId).network;
+}
+
+export function inFlightCount(tabId) {
+  ensureListeners();
+  return bufferFor(tabId).inFlight.size;
+}
+
+export function subscribeNetwork(tabId, listener) {
+  ensureListeners();
+  const buffer = bufferFor(tabId);
+  buffer.netListeners.add(listener);
+  return () => buffer.netListeners.delete(listener);
+}
+
+export function executionContextFor(tabId, cdpFrameId, sessionId = "") {
+  ensureListeners();
+  return bufferFor(tabId).contexts.get(`${sessionId || ""}:${cdpFrameId}`) ?? null;
+}
+
+/** Reset internal CDP state (for unit tests with fresh chrome stubs). */
+export function resetCdpState() {
+  attached.clear();
+  buffers.clear();
+  listenersChrome = null;
 }
 
 // ---------------------------------------------------------------- screenshots

@@ -108,6 +108,7 @@ fn direct_client_policy_keeps_domains_but_separates_disabled_tools() {
     let settings = BrowserSettings {
         disabled_tools: vec!["javascript_tool".into()],
         direct_disabled_tools: vec!["file_upload".into()],
+        direct_upload_dirs: Vec::new(),
         allow_domains: vec!["jobs.example.com".into()],
         deny_domains: vec!["bank.example.com".into()],
     };
@@ -120,4 +121,44 @@ fn direct_client_policy_keeps_domains_but_separates_disabled_tools() {
     assert!(direct_policy.is_disabled("file_upload"));
     assert!(direct_policy.domains.check("https://jobs.example.com/apply").is_ok());
     assert!(direct_policy.domains.check("https://bank.example.com/").is_err());
+}
+
+#[test]
+fn direct_upload_dirs_allowlist_and_fail_closed() {
+    let root = tempfile::tempdir().unwrap();
+    let allowed_dir = root.path().join("cv");
+    let outside_dir = root.path().join("secrets");
+    std::fs::create_dir(&allowed_dir).unwrap();
+    std::fs::create_dir(&outside_dir).unwrap();
+    let cv = allowed_dir.join("resume.pdf");
+    let secret = outside_dir.join("id_rsa");
+    std::fs::write(&cv, b"pdf").unwrap();
+    std::fs::write(&secret, b"key").unwrap();
+
+    // Empty allowlist fails closed.
+    let empty_policy = BrowserPolicy::from_settings(&BrowserSettings::default());
+    assert!(empty_policy.check_direct_upload_paths(&[cv.to_string_lossy().into()]).is_err());
+
+    let policy = BrowserPolicy::from_settings(&BrowserSettings {
+        direct_upload_dirs: vec![allowed_dir.to_string_lossy().into()],
+        ..Default::default()
+    })
+    .for_direct_client();
+
+    // Allowed regular file returns canonical path.
+    let ok = policy.check_direct_upload_paths(&[cv.to_string_lossy().into()]).unwrap();
+    assert_eq!(ok, vec![std::fs::canonicalize(&cv).unwrap().to_string_lossy().into_owned()]);
+
+    // Outside file, directory, and relative path are all denied.
+    assert!(policy.check_direct_upload_paths(&[secret.to_string_lossy().into()]).is_err());
+    assert!(policy.check_direct_upload_paths(&[allowed_dir.to_string_lossy().into()]).is_err());
+    assert!(policy.check_direct_upload_paths(&["resume.pdf".into()]).is_err());
+
+    // Symlink inside allowlisted dir pointing outside is denied after canonicalization.
+    #[cfg(unix)]
+    {
+        let escape = allowed_dir.join("escape.pdf");
+        std::os::unix::fs::symlink(&secret, &escape).unwrap();
+        assert!(policy.check_direct_upload_paths(&[escape.to_string_lossy().into()]).is_err());
+    }
 }
