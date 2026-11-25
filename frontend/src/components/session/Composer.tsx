@@ -51,6 +51,7 @@ export function Composer({
   draftKey,
   onCommand,
   loadMentions,
+  clearSeq = 0,
 }: {
   running: boolean;
   disabled?: boolean;
@@ -65,6 +66,8 @@ export function Composer({
   onCommand?: (content: string) => boolean;
   /** Loads the `@` catalog (skills, agents) for this session's project. */
   loadMentions?: () => Promise<MentionItem[]>;
+  /** Incrementing this clears the composer draft and attachments externally. */
+  clearSeq?: number;
 }) {
   const [text, setText] = useState(() => loadDraft(draftKey));
   const historyKey = draftKey.includes('.draft.') ? draftKey.replace('.draft.', '.history.') : `${draftKey}.history`;
@@ -110,6 +113,15 @@ export function Composer({
   useEffect(() => {
     saveDraft(draftKey, text);
   }, [text, draftKey]);
+
+  const prevClearSeqRef = useRef(clearSeq);
+  useEffect(() => {
+    if (clearSeq !== prevClearSeqRef.current) {
+      prevClearSeqRef.current = clearSeq;
+      setText('');
+      images.clear();
+    }
+  }, [clearSeq, images]);
 
   const submit = () => {
     const content = text.trim();
@@ -200,8 +212,12 @@ export function Composer({
       <div
         ref={boxRef}
         className={clsx(
-          'composer-box mx-auto mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-accent/60',
-          images.dragging ? 'border-dashed border-accent bg-accent/5' : 'border-border',
+          'composer-box mx-auto mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors',
+          disabled
+            ? 'cursor-not-allowed border-border bg-raised/40 opacity-60'
+            : images.dragging
+              ? 'border-dashed border-accent bg-accent/5'
+              : 'border-border focus-within:border-accent/60',
         )}
       >
         <AttachmentStrip attachments={images.attachments} preparing={images.preparing} onRemove={images.remove} />
@@ -222,6 +238,7 @@ export function Composer({
         <textarea
           ref={ref}
           value={text}
+          disabled={disabled}
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart ?? e.target.value.length);
@@ -278,7 +295,7 @@ export function Composer({
                 ? mentionOptionId(mentions.matches[mentions.selected]!)
                 : undefined
           }
-          className="scroll-thin block w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[16px] leading-6 placeholder:text-faint focus:outline-none sm:text-[15px]"
+          className="scroll-thin block w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[16px] leading-6 placeholder:text-faint focus:outline-none disabled:cursor-not-allowed sm:text-[15px]"
           enterKeyHint={isTouchPrimary() ? 'enter' : 'send'}
         />
         <div className="flex items-center gap-1 px-2 pb-2">
@@ -319,9 +336,10 @@ export function Composer({
             <button
               type="button"
               onClick={onStop}
+              disabled={disabled}
               aria-label="Stop"
               title="Stop"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-fg hover:bg-raised"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-fg hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </button>

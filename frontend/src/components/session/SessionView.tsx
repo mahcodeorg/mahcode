@@ -2,7 +2,7 @@ import { WifiOff } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
 import { transportFor } from '../../api/transportFor';
-import type { ModelInfo, SessionRecord } from '../../api/types';
+import type { MigrationPreviewResponse, ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { contextView } from '../../session/telemetry';
 import { ChildEventLog } from '../../session/childEventLog';
@@ -22,6 +22,7 @@ import { AttachmentFetcherContext } from './Attachments';
 import { SessionImageFetcherContext } from './ImagePreviews';
 import { BranchPicker } from './BranchPicker';
 import { Composer } from './Composer';
+import { MigrationBanner } from './MigrationBanner';
 import { ModelPicker } from './ModelPicker';
 import { ReasoningPicker } from './ReasoningPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
@@ -112,12 +113,24 @@ export function SessionView({
   const lastRecordModelRef = useRef<string | null>(record?.selected_model ?? null);
   const prevSessionIdRef = useRef(sessionId);
 
+  const [pendingMigration, setPendingMigration] = useState<{
+    candidateModel: string;
+    preview: MigrationPreviewResponse;
+    pendingSend: { text: string; attachments: Attachment[] };
+    submitting: boolean;
+    error: string | null;
+  } | null>(null);
+  const [composerClearSeq, setComposerClearSeq] = useState(0);
+  const previewSeqRef = useRef(0);
+
   // Sync model on session switch, external record.selected_model changes, or late-arriving catalog.
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
       prevSessionIdRef.current = sessionId;
       lastRecordModelRef.current = record?.selected_model ?? null;
       setUserPicked(false);
+      setPendingMigration(null);
+      previewSeqRef.current += 1;
       setModel(pickDefaultModel(record, models, server.id));
       return;
     }
@@ -136,8 +149,13 @@ export function SessionView({
     if (next) setModel(next);
   }, [sessionId, record, models, server.id, userPicked]);
 
-  const changeModel = useCallback(
+  useEffect(() => {
+    if (state.migration) setPendingMigration(null);
+  }, [state.migration]);
+
+  const applyModelChange = useCallback(
     (id: string) => {
+      setPendingMigration(null);
       setModel(id);
       setUserPicked(true);
       saveLastModel(browserStore(), server.id, id);
@@ -149,9 +167,18 @@ export function SessionView({
     [api, sessionId, server.id, onSessionChanged],
   );
 
+  const changeModel = useCallback(
+    (id: string) => {
+      previewSeqRef.current += 1;
+      applyModelChange(id);
+    },
+    [applyModelChange],
+  );
+
   // Subagent child sessions are view-only (like the TUI); input belongs to the parent.
   const isChild = !!record?.parent_session_id || !!state.parentSessionId;
   const roleUnknown = !record && !state.loaded;
+  const isMigrating = state.migration !== null;
 
   // Descendant events are routed to this subscription; keep them so a child
   // opened mid-run shows its full live transcript.
@@ -216,23 +243,77 @@ export function SessionView({
   const { notify } = session;
   const fetchAttachment = useCallback((sid: string, name: string) => api.getAttachment(sid, name), [api]);
   const fetchSessionImage = useCallback((sid: string, path: string) => api.fetchSessionImage(sid, path), [api]);
-  const sendMessage = useCallback(
-    (text: string, attachments: Attachment[]): boolean | Promise<boolean> => {
-      // Persist the effective model so the session list (engine icon) and other
-      // clients see it even when it was only the last-used default.
-      if (model && modelNeedsPersist(record?.selected_model, model)) {
-        api.updateSession(sessionId, { selected_model: model }).then(onSessionChanged).catch(() => undefined);
+  const deliverMessage = useCallback(
+    (text: string, attachments: Attachment[], effectiveModel: string | null): boolean | Promise<boolean> => {
+      if (effectiveModel && modelNeedsPersist(record?.selected_model, effectiveModel)) {
+        api.updateSession(sessionId, { selected_model: effectiveModel }).then(onSessionChanged).catch(() => undefined);
       }
-      if (attachments.length === 0) return session.send(text, model);
+      if (attachments.length === 0) return session.send(text, effectiveModel);
       return composeWithAttachments(api, sessionId, text, attachments).then(
-        (content) => session.send(content, model),
+        (content) => session.send(content, effectiveModel),
         (error: Error) => {
           notify(`Image upload failed: ${error.message}`, 'error');
           return false;
         },
       );
     },
-    [api, sessionId, session, model, notify, record?.selected_model, onSessionChanged],
+    [api, sessionId, session, notify, record?.selected_model, onSessionChanged],
+  );
+
+  const confirmMigration = useCallback(
+    (strategy: 'as_is' | 'summarize', summaryModel: string | null) => {
+      if (!pendingMigration) return;
+      const { candidateModel, pendingSend } = pendingMigration;
+      setPendingMigration((prev) => (prev ? { ...prev, submitting: true, error: null } : null));
+      api
+        .updateSession(sessionId, {
+          selected_model: candidateModel,
+          migration_strategy: strategy,
+          ...(strategy === 'summarize' && summaryModel ? { migration_summary_model: summaryModel } : {}),
+        })
+        .then((updated) => {
+          setModel(candidateModel);
+          setUserPicked(true);
+          saveLastModel(browserStore(), server.id, candidateModel);
+          setPendingMigration(null);
+          onSessionChanged(updated);
+          setComposerClearSeq((n) => n + 1);
+          void deliverMessage(pendingSend.text, pendingSend.attachments, candidateModel);
+        })
+        .catch((error: Error) => {
+          setPendingMigration((prev) =>
+            prev ? { ...prev, submitting: false, error: error.message || 'Failed to update session' } : null,
+          );
+        });
+    },
+    [api, sessionId, server.id, pendingMigration, onSessionChanged, deliverMessage],
+  );
+
+  const sendMessage = useCallback(
+    async (text: string, attachments: Attachment[]): Promise<boolean> => {
+      if (model) {
+        const seq = ++previewSeqRef.current;
+        try {
+          const preview = await api.getMigrationPreview(sessionId, model);
+          if (seq !== previewSeqRef.current) return false;
+          if (preview.required) {
+            setPendingMigration({
+              candidateModel: model,
+              preview,
+              pendingSend: { text, attachments },
+              submitting: false,
+              error: null,
+            });
+            return false;
+          }
+        } catch (error) {
+          if (seq !== previewSeqRef.current) return false;
+          console.warn('Migration preview failed; sending message directly:', error);
+        }
+      }
+      return deliverMessage(text, attachments, model);
+    },
+    [api, sessionId, model, deliverMessage],
   );
   const ui = useMemo(
     () => ({
@@ -396,32 +477,51 @@ export function SessionView({
           Subagent sessions are view-only. Send input from the parent session.
         </p>
       ) : (
-        <Composer
-          key={`${server.id}:${sessionId}`}
-          draftKey={`mahcode.draft.${server.id}.${sessionId}`}
-          running={state.running}
-          disabled={connection !== 'open' || roleUnknown}
-          placeholder={connection !== 'open' ? 'Waiting for connection…' : undefined}
-          onSend={sendMessage}
-          onStop={session.cancel}
-          onCommand={runCommand}
-          loadMentions={loadMentions}
-          toolbar={
-            <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
-              <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} className="min-w-0 shrink" />
-              <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
-              <BranchPicker
-                api={api}
-                sessionId={sessionId}
-                disabled={connection !== 'open'}
-                running={state.running}
-                workingDir={record?.working_dir}
-                onSessionChanged={onSessionChanged}
-                onSelectSession={onSelectSession}
-              />
-            </div>
-          }
-        />
+        <>
+          <MigrationBanner
+            active={state.migration}
+            preview={pendingMigration?.preview ?? null}
+            models={models}
+            submitting={pendingMigration?.submitting ?? false}
+            error={pendingMigration?.error ?? null}
+            onConfirm={confirmMigration}
+            onDismiss={() => setPendingMigration(null)}
+            onCancel={session.cancel}
+          />
+          <Composer
+            key={`${server.id}:${sessionId}`}
+            draftKey={`mahcode.draft.${server.id}.${sessionId}`}
+            running={state.running}
+            disabled={connection !== 'open' || roleUnknown || isMigrating}
+            placeholder={
+              isMigrating
+                ? 'Migrating session…'
+                : connection !== 'open'
+                  ? 'Waiting for connection…'
+                  : undefined
+            }
+            onSend={sendMessage}
+            onStop={session.cancel}
+            onCommand={runCommand}
+            loadMentions={loadMentions}
+            clearSeq={composerClearSeq}
+            toolbar={
+              <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
+                <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isMigrating} className="min-w-0 shrink" />
+                <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
+                <BranchPicker
+                  api={api}
+                  sessionId={sessionId}
+                  disabled={connection !== 'open' || isMigrating}
+                  running={state.running}
+                  workingDir={record?.working_dir}
+                  onSessionChanged={onSessionChanged}
+                  onSelectSession={onSelectSession}
+                />
+              </div>
+            }
+          />
+        </>
       )}
       </div>
       </div>

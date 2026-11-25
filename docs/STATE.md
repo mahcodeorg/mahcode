@@ -628,6 +628,13 @@ Every completed unit must pass before commit:
 - Added regression test `subagent_system_message_turn_sorts_after_initial_user_prompt` in `crates/mahcode-server/src/antigravity_history_tests.rs`.
 - **Gates:** `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings` clean.
 
+## 2026-11-25 — Migration animation, one-line thinking status, and send-time migration prompt
+
+- Updated `MigrationBanner.tsx` (active state) to wrap the banner in `.snake-border` + `.subagent-working`, shimmer the headline, and display a live one-line thinking/status row (`Brain` pulse + shimmer + elapsed timer) so migration progress is clearly visible.
+- Updated `ThinkingBlock.tsx` to shimmer `Thinking` while active.
+- Updated `SessionView.tsx` and `Composer.tsx` (`clearSeq`) so cross-engine model switches no longer pop up the migration strategy dialog immediately; instead, `MigrationBanner` is shown only when the user sends a message, keeping the draft intact until they click `Next`.
+- **Gates:** `npm --prefix frontend run typecheck` clean · `npm --prefix frontend run test` 713 passed (94 files) · `npm --prefix frontend run build` clean.
+
 ## 2026-11-24 — Direct (non-LLM) browser API (Unit M5)
 
 - **Endpoints (`mahcode-server`):** added `POST /api/v1/sessions/{id}/browser/call` (`{tool, args, timeout_ms?}`) and `POST /api/v1/sessions/{id}/browser/batch` (`{calls:[...], timeout_ms?}`, aliasing `actions`) in `browser_direct.rs` behind `/api/v1/` bearer-token auth (`401 Unauthorized` without token). Runs `browser_*` relay tools directly in the session's externally pinned browser and tab group via `Guarded::run_direct` without starting an LLM turn or writing transcript messages.

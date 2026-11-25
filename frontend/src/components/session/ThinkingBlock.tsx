@@ -17,7 +17,9 @@ export function ThinkingBlock({ text, active }: { text: string; active: boolean 
         >
           <ChevronRight className={clsx('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
           <Brain className={clsx('h-3.5 w-3.5 shrink-0', active && 'pulse-dot text-accent')} />
-          <span className="shrink-0 font-medium">{active ? 'Thinking' : 'Thought'}</span>
+          <span className={clsx('shrink-0 font-medium', active && 'shimmer-text')}>
+            {active ? 'Thinking' : 'Thought'}
+          </span>
           {!open && active && <span className="truncate text-faint">{preview}</span>}
         </button>
         {open && (
