@@ -111,6 +111,8 @@ pub struct SessionStatusReport {
     pub error: Option<String>,
     /// Outstanding structured question that requires an explicit answer.
     pub question: Option<PendingQuestion>,
+    /// Active cross-engine migration for this session, if one is in progress.
+    pub migration: Option<crate::migration_state::ActiveMigration>,
 }
 
 #[derive(Debug, Serialize)]

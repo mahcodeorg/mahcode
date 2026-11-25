@@ -67,6 +67,8 @@ pub struct AppState {
     pub todo_tools: Arc<RwLock<HashMap<SessionId, TodoTool>>>,
     /// Live user-input channels for running turns, used by the steer command.
     pub active_steers: Arc<RwLock<HashMap<SessionId, ActiveSteerSession>>>,
+    /// Sessions currently executing a cross-engine migration.
+    pub active_migrations: Arc<RwLock<HashMap<SessionId, crate::migration_state::ActiveMigration>>>,
     /// Permission request broker shared by filesystem tools and WebSocket clients.
     pub permission_service: Arc<PermissionCoordinator>,
     /// Optional LLM provider handle. Stored behind `Arc<dyn LlmProvider>`;
@@ -561,15 +563,17 @@ pub struct CreateSessionRequest {
 async fn get_session(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<SessionRecord>, ServerError> {
+) -> Result<Json<crate::migration_state::SessionWithMigration>, ServerError> {
     let session_id = parse_session_id(&id)?;
-    match state.db.get_session(&session_id)? {
-        Some(session) => Ok(Json(session)),
+    let session = match state.db.get_session(&session_id)? {
+        Some(session) => session,
         None => match crate::antigravity_history::read_antigravity_subagent_session(session_id) {
-            Some(session) => Ok(Json(session)),
-            None => Err(ServerError::NotFoundSession(id)),
+            Some(session) => session,
+            None => return Err(ServerError::NotFoundSession(id)),
         },
-    }
+    };
+    let migration = crate::migration_state::active_migration(&state, &session_id);
+    Ok(Json(crate::migration_state::SessionWithMigration { session, migration }))
 }
 
 /// `PATCH /api/sessions/:id` — update user-editable session metadata.

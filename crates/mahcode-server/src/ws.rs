@@ -392,7 +392,9 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
         | SystemEvent::ProcessOutput { session_id, .. }
         | SystemEvent::ProcessFinished { session_id, .. }
         | SystemEvent::UserMessageAdded { session_id, .. }
-        | SystemEvent::SessionHistoryChanged { session_id } => Some(*session_id),
+        | SystemEvent::SessionHistoryChanged { session_id }
+        | SystemEvent::SessionMigrationStarted { session_id, .. }
+        | SystemEvent::SessionMigrationFinished { session_id, .. } => Some(*session_id),
         SystemEvent::SubagentSpawned {
             parent_session_id, ..
         }

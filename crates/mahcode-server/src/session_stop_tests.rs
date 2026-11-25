@@ -115,6 +115,7 @@ fn fixture(script: Vec<Step>, watchdog: bool) -> Fixture {
         child_controls: Default::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
+        active_migrations: Default::default(),
         permission_service: Arc::new(crate::PermissionCoordinator::new()),
         provider: Some(provider.clone()),
         wirellm_url: None,

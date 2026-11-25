@@ -483,17 +483,19 @@ pub(crate) async fn dispatch_turn_locked(
         session_id,
         status: SessionStatus::Running,
     });
-    crate::engine_migration::prepare_native_migration(&state, &session_record, &mut history, &user_content, &selected_model_id).await;
 
-    // --- 6. Register a cancellation token -----------------------------------
-    let cancel_token = CancellationToken::new();
-    {
-        let mut map = state
-            .active_cancellations
-            .write()
-            .expect("cancellation map lock poisoned");
-        map.insert(session_id, cancel_token.clone());
-    }
+    // --- 6. Register cancellation & prepare migration -----------------------
+    let Some(cancel_token) = crate::engine_migration::prepare_native_migration_or_cancel(
+        &state,
+        &session_record,
+        &mut history,
+        &user_content,
+        &selected_model_id,
+    )
+    .await
+    else {
+        return;
+    };
 
     // --- 7. Tool registry ---------------------------------------------------
     let mut tools = ToolRegistry::new();

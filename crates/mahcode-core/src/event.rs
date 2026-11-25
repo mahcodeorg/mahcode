@@ -383,6 +383,46 @@ pub enum SystemEvent {
         /// Session whose history changed.
         session_id: SessionId,
     },
+    /// A session began migrating between engines (e.g. summarizing prior turns
+    /// and/or starting on the target engine).
+    SessionMigrationStarted {
+        /// Session being migrated.
+        session_id: SessionId,
+        /// Display name of the previous engine (e.g. `"Claude Code"`).
+        from: String,
+        /// Engine key of the previous engine (e.g. `"claude_code"`).
+        #[serde(default)]
+        from_key: String,
+        /// Display name of the target engine (e.g. `"Antigravity"`).
+        to: String,
+        /// Engine key of the target engine (e.g. `"antigravity"`).
+        #[serde(default)]
+        to_key: String,
+        /// Display label of the target model, if known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// Migration strategy (`"as_is"`, `"summarize"`, `"fresh"`).
+        strategy: String,
+        /// Display label of the native model summarizing the conversation, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary_model: Option<String>,
+        /// Ready-to-render headline describing the migration.
+        headline: String,
+    },
+    /// A session finished migrating between engines (whether it succeeded,
+    /// failed, or was cancelled).
+    SessionMigrationFinished {
+        /// Session that finished migrating.
+        session_id: SessionId,
+        /// Ready-to-render headline describing the migration.
+        headline: String,
+        /// Number of messages carried into the target engine.
+        carried: usize,
+        /// Number of messages omitted because the transcript did not fit.
+        omitted: usize,
+        /// How the transcript was carried (`"direct"` or `"bridged"`).
+        method: String,
+    },
 }
 
 // ---------------------------------------------------------------------------

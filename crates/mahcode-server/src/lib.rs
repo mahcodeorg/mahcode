@@ -74,6 +74,7 @@ pub mod engine_prompt;
 pub(crate) mod engine_bridge_summary;
 pub(crate) mod engine_catch_up;
 pub(crate) mod engine_migration;
+pub mod migration_state;
 pub mod external_stream;
 pub mod external_subagents;
 pub mod external_turn;

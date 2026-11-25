@@ -60,6 +60,7 @@ fn harness(provider: Arc<dyn LlmProvider>) -> (axum::Router, AppState, TempDir) 
         child_controls: Default::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
+        active_migrations: Default::default(),
         permission_service: Arc::new(crate::PermissionCoordinator::new()),
         provider: Some(provider),
         wirellm_url: None,

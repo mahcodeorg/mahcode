@@ -21,6 +21,7 @@ fn test_state() -> (AppState, EventBus, TempDir) {
         child_controls: Default::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
+        active_migrations: Default::default(),
         permission_service: Arc::new(crate::PermissionCoordinator::new()),
         provider: None,
         wirellm_url: None,

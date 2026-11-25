@@ -105,6 +105,7 @@ pub(super) fn build_status_report(
         result: activity.latest_result,
         error,
         question: pending_question,
+        migration: crate::migration_state::active_migration(state, &root_id),
     })
 }
 

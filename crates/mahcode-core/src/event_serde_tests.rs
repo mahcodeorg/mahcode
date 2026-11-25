@@ -346,3 +346,45 @@ fn tool_completed_images_omitted_when_empty_and_backward_compatible() {
         serde_json::from_value(encoded).expect("event with image deserializes");
     assert_eq!(roundtrip, with_image);
 }
+
+#[test]
+fn session_migration_events_serde_roundtrip() {
+    let session_id = SessionId::new();
+    let started = SystemEvent::SessionMigrationStarted {
+        session_id,
+        from: "Codex".to_string(),
+        from_key: "codex".to_string(),
+        to: "Claude Code".to_string(),
+        to_key: "claude_code".to_string(),
+        model: Some("Opus (claude-code/opus)".to_string()),
+        strategy: "summarize".to_string(),
+        summary_model: Some("Gemini 4 Hydrogen (Medium)".to_string()),
+        headline: "Summarizing with Gemini 4 Hydrogen (Medium) and migrating to Claude Code from Codex".to_string(),
+    };
+    let encoded = serde_json::to_value(&started).expect("started serializes");
+    assert_eq!(encoded["type"], json!("session_migration_started"));
+    assert_eq!(encoded["session_id"], json!(session_id.to_string()));
+    assert_eq!(encoded["from"], json!("Codex"));
+    assert_eq!(encoded["from_key"], json!("codex"));
+    assert_eq!(encoded["to"], json!("Claude Code"));
+    assert_eq!(encoded["to_key"], json!("claude_code"));
+    assert_eq!(encoded["strategy"], json!("summarize"));
+    let decoded: SystemEvent = serde_json::from_value(encoded).expect("started deserializes");
+    assert_eq!(decoded, started);
+
+    let finished = SystemEvent::SessionMigrationFinished {
+        session_id,
+        headline: "Migrating to Claude Code from Codex".to_string(),
+        carried: 12,
+        omitted: 3,
+        method: "bridged".to_string(),
+    };
+    let encoded = serde_json::to_value(&finished).expect("finished serializes");
+    assert_eq!(encoded["type"], json!("session_migration_finished"));
+    assert_eq!(encoded["session_id"], json!(session_id.to_string()));
+    assert_eq!(encoded["carried"], json!(12));
+    assert_eq!(encoded["omitted"], json!(3));
+    assert_eq!(encoded["method"], json!("bridged"));
+    let decoded: SystemEvent = serde_json::from_value(encoded).expect("finished deserializes");
+    assert_eq!(decoded, finished);
+}

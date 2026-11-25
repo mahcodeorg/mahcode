@@ -345,6 +345,7 @@ pub async fn start_server(
         child_controls: Default::default(),
         todo_tools: Arc::default(),
         active_steers: Arc::default(),
+        active_migrations: Arc::default(),
         permission_service: Arc::new(crate::PermissionCoordinator::new()),
         provider: None,
         models: config.models,

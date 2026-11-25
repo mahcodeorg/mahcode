@@ -167,6 +167,7 @@ async fn test_clean_up_active_controls() {
         child_controls: Default::default(),
         todo_tools: std::sync::Arc::default(),
         active_steers: std::sync::Arc::default(),
+        active_migrations: Default::default(),
         permission_service: std::sync::Arc::new(crate::PermissionCoordinator::new()),
         provider: None,
         wirellm_url: None,

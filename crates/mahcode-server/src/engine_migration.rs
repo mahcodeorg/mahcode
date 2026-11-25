@@ -370,18 +370,12 @@ pub(crate) fn migration_card_payloads(notice: &MigrationNotice) -> (serde_json::
             notice.omitted
         ));
     }
-    let headline = match notice.strategy {
-        mahcode_core::MigrationStrategy::Summarize => match notice.bridge_model.as_deref() {
-            Some(m) => format!("Summarizing with {m} and migrating to {to_name} from {from_name}"),
-            None => format!("Summarizing and migrating to {to_name} from {from_name}"),
-        },
-        mahcode_core::MigrationStrategy::Fresh => {
-            format!("Migrating to {to_name} from {from_name} (fresh start)")
-        }
-        mahcode_core::MigrationStrategy::AsIs => {
-            format!("Migrating to {to_name} from {from_name}")
-        }
-    };
+    let headline = crate::migration_state::migration_headline(
+        notice.strategy,
+        notice.bridge_model.as_deref(),
+        from_name,
+        to_name,
+    );
     let output = serde_json::json!({
         "status": "migrated",
         "headline": headline,
@@ -415,42 +409,80 @@ pub(crate) fn emit_migration_card(
 
 /// Emit a migration card when a native turn takes over from an external engine,
 /// summarizing the session in-place via `handoff_session(..., override_current: true)`
-/// when the session's strategy is `Summarize`.
+/// when the session's strategy is `Summarize`. Returns `false` if cancelled
+/// mid-migration.
 pub(crate) async fn prepare_native_migration(
     state: &AppState,
     session_record: &crate::db::SessionRecord,
     history: &mut Vec<mahcode_core::Message>,
     user_content: &str,
     model_id: &str,
-) {
-    let is_migration = session_record
+    cancel_token: &mahcode_agent::CancellationToken,
+) -> bool {
+    let Some(from_key) = session_record
         .last_engine
         .as_deref()
-        .is_some_and(|from| from != "native")
-        && !history.is_empty();
-    if !is_migration {
-        return;
+        .filter(|from| *from != "native")
+    else {
+        return true;
+    };
+    if history.is_empty() {
+        return true;
     }
     let requested = session_record
         .migration_strategy
         .as_deref()
         .and_then(|s| s.parse::<mahcode_core::MigrationStrategy>().ok())
         .unwrap_or_default();
+    let summary_model_id = if requested == mahcode_core::MigrationStrategy::Summarize {
+        crate::engine_bridge_summary::resolve_bridge_model(state, Some(session_record))
+    } else {
+        None
+    };
+    let preview_summary_label = summary_model_id
+        .as_deref()
+        .map(|id| crate::engine_prompt::model_display_label(state, id));
+    let from_name = engine_display(from_key);
+    let to_name = engine_display("native");
+    let to_model = Some(crate::engine_prompt::model_display_label(state, model_id));
+    let headline = crate::migration_state::migration_headline(
+        requested,
+        preview_summary_label.as_deref(),
+        from_name,
+        to_name,
+    );
+    let guard = crate::migration_state::MigrationGuard::start(
+        state.clone(),
+        session_record.id,
+        crate::migration_state::ActiveMigration {
+            from: from_name.to_string(),
+            from_key: from_key.to_string(),
+            to: to_name.to_string(),
+            to_key: "native".to_string(),
+            model: to_model,
+            strategy: requested.as_str().to_string(),
+            summary_model: preview_summary_label,
+            headline,
+        },
+    );
     let (effective, summary_model) = match requested {
         mahcode_core::MigrationStrategy::AsIs => (mahcode_core::MigrationStrategy::AsIs, None),
         mahcode_core::MigrationStrategy::Summarize => {
-            if let Some(summary_model_id) =
-                crate::engine_bridge_summary::resolve_bridge_model(state, Some(session_record))
-            {
-                match crate::dispatch_handoff::handoff_session(
-                    state,
-                    session_record.id,
-                    Some(summary_model_id),
-                    true,
-                    true,
-                )
-                .await
-                {
+            if let Some(summary_model_id) = summary_model_id {
+                let handoff = tokio::select! {
+                    _ = cancel_token.cancelled() => {
+                        drop(guard);
+                        return false;
+                    }
+                    res = crate::dispatch_handoff::handoff_session(
+                        state,
+                        session_record.id,
+                        Some(summary_model_id),
+                        true,
+                        true,
+                    ) => res,
+                };
+                match handoff {
                     Ok(resp) => {
                         *history = crate::dispatch::load_session_history(&state.db, &session_record.id)
                             .unwrap_or_default();
@@ -496,6 +528,41 @@ pub(crate) async fn prepare_native_migration(
         effective,
         summary_model,
     );
+    guard.finish(history.len(), 0, "direct");
+    true
+}
+
+/// Register a [`mahcode_agent::CancellationToken`] for `session_id`, run
+/// [`prepare_native_migration`], and settle the session as `Idle`/`cancelled`
+/// if cancelled mid-migration (returning `None`).
+pub(crate) async fn prepare_native_migration_or_cancel(
+    state: &AppState,
+    session_record: &crate::db::SessionRecord,
+    history: &mut Vec<mahcode_core::Message>,
+    user_content: &str,
+    model_id: &str,
+) -> Option<mahcode_agent::CancellationToken> {
+    let cancel_token = mahcode_agent::CancellationToken::new();
+    let session_id = session_record.id;
+    state
+        .active_cancellations
+        .write()
+        .expect("cancellation map lock poisoned")
+        .insert(session_id, cancel_token.clone());
+    if prepare_native_migration(state, session_record, history, user_content, model_id, &cancel_token).await {
+        return Some(cancel_token);
+    }
+    let _ = state.db.finish_session_run(&session_id, mahcode_core::SessionStatus::Idle, "cancelled");
+    let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionStatusChanged {
+        session_id,
+        status: mahcode_core::SessionStatus::Idle,
+    });
+    state
+        .active_cancellations
+        .write()
+        .expect("cancellation map lock poisoned")
+        .remove(&session_id);
+    None
 }
 
 /// Emit a migration card when a native turn takes over from an external engine.
