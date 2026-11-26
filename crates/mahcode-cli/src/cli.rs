@@ -146,6 +146,8 @@ pub enum BrowserAction {
     Uninstall,
     /// Check each link: manifests, extension files, connected browsers.
     Doctor,
+    /// Ask every connected browser to reload the unpacked extension from disk.
+    Reload,
     /// Run the native messaging host (Chrome starts this itself).
     Host,
 }

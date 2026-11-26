@@ -87,9 +87,17 @@ The module is off in a default build and costs nothing until installed: without 
 
 ### Upgrade
 
-After upgrading mahcode, rerun `mahcode browser install` and press the reload button of the
-extension in `chrome://extensions` — Chrome keeps the old service worker otherwise, and
-`doctor` shows two different extension versions.
+After upgrading mahcode, rerun `mahcode browser install`. It unpacks the new extension and asks
+every connected browser to reload itself automatically (waiting up to 15 s and printing before/after
+versions). You can also trigger a reload on demand with `mahcode browser reload`.
+
+Notes:
+- Extensions older than `0.2.12` do not advertise the `"reload"` capability; `install`/`reload`
+  flags them so you can click ⟳ once in `chrome://extensions`, after which future upgrades reload
+  automatically.
+- If an update adds a new Chrome permission, Chrome disables the extension until you approve it in
+  `chrome://extensions`; `install`/`reload` detects that the browser did not reconnect and prints
+  a hint.
 
 ### Uninstall
 

@@ -236,6 +236,24 @@ async fn serve_client(
             let _ = replies.send(json!({"id": client_id, "info": info}).to_string());
             continue;
         }
+        if request.get("type").and_then(Value::as_str) == Some("reload") {
+            let host_id = {
+                let mut state = state.lock().await;
+                state.next_id += 1;
+                let id = state.next_id;
+                state
+                    .pending
+                    .insert(id, Pending { client: replies.clone(), client_id: client_id.clone() });
+                id
+            };
+            let frame = json!({"id": host_id, "type": "reload"}).to_string();
+            if to_extension.send(frame.into_bytes()).is_err() {
+                state.lock().await.pending.remove(&host_id);
+                let _ = replies
+                    .send(json!({"id": client_id, "error": "extension disconnected"}).to_string());
+            }
+            continue;
+        }
         let Some(tool) = request.get("tool").and_then(Value::as_str) else {
             let _ = replies.send(json!({"id": client_id, "error": "missing tool"}).to_string());
             continue;

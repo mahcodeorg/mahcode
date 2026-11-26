@@ -7,6 +7,9 @@ use mahcode_browser::bridge::BrowserBridge;
 use mahcode_browser::extension::{bundled_version, extension_dir, extract, installed_version};
 use mahcode_browser::install::{ManifestState, browser_roots, install, manifest_state, uninstall};
 use mahcode_browser::protocol::{EXTENSION_ID, socket_dir};
+use mahcode_browser::reload::{
+    DEFAULT_RELOAD_POLL, DEFAULT_RELOAD_TIMEOUT, format_reload_report, reload_all,
+};
 
 use crate::cli::BrowserAction;
 use crate::error::CliError;
@@ -42,10 +45,14 @@ pub fn run_native_host() -> Result<(), CliError> {
 pub async fn handle_browser(action: BrowserAction) -> Result<(), CliError> {
     let config = mahcode_config_dir();
     match action {
-        BrowserAction::Install { binary } => cmd_install(&config, binary),
+        BrowserAction::Install { binary } => cmd_install(&config, binary).await,
         BrowserAction::Uninstall => cmd_uninstall(&config),
         BrowserAction::Doctor => {
             cmd_doctor(&config).await;
+            Ok(())
+        }
+        BrowserAction::Reload => {
+            cmd_reload(&config).await;
             Ok(())
         }
         // `main` runs the host before the runtime starts (see `run_native_host`).
@@ -65,11 +72,12 @@ fn current_binary(binary: Option<PathBuf>) -> Result<PathBuf, CliError> {
     Ok(path.canonicalize()?)
 }
 
-fn cmd_install(config: &Path, binary: Option<PathBuf>) -> Result<(), CliError> {
+async fn cmd_install(config: &Path, binary: Option<PathBuf>) -> Result<(), CliError> {
     let binary = current_binary(binary)?;
     let ext_dir = extension_dir(config);
     let files = extract(&ext_dir)?;
-    std::fs::create_dir_all(socket_dir(config))?;
+    let sock_dir = socket_dir(config);
+    std::fs::create_dir_all(&sock_dir)?;
     println!("Extension {} unpacked to {} ({files} files)", bundled_version(), ext_dir.display());
 
     let reports = install(&home()?, &binary);
@@ -82,13 +90,32 @@ fn cmd_install(config: &Path, binary: Option<PathBuf>) -> Result<(), CliError> {
             Err(error) => println!("  ✗ {:<20} {error}", report.browser),
         }
     }
-    println!(
-        "\nNext: open chrome://extensions, turn on Developer mode, click \"Load unpacked\" and pick\n  {}\n\
-         The extension id must be {EXTENSION_ID}. Then check with `mahcode browser doctor`.\n\
-         Browser tools appear in new agent turns.",
-        ext_dir.display()
-    );
+
+    let bridge = BrowserBridge::new(sock_dir);
+    let connected = bridge.browsers().await;
+    if !connected.is_empty() {
+        println!("\nReloading connected browser extension(s)...");
+        let outcomes = reload_all(&bridge, DEFAULT_RELOAD_TIMEOUT, DEFAULT_RELOAD_POLL).await;
+        for line in format_reload_report(&outcomes) {
+            println!("{line}");
+        }
+    } else {
+        println!(
+            "\nNext: open chrome://extensions, turn on Developer mode, click \"Load unpacked\" and pick\n  {}\n\
+             The extension id must be {EXTENSION_ID}. Then check with `mahcode browser doctor`.\n\
+             Browser tools appear in new agent turns.",
+            ext_dir.display()
+        );
+    }
     Ok(())
+}
+
+async fn cmd_reload(config: &Path) {
+    let bridge = BrowserBridge::new(socket_dir(config));
+    let outcomes = reload_all(&bridge, DEFAULT_RELOAD_TIMEOUT, DEFAULT_RELOAD_POLL).await;
+    for line in format_reload_report(&outcomes) {
+        println!("{line}");
+    }
 }
 
 fn cmd_uninstall(config: &Path) -> Result<(), CliError> {

@@ -90,6 +90,16 @@ pub struct BrowserInfo {
     /// Chrome `--user-data-dir` profile directory, when present on the parent browser argv.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_data_dir: Option<String>,
+    /// Optional extension capabilities advertised in `hello` (e.g. `["reload"]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+}
+
+impl BrowserInfo {
+    /// Whether the connected extension advertised the `"reload"` capability in `hello`.
+    pub fn supports_reload(&self) -> bool {
+        self.capabilities.iter().any(|cap| cap == "reload")
+    }
 }
 
 /// A tool call routed to the extension.

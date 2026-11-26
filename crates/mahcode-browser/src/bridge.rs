@@ -16,6 +16,7 @@ use crate::process_info::normalize_dir_path;
 use crate::protocol::{BrowserInfo, BrowserReply, BrowserResult, socket_dir};
 
 const INFO_TIMEOUT: Duration = Duration::from_secs(2);
+const RELOAD_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 /// Generous ceiling for one browser action (page loads, `wait` actions).
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -310,6 +311,26 @@ impl BrowserBridge {
             }
             () = cancelled => Err(BridgeError::Cancelled),
         }
+    }
+
+    /// Ask a connected extension to reload itself from disk via the native host's
+    /// `"reload"` control message, waiting for its `{ "ack": true }` reply.
+    pub async fn send_reload(&self, browser: &ConnectedBrowser) -> Result<(), BridgeError> {
+        let request = json!({"id": 1, "type": "reload"});
+        let stream = UnixStream::connect(&browser.socket)
+            .await
+            .map_err(|e| BridgeError::Io(e.to_string()))?;
+        let reply = tokio::time::timeout(RELOAD_ACK_TIMEOUT, round_trip(stream, &request))
+            .await
+            .map_err(|_| BridgeError::Timeout(RELOAD_ACK_TIMEOUT.as_secs()))?
+            .map_err(|e| BridgeError::Io(e.to_string()))?;
+        if reply.get("ack").and_then(Value::as_bool) == Some(true) {
+            return Ok(());
+        }
+        if let Some(error) = reply.get("error").and_then(Value::as_str) {
+            return Err(BridgeError::Extension(error.to_owned()));
+        }
+        Err(BridgeError::Extension("extension did not acknowledge reload".into()))
     }
 
     /// Run `tool` in the session's browser. `session` also names the

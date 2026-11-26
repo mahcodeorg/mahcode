@@ -10,6 +10,7 @@
 
 import { agentInputActive, isStopped, markStopped, whenStopped } from "./lib/control.js";
 import { markStopped as showStopped } from "./lib/page.js";
+import { EXTENSION_CAPABILITIES, handleReloadMessage } from "./lib/reload.js";
 import { isSessionId } from "./lib/stop.js";
 import { groupTabs, sessionForTab, sessionGroup } from "./lib/tabs.js";
 import { TOOLS, resolveToolName } from "./lib/tools.js";
@@ -22,6 +23,7 @@ const RETRY_MS = [1000, 2000, 5000, 15000, 30000];
 let port = null;
 let retry = 0;
 let lastError = "";
+let reloading = false;
 
 function browserName() {
   const brands = (navigator.userAgentData && navigator.userAgentData.brands) || [];
@@ -48,13 +50,14 @@ function connect() {
   port.onDisconnect.addListener(() => {
     lastError = (chrome.runtime.lastError && chrome.runtime.lastError.message) || "host disconnected";
     port = null;
-    scheduleReconnect();
+    if (!reloading) scheduleReconnect();
   });
   port.postMessage({
     type: "hello",
     name: browserName(),
     version: browserVersion(),
     extension_version: chrome.runtime.getManifest().version,
+    capabilities: EXTENSION_CAPABILITIES,
   });
   retry = 0;
   lastError = "";
@@ -68,6 +71,15 @@ function scheduleReconnect() {
 
 async function onRequest(message) {
   if (!message || typeof message.id !== "number") return;
+  if (message.type === "reload") {
+    reloading = true;
+    const activePort = port;
+    handleReloadMessage(message, activePort, () => {
+      port = null;
+      chrome.runtime.reload();
+    });
+    return;
+  }
   const session = message.session || "default";
   let reply;
   if (isStopped(session)) {

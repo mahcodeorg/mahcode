@@ -27,6 +27,7 @@ pub mod mask;
 pub mod policy;
 pub mod process_info;
 pub mod protocol;
+pub mod reload;
 pub mod save;
 pub mod tools;
 
@@ -56,6 +57,9 @@ mod process_info_tests;
 #[cfg(test)]
 #[path = "protocol_tests.rs"]
 mod protocol_tests;
+#[cfg(test)]
+#[path = "reload_tests.rs"]
+mod reload_tests;
 #[cfg(test)]
 #[path = "save_tests.rs"]
 mod save_tests;
