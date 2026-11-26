@@ -11,7 +11,7 @@ import { assertNotOverlay, markControlled, pageCall } from "./page.js";
 import { createGroup, describeTabs, groupTabs, newTab, resolveTab, sessionGroup, waitForLoad } from "./tabs.js";
 
 const { maskSensitive, maskText, maskUrl } = globalThis.__mahcodeMask;
-const { cdp, consoleBuffer, insertText, mouseClick, mouseDrag, mouseMove, networkBuffer, screenshot, toCss, wheel } = cdpLib;
+const { cdp, consoleBuffer, insertText, mouseClick, mouseDrag, mouseMove, networkBuffer, screenshot, toCss, wheel, withDebuggerRetry } = cdpLib;
 
 // Short names the agent uses inside browser_batch → protocol names.
 const ALIASES = {
@@ -77,12 +77,12 @@ async function computer(args, ctx) {
       const button = args.action === "right_click" ? "right" : "left";
       const clickCount = { double_click: 2, triple_click: 3 }[args.action] || 1;
       await assertNotOverlay(id, at);
-      await withInput(id, () => mouseClick(id, at, { button, clickCount, modifiers }));
+      await withDebuggerRetry(id, () => withInput(id, () => mouseClick(id, at, { button, clickCount, modifiers })));
       return `${args.action} at ${at.map(Math.round).join(",")} (CSS px)`;
     }
     case "hover": {
       const at = await point(id, args);
-      await withInput(id, () => mouseMove(id, at));
+      await withDebuggerRetry(id, () => withInput(id, () => mouseMove(id, at)));
       return `Hovering at ${at.map(Math.round).join(",")}`;
     }
     case "left_click_drag": {
@@ -91,25 +91,25 @@ async function computer(args, ctx) {
       const to = toCss(id, args.coordinate);
       await assertNotOverlay(id, from);
       await assertNotOverlay(id, to);
-      await withInput(id, () => mouseDrag(id, from, to));
+      await withDebuggerRetry(id, () => withInput(id, () => mouseDrag(id, from, to)));
       return "Dragged";
     }
     case "type":
       if (typeof args.text !== "string") throw new Error("type needs text.");
-      await withInput(id, () => insertText(id, args.text));
+      await withDebuggerRetry(id, () => withInput(id, () => insertText(id, args.text)));
       return `Typed ${args.text.length} characters`;
     case "key":
       if (!args.text) throw new Error("key needs text, e.g. \"Enter\" or \"cmd+a\".");
-      await withInput(id, () => pressKeys(id, args.text, args.repeat || 1));
+      await withDebuggerRetry(id, () => withInput(id, () => pressKeys(id, args.text, args.repeat || 1)));
       return `Pressed ${args.text}`;
     case "scroll": {
-      const { width, height } = await cdpLib.viewport(id);
+      const { width, height } = await withDebuggerRetry(id, () => cdpLib.viewport(id));
       const at = args.coordinate ? toCss(id, args.coordinate) : [width / 2, height / 2];
       const ticks = (args.scroll_amount || 3) * 100;
       const dir = args.scroll_direction || "down";
       const dx = dir === "left" ? -ticks : dir === "right" ? ticks : 0;
       const dy = dir === "up" ? -ticks : dir === "down" ? ticks : 0;
-      await withInput(id, () => wheel(id, at, dx, dy));
+      await withDebuggerRetry(id, () => withInput(id, () => wheel(id, at, dx, dy)));
       await new Promise((r) => setTimeout(r, 300));
       return `Scrolled ${dir}`;
     }

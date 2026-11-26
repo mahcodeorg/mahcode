@@ -2,12 +2,23 @@
 // All functions assume the caller has already verified that `tabId` belongs to
 // the session's tab group.
 
-import { attach, cdp, inFlightCount, insertText, modifierMask, mouseClick, sendSession, subscribeNetwork, withAwakeTab } from "./cdp.js";
-import { whenStopped } from "./control.js";
+import {
+  attach,
+  cdp,
+  insertText,
+  isDebuggerDetachedError,
+  modifierMask,
+  mouseClick,
+  sendSession,
+  withAwakeTab,
+  withDebuggerRetry,
+} from "./cdp.js";
 import { fail, inventory, resolveFrame, withFrameCdpTarget } from "./frames.js";
 import { pressKeys } from "./keys.js";
 import { overlayHit } from "./page.js";
 import { withInput } from "./control.js";
+
+export { waitNavigation, waitNetworkIdle, waitSelector } from "./frame_waits.js";
 
 /**
  * Self-contained DOM query helper serialized into `executeScript` / CDP eval.
@@ -288,12 +299,23 @@ export async function frameClick(tabId, args) {
     [args.selector, token, eventType],
   );
 
-  await withAwakeTab(tabId, () =>
-    withInput(tabId, () => mouseClick(tabId, [x, y], { button, clickCount, modifiers })),
-  );
+  let cdpDetached = false;
+  try {
+    await withDebuggerRetry(tabId, () =>
+      withAwakeTab(tabId, () =>
+        withInput(tabId, () => mouseClick(tabId, [x, y], { button, clickCount, modifiers })),
+      ),
+    );
+  } catch (error) {
+    if (isDebuggerDetachedError(error) && button === "left") {
+      cdpDetached = true;
+    } else {
+      throw error;
+    }
+  }
 
   // Poll up to verifyMs for trusted event delivery (or frame navigation).
-  const deadline = Date.now() + verifyMs;
+  const deadline = cdpDetached ? Date.now() : Date.now() + verifyMs;
   let deliveredInput = false;
   while (true) {
     try {
@@ -500,33 +522,72 @@ export async function frameType(tabId, args) {
   }
 
   let delivered = "input";
-  await withAwakeTab(tabId, async () => {
-    if (args.selector) {
-      const hit = await locateInFrame(tabId, args.frameId, args.selector, args.expectedDocumentId);
-      const [x, y] = await pickUncoveredPoint(tabId, hit);
-      await withInput(tabId, () => mouseClick(tabId, [x, y]));
-      // Ensure DOM focus is on the target element even in an inactive tab.
-      await execInFrame(
-        tabId,
-        docId,
-        (tok) => {
-          const el = globalThis.__mahcodeTypeProbes?.[tok]?.el;
-          if (el && typeof el.focus === "function" && document.activeElement !== el) el.focus();
-        },
-        [token],
-      ).catch(() => {});
-    }
-    if (args.clear) {
-      const selectAll = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || "") ? "cmd+a" : "ctrl+a";
-      await withInput(tabId, () => pressKeys(tabId, `${selectAll} Backspace`));
-    }
-    if (hasText) {
-      await withInput(tabId, () => insertText(tabId, args.text));
-    }
-    for (const chordSeq of keysList) {
-      await withInput(tabId, () => pressKeys(tabId, chordSeq));
-    }
-  });
+  let clickedOk = false;
+  let clearDone = false;
+  let textDone = false;
+  let keyIndex = 0;
+  try {
+    await withDebuggerRetry(tabId, async ({ attempt }) =>
+      withAwakeTab(tabId, async () => {
+        if (args.selector) {
+          if (!clickedOk) {
+            const hit = await locateInFrame(tabId, args.frameId, args.selector, args.expectedDocumentId);
+            const [x, y] = await pickUncoveredPoint(tabId, hit);
+            await withInput(tabId, () => mouseClick(tabId, [x, y]));
+            clickedOk = true;
+          }
+          // Ensure DOM focus is on the target element even in an inactive tab or after re-attach.
+          await execInFrame(
+            tabId,
+            docId,
+            (tok) => {
+              const el = globalThis.__mahcodeTypeProbes?.[tok]?.el;
+              if (el && typeof el.focus === "function" && document.activeElement !== el) el.focus();
+            },
+            [token],
+          ).catch(() => {});
+        }
+        if (attempt > 0 && hasText && !textDone && !args.clear && armed?.armed) {
+          const alreadyTyped = await execInFrame(
+            tabId,
+            docId,
+            (tok, wanted) => {
+              const s = globalThis.__mahcodeTypeProbes?.[tok];
+              const el = s?.el;
+              if (!el) return false;
+              const tag = (el.tagName || "").toLowerCase();
+              const cur =
+                tag === "input" || tag === "textarea" || tag === "select"
+                  ? String(el.value ?? "")
+                  : el.isContentEditable
+                    ? String(el.textContent ?? "")
+                    : null;
+              return cur !== null && cur !== s.before && cur.includes(wanted);
+            },
+            [token, args.text],
+          ).catch(() => false);
+          if (alreadyTyped) textDone = true;
+        }
+        if (args.clear && (!clearDone || (attempt > 0 && !textDone))) {
+          const selectAll = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || "") ? "cmd+a" : "ctrl+a";
+          await withInput(tabId, () => pressKeys(tabId, `${selectAll} Backspace`));
+          clearDone = true;
+        }
+        if (hasText && !textDone) {
+          await withInput(tabId, () => insertText(tabId, args.text));
+          textDone = true;
+        }
+        while (keyIndex < keysList.length) {
+          await withInput(tabId, () => pressKeys(tabId, keysList[keyIndex]));
+          keyIndex += 1;
+        }
+      }),
+    );
+  } catch (error) {
+    if (!isDebuggerDetachedError(error) || !armed?.armed) throw error;
+    // Persistent detach (e.g. foreign extension iframe mounted while field is focused):
+    // fall through to the verified DOM setter / synthetic key fallback below.
+  }
 
   // Verify delivery on the probed target (skip only when no DOM target existed, e.g. bare page-level keys).
   if (armed?.armed) {
@@ -782,184 +843,4 @@ export async function frameUpload(tabId, args) {
       await sendSession(tabId, sessionId, "Runtime.releaseObject", { objectId }).catch(() => {});
     }
   });
-}
-
-// ---------------------------------------------------------------- waits
-
-function clampTimeout(ms, fallback) {
-  const n = Number(ms);
-  return Number.isFinite(n) && n > 0 ? Math.min(n, 120_000) : fallback;
-}
-
-/** Wait for tab navigation/load completion (optionally matching `urlPattern`). */
-export async function waitNavigation(tabId, args, ctx) {
-  const timeoutMs = clampTimeout(args.timeout_ms, 15_000);
-  const urlPattern = typeof args.urlPattern === "string" && args.urlPattern ? args.urlPattern : null;
-  const current = await chrome.tabs.get(tabId);
-  if (!args.waitForNext && current.status === "complete" && (!urlPattern || (current.url || "").includes(urlPattern))) {
-    return JSON.stringify({ ok: true, tabId, url: current.url || "", title: current.title || "" });
-  }
-  let sawLoading = !args.waitForNext && current.status === "loading";
-  const stop = whenStopped(ctx.session);
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const cleanup = () => {
-      done = true;
-      clearTimeout(timer);
-      stop.cancel();
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      if (chrome.webNavigation?.onCompleted) chrome.webNavigation.onCompleted.removeListener(onCompleted);
-    };
-    const finish = async () => {
-      if (done) return;
-      cleanup();
-      try {
-        const after = await chrome.tabs.get(tabId);
-        resolve(JSON.stringify({ ok: true, tabId, url: after.url || "", title: after.title || "" }));
-      } catch (error) {
-        reject(fail("frame_detached", `Tab ${tabId} closed during navigation wait: ${error?.message || error}`));
-      }
-    };
-    const onUpdated = (id, info, tab) => {
-      if (done || id !== tabId) return;
-      if (info.status === "loading") sawLoading = true;
-      if (info.status === "complete") {
-        if (args.waitForNext && !sawLoading) return;
-        const url = (tab && tab.url) || info.url || "";
-        if (urlPattern) {
-          if (url.includes(urlPattern)) finish();
-        } else if (sawLoading || info.url) {
-          finish();
-        }
-      }
-    };
-    const onCompleted = (details) => {
-      if (done || details.tabId !== tabId || details.frameId !== 0) return;
-      if ((!args.waitForNext || sawLoading) && (!urlPattern || (details.url || "").includes(urlPattern))) finish();
-    };
-    const timer = setTimeout(() => {
-      if (done) return;
-      cleanup();
-      reject(fail("timeout", `Timed out after ${timeoutMs}ms waiting for navigation on tab ${tabId}.`));
-    }, timeoutMs);
-    stop.promise.then(() => {
-      if (done) return;
-      cleanup();
-      reject(new Error("stopped by user"));
-    });
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    if (chrome.webNavigation?.onCompleted) chrome.webNavigation.onCompleted.addListener(onCompleted);
-  });
-}
-
-/** Wait until the tab has had zero in-flight network requests for `idle_ms`. */
-export async function waitNetworkIdle(tabId, args, ctx) {
-  await attach(tabId);
-  const idleMs = Math.max(50, Math.min(30_000, Number(args.idle_ms) || 500));
-  const timeoutMs = clampTimeout(args.timeout_ms, 15_000);
-  const stop = whenStopped(ctx.session);
-  return new Promise((resolve, reject) => {
-    let done = false;
-    let idleTimer = null;
-    const cleanup = () => {
-      done = true;
-      clearTimeout(deadlineTimer);
-      clearTimeout(idleTimer);
-      stop.cancel();
-      unsubscribe();
-    };
-    const check = () => {
-      if (done) return;
-      clearTimeout(idleTimer);
-      idleTimer = null;
-      if (inFlightCount(tabId) === 0) {
-        idleTimer = setTimeout(() => {
-          if (done) return;
-          cleanup();
-          resolve(JSON.stringify({ ok: true, tabId, idleMs }));
-        }, idleMs);
-      }
-    };
-    const unsubscribe = subscribeNetwork(tabId, check);
-    const deadlineTimer = setTimeout(() => {
-      if (done) return;
-      cleanup();
-      reject(fail("timeout", `Timed out after ${timeoutMs}ms waiting for network idle (${idleMs}ms quiet, ${inFlightCount(tabId)} in flight).`));
-    }, timeoutMs);
-    stop.promise.then(() => {
-      if (done) return;
-      cleanup();
-      reject(new Error("stopped by user"));
-    });
-    check(); // Initial check
-  });
-}
-
-
-/** Wait for `selector` (piercing open shadow roots) to appear in `frameId`. */
-export async function waitSelector(tabId, args, ctx) {
-  const timeoutMs = clampTimeout(args.timeout_ms, 10_000);
-  const pollMs = Math.max(25, Math.min(1000, Number(args.poll_ms) || 100));
-  const requireVisible = args.visible === true;
-  const deadline = Date.now() + timeoutMs;
-  let lastReason = "selector not matched";
-
-  while (Date.now() <= deadline) {
-    if (ctx.isStopped && ctx.isStopped()) throw new Error("stopped by user");
-    const frames = await inventory(tabId);
-    const frame = frames.find((f) => f.frameId === args.frameId);
-    if (!frame || !frame.documentId) {
-      lastReason = `frame ${args.frameId} not found`;
-    } else if (args.expectedDocumentId && frame.documentId !== args.expectedDocumentId) {
-      throw fail("frame_detached", `Frame ${args.frameId} changed while waiting for selector.`);
-    } else {
-      try {
-        const res = await chrome.scripting.executeScript({
-          target: { tabId, documentIds: [frame.documentId] },
-          func: (sel, visible) => {
-            function findIn(node, s) {
-              if (!node || typeof node.querySelector !== "function") return null;
-              const direct = node.querySelector(s);
-              if (direct) return direct;
-              for (const el of node.querySelectorAll("*")) {
-                if (el.shadowRoot) {
-                  const hit = findIn(el.shadowRoot, s);
-                  if (hit) return hit;
-                }
-              }
-              return null;
-            }
-            const parts = String(sel || "").split(">>>").map((p) => p.trim()).filter(Boolean);
-            let cur = document;
-            for (let i = 0; i < parts.length; i++) {
-              const hit = findIn(cur, parts[i]);
-              if (!hit) return { found: false };
-              cur = i + 1 < parts.length ? (hit.shadowRoot || hit) : hit;
-            }
-            if (!cur || cur === document) return { found: false };
-            if (visible) {
-              const r = cur.getBoundingClientRect();
-              const cs = getComputedStyle(cur);
-              if (r.width === 0 || r.height === 0 || cs.visibility === "hidden" || cs.display === "none") {
-                return { found: false, reason: "not visible" };
-              }
-            }
-            return { found: true };
-          },
-          args: [args.selector, requireVisible],
-        });
-        const hit = res?.[0]?.result;
-        if (hit && hit.found) {
-          return JSON.stringify({ ok: true, tabId, frameId: args.frameId, selector: args.selector });
-        }
-        if (hit && hit.reason) lastReason = hit.reason;
-      } catch (error) {
-        lastReason = String(error?.message || error);
-      }
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) break;
-    await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
-  }
-  throw fail("timeout", `Timed out after ${timeoutMs}ms waiting for selector "${args.selector}" in frame ${args.frameId} (${lastReason}).`);
 }

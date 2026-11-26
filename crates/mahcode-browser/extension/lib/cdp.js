@@ -6,6 +6,7 @@ export { modifierMask } from "./keymap.js";
 const attached = new Set();
 const attaching = new Map();
 const awakeDepth = new Map(); // tabId -> nested withAwakeTab count
+const sessionGen = new Map(); // tabId -> monotonic debugger session generation
 const buffers = new Map(); // tabId -> { host, console: [], network: Map, inFlight: Map(requestId -> {url, type, since}), contexts: Map, netListeners: Set, childSessions: Map }
 let listenersChrome = null;
 const MAX_CONSOLE = 500;
@@ -13,6 +14,30 @@ const MAX_NETWORK = 500;
 const IGNORED_IDLE_TYPES = new Set(["WebSocket", "EventSource"]);
 // A request still "in flight" after this long is a long poll or a lost finish event; it must not block idle forever.
 const STALE_IN_FLIGHT_MS = 30_000;
+const DETACHED_ERROR_RE = /Detached while handling command|Debugger is not attached|Cannot access a chrome-extension:\/\/ URL of different extension/i;
+const FOREIGN_EXTENSION_ERROR_RE = /Cannot access a chrome-extension:\/\/ URL of different extension/i;
+
+export function isDebuggerDetachedError(error) {
+  return DETACHED_ERROR_RE.test(String(error?.message || error || ""));
+}
+
+export function isForeignExtensionError(error) {
+  return FOREIGN_EXTENSION_ERROR_RE.test(String(error?.message || error || ""));
+}
+
+/** Clear cached attachment, awake-depth, and child-session state for `tabId`. */
+export function resetTabDebugger(tabId) {
+  attached.delete(tabId);
+  awakeDepth.delete(tabId);
+  sessionGen.set(tabId, (sessionGen.get(tabId) || 0) + 1);
+  const buffer = buffers.get(tabId);
+  if (buffer) {
+    buffer.contexts.clear();
+    buffer.childSessions.clear();
+    buffer.inFlight.clear();
+    notifyNetwork(buffer);
+  }
+}
 
 function ensureListeners() {
   if (typeof chrome === "undefined" || !chrome || listenersChrome === chrome) return;
@@ -20,20 +45,14 @@ function ensureListeners() {
   attached.clear();
   if (chrome.debugger?.onDetach?.addListener) {
     chrome.debugger.onDetach.addListener((source) => {
-      attached.delete(source.tabId);
-      const buffer = buffers.get(source.tabId);
-      if (buffer) {
-        buffer.contexts.clear();
-        buffer.childSessions.clear();
-        buffer.inFlight.clear();
-        notifyNetwork(buffer);
-      }
+      resetTabDebugger(source.tabId);
     });
   }
   if (chrome.tabs?.onRemoved?.addListener) {
     chrome.tabs.onRemoved.addListener((tabId) => {
-      attached.delete(tabId);
+      resetTabDebugger(tabId);
       buffers.delete(tabId);
+      scales.delete(tabId);
     });
   }
   if (chrome.tabs?.onUpdated?.addListener) {
@@ -112,14 +131,36 @@ async function initializeAttach(tabId) {
   }
 }
 
-export function send(tabId, method, params = {}) {
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+export async function send(tabId, method, params = {}) {
+  try {
+    return await chrome.debugger.sendCommand({ tabId }, method, params);
+  } catch (error) {
+    if (isDebuggerDetachedError(error)) resetTabDebugger(tabId);
+    throw error;
+  }
 }
 
 /** Send a CDP command to the main tab target or a flattened child target session. */
-export function sendSession(tabId, sessionId, method, params = {}) {
+export async function sendSession(tabId, sessionId, method, params = {}) {
   const target = sessionId ? { tabId, sessionId } : { tabId };
-  return chrome.debugger.sendCommand(target, method, params);
+  try {
+    return await chrome.debugger.sendCommand(target, method, params);
+  } catch (error) {
+    if (isDebuggerDetachedError(error)) {
+      if (!sessionId || /Debugger is not attached/i.test(String(error?.message || error || ""))) {
+        resetTabDebugger(tabId);
+      } else {
+        const buffer = buffers.get(tabId);
+        if (buffer) {
+          buffer.childSessions.delete(sessionId);
+          for (const key of buffer.contexts.keys()) {
+            if (key.startsWith(`${sessionId}:`)) buffer.contexts.delete(key);
+          }
+        }
+      }
+    }
+    throw error;
+  }
 }
 
 /** Attach (once) and send. */
@@ -256,14 +297,73 @@ export function resetCdpState() {
   attached.clear();
   attaching.clear();
   awakeDepth.clear();
+  sessionGen.clear();
   buffers.clear();
+  scales.clear();
   listenersChrome = null;
+}
+
+/**
+ * Best-effort blur of the active element across frames to dismiss transient
+ * foreign-extension overlays (e.g. password-manager autofill iframes) that
+ * block `chrome.debugger.attach` with "Cannot access a chrome-extension://".
+ */
+export async function dismissForeignExtensionOverlay(tabId) {
+  if (!chrome.scripting?.executeScript) return;
+  const blurActive = () => {
+    const el = document.activeElement;
+    if (el && el !== document.body && el !== document.documentElement && typeof el.blur === "function") {
+      el.blur();
+    }
+  };
+  try {
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: blurActive });
+  } catch {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, func: blurActive });
+    } catch {}
+  }
+}
+
+/**
+ * Run a CDP operation and, if Chrome detaches the debugger mid-command
+ * ("Detached while handling command" / "Debugger is not attached" /
+ * foreign-extension attach block), reset debugger state, re-attach, and retry once.
+ */
+export async function withDebuggerRetry(tabId, fn, { dismissOnForeignExt = false, retryDelayMs = 50 } = {}) {
+  try {
+    return await fn({ attempt: 0 });
+  } catch (error) {
+    if (!isDebuggerDetachedError(error)) throw error;
+    resetTabDebugger(tabId);
+    if (dismissOnForeignExt && isForeignExtensionError(error)) {
+      await dismissForeignExtensionOverlay(tabId);
+    }
+    if (retryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
+    try {
+      await attach(tabId);
+    } catch (attachError) {
+      if (dismissOnForeignExt && isForeignExtensionError(attachError)) {
+        resetTabDebugger(tabId);
+        await dismissForeignExtensionOverlay(tabId);
+        if (retryDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        }
+        await attach(tabId);
+      } else {
+        throw attachError;
+      }
+    }
+    return fn({ attempt: 1 });
+  }
 }
 
 /**
  * Wake an inactive (background) tab for CDP capture or Input.* dispatch
  * without activating it or stealing window focus, and restore focus emulation
- * when the outermost call finishes.
+ * when the outermost call finishes on the same debugger session.
  */
 export async function withAwakeTab(tabId, fn) {
   let background = false;
@@ -272,21 +372,31 @@ export async function withAwakeTab(tabId, fn) {
     background = info?.active === false;
   } catch {}
   if (!background) return fn({ background: false });
+  await attach(tabId);
+  const gen = sessionGen.get(tabId) || 0;
   const prev = awakeDepth.get(tabId) || 0;
   awakeDepth.set(tabId, prev + 1);
-  if (prev === 0) {
-    await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
-    await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
-  }
   try {
+    if (prev === 0) {
+      await send(tabId, "Page.setWebLifecycleState", { state: "active" }).catch((error) => {
+        if (isDebuggerDetachedError(error)) throw error;
+      });
+      await send(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch((error) => {
+        if (isDebuggerDetachedError(error)) throw error;
+      });
+    }
     return await fn({ background: true });
   } finally {
-    const next = (awakeDepth.get(tabId) || 1) - 1;
-    if (next <= 0) {
-      awakeDepth.delete(tabId);
-      await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
-    } else {
-      awakeDepth.set(tabId, next);
+    if ((sessionGen.get(tabId) || 0) === gen) {
+      const next = (awakeDepth.get(tabId) || 1) - 1;
+      if (next <= 0) {
+        awakeDepth.delete(tabId);
+        if (attached.has(tabId)) {
+          await send(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+        }
+      } else {
+        awakeDepth.set(tabId, next);
+      }
     }
   }
 }
@@ -368,8 +478,6 @@ async function canvasToJpegBase64(canvas) {
  * capture still has uniform colour spread < 6 across the sampled 16×16 grid.
  */
 async function captureBackgroundCanvas(tabId, view, clip, region, width, height) {
-  await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
-  await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
   const strategies = [
     // 1. Direct viewport surface capture (avoids captureBeyondViewport's internal
     //    device-metrics resize, which can blank out hidden OOPIFs).
@@ -409,17 +517,20 @@ async function captureBackgroundCanvas(tabId, view, clip, region, width, height)
         if (region) params.clip = { ...clip, scale: 1 };
         return await cdp(tabId, "Page.captureScreenshot", params);
       } finally {
-        await cdp(tabId, "Emulation.clearDeviceMetricsOverride").catch(() => {});
+        if (attached.has(tabId)) {
+          await send(tabId, "Emulation.clearDeviceMetricsOverride").catch(() => {});
+        }
       }
     },
   ];
 
-  try {
+  return withAwakeTab(tabId, async () => {
     for (const attempt of strategies) {
       let shot;
       try {
         shot = await attempt();
-      } catch {
+      } catch (error) {
+        if (isDebuggerDetachedError(error)) throw error;
         continue;
       }
       if (!shot || !shot.data) continue;
@@ -429,46 +540,50 @@ async function captureBackgroundCanvas(tabId, view, clip, region, width, height)
         return canvas;
       }
     }
-  } finally {
-    await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
-  }
-  throw Object.assign(
-    new Error("Inactive tab screenshot is blank (16x16 colour spread < 6 across all background capture strategies); Chrome did not render the hidden tab surface."),
-    { directCode: "blank_capture" },
-  );
+    throw Object.assign(
+      new Error("Inactive tab screenshot is blank (16x16 colour spread < 6 across all background capture strategies); Chrome did not render the hidden tab surface."),
+      { directCode: "blank_capture" },
+    );
+  });
 }
 
 /** Screenshot (or a zoomed region) in image pixels; remembers the scale. */
 export async function screenshot(tabId, region) {
-  const view = await viewport(tabId);
-  let clip = { x: 0, y: 0, width: view.width, height: view.height };
-  let scale = Math.min(1, MAX_EDGE / Math.max(view.width, view.height));
-  if (region) {
-    const s = scales.get(tabId) || 1;
-    const [x0, y0, x1, y1] = region.map((n) => n / s);
-    clip = { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
-    scale = Math.min(2, MAX_EDGE / Math.max(clip.width, clip.height));
-  } else {
-    scales.set(tabId, scale);
-  }
-  const width = Math.max(1, Math.round(clip.width * scale));
-  const height = Math.max(1, Math.round(clip.height * scale));
-  const background = !(await chrome.tabs.get(tabId)).active;
-  let canvas;
-  if (background) {
-    canvas = await captureBackgroundCanvas(tabId, view, clip, region, width, height);
-  } else {
-    // Capture at device resolution, then resize in the worker: CDP ignores
-    // clip.scale below the device pixel ratio on Retina screens.
-    const shot = await cdp(tabId, "Page.captureScreenshot", {
-      format: "png",
-      clip: { ...clip, scale: 1 },
-      fromSurface: true,
-      captureBeyondViewport: false,
-    });
-    ({ canvas } = await renderPngToCanvas(shot.data, width, height));
-  }
-  return { data: await canvasToJpegBase64(canvas), width, height };
+  return withDebuggerRetry(
+    tabId,
+    async () => {
+      const view = await viewport(tabId);
+      let clip = { x: 0, y: 0, width: view.width, height: view.height };
+      let scale = Math.min(1, MAX_EDGE / Math.max(view.width, view.height));
+      if (region) {
+        const s = scales.get(tabId) || 1;
+        const [x0, y0, x1, y1] = region.map((n) => n / s);
+        clip = { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
+        scale = Math.min(2, MAX_EDGE / Math.max(clip.width, clip.height));
+      } else {
+        scales.set(tabId, scale);
+      }
+      const width = Math.max(1, Math.round(clip.width * scale));
+      const height = Math.max(1, Math.round(clip.height * scale));
+      const background = !(await chrome.tabs.get(tabId)).active;
+      let canvas;
+      if (background) {
+        canvas = await captureBackgroundCanvas(tabId, view, clip, region, width, height);
+      } else {
+        // Capture at device resolution, then resize in the worker: CDP ignores
+        // clip.scale below the device pixel ratio on Retina screens.
+        const shot = await cdp(tabId, "Page.captureScreenshot", {
+          format: "png",
+          clip: { ...clip, scale: 1 },
+          fromSurface: true,
+          captureBeyondViewport: false,
+        });
+        ({ canvas } = await renderPngToCanvas(shot.data, width, height));
+      }
+      return { data: await canvasToJpegBase64(canvas), width, height };
+    },
+    { dismissOnForeignExt: true },
+  );
 }
 
 /** Screenshot coordinates → CSS pixels. */

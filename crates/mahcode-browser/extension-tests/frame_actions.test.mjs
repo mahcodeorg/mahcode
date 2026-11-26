@@ -21,13 +21,15 @@ function makeEvent() {
   };
 }
 
-function setupEnv({ frames, executeScript, sendCommand, tab } = {}) {
+function setupEnv({ frames, executeScript, sendCommand, attach, tab } = {}) {
   resetCdpState();
   const onDebuggerEvent = makeEvent();
+  const onDebuggerDetach = makeEvent();
   const onTabUpdated = makeEvent();
   const onNavCompleted = makeEvent();
   const noop = { addListener() {}, removeListener() {} };
   const cdpCalls = [];
+  let attachCalls = 0;
   const defaultFrames = frames || [
     { frameId: 0, parentFrameId: -1, documentId: "doc0", url: "https://jobs.example/apply" },
     { frameId: 3, parentFrameId: 0, documentId: "doc3", url: "https://ats.example/embed" },
@@ -45,20 +47,32 @@ function setupEnv({ frames, executeScript, sendCommand, tab } = {}) {
       onUpdated: onTabUpdated,
     },
     debugger: {
-      attach: async () => {},
+      attach: async (target, version) => {
+        attachCalls += 1;
+        if (attach) return attach(target, version, attachCalls);
+      },
       sendCommand: async (target, method, params) => {
         cdpCalls.push({ target, method, params });
         if (sendCommand) return sendCommand(target, method, params);
         return {};
       },
-      onDetach: noop,
+      onDetach: onDebuggerDetach,
       onEvent: onDebuggerEvent,
     },
     scripting: {
       executeScript: executeScript || (async () => [{ result: { ok: false } }]),
     },
   };
-  return { cdpCalls, onDebuggerEvent, onTabUpdated, onNavCompleted, tabState, frames: defaultFrames };
+  return {
+    cdpCalls,
+    getAttachCalls: () => attachCalls,
+    onDebuggerEvent,
+    onDebuggerDetach,
+    onTabUpdated,
+    onNavCompleted,
+    tabState,
+    frames: defaultFrames,
+  };
 }
 
 test("frameClick translates shadow-DOM element coords from iframe to tab viewport and dispatches CDP mouse events", async () => {
@@ -501,4 +515,184 @@ test("frameType wakes inactive tab, falls back to native setter when insertText 
     frameSetValue(7, { frameId: 0, selector: "#locked", value: "Nope" }),
     { directCode: "input_not_delivered" },
   );
+});
+
+test("frameType re-attaches, keeps awake state consistent, and retries once on mid-command detach", async () => {
+  const dom = new JSDOM(`<input id="candidate_phone" type="tel" value="" />`);
+  const phone = dom.window.document.getElementById("candidate_phone");
+  phone.scrollIntoView = () => {};
+  phone.getBoundingClientRect = () => ({ left: 10, top: 10, width: 200, height: 34 });
+
+  let insertCalls = 0;
+  let onDetach;
+  const env = setupEnv({
+    tab: { id: 7, active: false, status: "complete", url: "https://jobs.example/apply", title: "Apply" },
+    sendCommand: async (_target, method, params) => {
+      if (method === "Input.insertText") {
+        insertCalls += 1;
+        if (insertCalls === 1) {
+          onDetach.emit({ tabId: 7 }, "target_closed");
+          throw new Error("Detached while handling command.");
+        }
+        phone.value += params.text;
+      }
+      return {};
+    },
+    executeScript: async ({ target, func, args, files }) => {
+      if (files) return [];
+      if (!target.documentIds) return [{ result: { ok: false } }];
+      const globals = {
+        document: dom.window.document,
+        Event: dom.window.Event,
+        KeyboardEvent: dom.window.KeyboardEvent,
+        HTMLInputElement: dom.window.HTMLInputElement,
+        HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      };
+      const prev = {};
+      for (const [k, v] of Object.entries(globals)) { prev[k] = globalThis[k]; globalThis[k] = v; }
+      try {
+        return [{ result: await func(...(args || [])) }];
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete globalThis[k];
+          else globalThis[k] = v;
+        }
+      }
+    },
+  });
+  onDetach = env.onDebuggerDetach;
+
+  const out = JSON.parse(await frameType(7, { frameId: 0, selector: "#candidate_phone", text: "+358401234567", clear: true }));
+  assert.deepEqual(out, { ok: true, typed: 13, keys: [], delivered: "input" });
+  assert.equal(phone.value, "+358401234567");
+  assert.equal(insertCalls, 2);
+  assert.equal(env.getAttachCalls(), 2);
+  assert.equal(
+    env.cdpCalls.filter((c) => c.method === "Page.setWebLifecycleState" && c.params.state === "active").length,
+    2,
+  );
+  // First session detached before restore; second session cleanly enabled and restored focus emulation.
+  assert.deepEqual(
+    env.cdpCalls.filter((c) => c.method === "Emulation.setFocusEmulationEnabled").map((c) => c.params.enabled),
+    [true, true, false],
+  );
+
+  // Subsequent call on the same inactive tab starts with clean awake depth (enabled then disabled).
+  env.cdpCalls.length = 0;
+  phone.value = "";
+  const out2 = JSON.parse(await frameType(7, { frameId: 0, selector: "#candidate_phone", text: "+358409999999" }));
+  assert.equal(out2.delivered, "input");
+  assert.equal(phone.value, "+358409999999");
+  assert.deepEqual(
+    env.cdpCalls.filter((c) => c.method === "Emulation.setFocusEmulationEnabled").map((c) => c.params.enabled),
+    [true, false],
+  );
+});
+
+test("frameType falls back to dom_set_value when re-attach is blocked by a foreign chrome-extension:// iframe", async () => {
+  const dom = new JSDOM(`<input id="candidate_phone" type="tel" value="" />`);
+  const phone = dom.window.document.getElementById("candidate_phone");
+  phone.scrollIntoView = () => {};
+  phone.getBoundingClientRect = () => ({ left: 10, top: 10, width: 200, height: 34 });
+  const events = [];
+  phone.addEventListener("input", () => events.push(`input:${phone.value}`));
+  phone.addEventListener("change", () => events.push(`change:${phone.value}`));
+
+  const env = setupEnv({
+    tab: { id: 7, active: false, status: "complete", url: "https://jobs.example/apply", title: "Apply" },
+    attach: async (_target, _version, n) => {
+      if (n >= 2) throw new Error("Cannot access a chrome-extension:// URL of different extension");
+    },
+    sendCommand: async (_target, method) => {
+      if (method === "Input.insertText") throw new Error("Detached while handling command.");
+      return {};
+    },
+    executeScript: async ({ target, func, args, files }) => {
+      if (files) return [];
+      if (!target.documentIds) return [{ result: { ok: false } }];
+      const globals = {
+        document: dom.window.document,
+        Event: dom.window.Event,
+        KeyboardEvent: dom.window.KeyboardEvent,
+        HTMLInputElement: dom.window.HTMLInputElement,
+        HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      };
+      const prev = {};
+      for (const [k, v] of Object.entries(globals)) { prev[k] = globalThis[k]; globalThis[k] = v; }
+      try {
+        return [{ result: await func(...(args || [])) }];
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete globalThis[k];
+          else globalThis[k] = v;
+        }
+      }
+    },
+  });
+
+  const out = JSON.parse(await frameType(7, { frameId: 0, selector: "#candidate_phone", text: "+358401234567", clear: true }));
+  assert.deepEqual(out, { ok: true, typed: 13, keys: [], delivered: "dom_set_value" });
+  assert.equal(phone.value, "+358401234567");
+  assert.deepEqual(events, ["input:+358401234567", "change:+358401234567"]);
+  assert.equal(env.getAttachCalls(), 2);
+});
+
+test("frameClick re-attaches and retries once on debugger detach, and falls back to dom_click if detach persists", async () => {
+  const dom = new JSDOM(`<button id="next">Next</button>`);
+  const btn = dom.window.document.getElementById("next");
+  btn.scrollIntoView = () => {};
+  btn.getBoundingClientRect = () => ({ left: 10, top: 10, width: 100, height: 30 });
+  let domClicks = 0;
+  btn.addEventListener("click", () => { domClicks += 1; });
+
+  let mousePressedCalls = 0;
+  let persistDetach = false;
+  const env = setupEnv({
+    tab: { id: 7, active: false, status: "complete", url: "https://jobs.example/apply", title: "Apply" },
+    attach: async (_target, _version, n) => {
+      if (persistDetach && n > 2) throw new Error("Cannot access a chrome-extension:// URL of different extension");
+    },
+    sendCommand: async (_target, method, params) => {
+      if (method === "Input.dispatchMouseEvent" && params.type === "mousePressed") {
+        mousePressedCalls += 1;
+        if (mousePressedCalls === 1 || persistDetach) {
+          throw new Error("Debugger is not attached to the tab with id: 7.");
+        }
+      }
+      if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") {
+        for (const p of Object.values(globalThis.__mahcodeClickProbes || {})) {
+          p.fired = true;
+          p.trusted = true;
+        }
+      }
+      return {};
+    },
+    executeScript: async ({ target, func, args, files }) => {
+      if (files) return [];
+      if (!target.documentIds) return [{ result: { ok: false } }];
+      const prevDoc = globalThis.document;
+      globalThis.document = dom.window.document;
+      try {
+        return [{ result: await func(...(args || [])) }];
+      } finally {
+        globalThis.document = prevDoc;
+      }
+    },
+  });
+
+  const r1 = JSON.parse(await frameClick(7, { frameId: 0, selector: "#next", verify_ms: 40 }));
+  assert.equal(r1.ok, true);
+  assert.equal(r1.delivered, "input");
+  assert.equal(env.getAttachCalls(), 2);
+  assert.deepEqual(
+    env.cdpCalls.filter((c) => c.method === "Emulation.setFocusEmulationEnabled").map((c) => c.params.enabled),
+    [true, true, false],
+  );
+
+  // Persistent detach falls back cleanly to dom_click without stalling.
+  persistDetach = true;
+  const r2 = JSON.parse(await frameClick(7, { frameId: 0, selector: "#next", verify_ms: 500 }));
+  assert.equal(r2.ok, true);
+  assert.equal(r2.delivered, "dom_click");
+  assert.equal(domClicks, 1);
 });
