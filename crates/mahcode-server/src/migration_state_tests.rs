@@ -22,7 +22,7 @@ use crate::{Database, ProjectRecord, TranscriptManager};
 
 fn test_state() -> (TempDir, AppState) {
     let dir = TempDir::new().expect("temp dir");
-    let db = Arc::new(Database::open(&dir.path().join("test.db")).expect("db"));
+    let db = Arc::new(Database::open(dir.path().join("test.db")).expect("db"));
     let transcript_mgr = Arc::new(TranscriptManager::new(dir.path().join("transcripts")));
     let state = AppState {
         db,
