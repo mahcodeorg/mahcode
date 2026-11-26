@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "mahcode browser control",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Lets mahcode agents drive tabs in their own tab group: navigate, click, type, read pages, take screenshots.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzBEMqm+oMxZerVpL/LInXH9GfJRZSqNRsP5Wa5OFt/JOSa2QsI5fGLZPbdj6vYphpON1cxl1+xuBJ2d6Ie7rlPXN+JdM/y5mWw0JW+pnbCSch2XmzvHWkzLRoPasiboAB2xNo1b/n4HkJItBl1lGxWyGS1wbu+lauBiPVg3cxGHKUHHBWo6H1mcUlquwiRoLT+/PALYpc8sNkg5gfFKcWH+bqyjSyYRmJp+T7o7XyG0DMKiBoRkrpFIh7qtX2qxApcpkKLtMnspx7HnK+qsnju1NXUAJ3k52RRWZy97fkVCxWXvS6MNwPJCwXVqCllRFI/uUhrtftrO5dKdQHhr3GQIDAQAB",
   "minimum_chrome_version": "116",

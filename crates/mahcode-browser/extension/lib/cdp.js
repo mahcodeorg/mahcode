@@ -5,11 +5,13 @@ export { modifierMask } from "./keymap.js";
 
 const attached = new Set();
 const attaching = new Map();
-const buffers = new Map(); // tabId -> { host, console: [], network: Map, inFlight: Set, contexts: Map, netListeners: Set, childSessions: Map }
+const buffers = new Map(); // tabId -> { host, console: [], network: Map, inFlight: Map(requestId -> {url, type, since}), contexts: Map, netListeners: Set, childSessions: Map }
 let listenersChrome = null;
 const MAX_CONSOLE = 500;
 const MAX_NETWORK = 500;
 const IGNORED_IDLE_TYPES = new Set(["WebSocket", "EventSource"]);
+// A request still "in flight" after this long is a long poll or a lost finish event; it must not block idle forever.
+const STALE_IN_FLIGHT_MS = 30_000;
 
 function ensureListeners() {
   if (typeof chrome === "undefined" || !chrome || listenersChrome === chrome) return;
@@ -61,7 +63,7 @@ function bufferFor(tabId) {
       host: "",
       console: [],
       network: new Map(),
-      inFlight: new Set(),
+      inFlight: new Map(),
       contexts: new Map(), // `${sessionId}:${cdpFrameId}` -> executionContextId
       netListeners: new Set(),
       childSessions: new Map(), // sessionId -> target and initialization
@@ -149,7 +151,19 @@ function onDebuggerEvent(source, method, params) {
     if (info?.type === "iframe") {
       const sessionId = params.sessionId;
       const ready = sendSession(tabId, sessionId, "Runtime.enable").then(() => null, (e) => String(e?.message || e));
+      // Without Network on the child, an out-of-process iframe's own requests (and the finish of its
+      // document request, which starts on the parent) are never seen and network idle never comes.
+      sendSession(tabId, sessionId, "Network.enable").catch(() => {});
       buffer.childSessions.set(sessionId, { ...info, sessionId, ready });
+      // The iframe document request started on the parent is handed over to the child process.
+      let handedOver = false;
+      for (const [id, req] of buffer.inFlight) {
+        if (req.type === "Document" && req.url === info.url) {
+          buffer.inFlight.delete(id);
+          handedOver = true;
+        }
+      }
+      if (handedOver) notifyNetwork(buffer);
     }
   } else if (method === "Target.detachedFromTarget") {
     buffer.childSessions.delete(params.sessionId);
@@ -185,7 +199,7 @@ function onDebuggerEvent(source, method, params) {
       status: null,
     });
     if (!IGNORED_IDLE_TYPES.has(params.type || "") && !String(params.request.url || "").startsWith("chrome-extension://")) {
-      buffer.inFlight.add(params.requestId);
+      buffer.inFlight.set(params.requestId, { url: String(params.request.url || ""), type: params.type || "", since: Date.now() });
       notifyNetwork(buffer);
     }
   } else if (method === "Network.responseReceived") {
@@ -218,7 +232,10 @@ export function networkBuffer(tabId) {
 
 export function inFlightCount(tabId) {
   ensureListeners();
-  return bufferFor(tabId).inFlight.size;
+  const inFlight = bufferFor(tabId).inFlight;
+  const cutoff = Date.now() - STALE_IN_FLIGHT_MS;
+  for (const [id, req] of inFlight) if (req.since < cutoff) inFlight.delete(id);
+  return inFlight.size;
 }
 
 export function subscribeNetwork(tabId, listener) {

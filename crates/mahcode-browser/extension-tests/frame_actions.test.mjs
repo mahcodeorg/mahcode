@@ -323,3 +323,19 @@ test("network idle ignores extension requests", async () => {
   onDebuggerEvent.emit({ tabId: 7 }, "Network.requestWillBeSent", { requestId: "extension", type: "Other", request: { method: "GET", url: "chrome-extension://abc/foo" } });
   assert.equal(JSON.parse(await pending).ok, true);
 });
+
+test("network idle is not blocked by a cross-origin iframe document handed over to its child target", async () => {
+  const { onDebuggerEvent } = setupEnv();
+  const ctx = { session: "s-oopif-net" };
+  await waitNetworkIdle(7, { idle_ms: 20, timeout_ms: 300 }, ctx); // attaches debugger
+  // The iframe document starts on the parent; its finish arrives on the child process, if at all.
+  onDebuggerEvent.emit({ tabId: 7 }, "Network.requestWillBeSent", { requestId: "doc-iframe", type: "Document", request: { method: "GET", url: "https://ats.example/embed" } });
+  await assert.rejects(waitNetworkIdle(7, { idle_ms: 20, timeout_ms: 80 }, ctx), { directCode: "timeout" });
+  onDebuggerEvent.emit({ tabId: 7 }, "Target.attachedToTarget", { sessionId: "SID-NET", targetInfo: { type: "iframe", targetId: "T9", url: "https://ats.example/embed" } });
+  assert.equal(JSON.parse(await waitNetworkIdle(7, { idle_ms: 20, timeout_ms: 300 }, ctx)).ok, true);
+  // A request of the child itself still counts until it finishes on the child session.
+  onDebuggerEvent.emit({ tabId: 7, sessionId: "SID-NET" }, "Network.requestWillBeSent", { requestId: "child-xhr", type: "XHR", request: { method: "GET", url: "https://ats.example/api" } });
+  const pending = waitNetworkIdle(7, { idle_ms: 20, timeout_ms: 300 }, ctx);
+  setTimeout(() => onDebuggerEvent.emit({ tabId: 7, sessionId: "SID-NET" }, "Network.loadingFinished", { requestId: "child-xhr" }), 30);
+  assert.equal(JSON.parse(await pending).ok, true);
+});
