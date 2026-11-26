@@ -148,7 +148,7 @@ export async function resolveTab(session, tabId, { create = false } = {}) {
  * @param {boolean} [active=false] - Whether the new tab should be active (default false)
  */
 export async function newTab(session, active = true) {
-  const record = (await sessionGroup(session)) || (await createGroup(session));
+  const record = (await sessionGroup(session)) || (await createGroup(session, active));
   const tabs = await groupTabs(record);
   if (tabs.length === 1 && tabs[0].url === "about:blank" && record.activeTabId === tabs[0].id && !record.used) {
     record.used = true;

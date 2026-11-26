@@ -268,11 +268,141 @@ export function childSessionsFor(tabId) {
 
 const MAX_EDGE = 1568; // long edge models handle without downscaling
 const scales = new Map(); // tabId -> screenshot px per CSS px
+const BLANK_GRID = 16;
+const BLANK_SPREAD_THRESHOLD = 6;
 
 export async function viewport(tabId) {
   const metrics = await cdp(tabId, "Page.getLayoutMetrics");
-  const v = metrics.cssVisualViewport || metrics.visualViewport;
-  return { width: Math.round(v.clientWidth), height: Math.round(v.clientHeight) };
+  const v = metrics.cssVisualViewport || metrics.visualViewport || {};
+  return {
+    width: Math.max(1, Math.round(v.clientWidth || 1280)),
+    height: Math.max(1, Math.round(v.clientHeight || 720)),
+    pageX: Number(v.pageX) || 0,
+    pageY: Number(v.pageY) || 0,
+  };
+}
+
+/**
+ * Sample a 16×16 grid across an RGBA pixel buffer and report blank when every
+ * RGB channel's (max - min) spread is below `minSpread` (default 6). Skips the
+ * bottom-right Stop badge region on normal viewports so the overlay alone
+ * cannot mask an otherwise blank background capture.
+ */
+export function isBlankPixels(pixels, width, height, { grid = BLANK_GRID, minSpread = BLANK_SPREAD_THRESHOLD, ignoreBadge = true } = {}) {
+  if (!pixels || width <= 0 || height <= 0) return true;
+  let minR = 255, maxR = 0, minG = 255, maxG = 0, minB = 255, maxB = 0;
+  let sampled = 0;
+  const skipBadge = ignoreBadge && width >= 400 && height >= 200;
+  for (let gy = 0; gy < grid; gy++) {
+    const y = Math.min(height - 1, Math.floor(((gy + 0.5) * height) / grid));
+    for (let gx = 0; gx < grid; gx++) {
+      const x = Math.min(width - 1, Math.floor(((gx + 0.5) * width) / grid));
+      if (skipBadge && x >= width - 260 && y >= height - 56) continue;
+      const i = (y * width + x) * 4;
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+      if (r < minR) minR = r; if (r > maxR) maxR = r;
+      if (g < minG) minG = g; if (g > maxG) maxG = g;
+      if (b < minB) minB = b; if (b > maxB) maxB = b;
+      sampled += 1;
+    }
+  }
+  if (sampled === 0) return true;
+  return (maxR - minR) < minSpread && (maxG - minG) < minSpread && (maxB - minB) < minSpread;
+}
+
+async function renderPngToCanvas(pngBase64, width, height) {
+  const bytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d");
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  return { canvas, context };
+}
+
+async function canvasToJpegBase64(canvas) {
+  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 });
+  const buffer = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/**
+ * Capture a background (inactive) tab without activating it or stealing focus.
+ * Tries three CDP strategies in order and rejects with `blank_capture` if every
+ * capture still has uniform colour spread < 6 across the sampled 16×16 grid.
+ */
+async function captureBackgroundCanvas(tabId, view, clip, region, width, height) {
+  await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+  await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  const strategies = [
+    // 1. Direct viewport surface capture (avoids captureBeyondViewport's internal
+    //    device-metrics resize, which can blank out hidden OOPIFs).
+    async () => {
+      const params = { format: "png", fromSurface: true, captureBeyondViewport: false };
+      if (region) params.clip = { ...clip, scale: 1 };
+      return cdp(tabId, "Page.captureScreenshot", params);
+    },
+    // 2. Beyond-viewport capture at the current scroll offset (forces main-frame
+    //    begin-frame / rAF paint on hidden tabs that never painted yet).
+    async () => {
+      const docClip = {
+        x: clip.x + view.pageX,
+        y: clip.y + view.pageY,
+        width: clip.width,
+        height: clip.height,
+        scale: 1,
+      };
+      return cdp(tabId, "Page.captureScreenshot", {
+        format: "png",
+        clip: docClip,
+        fromSurface: true,
+        captureBeyondViewport: true,
+      });
+    },
+    // 3. Explicit device-metrics override to force layout/surface allocation, then
+    //    viewport surface capture (captureBeyondViewport: false).
+    async () => {
+      await cdp(tabId, "Emulation.setDeviceMetricsOverride", {
+        width: view.width,
+        height: view.height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      try {
+        const params = { format: "png", fromSurface: true, captureBeyondViewport: false };
+        if (region) params.clip = { ...clip, scale: 1 };
+        return await cdp(tabId, "Page.captureScreenshot", params);
+      } finally {
+        await cdp(tabId, "Emulation.clearDeviceMetricsOverride").catch(() => {});
+      }
+    },
+  ];
+
+  try {
+    for (const attempt of strategies) {
+      let shot;
+      try {
+        shot = await attempt();
+      } catch {
+        continue;
+      }
+      if (!shot || !shot.data) continue;
+      const { canvas, context } = await renderPngToCanvas(shot.data, width, height);
+      const pixels = context.getImageData(0, 0, width, height).data;
+      if (!isBlankPixels(pixels, width, height)) {
+        return canvas;
+      }
+    }
+  } finally {
+    await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+  }
+  throw Object.assign(
+    new Error("Inactive tab screenshot is blank (16x16 colour spread < 6 across all background capture strategies); Chrome did not render the hidden tab surface."),
+    { directCode: "blank_capture" },
+  );
 }
 
 /** Screenshot (or a zoomed region) in image pixels; remembers the scale. */
@@ -288,49 +418,24 @@ export async function screenshot(tabId, region) {
   } else {
     scales.set(tabId, scale);
   }
-  // Capture at device resolution, then resize in the worker: CDP ignores
-  // clip.scale below the device pixel ratio on Retina screens.
-  const background = !(await chrome.tabs.get(tabId)).active;
-  if (background) await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
-  let shot;
-  try {
-    shot = await cdp(tabId, "Page.captureScreenshot", {
-      format: "png", clip: { ...clip, scale: 1 },
-      fromSurface: true, captureBeyondViewport: background,
-    });
-  } finally {
-    if (background) await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false });
-  }
   const width = Math.max(1, Math.round(clip.width * scale));
   const height = Math.max(1, Math.round(clip.height * scale));
-  return { data: await toJpeg(shot.data, width, height, background), width, height };
-}
-
-async function toJpeg(pngBase64, width, height, checkBlank) {
-  const bytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-  const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext("2d");
-  context.imageSmoothingQuality = "high";
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  if (checkBlank) {
-    const pixels = context.getImageData(0, 0, width, height).data;
-    const first = pixels.slice(0, 4);
-    let uniform = true;
-    for (let y = 0; y < height && uniform; y += Math.max(1, Math.floor(height / 64))) {
-      for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 64))) {
-        const i = (y * width + x) * 4;
-        if (pixels[i] !== first[0] || pixels[i + 1] !== first[1] || pixels[i + 2] !== first[2] || pixels[i + 3] !== first[3]) { uniform = false; break; }
-      }
-    }
-    if (uniform) throw Object.assign(new Error("Inactive tab screenshot is uniformly blank."), { directCode: "blank_capture" });
+  const background = !(await chrome.tabs.get(tabId)).active;
+  let canvas;
+  if (background) {
+    canvas = await captureBackgroundCanvas(tabId, view, clip, region, width, height);
+  } else {
+    // Capture at device resolution, then resize in the worker: CDP ignores
+    // clip.scale below the device pixel ratio on Retina screens.
+    const shot = await cdp(tabId, "Page.captureScreenshot", {
+      format: "png",
+      clip: { ...clip, scale: 1 },
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    ({ canvas } = await renderPngToCanvas(shot.data, width, height));
   }
-  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 });
-  const buffer = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
-  return btoa(binary);
+  return { data: await canvasToJpegBase64(canvas), width, height };
 }
 
 /** Screenshot coordinates → CSS pixels. */

@@ -1,30 +1,134 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { screenshot, resetCdpState } from "../extension/lib/cdp.js";
+import { isBlankPixels, screenshot, resetCdpState } from "../extension/lib/cdp.js";
 
-test("inactive screenshot uses CDP without activating the tab and rejects blank pixels", async () => {
+function fillRgba(width, height, r, g, b, a = 255) {
+  const buf = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < buf.length; i += 4) {
+    buf[i] = r;
+    buf[i + 1] = g;
+    buf[i + 2] = b;
+    buf[i + 3] = a;
+  }
+  return buf;
+}
+
+test("isBlankPixels detects exact uniform, near-uniform grey (#f5f5f5 +/- noise), and blank-with-badge captures", () => {
+  // Pure white and uniform light grey (#f5f5f5).
+  assert.equal(isBlankPixels(fillRgba(64, 64, 255, 255, 255), 64, 64), true);
+  assert.equal(isBlankPixels(fillRgba(64, 64, 245, 245, 245), 64, 64), true);
+
+  // Near-uniform #f5f5f5 with +/- 2 JPEG/dithering variation (spread = 4 < 6).
+  const noisy = fillRgba(64, 64, 245, 245, 245);
+  for (let i = 0; i < noisy.length; i += 4) {
+    const delta = ((i / 4) % 5) - 2; // -2..+2 => spread 4
+    noisy[i] += delta;
+    noisy[i + 1] += delta;
+    noisy[i + 2] += delta;
+  }
+  assert.equal(isBlankPixels(noisy, 64, 64), true);
+
+  // Blank #f5f5f5 viewport with ONLY the bottom-right Stop badge painted purple.
+  const withBadge = fillRgba(800, 600, 245, 245, 245);
+  for (let y = 560; y < 592; y++) {
+    for (let x = 600; x < 792; x++) {
+      const idx = (y * 800 + x) * 4;
+      withBadge[idx] = 124;
+      withBadge[idx + 1] = 58;
+      withBadge[idx + 2] = 237;
+    }
+  }
+  assert.equal(isBlankPixels(withBadge, 800, 600), true);
+
+  // Real content (spread >= 6 in main content area) is NOT blank.
+  const content = fillRgba(64, 64, 245, 245, 245);
+  for (let y = 16; y < 32; y++) {
+    for (let x = 16; x < 32; x++) {
+      const idx = (y * 64 + x) * 4;
+      content[idx] = 34;
+      content[idx + 1] = 34;
+      content[idx + 2] = 34;
+    }
+  }
+  assert.equal(isBlankPixels(content, 64, 64), false);
+});
+
+test("inactive screenshot tries fallback strategies without activating the tab and rejects when all remain blank", async () => {
   resetCdpState();
   const calls = [];
   const event = { addListener() {} };
-  globalThis.chrome = { tabs: { get: async () => ({ active: false }), onRemoved: event, onUpdated: event },
-    debugger: { attach: async () => {}, onDetach: event, onEvent: event,
+  let captureIndex = 0;
+  let framesByAttempt = [];
+
+  globalThis.chrome = {
+    tabs: { get: async () => ({ active: false }), onRemoved: event, onUpdated: event },
+    debugger: {
+      attach: async () => {},
+      onDetach: event,
+      onEvent: event,
       sendCommand: async (target, method, params) => {
         calls.push({ target, method, params });
-        if (method === "Page.getLayoutMetrics") return { cssVisualViewport: { clientWidth: 2, clientHeight: 2 } };
-        if (method === "Page.captureScreenshot") return { data: btoa("png") };
+        if (method === "Page.getLayoutMetrics") {
+          return { cssVisualViewport: { clientWidth: 16, clientHeight: 16, pageX: 0, pageY: 200 } };
+        }
+        if (method === "Page.captureScreenshot") {
+          const idx = captureIndex++;
+          return { data: btoa(`frame-${idx}`) };
+        }
         return {};
-      } } };
-  let pixels = new Uint8ClampedArray(16).fill(255);
+      },
+    },
+  };
+
+  let drawIndex = 0;
   globalThis.createImageBitmap = async () => ({ close() {} });
-  globalThis.OffscreenCanvas = class { getContext() { return { drawImage() {}, getImageData: () => ({ data: pixels }) }; }
-    async convertToBlob() { return new Blob(["jpeg"]); } };
+  globalThis.OffscreenCanvas = class {
+    getContext() {
+      const idx = drawIndex++;
+      return {
+        drawImage() {},
+        getImageData: () => ({ data: framesByAttempt[idx] || fillRgba(16, 16, 245, 245, 245) }),
+      };
+    }
+    async convertToBlob() {
+      return new Blob(["jpeg-ok"]);
+    }
+  };
+
+  // All 3 strategies return near-uniform #f5f5f5 => blank_capture.
+  const nearGrey = fillRgba(16, 16, 245, 245, 245);
+  nearGrey[0] = 247; // spread = 2 < 6
+  framesByAttempt = [nearGrey, nearGrey, nearGrey];
   await assert.rejects(screenshot(7), { directCode: "blank_capture" });
-  pixels[4] = 0;
+
+  // Verify strategy progression: viewport surface -> beyondViewport with pageY -> deviceMetricsOverride + clear.
+  const shotCalls = calls.filter((c) => c.method === "Page.captureScreenshot");
+  assert.equal(shotCalls.length, 3);
+  assert.equal(shotCalls[0].params.captureBeyondViewport, false);
+  assert.equal(shotCalls[1].params.captureBeyondViewport, true);
+  assert.equal(shotCalls[1].params.clip.y, 200);
+  assert.equal(shotCalls[2].params.captureBeyondViewport, false);
+  assert.ok(calls.some((c) => c.method === "Page.setWebLifecycleState" && c.params.state === "active"));
+  assert.ok(calls.some((c) => c.method === "Emulation.setDeviceMetricsOverride"));
+  assert.ok(calls.some((c) => c.method === "Emulation.clearDeviceMetricsOverride"));
+  assert.deepEqual(
+    calls.filter((c) => c.method === "Emulation.setFocusEmulationEnabled").map((c) => c.params.enabled),
+    [true, false],
+  );
+
+  // Strategy 1 blank -> Strategy 2 returns real pixels => succeeds without needing Strategy 3.
+  calls.length = 0;
+  captureIndex = 0;
+  drawIndex = 0;
+  const realFrame = fillRgba(16, 16, 245, 245, 245);
+  realFrame[0] = 20;
+  framesByAttempt = [nearGrey, realFrame];
   const shot = await screenshot(7);
-  assert.equal(shot.data, btoa("jpeg"));
-  assert.deepEqual(calls.filter(c => c.method === "Emulation.setFocusEmulationEnabled").map(c => c.params.enabled), [true, false, true, false]);
-  assert.ok(calls.filter(c => c.method === "Page.captureScreenshot").every(c => c.params.fromSurface && c.params.captureBeyondViewport));
-  assert.ok(calls.every(c => c.target.tabId === 7));
+  assert.equal(shot.data, btoa("jpeg-ok"));
+  assert.equal(calls.filter((c) => c.method === "Page.captureScreenshot").length, 2);
+  assert.equal(calls.some((c) => c.method === "Emulation.setDeviceMetricsOverride"), false);
+  assert.ok(calls.every((c) => c.target.tabId === 7));
+
   delete globalThis.createImageBitmap;
   delete globalThis.OffscreenCanvas;
 });
