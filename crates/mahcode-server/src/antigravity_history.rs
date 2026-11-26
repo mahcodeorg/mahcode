@@ -118,6 +118,23 @@ fn is_background_task_completion(content: &str) -> bool {
     false
 }
 
+/// True when `content` delivers an agent `send_message` (`[Message] ... sender=<uuid> ...`).
+fn is_agent_message_delivery(content: &str) -> bool {
+    if !content.contains("[Message]") {
+        return false;
+    }
+    let mut search_from = 0;
+    while let Some(start) = content[search_from..].find("sender=") {
+        let after = &content[search_from + start + "sender=".len()..];
+        let token = after.split_whitespace().next().unwrap_or("");
+        if uuid::Uuid::parse_str(token).is_ok() {
+            return true;
+        }
+        search_from += start + "sender=".len();
+    }
+    false
+}
+
 /// Parse `transcript.jsonl` lines into structured turns with tool calls and outputs.
 /// Tool-call ids are not namespaced; see [`parse_transcript_reader_for`].
 pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
@@ -130,6 +147,17 @@ pub fn parse_transcript_reader<R: BufRead>(reader: R) -> Vec<ParsedTurn> {
 pub fn parse_transcript_reader_for<R: BufRead>(
     reader: R,
     conversation_id: &str,
+) -> Vec<ParsedTurn> {
+    parse_transcript_reader_with_options(reader, conversation_id, false)
+}
+
+/// [`parse_transcript_reader_for`] with optional splitting on agent-to-agent
+/// `SYSTEM_MESSAGE` deliveries (used for child subagent transcripts woken by
+/// parent `send_message` calls).
+pub fn parse_transcript_reader_with_options<R: BufRead>(
+    reader: R,
+    conversation_id: &str,
+    split_agent_messages: bool,
 ) -> Vec<ParsedTurn> {
     let mut turns: Vec<ParsedTurn> = Vec::new();
     let mut current_turn: Option<ParsedTurn> = None;
@@ -177,32 +205,35 @@ pub fn parse_transcript_reader_for<R: BufRead>(
             // turn so the next PLANNER_RESPONSE starts a new assistant segment (a
             // continuation with no user prompt).
             if let Some(content) = &step.content {
-                if is_background_task_completion(content) {
-                    let should_split = current_turn
+                let split_bg = is_background_task_completion(content)
+                    && current_turn
                         .as_ref()
-                        .map(|turn| !turn.assistant_content.is_empty())
-                        .unwrap_or(false);
-                    if should_split {
-                        if let Some(turn) = current_turn.take() {
-                            turns.push(turn);
-                        }
-                        // Start a new assistant segment (the continuation after the
-                        // background task wakes the model). It carries no user prompt
-                        // and is keyed by this SYSTEM_MESSAGE's created_at so sync can
-                        // insert it as a fresh assistant message ordered after the
-                        // previous turn.
-                        current_turn = Some(ParsedTurn {
-                            user_prompt: None,
-                            assistant_content: String::new(),
-                            assistant_thinking: None,
-                            tool_calls: Vec::new(),
-                            created_at: step_time,
-                            completed_at: step_time,
-                            system_triggered: true,
-                            token_usage: None,
-                        });
-                        continue;
+                        .is_some_and(|turn| !turn.assistant_content.is_empty());
+                let split_agent = split_agent_messages
+                    && is_agent_message_delivery(content)
+                    && current_turn.as_ref().is_some_and(|turn| {
+                        !turn.assistant_content.is_empty() || !turn.tool_calls.is_empty()
+                    });
+                if split_bg || split_agent {
+                    if let Some(turn) = current_turn.take() {
+                        turns.push(turn);
                     }
+                    // Start a new assistant segment (the continuation after the
+                    // background task or parent wake-up). It carries no user prompt
+                    // and is keyed by this SYSTEM_MESSAGE's created_at so sync can
+                    // insert it as a fresh assistant message ordered after the
+                    // previous turn.
+                    current_turn = Some(ParsedTurn {
+                        user_prompt: None,
+                        assistant_content: String::new(),
+                        assistant_thinking: None,
+                        tool_calls: Vec::new(),
+                        created_at: step_time,
+                        completed_at: step_time,
+                        system_triggered: true,
+                        token_usage: None,
+                    });
+                    continue;
                 }
             }
         }
@@ -469,7 +500,13 @@ pub fn sync_antigravity_history_from_path(
     let Ok(file) = File::open(path) else {
         return Ok(0);
     };
-    let turns: Vec<ParsedTurn> = parse_transcript_reader_for(BufReader::new(file), conv_id)
+    let is_child = db
+        .get_session(session_id)
+        .ok()
+        .flatten()
+        .is_some_and(|s| s.parent_session_id.is_some());
+    let turns: Vec<ParsedTurn> =
+        parse_transcript_reader_with_options(BufReader::new(file), conv_id, is_child)
         .into_iter()
         .filter(|t| {
             !t.assistant_content.is_empty()
@@ -772,7 +809,11 @@ pub fn read_antigravity_subagent_messages_from_path(
     path: &Path,
 ) -> Option<Vec<MessageRecord>> {
     let file = File::open(path).ok()?;
-    let turns = parse_transcript_reader_for(BufReader::new(file), &session_id.to_string());
+    let turns = parse_transcript_reader_with_options(
+        BufReader::new(file),
+        &session_id.to_string(),
+        true,
+    );
     let mut messages = Vec::new();
 
     for turn in turns {

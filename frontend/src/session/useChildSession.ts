@@ -94,6 +94,14 @@ export function useChildSession(
     const off = socket.onMessage((message) => {
       if (message.kind !== 'event') return;
       const event = message as SystemEvent;
+      if (event.type === 'session_status_changed' && event.session_id === sessionId) {
+        if (event.status === 'running') {
+          setFinished(null);
+          setRecord((prev) => (prev ? { ...prev, status: 'running' } : prev));
+        } else if (event.status === 'completed' || event.status === 'faulted' || event.status === 'idle') {
+          setRecord((prev) => (prev ? { ...prev, status: event.status } : prev));
+        }
+      }
       if (event.type === 'subagent_completed' && event.child_session_id === sessionId) {
         setFinished({ success: event.success });
         // The finished child's full transcript is now persisted: refresh from it.

@@ -746,3 +746,75 @@ fn codex_usage_uses_rollout_context_or_zero() {
     assert_eq!((fixed.input_tokens, fixed.output_tokens, fixed.cache_read_tokens), (40_000, 10, 40_000));
     assert_eq!(codex_turn_usage(usage, None).input_tokens, 0);
 }
+
+#[test]
+fn antigravity_send_message_wakes_completed_child_across_turns() {
+    let (state, dir, session) = setup();
+    let (mut turn1, _, child_log) = agy_turn_with_child(&state, &dir, session);
+    append_line(&child_log, serde_json::json!({
+        "step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Iteration 1 done."
+    }));
+    turn1.tracker.poll(&state);
+    assert!(!turn1.tracker.has_running());
+    assert!(turn1.apply(&state, result()));
+    let child_id = SessionId(uuid::Uuid::parse_str(AG_CHILD).unwrap());
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Completed);
+
+    // Resumed turn: parent calls send_message to wake the completed child.
+    let mut turn2 = TurnState::new(ExternalEngineKind::Antigravity, session, Some("parent-conv".into()));
+    turn2.prompts_sent = 1;
+    turn2.tracker.set_brain_root(dir.path().join("brain"));
+    turn2.apply(&state, ExternalEngineEvent::ToolStarted {
+        step_index: 10,
+        tool_name: "send_message".into(),
+        parameters: serde_json::json!({ "Recipient": AG_CHILD, "Message": "Start Iteration 2" }),
+    });
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Running);
+    turn2.apply(&state, ExternalEngineEvent::ToolCompleted {
+        step_index: 10,
+        tool_name: "send_message".into(),
+        output: format!("Message sent to \"{AG_CHILD}\"."),
+        duration_seconds: Some(0.2),
+        parameters: None,
+    });
+    // Parent replies "Waiting..." and emits Result: stdin must stay open while woken child runs!
+    assert!(!turn2.apply(&state, result()), "woken child must keep parent turn open");
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Running);
+
+    append_line(&child_log, serde_json::json!({
+        "step_index": 2, "type": "SYSTEM_MESSAGE", "content": "[Message] sender=parent-conv content=Start Iteration 2"
+    }));
+    append_line(&child_log, serde_json::json!({
+        "step_index": 3, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Iteration 2 done."
+    }));
+    turn2.tracker.poll(&state);
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Completed);
+    assert!(turn2.done());
+    assert_eq!(state.db.get_session(&child_id).unwrap().unwrap().status, mahcode_core::SessionStatus::Completed);
+}
+
+#[test]
+fn antigravity_failed_send_message_reverts_optimistic_wake() {
+    let (state, dir, session) = setup();
+    let (mut turn, _, child_log) = agy_turn_with_child(&state, &dir, session);
+    append_line(&child_log, serde_json::json!({
+        "step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Done."
+    }));
+    turn.tracker.poll(&state);
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Completed);
+
+    turn.apply(&state, ExternalEngineEvent::ToolStarted {
+        step_index: 11,
+        tool_name: "send_message".into(),
+        parameters: serde_json::json!({ "Recipient": AG_CHILD, "Message": "ping" }),
+    });
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Running);
+
+    turn.apply(&state, ExternalEngineEvent::ToolFailed {
+        step_index: 11,
+        tool_name: "send_message".into(),
+        error: "delivery failed".into(),
+    });
+    assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Completed);
+    assert!(!turn.tracker.has_running());
+}

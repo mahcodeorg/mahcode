@@ -1,10 +1,15 @@
 # Project State: `mahcode`
 
-**Current Status:** Top-level native sessions enforce agent profile tool allowlists (2026-11-24).
-**Latest gates (2026-11-24):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` 2232 passed, 1 ignored · largest `.rs` 999 lines.
+**Current Status:** Woken Antigravity subagents (`send_message`) re-open live tracking, transcript sync, and UI status (2026-11-26).
+**Latest gates (2026-11-26):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` 2,291 passed, 1 ignored · `frontend` `npm test` 713 passed (94 files) + `npm run build` clean · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Antigravity `send_message` subagent wake tracking (2026-11-26)
+- When an Antigravity parent wakes an already-completed subagent via `send_message`, `ExternalSubagentTracker::wake` now sets the child back to `Running`, publishes `SessionStatusChanged`, tails its transcript from its current end, keeps the parent turn open until the woken child completes, and rolls back on `ToolFailed` (`cancel_wake`).
+- Child transcript history (`antigravity_history`) splits child turns on parent `send_message` deliveries (`SYSTEM_MESSAGE` `[Message] ... sender=<uuid>`), `mahcode-tui` revives completed subagent cards/views on child `SessionStatusChanged(Running)`, and `frontend/src/session/useChildSession.ts` clears `finished` and updates `record.status` when a child resumes.
+- Gates: `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `frontend` `npm test` (94 files, 713 tests) + `npm run build`, `./scripts/check-naming.sh`, and `.rs` line-count check (max 1,000 lines) all passed.
 
 ### Direct browser OOPIF and waits (M9 correction, 2026-11-26)
 - CDP auto-attaches iframe targets and routes frame evaluation and uploads through the matching child session; upload checks the resulting file list. Ambiguous or missing routes fail closed. Mouse input remains targeted at the tab viewport using translated coordinates.

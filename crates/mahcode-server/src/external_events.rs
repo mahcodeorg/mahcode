@@ -85,6 +85,9 @@ pub struct TurnState {
     pub last_error: Option<String>,
     /// Text in the most recent final response, excluding thinking and tool output.
     pub final_text: String,
+    /// Children woken by an in-flight `send_message` step (`step_index -> (child_id, prev_status)`),
+    /// kept so a failed `send_message` can restore the previous status.
+    pub woken_by_step: HashMap<usize, (SessionId, mahcode_core::SessionStatus)>,
 }
 
 impl TurnState {
@@ -118,6 +121,7 @@ impl TurnState {
             child_stall_limit: CHILD_STALL_LIMIT,
             last_error: None,
             final_text: String::new(),
+            woken_by_step: HashMap::new(),
         }
     }
 
@@ -276,6 +280,13 @@ impl TurnState {
             ExternalEngineEvent::ToolStarted { step_index, tool_name, parameters } => {
                 self.final_text.clear();
                 let id = step_id(self.conversation_id.as_deref(), step_index);
+                if engine == ExternalEngineKind::Antigravity
+                    && tool_name == "send_message"
+                    && let Some(recipient) = send_message_recipient(Some(&parameters), None)
+                    && let Some(woken) = self.tracker.wake(state, &recipient)
+                {
+                    self.woken_by_step.insert(step_index, woken);
+                }
                 self.accum.tool_started(state, session_id, id.clone(), tool_name, parameters.clone());
                 self.tool_args.insert(id, parameters);
             }
@@ -298,6 +309,12 @@ impl TurnState {
                         self.tool_args.insert(id.clone(), full.clone());
                         self.accum.update_tool_args(state, session_id, &id, &tool_name, full);
                     }
+                    if tool_name == "send_message" {
+                        self.woken_by_step.remove(&step_index);
+                        if let Some(recipient) = send_message_recipient(self.tool_args.get(&id), Some(&output)) {
+                            self.tracker.wake(state, &recipient);
+                        }
+                    }
                     let args = self.tool_args.get(&id).cloned().unwrap_or_default();
                     let _ = register_from_tool_output(&state.processes, session_id, Some(&id), &args, &output);
                     apply_task_messages(&state.processes, session_id, &output);
@@ -305,6 +322,12 @@ impl TurnState {
                 self.accum.tool_finished(state, session_id, id, tool_name, output, false, duration_seconds);
             }
             ExternalEngineEvent::ToolFailed { step_index, tool_name, error } => {
+                if engine == ExternalEngineKind::Antigravity
+                    && tool_name == "send_message"
+                    && let Some((child_id, prev)) = self.woken_by_step.remove(&step_index)
+                {
+                    self.tracker.cancel_wake(state, child_id, prev);
+                }
                 let id = step_id(self.conversation_id.as_deref(), step_index);
                 self.accum.tool_finished(state, session_id, id, tool_name, error, true, None);
             }
@@ -524,8 +547,26 @@ fn needs_transcript_args(tool_name: &str, args: Option<&serde_json::Value>) -> b
         "multi_replace_file_content" => missing(&["ReplacementChunks"]),
         "write_file" => missing(&["Content"]),
         "write_to_file" => missing(&["CodeContent"]),
+        "send_message" => missing(&["Recipient"]),
         _ => false,
     }
+}
+
+/// Extract the recipient conversation UUID from `send_message` arguments or
+/// its `"Message sent to \"<id>\"."` output.
+fn send_message_recipient(args: Option<&serde_json::Value>, output: Option<&str>) -> Option<String> {
+    if let Some(recipient) = args
+        .and_then(|v| v.get("Recipient"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(recipient.to_string());
+    }
+    let prefix = "Message sent to \"";
+    let rest = output?.split_once(prefix)?.1;
+    let id = rest.split_once('"')?.0.trim();
+    (!id.is_empty()).then(|| id.to_string())
 }
 
 /// `true` when a running background process of `session_id` was started by the

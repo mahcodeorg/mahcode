@@ -513,3 +513,59 @@ fn final_response_without_report_uses_its_own_text() {
     assert!(!tracker.has_running());
     assert_eq!(completed_summary(&drain(&mut rx), CHILD), Some(Some("All good.".to_string())));
 }
+
+#[test]
+fn wake_reopens_completed_child_from_end_of_transcript_and_completes_again() {
+    let (state, bus, dir) = test_state();
+    let (mut tracker, _, child_log) = tracker_with_conv(&state, &dir, REPLY_CHILD);
+    let mut rx = bus.subscribe();
+    replay(&mut tracker, &state, &child_log, REPLY_FIXTURE, 0..4);
+    assert!(!tracker.has_running());
+    let id = SessionId(uuid::Uuid::parse_str(REPLY_CHILD).unwrap());
+    assert_eq!(state.db.get_session(&id).unwrap().unwrap().status, SessionStatus::Completed);
+    let _ = drain(&mut rx);
+
+    // Parent wakes the completed child with send_message.
+    assert_eq!(tracker.wake(&state, REPLY_CHILD), Some((id, SessionStatus::Completed)));
+    assert!(tracker.has_running());
+    assert_eq!(state.db.get_session(&id).unwrap().unwrap().status, SessionStatus::Running);
+    let events = drain(&mut rx);
+    assert!(events.iter().any(|e| matches!(e,
+        SystemEvent::SessionStatusChanged { session_id, status: SessionStatus::Running } if *session_id == id)));
+    assert!(!events.iter().any(|e| matches!(e, SystemEvent::TokenDelta { .. })), "must not replay old turn steps");
+
+    // Polling before new steps are appended must keep it running (not complete on old final response).
+    tracker.poll(&state);
+    assert!(tracker.has_running());
+
+    // Append a new turn to the child's transcript.
+    append(&child_log, &serde_json::json!({"step_index": 4, "type": "SYSTEM_MESSAGE", "content": "[Message] sender=parent content=Do round 2"}));
+    append(&child_log, &serde_json::json!({"step_index": 5, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Round 2 done."}));
+    tracker.poll(&state);
+    assert!(!tracker.has_running());
+    assert_eq!(state.db.get_session(&id).unwrap().unwrap().status, SessionStatus::Completed);
+    let events = drain(&mut rx);
+    assert!(events.iter().any(|e| matches!(e, SystemEvent::TokenDelta { session_id, delta, .. } if *session_id == id && delta == "Round 2 done.")));
+    assert_eq!(completed_summary(&events, REPLY_CHILD), Some(Some("Round 2 done.".to_string())));
+}
+
+#[test]
+fn wake_ignores_unrelated_session_and_cancel_wake_restores_status() {
+    let (state, bus, dir) = test_state();
+    let (mut tracker, _, _) = tracker_with_conv(&state, &dir, REPLY_CHILD);
+    let mut unrelated = Session::new("antigravity", "p", None);
+    unrelated.status = SessionStatus::Idle;
+    let unrelated_id = state.db.insert_session(&unrelated).unwrap();
+    assert_eq!(tracker.wake(&state, &unrelated_id.to_string()), None);
+    assert_eq!(state.db.get_session(&unrelated_id).unwrap().unwrap().status, SessionStatus::Idle);
+
+    // Complete child then wake and cancel.
+    tracker.finish_all(&state, true, None);
+    let id = SessionId(uuid::Uuid::parse_str(REPLY_CHILD).unwrap());
+    let _ = drain(&mut bus.subscribe());
+    let (_, prev) = tracker.wake(&state, REPLY_CHILD).expect("woken");
+    assert_eq!(prev, SessionStatus::Completed);
+    tracker.cancel_wake(&state, id, prev);
+    assert!(!tracker.has_running());
+    assert_eq!(state.db.get_session(&id).unwrap().unwrap().status, SessionStatus::Completed);
+}

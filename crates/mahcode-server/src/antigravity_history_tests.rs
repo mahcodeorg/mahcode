@@ -788,3 +788,50 @@ fn subagent_system_message_turn_sorts_after_initial_user_prompt() {
         "Code review complete; findings have been sent to the parent agent."
     );
 }
+
+#[test]
+fn child_transcript_splits_on_parent_send_message_wakes() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&crate::db::ProjectRecord {
+        id: "proj".to_string(),
+        path: "/tmp".to_string(),
+        name: "proj".to_string(),
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    let parent = db
+        .insert_session(&mahcode_core::Session::new("antigravity", "proj", None))
+        .unwrap();
+    let child_session = mahcode_core::Session::new("coder", "proj", Some(parent));
+    let child_id = db.insert_session(&child_session).unwrap();
+    let mut prompt = mahcode_core::Message::user(child_id, "Iteration 1");
+    prompt.created_at = "2026-11-26T19:15:00Z".parse().unwrap();
+    db.insert_message(&prompt).unwrap();
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("transcript_full.jsonl");
+    let turn1 = r#"{"step_index":0,"type":"SYSTEM_MESSAGE","created_at":"2026-11-26T19:15:11Z","content":"[Message] timestamp=t sender=34c1d116-dd8a-4b0a-879b-9073b34ffb94 content=Iteration 1"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-26T19:16:00Z","content":"Iteration 1 done."}"#;
+    let turn2 = r#"{"step_index":2,"type":"SYSTEM_MESSAGE","created_at":"2026-11-26T19:22:01Z","content":"[Message] timestamp=t sender=34c1d116-dd8a-4b0a-879b-9073b34ffb94 content=Start Iteration 2"}
+{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2026-11-26T19:23:00Z","tool_calls":[{"name":"edit_file","args":{"Path":"\"a.go\""}}]}
+{"step_index":4,"type":"GENERIC","status":"DONE","created_at":"2026-11-26T19:23:01Z","content":"ok"}
+{"step_index":5,"type":"PLANNER_RESPONSE","created_at":"2026-11-26T19:23:02Z","content":"Iteration 2 done."}"#;
+
+    std::fs::write(&path, format!("{turn1}\n")).unwrap();
+    assert_eq!(sync_antigravity_history_from_path(&db, &child_id, "child-conv", &path).unwrap(), 1);
+
+    std::fs::write(&path, format!("{turn1}\n{turn2}\n")).unwrap();
+    assert_eq!(sync_antigravity_history_from_path(&db, &child_id, "child-conv", &path).unwrap(), 1);
+
+    let assistants: Vec<_> = db
+        .list_messages(&child_id)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.role == Role::Assistant)
+        .collect();
+    assert_eq!(assistants.len(), 2);
+    assert_eq!(assistants[0].content, "Iteration 1 done.");
+    assert_eq!(assistants[1].content, "Iteration 2 done.");
+    assert_eq!(assistants[1].tool_calls.len(), 1);
+    assert_eq!(assistants[1].tool_calls[0].tool_name, "edit_file");
+}

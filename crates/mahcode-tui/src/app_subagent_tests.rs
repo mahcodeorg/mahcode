@@ -528,3 +528,62 @@ fn clicking_subagent_block_opens_subagent_session_and_arrow_up_returns_to_main_c
     app.handle_key_event(up(), &ws_sender());
     assert_eq!(app.side_panel, SidePanelMode::None);
 }
+
+#[test]
+fn child_session_status_running_revives_completed_subagent_in_tui() {
+    let mut app = App::default();
+    let parent = SessionId::new();
+    let child = SessionId::new();
+    let msg_id = MessageId::new();
+
+    app.handle_server_message(
+        WsServerMessage::Subscribed { session_id: Some(parent) },
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::ToolStarted {
+            session_id: parent,
+            message_id: msg_id,
+            call_id: "call-wake".to_string(),
+            tool_name: "invoke_subagent".to_string(),
+            arguments: Some(serde_json::json!({ "Role": "go-ts-coder", "Prompt": "Iter 1" })),
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentSpawned {
+            parent_session_id: parent,
+            child_session_id: child,
+            call_id: Some("call-wake".to_string()),
+            agent: "go-ts-coder".to_string(),
+            model_id: None,
+        }),
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SubagentCompleted {
+            parent_session_id: parent,
+            child_session_id: child,
+            success: true,
+            summary: Some("Iter 1 done".to_string()),
+        }),
+        &ws_sender(),
+    );
+    assert_eq!(app.subagents[0].status, "completed");
+    assert!(app.pending_assistant.as_ref().is_some_and(|p| p.tools[0].card.completed));
+
+    // Parent wakes the completed child via SessionStatusChanged(Running).
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::SessionStatusChanged {
+            session_id: child,
+            status: mahcode_core::SessionStatus::Running,
+        }),
+        &ws_sender(),
+    );
+    assert_eq!(app.subagents[0].status, "running");
+    assert!(app.pending_assistant.as_ref().is_some_and(|p| !p.tools[0].card.completed));
+    assert!(app.subagent_views.get(&child).is_some_and(|v| v.is_running));
+    let buf = render_app(&app, Rect::new(0, 0, 100, 30));
+    let rendered = buf_text(&buf);
+    assert!(rendered.contains("● invoke_subagent"), "expected running subagent card in chat: {rendered}");
+}

@@ -20,9 +20,9 @@
 //!    - as a fallback, a child `send_message` followed by the child going
 //!      quiet for [`MESSAGE_SETTLE`].
 //!
-//!    A completed child is no longer tracked: if the engine later wakes it
-//!    (e.g. a new message from the parent), the new steps are not streamed
-//!    and it is not completed a second time.
+//!    If the engine later wakes a completed child (e.g. a `send_message` from
+//!    the parent), [`ExternalSubagentTracker::wake`] sets it back to `Running`
+//!    and tails new steps appended after the wake.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -240,9 +240,19 @@ struct RunningChild {
 
 impl RunningChild {
     fn new(conversation_id: &str, transcript: Option<PathBuf>) -> Self {
+        Self::with_tail(conversation_id, TranscriptTail::new(transcript))
+    }
+
+    /// Track an already-existing child from the current end of its transcript
+    /// so earlier turns are not re-streamed.
+    fn woken(conversation_id: &str, transcript: Option<PathBuf>) -> Self {
+        Self::with_tail(conversation_id, TranscriptTail::at_end(transcript))
+    }
+
+    fn with_tail(conversation_id: &str, tail: TranscriptTail) -> Self {
         Self {
             conversation_id: conversation_id.to_string(),
-            tail: TranscriptTail::new(transcript),
+            tail,
             message_id: MessageId::new(),
             last_message: None,
             message_at: None,
@@ -252,6 +262,14 @@ impl RunningChild {
             final_response: None,
             last_sent: None,
         }
+    }
+
+    /// Reset completion markers when the parent sends a new message to an
+    /// already-running child so it does not settle on an older report.
+    fn mark_woken(&mut self) {
+        self.final_response = None;
+        self.message_at = None;
+        self.last_growth = Instant::now();
     }
 
     /// Stream new transcript steps as child events; `true` if any were read.
@@ -416,6 +434,85 @@ impl ExternalSubagentTracker {
             let transcript = self.transcript_path(conv);
             self.running.insert(child_id, RunningChild::new(conv, transcript));
         }
+    }
+
+    /// Re-open live tracking for an existing child woken by a parent
+    /// `send_message`. Returns `Some((child_id, previous_status))` when a
+    /// previously idle/completed child was transitioned back to `Running`.
+    pub fn wake(&mut self, state: &AppState, recipient: &str) -> Option<(SessionId, SessionStatus)> {
+        let child_id = parse_child_id(recipient.trim())?;
+        if child_id == self.parent {
+            return None;
+        }
+        if let Some(child) = self.running.get_mut(&child_id) {
+            child.mark_woken();
+            return None;
+        }
+        match state.db.get_session(&child_id) {
+            Ok(Some(record)) => {
+                if record.parent_session_id != Some(self.parent) {
+                    return None;
+                }
+                let prev_status = record.status;
+                let conv_id = state
+                    .db
+                    .engine_binding(&child_id, self.engine.key())
+                    .ok()
+                    .flatten()
+                    .map(|b| b.conversation_id)
+                    .or_else(|| {
+                        record
+                            .inference_session_id
+                            .as_deref()
+                            .and_then(|id| id.strip_prefix("agy:"))
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| recipient.trim().to_string());
+                let _ = state.db.update_session_status(&child_id, SessionStatus::Running);
+                let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                    session_id: child_id,
+                    status: SessionStatus::Running,
+                });
+                let transcript = self.transcript_path(&conv_id);
+                self.running.insert(child_id, RunningChild::woken(&conv_id, transcript));
+                Some((child_id, prev_status))
+            }
+            Ok(None) => {
+                let conv_id = recipient.trim();
+                let transcript = self.transcript_path(conv_id)?;
+                if !transcript.exists() {
+                    return None;
+                }
+                let child = ExternalChild {
+                    conversation_id: Some(conv_id.to_string()),
+                    ..Default::default()
+                };
+                start_child_session(
+                    state,
+                    self.parent,
+                    child_id,
+                    &child,
+                    None,
+                    Some((self.engine, conv_id)),
+                    None,
+                );
+                self.running.insert(child_id, RunningChild::woken(conv_id, Some(transcript)));
+                None
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// Revert an optimistic wake when the parent's `send_message` call failed.
+    pub fn cancel_wake(&mut self, state: &AppState, child_id: SessionId, prev_status: SessionStatus) {
+        if self.running.remove(&child_id).is_none() {
+            return;
+        }
+        let _ = state.db.update_session_status(&child_id, prev_status);
+        let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+            session_id: child_id,
+            status: prev_status,
+        });
     }
 
     /// Stream new child steps, apply parent notices (an idle notice completes

@@ -236,6 +236,24 @@ pub(crate) fn handle_subagent_event(app: &mut App, event: &SystemEvent) -> bool 
             view.transcript
                 .push(TranscriptItem::System(format!("Error: {message}")));
         }
+        SystemEvent::SessionStatusChanged { status, .. } => {
+            if *status == mahcode_core::SessionStatus::Running {
+                if let Some(entry) = app.subagents.iter_mut().find(|s| s.session_id == sid) {
+                    entry.status = "running".to_string();
+                }
+                super::resume::reset_resumed_subagent_card(app, sid);
+                super::resume::mark_subagent_running(app, sid, None, None);
+            } else {
+                let status_str = format!("{status:?}").to_lowercase();
+                if let Some(entry) = app.subagents.iter_mut().find(|s| s.session_id == sid) {
+                    entry.status = status_str;
+                }
+                if let Some(view) = app.subagent_views.get_mut(&sid) {
+                    view.is_running = false;
+                    view.mark_status_updated_now();
+                }
+            }
+        }
         _ => {}
     }
     true
