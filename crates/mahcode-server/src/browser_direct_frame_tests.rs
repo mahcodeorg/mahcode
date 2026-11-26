@@ -91,7 +91,13 @@ async fn denied_frame_domain_is_not_evaluated() {
 fn screenshot_and_click_errors_are_mapped_for_direct_clients() {
     use crate::browser_direct_errors::map_direct_extension_error;
     use mahcode_browser::protocol::BrowserResult;
-    for (remote, code) in [("computer", "blank_capture"), ("direct_frame_click", "occluded_by_stop_control")] {
+    for (remote, code) in [
+        ("computer", "blank_capture"),
+        ("direct_frame_click", "occluded_by_stop_control"),
+        ("direct_frame_click", "input_not_delivered"),
+        ("direct_frame_type", "input_not_delivered"),
+        ("direct_frame_set_value", "input_not_delivered"),
+    ] {
         let result = BrowserResult { content: vec![json!({"type":"text", "text":json!({"code":code,"message":"detail"}).to_string()})], is_error: true };
         assert!(map_direct_extension_error(remote, &result).is_some());
         assert!(map_direct_extension_error("other", &result).is_none());

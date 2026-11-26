@@ -5,6 +5,7 @@ export { modifierMask } from "./keymap.js";
 
 const attached = new Set();
 const attaching = new Map();
+const awakeDepth = new Map(); // tabId -> nested withAwakeTab count
 const buffers = new Map(); // tabId -> { host, console: [], network: Map, inFlight: Map(requestId -> {url, type, since}), contexts: Map, netListeners: Set, childSessions: Map }
 let listenersChrome = null;
 const MAX_CONSOLE = 500;
@@ -254,8 +255,40 @@ export function executionContextFor(tabId, cdpFrameId, sessionId = "") {
 export function resetCdpState() {
   attached.clear();
   attaching.clear();
+  awakeDepth.clear();
   buffers.clear();
   listenersChrome = null;
+}
+
+/**
+ * Wake an inactive (background) tab for CDP capture or Input.* dispatch
+ * without activating it or stealing window focus, and restore focus emulation
+ * when the outermost call finishes.
+ */
+export async function withAwakeTab(tabId, fn) {
+  let background = false;
+  try {
+    const info = await chrome.tabs.get(tabId);
+    background = info?.active === false;
+  } catch {}
+  if (!background) return fn({ background: false });
+  const prev = awakeDepth.get(tabId) || 0;
+  awakeDepth.set(tabId, prev + 1);
+  if (prev === 0) {
+    await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+    await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  }
+  try {
+    return await fn({ background: true });
+  } finally {
+    const next = (awakeDepth.get(tabId) || 1) - 1;
+    if (next <= 0) {
+      awakeDepth.delete(tabId);
+      await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+    } else {
+      awakeDepth.set(tabId, next);
+    }
+  }
 }
 
 /** Snapshot auto-attached iframe sessions. */

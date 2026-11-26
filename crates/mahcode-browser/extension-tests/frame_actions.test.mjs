@@ -78,6 +78,17 @@ test("frameClick translates shadow-DOM element coords from iframe to tab viewpor
   btn.getBoundingClientRect = () => ({ left: 20, top: 30, width: 80, height: 40 });
 
   const { cdpCalls } = setupEnv({
+    tab: { id: 7, active: false, status: "complete", url: "https://jobs.example/apply", title: "Apply" },
+    sendCommand: async (_target, method, params) => {
+      if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") {
+        // Simulate Chrome delivering a trusted click to the probe listener.
+        for (const p of Object.values(globalThis.__mahcodeClickProbes || {})) {
+          p.fired = true;
+          p.trusted = true;
+        }
+      }
+      return {};
+    },
     executeScript: async ({ target, func, args, files }) => {
       if (files) return []; // assertNotOverlay best-effort pageCall
       if (!target.documentIds) return [{ result: { ok: false } }];
@@ -96,12 +107,12 @@ test("frameClick translates shadow-DOM element coords from iframe to tab viewpor
     },
   });
 
-  const out = JSON.parse(await frameClick(7, { frameId: 3, selector: "button.next-btn" }));
+  const out = JSON.parse(await frameClick(7, { frameId: 3, selector: "button.next-btn", verify_ms: 40 }));
   assert.equal(iframeScrolled, true);
   assert.equal(btnScrolled, true);
   // offsetX = 100 + 2 + 4 = 106; btn center x = 20 + 40 = 60 -> 166
   // offsetY = 200 + 3 + 5 = 208; btn center y = 30 + 20 = 50 -> 258
-  assert.deepEqual(out, { ok: true, frameId: 3, x: 166, y: 258 });
+  assert.deepEqual(out, { ok: true, frameId: 3, x: 166, y: 258, delivered: "input" });
   const mouseEvents = cdpCalls.filter((c) => c.method === "Input.dispatchMouseEvent");
   assert.deepEqual(
     mouseEvents.map((e) => [e.params.type, e.params.x, e.params.y]),
@@ -111,6 +122,12 @@ test("frameClick translates shadow-DOM element coords from iframe to tab viewpor
       ["mouseReleased", 166, 258],
     ],
   );
+  // Inactive tab was woken via Page.setWebLifecycleState + FocusEmulation and restored afterwards.
+  assert.ok(cdpCalls.some((c) => c.method === "Page.setWebLifecycleState" && c.params.state === "active"));
+  assert.deepEqual(
+    cdpCalls.filter((c) => c.method === "Emulation.setFocusEmulationEnabled").map((c) => c.params.enabled),
+    [true, false],
+  );
 
   await assert.rejects(frameClick(7, { frameId: 3, selector: "#missing" }), { directCode: "element_not_found" });
 });
@@ -118,7 +135,7 @@ test("frameClick translates shadow-DOM element coords from iframe to tab viewpor
 test("frameType inserts text via CDP Input.insertText and dispatches key events for ArrowDown/Enter/Tab", async () => {
   const { cdpCalls } = setupEnv();
   const out = JSON.parse(await frameType(7, { frameId: 0, text: "Rust Engineer", keys: ["ArrowDown", "Enter", "Tab"] }));
-  assert.deepEqual(out, { ok: true, typed: 13, keys: ["ArrowDown", "Enter", "Tab"] });
+  assert.deepEqual(out, { ok: true, typed: 13, keys: ["ArrowDown", "Enter", "Tab"], delivered: "input" });
 
   const insert = cdpCalls.find((c) => c.method === "Input.insertText");
   assert.deepEqual(insert.params, { text: "Rust Engineer" });
@@ -342,18 +359,146 @@ test("network idle is not blocked by a cross-origin iframe document handed over 
 
 test("direct frame click chooses a point outside the Stop overlay or reports occlusion", async () => {
   let fullyCovered = false;
-  const { cdpCalls } = setupEnv({ executeScript: async ({ target, func, args, files }) => {
-    if (files) return [];
-    if (target.documentIds) return [{ result: { x: 100, y: 100, width: 100, height: 40 } }];
-    if (args?.[0] === "overlayHit") {
-      const { x } = args[1];
-      return [{ result: { ok: fullyCovered || x > 80 } }];
-    }
-    return [{ result: { ok: false } }];
-  } });
-  const result = JSON.parse(await frameClick(7, { frameId: 0, selector: "#apply" }));
+  let docCall = 0;
+  const { cdpCalls } = setupEnv({
+    executeScript: async ({ target, args, files }) => {
+      if (files) return [];
+      if (target.documentIds) {
+        docCall += 1;
+        if (docCall === 1) return [{ result: { x: 100, y: 100, width: 100, height: 40 } }];
+        if (docCall === 2) return [{ result: { armed: true } }];
+        if (docCall === 3) return [{ result: { fired: true, trusted: true, navigated: false } }];
+        return [{ result: true }];
+      }
+      if (args?.[0] === "overlayHit") {
+        const { x } = args[1];
+        return [{ result: { ok: fullyCovered || x > 80 } }];
+      }
+      return [{ result: { ok: false } }];
+    },
+  });
+  const result = JSON.parse(await frameClick(7, { frameId: 0, selector: "#apply", verify_ms: 40 }));
   assert.equal(result.x, 51);
-  assert.ok(cdpCalls.some(c => c.method === "Input.dispatchMouseEvent" && c.params.x === 51));
+  assert.equal(result.delivered, "input");
+  assert.ok(cdpCalls.some((c) => c.method === "Input.dispatchMouseEvent" && c.params.x === 51));
   fullyCovered = true;
-  await assert.rejects(frameClick(7, { frameId: 0, selector: "#apply" }), { directCode: "occluded_by_stop_control" });
+  docCall = 0;
+  await assert.rejects(frameClick(7, { frameId: 0, selector: "#apply", verify_ms: 40 }), { directCode: "occluded_by_stop_control" });
+});
+
+test("frameClick falls back to dom_click (including <option>) when CDP drops in hidden tab and rejects disabled buttons", async () => {
+  const dom = new JSDOM(`
+    <a id="apply" href="#applied">Apply</a>
+    <select id="role"><option value="a">A</option><option id="opt-b" value="b">B</option></select>
+    <button id="dead" disabled>Disabled</button>
+  `);
+  for (const el of dom.window.document.querySelectorAll("a, option, button")) {
+    el.scrollIntoView = () => {};
+    el.getBoundingClientRect = () => ({ left: 10, top: 10, width: 100, height: 30 });
+  }
+  let applyClicks = 0;
+  dom.window.document.getElementById("apply").addEventListener("click", (e) => { e.preventDefault(); applyClicks++; });
+  const selectEvents = [];
+  const selectEl = dom.window.document.getElementById("role");
+  selectEl.addEventListener("input", () => selectEvents.push(`input:${selectEl.value}`));
+  selectEl.addEventListener("change", () => selectEvents.push(`change:${selectEl.value}`));
+
+  // Mock sendCommand drops all mouse events (simulating a hidden tab that never delivered Input.*).
+  setupEnv({
+    tab: { id: 7, active: false, status: "complete", url: "https://jobs.example/apply", title: "Apply" },
+    executeScript: async ({ target, func, args, files }) => {
+      if (files) return [];
+      if (!target.documentIds) return [{ result: { ok: false } }];
+      const globals = {
+        document: dom.window.document,
+        Event: dom.window.Event,
+        HTMLSelectElement: dom.window.HTMLSelectElement,
+      };
+      const prev = {};
+      for (const [k, v] of Object.entries(globals)) { prev[k] = globalThis[k]; globalThis[k] = v; }
+      try {
+        return [{ result: await func(...(args || [])) }];
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete globalThis[k];
+          else globalThis[k] = v;
+        }
+      }
+    },
+  });
+
+  const rLink = JSON.parse(await frameClick(7, { frameId: 0, selector: "#apply", verify_ms: 30 }));
+  assert.equal(rLink.ok, true);
+  assert.equal(rLink.delivered, "dom_click");
+  assert.equal(applyClicks, 1);
+
+  const rOpt = JSON.parse(await frameClick(7, { frameId: 0, selector: "#opt-b", verify_ms: 30 }));
+  assert.equal(rOpt.ok, true);
+  assert.equal(rOpt.delivered, "dom_click");
+  assert.equal(selectEl.value, "b");
+  assert.deepEqual(selectEvents, ["input:b", "change:b"]);
+
+  await assert.rejects(
+    frameClick(7, { frameId: 0, selector: "#dead", verify_ms: 30 }),
+    { directCode: "input_not_delivered" },
+  );
+});
+
+test("frameType wakes inactive tab, falls back to native setter when insertText drops, and rejects disabled inputs", async () => {
+  const dom = new JSDOM(`<input id="city" value="" /><input id="locked" value="fixed" disabled />`);
+  for (const el of dom.window.document.querySelectorAll("input")) {
+    el.scrollIntoView = () => {};
+    el.getBoundingClientRect = () => ({ left: 10, top: 10, width: 150, height: 30 });
+  }
+  const city = dom.window.document.getElementById("city");
+  const events = [];
+  city.addEventListener("input", () => events.push(`input:${city.value}`));
+  city.addEventListener("change", () => events.push(`change:${city.value}`));
+  city.addEventListener("keydown", (e) => events.push(`key:${e.key}`));
+
+  const { cdpCalls } = setupEnv({
+    tab: { id: 7, active: false, status: "complete", url: "https://jobs.example/apply", title: "Apply" },
+    executeScript: async ({ target, func, args, files }) => {
+      if (files) return [];
+      if (!target.documentIds) return [{ result: { ok: false } }];
+      const globals = {
+        document: dom.window.document,
+        Event: dom.window.Event,
+        KeyboardEvent: dom.window.KeyboardEvent,
+        HTMLInputElement: dom.window.HTMLInputElement,
+        HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+      };
+      const prev = {};
+      for (const [k, v] of Object.entries(globals)) { prev[k] = globalThis[k]; globalThis[k] = v; }
+      try {
+        return [{ result: await func(...(args || [])) }];
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete globalThis[k];
+          else globalThis[k] = v;
+        }
+      }
+    },
+  });
+
+  const out = JSON.parse(await frameType(7, { frameId: 0, selector: "#city", text: "Helsinki", keys: ["Enter"] }));
+  assert.equal(out.ok, true);
+  assert.equal(out.delivered, "dom_set_value");
+  assert.equal(city.value, "Helsinki");
+  assert.ok(events.includes("input:Helsinki"));
+  assert.ok(events.includes("change:Helsinki"));
+  assert.ok(events.includes("key:Enter"));
+  assert.deepEqual(
+    cdpCalls.filter((c) => c.method === "Emulation.setFocusEmulationEnabled").map((c) => c.params.enabled),
+    [true, false],
+  );
+
+  await assert.rejects(
+    frameType(7, { frameId: 0, selector: "#locked", text: "Nope" }),
+    { directCode: "input_not_delivered" },
+  );
+  await assert.rejects(
+    frameSetValue(7, { frameId: 0, selector: "#locked", value: "Nope" }),
+    { directCode: "input_not_delivered" },
+  );
 });

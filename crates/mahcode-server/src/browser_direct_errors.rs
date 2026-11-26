@@ -86,6 +86,7 @@ pub(crate) fn map_direct_extension_error(
         "invalid_element" => (StatusCode::BAD_REQUEST, "invalid_element"),
         "upload_path_denied" => (StatusCode::FORBIDDEN, "upload_path_denied"),
         "occluded_by_stop_control" => (StatusCode::CONFLICT, "occluded_by_stop_control"),
+        "input_not_delivered" => (StatusCode::CONFLICT, "input_not_delivered"),
         "blank_capture" => (StatusCode::BAD_GATEWAY, "blank_capture"),
         "timeout" => (StatusCode::GATEWAY_TIMEOUT, "timeout"),
         _ => return None,
