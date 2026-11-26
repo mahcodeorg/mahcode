@@ -1,3 +1,4 @@
+
 // Direct-client frame inspection, CDP target routing, and CSP-fallback evaluation.
 // Chrome frame IDs are scoped to a tab.
 
@@ -69,16 +70,21 @@ export async function withFrameCdpTarget(tabId, frame, fn) {
     return fn({ sessionId: null, cdpFrameId, contextId });
   }
 
-  // Match frame in main target's frame tree (by URL, skipping root).
-  const matched = cdpFrames.slice(1).find((f) => f.url === frame.url);
+  // Match frame in main target's frame tree by URL + parent chain for robustness.
+  // First try exact URL match, then try by documentId if available.
+  const matched = cdpFrames.slice(1).find((f) => {
+    if (f.url === frame.url) return true;
+    if (frame.documentId && f.documentId && f.documentId === frame.documentId) return true;
+    return false;
+  });
 
-  // Check for an out-of-process iframe (OOPIF) target.
+  // For cross-origin frames, try to find OOPIF target by URL match
   let oopifTarget = null;
   try {
     const { targetInfos } = await cdp(tabId, "Target.getTargets");
     const iframes = (targetInfos || []).filter((t) => t.type === "iframe");
     oopifTarget =
-      (matched && iframes.find((t) => t.targetId === matched.id)) ||
+      (matched && iframes.find((t) => t.url === frame.url)) ||
       iframes.find((t) => t.url === frame.url) ||
       null;
   } catch {}

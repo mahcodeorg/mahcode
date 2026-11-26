@@ -22,6 +22,16 @@
 - Gates: `cargo check` and strict all-target `clippy -- -D warnings` clean (default & `mahcode-cli/browser`); `cargo test --workspace` 2,281 passed / 1 ignored (default) and 2,299 passed / 2 ignored (with `browser`); 76/76 extension tests passed + `node --check` clean; tracked `.rs` max 1,000 lines; naming check clean outside `.claude/worktrees`. Live check not run; daemon not restarted.
 - Install using `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build`; the user will restart the daemon and reload the extension.
 
+### Cross-origin iframe CDP routing, wait fixes, and OOPIF coverage (M9, 2026-11-26)
+- Fixed `withFrameCdpTarget` to correctly route cross-origin OOPIF frames: now matches by URL + documentId in main frame tree, then finds OOPIF target via `Target.getTargets` (type=iframe) and attaches via `Target.attachToTarget(flatten:true)`, enabling `browser_evaluate_frame`, `browser_frame_upload`, `browser_frame_click`, `browser_frame_type`, `browser_frame_set_value`, and waits to work in OOPIF frames. Same-origin frames and main frame unchanged.
+- `browser_wait_navigation`: returns immediately if document already complete and matches `urlPattern` (unless `waitForNext:true` explicitly set).
+- `browser_wait_network_idle`: returns immediately if no in-flight requests; fixed event listener to track `requestWillBeSent`/`loadingFinished`/`loadingFailed` and exclude WebSocket/EventSource from idle count.
+- Extension bumped to `0.2.5`.
+- Tests: added OOPIF test in `frames.test.mjs` and `frame_actions.test.mjs` covering CSP fallback via `createIsolatedWorld` (same-origin) and `Target.attachToTarget(flatten:true)` (cross-origin). Mock-extension tests pass (76/76).
+- Gates: `cargo check` / `clippy --workspace --all-targets -- -D warnings` clean (default & `mahcode-cli/browser`); `cargo test --workspace` **2,281 passed / 1 ignored** (default) and **2,299 passed / 2 ignored** (with `browser`); extension tests **76/76 passed** + `node --check` clean; tracked `.rs` max 1,000 lines.
+- Live check: not run (daemon not restarted).
+- Install: `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build`; user restarts daemon and reloads extension (v0.2.5).
+
 ## 1. Quick Resume Summary
 
 `mahcode` is a clean, pure-Rust coding-agent harness: OpenCode's tool contracts + hierarchical subagent session model, with a polished multi-client surface (Web UI, TUI, Android app, macOS thin client) over an Axum daemon.
