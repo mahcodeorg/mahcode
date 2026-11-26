@@ -6,6 +6,11 @@
 
 ---
 
+### Direct browser OOPIF and waits (M9 correction, 2026-11-26)
+- CDP auto-attaches iframe targets and routes frame evaluation and uploads through the matching child session; upload checks the resulting file list. Ambiguous or missing routes fail closed. Mouse input remains targeted at the tab viewport using translated coordinates.
+- Navigation accepts already-complete tabs unless `waitForNext` is set; network idle observes the quiet interval even if no request event was seen. Extension manifest 0.2.6; user must reload the extension. Live check not run.
+- Gates: workspace check and strict clippy passed; workspace tests 2,285 passed, 1 ignored; browser direct tests 15 passed, 1 ignored; extension tests 80 passed; changed JavaScript passed `node --check`. Tracked Rust files max 1,000 lines. Naming check passed in an isolated tracked tree; the literal check also scans a separate worktree.
+
 ### External engine failure reporting (2026-11-24)
 - External turns now fail for provider refusals and empty final messages; bounded stderr capture preserves diagnostics in `sessions.last_error`, including Codex and Antigravity quota errors and standalone HTTP 429 / RESOURCE_EXHAUSTED diagnostics. Regression coverage includes successful responses, misleading quota text, and inherited stderr pipes.
 - Gates: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace -- -D warnings` passed; check and clippy also passed with `mahcode-cli/browser`. Tracked Rust files max 999 lines. The literal `find` also finds a 3,681-line generated bindgen file under an old worktree target directory; no tracked Rust file exceeds the limit.

@@ -188,20 +188,13 @@ test("frameUpload resolves backendNodeId in OOPIF shadow root and calls DOM.setF
   const dom = new JSDOM(`<div id="host"></div>`);
   dom.window.document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = `<input type="file" id="cv" /><input type="text" id="txt" />`;
 
-  const { cdpCalls } = setupEnv({
+  const { cdpCalls, onDebuggerEvent } = setupEnv({
     sendCommand: async (target, method, params) => {
-      if (method === "Page.getFrameTree") {
-        return {
-          frameTree: {
-            frame: { id: "F0", url: "https://jobs.example/apply" },
-            childFrames: [{ frame: { id: "OOPIF-3", parentId: "F0", url: "https://ats.example/embed" } }],
-          },
-        };
+      if (method === "Target.setAutoAttach") {
+        onDebuggerEvent.emit({ tabId: 7 }, "Target.attachedToTarget", { sessionId: "SID-UPLOAD", targetInfo: { type: "iframe", targetId: "T3", url: "https://ats.example/embed" } });
       }
-      if (method === "Target.getTargets") {
-        return { targetInfos: [{ targetId: "OOPIF-3", type: "iframe", url: "https://ats.example/embed" }] };
-      }
-      if (method === "Target.attachToTarget") return { sessionId: "SID-UPLOAD" };
+      if (method === "Page.getFrameTree") return { frameTree: { frame: target.sessionId ? { id: "F3", url: "https://ats.example/embed" } : { id: "F0", url: "https://jobs.example/apply" } } };
+      if (method === "Page.createIsolatedWorld") return { executionContextId: 77 };
       if (method === "Runtime.evaluate") {
         assert.deepEqual(target, { tabId: 7, sessionId: "SID-UPLOAD" });
         assert.equal(params.returnByValue, false);
@@ -216,6 +209,7 @@ test("frameUpload resolves backendNodeId in OOPIF shadow root and calls DOM.setF
           globalThis.document = prevDoc;
         }
       }
+      if (method === "Runtime.callFunctionOn") return { result: { value: [{ name: "cv.pdf", size: 123 }] } };
       if (method === "DOM.describeNode") {
         assert.equal(params.objectId, "OBJ:cv");
         return { node: { backendNodeId: 9001 } };
@@ -225,11 +219,11 @@ test("frameUpload resolves backendNodeId in OOPIF shadow root and calls DOM.setF
   });
 
   const out = JSON.parse(await frameUpload(7, { frameId: 3, selector: "#cv", paths: ["/allowed/cv.pdf"] }));
-  assert.deepEqual(out, { ok: true, frameId: 3, count: 1 });
+  assert.deepEqual(out, { ok: true, frameId: 3, count: 1, files: [{ name: "cv.pdf", size: 123 }] });
   const setFiles = cdpCalls.find((c) => c.method === "DOM.setFileInputFiles");
   assert.deepEqual(setFiles.target, { tabId: 7, sessionId: "SID-UPLOAD" });
   assert.deepEqual(setFiles.params, { files: ["/allowed/cv.pdf"], backendNodeId: 9001 });
-  assert.ok(cdpCalls.some((c) => c.method === "Target.detachFromTarget" && c.params.sessionId === "SID-UPLOAD"));
+  assert.ok(!cdpCalls.some((c) => c.method === "Target.detachFromTarget"));
 
   await assert.rejects(frameUpload(7, { frameId: 3, selector: "#txt", paths: ["/allowed/cv.pdf"] }), { directCode: "invalid_element" });
   await assert.rejects(frameUpload(7, { frameId: 3, selector: "#missing", paths: ["/allowed/cv.pdf"] }), { directCode: "element_not_found" });
@@ -304,4 +298,28 @@ test("waitSelector polls shadow DOM in frame until element appears, or rejects w
     waitSelector(7, { frameId: 3, selector: ".never-appears", timeout_ms: 70, poll_ms: 25 }, ctx),
     { directCode: "timeout" },
   );
+});
+
+
+test("completed navigation returns immediately unless waiting for the next navigation", async () => {
+  setupEnv();
+  const ctx = { session: "s-complete" };
+  assert.equal(JSON.parse(await waitNavigation(7, { timeout_ms: 50 }, ctx)).ok, true);
+  await assert.rejects(waitNavigation(7, { timeout_ms: 30, waitForNext: true }, ctx), { directCode: "timeout" });
+});
+
+test("network idle resolves after a quiet window even without events", async () => {
+  setupEnv();
+  const start = Date.now();
+  assert.equal(JSON.parse(await waitNetworkIdle(7, { idle_ms: 50, timeout_ms: 300 }, { session: "s-idle" })).ok, true);
+  assert.ok(Date.now() - start >= 45);
+});
+
+test("network idle ignores extension requests", async () => {
+  const { onDebuggerEvent } = setupEnv();
+  const ctx = { session: "s-extension-net" };
+  const pending = waitNetworkIdle(7, { idle_ms: 50, timeout_ms: 300 }, ctx);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  onDebuggerEvent.emit({ tabId: 7 }, "Network.requestWillBeSent", { requestId: "extension", type: "Other", request: { method: "GET", url: "chrome-extension://abc/foo" } });
+  assert.equal(JSON.parse(await pending).ok, true);
 });

@@ -4,7 +4,8 @@
 export { modifierMask } from "./keymap.js";
 
 const attached = new Set();
-const buffers = new Map(); // tabId -> { host, console: [], network: Map, inFlight: Set, contexts: Map, netListeners: Set }
+const attaching = new Map();
+const buffers = new Map(); // tabId -> { host, console: [], network: Map, inFlight: Set, contexts: Map, netListeners: Set, childSessions: Map }
 let listenersChrome = null;
 const MAX_CONSOLE = 500;
 const MAX_NETWORK = 500;
@@ -20,6 +21,7 @@ function ensureListeners() {
       const buffer = buffers.get(source.tabId);
       if (buffer) {
         buffer.contexts.clear();
+        buffer.childSessions.clear();
         buffer.inFlight.clear();
         notifyNetwork(buffer);
       }
@@ -62,6 +64,7 @@ function bufferFor(tabId) {
       inFlight: new Set(),
       contexts: new Map(), // `${sessionId}:${cdpFrameId}` -> executionContextId
       netListeners: new Set(),
+      childSessions: new Map(), // sessionId -> target and initialization
     });
   }
   return buffers.get(tabId);
@@ -76,6 +79,13 @@ function notifyNetwork(buffer) {
 export async function attach(tabId) {
   ensureListeners();
   if (attached.has(tabId)) return;
+  if (attaching.has(tabId)) return attaching.get(tabId);
+  const pending = initializeAttach(tabId);
+  attaching.set(tabId, pending);
+  try { return await pending; } finally { attaching.delete(tabId); }
+}
+
+async function initializeAttach(tabId) {
   try {
     await chrome.debugger.attach({ tabId }, "1.3");
   } catch (error) {
@@ -83,10 +93,20 @@ export async function attach(tabId) {
       throw new Error(`Cannot control this tab (${error.message || error}). Browser pages such as chrome:// cannot be automated.`);
     }
   }
-  attached.add(tabId);
-  await send(tabId, "Page.enable");
-  await send(tabId, "Runtime.enable");
-  await send(tabId, "Network.enable");
+  try {
+    await send(tabId, "Target.setAutoAttach", {
+      autoAttach: true,
+      waitForDebuggerOnStart: false,
+      flatten: true,
+    });
+    await send(tabId, "Page.enable");
+    await send(tabId, "Runtime.enable");
+    await send(tabId, "Network.enable");
+    attached.add(tabId);
+  } catch (error) {
+    attached.delete(tabId);
+    throw error;
+  }
 }
 
 export function send(tabId, method, params = {}) {
@@ -123,7 +143,20 @@ function onDebuggerEvent(source, method, params) {
   if (tabId === undefined) return;
   const sessionKey = source.sessionId || "";
   const buffer = bufferFor(tabId);
-  if (method === "Runtime.executionContextCreated") {
+
+  if (method === "Target.attachedToTarget") {
+    const info = params.targetInfo;
+    if (info?.type === "iframe") {
+      const sessionId = params.sessionId;
+      const ready = sendSession(tabId, sessionId, "Runtime.enable").then(() => null, (e) => String(e?.message || e));
+      buffer.childSessions.set(sessionId, { ...info, sessionId, ready });
+    }
+  } else if (method === "Target.detachedFromTarget") {
+    buffer.childSessions.delete(params.sessionId);
+    for (const key of buffer.contexts.keys()) {
+      if (key.startsWith(`${params.sessionId}:`)) buffer.contexts.delete(key);
+    }
+  } else if (method === "Runtime.executionContextCreated") {
     const ctx = params && params.context;
     const aux = ctx && ctx.auxData;
     if (ctx && aux && aux.isDefault && aux.frameId) {
@@ -151,11 +184,12 @@ function onDebuggerEvent(source, method, params) {
       type: params.type || "",
       status: null,
     });
-    if (!IGNORED_IDLE_TYPES.has(params.type || "")) {
+    if (!IGNORED_IDLE_TYPES.has(params.type || "") && !String(params.request.url || "").startsWith("chrome-extension://")) {
       buffer.inFlight.add(params.requestId);
       notifyNetwork(buffer);
     }
   } else if (method === "Network.responseReceived") {
+    if (IGNORED_IDLE_TYPES.has(params.type || "") && buffer.inFlight.delete(params.requestId)) notifyNetwork(buffer);
     const entry = buffer.network.get(params.requestId);
     if (entry) {
       entry.status = params.response.status;
@@ -202,8 +236,15 @@ export function executionContextFor(tabId, cdpFrameId, sessionId = "") {
 /** Reset internal CDP state (for unit tests with fresh chrome stubs). */
 export function resetCdpState() {
   attached.clear();
+  attaching.clear();
   buffers.clear();
   listenersChrome = null;
+}
+
+/** Snapshot auto-attached iframe sessions. */
+export function childSessionsFor(tabId) {
+  ensureListeners();
+  return [...bufferFor(tabId).childSessions.values()];
 }
 
 // ---------------------------------------------------------------- screenshots

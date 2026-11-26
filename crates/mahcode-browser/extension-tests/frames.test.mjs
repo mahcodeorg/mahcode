@@ -7,6 +7,7 @@ import { listFrames, evaluateFrame } from "../extension/lib/frames.js";
 function setup({ sendCommand } = {}) {
   resetCdpState();
   const noop = { addListener() {}, removeListener() {} };
+  let eventListener;
   const frames = [
     { frameId: 0, parentFrameId: -1, documentId: "doc0", url: "https://jobs.example/apply" },
     { frameId: 3, parentFrameId: 0, documentId: "doc3", url: "https://forms.example/form" },
@@ -18,7 +19,7 @@ function setup({ sendCommand } = {}) {
       attach: async () => {},
       sendCommand: sendCommand || (async () => ({})),
       onDetach: noop,
-      onEvent: noop,
+      onEvent: { addListener(fn) { eventListener = fn; } },
     },
     scripting: {
       executeScript: async ({ target, func, args, world }) => {
@@ -28,6 +29,7 @@ function setup({ sendCommand } = {}) {
       },
     },
   };
+  chrome.debugger.emit = (...args) => eventListener(...args);
   return frames;
 }
 
@@ -113,21 +115,11 @@ test("CSP EvalError triggers CDP fallback for cross-origin OOPIF via flattened s
   setup({
     sendCommand: async (target, method, params) => {
       cdpCalls.push({ target, method, params });
-      if (method === "Page.getFrameTree") {
-        return {
-          frameTree: {
-            frame: { id: "F0", url: "https://jobs.example/apply" },
-            childFrames: [{ frame: { id: "OOPIF-TARGET-3", parentId: "F0", url: "https://forms.example/form" } }],
-          },
-        };
+      if (method === "Target.setAutoAttach") {
+        chrome.debugger.emit({ tabId: 7 }, "Target.attachedToTarget", { sessionId: "SID-3", targetInfo: { type: "iframe", targetId: "T3", url: "https://forms.example/form" } });
       }
-      if (method === "Target.getTargets") {
-        return { targetInfos: [{ targetId: "OOPIF-TARGET-3", type: "iframe", url: "https://forms.example/form" }] };
-      }
-      if (method === "Target.attachToTarget") {
-        assert.deepEqual(params, { targetId: "OOPIF-TARGET-3", flatten: true });
-        return { sessionId: "SID-3" };
-      }
+      if (method === "Page.getFrameTree") return { frameTree: { frame: target.sessionId ? { id: "F3", url: "https://forms.example/form" } : { id: "F0", url: "https://jobs.example/apply" } } };
+      if (method === "Page.createIsolatedWorld") return { executionContextId: 77 };
       if (method === "Runtime.evaluate") {
         assert.deepEqual(target, { tabId: 7, sessionId: "SID-3" });
         assert.equal(params.returnByValue, true);
@@ -143,8 +135,9 @@ test("CSP EvalError triggers CDP fallback for cross-origin OOPIF via flattened s
 
   const out = await evaluateFrame(7, { frameId: 3, expression: "document.title" });
   assert.equal(out, '"from-oopif"');
-  assert.ok(cdpCalls.some((c) => c.method === "Target.attachToTarget"));
-  assert.ok(cdpCalls.some((c) => c.method === "Target.detachFromTarget" && c.params.sessionId === "SID-3"));
+  assert.ok(cdpCalls.some((c) => c.method === "Target.setAutoAttach"));
+  assert.ok(cdpCalls.some((c) => c.method === "Runtime.enable" && c.target.sessionId === "SID-3"));
+  assert.ok(!cdpCalls.some((c) => c.method === "Target.detachFromTarget"));
 });
 
 test("CSP CDP fallback enforces 256 KiB cap and structured eval_error", async () => {
@@ -170,6 +163,7 @@ test("CSP CDP fallback enforces 256 KiB cap and structured eval_error", async ()
 test("frame ops refuse tabs outside the session group before inspecting frames", async () => {
   let queried = false;
   const noop = { addListener() {}, removeListener() {} };
+  let eventListener;
   globalThis.chrome = {
     storage: { session: { get: async () => ({ "mahcode-groups": { session: { groupId: 5, windowId: 7 } } }) } },
     tabGroups: { get: async () => ({ id: 5 }) },
@@ -195,4 +189,12 @@ test("frame ops refuse tabs outside the session group before inspecting frames",
     );
   }
   assert.equal(queried, false);
+});
+
+test("missing auto-attached target reports the routing cause", async () => {
+  setup({ sendCommand: async (_target, method) => method === "Page.getFrameTree"
+    ? { frameTree: { frame: { id: "F0", url: "https://jobs.example/apply" } } } : {} });
+  chrome.scripting.executeScript = async () => [{ result: { cspBlocked: true } }];
+  await assert.rejects(evaluateFrame(7, { frameId: 3, expression: "1" }),
+    { directCode: "frame_detached", message: /no matching child target/ });
 });

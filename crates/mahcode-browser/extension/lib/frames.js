@@ -2,7 +2,7 @@
 // Direct-client frame inspection, CDP target routing, and CSP-fallback evaluation.
 // Chrome frame IDs are scoped to a tab.
 
-import { attach, cdp, executionContextFor, sendSession } from "./cdp.js";
+import { attach, cdp, executionContextFor, sendSession, childSessionsFor } from "./cdp.js";
 
 export const MAX_RESULT_BYTES = 256 * 1024;
 
@@ -56,67 +56,57 @@ function flattenFrameTree(node, out = []) {
  * Resolve a webNavigation frame to a CDP execution target:
  * - main frame: `{ sessionId: null, cdpFrameId, contextId }`
  * - same-origin subframe: `{ sessionId: null, cdpFrameId, contextId }` (using existing default context or Page.createIsolatedWorld)
- * - cross-origin OOPIF: `{ sessionId, cdpFrameId, contextId: null, detach }` via Target.attachToTarget(flatten: true)
+ * - cross-origin OOPIF: `{ sessionId, cdpFrameId, contextId: null, detach }` via auto-attached Target.attachedToTarget
  */
 export async function withFrameCdpTarget(tabId, frame, fn) {
   await attach(tabId);
-  const { frameTree } = await cdp(tabId, "Page.getFrameTree");
-  const cdpFrames = flattenFrameTree(frameTree);
-  const mainCdpFrame = cdpFrames[0];
-
-  if (frame.frameId === 0) {
-    const cdpFrameId = mainCdpFrame?.id || null;
-    const contextId = cdpFrameId ? executionContextFor(tabId, cdpFrameId, "") : null;
-    return fn({ sessionId: null, cdpFrameId, contextId });
-  }
-
-  // Match frame in main target's frame tree by URL + parent chain for robustness.
-  // First try exact URL match, then try by documentId if available.
-  const matched = cdpFrames.slice(1).find((f) => {
-    if (f.url === frame.url) return true;
-    if (frame.documentId && f.documentId && f.documentId === frame.documentId) return true;
-    return false;
-  });
-
-  // For cross-origin frames, try to find OOPIF target by URL match
-  let oopifTarget = null;
+  let mainFrames;
   try {
-    const { targetInfos } = await cdp(tabId, "Target.getTargets");
-    const iframes = (targetInfos || []).filter((t) => t.type === "iframe");
-    oopifTarget =
-      (matched && iframes.find((t) => t.url === frame.url)) ||
-      iframes.find((t) => t.url === frame.url) ||
-      null;
-  } catch {}
-
-  if (oopifTarget) {
-    const { sessionId } = await cdp(tabId, "Target.attachToTarget", {
-      targetId: oopifTarget.targetId,
-      flatten: true,
-    });
+    const { frameTree } = await cdp(tabId, "Page.getFrameTree");
+    mainFrames = flattenFrameTree(frameTree);
+  } catch (error) {
+    throw fail("frame_detached", `Cannot inspect CDP frame tree: ${error?.message || error}`);
+  }
+  if (frame.frameId === 0) {
+    const id = mainFrames[0]?.id;
+    if (!id) throw fail("frame_detached", "Main CDP frame is unavailable.");
+    return fn({ sessionId: null, cdpFrameId: id, contextId: executionContextFor(tabId, id) });
+  }
+  const candidates = [];
+  const errors = [];
+  for (const child of childSessionsFor(tabId)) {
+    const error = await child.ready;
+    if (error) { errors.push(`Runtime.enable: ${error}`); continue; }
     try {
-      await sendSession(tabId, sessionId, "Runtime.enable").catch(() => {});
-      return await fn({ sessionId, cdpFrameId: oopifTarget.targetId, contextId: null });
-    } finally {
-      await cdp(tabId, "Target.detachFromTarget", { sessionId }).catch(() => {});
+      const { frameTree } = await sendSession(tabId, child.sessionId, "Page.getFrameTree");
+      for (const cdpFrame of flattenFrameTree(frameTree)) {
+        if (cdpFrame.url === frame.url) candidates.push({ sessionId: child.sessionId, cdpFrame });
+      }
+    } catch (error) { errors.push(String(error?.message || error)); }
+  }
+  if (!candidates.length) {
+    for (const cdpFrame of mainFrames.slice(1)) {
+      if (cdpFrame.url === frame.url) candidates.push({ sessionId: null, cdpFrame });
     }
   }
-
-  if (!matched) {
-    throw fail("frame_detached", `Frame ${frame.frameId} is not present in the CDP frame tree.`);
+  if (candidates.length !== 1) {
+    throw fail("frame_detached", `Frame ${frame.frameId}: ${candidates.length ? "ambiguous CDP frame URL" : "no matching child target or main frame"}${errors.length ? `; CDP: ${errors.join("; ")}` : ""}.`);
   }
-
-  let contextId = executionContextFor(tabId, matched.id, "");
+  const { sessionId, cdpFrame } = candidates[0];
+  let contextId = executionContextFor(tabId, cdpFrame.id, sessionId);
   if (contextId === null) {
-    const world = await cdp(tabId, "Page.createIsolatedWorld", {
-      frameId: matched.id,
-      worldName: "mahcode-direct-eval",
-      grantUniveralAccess: false,
-    });
-    contextId = world.executionContextId;
+    try {
+      const world = await sendSession(tabId, sessionId, "Page.createIsolatedWorld", {
+        frameId: cdpFrame.id, worldName: "mahcode-direct-eval", grantUniveralAccess: false,
+      });
+      contextId = world.executionContextId;
+    } catch (error) {
+      throw fail("frame_detached", `Frame ${frame.frameId} CDP context: ${error?.message || error}`);
+    }
   }
-  return fn({ sessionId: null, cdpFrameId: matched.id, contextId });
+  return fn({ sessionId, cdpFrameId: cdpFrame.id, contextId });
 }
+
 
 function isCspEvalFailure(error) {
   if (!error) return false;

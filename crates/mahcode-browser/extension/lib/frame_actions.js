@@ -362,7 +362,14 @@ export async function frameUpload(tabId, args) {
         files: args.paths,
         backendNodeId: node.backendNodeId,
       });
-      return JSON.stringify({ ok: true, frameId: args.frameId, count: args.paths.length });
+      const check = await sendSession(tabId, sessionId, "Runtime.callFunctionOn", {
+        objectId, functionDeclaration: "function() { return Array.from(this.files, f => ({name: f.name, size: f.size})); }", returnByValue: true,
+      });
+      const files = check.result?.value;
+      if (!Array.isArray(files) || files.length !== args.paths.length) {
+        throw fail("eval_error", "File input did not receive the requested files.");
+      }
+      return JSON.stringify({ ok: true, frameId: args.frameId, count: files.length, files });
     } finally {
       await sendSession(tabId, sessionId, "Runtime.releaseObject", { objectId }).catch(() => {});
     }
@@ -381,10 +388,10 @@ export async function waitNavigation(tabId, args, ctx) {
   const timeoutMs = clampTimeout(args.timeout_ms, 15_000);
   const urlPattern = typeof args.urlPattern === "string" && args.urlPattern ? args.urlPattern : null;
   const current = await chrome.tabs.get(tabId);
-  if (urlPattern && current.status === "complete" && (current.url || "").includes(urlPattern)) {
+  if (!args.waitForNext && current.status === "complete" && (!urlPattern || (current.url || "").includes(urlPattern))) {
     return JSON.stringify({ ok: true, tabId, url: current.url || "", title: current.title || "" });
   }
-  let sawLoading = current.status === "loading";
+  let sawLoading = !args.waitForNext && current.status === "loading";
   const stop = whenStopped(ctx.session);
   return new Promise((resolve, reject) => {
     let done = false;
@@ -409,6 +416,7 @@ export async function waitNavigation(tabId, args, ctx) {
       if (done || id !== tabId) return;
       if (info.status === "loading") sawLoading = true;
       if (info.status === "complete") {
+        if (args.waitForNext && !sawLoading) return;
         const url = (tab && tab.url) || info.url || "";
         if (urlPattern) {
           if (url.includes(urlPattern)) finish();
@@ -419,7 +427,7 @@ export async function waitNavigation(tabId, args, ctx) {
     };
     const onCompleted = (details) => {
       if (done || details.tabId !== tabId || details.frameId !== 0) return;
-      if (!urlPattern || (details.url || "").includes(urlPattern)) finish();
+      if ((!args.waitForNext || sawLoading) && (!urlPattern || (details.url || "").includes(urlPattern))) finish();
     };
     const timer = setTimeout(() => {
       if (done) return;
@@ -475,9 +483,10 @@ export async function waitNetworkIdle(tabId, args, ctx) {
       cleanup();
       reject(new Error("stopped by user"));
     });
-    check();
+    check(); // Initial check
   });
 }
+
 
 /** Wait for `selector` (piercing open shadow roots) to appear in `frameId`. */
 export async function waitSelector(tabId, args, ctx) {
