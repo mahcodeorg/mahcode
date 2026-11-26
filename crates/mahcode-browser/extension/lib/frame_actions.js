@@ -6,7 +6,7 @@ import { attach, cdp, inFlightCount, insertText, modifierMask, mouseClick, sendS
 import { whenStopped } from "./control.js";
 import { fail, inventory, resolveFrame, withFrameCdpTarget } from "./frames.js";
 import { pressKeys } from "./keys.js";
-import { assertNotOverlay } from "./page.js";
+import { assertNotOverlay, overlayHit } from "./page.js";
 import { withInput } from "./control.js";
 
 /**
@@ -178,16 +178,27 @@ export async function locateInFrame(tabId, frameId, selector, expectedDocumentId
   if (!hit || hit.notFound) throw fail("element_not_found", `Selector "${selector}" not found in frame ${frameId}.`);
   if (hit.error) throw fail("eval_error", hit.error);
   if (hit.notVisible) throw fail("element_not_visible", `Selector "${selector}" has zero size in frame ${frameId}.`);
-  return { x: offsetX + hit.x, y: offsetY + hit.y, frame };
+  return { x: offsetX + hit.x, y: offsetY + hit.y, width: hit.width, height: hit.height, frame };
 }
 
 /** Real CDP mouse click on an element inside `frameId` (piercing open shadow roots). */
 export async function frameClick(tabId, args) {
-  const { x, y } = await locateInFrame(tabId, args.frameId, args.selector, args.expectedDocumentId);
+  const hit = await locateInFrame(tabId, args.frameId, args.selector, args.expectedDocumentId);
+  const points = [[hit.x, hit.y]];
+  const halfWidth = Math.max(0, hit.width / 2 - Math.min(1, hit.width / 4));
+  const halfHeight = Math.max(0, hit.height / 2 - Math.min(1, hit.height / 4));
+  for (const dx of [-halfWidth, halfWidth]) for (const dy of [-halfHeight, halfHeight]) {
+    points.push([hit.x + dx, hit.y + dy]);
+  }
+  let point = null;
+  for (const candidate of points) {
+    if (!(await overlayHit(tabId, candidate))) { point = candidate; break; }
+  }
+  if (!point) throw fail("occluded_by_stop_control", "No tested point on the element is clear of the Stop control.");
+  const [x, y] = point;
   const button = args.button || "left";
   const clickCount = Number.isInteger(args.clickCount) && args.clickCount > 0 ? args.clickCount : 1;
   const modifiers = modifierMask(args.modifiers);
-  await assertNotOverlay(tabId, [x, y]);
   await withInput(tabId, () => mouseClick(tabId, [x, y], { button, clickCount, modifiers }));
   return JSON.stringify({ ok: true, frameId: args.frameId, x: Math.round(x), y: Math.round(y) });
 }

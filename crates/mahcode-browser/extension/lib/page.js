@@ -46,3 +46,8 @@ export async function assertNotOverlay(tabId, [x, y]) {
   } catch {}
   if (hit) throw new Error("That point is mahcode's Stop control; agents cannot click it. Pick another target.");
 }
+
+/** Test a point against the Stop overlay without altering agent guard behavior. */
+export async function overlayHit(tabId, [x, y]) {
+  return pageCall(tabId, "overlayHit", { x, y });
+}

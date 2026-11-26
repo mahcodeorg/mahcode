@@ -290,17 +290,23 @@ export async function screenshot(tabId, region) {
   }
   // Capture at device resolution, then resize in the worker: CDP ignores
   // clip.scale below the device pixel ratio on Retina screens.
-  const shot = await cdp(tabId, "Page.captureScreenshot", {
-    format: "png",
-    clip: { ...clip, scale: 1 },
-    captureBeyondViewport: false,
-  });
+  const background = !(await chrome.tabs.get(tabId)).active;
+  if (background) await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true });
+  let shot;
+  try {
+    shot = await cdp(tabId, "Page.captureScreenshot", {
+      format: "png", clip: { ...clip, scale: 1 },
+      fromSurface: true, captureBeyondViewport: background,
+    });
+  } finally {
+    if (background) await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: false });
+  }
   const width = Math.max(1, Math.round(clip.width * scale));
   const height = Math.max(1, Math.round(clip.height * scale));
-  return { data: await toJpeg(shot.data, width, height), width, height };
+  return { data: await toJpeg(shot.data, width, height, background), width, height };
 }
 
-async function toJpeg(pngBase64, width, height) {
+async function toJpeg(pngBase64, width, height, checkBlank) {
   const bytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
   const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
   const canvas = new OffscreenCanvas(width, height);
@@ -308,6 +314,18 @@ async function toJpeg(pngBase64, width, height) {
   context.imageSmoothingQuality = "high";
   context.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
+  if (checkBlank) {
+    const pixels = context.getImageData(0, 0, width, height).data;
+    const first = pixels.slice(0, 4);
+    let uniform = true;
+    for (let y = 0; y < height && uniform; y += Math.max(1, Math.floor(height / 64))) {
+      for (let x = 0; x < width; x += Math.max(1, Math.floor(width / 64))) {
+        const i = (y * width + x) * 4;
+        if (pixels[i] !== first[0] || pixels[i + 1] !== first[1] || pixels[i + 2] !== first[2] || pixels[i + 3] !== first[3]) { uniform = false; break; }
+      }
+    }
+    if (uniform) throw Object.assign(new Error("Inactive tab screenshot is uniformly blank."), { directCode: "blank_capture" });
+  }
   const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 });
   const buffer = new Uint8Array(await blob.arrayBuffer());
   let binary = "";

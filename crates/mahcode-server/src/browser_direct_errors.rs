@@ -68,7 +68,7 @@ pub(crate) fn map_direct_extension_error(
     remote: &str,
     browser_result: &BrowserResult,
 ) -> Option<DirectError> {
-    if !remote.starts_with("direct_") || !browser_result.is_error {
+    if !(remote.starts_with("direct_") || remote == "computer") || !browser_result.is_error {
         return None;
     }
     let parsed = browser_result
@@ -85,6 +85,8 @@ pub(crate) fn map_direct_extension_error(
         "element_not_visible" => (StatusCode::CONFLICT, "element_not_visible"),
         "invalid_element" => (StatusCode::BAD_REQUEST, "invalid_element"),
         "upload_path_denied" => (StatusCode::FORBIDDEN, "upload_path_denied"),
+        "occluded_by_stop_control" => (StatusCode::CONFLICT, "occluded_by_stop_control"),
+        "blank_capture" => (StatusCode::BAD_GATEWAY, "blank_capture"),
         "timeout" => (StatusCode::GATEWAY_TIMEOUT, "timeout"),
         _ => return None,
     };

@@ -339,3 +339,21 @@ test("network idle is not blocked by a cross-origin iframe document handed over 
   setTimeout(() => onDebuggerEvent.emit({ tabId: 7, sessionId: "SID-NET" }, "Network.loadingFinished", { requestId: "child-xhr" }), 30);
   assert.equal(JSON.parse(await pending).ok, true);
 });
+
+test("direct frame click chooses a point outside the Stop overlay or reports occlusion", async () => {
+  let fullyCovered = false;
+  const { cdpCalls } = setupEnv({ executeScript: async ({ target, func, args, files }) => {
+    if (files) return [];
+    if (target.documentIds) return [{ result: { x: 100, y: 100, width: 100, height: 40 } }];
+    if (args?.[0] === "overlayHit") {
+      const { x } = args[1];
+      return [{ result: { ok: fullyCovered || x > 80 } }];
+    }
+    return [{ result: { ok: false } }];
+  } });
+  const result = JSON.parse(await frameClick(7, { frameId: 0, selector: "#apply" }));
+  assert.equal(result.x, 51);
+  assert.ok(cdpCalls.some(c => c.method === "Input.dispatchMouseEvent" && c.params.x === 51));
+  fullyCovered = true;
+  await assert.rejects(frameClick(7, { frameId: 0, selector: "#apply" }), { directCode: "occluded_by_stop_control" });
+});

@@ -11,6 +11,11 @@
 - Navigation accepts already-complete tabs unless `waitForNext` is set; network idle observes the quiet interval even if no request event was seen. Extension manifest 0.2.6; user must reload the extension. Live check not run.
 - Gates: workspace check and strict clippy passed; workspace tests 2,285 passed, 1 ignored; browser direct tests 15 passed, 1 ignored; extension tests 80 passed; changed JavaScript passed `node --check`. Tracked Rust files max 1,000 lines. Naming check passed in an isolated tracked tree; the literal check also scans a separate worktree.
 
+### Direct browser click and inactive screenshots (M11, 2026-11-26)
+- Direct frame clicks test alternate points in the element to avoid the Stop overlay and return `occluded_by_stop_control` if none are available. Agent pointer guards remain in place.
+- Background `browser_computer` screenshots use CDP surface capture and temporary focus emulation without activating the tab; uniformly sampled images return `blank_capture`. Browser behavior needs a live check after extension reload. Extension version 0.2.9; Rust error mapping changed, so the daemon must be restarted by the user.
+- Gates: workspace check and strict clippy passed; workspace tests 2,285 passed, 1 ignored; browser direct tests 16 passed, 1 ignored; extension tests 83 passed; changed JavaScript passed `node --check`. The literal naming and line-count checks also scan a separate worktree and generated bindings; tracked Rust files max 1,000 lines.
+
 ### External engine failure reporting (2026-11-24)
 - External turns now fail for provider refusals and empty final messages; bounded stderr capture preserves diagnostics in `sessions.last_error`, including Codex and Antigravity quota errors and standalone HTTP 429 / RESOURCE_EXHAUSTED diagnostics. Regression coverage includes successful responses, misleading quota text, and inherited stderr pipes.
 - Gates: `cargo check --workspace`, `cargo test --workspace`, and `cargo clippy --workspace -- -D warnings` passed; check and clippy also passed with `mahcode-cli/browser`. Tracked Rust files max 999 lines. The literal `find` also finds a 3,681-line generated bindgen file under an old worktree target directory; no tracked Rust file exceeds the limit.
