@@ -140,56 +140,11 @@ pub async fn handle_mcp(action: McpAction, config: &MahcodeConfig) -> Result<(),
 }
 
 async fn handle_mcp_serve(config: &MahcodeConfig) -> Result<(), CliError> {
-    use std::io::{BufRead, Write};
     crate::handlers::ensure_daemon_running(config, std::time::Duration::from_secs(5))?;
     let host = config.server_host();
     let port = config.server_port();
     let mcp_url = format!("http://{host}:{port}/api/mcp");
-    let client = reqwest::Client::new();
-
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    let mut reader = stdin.lock();
-    let mut writer = stdout.lock();
-
-    let mut line = String::new();
-    while let Ok(n) = reader.read_line(&mut line) {
-        if n == 0 {
-            break;
-        }
-        let trimmed = line.trim();
-        if !trimmed.is_empty() {
-            let res = client
-                .post(&mcp_url)
-                .header("Content-Type", "application/json")
-                .body(trimmed.to_string())
-                .send()
-                .await;
-
-            match res {
-                Ok(resp) => {
-                    if let Ok(body) = resp.text().await {
-                        let _ = writeln!(writer, "{body}");
-                        let _ = writer.flush();
-                    }
-                }
-                Err(e) => {
-                    let err_json = serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "id": null,
-                        "error": {
-                            "code": -32603,
-                            "message": format!("failed to proxy to mahcode daemon: {e}")
-                        }
-                    });
-                    let _ = writeln!(writer, "{}", err_json);
-                    let _ = writer.flush();
-                }
-            }
-        }
-        line.clear();
-    }
-    Ok(())
+    crate::mcp_stdio::serve_stdio(mcp_url).await
 }
 
 /// Run one agent turn, or delegate to [`super::handle_tui`] when no prompt is given.

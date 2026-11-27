@@ -15,13 +15,14 @@ use mahcode_core::{MessageId, SessionId};
 use serde_json::Value;
 
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
+use crate::mcp_stream::{StreamSink, spawn_stream_listener};
 use crate::routes::AppState;
 use crate::session_launch::spawn_user_turn_with_ticket;
 use crate::session_steer::{SteerOutcome, SteerStart, begin_steer};
 use crate::turn_queue::QueuedTurn;
 
 /// Tool description shown to MCP clients.
-pub(crate) const DESCRIPTION: &str = "Send a user message or prompt to a session. If the session is idle this starts an agent turn. If the session is busy (mid-turn), the message is by default injected into the RUNNING turn: the agent sees it at its next step (after the current model response / tool calls), so corrections take effect immediately instead of being queued as a separate turn that runs afterwards. If the turn ends before it can take the message, a new turn is started with it (same message_id) so the message is never lost; a stop issued meanwhile discards it. The response's `delivery` says what happened: \"steered\" (injected into the running turn), \"started\" (new turn started) or \"queued\" (new turn waiting for another turn to release the session). Set wait=true to block until the session is idle again, or call wait_for_session afterwards; do not poll get_session_status.";
+pub(crate) const DESCRIPTION: &str = "Send a user message or prompt to a session. If the session is idle this starts an agent turn. If the session is busy (mid-turn), the message is by default injected into the RUNNING turn: the agent sees it at its next step (after the current model response / tool calls), so corrections take effect immediately instead of being queued as a separate turn that runs afterwards. If the turn ends before it can take the message, a new turn is started with it (same message_id) so the message is never lost; a stop issued meanwhile discards it. The response's `delivery` says what happened: \"steered\" (injected into the running turn), \"started\" (new turn started) or \"queued\" (new turn waiting for another turn to release the session). Set wait=true to block until the session is idle again, or call wait_for_session afterwards; do not poll get_session_status. Set stream=true with wait=true (over a streaming transport) to receive incremental notifications/session_stream updates before the final result.";
 
 /// JSON schema for the tool's arguments.
 pub(crate) fn input_schema() -> Value {
@@ -37,6 +38,8 @@ pub(crate) fn input_schema() -> Value {
                 "description": "Delivery mode. \"auto\" (default): inject into the running turn if the session is busy, else start a new turn. \"steer\": only inject into a running turn; returns an error (and sends nothing) if no turn is running. As in auto, a steer that the turn ends before taking is started as a new turn. \"queue\": always start a separate new turn, which waits for any running turn to finish first."
             },
             "wait": { "type": "boolean", "description": "Block until the agent turn finishes (idle) or asks a question, like wait_for_session (defaults to false). For a steered message this waits for the running turn that received it." },
+            "stream": { "type": "boolean", "description": "Stream incremental session events as notifications/session_stream while waiting (defaults to false; only takes effect when wait=true and the transport supports streaming)." },
+            "include_thinking": { "type": "boolean", "description": "Include model thinking_delta notifications when stream=true (defaults to false)." },
             "timeout_ms": { "type": "number", "description": "Maximum timeout in milliseconds if wait is true (defaults to 60000, max 600000)." },
             "timeout_seconds": { "type": "number", "description": "Maximum timeout in seconds if wait is true (defaults to 60, max 600)." }
         },
@@ -67,6 +70,7 @@ fn parse_mode(arguments: &serde_json::Map<String, Value>) -> Result<Mode, Method
 pub(crate) async fn handle_send_message(
     state: &AppState,
     arguments: &serde_json::Map<String, Value>,
+    stream_sink: Option<StreamSink>,
 ) -> Result<Value, MethodError> {
     let session_id_str = require_str(arguments, "session_id")?;
     let session_id = SessionId::from_str(session_id_str).map_err(|_| {
@@ -99,6 +103,14 @@ pub(crate) async fn handle_send_message(
         .get("wait")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let stream = arguments
+        .get("stream")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let include_thinking = arguments
+        .get("include_thinking")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let timeout_ms = arguments
         .get("timeout_ms")
         .and_then(Value::as_u64)
@@ -111,6 +123,17 @@ pub(crate) async fn handle_send_message(
         })
         .unwrap_or(60_000)
         .min(600_000);
+
+    // Subscribe before delivering the message so early deltas are never missed.
+    let active_stream = if wait && stream { stream_sink } else { None };
+    let stream_guard = active_stream.as_ref().map(|sink| {
+        spawn_stream_listener(
+            state.event_bus.subscribe(),
+            session_id,
+            sink.clone(),
+            include_thinking,
+        )
+    });
 
     let message_id = MessageId::new();
     let started = Instant::now();
@@ -132,13 +155,37 @@ pub(crate) async fn handle_send_message(
         }
         let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let remaining_ms = timeout_ms.saturating_sub(elapsed);
-        let mut report =
-            crate::mcp_tools::wait_session_until_idle(state, session_id, remaining_ms).await?;
-        if let Some(object) = report.as_object_mut() {
-            object.insert("message_id".into(), serde_json::json!(message_id));
-            object.insert("delivery".into(), Value::from(delivery));
+        let wait_result =
+            crate::mcp_tools::wait_session_until_idle(state, session_id, remaining_ms).await;
+        if let Some(guard) = stream_guard {
+            guard.stop().await;
         }
-        return Ok(report);
+        match wait_result {
+            Ok(mut report) => {
+                if let Some(object) = report.as_object_mut() {
+                    object.insert("message_id".into(), serde_json::json!(message_id));
+                    object.insert("delivery".into(), Value::from(delivery));
+                }
+                if let Some(sink) = active_stream {
+                    let status = report.get("status").cloned().unwrap_or(Value::Null);
+                    let error = report.get("error");
+                    let timed_out = report
+                        .get("timed_out")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    sink.emit_turn_done(session_id, &status, error, timed_out);
+                }
+                return Ok(report);
+            }
+            Err((code, message, data)) => {
+                if let Some(sink) = active_stream {
+                    let status = Value::String("failed".into());
+                    let err_val = Value::String(message.clone());
+                    sink.emit_turn_done(session_id, &status, Some(&err_val), false);
+                }
+                return Err((code, message, data));
+            }
+        }
     }
 
     Ok(serde_json::json!({

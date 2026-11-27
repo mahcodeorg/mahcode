@@ -815,6 +815,105 @@ fn tool_wait_for_session_on_idle_returns_immediately() {
     assert_eq!(res.get("timed_out").and_then(Value::as_bool), Some(false));
 }
 
+#[tokio::test]
+async fn post_mcp_ndjson_streams_notifications_then_final_response_and_plain_json_without_accept() {
+    let harness = harness();
+    let session_id = SessionId::new();
+    harness
+        .state
+        .db
+        .insert_session(&Session {
+            id: session_id,
+            project_id: TEST_PROJECT_ID.to_string(),
+            parent_session_id: None,
+            agent: "Code".to_string(),
+            title: Some("ndjson session".to_string()),
+            status: SessionStatus::Idle,
+            messages: Vec::new(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .expect("seed session");
+
+    let router = build_router(harness.state.clone());
+    let req_body = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 77,
+        "method": "tools/call",
+        "params": {
+            "name": "send_message",
+            "arguments": {
+                "session_id": session_id.to_string(),
+                "content": "hi",
+                "wait": true,
+                "stream": true
+            }
+        }
+    }))
+    .expect("request serializes");
+
+    let ndjson_resp = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/mcp")
+                .header(CONTENT_TYPE, "application/json")
+                .header(axum::http::header::ACCEPT, "application/json, application/x-ndjson")
+                .body(Body::from(req_body.clone()))
+                .expect("valid request"),
+        )
+        .await
+        .expect("router is live");
+
+    assert_eq!(ndjson_resp.status(), StatusCode::OK);
+    assert_eq!(
+        ndjson_resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        Some("application/x-ndjson")
+    );
+    let ndjson_bytes = to_bytes(ndjson_resp.into_body(), 16 * 1024 * 1024)
+        .await
+        .expect("ndjson body readable");
+    let text = String::from_utf8(ndjson_bytes.to_vec()).expect("utf8");
+    let lines: Vec<Value> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid json line"))
+        .collect();
+    assert!(lines.len() >= 2, "expected at least turn_done + final response, got {lines:?}");
+    for note in &lines[..lines.len() - 1] {
+        assert_eq!(note["method"], "notifications/session_stream");
+    }
+    assert_eq!(lines[lines.len() - 2]["params"]["type"], "turn_done");
+    let final_resp: JsonRpcResponse =
+        serde_json::from_value(lines.last().unwrap().clone()).expect("final line is JsonRpcResponse");
+    assert_eq!(final_resp.id, Some(Value::from(77)));
+    assert!(final_resp.result.is_some());
+
+    // Without Accept: application/x-ndjson, response is plain application/json.
+    let json_resp = router
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/mcp")
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(req_body))
+                .expect("valid request"),
+        )
+        .await
+        .expect("router is live");
+    assert_eq!(json_resp.status(), StatusCode::OK);
+    assert_eq!(
+        json_resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        Some("application/json")
+    );
+    let json_bytes = to_bytes(json_resp.into_body(), 16 * 1024 * 1024)
+        .await
+        .expect("json body readable");
+    let plain: JsonRpcResponse = serde_json::from_slice(&json_bytes).expect("plain JSON-RPC");
+    assert_eq!(plain.id, Some(Value::from(77)));
+}
+
 // ---------------------------------------------------------------------------
 // (no further sections)
 // ---------------------------------------------------------------------------

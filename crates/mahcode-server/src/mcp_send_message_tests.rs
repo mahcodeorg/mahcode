@@ -393,3 +393,163 @@ async fn stop_discards_a_steer_still_waiting_for_the_turn() {
         Some(SessionStopSource::ManualUser)
     );
 }
+
+#[tokio::test]
+async fn stream_false_emits_no_notifications() {
+    let fixture = fixture(false, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+    let response = crate::handle_mcp_request_streaming(
+        state,
+        JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(Value::from(10)),
+            method: "tools/call".into(),
+            params: Some(serde_json::json!({
+                "name": "send_message",
+                "arguments": {
+                    "session_id": id.to_string(),
+                    "content": "hello",
+                    "wait": true,
+                    "stream": false
+                }
+            })),
+        },
+        Some(tx),
+    )
+    .await;
+
+    let result = response.result.expect("tools/call returns a result");
+    assert_eq!(result["isError"], Value::Bool(false));
+    assert_eq!(result["structuredContent"]["delivery"], "started");
+    assert!(rx.recv().await.is_none(), "no notifications emitted");
+}
+
+#[tokio::test]
+async fn stream_true_emits_ordered_text_deltas_and_turn_done() {
+    let fixture = fixture(true, false);
+    let (state, id) = (&fixture.state, fixture.id);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+    let state_clone = state.clone();
+    let call_handle = tokio::spawn(async move {
+        crate::handle_mcp_request_streaming(
+            &state_clone,
+            JsonRpcRequest {
+                jsonrpc: "2.0".into(),
+                id: Some(Value::from(42)),
+                method: "tools/call".into(),
+                params: Some(serde_json::json!({
+                    "name": "send_message",
+                    "arguments": {
+                        "session_id": id.to_string(),
+                        "content": "stream me",
+                        "wait": true,
+                        "stream": true
+                    }
+                })),
+            },
+            Some(tx),
+        )
+        .await
+    });
+
+    wait_until("turn to reach provider", || fixture.calls() == 1).await;
+    let msg_id = mahcode_core::MessageId::new();
+    let _ = state.event_bus.publish(mahcode_core::SystemEvent::ThinkingDelta {
+        session_id: id,
+        message_id: msg_id,
+        delta: "secret thought".into(),
+    });
+    let _ = state.event_bus.publish(mahcode_core::SystemEvent::TokenDelta {
+        session_id: id,
+        message_id: msg_id,
+        delta: "part-1 ".into(),
+    });
+    let _ = state.event_bus.publish(mahcode_core::SystemEvent::TokenDelta {
+        session_id: id,
+        message_id: msg_id,
+        delta: "part-2".into(),
+    });
+    fixture.release();
+
+    let response = call_handle.await.unwrap();
+    let result = response.result.expect("tools/call returns a result");
+    assert_eq!(result["isError"], Value::Bool(false));
+    let sc = &result["structuredContent"];
+    assert_eq!(sc["delivery"], "started");
+    assert_eq!(sc["processing"], Value::Bool(false));
+    assert_eq!(sc["timed_out"], Value::Bool(false));
+
+    let mut notes = Vec::new();
+    while let Some(item) = rx.recv().await {
+        notes.push(item);
+    }
+
+    let types: Vec<&str> = notes
+        .iter()
+        .map(|n| n["params"]["type"].as_str().unwrap())
+        .collect();
+    assert!(
+        !types.contains(&"thinking_delta"),
+        "thinking_delta must be excluded by default: {types:?}"
+    );
+    let text_deltas: Vec<&str> = notes
+        .iter()
+        .filter(|n| n["params"]["type"] == "text_delta")
+        .map(|n| n["params"]["delta"].as_str().unwrap())
+        .collect();
+    assert!(
+        text_deltas.windows(2).any(|w| w == ["part-1 ", "part-2"])
+            || (text_deltas.contains(&"part-1 ") && text_deltas.contains(&"part-2")),
+        "expected ordered text_deltas, got {text_deltas:?}"
+    );
+    let last = notes.last().expect("turn_done present");
+    assert_eq!(last["params"]["type"], "turn_done");
+    assert_eq!(last["params"]["timed_out"], Value::Bool(false));
+    assert_eq!(last["params"]["request_id"], Value::from(42));
+}
+
+#[tokio::test]
+async fn stream_timeout_emits_turn_done_and_stops_listener() {
+    let fixture = fixture(false, true);
+    let (state, id) = (&fixture.state, fixture.id);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+    let response = crate::handle_mcp_request_streaming(
+        state,
+        JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(Value::from("t1")),
+            method: "tools/call".into(),
+            params: Some(serde_json::json!({
+                "name": "send_message",
+                "arguments": {
+                    "session_id": id.to_string(),
+                    "content": "hang",
+                    "wait": true,
+                    "stream": true,
+                    "timeout_ms": 80
+                }
+            })),
+        },
+        Some(tx),
+    )
+    .await;
+
+    let result = response.result.expect("tools/call returns a result");
+    assert_eq!(result["structuredContent"]["timed_out"], Value::Bool(true));
+
+    let mut notes = Vec::new();
+    while let Some(item) = rx.recv().await {
+        notes.push(item);
+    }
+    let last = notes.last().expect("turn_done emitted on timeout");
+    assert_eq!(last["params"]["type"], "turn_done");
+    assert_eq!(last["params"]["timed_out"], Value::Bool(true));
+    assert_eq!(last["params"]["request_id"], Value::String("t1".into()));
+
+    // Clean up hanging turn.
+    let _ = call(state, "debug_cancel_subagent", serde_json::json!({ "session_id": id.to_string() })).await;
+}

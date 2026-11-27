@@ -93,6 +93,7 @@ pub mod mcp;
 pub mod mcp_client;
 pub mod mcp_tools;
 mod mcp_send_message;
+pub mod mcp_stream;
 pub mod mcp_relay_tools;
 pub mod mcp_automation_tools;
 pub mod model_cache;
@@ -149,7 +150,9 @@ pub(crate) use db_recovery::recover_interrupted_sessions;
 pub use dispatch::dispatch_turn;
 pub use dispatch_compact::dispatch_compact;
 pub use error::ServerError;
-pub use mcp::{JsonRpcRequest, JsonRpcResponse, handle_mcp_request, mcp_handler};
+pub use mcp::{
+    JsonRpcRequest, JsonRpcResponse, handle_mcp_request, handle_mcp_request_streaming, mcp_handler,
+};
 pub use permissions::{PermissionCoordinator, PermissionPrompt};
 pub use routes::{AppState, build_router};
 pub use transcript::{TranscriptEntry, TranscriptManager};

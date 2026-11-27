@@ -13,8 +13,10 @@
 use std::str::FromStr;
 
 use axum::{
+    body::{Body, Bytes},
     extract::{Json as JsonExtractor, State},
-    response::Json,
+    http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
+    response::{IntoResponse, Json, Response},
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -118,10 +120,24 @@ fn ok_response(id: Option<Value>, result: Value) -> JsonRpcResponse {
 
 /// Handle a JSON-RPC 2.0 request against the embedded MCP server.
 ///
-/// This is the protocol core: it is synchronous and has no Axum
-/// dependencies, so it can be unit-tested directly without an HTTP stack.
+/// This is the protocol core: it has no Axum dependencies, so it can be
+/// unit-tested directly without an HTTP stack.
 pub async fn handle_mcp_request(state: &AppState, request: JsonRpcRequest) -> JsonRpcResponse {
+    handle_mcp_request_streaming(state, request, None).await
+}
+
+/// Handle a JSON-RPC 2.0 request with an optional notification sink for
+/// streaming `send_message` progress updates.
+pub async fn handle_mcp_request_streaming(
+    state: &AppState,
+    request: JsonRpcRequest,
+    sink_tx: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
+) -> JsonRpcResponse {
     let id = request.id;
+    let stream_sink = sink_tx.map(|tx| {
+        let req_id = id.clone().unwrap_or(Value::Null);
+        crate::mcp_stream::StreamSink::new(tx, req_id)
+    });
     let result = match request.method.as_str() {
         "initialize" => Ok(handle_initialize()),
         "ping" => Ok(handle_ping()),
@@ -139,7 +155,7 @@ pub async fn handle_mcp_request(state: &AppState, request: JsonRpcRequest) -> Js
         },
         "tools/list" => Ok(handle_tools_list()),
         "tools/call" => match request.params.as_ref() {
-            Some(params) => handle_tools_call(state, params).await,
+            Some(params) => handle_tools_call(state, params, stream_sink).await,
             None => {
                 return error_response(
                     id,
@@ -297,7 +313,11 @@ fn handle_tools_list() -> Value {
 }
 
 /// `tools/call` — invoke one of the embedded debugging tools.
-async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, MethodError> {
+async fn handle_tools_call(
+    state: &AppState,
+    params: &Value,
+    stream_sink: Option<crate::mcp_stream::StreamSink>,
+) -> Result<Value, MethodError> {
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| {
         (
             ERR_INVALID_PARAMS,
@@ -319,7 +339,9 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, Me
         "get_session_logs" => crate::mcp_tools::handle_get_session_logs(state, &arguments),
         "create_session" => crate::mcp_tools::handle_create_session(state, &arguments).await,
         "set_session_ttl" => crate::session_ttl::handle_set_session_ttl(state, &arguments),
-        "send_message" => crate::mcp_send_message::handle_send_message(state, &arguments).await,
+        "send_message" => {
+            crate::mcp_send_message::handle_send_message(state, &arguments, stream_sink).await
+        }
         "wait_for_session" | "wait_idle" => {
             crate::mcp_tools::handle_wait_for_session(state, &arguments).await
         }
@@ -572,17 +594,90 @@ fn serialization_error(error: serde_json::Error) -> MethodError {
 // Axum HTTP handler
 // ---------------------------------------------------------------------------
 
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+struct NdjsonStream {
+    rx: tokio::sync::mpsc::UnboundedReceiver<Value>,
+    _guard: AbortOnDrop,
+}
+
+impl futures_util::Stream for NdjsonStream {
+    type Item = Result<Bytes, std::convert::Infallible>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        match self.rx.poll_recv(cx) {
+            std::task::Poll::Ready(Some(val)) => {
+                let mut bytes = serde_json::to_vec(&val).unwrap_or_else(|_| b"{}".to_vec());
+                bytes.push(b'\n');
+                std::task::Poll::Ready(Some(Ok(Bytes::from(bytes))))
+            }
+            std::task::Poll::Ready(None) => std::task::Poll::Ready(None),
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
+}
+
+fn should_stream_ndjson(headers: &HeaderMap, request: &JsonRpcRequest) -> bool {
+    let accepts_ndjson = headers
+        .get_all(axum::http::header::ACCEPT)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|s| s.contains("application/x-ndjson"));
+    if !accepts_ndjson || request.method != "tools/call" {
+        return false;
+    }
+    request.params.as_ref().is_some_and(|p| {
+        p.get("name").and_then(Value::as_str) == Some("send_message")
+            && p.get("arguments").is_some_and(|args| {
+                args.get("stream").and_then(Value::as_bool) == Some(true)
+                    && args.get("wait").and_then(Value::as_bool) == Some(true)
+            })
+    })
+}
+
 /// Axum handler for `POST /api/mcp`.
 ///
 /// Extracts the JSON-RPC 2.0 request body, delegates to
-/// [`handle_mcp_request`], and returns the JSON-RPC response. Malformed
-/// request bodies are rejected by Axum's `Json` extractor with `400 Bad
-/// Request` before this handler runs.
+/// [`handle_mcp_request`], and returns the JSON-RPC response. When `Accept`
+/// includes `application/x-ndjson` and the request is a streaming `send_message`
+/// call (`stream: true`, `wait: true`), responds with a chunked
+/// `application/x-ndjson` stream of `notifications/session_stream` lines
+/// followed by the final JSON-RPC response line.
 pub async fn mcp_handler(
     State(state): State<AppState>,
+    headers: HeaderMap,
     JsonExtractor(request): JsonExtractor<JsonRpcRequest>,
-) -> Json<JsonRpcResponse> {
-    Json(handle_mcp_request(&state, request).await)
+) -> Response {
+    if !should_stream_ndjson(&headers, &request) {
+        return Json(handle_mcp_request(&state, request).await).into_response();
+    }
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let task_tx = tx.clone();
+    let handle = tokio::spawn(async move {
+        let response = handle_mcp_request_streaming(&state, request, Some(task_tx)).await;
+        if let Ok(val) = serde_json::to_value(&response) {
+            let _ = tx.send(val);
+        }
+    });
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, "application/x-ndjson")
+        .body(Body::from_stream(NdjsonStream {
+            rx,
+            _guard: AbortOnDrop(handle),
+        }))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 // ---------------------------------------------------------------------------

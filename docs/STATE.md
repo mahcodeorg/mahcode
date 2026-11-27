@@ -1,10 +1,16 @@
 # Project State: `mahcode`
 
-**Current Status:** Woken Antigravity subagents (`send_message`) re-open live tracking, transcript sync, and UI status (2026-11-26).
-**Latest gates (2026-11-26):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` 2,291 passed, 1 ignored · `frontend` `npm test` 713 passed (94 files) + `npm run build` clean · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
+**Current Status:** MCP `send_message` supports opt-in token streaming (`stream`/`include_thinking`) over `mc mcp serve` (2026-11-27).
+**Latest gates (2026-11-27):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` 2,305 passed, 1 ignored · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Opt-in MCP `send_message` streaming (2026-11-27)
+- `send_message` gains `stream` and `include_thinking` (both default false). With `stream: true` + `wait: true` over a streaming transport, the daemon emits `notifications/session_stream` (`session_id`, `request_id`, per-call `seq`, `type` = `text_delta` / `thinking_delta` (opt-in) / `tool_start` / `tool_end` / `turn_done`) before the unchanged final `tools/call` result. Otherwise behavior is unchanged.
+- `mcp_stream.rs`: event mapping, `StreamSink`, listener subscribed before delivery; `StreamGuard::stop` drains buffered tail events, Drop aborts (no leaked listeners). `turn_done` is also emitted on timeout (`timed_out: true`) and on wait errors (`status: "failed"`).
+- `POST /api/mcp` returns chunked `application/x-ndjson` only when `Accept` includes it and the call is a streaming `send_message`; all other requests stay plain JSON. `mc mcp serve` proxy moved to `mahcode-cli/src/mcp_stdio.rs`: concurrent per-request tasks, one serialized stdout writer, incremental line forwarding, proxy errors keep the request `id`. Relay mode (`--relay`) does not stream.
+- Gates: workspace check, strict clippy, workspace tests (2,305 passed, 1 ignored), naming check, `.rs` max 1,000 lines all passed.
 
 ### Antigravity `send_message` subagent wake tracking (2026-11-26)
 - When an Antigravity parent wakes an already-completed subagent via `send_message`, `ExternalSubagentTracker::wake` now sets the child back to `Running`, publishes `SessionStatusChanged`, tails its transcript from its current end, keeps the parent turn open until the woken child completes, and rolls back on `ToolFailed` (`cancel_wake`).
