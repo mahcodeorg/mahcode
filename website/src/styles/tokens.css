@@ -1,0 +1,80 @@
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
+ * genre: modern-minimal · macrostructure: Workbench · theme: Cobalt · enrichment: none · nav: N13 · footer: Ft2
+ * contrast: pass (40–41) · nav: N13 · footer: Ft2 · slop: pass (42–45) · honest: pass (46) · chrome: pass (47) · tokens: pass (48) · responsive: pass (49) · mobile: pass (34, 49, 50–57) · icons: pass (30)
+ */
+
+:root {
+  /* Cool engineered paper & ink (Cobalt) */
+  --color-paper: oklch(98.5% 0.004 250);
+  --color-paper-2: oklch(96% 0.006 250);
+  --color-paper-3: oklch(93% 0.008 250);
+
+  --color-ink: oklch(20% 0.02 258);
+  --color-ink-2: oklch(31% 0.018 257);
+  --color-muted: oklch(44% 0.015 255);
+
+  --color-rule: oklch(88% 0.008 252);
+  --color-rule-2: oklch(78% 0.012 254);
+
+  /* Electric cobalt signal */
+  --color-accent: oklch(52% 0.21 256);
+  --color-accent-hover: oklch(46% 0.21 256);
+  --color-accent-ink: oklch(98.5% 0.004 250);
+  --color-accent-tint: oklch(95% 0.025 254);
+  --color-accent-bright: oklch(74% 0.15 250);
+  --color-focus: oklch(52% 0.21 256);
+
+  /* Dark graphite band & code surface */
+  --color-graphite: oklch(19% 0.016 260);
+  --color-graphite-2: oklch(24% 0.018 260);
+  --color-graphite-rule: oklch(34% 0.018 260);
+  --color-graphite-ink: oklch(94% 0.006 250);
+  --color-graphite-muted: oklch(74% 0.012 252);
+  --color-status-ok: oklch(72% 0.14 155);
+
+  /* 2+1 typography ceiling */
+  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Type scale (1.25 major third) */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-md: 1.25rem;
+  --text-lg: 1.5625rem;
+  --text-xl: 1.953rem;
+  --text-2xl: 2.441rem;
+  --text-display: clamp(2.25rem, 4.2vw + 1rem, 4rem);
+
+  --lh-tight: 1.06;
+  --lh-snug: 1.25;
+  --lh-body: 1.6;
+
+  /* 4-pt spacing scale */
+  --space-3xs: 0.25rem;
+  --space-2xs: 0.5rem;
+  --space-xs: 0.75rem;
+  --space-sm: 1rem;
+  --space-md: 1.5rem;
+  --space-lg: 2rem;
+  --space-xl: 3rem;
+  --space-2xl: 4rem;
+  --space-3xl: 5.5rem;
+
+  /* Layout & radii */
+  --container-max: 74rem;
+  --measure: 65ch;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --banner-height: 4rem;
+
+  /* Z-index layers */
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+
+  /* Motion */
+  --dur-short: 140ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}

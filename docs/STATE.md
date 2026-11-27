@@ -6,6 +6,11 @@
 
 ---
 
+### Promotional website package `website/` (2026-11-28)
+- New standalone Vite + React + TypeScript package at `website/` (independent of `frontend/`, not embedded in the daemon). Routes: `/` promo page, `/eula` (App Store custom EULA incl. Apple minimum terms), `/privacy`. EULA/Privacy linked in top nav, footer and the mobile-apps section. Legal placeholders (legal name, email, address, jurisdiction, effective date) live in `website/src/content/legalConfig.ts`.
+- Sections: MCP-first control plane, external engines (Claude Code, Codex CLI, Antigravity), native harness/subagents, providers, clients, relay, automations/browser/security tabs, workspace architecture, install. Design follows the Hallmark anti-slop rules (Cobalt theme, locked tokens, CSS-drawn diagrams, no fake chrome or invented metrics).
+- Gates: `npm run build` clean; visual check at 1280/375/320 px (no horizontal overflow); `./scripts/check-naming.sh` clean. No Rust changes.
+
 ### Opt-in MCP `send_message` streaming (2026-11-27)
 - `send_message` gains `stream` and `include_thinking` (both default false). With `stream: true` + `wait: true` over a streaming transport, the daemon emits `notifications/session_stream` (`session_id`, `request_id`, per-call `seq`, `type` = `text_delta` / `thinking_delta` (opt-in) / `tool_start` / `tool_end` / `turn_done`) before the unchanged final `tools/call` result. Otherwise behavior is unchanged.
 - `mcp_stream.rs`: event mapping, `StreamSink`, listener subscribed before delivery; `StreamGuard::stop` drains buffered tail events, Drop aborts (no leaked listeners). `turn_done` is also emitted on timeout (`timed_out: true`) and on wait errors (`status: "failed"`).
