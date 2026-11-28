@@ -8,7 +8,7 @@
 
 ### Unified versioning + GitHub Releases (2026-11-29)
 - Root `VERSION` (1.1.0) and `BUILD_NUMBER` (9) are the single source of truth; `scripts/version.sh sync|check|bump` (default bump minor, build +1) propagates them to the Cargo workspace (`[workspace.package] version`), frontend/website package files, Android versionName/versionCode and iOS MARKETING_VERSION/CURRENT_PROJECT_VERSION. Continues the App Store Connect record (was 1.0.8 build 8).
-- `scripts/release.sh [minor|patch|major] [--dry-run]`: bump, gates, commit, annotated tag, push. `.github/workflows/release.yml` on `v*`: version/tag check, gates, native binaries (macOS arm64, Linux x86_64/arm64 on ubuntu-22.04 for glibc 2.35 compatibility), SHA256SUMS, GitHub Release. `scripts/install.sh` one-line installer verifies checksums. macOS MAS script reads VERSION/BUILD_NUMBER. AGENTS.md §5 documents the flow.
+- `scripts/release.sh [minor|patch|major] [--dry-run]`: bump, gates, commit, annotated tag, push. `.github/workflows/release.yml` on `v*`: version/tag check, gates, native binaries (macOS arm64, Linux x86_64/arm64 built in a `rust:1-bookworm` container for glibc 2.36 compatibility; macOS on `macos-latest`), SHA256SUMS, GitHub Release. `scripts/install.sh` one-line installer verifies checksums. macOS MAS script reads VERSION/BUILD_NUMBER. AGENTS.md §5 documents the flow.
 - First `v1.1.0` CI run failed on a machine-dependent test (expected `agy` installed); replaced with deterministic tests, full suite verified green in a Linux container, tag re-cut.
 - Gates: `version.sh check` passed, cargo check/clippy clean, `cargo test --workspace` 2,307 passed, naming check clean, largest `.rs` 1,000 lines.
 

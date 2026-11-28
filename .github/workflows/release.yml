@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -44,18 +44,69 @@ jobs:
       - name: cargo test
         run: ./scripts/ci-test.sh
 
-  build:
+  # Linux binaries are built inside Debian 12 (glibc 2.36) so they also run on
+  # older distributions than the runner's own Ubuntu.
+  build-linux:
     needs: gates
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            runner: macos-14
           - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-22.04
+            runner: ubuntu-24.04
+            strip_flags: ""
           - target: aarch64-unknown-linux-gnu
-            runner: ubuntu-22.04-arm
+            runner: ubuntu-24.04-arm
+            strip_flags: ""
+    runs-on: ${{ matrix.runner }}
+    container: rust:1-bookworm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build embedded Web UI (frontend/dist)
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+
+      - name: Build release binary
+        run: cargo build --release --bin mahcode
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          strip ${{ matrix.strip_flags }} target/release/mahcode
+          ver="$(tr -d '[:space:]' < VERSION)"
+          stage="mahcode-${ver}-${{ matrix.target }}"
+          mkdir -p "${stage}"
+          cp target/release/mahcode README.md "${stage}/"
+          for f in LICENSE LICENSE-MIT LICENSE-APACHE; do
+            if [ -f "$f" ]; then cp "$f" "${stage}/"; fi
+          done
+          tar -czf "${stage}.tar.gz" "${stage}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: mahcode-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  build-macos:
+    needs: gates
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            strip_flags: "-x"
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -63,38 +114,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
 
       - name: Build embedded Web UI (frontend/dist)
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
       - name: Build release binary
         run: cargo build --release --bin mahcode
 
-      - name: Strip release binary
-        run: |
-          if [ "${RUNNER_OS}" = "macOS" ]; then
-            strip -x target/release/mahcode || true
-          else
-            strip target/release/mahcode
-          fi
-
       - name: Package release archive
+        shell: bash
         run: |
+          strip ${{ matrix.strip_flags }} target/release/mahcode
           ver="$(tr -d '[:space:]' < VERSION)"
           stage="mahcode-${ver}-${{ matrix.target }}"
           mkdir -p "${stage}"
-          cp target/release/mahcode "${stage}/"
-          [ -f README.md ] && cp README.md "${stage}/"
+          cp target/release/mahcode README.md "${stage}/"
           for f in LICENSE LICENSE-MIT LICENSE-APACHE; do
-            [ -f "$f" ] && cp "$f" "${stage}/"
+            if [ -f "$f" ]; then cp "$f" "${stage}/"; fi
           done
           tar -czf "${stage}.tar.gz" "${stage}"
 
@@ -106,7 +148,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: build
+    needs: [build-linux, build-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
