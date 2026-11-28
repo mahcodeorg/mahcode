@@ -1,0 +1,67 @@
+/* Phone Screen Mock (plain rounded screen, no notch/bezels/status bar) */
+
+.mock-phone-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.mock-phone {
+  width: 100%;
+  max-width: 21.5rem;
+  border-radius: 1.375rem;
+  border: 1px solid var(--mock-border);
+  background: var(--mock-bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.mock-phone__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+}
+
+.mock-phone__machine {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--mock-fg);
+}
+
+.mock-phone__body {
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mock-phone__sessions {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+}
+
+.mock-phone__pill {
+  padding: 0.25rem 0.55rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+  font-size: 0.6875rem;
+  color: var(--mock-muted);
+  white-space: nowrap;
+}
+
+.mock-phone__pill--active {
+  background: var(--mock-raised);
+  color: var(--mock-fg);
+  border-color: var(--mock-accent);
+}

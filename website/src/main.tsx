@@ -13,8 +13,15 @@ import '@fontsource/jetbrains-mono/600.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/layout.css';
+import './styles/footprint.css';
+import './styles/legal.css';
 import './styles/components.css';
-import './styles/mocks.css';
+import './styles/topology.css';
+import './styles/mocks/shared.css';
+import './styles/mocks/workspace.css';
+import './styles/mocks/engine-switch.css';
+import './styles/mocks/automations.css';
+import './styles/mocks/phone.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

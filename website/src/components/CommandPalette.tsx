@@ -10,10 +10,11 @@ interface PaletteEntry {
 }
 
 const PALETTE_ENTRIES: PaletteEntry[] = [
-  { id: 'engines', label: 'Unified sessions & engine switching', hint: '#engines', to: '/#engines' },
-  { id: 'automations', label: 'Scheduled automations & MCP API', hint: '#automations', to: '/#automations' },
-  { id: 'mobile', label: 'Mobile apps & Noise IK relay', hint: '#mobile', to: '/#mobile' },
-  { id: 'install', label: 'Install & client surfaces', hint: '#install', to: '/#install' },
+  { id: 'harness', label: 'One harness & engine switching', hint: '#harness', to: '/#harness' },
+  { id: 'mcp', label: 'One MCP server & automations', hint: '#mcp', to: '/#mcp' },
+  { id: 'connected', label: 'Mobile apps & Noise IK relay', hint: '#connected', to: '/#connected' },
+  { id: 'footprint', label: 'Measured memory footprint', hint: '#footprint', to: '/#footprint' },
+  { id: 'install', label: 'Surfaces & install', hint: '#install', to: '/#install' },
   { id: 'eula', label: 'End User License Agreement (EULA)', hint: '/eula', to: '/eula' },
   { id: 'privacy', label: 'Privacy Policy', hint: '/privacy', to: '/privacy' },
 ];

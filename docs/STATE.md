@@ -6,6 +6,11 @@
 
 ---
 
+### Website: one harness / one MCP / everything connected (2026-11-28)
+- Hero restructured to "One harness. One MCP. Everything connected." with a CSS/SVG topology diagram (iPhone/Android apps → relay → PC daemon with Claude Code/Codex/Antigravity/native agent ← TUI, GUI, MCP); horizontal at ≥72rem, vertical stack below.
+- Footprint section with measured resident memory: local daemon ~18 MB ("under 20 MB"), relay pod ~3 MiB, cloud daemon pod ~46 MiB. Mock CSS split per mock.
+- Gates: `npm run build` clean, CDP screenshots 1440/1280/1152/1024/768/375/320 px, naming check clean. Redeployed to https://mahcode.example.com.
+
 ### Website redesign + cluster deploy (2026-11-28)
 - `website/` redesigned: near-black custom OKLCH theme with copper accent (Bricolage Grotesque / IBM Plex Sans / JetBrains Mono), "one harness for every coding agent" narrative, live React product mocks with invented data (desktop workspace, engine switch, automations, phone over relay). Legal pages unchanged in content.
 - Deploy: `website/Dockerfile` (multi-arch nginx-unprivileged, SPA fallback, `/healthz`), chart `helm/mahcode-website` (Traefik IngressRoute + cert-manager TLS), `scripts/website-deploy.sh` (reads `WEBSITE_HOST` etc. from `local.env`). Live at https://mahcode.example.com (release `mahcode-website`, namespace `mahcode`; cluster is mixed amd64/arm64). Relay and cloud daemon releases untouched.

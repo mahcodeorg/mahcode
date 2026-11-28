@@ -1,32 +1,43 @@
 export const HERO_CONTENT = {
-  eyebrow: 'ONE HARNESS · RUST 2024',
-  headline: 'One harness that connects every coding agent.',
-  lede: 'Run Claude Code, Codex CLI, and Antigravity inside the same session model—shared tool cards, live subagent trees, scheduled automations, an MCP-first API, and Noise-encrypted mobile clients.',
+  headlineLines: [
+    'One harness.',
+    'One MCP.',
+    'Everything connected.',
+  ],
+  lede: 'Run Claude Code, Codex, Antigravity, and mahcode’s native Rust agent in a single Rust daemon that stays under 20 MB of memory—steerable by any agent over MCP, and reachable from your phone through your own Noise IK relay.',
   primaryCta: { label: 'Install mahcode', href: '#install' },
-  secondaryCta: { label: 'How it works', href: '#engines' },
+  secondaryCta: { label: 'How it works', href: '#harness' },
 };
 
-export const ENGINES_SECTION = {
-  eyebrow: 'UNIFIED SESSIONS',
-  title: 'Switch engines mid-conversation without losing your thread.',
-  body: 'Claude Code, Codex CLI, and Antigravity run natively under one daemon. Their tool calls render as identical diff and shell cards, their subagents appear as live child sessions, and you can migrate context between engines on the fly.',
+export const HARNESS_SECTION = {
+  eyebrow: '01 · ONE HARNESS',
+  title: 'Every coding agent in the same session model.',
+  body: 'Claude Code, Codex, Antigravity, and mahcode’s native Rust agent run as sessions inside one harness. Tool calls render as identical diff and shell cards, subagents stream as child sessions, and you can switch engines mid-conversation.',
   points: [
-    'Same session tree, tool cards, and workspace locks across claude, codex, and agy',
-    'Carry conversation history as-is or summarize into the next engine with /handoff',
-    'Per-engine quota meters and context-window tracking built into the session header',
+    'Unified session tree, workspace locks, and diff/shell tool cards across all four engines',
+    'Switch engine mid-thread: carry conversation history as-is or summarize with /handoff',
+    'Built-in context-window tracking and per-engine quota meters in the session header',
   ],
 };
 
-export const AUTOMATIONS_SECTION = {
-  eyebrow: 'AUTOMATIONS & MCP-FIRST',
-  title: 'Scheduled runs as real sessions. An API built for other agents.',
-  body: 'Schedule cron, interval, or one-shot prompts that launch full sessions in your projects—or drive mahcode directly from another agent over stdio or HTTP MCP.',
+export const MCP_SECTION = {
+  eyebrow: '02 · ONE MCP',
+  title: 'A single MCP server to drive all of it.',
+  body: 'Expose the entire daemon over stdio (mc mcp serve) or HTTP (POST /api/mcp). Any external agent can create sessions, steer running turns, wait on results, and schedule recurring automations.',
   points: [
-    'Automations run with full tools, subagents, overlap control, and auto-cleanup TTLs',
-    'Native Rust harness: read, edit, patch, grep, glob, persistent shell, and parent→child subagents',
-    'First-class JSON-RPC 2.0 MCP server (mc mcp serve) for creating, steering, and waiting on sessions',
+    'Create, message, inspect, and wait on sessions from any MCP-compatible client',
+    'Schedule cron, interval, or one-shot automations that launch full sessions in your repos',
+    'Optional inactivity TTLs on MCP-created sessions so ephemeral runs clean up automatically',
   ],
-  mcpSnippetLabel: '.mcp.json · control mahcode from any agent',
+  tools: [
+    'create_session',
+    'send_message',
+    'wait_for_session',
+    'wait_idle',
+    'get_session_status',
+    'create_automation',
+  ],
+  mcpSnippetLabel: '.mcp.json · drive mahcode from any agent',
   mcpSnippet: `{
   "mcpServers": {
     "mahcode": {
@@ -37,19 +48,39 @@ export const AUTOMATIONS_SECTION = {
 }`,
 };
 
-export const MOBILE_SECTION = {
-  eyebrow: 'MOBILE & NOISE IK RELAY',
-  title: 'Every machine in your pocket. Zero open ports at home.',
-  body: 'Pair your iPhone, Android phone, browser, or macOS app with your home or work daemon through a tiny relay you host yourself (0.1 CPU / 64 MB).',
+export const CONNECTED_SECTION = {
+  eyebrow: '03 · EVERYTHING CONNECTED',
+  title: 'Your PC daemon, in your pocket—with zero open ports.',
+  body: 'iPhone and Android apps reach the daemon on your PC through a tiny relay you host yourself. On the PC, the exact same daemon powers the Ratatui TUI and the Web or macOS GUI.',
   points: [
-    'End-to-end encrypted with Noise IK_25519_ChaChaPoly_BLAKE2s—the relay sees only opaque bytes',
-    'Daemon dials out over WSS; works behind NAT with no port forwarding or VPN',
-    'QR + 6-digit verification pairing and instant per-device revocation (mc relay revoke)',
+    'End-to-end encrypted with Noise IK (Noise_IK_25519_ChaChaPoly_BLAKE2s)—the relay forwards only opaque bytes',
+    'Daemon dials out over WSS behind NAT, so there are no open ports or VPNs to maintain',
+    'QR + 6-digit verification pairing (mc relay pair) and instant per-device revocation (mc relay revoke)',
   ],
 };
 
+export const FOOTPRINT_SECTION = {
+  title: 'Basically no memory impact.',
+  subtitle: 'Pure Rust · single binary',
+  stats: [
+    {
+      value: 'Under 20 MB',
+      label: 'mahcode daemon on a Mac with live sessions (~18 MB measured resident memory)',
+    },
+    {
+      value: '~3 MiB',
+      label: 'Relay pod running in Kubernetes (measured resident memory)',
+    },
+    {
+      value: '~46 MiB',
+      label: 'Cloud daemon pod in Kubernetes (measured resident memory)',
+    },
+  ],
+  footnote: 'Resident memory measured on a running install, Nov 2026.',
+};
+
 export const SURFACES_SECTION = {
-  eyebrow: 'EVERY SURFACE · ONE BINARY',
+  eyebrow: 'SURFACES & INSTALL',
   title: 'Built in Rust. Ready to run.',
   surfaces: [
     {
@@ -59,8 +90,8 @@ export const SURFACES_SECTION = {
     },
     {
       tag: 'Web & macOS',
-      title: 'Embedded UI + Thin App',
-      desc: 'React Web UI compiled into the daemon binary, plus a ~1.2 MB Keychain-backed macOS app.',
+      title: 'Embedded UI + macOS App',
+      desc: 'React Web UI compiled into the daemon binary, plus a native Keychain-backed macOS app.',
     },
     {
       tag: '--features browser',

@@ -22,9 +22,9 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
           </Link>
 
           <nav className="nav-links" aria-label="Primary">
-            <a className="nav-link" href="/#engines">Engines</a>
-            <a className="nav-link" href="/#automations">Automations</a>
-            <a className="nav-link" href="/#mobile">Mobile</a>
+            <a className="nav-link" href="/#harness">Harness</a>
+            <a className="nav-link" href="/#mcp">MCP</a>
+            <a className="nav-link" href="/#connected">Connected</a>
             <Link
               className="nav-link"
               to="/eula"
@@ -70,9 +70,9 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
       {menuOpen ? (
         <nav id="mobile-nav" className="mobile-menu" aria-label="Mobile">
           <div className="mobile-menu__list">
-            <a className="mobile-menu__link" href="/#engines" onClick={closeMenu}>Engines</a>
-            <a className="mobile-menu__link" href="/#automations" onClick={closeMenu}>Automations</a>
-            <a className="mobile-menu__link" href="/#mobile" onClick={closeMenu}>Mobile</a>
+            <a className="mobile-menu__link" href="/#harness" onClick={closeMenu}>Harness</a>
+            <a className="mobile-menu__link" href="/#mcp" onClick={closeMenu}>MCP</a>
+            <a className="mobile-menu__link" href="/#connected" onClick={closeMenu}>Connected</a>
             <Link className="mobile-menu__link" to="/eula" onClick={closeMenu}>EULA</Link>
             <Link className="mobile-menu__link" to="/privacy" onClick={closeMenu}>Privacy</Link>
             <a className="mobile-menu__link" href="/#install" onClick={closeMenu}>Install</a>

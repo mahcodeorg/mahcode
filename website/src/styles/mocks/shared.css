@@ -1,0 +1,233 @@
+/* Shared product mock primitives — uses --mock-* and --color-* tokens only */
+
+.mock-shell {
+  background: var(--mock-bg);
+  border: 1px solid var(--mock-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  color: var(--mock-fg);
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.mock-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.mock-dot--accent {
+  background: var(--mock-accent);
+}
+
+.mock-dot--ok {
+  background: var(--color-ok);
+}
+
+.mock-dot--err {
+  background: var(--color-err);
+}
+
+.mock-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--mock-muted);
+  white-space: nowrap;
+}
+
+.mock-chip--accent {
+  border-color: color-mix(in oklch, var(--mock-accent) 45%, transparent);
+  background: var(--mock-accent-tint);
+  color: var(--mock-fg);
+}
+
+.mock-user-msg {
+  align-self: flex-end;
+  max-width: min(34rem, 100%);
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--mock-raised);
+  border: 1px solid var(--mock-border);
+  font-size: 0.8125rem;
+  color: var(--mock-fg);
+}
+
+/* Diff Tool Card */
+.mock-diff-card {
+  border: 1px solid var(--mock-border);
+  border-radius: var(--radius-sm);
+  background: var(--mock-surface);
+  overflow: hidden;
+}
+
+.mock-diff-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  border-bottom: 1px solid var(--mock-border);
+}
+
+.mock-diff-card__verb {
+  font-weight: 600;
+  color: var(--mock-fg);
+  flex-shrink: 0;
+}
+
+.mock-diff-card__path {
+  font-family: var(--font-mono);
+  font-size: 0.71875rem;
+  color: var(--mock-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.mock-diff-stats {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mock-diff-stats__add {
+  color: var(--color-ok);
+}
+
+.mock-diff-stats__del {
+  color: var(--color-err);
+}
+
+.mock-diff-body {
+  background: var(--mock-diff-panel);
+  font-family: var(--font-mono);
+  font-size: 0.71875rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.mock-diff-row {
+  display: flex;
+  white-space: pre;
+  padding-right: 0.75rem;
+}
+
+.mock-diff-row--add {
+  background: var(--mock-diff-add-bg);
+  color: var(--mock-diff-add-fg);
+}
+
+.mock-diff-row--del {
+  background: var(--mock-diff-del-bg);
+  color: var(--mock-diff-del-fg);
+}
+
+.mock-diff-gutter {
+  display: inline-block;
+  width: 2.5rem;
+  padding-inline: 0.5rem;
+  text-align: right;
+  color: var(--mock-faint);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.mock-diff-row--add .mock-diff-gutter {
+  background: var(--mock-diff-add-gutter);
+}
+
+.mock-diff-row--del .mock-diff-gutter {
+  background: var(--mock-diff-del-gutter);
+}
+
+/* Quiet Tool Row & Subagent Row */
+.mock-quiet-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.35rem;
+  font-size: 0.75rem;
+  color: var(--mock-muted);
+  min-width: 0;
+}
+
+.mock-quiet-row__cmd {
+  font-family: var(--font-mono);
+  font-size: 0.71875rem;
+  color: var(--mock-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.mock-subagent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in oklch, var(--mock-accent) 30%, transparent);
+  background: var(--mock-accent-tint);
+  font-size: 0.75rem;
+}
+
+.mock-subagent-row__name {
+  font-weight: 600;
+  color: var(--mock-fg);
+}
+
+.mock-subagent-row__task {
+  color: var(--mock-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 8rem;
+}
+
+.mock-subagent-row__meta {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--mock-faint);
+  white-space: nowrap;
+}
+
+.mock-composer {
+  margin: 0 1rem 1rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mock-composer__placeholder {
+  font-size: 0.75rem;
+  color: var(--mock-faint);
+}
+
+.mock-composer__tools {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}

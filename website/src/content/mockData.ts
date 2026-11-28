@@ -102,3 +102,15 @@ export const PHONE_SESSIONS = [
   { name: 'ci-watch', active: false },
   { name: 'relay-helm', active: false },
 ];
+
+export const TOPOLOGY_ENGINES = [
+  'Claude Code',
+  'Codex',
+  'Antigravity',
+  'Native Rust agent',
+];
+
+export const TOPOLOGY_PHONE_SESSIONS = [
+  { name: 'rate-limit', active: true },
+  { name: 'ci-watch', active: false },
+];

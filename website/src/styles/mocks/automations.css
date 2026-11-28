@@ -1,0 +1,92 @@
+/* Automations Mock */
+
+.mock-automations {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mock-group-label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mock-faint);
+}
+
+.mock-auto-list {
+  border: 1px solid var(--mock-border);
+  border-radius: var(--radius-md);
+  background: var(--mock-surface);
+  overflow: hidden;
+}
+
+.mock-auto-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid var(--mock-border);
+}
+
+.mock-auto-row:last-child {
+  border-bottom: 0;
+}
+
+.mock-auto-row__info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.mock-auto-row__name {
+  font-weight: 600;
+  font-size: 0.8125rem;
+  color: var(--mock-fg);
+}
+
+.mock-auto-row__meta {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--mock-muted);
+}
+
+.mock-auto-row__right {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.mock-run-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.mock-toggle {
+  width: 2rem;
+  height: 1.125rem;
+  border-radius: var(--radius-pill);
+  background: var(--mock-raised);
+  border: 1px solid var(--mock-border);
+  padding: 2px;
+  display: flex;
+  align-items: center;
+}
+
+.mock-toggle--on {
+  background: var(--mock-accent);
+  border-color: var(--mock-accent);
+  justify-content: flex-end;
+}
+
+.mock-toggle__thumb {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--mock-fg);
+}
