@@ -16,6 +16,7 @@ import './styles/layout.css';
 import './styles/footprint.css';
 import './styles/legal.css';
 import './styles/pages.css';
+import './styles/infographics.css';
 import './styles/components.css';
 import './styles/topology.css';
 import './styles/mocks/shared.css';

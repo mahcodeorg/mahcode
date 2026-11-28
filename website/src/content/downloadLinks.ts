@@ -2,24 +2,30 @@ export interface DownloadLinksConfig {
   repoUrl: string;
   releasesUrl: string;
   relayGuideUrl: string;
+  agentRunbooksUrl: string;
+  installRunbookUrl: string;
+  relayRunbookUrl: string;
+  phoneRunbookUrl: string;
   containerImage: string;
   containerRegistryUrl: string;
-  iosTestFlightUrl: string | null;
-  iosStatus: string;
+  testflightUrl: string | null;
+  testflightStatus: string;
   androidStoreUrl: string | null;
   androidStatus: string;
-  macosStatus: string;
 }
 
 export const DOWNLOAD_LINKS: DownloadLinksConfig = {
   repoUrl: 'https://github.com/mahcodeorg/mahcode',
   releasesUrl: 'https://github.com/mahcodeorg/mahcode/releases',
   relayGuideUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/guides/relay.md',
+  agentRunbooksUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/README.md',
+  installRunbookUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/install.md',
+  relayRunbookUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/relay.md',
+  phoneRunbookUrl: 'https://github.com/mahcodeorg/mahcode/blob/main/docs/agents/phone.md',
   containerImage: 'ghcr.io/mahcodeorg/mahcode:latest',
   containerRegistryUrl: 'https://github.com/mahcodeorg/mahcode/pkgs/container/mahcode',
-  iosTestFlightUrl: null,
-  iosStatus: 'TestFlight — invite only, public link coming soon',
+  testflightUrl: null,
+  testflightStatus: 'TestFlight · invite link coming soon',
   androidStoreUrl: null,
-  androidStatus: 'Build it yourself — Play Store release coming soon',
-  macosStatus: 'Build locally or check GitHub Releases',
+  androidStatus: 'Your agent builds & installs it over USB — Play Store coming soon',
 };

@@ -33,17 +33,10 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
             </Link>
             <Link
               className="nav-link"
-              to="/mobile"
-              aria-current={location.pathname === '/mobile' ? 'page' : undefined}
+              to="/install"
+              aria-current={location.pathname === '/install' ? 'page' : undefined}
             >
-              Mobile
-            </Link>
-            <Link
-              className="nav-link"
-              to="/build"
-              aria-current={location.pathname === '/build' ? 'page' : undefined}
-            >
-              Build
+              Install
             </Link>
           </nav>
 
@@ -56,8 +49,8 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
             >
               ⌘K
             </button>
-            <Link className="btn btn--primary" to="/download" onClick={closeMenu}>
-              Get mahcode
+            <Link className="btn btn--primary" to="/install" onClick={closeMenu}>
+              Install
             </Link>
             <button
               type="button"
@@ -80,8 +73,7 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
             <Link className="mobile-menu__link" to="/#mcp" onClick={closeMenu}>MCP</Link>
             <Link className="mobile-menu__link" to="/#connected" onClick={closeMenu}>Connected</Link>
             <Link className="mobile-menu__link" to="/download" onClick={closeMenu}>Download</Link>
-            <Link className="mobile-menu__link" to="/mobile" onClick={closeMenu}>Mobile</Link>
-            <Link className="mobile-menu__link" to="/build" onClick={closeMenu}>Build</Link>
+            <Link className="mobile-menu__link" to="/install" onClick={closeMenu}>Install</Link>
             <Link className="mobile-menu__link" to="/eula" onClick={closeMenu}>EULA</Link>
             <Link className="mobile-menu__link" to="/privacy" onClick={closeMenu}>Privacy</Link>
           </div>

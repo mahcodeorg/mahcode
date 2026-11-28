@@ -18,6 +18,13 @@ function CardAction({
       </Link>
     );
   }
+  if (action.href === null) {
+    return (
+      <span className="btn btn--disabled" aria-disabled="true">
+        {action.disabledLabel ?? action.label}
+      </span>
+    );
+  }
   return (
     <a
       className={cls}
@@ -38,15 +45,15 @@ export function DownloadPage() {
           <p className="diptych__eyebrow">DOWNLOADS &amp; PACKAGES</p>
           <h1 className="subpage-head__title">Get mahcode</h1>
           <p className="subpage-head__lede">
-            Run the daemon on Linux or macOS, connect from the macOS, iPhone, or Android apps, or
-            deploy the multi-arch container image. Everything is open source under MIT OR Apache-2.0.
+            Install the daemon, deploy a relay anywhere, or connect your macOS, iPhone, and Android
+            devices. Everything is open source under MIT OR Apache-2.0.
           </p>
           <div className="subpage-head__actions">
-            <Link className="btn btn--primary" to="/build">
-              Let your agent build it
+            <Link className="btn btn--primary" to="/install">
+              Agent-first install
             </Link>
-            <Link className="btn" to="/mobile">
-              Mobile &amp; relay setup
+            <Link className="btn" to="/install#relay">
+              Deploy a relay
             </Link>
             <a
               className="btn"

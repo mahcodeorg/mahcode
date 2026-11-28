@@ -10,9 +10,10 @@ interface PaletteEntry {
 }
 
 const PALETTE_ENTRIES: PaletteEntry[] = [
-  { id: 'download', label: 'Get mahcode (macOS, iPhone, Android, CLI, Docker)', hint: '/download', to: '/download' },
-  { id: 'mobile', label: 'Mobile & Noise IK relay setup', hint: '/mobile', to: '/mobile' },
-  { id: 'build', label: 'Let your agent build it (Android, macOS, CLI)', hint: '/build', to: '/build' },
+  { id: 'install-agent', label: 'Install with your coding agent (daemon, relay, phone)', hint: '/install', to: '/install' },
+  { id: 'download', label: 'Download mahcode (TestFlight, Android, CLI, Docker)', hint: '/download', to: '/download' },
+  { id: 'relay', label: 'Deploy a relay anywhere & enroll your machine', hint: '/install#relay', to: '/install#relay' },
+  { id: 'phone', label: 'Connect your phone (Android USB / iOS TestFlight)', hint: '/install#phone', to: '/install#phone' },
   { id: 'harness', label: 'One harness & engine switching', hint: '#harness', to: '/#harness' },
   { id: 'mcp', label: 'One MCP server & automations', hint: '#mcp', to: '/#mcp' },
   { id: 'connected', label: 'Mobile apps & Noise IK relay', hint: '#connected', to: '/#connected' },

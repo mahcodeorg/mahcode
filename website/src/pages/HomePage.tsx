@@ -134,11 +134,11 @@ export function HomePage() {
               ))}
             </ul>
             <div className="hero__actions" style={{ marginTop: 'var(--space-md)' }}>
-              <Link className="btn btn--primary" to="/mobile">
-                Mobile &amp; relay setup
+              <Link className="btn btn--primary" to="/install#phone">
+                Connect your phone
               </Link>
-              <Link className="btn" to="/download">
-                App availability
+              <Link className="btn" to="/install#relay">
+                Deploy a relay
               </Link>
             </div>
           </div>
@@ -184,19 +184,19 @@ export function HomePage() {
                 ))}
               </div>
               <div className="hero__actions" style={{ marginTop: 'var(--space-md)' }}>
-                <Link className="btn btn--primary" to="/download">
-                  All downloads
+                <Link className="btn btn--primary" to="/install">
+                  Install with your agent
                 </Link>
-                <Link className="btn" to="/build">
-                  Let your agent build it
+                <Link className="btn" to="/download">
+                  All downloads
                 </Link>
                 <a
                   className="btn"
-                  href={DOWNLOAD_LINKS.releasesUrl}
+                  href={DOWNLOAD_LINKS.agentRunbooksUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  GitHub Releases
+                  Agent runbooks
                 </a>
               </div>
             </div>

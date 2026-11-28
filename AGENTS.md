@@ -1,5 +1,11 @@
 # AGENTS.md — Rules for AI Agents Working in `mahcode`
 
+> **Installing or deploying mahcode for a user?** Stop here and follow
+> [`docs/agents/README.md`](docs/agents/README.md) instead. Everything below is the
+> maintainers' development workflow (commit/push discipline, executor sessions, local
+> installs) and does **not** apply when you are installing mahcode, deploying a relay or
+> connecting a phone. Never commit or push to this repository on a user's behalf.
+
 **Language:** Pure **Rust** (2024 edition).
 **Core Mission:** Build `mahcode` — a high-performance, maintainable coding agent harness and terminal workspace.
 **Architectural Baseline:** A clean hierarchical agent session model with a complete, battle-tested tool suite, paired with a modern terminal UI (TUI) and markdown rendering — without monolithic anti-patterns.

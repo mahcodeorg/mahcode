@@ -40,8 +40,14 @@ pairing) — those only work from the machine itself.
 
 ## 2. Deploy the relay (once)
 
-The relay is a tiny single-replica service (0.1 CPU / 64 MB). The Helm chart lives in
-`helm/mahcode-relay/` and targets a k3s/Traefik cluster with cert-manager.
+You can deploy the relay **anywhere** that runs a single container or binary behind
+HTTPS/WebSockets — a VPS with Docker + Caddy, a plain systemd service, a PaaS with
+a persistent volume, or Kubernetes. See the agent-ready runbook for all options:
+[`docs/agents/relay.md`](../agents/relay.md).
+
+Below are the Kubernetes (Helm) instructions for a k3s/Traefik cluster with
+cert-manager. The relay is a tiny single-replica service (0.1 CPU / 64 MB) whose
+chart lives in `helm/mahcode-relay/`.
 
 Deployment settings (image registry, kube context, namespace, hostnames, pull secret)
 live in your git-ignored `local.env`; see [Local configuration](local-config.md). The

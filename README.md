@@ -29,6 +29,10 @@
 
 ## Quick Start
 
+### Install with your agent
+
+Paste a prompt like *"Read `docs/agents/install.md` in `github.com/mahcodeorg/mahcode` and install mahcode on this machine"* into any coding agent. The [`docs/agents/`](docs/agents/README.md) runbooks cover [installation](docs/agents/install.md), [deploying the relay anywhere](docs/agents/relay.md), and [connecting your phone](docs/agents/phone.md).
+
 ### Prerequisites
 
 - **Rust 1.85+** (2024 edition)
@@ -260,7 +264,7 @@ Deploying the relay (Helm chart `helm/mahcode-relay`), pairing and troubleshooti
 
 ## macOS App
 
-A ~1 MB native thin client (Swift + WKWebView, Apple Silicon, macOS 13+) hosting the same UI as the web/mobile apps, built locally from source (no hosted download yet), with tokens in the macOS Keychain and `mahcode://pair` links handled natively:
+A ~1 MB native thin client (Swift + WKWebView, Apple Silicon, macOS 13+) hosting the same UI as the web/mobile apps, with tokens in the macOS Keychain and `mahcode://pair` links handled natively. It is distributed through **TestFlight** together with the iPhone app (invite-only for now; public link coming), so users just install it. Contributors can build it locally:
 
 ```bash
 ./scripts/macos-app.sh --install   # build → /Applications/mahcode.app

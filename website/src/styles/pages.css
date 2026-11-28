@@ -174,11 +174,11 @@
   }
 }
 
-/* Prompt box on /build */
+/* Prompt box on /install */
 .prompt-box {
-  border: 1px solid var(--color-rule-2);
+  border: 1px solid color-mix(in oklch, var(--color-accent) 42%, var(--color-rule-2));
   border-radius: var(--radius-md);
-  background: var(--color-paper);
+  background: color-mix(in oklch, var(--color-accent-tint) 24%, var(--color-paper));
   overflow: hidden;
   min-width: 0;
 }
@@ -189,7 +189,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-xs);
-  padding: 0.55rem 0.875rem;
+  padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--color-rule);
   background: var(--color-paper-3);
 }
@@ -197,16 +197,39 @@
 .prompt-box__label {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--color-ink-2);
+  color: var(--color-accent);
+  font-weight: 500;
 }
 
 .prompt-box__text {
   margin: 0;
-  padding: 0.9rem 1rem;
-  font-size: var(--text-sm);
-  line-height: 1.6;
+  padding: 1.15rem 1.25rem;
+  font-family: var(--font-mono);
+  font-size: clamp(0.875rem, 1.1vw, 0.975rem);
+  line-height: 1.65;
   color: var(--color-ink);
   overflow-wrap: anywhere;
+}
+
+.runbook-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  transition: color var(--dur-micro) var(--ease-out);
+  width: fit-content;
+}
+
+.runbook-link:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.btn--disabled {
+  opacity: 0.65;
+  cursor: default;
+  pointer-events: none;
 }
 
 /* Info callout banner */

@@ -20,8 +20,7 @@ export function SiteFooter() {
 
           <nav className="footer-links" aria-label="Footer">
             <Link className="foot__link" to="/download">Download</Link>
-            <Link className="foot__link" to="/mobile">Mobile</Link>
-            <Link className="foot__link" to="/build">Build</Link>
+            <Link className="foot__link" to="/install">Install</Link>
             <Link className="foot__link" to="/eula">EULA</Link>
             <Link className="foot__link" to="/privacy">Privacy Policy</Link>
             <a

@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
 import { CommandPalette } from './components/CommandPalette';
 import { HomePage } from './pages/HomePage';
 import { DownloadPage } from './pages/DownloadPage';
-import { MobilePage } from './pages/MobilePage';
-import { BuildPage } from './pages/BuildPage';
+import { InstallPage } from './pages/InstallPage';
 import { LegalPage } from './pages/LegalPage';
 
 function ScrollToTop() {
@@ -49,8 +48,9 @@ function AppShell() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/download" element={<DownloadPage />} />
-          <Route path="/mobile" element={<MobilePage />} />
-          <Route path="/build" element={<BuildPage />} />
+          <Route path="/install" element={<InstallPage />} />
+          <Route path="/mobile" element={<Navigate to="/install#phone" replace />} />
+          <Route path="/build" element={<Navigate to="/install" replace />} />
           <Route path="/eula" element={<LegalPage kind="eula" />} />
           <Route path="/privacy" element={<LegalPage kind="privacy" />} />
           <Route path="*" element={<HomePage />} />

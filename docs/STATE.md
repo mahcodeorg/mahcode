@@ -6,6 +6,13 @@
 
 ---
 
+### Agent-first install: runbooks + /install page (2026-11-29)
+- `docs/agents/` runbooks written for AI agents acting for a user: `README.md` (rules), `install.md` (CLI/daemon from source or Docker), `relay.md` (deploy anywhere: VPS + Docker + Caddy, binary + systemd, container PaaS, Kubernetes; then enroll), `phone.md` (iPhone/macOS via TestFlight, Android APK over USB, human-run pairing). Relay compose starts as root only to read the 0600 token, then drops to 1000:1000 via `MAHCODE_RUN_AS`.
+- `AGENTS.md` opens with a scope note: installing agents follow `docs/agents/`, the maintainer workflow below does not apply to them.
+- README "Install with your agent" + macOS app via TestFlight; relay guide links the deploy-anywhere runbook.
+- Website: `/mobile` + `/build` merged into `/install` (old routes redirect): one-prompt copy cards pointing at the runbooks, hero flow, relay connectivity diagram and 3-step journey infographics; `/download` shows macOS + iPhone on TestFlight, Android built by your agent.
+- Gates: website build + `tsc --noEmit` clean, naming check clean, CDP layout check 375/768/1440 px clean. No Rust changes.
+
 ### Docs audit + website Download / Mobile / Build pages (2026-11-28)
 - Docs verified against code: fixed `mahcode config default_model`, TUI `Esc` and sidebar delete keys, removed nonexistent `/summary`, agent discovery path, added `mahcode-browser` crate, mobile/macOS distribution status (iOS TestFlight invite-only, Android self-built APK, macOS local DMG), stale ChatGPT WebSocket note; scrubbed Apple team/key/issuer IDs and an email from `frontend/README.md`.
 - Website: `src/content/downloadLinks.ts` single source of truth for links; new `/download`, `/mobile` (relay → install app → pair), `/build` (copy-paste prompts for coding agents + manual commands for Android over USB/adb, macOS app, CLI/daemon); reusable `CopyButton` on every code block; nav/footer/command-palette entries.
