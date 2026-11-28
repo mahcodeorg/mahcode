@@ -21,7 +21,7 @@ export const LEGAL_CONFIG: LegalPlaceholders = {
   effectiveDate: '[Effective date]',
   appName: 'mahcode',
   bundleId: 'dev.mahcode.app',
-  repositoryUrl: 'https://github.com/nchanged/mahcode',
+  repositoryUrl: 'https://github.com/mahcodeorg/mahcode',
 };
 
 export interface LegalSection {

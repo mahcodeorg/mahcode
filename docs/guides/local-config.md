@@ -3,7 +3,7 @@
 Settings that belong to one person or one deployment (allowed client origins, image
 registry, Kubernetes context, public hostnames) live in a single git-ignored file,
 `local.env`, in the repository root. The tracked repository only carries generic
-defaults (`mahcode.example.com`, `relay.example.com`, `ghcr.io/example/mahcode`).
+defaults (`mahcode.example.com`, `relay.example.com`, `ghcr.io/mahcodeorg/mahcode`).
 
 ```bash
 cp local.env.example local.env

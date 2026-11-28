@@ -6,6 +6,12 @@
 
 ---
 
+### Public repo prep + GHCR images (2026-11-28)
+- History rewritten (all 501 commits kept): work email mapped to `nchanged@gmail.com`; private hostnames, cluster namespace, private registry path and a leaked gateway key replaced in every blob. The key was rotated and revoked. Repo moved to `github.com/mahcodeorg/mahcode`.
+- New `.github/workflows/images.yml`: on push to `main`, `v*` tags and manual dispatch, builds `ghcr.io/mahcodeorg/mahcode` natively on amd64 + arm64 runners (push by digest, merged multi-arch manifest; tags `latest`, `sha-<short>`, git tag) and `ghcr.io/mahcodeorg/mahcode/website` (multi-arch). Auth via `GITHUB_TOKEN`.
+- Helm chart image defaults, `local.env.example`, README (new "Container image" section), relay/local-config guides and website links now point at `mahcodeorg`.
+- Gates: `./scripts/check-naming.sh` clean, `helm template` renders all three charts, website `tsc --noEmit` clean. No Rust changes.
+
 ### Website: one harness / one MCP / everything connected (2026-11-28)
 - Hero restructured to "One harness. One MCP. Everything connected." with a CSS/SVG topology diagram (iPhone/Android apps → relay → PC daemon with Claude Code/Codex/Antigravity/native agent ← TUI, GUI, MCP); horizontal at ≥72rem, vertical stack below.
 - Footprint section with measured resident memory: local daemon ~18 MB ("under 20 MB"), relay pod ~3 MiB, cloud daemon pod ~46 MiB. Mock CSS split per mock.

@@ -4,7 +4,7 @@ namespace: mahcode
 
 # Override per deployment (scripts/website-deploy.sh sets these from local.env).
 image:
-  repository: ghcr.io/example/mahcode-website
+  repository: ghcr.io/mahcodeorg/mahcode/website
   tag: "latest"
   pullPolicy: Always
 

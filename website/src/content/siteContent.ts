@@ -110,7 +110,7 @@ export const INSTALL_STEPS = [
   {
     label: '1. Clone and deploy',
     status: 'Release build',
-    command: `git clone https://github.com/nchanged/mahcode.git
+    command: `git clone https://github.com/mahcodeorg/mahcode.git
 cd mahcode
 ./deploy.sh mc          # builds release binary, installs ~/.cargo/bin/mahcode + mc alias`,
   },

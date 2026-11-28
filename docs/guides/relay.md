@@ -47,14 +47,17 @@ Deployment settings (image registry, kube context, namespace, hostnames, pull se
 live in your git-ignored `local.env`; see [Local configuration](local-config.md). The
 examples below use `relay.example.com` and a kube context named `my-cluster`.
 
-### 2.1 Build and push the image
+### 2.1 Image
 
-The relay ships inside the normal mahcode image. `scripts/cloud-deploy.sh` builds and
+The relay ships inside the normal mahcode image. CI publishes it as the public
+multi-arch image `ghcr.io/mahcodeorg/mahcode:latest` (`.github/workflows/images.yml`),
+so the default chart values need no build and no pull secret — deploy with
+`--no-build`. To run your own build instead, `scripts/cloud-deploy.sh` builds and
 pushes `$IMAGE_REPO:$IMAGE_TAG` for you; manually:
 
 ```bash
 docker buildx build --platform linux/arm64 \
-  -t ghcr.io/example/mahcode:latest \
+  -t ghcr.io/mahcodeorg/mahcode:latest \
   --push -f Dockerfile .
 ```
 
@@ -93,7 +96,7 @@ followed by a rollout restart and status check. Without the script:
 helm upgrade --install mahcode-relay helm/mahcode-relay \
   -n mahcode --kube-context my-cluster \
   --set ingress.host=relay.example.com \
-  --set image.repository=ghcr.io/example/mahcode
+  --set image.repository=ghcr.io/mahcodeorg/mahcode
 ```
 
 Key values:
@@ -101,7 +104,7 @@ Key values:
 | Value | Default | Purpose |
 |---|---|---|
 | `ingress.host` | `relay.example.com` | Public hostname (Traefik IngressRoute + cert-manager `letsencrypt-prod` certificate). |
-| `image.repository` | `ghcr.io/example/mahcode` | Image to run (`IMAGE_REPO` in `local.env`). |
+| `image.repository` | `ghcr.io/mahcodeorg/mahcode` | Image to run (`IMAGE_REPO` in `local.env`). |
 | `imagePullSecrets` | `[]` | Registry pull secrets (`IMAGE_PULL_SECRET` in `local.env`). |
 | `existingSecret` | `mahcode-relay-secrets` | Secret with key `enroll-token`, mounted 0400 at `/run/secrets/relay/enroll-token`. |
 | `runAs` | `1000:1000` | Process drops to this uid:gid after reading the token and marks itself non-dumpable. |

@@ -41,7 +41,7 @@ Use `./deploy.sh` to compile the release binary, install it to `~/.cargo/bin`, c
 
 ```bash
 # Clone
-git clone https://github.com/nchanged/mahcode.git
+git clone https://github.com/mahcodeorg/mahcode.git
 cd mahcode
 
 # Turnkey deploy with default 'mahcode' binary
@@ -98,6 +98,24 @@ installed, `mc` starts it through launchd/systemd instead of spawning its own da
 
 **Data directory**: `~/.local/share/mahcode/` (SQLite DB, transcripts, `logs/daemon.log`)
 **Config directory**: `~/.config/mahcode/` (agents, MCP trust, model cache)
+
+### Container image
+
+Prebuilt multi-arch images (`linux/amd64`, `linux/arm64`) are published to GitHub
+Container Registry on every push to `main` (`latest`, `sha-<short>`) and for `v*` tags:
+
+```bash
+umask 077; openssl rand -base64 48 | tr -d '/+=\n' > mahcode-token
+docker run --rm -p 127.0.0.1:4040:4040 -v mahcode-data:/data \
+  -e MAHCODE_API_TOKEN_FILE=/run/secrets/token -v "$PWD/mahcode-token:/run/secrets/token:ro" \
+  ghcr.io/mahcodeorg/mahcode:latest
+```
+
+The container binds `0.0.0.0`, and non-loopback binds refuse to start without
+`MAHCODE_API_TOKEN` (or `MAHCODE_API_TOKEN_FILE`).
+
+The same image runs the cloud daemon and the relay; the Helm charts in `helm/` default
+to it. The promo website image is `ghcr.io/mahcodeorg/mahcode/website`.
 
 ---
 

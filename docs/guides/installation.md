@@ -10,7 +10,7 @@ To build the release binary, install it to your user environment, set up your pr
 
 ```bash
 # Clone the repository
-git clone https://github.com/nchanged/mahcode.git
+git clone https://github.com/mahcodeorg/mahcode.git
 cd mahcode
 
 # Run automated deployment
