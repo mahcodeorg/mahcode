@@ -84,7 +84,7 @@ if [[ "$SKIP_WEB" -eq 0 ]]; then
 fi
 [[ -f "$FRONTEND_DIR/dist/index.html" ]] || { echo "error: frontend/dist/index.html missing; run without --skip-web" >&2; exit 1; }
 
-VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$FRONTEND_DIR/package.json" | head -n 1)"
+VERSION="$(tr -d '[:space:]' < "$PROJECT_ROOT/VERSION" 2>/dev/null || true)"
 [[ -n "$VERSION" ]] || VERSION="0.0.0"
 
 echo "==> Assembling $APP (version $VERSION)"

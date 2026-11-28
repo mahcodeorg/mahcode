@@ -5,7 +5,8 @@ set -euo pipefail
 # signed with the "3rd Party Mac Developer" identities, packaged as a signed
 # .pkg and (with --upload) sent to App Store Connect with the API key.
 #
-# Usage: ./scripts/macos-mas.sh --version 1.0.N --build N [--skip-web] [--upload]
+# Usage: ./scripts/macos-mas.sh [--version X.Y.Z] [--build N] [--skip-web] [--upload]
+#   --version / --build default to root VERSION and BUILD_NUMBER files.
 #
 # Needs (see frontend/README.md, "TestFlight"):
 #   - keychain identities "3rd Party Mac Developer Application/Installer"
@@ -25,8 +26,8 @@ ASC_ISSUER_ID="${ASC_ISSUER_ID:-b0b6e5ca-3cd8-43b6-992e-5c53e65b03ae}"
 ENTITLEMENTS="$PROJECT_ROOT/macos/entitlements.mas.plist"
 DIST="$PROJECT_ROOT/target/macos-mas"
 
-VERSION=""
-BUILD=""
+VERSION="$(tr -d '[:space:]' < "$PROJECT_ROOT/VERSION" 2>/dev/null || true)"
+BUILD="$(tr -d '[:space:]' < "$PROJECT_ROOT/BUILD_NUMBER" 2>/dev/null || true)"
 SKIP_WEB=()
 UPLOAD=0
 while [[ $# -gt 0 ]]; do
@@ -35,12 +36,12 @@ while [[ $# -gt 0 ]]; do
         --build) shift; BUILD="${1:-}" ;;
         --skip-web) SKIP_WEB=(--skip-web) ;;
         --upload) UPLOAD=1 ;;
-        -h|--help) sed -n '4,15p' "$0"; exit 0 ;;
+        -h|--help) sed -n '4,16p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
-[[ -n "$VERSION" && -n "$BUILD" ]] || { echo "error: --version and --build are required" >&2; exit 2; }
+[[ -n "$VERSION" && -n "$BUILD" ]] || { echo "error: VERSION/BUILD_NUMBER missing and --version/--build not provided" >&2; exit 2; }
 
 for cert in "$APP_CERT" "$PKG_CERT"; do
     security find-identity -v | grep -qF "$cert" || { echo "error: missing signing identity: $cert" >&2; exit 1; }

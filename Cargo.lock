@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-agent"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-browser"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -1839,7 +1839,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-cli"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-core"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-provider"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1910,7 +1910,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-server"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-tools"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1973,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "mahcode-tui"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "crossterm",

@@ -3,7 +3,7 @@ name = "mahcode-cli"
 description = "CLI entry point, layered configuration discovery, and daemon auto-spawn for the mahcode agent harness"
 edition = "2024"
 rust-version = "1.85"
-version = "0.1.0"
+version.workspace = true
 license = "MIT OR Apache-2.0"
 
 [features]

@@ -29,6 +29,14 @@
 
 ## Quick Start
 
+### Install Prebuilt Binary (Recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
+```
+
+Installs the latest verified release binary into `~/.local/bin/mahcode` (macOS Apple Silicon, Linux x86_64/arm64). Override with `MAHCODE_VERSION` or `MAHCODE_INSTALL_DIR`.
+
 ### Install with your agent
 
 Paste a prompt like *"Read `docs/agents/install.md` in `github.com/mahcodeorg/mahcode` and install mahcode on this machine"* into any coding agent. The [`docs/agents/`](docs/agents/README.md) runbooks cover [installation](docs/agents/install.md), [deploying the relay anywhere](docs/agents/relay.md), and [connecting your phone](docs/agents/phone.md).

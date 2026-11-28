@@ -3,7 +3,7 @@ name = "mahcode-agent"
 description = "Session runner loop, context assembler, and subagent manager for the mahcode agent harness"
 edition = "2024"
 rust-version = "1.85"
-version = "0.1.0"
+version.workspace = true
 license = "MIT OR Apache-2.0"
 
 [dependencies]

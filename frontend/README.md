@@ -76,7 +76,7 @@ npm run ios:open                     # run on a simulator or device from Xcode
 
 - **Origin:** the app runs at `capacitor://localhost`. A daemon reached directly (simulator → `http://localhost:4040`) must list it: `MAHCODE_ALLOWED_ORIGINS=capacitor://localhost,…` in `local.env` / `~/.config/mahcode/daemon.env`, then `mahcode server restart`. A phone outside the Mac uses **Pair via relay** (QR or `mahcode://pair` link), which needs no origin setup.
 - **Native pieces:** tokens in the iOS Keychain (`@aparajita/capacitor-secure-storage`), QR scanning through the ML Kit plugin's camera view (`NSCameraUsageDescription`), `mahcode://pair` registered in `CFBundleURLTypes`, app icon from `ios/AppIcon.svg`.
-- **TestFlight:** distributed via TestFlight (currently invite-only; public link coming). Team `<TEAM_ID>`, bundle id `dev.mahcode.app`. Bump `CURRENT_PROJECT_VERSION` (build N) and `MARKETING_VERSION` (`1.0.N`, always with the patch part so TestFlight shows which build it is) in `ios/App/App.xcodeproj`, then:
+- **TestFlight:** distributed via TestFlight (currently invite-only; public link coming). Team `<TEAM_ID>`, bundle id `dev.mahcode.app`. Versions are managed from root `VERSION` and `BUILD_NUMBER` via `./scripts/version.sh bump` (or `./scripts/release.sh`), which updates `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj` automatically — never edit them by hand. Then:
 
   ```sh
   npm run cap:sync
@@ -96,10 +96,10 @@ npm run ios:open                     # run on a simulator or device from Xcode
 
   **Upload auth:** use an App Store Connect API key (`~/apple-signing/AuthKey_<KEY_ID>.p8`, 0600, never commit) rather than an interactive Xcode account.
 
-- **TestFlight for macOS:** the same app record "mahcode" (`dev.mahcode.app`) carries the macOS platform; ship the same `1.0.N` / `N` as the iOS build:
+- **TestFlight for macOS:** the same app record "mahcode" (`dev.mahcode.app`) carries the macOS platform; ship the same `VERSION` / `BUILD_NUMBER` as the iOS build (`--version` and `--build` default to those files):
 
   ```sh
-  ./scripts/macos-mas.sh --version 1.0.N --build N --upload
+  ./scripts/macos-mas.sh --upload
   ```
 
   It builds the thin client, signs it with the App Sandbox (`macos/entitlements.mas.plist`, outgoing network only) and the "3rd Party Mac Developer Application/Installer" identities, embeds the Mac App Store profile `~/apple-signing/mahcode-mas.provisionprofile`, and uploads the `.pkg` with the API key above. Internal group "Internal" gets every build automatically.

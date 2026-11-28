@@ -142,3 +142,20 @@ Before marking any work unit complete or committing:
   4. Push immediately: `git push origin main`.
   5. Install and verify the local command as described in **Required Local `mc` Install After Every Iteration**.
 - **Never accumulate uncommitted reviewed work.** Local uncommitted progress is considered unstable until committed and pushed to GitHub.
+
+---
+
+## 5. Versioning & Releases
+
+- **Single source of truth:** Root [`VERSION`](VERSION) (semver `X.Y.Z`) and [`BUILD_NUMBER`](BUILD_NUMBER) (monotonic positive integer) are the only authoritative version files. **Never edit versions by hand** in `Cargo.toml`, `package.json`, `package-lock.json`, `build.gradle`, or `project.pbxproj`.
+- **Sync & check:** Run `./scripts/version.sh sync` to propagate `VERSION` and `BUILD_NUMBER` across all manifests and refresh `Cargo.lock`, and `./scripts/version.sh check` to verify everything is in sync.
+- **Default bump is `minor`:** `./scripts/version.sh bump [minor|patch|major]` increments `VERSION` (default `minor`: `x.y.z` -> `x.(y+1).0`) and always increments `BUILD_NUMBER` by 1, then runs `sync`.
+- **Release flow (`./scripts/release.sh`):**
+  - Usage: `./scripts/release.sh [minor|patch|major] [--dry-run]` (default `minor`).
+  - Requires a clean working tree on `main` synced with `origin/main`.
+  - Runs `./scripts/version.sh bump`, runs all gates (`cargo check`, `cargo test`, `cargo clippy -- -D warnings`, `./scripts/check-naming.sh`), commits `chore(release): vX.Y.Z (build N)`, creates annotated tag `vX.Y.Z`, and pushes `main` + `vX.Y.Z`.
+- **What CI publishes on `v*` tags:**
+  - [`.github/workflows/release.yml`](.github/workflows/release.yml): verifies `version.sh check` and tag match, runs Rust gates, builds native release tarballs (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`) with embedded `frontend/dist`, generates `SHA256SUMS`, and publishes the GitHub Release.
+  - [`.github/workflows/images.yml`](.github/workflows/images.yml): builds and publishes multi-arch `ghcr.io/mahcodeorg/mahcode` and `ghcr.io/mahcodeorg/mahcode/website` images tagged `vX.Y.Z`.
+- **Apple TestFlight uploads stay local:** Run `./scripts/macos-mas.sh --upload` (defaults to `VERSION` and `BUILD_NUMBER`) and archive/upload iOS per [`frontend/README.md`](frontend/README.md) using the same `VERSION` / `BUILD_NUMBER`.
+

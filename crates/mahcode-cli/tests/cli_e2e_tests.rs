@@ -30,7 +30,10 @@ fn test_cli_version_flag() {
         stdout.contains("mahcode"),
         "must contain binary name: {stdout}"
     );
-    assert!(stdout.contains("0.1.0"), "must contain version: {stdout}");
+    assert!(
+        stdout.contains(env!("CARGO_PKG_VERSION")),
+        "must contain version: {stdout}"
+    );
 }
 
 #[test]
