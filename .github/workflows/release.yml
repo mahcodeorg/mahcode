@@ -32,12 +32,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Run Rust gates and naming check
-        run: |
-          cargo check --workspace
-          cargo test --workspace
-          cargo clippy --workspace -- -D warnings
-          ./scripts/check-naming.sh
+      - name: Naming check
+        run: ./scripts/check-naming.sh
+
+      - name: cargo check
+        run: cargo check --workspace
+
+      - name: cargo clippy
+        run: cargo clippy --workspace -- -D warnings
+
+      - name: cargo test
+        run: ./scripts/ci-test.sh
 
   build:
     needs: gates
