@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { LEGAL_CONFIG } from '../content/legalConfig';
+import { DOWNLOAD_LINKS } from '../content/downloadLinks';
 
 export function SiteFooter() {
   return (
@@ -19,11 +19,22 @@ export function SiteFooter() {
           </div>
 
           <nav className="footer-links" aria-label="Footer">
+            <Link className="foot__link" to="/download">Download</Link>
+            <Link className="foot__link" to="/mobile">Mobile</Link>
+            <Link className="foot__link" to="/build">Build</Link>
             <Link className="foot__link" to="/eula">EULA</Link>
             <Link className="foot__link" to="/privacy">Privacy Policy</Link>
             <a
               className="foot__link"
-              href={LEGAL_CONFIG.repositoryUrl}
+              href={DOWNLOAD_LINKS.releasesUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Releases
+            </a>
+            <a
+              className="foot__link"
+              href={DOWNLOAD_LINKS.repoUrl}
               target="_blank"
               rel="noopener noreferrer"
             >

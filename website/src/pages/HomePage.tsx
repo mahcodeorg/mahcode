@@ -1,9 +1,11 @@
+import { Link } from 'react-router-dom';
 import { CodeFrame } from '../components/CodeFrame';
 import { TopologyDiagram } from '../components/TopologyDiagram';
 import { AutomationsMock } from '../components/mocks/AutomationsMock';
 import { DesktopWorkspaceMock } from '../components/mocks/DesktopWorkspaceMock';
 import { EngineSwitchMock } from '../components/mocks/EngineSwitchMock';
 import { PhoneRelayMock } from '../components/mocks/PhoneRelayMock';
+import { DOWNLOAD_LINKS } from '../content/downloadLinks';
 import {
   CONNECTED_SECTION,
   FOOTPRINT_SECTION,
@@ -131,6 +133,14 @@ export function HomePage() {
                 </li>
               ))}
             </ul>
+            <div className="hero__actions" style={{ marginTop: 'var(--space-md)' }}>
+              <Link className="btn btn--primary" to="/mobile">
+                Mobile &amp; relay setup
+              </Link>
+              <Link className="btn" to="/download">
+                App availability
+              </Link>
+            </div>
           </div>
 
           <div className="diptych__visual">
@@ -172,6 +182,22 @@ export function HomePage() {
                     <p className="surface-cell__desc">{surface.desc}</p>
                   </div>
                 ))}
+              </div>
+              <div className="hero__actions" style={{ marginTop: 'var(--space-md)' }}>
+                <Link className="btn btn--primary" to="/download">
+                  All downloads
+                </Link>
+                <Link className="btn" to="/build">
+                  Let your agent build it
+                </Link>
+                <a
+                  className="btn"
+                  href={DOWNLOAD_LINKS.releasesUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  GitHub Releases
+                </a>
               </div>
             </div>
 

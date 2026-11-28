@@ -10,6 +10,9 @@ interface PaletteEntry {
 }
 
 const PALETTE_ENTRIES: PaletteEntry[] = [
+  { id: 'download', label: 'Get mahcode (macOS, iPhone, Android, CLI, Docker)', hint: '/download', to: '/download' },
+  { id: 'mobile', label: 'Mobile & Noise IK relay setup', hint: '/mobile', to: '/mobile' },
+  { id: 'build', label: 'Let your agent build it (Android, macOS, CLI)', hint: '/build', to: '/build' },
   { id: 'harness', label: 'One harness & engine switching', hint: '#harness', to: '/#harness' },
   { id: 'mcp', label: 'One MCP server & automations', hint: '#mcp', to: '/#mcp' },
   { id: 'connected', label: 'Mobile apps & Noise IK relay', hint: '#connected', to: '/#connected' },

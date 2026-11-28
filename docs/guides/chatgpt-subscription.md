@@ -42,7 +42,6 @@ name = "My ChatGPT model"
 If you don't want a default, omit `default_model`; the model remains available
 for explicit selection in the TUI. Only entries under `[models]` are usable.
 Signing in or listing the account catalog never adds models automatically.
-Because the daemon WebSocket does not yet authenticate clients, configuring
-any `chatgpt/<slug>` model also requires `server_host` to be a loopback IP,
+Configuring any `chatgpt/<slug>` model also requires `server_host` to be a loopback IP,
 such as `127.0.0.1` (the default) or `::1`. A wildcard or network-facing bind
 is rejected at daemon startup while a ChatGPT model is configured.

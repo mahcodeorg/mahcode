@@ -4,6 +4,9 @@ import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
 import { CommandPalette } from './components/CommandPalette';
 import { HomePage } from './pages/HomePage';
+import { DownloadPage } from './pages/DownloadPage';
+import { MobilePage } from './pages/MobilePage';
+import { BuildPage } from './pages/BuildPage';
 import { LegalPage } from './pages/LegalPage';
 
 function ScrollToTop() {
@@ -45,6 +48,9 @@ function AppShell() {
       <main id="main-content">
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/download" element={<DownloadPage />} />
+          <Route path="/mobile" element={<MobilePage />} />
+          <Route path="/build" element={<BuildPage />} />
           <Route path="/eula" element={<LegalPage kind="eula" />} />
           <Route path="/privacy" element={<LegalPage kind="privacy" />} />
           <Route path="*" element={<HomePage />} />

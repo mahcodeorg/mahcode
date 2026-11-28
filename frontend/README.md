@@ -26,12 +26,11 @@ Without the proxy, a server entry can point straight at a daemon (`http://192.16
 
 ## Android (Capacitor)
 
-Requires a JDK and the Android SDK / Android Studio. These are not set up on the authoring machine, so the native project is not committed yet.
+The native project lives in `android/`. Requires a JDK and the Android SDK / Android Studio. Distributed as a self-built debug APK for now (Play Store release coming).
 
 ```sh
 npm install
 npm run build
-npx cap add android      # once: creates ./android
 npm run cap:sync         # after every web change
 npm run android:open     # build/run from Android Studio
 ```
@@ -77,7 +76,7 @@ npm run ios:open                     # run on a simulator or device from Xcode
 
 - **Origin:** the app runs at `capacitor://localhost`. A daemon reached directly (simulator → `http://localhost:4040`) must list it: `MAHCODE_ALLOWED_ORIGINS=capacitor://localhost,…` in `local.env` / `~/.config/mahcode/daemon.env`, then `mahcode server restart`. A phone outside the Mac uses **Pair via relay** (QR or `mahcode://pair` link), which needs no origin setup.
 - **Native pieces:** tokens in the iOS Keychain (`@aparajita/capacitor-secure-storage`), QR scanning through the ML Kit plugin's camera view (`NSCameraUsageDescription`), `mahcode://pair` registered in `CFBundleURLTypes`, app icon from `ios/AppIcon.svg`.
-- **TestFlight:** team `N853W9Q344`, bundle id `dev.mahcode.app`, App Store Connect app "mahcode" (iPhone only), internal group "Internal" with automatic distribution. Bump `CURRENT_PROJECT_VERSION` (build N) and `MARKETING_VERSION` (`1.0.N`, always with the patch part so TestFlight shows which build it is) in `ios/App/App.xcodeproj`, then:
+- **TestFlight:** distributed via TestFlight (currently invite-only; public link coming). Team `<TEAM_ID>`, bundle id `dev.mahcode.app`. Bump `CURRENT_PROJECT_VERSION` (build N) and `MARKETING_VERSION` (`1.0.N`, always with the patch part so TestFlight shows which build it is) in `ios/App/App.xcodeproj`, then:
 
   ```sh
   npm run cap:sync
@@ -89,15 +88,13 @@ npm run ios:open                     # run on a simulator or device from Xcode
   env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive \
     -archivePath ../build/mahcode.xcarchive -exportOptionsPlist ../build/ExportOptions.plist \
     -exportPath ../build/export -allowProvisioningUpdates \
-    -authenticationKeyPath ~/apple-signing/AuthKey_PNX776L4UV.p8 \
-    -authenticationKeyID PNX776L4UV -authenticationKeyIssuerID b0b6e5ca-3cd8-43b6-992e-5c53e65b03ae
+    -authenticationKeyPath ~/apple-signing/AuthKey_<KEY_ID>.p8 \
+    -authenticationKeyID <KEY_ID> -authenticationKeyIssuerID <ISSUER_ID>
   ```
 
-  `ios/build/ExportOptions.plist` (git-ignored): `method` = `app-store-connect`, `destination` = `upload`, `teamID` = `N853W9Q344`, `signingStyle` = `automatic`.
+  `ios/build/ExportOptions.plist` (git-ignored): `method` = `app-store-connect`, `destination` = `upload`, `teamID` = `<TEAM_ID>`, `signingStyle` = `automatic`.
 
-  **Upload auth:** use the App Store Connect API key, not the Xcode account. The Xcode login (`en.varg@me.com`) expires and the export then fails with `Failed to Use Accounts` / `missing Xcode-Token`. Keys live in `~/apple-signing/` (0600, never commit, never print):
-  - `AuthKey_PNX776L4UV.p8`: the working key (the visky project uses the same one). Issuer `b0b6e5ca-3cd8-43b6-992e-5c53e65b03ae`.
-  - `AuthKey_KNCH5ZX7RR.p8`: dead. App Store Connect rejects it with `Auth error` (Code 1235).
+  **Upload auth:** use an App Store Connect API key (`~/apple-signing/AuthKey_<KEY_ID>.p8`, 0600, never commit) rather than an interactive Xcode account.
 
 - **TestFlight for macOS:** the same app record "mahcode" (`dev.mahcode.app`) carries the macOS platform; ship the same `1.0.N` / `N` as the iOS build:
 

@@ -22,22 +22,28 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
           </Link>
 
           <nav className="nav-links" aria-label="Primary">
-            <a className="nav-link" href="/#harness">Harness</a>
-            <a className="nav-link" href="/#mcp">MCP</a>
-            <a className="nav-link" href="/#connected">Connected</a>
+            <Link className="nav-link" to="/#harness">Harness</Link>
+            <Link className="nav-link" to="/#mcp">MCP</Link>
             <Link
               className="nav-link"
-              to="/eula"
-              aria-current={location.pathname === '/eula' ? 'page' : undefined}
+              to="/download"
+              aria-current={location.pathname === '/download' ? 'page' : undefined}
             >
-              EULA
+              Download
             </Link>
             <Link
               className="nav-link"
-              to="/privacy"
-              aria-current={location.pathname === '/privacy' ? 'page' : undefined}
+              to="/mobile"
+              aria-current={location.pathname === '/mobile' ? 'page' : undefined}
             >
-              Privacy
+              Mobile
+            </Link>
+            <Link
+              className="nav-link"
+              to="/build"
+              aria-current={location.pathname === '/build' ? 'page' : undefined}
+            >
+              Build
             </Link>
           </nav>
 
@@ -50,9 +56,9 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
             >
               ⌘K
             </button>
-            <a className="btn btn--primary" href="/#install">
-              Install
-            </a>
+            <Link className="btn btn--primary" to="/download" onClick={closeMenu}>
+              Get mahcode
+            </Link>
             <button
               type="button"
               className="btn btn--menu"
@@ -70,12 +76,14 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
       {menuOpen ? (
         <nav id="mobile-nav" className="mobile-menu" aria-label="Mobile">
           <div className="mobile-menu__list">
-            <a className="mobile-menu__link" href="/#harness" onClick={closeMenu}>Harness</a>
-            <a className="mobile-menu__link" href="/#mcp" onClick={closeMenu}>MCP</a>
-            <a className="mobile-menu__link" href="/#connected" onClick={closeMenu}>Connected</a>
+            <Link className="mobile-menu__link" to="/#harness" onClick={closeMenu}>Harness</Link>
+            <Link className="mobile-menu__link" to="/#mcp" onClick={closeMenu}>MCP</Link>
+            <Link className="mobile-menu__link" to="/#connected" onClick={closeMenu}>Connected</Link>
+            <Link className="mobile-menu__link" to="/download" onClick={closeMenu}>Download</Link>
+            <Link className="mobile-menu__link" to="/mobile" onClick={closeMenu}>Mobile</Link>
+            <Link className="mobile-menu__link" to="/build" onClick={closeMenu}>Build</Link>
             <Link className="mobile-menu__link" to="/eula" onClick={closeMenu}>EULA</Link>
             <Link className="mobile-menu__link" to="/privacy" onClick={closeMenu}>Privacy</Link>
-            <a className="mobile-menu__link" href="/#install" onClick={closeMenu}>Install</a>
           </div>
         </nav>
       ) : null}

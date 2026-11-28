@@ -1,11 +1,11 @@
 # Remote Access with the mahcode Relay
 
-The relay lets your client devices (Android app, browser, macOS app) reach a mahcode
+The relay lets your client devices (mobile apps — iOS via invite-only TestFlight, Android as a self-built debug APK — browser, or locally built macOS app) reach a mahcode
 daemon running on your own machines — a home MacBook, a work laptop, a cloud pod —
 **without opening ports, port-forwarding, VPNs or USB tunnels**.
 
 ```
-Home MacBook daemon ──WSS (dial-out)──►┌─────────┐◄──WSS── Android app
+Home MacBook daemon ──WSS (dial-out)──►┌─────────┐◄──WSS── iOS / Android app
 Work laptop daemon  ──WSS (dial-out)──►│  relay  │◄──WSS── browser / macOS app
                                        └─────────┘
 ```
@@ -190,7 +190,7 @@ never grant itself remote access.
    ```
    It prints a QR code, a `mahcode://pair?...` link, and an expiry (5 minutes, single use).
 2. On the device:
-   - **Android app:** *Servers → Pair via relay → Scan QR code*, or paste the link (tapping
+   - **iOS / Android app:** *Servers → Pair via relay → Scan QR code*, or paste the link (tapping
      a `mahcode://pair` link opens the pairing screen directly). Tap **Pair**.
    - **Browser / macOS app:** *Servers → Pair via relay*, paste the link, tap **Pair**.
 3. The device shows its **fingerprint** and a **6-digit code**. The terminal shows the

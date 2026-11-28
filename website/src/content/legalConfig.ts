@@ -1,3 +1,5 @@
+import { DOWNLOAD_LINKS } from './downloadLinks';
+
 export interface LegalPlaceholders {
   developerLegalName: string;
   contactEmail: string;
@@ -21,7 +23,7 @@ export const LEGAL_CONFIG: LegalPlaceholders = {
   effectiveDate: '[Effective date]',
   appName: 'mahcode',
   bundleId: 'dev.mahcode.app',
-  repositoryUrl: 'https://github.com/mahcodeorg/mahcode',
+  repositoryUrl: DOWNLOAD_LINKS.repoUrl,
 };
 
 export interface LegalSection {

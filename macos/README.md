@@ -7,16 +7,16 @@ relay. It uses plain Swift, AppKit and `WKWebView`, with no Electron, Tauri or
 Xcode project. The bundle is about 1.2 MB: a 156 KB executable plus the bundled web UI, so no network is needed to load the UI itself.
 
 - Apple Silicon (arm64), macOS 13 or later.
-- Builds with the Command Line Tools only (`swiftc`, `codesign`, `sips`,
-  `iconutil`) plus `npm`.
+- Builds locally with the Command Line Tools only (`swiftc`, `codesign`, `sips`,
+  `iconutil`) plus `npm` (no hosted download yet).
 
 ## Build and install
 
 ```sh
-./scripts/macos-app.sh              # npm build + swiftc + bundle -> target/macos/mahcode.app
+./scripts/macos-app.sh              # npm build + swiftc + bundle -> target/macos/mahcode.app + DMG
 ./scripts/macos-app.sh --skip-web   # reuse the existing frontend/dist
 ./scripts/macos-app.sh --install    # also copy to /Applications (Raycast/Spotlight) and register mahcode:// links
-./scripts/macos-app.sh --dmg        # also write target/macos/mahcode-<version>-arm64.dmg (~0.5 MB)
+./scripts/macos-app.sh --dmg        # write target/macos/mahcode-<version>-arm64.dmg (default on; pass --no-dmg to skip)
 ./scripts/macos-app.sh --test       # run the Swift unit-test harness (macos/Tests)
 ```
 

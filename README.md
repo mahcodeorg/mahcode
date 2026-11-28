@@ -141,8 +141,8 @@ mahcode web
 mahcode serve --port 4040
 
 # Config inspection
-mahcode config            # show all
-mahcode config model      # show specific key
+mahcode config                # show all
+mahcode config default_model  # show specific key
 
 # Authentication (for ChatGPT subscription models)
 mahcode auth login
@@ -174,8 +174,8 @@ The TUI is the primary interface. Launch with `mahcode tui` (or `mahcode tui --n
 
 | Key | Action |
 |-----|--------|
-| `Esc` | Abort current turn (press again to confirm) |
-| `Cmd+Backspace` / `Ctrl+Backspace` | Delete session (from sidebar or empty composer) |
+| `Esc` | Abort current turn |
+| `Backspace` / `Delete` / `d` / `x` | Delete selected session (when sidebar is focused) |
 | `Ctrl+C` | Quit TUI |
 | `Ctrl+Shift+C` | Copy selection to clipboard |
 | `Ctrl+V` | Paste from clipboard |
@@ -190,7 +190,6 @@ The TUI is the primary interface. Launch with `mahcode tui` (or `mahcode tui --n
 |---------|-------------|
 | `/models` | Model picker modal |
 | `/sessions` | Session switcher modal |
-| `/summary` | Generate session summary |
 | `/compact` | Force context compaction |
 | `/clear` | Clear transcript view |
 | `/help` | Show help |
@@ -245,7 +244,7 @@ Let agents drive your real Chrome/Chromium — your tabs and sign-ins — with t
 
 ## Remote Access (Relay)
 
-Reach your daemons (home Mac, work laptop, cloud) from the Android app, a browser or the macOS app without opening ports or VPNs. Each daemon dials out to a small relay service; clients talk to it end-to-end encrypted (Noise IK), so the relay only forwards opaque bytes.
+Reach your daemons (home Mac, work laptop, cloud) from your phone (iOS via invite-only TestFlight, public link coming; Android via self-built debug APK, Play Store release coming), a browser, or the macOS app without opening ports or VPNs. Each daemon dials out to a small relay service; clients talk to it end-to-end encrypted (Noise IK), so the relay only forwards opaque bytes.
 
 ```bash
 mc relay connect https://relay.example.com --enroll-token-file ~/.config/mahcode/relay-enroll-token --name "Home MacBook"
@@ -261,7 +260,7 @@ Deploying the relay (Helm chart `helm/mahcode-relay`), pairing and troubleshooti
 
 ## macOS App
 
-A ~1 MB native thin client (Swift + WKWebView, Apple Silicon, macOS 13+) hosting the same UI as the web/Android app, with tokens in the macOS Keychain and `mahcode://pair` links handled natively:
+A ~1 MB native thin client (Swift + WKWebView, Apple Silicon, macOS 13+) hosting the same UI as the web/mobile apps, built locally from source (no hosted download yet), with tokens in the macOS Keychain and `mahcode://pair` links handled natively:
 
 ```bash
 ./scripts/macos-app.sh --install   # build → /Applications/mahcode.app
@@ -293,7 +292,7 @@ The `tools` allowlist applies to native mahcode sessions started with the profil
 **Discovery paths** (in order):
 1. `.mahcode/agents/*.md` (project-local)
 2. `~/.config/mahcode/agents/*.md` (user global)
-3. `~/.opencode/agent/*.md` (OpenCode compatibility)
+3. `~/.config/opencode/agents/*.md` (OpenCode compatibility)
 
 ### Subagent Modes
 
@@ -468,6 +467,7 @@ Standalone browser/mobile clients on another origin: set `MAHCODE_ALLOWED_ORIGIN
 | `mahcode-provider` | Unified LLM client (Anthropic, OpenAI, Gemini, Antigravity, OpenCode CLI) |
 | `mahcode-agent` | Session runner, subagent engine, compactor, watchdog |
 | `mahcode-server` | SQLite persistence, Axum REST/WS, MCP debugger, asset serving |
+| `mahcode-browser` | Optional Chromium/Chrome browser control (extension + native host) |
 | `mahcode-tui` | Ratatui terminal client, markdown+Syntect, WebSocket client |
 | `mahcode-cli` | Binary entry, config discovery, daemon auto-spawn, handlers |
 

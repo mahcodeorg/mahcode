@@ -6,6 +6,11 @@
 
 ---
 
+### Docs audit + website Download / Mobile / Build pages (2026-11-28)
+- Docs verified against code: fixed `mahcode config default_model`, TUI `Esc` and sidebar delete keys, removed nonexistent `/summary`, agent discovery path, added `mahcode-browser` crate, mobile/macOS distribution status (iOS TestFlight invite-only, Android self-built APK, macOS local DMG), stale ChatGPT WebSocket note; scrubbed Apple team/key/issuer IDs and an email from `frontend/README.md`.
+- Website: `src/content/downloadLinks.ts` single source of truth for links; new `/download`, `/mobile` (relay → install app → pair), `/build` (copy-paste prompts for coding agents + manual commands for Android over USB/adb, macOS app, CLI/daemon); reusable `CopyButton` on every code block; nav/footer/command-palette entries.
+- Gates: website `npm run build` + `tsc --noEmit` clean, `./scripts/check-naming.sh` clean, CDP layout check at 375/768/1440 px on `/`, `/download`, `/mobile`, `/build`: no horizontal overflow. No Rust changes.
+
 ### Public repo prep + GHCR images (2026-11-28)
 - History rewritten (all 501 commits kept): work email mapped to `nchanged@gmail.com`; private hostnames, cluster namespace, private registry path and a leaked gateway key replaced in every blob. The key was rotated and revoked. Repo moved to `github.com/mahcodeorg/mahcode`.
 - New `.github/workflows/images.yml`: on push to `main`, `v*` tags and manual dispatch, builds `ghcr.io/mahcodeorg/mahcode` natively on amd64 + arm64 runners (push by digest, merged multi-arch manifest; tags `latest`, `sha-<short>`, git tag) and `ghcr.io/mahcodeorg/mahcode/website` (multi-arch). Auth via `GITHUB_TOKEN`.
