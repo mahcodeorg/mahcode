@@ -407,6 +407,8 @@ fn read_image_file(path: &Path) -> Result<String, ToolError> {
 }
 
 fn get_image_dimensions(path: &Path) -> Option<(u32, u32)> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = path;
     #[cfg(target_os = "macos")]
     {
         use mahcode_core::ScrubSensitiveEnv;
@@ -441,6 +443,8 @@ fn get_image_dimensions(path: &Path) -> Option<(u32, u32)> {
 }
 
 fn run_ocr_if_available(path: &Path) -> Option<String> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = path;
     #[cfg(target_os = "macos")]
     {
         use mahcode_core::ScrubSensitiveEnv;

@@ -1873,15 +1873,12 @@ dependencies = [
 name = "mahcode-core"
 version = "1.1.0"
 dependencies = [
- "anyhow",
  "chrono",
  "getrandom 0.2.17",
- "schemars",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
  "tokio",
- "tracing",
  "uuid",
 ]
 
