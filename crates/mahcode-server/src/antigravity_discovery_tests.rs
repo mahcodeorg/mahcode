@@ -52,8 +52,26 @@ fn parse_agy_models_handles_empty_or_spinner_only() {
 }
 
 #[test]
-fn is_antigravity_installed_detects_system_agy() {
-    let installed = is_antigravity_installed();
-    // On the current dev machine agy is present in ~/.local/bin/agy
-    assert!(installed);
+fn is_antigravity_installed_matches_binary_lookup() {
+    // Machine-independent: installation is exactly "an agy binary was found".
+    assert_eq!(is_antigravity_installed(), find_agy_binary().is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn is_executable_file_requires_an_executable_regular_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let agy = dir.path().join("agy");
+    std::fs::write(&agy, "#!/bin/sh\n").expect("write");
+
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    assert!(!is_executable_file(&agy));
+
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    assert!(is_executable_file(&agy));
+
+    assert!(!is_executable_file(dir.path()));
+    assert!(!is_executable_file(&dir.path().join("missing")));
 }
