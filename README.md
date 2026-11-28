@@ -1,120 +1,110 @@
+<div align="center">
+
 # mahcode
 
-**A terminal-native coding agent harness** — pure Rust, strict tool contracts, hierarchical subagents, and a beautiful TUI.
+**A pure-Rust coding agent harness and terminal workspace — one daemon, many engines, every surface.**
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Rust-2024%20edition-orange.svg" />
-  <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" />
-  <img src="https://img.shields.io/badge/architecture-clean%20modular-brightgreen.svg" />
-</p>
+[![CI](https://github.com/mahcodeorg/mahcode/actions/workflows/ci.yml/badge.svg)](https://github.com/mahcodeorg/mahcode/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/mahcodeorg/mahcode)](https://github.com/mahcodeorg/mahcode/releases)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![GHCR](https://img.shields.io/badge/ghcr.io-mahcodeorg%2Fmahcode-blue?logo=docker)](https://github.com/mahcodeorg/mahcode/pkgs/container/mahcode)
 
----
+Website: coming soon · [Agent Runbooks](docs/agents/README.md) · [Releases](https://github.com/mahcodeorg/mahcode/releases) · [Install Guide](docs/guides/installation.md)
 
-## What is mahcode?
-
-`mahcode` is a coding agent harness built from scratch in Rust 2024 edition. It pairs a clean hierarchical session model and battle-tested tool contracts with a polished TUI and markdown rendering — without micro-crate explosion or monolithic files.
-
-### Core Principles
-
-| Principle | Detail |
-|-----------|--------|
-| **Pure Rust** | Zero `unsafe`, 2024 edition, async Tokio |
-| **Tool contract parity** | Stable tool names, schemas, and subagent hierarchy |
-| **Hierarchical subagents** | Parent spawns isolated children (foreground/background) |
-| **TUI-first polish** | Ratatui + Syntect syntax highlighting, collapsible thinking drawer |
-| **Daemon architecture** | Local HTTP/WebSocket server, multi-client (TUI, Web UI, CLI) |
-| **No swarms** | No gossip graphs, no peer-to-peer agents — just clean parent→child |
+</div>
 
 ---
 
-## Quick Start
+## Why mahcode
 
-### Install Prebuilt Binary (Recommended)
+- **Works out of the box, no API keys:** the default model is the free NVIDIA Nemotron 3 Ultra (1M context) via the Kilo gateway. Add Anthropic, OpenAI, Gemini, OpenRouter or local gateways any time; Claude Code, Codex and Antigravity appear as engines only when their CLIs are installed.
+- **One Rust daemon, zero bloat:** Built from scratch in Rust 2024 edition (async Tokio, Axum, SQLite) serving REST, WebSocket, embedded Web UI, and MCP from a single binary — without micro-crate explosion or monolithic files.
+- **Many coding agents & engines:** Run native LLM providers or spawn hierarchical foreground and background subagents with strict tool contracts and markdown/YAML agent profiles (no peer-to-peer swarm graphs).
+- **MCP control plane:** Discover project and user MCP servers (Codex, OpenCode, Claude Code) with explicit project trust, and expose `mahcode` itself as an inbound MCP server over stdio, HTTP, or an encrypted relay.
+- **TUI + Web + Mobile + macOS:** Polished Ratatui terminal UI with Syntect syntax highlighting, an embedded React + Tailwind Web UI, a native ~1 MB macOS thin client, and iPhone/Android apps.
+- **Self-hosted E2E-encrypted relay:** Reach your home, work, or cloud daemons from anywhere over Noise IK end-to-end encryption without opening ports or running a VPN.
+- **Automations:** Schedule prompts on cron or one-shot timers that run full-featured sessions with optional TTL cleanup.
+- **Optional browser control:** Let agents drive your real Chrome/Chromium (tabs, sign-ins, clicks, screenshots) behind an opt-in build feature (`MAHCODE_FEATURES=browser`).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Clients
+    TUI["mahcode-tui (Ratatui)"]
+    WEB["Web UI (React + Tailwind)"]
+    APPS["macOS / iOS / Android"]
+    EXT["External MCP / REST"]
+  end
+
+  RELAY["Self-Hosted Relay (Noise IK E2E)"]
+  SRV["mahcode-server (Axum · SQLite · WS · MCP)"]
+
+  subgraph Engine
+    AGENT["mahcode-agent (Runner · Subagents · Compactor · Watchdog)"]
+    PROV["mahcode-provider (LLM Gateways & Engines)"]
+    TOOLS["mahcode-tools (Files · Shell · Search · Browser)"]
+  end
+
+  CORE["mahcode-core (Session/Msg · Event Bus · AsyncTool · Hooks)"]
+
+  TUI --> SRV
+  WEB --> SRV
+  EXT --> SRV
+  APPS -.->|"local or"| RELAY
+  RELAY --> SRV
+  SRV --> AGENT
+  SRV --> PROV
+  SRV --> TOOLS
+  AGENT --> CORE
+  PROV --> CORE
+  TOOLS --> CORE
+```
+
+<details>
+<summary><strong>Workspace crates &amp; responsibilities</strong></summary>
+
+| Crate | Purpose |
+|-------|---------|
+| `mahcode-core` | Shared models, event bus, `AsyncTool` trait, hooks |
+| `mahcode-tools` | Standard tools (`read`, `write`, `edit`, `patch`, `shell`, `grep`, `glob`, `todo`, `question`) |
+| `mahcode-provider` | Unified LLM client (Anthropic, OpenAI, Gemini, Antigravity, OpenCode CLI) |
+| `mahcode-agent` | Session runner, subagent engine, compactor, watchdog |
+| `mahcode-server` | SQLite persistence, Axum REST/WS, MCP debugger, static asset serving |
+| `mahcode-browser` | Optional Chromium/Chrome browser control (extension + native host) |
+| `mahcode-tui` | Ratatui terminal client, markdown + Syntect, WebSocket client |
+| `mahcode-cli` | Binary entry, config discovery, daemon auto-spawn, CLI handlers |
+
+</details>
+
+---
+
+## Quick start
+
+### 1. Agent-first install (recommended if you use a coding agent)
+
+Paste a prompt like this into any coding agent:
+
+> Read `docs/agents/install.md` in `github.com/mahcodeorg/mahcode` and install mahcode on this machine.
+
+The [`docs/agents/`](docs/agents/README.md) runbooks cover:
+- [Installing mahcode CLI + daemon](docs/agents/install.md)
+- [Deploying the relay anywhere & enrolling this machine](docs/agents/relay.md)
+- [Connecting an iPhone, Android phone, or macOS app](docs/agents/phone.md)
+
+### 2. Prebuilt binary (one-liner)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
 ```
 
-Installs the latest verified release binary into `~/.local/bin/mahcode` (macOS Apple Silicon, Linux x86_64/arm64). Override with `MAHCODE_VERSION` or `MAHCODE_INSTALL_DIR`.
+Installs the latest verified release binary into `~/.local/bin/mahcode` (macOS Apple Silicon `arm64`, Linux `x86_64`/`arm64`). Override with `MAHCODE_VERSION` or `MAHCODE_INSTALL_DIR`, or download tarballs directly from [GitHub Releases](https://github.com/mahcodeorg/mahcode/releases) (`v1.1.0` live).
 
-### Install with your agent
+### 3. Docker
 
-Paste a prompt like *"Read `docs/agents/install.md` in `github.com/mahcodeorg/mahcode` and install mahcode on this machine"* into any coding agent. The [`docs/agents/`](docs/agents/README.md) runbooks cover [installation](docs/agents/install.md), [deploying the relay anywhere](docs/agents/relay.md), and [connecting your phone](docs/agents/phone.md).
-
-### Prerequisites
-
-- **Rust 1.85+** (2024 edition)
-- **Node.js 20+** with `npm` (builds the Web UI bundle the daemon embeds; optional)
-- **macOS/Linux** (Windows untested)
-
-### Automated Installation & Deployment
-
-Use `./deploy.sh` to compile the release binary, install it to `~/.cargo/bin`, configure your preferred TUI shortcut command, and start the daemon in one step:
-
-```bash
-# Clone
-git clone https://github.com/mahcodeorg/mahcode.git
-cd mahcode
-
-# Turnkey deploy with default 'mahcode' binary
-./deploy.sh
-
-# Or override the installed command name in .env (e.g. BINARY_NAME=mc),
-# or pass a custom CLI/TUI shortcut alias (e.g. 'mc' or 'mac', since 'mc'
-# may conflict with Midnight Commander on some systems):
-./deploy.sh mc
-./deploy.sh mac
-
-# Or specify custom alias and target directory:
-./deploy.sh mc ~/.local/bin
-```
-
-Launch the interactive TUI directly using your chosen command (default `mahcode`, or your `BINARY_NAME` override from `.env` / `local.env`):
-```bash
-# Opens the interactive terminal UI
-mahcode
-# or, if BINARY_NAME=mc in .env:
-mc
-```
-
-See [`docs/guides/installation.md`](docs/guides/installation.md) for full deployment details and daemon lifecycle options, and [`docs/guides/local-config.md`](docs/guides/local-config.md) for per-machine settings (`local.env`: allowed origins, cloud deploy targets).
-
----
-
-## Running the Daemon
-
-The daemon serves the REST API, WebSocket events, embedded Web UI, and MCP endpoints.
-It runs as an OS background service: a launchd LaunchAgent on macOS
-(`dev.mahcode.daemon`), a systemd user unit on Linux (`mahcode.service`).
-`mc` is the same binary, so `mc server …` works too.
-
-```bash
-mahcode server start      # install the service if missing, start it, wait for /api/health
-mahcode server status     # state, pid, uptime, binary, health, log path
-mahcode server restart    # restart and wait for health
-mahcode server stop       # stop; launchd/systemd will not restart it until `start` (or next login)
-mahcode server logs -f    # follow logs (macOS: ~/.local/share/mahcode/logs/daemon.log; Linux: journalctl)
-mahcode server install    # re-render the definition after binary/env changes
-mahcode server uninstall  # remove the definition (keeps ~/.config/mahcode/daemon.env)
-
-./scripts/daemon.sh deploy   # build + install binary, `server install`, `server restart`
-mahcode serve --port 4040    # foreground, without a service manager
-```
-
-The service restarts the daemon after a crash (not after a clean stop) and starts it at
-login. Its environment comes from `~/.config/mahcode/daemon.env` (see
-[Local configuration](docs/guides/local-config.md)). `./scripts/daemon.sh build` replaces
-`~/.cargo/bin/mahcode`, but the service keeps running the old binary until
-`mahcode server restart` (or use `./scripts/daemon.sh deploy`). When the service is
-installed, `mc` starts it through launchd/systemd instead of spawning its own daemon.
-
-**Data directory**: `~/.local/share/mahcode/` (SQLite DB, transcripts, `logs/daemon.log`)
-**Config directory**: `~/.config/mahcode/` (agents, MCP trust, model cache)
-
-### Container image
-
-Prebuilt multi-arch images (`linux/amd64`, `linux/arm64`) are published to GitHub
-Container Registry on every push to `main` (`latest`, `sha-<short>`) and for `v*` tags:
+Prebuilt multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR on every push to `main` (`latest`, `sha-<short>`) and on `v*` tags:
 
 ```bash
 umask 077; openssl rand -base64 48 | tr -d '/+=\n' > mahcode-token
@@ -123,66 +113,45 @@ docker run --rm -p 127.0.0.1:4040:4040 -v mahcode-data:/data \
   ghcr.io/mahcodeorg/mahcode:latest
 ```
 
-The container binds `0.0.0.0`, and non-loopback binds refuse to start without
-`MAHCODE_API_TOKEN` (or `MAHCODE_API_TOKEN_FILE`).
+The container binds `0.0.0.0`, and non-loopback binds refuse to start without `MAHCODE_API_TOKEN` or `MAHCODE_API_TOKEN_FILE`. The same image runs both the cloud daemon and the relay (Helm charts in `helm/` default to it).
 
-The same image runs the cloud daemon and the relay; the Helm charts in `helm/` default
-to it. The promo website image is `ghcr.io/mahcodeorg/mahcode/website`.
+### 4. From source (`./deploy.sh`)
 
----
-
-## CLI Usage
+Prerequisites: **Rust 1.85+** (2024 edition), **Node.js 20+** with `npm` (optional, builds the embedded Web UI bundle), **macOS or Linux** (Windows untested).
 
 ```bash
-# Run a prompt (auto-spawns daemon if needed)
-mahcode run "add a README to this project"
+git clone https://github.com/mahcodeorg/mahcode.git
+cd mahcode
 
-# Continue an existing session
-mahcode run --continue-session <session-id> "now add tests"
+# Compile release binary, install to ~/.cargo/bin, configure shortcut, and start daemon
+./deploy.sh
 
-# Launch TUI (attaches to daemon)
-mahcode tui
-
-# Launch TUI with specific session
-mahcode tui --session <session-id>
-
-# Launch Web UI (opens browser)
-mahcode web
-
-# Start daemon only
-mahcode serve --port 4040
-
-# Config inspection
-mahcode config                # show all
-mahcode config default_model  # show specific key
-
-# Authentication (for ChatGPT subscription models)
-mahcode auth login
-mahcode auth status
-mahcode auth models
-
-# MCP trust for current project
-mahcode mcp trust
-mahcode mcp untrust
+# Or choose a custom CLI/TUI alias (e.g. 'mc' or 'mac') and optional target dir
+./deploy.sh mc
+./deploy.sh mc ~/.local/bin
 ```
 
-### Global Options
-
-| Flag | Description |
-|------|-------------|
-| `--model <provider/model>` | Override default model (e.g. `anthropic/claude-3.7-sonnet`) |
-| `--agent <name>` | Use specific agent profile |
-| `--project <path>` | Project root for config discovery |
-| `--config <path>` | Explicit TOML config file |
-| `--no-navigation` | Launch the TUI with the left navigation sidebar hidden (on by default) |
+Launch the interactive TUI with `mahcode` (or your `BINARY_NAME` alias from `.env` / `local.env`, such as `mc`). See [`docs/guides/installation.md`](docs/guides/installation.md) and [`docs/guides/local-config.md`](docs/guides/local-config.md) for full lifecycle options and per-machine settings.
 
 ---
 
-## TUI — Terminal UI
+## Feature tour
 
-The TUI is the primary interface. Launch with `mahcode tui` (or `mahcode tui --no-navigation` / `mahcode --no-navigation` to start with the left navigation sidebar hidden).
+### TUI (Terminal UI)
 
-### Keybindings
+The TUI is the primary terminal interface (`mahcode tui`, or `mahcode tui --no-navigation` to start with the sidebar hidden):
+
+- **Collapsible Thinking Drawer** — live animated spinner with elapsed time
+- **Syntect Syntax Highlighting** — code blocks in transcript and tool cards
+- **Tool Cards** — arguments, diffs, streaming terminal output, collapsible
+- **Subagent Drawers** — view-only inspection of child sessions
+- **Telemetry Sidebar** — context usage, MCP status, active subagents
+- **Markdown Tables** — wrapped key/value fallback on narrow terminals
+
+<details>
+<summary><strong>TUI keybindings &amp; composer slash commands</strong></summary>
+
+#### Keybindings
 
 | Key | Action |
 |-----|--------|
@@ -196,7 +165,7 @@ The TUI is the primary interface. Launch with `mahcode tui` (or `mahcode tui --n
 | `Enter` | Send message / confirm modal |
 | `/` | Open command palette |
 
-### Slash Commands (in composer)
+#### Slash Commands (in composer)
 
 | Command | Description |
 |---------|-------------|
@@ -209,54 +178,36 @@ The TUI is the primary interface. Launch with `mahcode tui` (or `mahcode tui --n
 | `/navigation [on\|off]` | Toggle the left navigation sidebar (aliases: `/nav`, `/sidebar`; default `on`, or `Ctrl+B`) |
 | `/refresh-models` | Force refresh model providers and cache |
 
-### Visual Features
+</details>
 
-- **Collapsible Thinking Drawer** — live animated spinner with elapsed time
-- **Syntect Syntax Highlighting** — code blocks in transcript and tool cards
-- **Tool Cards** — arguments, diffs, streaming terminal output, collapsible
-- **Subagent Drawers** — view-only inspection of child sessions
-- **Telemetry Sidebar** — context usage, MCP status, active subagents
-- **Markdown Tables** — wrapped key/value fallback on narrow terminals
+### Web UI
 
----
+The daemon embeds and serves a React + TypeScript + Tailwind SPA (`frontend/`) at `http://127.0.0.1:4040/` (`mahcode web`, or `mahcode web --no-open`):
 
-## Web UI
+- Inline chat stream with tool calls and thinking accordion
+- Right sidebar with telemetry, MCP servers, and subagent panel
+- Model picker, session switcher modals, double-ESC abort with resume, full keyboard accessibility
+- Static assets never require the API token; the SPA prompts for the token before calling protected APIs. Cross-origin clients (Capacitor/Android, Vite dev server) require `MAHCODE_ALLOWED_ORIGINS` (see [`docs/session-api.md`](docs/session-api.md#cross-origin-clients-web-capacitorandroid-vite-dev)).
 
-The daemon serves the React + TypeScript + Tailwind SPA from `frontend/` at its own root: open `http://127.0.0.1:4040/` and it talks to the same-origin `/api` (no Vite dev server needed). The Vite bundle (`frontend/dist`) is embedded into the binary at compile time; `./scripts/daemon.sh build` runs `npm ci` (first time) and `npm run build` before `cargo build`. If the bundle was not built (for example `npm` is missing), the daemon still compiles and its root shows a page explaining how to build it:
+<details>
+<summary><strong>Rebuilding the embedded Web UI bundle</strong></summary>
+
+`./scripts/daemon.sh build` runs `npm ci` and `npm run build` before `cargo build`. If `npm` is missing, the daemon still compiles and serves a fallback page explaining how to build `frontend/dist`:
 
 ```bash
 cd frontend && npm ci && npm run build && cd .. && ./scripts/daemon.sh build
 ```
 
-Static files never need the API token, even on remote binds; the SPA asks for the token before calling the protected API. Clients on another origin (Capacitor/Android, the Vite dev server) still need `MAHCODE_ALLOWED_ORIGINS` (see [`docs/session-api.md`](docs/session-api.md#cross-origin-clients-web-capacitorandroid-vite-dev)).
+</details>
 
-```bash
-mahcode web          # starts daemon + opens browser
-mahcode web --no-open  # starts daemon only
-```
+### Mobile & macOS Apps
 
-Features:
-- Inline chat stream with tool calls, thinking accordion
-- Right sidebar: telemetry, MCP servers, subagent panel
-- Model picker & session switcher modals
-- Double-ESC abort with resume
-- Full keyboard accessibility
+- **iPhone & macOS:** A ~1 MB native macOS thin client (Swift + WKWebView, Apple Silicon, macOS 13+) and the iPhone app share the Web/mobile UI with Keychain token storage and `mahcode://pair` link handling. Both are distributed via **TestFlight** (invite-only; public link coming). Contributors can build the macOS app locally with `./scripts/macos-app.sh --install` or `--dmg` (requires `MAHCODE_ALLOWED_ORIGINS=...,mahcode-app://app` in `local.env`; see [`macos/README.md`](macos/README.md)).
+- **Android:** Your coding agent can build and install the APK directly over USB (see [`docs/agents/phone.md`](docs/agents/phone.md)); Play Store release coming.
 
----
+### Remote Access (Relay)
 
-## Automations
-
-Schedule a prompt to run in a project: every weekday at 9, every 30 minutes during work hours, once next Monday. Each run starts a normal, full-featured session, which can be auto-deleted after a TTL. Manage automations from the web UI's **Automations** page, from chat ("make this run every weekday at 9", which asks for your approval), over MCP (`create_automation`, …) or at `/api/automations`. Guide: [`docs/guides/automations.md`](docs/guides/automations.md).
-
----
-
-## Browser Control (optional module)
-
-Let agents drive your real Chrome/Chromium — your tabs and sign-ins — with the Claude in Chrome tool surface (`browser_navigate`, `browser_computer` clicks/keys/screenshots, `browser_read_page`, …). Off by default: build with `MAHCODE_FEATURES=browser`, run `mahcode browser install`, load the unpacked extension, check with `mahcode browser doctor`. Step-by-step install, configuration and threat model: [`docs/guides/browser.md`](docs/guides/browser.md).
-
-## Remote Access (Relay)
-
-Reach your daemons (home Mac, work laptop, cloud) from your phone (iOS via invite-only TestFlight, public link coming; Android via self-built debug APK, Play Store release coming), a browser, or the macOS app without opening ports or VPNs. Each daemon dials out to a small relay service; clients talk to it end-to-end encrypted (Noise IK), so the relay only forwards opaque bytes.
+Reach your daemons (home Mac, work laptop, cloud) from your phone, browser, or macOS app without opening ports or VPNs. Each daemon dials out to a small relay service; clients communicate end-to-end encrypted (**Noise IK**), so the relay only forwards opaque bytes.
 
 ```bash
 mc relay connect https://relay.example.com --enroll-token-file ~/.config/mahcode/relay-enroll-token --name "Home MacBook"
@@ -266,28 +217,28 @@ mc relay devices       # list paired devices
 mc relay revoke <id>   # revoke one
 ```
 
-Deploying the relay (Helm chart `helm/mahcode-relay`), pairing and troubleshooting: [`docs/guides/relay.md`](docs/guides/relay.md).
+Deploying the relay (`helm/mahcode-relay`), pairing, and troubleshooting: [`docs/guides/relay.md`](docs/guides/relay.md).
 
----
+### Automations
 
-## macOS App
+Schedule a prompt to run in a project — every weekday at 9, every 30 minutes during work hours, or once next Monday. Each run starts a full-featured session (with optional TTL auto-cleanup). Manage automations from the Web UI, from chat, over MCP (`create_automation`, …), or via `/api/automations`. Guide: [`docs/guides/automations.md`](docs/guides/automations.md).
 
-A ~1 MB native thin client (Swift + WKWebView, Apple Silicon, macOS 13+) hosting the same UI as the web/mobile apps, with tokens in the macOS Keychain and `mahcode://pair` links handled natively. It is distributed through **TestFlight** together with the iPhone app (invite-only for now; public link coming), so users just install it. Contributors can build it locally:
+### Browser Control (optional module)
 
-```bash
-./scripts/macos-app.sh --install   # build → /Applications/mahcode.app
-./scripts/macos-app.sh --dmg       # also target/macos/mahcode-<version>-arm64.dmg
-```
+Let agents drive your real Chrome/Chromium — your tabs and sign-ins — with browser tools (`browser_navigate`, `browser_computer` clicks/keys/screenshots, `browser_read_page`, …). Off by default: build with `MAHCODE_FEATURES=browser`, run `mahcode browser install`, load the unpacked extension, and verify with `mahcode browser doctor`. Guide & threat model: [`docs/guides/browser.md`](docs/guides/browser.md).
 
-The daemon must allow the app's origin: set `MAHCODE_ALLOWED_ORIGINS=...,mahcode-app://app` in `local.env` ([local config](docs/guides/local-config.md)). Details: [`macos/README.md`](macos/README.md).
+### Hierarchical Agents & Subagents
 
----
+Agents are Markdown files with YAML frontmatter (`name`, `description`, optional `model`, `tools` allowlist, and system prompt). Discovery order:
 
-## Agent System
+1. `.mahcode/agents/*.md` (project-local)
+2. `~/.config/mahcode/agents/*.md` (user global)
+3. `~/.config/opencode/agents/*.md` (OpenCode compatibility)
 
-### Agent Profiles
+Subagents run in **foreground** (blocks parent, returns final output) or **background** (returns immediately, pushes completion event to parent inbox).
 
-Agents are Markdown files with YAML frontmatter:
+<details>
+<summary><strong>Example agent profile &amp; tool allowlist rules</strong></summary>
 
 ```markdown
 ---
@@ -299,67 +250,20 @@ tools: ["read", "write", "edit", "grep", "glob", "shell"]
 # System prompt content...
 ```
 
-The `tools` allowlist applies to native mahcode sessions started with the profile as well as to subagents. Omit `tools` for the default tool set, use `tools: []` for text-only turns, or list tool names as shown to the model, including MCP and browser tools. As with subagents, `shell` also grants its process-management tools. Profiles with an explicit allowlist require a native mahcode model for top-level sessions.
+Omit `tools` for the default tool set, use `tools: []` for text-only turns, or list tool names as shown to the model (including MCP and browser tools). Granting `shell` also grants its process-management tools. Profiles with an explicit allowlist require a native mahcode model for top-level sessions.
 
-**Discovery paths** (in order):
-1. `.mahcode/agents/*.md` (project-local)
-2. `~/.config/mahcode/agents/*.md` (user global)
-3. `~/.config/opencode/agents/*.md` (OpenCode compatibility)
+</details>
 
-### Subagent Modes
+### MCP (Model Context Protocol)
 
-| Mode | Behavior |
-|------|----------|
-| `foreground` | Blocks parent, returns child's final output |
-| `background` | Returns immediately, pushes completion event to parent inbox |
+`mahcode` discovers outbound MCP servers from **Codex** (`.codex/config.toml`, `~/.codex/config.toml`), **OpenCode** (`opencode.json`, `.opencode/opencode.json`), and **Claude Code** (`.mcp.json`, `~/.claude.json`), gated by explicit project trust (`mahcode mcp trust` / `mahcode mcp untrust`, stored in `~/.config/mahcode/trusted-mcp-projects.json`).
 
----
+It also runs as an inbound MCP server (`mahcode mcp serve` over stdio, `POST http://127.0.0.1:4040/api/mcp`, or remotely over relay via `mc mcp pair` + `mc mcp serve --relay <name>`). Full schemas: [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md).
 
-## Provider Support
+<details>
+<summary><strong>Inbound &amp; remote MCP configuration examples</strong></summary>
 
-| Provider | Models | Notes |
-|----------|--------|-------|
-| **WireLLM Gateway** | `wirellm/*` | Multi-provider routing ladder, SSE streaming, tool calls |
-| **OpenCode Free (via WireLLM)** | `opencode-free/*` | Native HTTP autodiscovery (`autoDiscover = true`), full tool calling |
-| **Anthropic** | Claude 3.7/3.5 Sonnet, Haiku, Opus | Thinking mode, tool use, streaming |
-| **OpenAI** | GPT-4o, o1, o3-mini | Reasoning content, tool calls |
-| **Gemini** | Flash Thinking, Pro | Function calling, usage metadata |
-
-### Model Discovery
-
-- Configured gateway providers with `autoDiscover = true` in `~/.config/mahcode/config.toml`
-- Cache: `~/.local/share/mahcode/model_catalog_cache.json`
-- Manual refresh: `/refresh-models` (or `/refresh-providers`) slash command
-
----
-
-## MCP (Model Context Protocol)
-
-Mahcode discovers MCP servers from:
-- **Codex**: `.codex/config.toml`, `~/.codex/config.toml`
-- **OpenCode**: `opencode.json`, `.opencode/opencode.json`
-- **Claude Code**: `.mcp.json`, `~/.claude.json`
-
-**Project-local MCP requires trust:**
-
-```bash
-mahcode mcp trust      # allow project MCP servers
-mahcode mcp untrust    # revoke
-```
-
-Trust decisions stored in `~/.config/mahcode/trusted-mcp-projects.json`.
-
-Tools exposed as namespaced: `mcp__codex__server__tool`, `mcp__opencode__server__tool`, etc.
-
-### Running Mahcode as an MCP Server (Inbound)
-
-Other agents can interact directly with Mahcode via stdio or HTTP:
-
-```bash
-mahcode mcp serve      # JSON-RPC 2.0 over stdio
-```
-
-Add to `.mcp.json`:
+Add local stdio MCP to `.mcp.json`:
 ```json
 {
   "mcpServers": {
@@ -371,18 +275,12 @@ Add to `.mcp.json`:
 }
 ```
 
-Or query `POST http://127.0.0.1:4040/api/mcp` directly. See [`docs/mcp-interoperability.md`](docs/mcp-interoperability.md) for tool schemas (`search_sessions`, `get_session_logs`, `create_session`, `set_session_ttl`, `send_message`, `wait_for_session`, `wait_idle`, `get_session_status`, `get_models`, `register_model`).
-
-#### Remote MCP over Relay
-
-Pair this CLI with a remote mahcode daemon (using a `mahcode://pair?...` link from `mc relay pair`), then serve MCP over stdio through the encrypted relay tunnel:
-
+Pair and serve MCP over an encrypted relay tunnel:
 ```bash
 mc mcp pair "mahcode://pair?..." --name work-mac
 mc mcp serve --relay work-mac
 ```
 
-Add to `~/.claude.json` or `~/.gemini/config/mcp_config.json`:
 ```json
 {
   "mcpServers": {
@@ -394,16 +292,72 @@ Add to `~/.claude.json` or `~/.gemini/config/mcp_config.json`:
 }
 ```
 
----
+</details>
 
-## Protected Session API (v1)
+### Daemon, CLI & Protected Session API
 
-For external integrations. Requires `MAHCODE_API_TOKEN` in daemon env.
+The daemon runs as an OS background service — a launchd LaunchAgent on macOS (`dev.mahcode.daemon`) or a systemd user unit on Linux (`mahcode.service`). Manage it with `mahcode server start|status|restart|stop|logs|install|uninstall` (or `mc server …`), or `./scripts/daemon.sh deploy`.
+
+- **Data directory:** `~/.local/share/mahcode/` (SQLite DB, transcripts, `logs/daemon.log`)
+- **Config directory:** `~/.config/mahcode/` (`daemon.env`, agents, MCP trust, model cache)
+
+<details>
+<summary><strong>Full CLI reference &amp; global options</strong></summary>
 
 ```bash
-export MAHCODE_API_TOKEN="your-secret-token"
-mahcode serve
+# Run a prompt (auto-spawns daemon if needed)
+mahcode run "add a README to this project"
+mahcode run --continue-session <session-id> "now add tests"
+
+# Launch TUI (attaches to daemon)
+mahcode tui
+mahcode tui --session <session-id>
+
+# Launch Web UI
+mahcode web
+
+# Foreground daemon without service manager
+mahcode serve --port 4040
+
+# Daemon OS service lifecycle
+mahcode server start
+mahcode server status
+mahcode server restart
+mahcode server stop
+mahcode server logs -f
+mahcode server install
+mahcode server uninstall
+
+# Config inspection
+mahcode config
+mahcode config default_model
+
+# Authentication (for ChatGPT subscription models — see docs/guides/chatgpt-subscription.md)
+mahcode auth login
+mahcode auth status
+mahcode auth models
+
+# MCP trust for current project
+mahcode mcp trust
+mahcode mcp untrust
 ```
+
+#### Global Options
+
+| Flag | Description |
+|------|-------------|
+| `--model <provider/model>` | Override default model (e.g. `anthropic/claude-3.7-sonnet`) |
+| `--agent <name>` | Use specific agent profile |
+| `--project <path>` | Project root for config discovery |
+| `--config <path>` | Explicit TOML config file |
+| `--no-navigation` | Launch the TUI with the left navigation sidebar hidden (on by default) |
+
+</details>
+
+<details>
+<summary><strong>Protected Session API (v1)</strong></summary>
+
+For external integrations. Requires `MAHCODE_API_TOKEN` (or `MAHCODE_API_TOKEN_FILE`) in the daemon environment; send `Authorization: Bearer <token>` on all requests. Full spec: [`docs/session-api.md`](docs/session-api.md).
 
 | Endpoint | Description |
 |----------|-------------|
@@ -415,88 +369,35 @@ mahcode serve
 | `GET /api/v1/sessions/{id}/wait` / `wait_idle` | Non-blocking event-driven wait until idle (up to 600s) |
 | `DELETE /api/v1/sessions/{id}` | Delete session tree |
 
-All requests: `Authorization: Bearer <token>`
-
-Standalone browser/mobile clients on another origin: set `MAHCODE_ALLOWED_ORIGINS` (for example `capacitor://localhost,http://localhost:5173`) and see [`docs/session-api.md`](docs/session-api.md#cross-origin-clients-web-capacitorandroid-vite-dev) for CORS and WebSocket subprotocol authentication.
+</details>
 
 ---
 
-## Architecture
+## Providers & configuration
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      mahcode-cli (binary)                   │
-│  run │ serve │ web │ tui │ config │ auth │ mcp             │
-└──────────────────────────┬──────────────────────────────────┘
-                           │
-        ┌──────────────────┼──────────────────┐
-        ▼                  ▼                  ▼
-┌───────────────┐  ┌───────────────┐  ┌───────────────┐
-│  mahcode-tui  │  │  Web UI (React)│  │  External API │
-│  (Ratatui)    │  │  (Vite+TS)     │  │  (REST/WS)    │
-└───────┬───────┘  └───────┬───────┘  └───────┬───────┘
-        │                  │                  │
-        └──────────────────┼──────────────────┘
-                           ▼
-              ┌─────────────────────────┐
-              │      mahcode-server     │
-              │  (Axum + SQLite + WS)   │
-              │  - Session persistence  │
-              │  - JSONL transcripts    │
-              │  - MCP debugger         │
-              │  - Static asset serving │
-              └───────────┬─────────────┘
-                          │
-        ┌─────────────────┼─────────────────┐
-        ▼                 ▼                 ▼
-┌───────────────┐ ┌───────────────┐ ┌───────────────┐
-│mahcode-agent  │ │mahcode-provider│ │mahcode-tools  │
-│- Runner loop  │ │- Anthropic    │ │- read/write   │
-│- Subagents    │ │- OpenAI       │ │- edit/patch   │
-│- Compactor    │ │- Gemini       │ │- shell/grep   │
-│- Watchdog     │ │- Antigravity  │ │- glob/todo    │
-│- Overseer†    │ │- OpenRouter   │ │- question     │
-└───────────────┘ └───────────────┘ └───────────────┘
-                          ▲
-                          │
-                 ┌───────────────┐
-                 │mahcode-core   │
-                 │- Session/Msg  │
-                 │- Event Bus    │
-                 │- Tool Trait   │
-                 │- Hooks        │
-                 └───────────────┘
+Works out of the box with no API keys — the default model is the free **Nemotron 3 Ultra** via the built-in **Kilo** gateway (`kilo/nvidia/nemotron-3-ultra-550b-a55b:free`), with **Nemotron 3.5 Lightning** (`kilo/nvidia/nemotron-3.5-lightning:free`) also built in. Add your own providers or API keys any time.
 
-† Overseer runtime retired; watchdog/on-stop config via .mc/watchdog.md
-```
+| Provider | Models | Notes |
+|----------|--------|-------|
+| **Kilo Gateway (Built-in)** | `kilo/*` (`nemotron-3-ultra-550b-a55b:free`, `nemotron-3.5-lightning:free`) | Default keyless OpenAI-compatible gateway (`https://api.kilo.ai/api/gateway/v1`); optional `KILO_API_KEY` |
+| **WireLLM Gateway** | `wirellm/*` | Multi-provider routing ladder, SSE streaming, tool calls |
+| **OpenCode Free (via WireLLM)** | `opencode-free/*` | Native HTTP autodiscovery (`autoDiscover = true`), full tool calling |
+| **Anthropic** | Claude 3.7/3.5 Sonnet, Haiku, Opus | Thinking mode, tool use, streaming |
+| **OpenAI** | GPT-4o, o1, o3-mini | Reasoning content, tool calls; ChatGPT subscription login supported ([guide](docs/guides/chatgpt-subscription.md)) |
+| **Gemini** | Flash Thinking, Pro | Function calling, usage metadata |
 
-### Crates
+### Layered Config Discovery (`config.toml`)
 
-| Crate | Purpose |
-|-------|---------|
-| `mahcode-core` | Shared models, event bus, `AsyncTool` trait, hooks |
-| `mahcode-tools` | Standard tools (read, write, edit, patch, shell, grep, glob, todo, question) |
-| `mahcode-provider` | Unified LLM client (Anthropic, OpenAI, Gemini, Antigravity, OpenCode CLI) |
-| `mahcode-agent` | Session runner, subagent engine, compactor, watchdog |
-| `mahcode-server` | SQLite persistence, Axum REST/WS, MCP debugger, asset serving |
-| `mahcode-browser` | Optional Chromium/Chrome browser control (extension + native host) |
-| `mahcode-tui` | Ratatui terminal client, markdown+Syntect, WebSocket client |
-| `mahcode-cli` | Binary entry, config discovery, daemon auto-spawn, handlers |
-
----
-
-## Configuration (`config.toml`)
-
-### Layered Config Discovery
-
-Mahcode loads and merges configuration layers in priority order (lowest to highest):
-
+Configuration layers merge in priority order (lowest to highest):
 1. **Built-in defaults** (`server_host = "127.0.0.1"`, `server_port = 4040`, `max_provider_retries = 10`)
 2. **Global user config:** `~/.config/mahcode/config.toml`
 3. **Project-local config:** `<project_root>/.mahcode/config.toml`
 4. **Explicit CLI flag:** `mahcode --config /path/to/config.toml`
 
-### Example `~/.config/mahcode/config.toml`
+Model discovery cache lives at `~/.local/share/mahcode/model_catalog_cache.json`; refresh manually with `/refresh-models` (or `/refresh-providers`) in the TUI or `POST /api/models/refresh`.
+
+<details>
+<summary><strong>Example <code>~/.config/mahcode/config.toml</code> &amp; <code>autoDiscover</code> reference</strong></summary>
 
 ```toml
 wirellm_url = "http://127.0.0.1:8765/v1"
@@ -521,10 +422,6 @@ name = "Local PC Qwen"
 context_window_tokens = 262144
 ```
 
-### Provider Model Autodiscovery (`autoDiscover`)
-
-You can configure any WireLLM provider or OpenAI-compatible gateway under `[providers.<provider-name>]` in `config.toml` so its models are automatically discovered on daemon startup, hourly background refresh, and manual refresh (`/refresh-models` in the TUI or `POST /api/models/refresh`).
-
 #### Supported Fields under `[providers.<name>]`
 
 | Field | Type | Default | Description |
@@ -535,37 +432,31 @@ You can configure any WireLLM provider or OpenAI-compatible gateway under `[prov
 
 #### How `autoDiscover` Works
 
-1. **WireLLM Provider-Scoped Discovery (`[providers.opencode-free]`):**
-   When `base_url` points to a WireLLM instance (`http://127.0.0.1:8765/v1`) and `<name>` matches an enabled provider in WireLLM (`/api/providers`, such as `opencode-free`), Mahcode queries `/api/providers` and registers only that provider's models under `<name>/<model-id>` (for example, `opencode-free/deepseek-v4.1-flash-free`, `opencode-free/glm-5.3-flash-free`, `opencode-free/nemotron-3.5-super-vl-free`, `opencode-free/beam-free`, etc.).
-2. **OpenAI `/v1/models` Gateway Discovery (`[providers.wirellm]` or custom gateways):**
-   When `<name>` is `"wirellm"` or points to any standard OpenAI-compatible server, Mahcode queries `GET {base_url}/models` and registers the returned models under `<name>/<model-id>`.
-3. **Native Harness Execution:**
-   All models discovered via `[providers.<name>]` execute through Mahcode's native `OpenAiProvider` SSE streaming and tool-calling loop (`bash`, `read`, `write`, `edit`, `patch`, `grep`, `glob`, `subagent`, `question`, `todowrite`, `skill`). When routed through WireLLM's `opencode-free` provider, WireLLM transparently handles the upstream OpenCode protocol requirements over HTTP without needing the `opencode` CLI binary.
+1. **WireLLM Provider-Scoped Discovery (`[providers.opencode-free]`):** When `base_url` points to a WireLLM instance (`http://127.0.0.1:8765/v1`) and `<name>` matches an enabled provider in WireLLM (`/api/providers`, such as `opencode-free`), Mahcode queries `/api/providers` and registers only that provider's models under `<name>/<model-id>`.
+2. **OpenAI `/v1/models` Gateway Discovery (`[providers.wirellm]` or custom gateways):** When `<name>` is `"wirellm"` or points to any standard OpenAI-compatible server, Mahcode queries `GET {base_url}/models` and registers the returned models under `<name>/<model-id>`.
+3. **Native Harness Execution:** All models discovered via `[providers.<name>]` execute through Mahcode's native `OpenAiProvider` SSE streaming and tool-calling loop (`bash`, `read`, `write`, `edit`, `patch`, `grep`, `glob`, `subagent`, `question`, `todowrite`, `skill`).
+
+</details>
 
 ---
 
-## Development
+## Contributing
 
-### Workspace Commands
+Contributions are welcome. Follow the workspace rules and gates in [`AGENTS.md`](AGENTS.md) (file size cap `< 1,000` lines, separated tests, naming hygiene), and check [`docs/STATE.md`](docs/STATE.md) for current delivery history.
+
+### Gates & Workspace Commands
 
 ```bash
-# Check
 cargo check --workspace
-
-# Test (all crates)
 cargo test --workspace
-
-# Clippy (strict)
 cargo clippy --workspace -- -D warnings
-
-# Format
 cargo fmt --all -- --check
-
-# Line count audit (must stay < 1000)
-find . -name "*.rs" -exec wc -l {} + | sort -n
+find . -name "*.rs" -exec wc -l {} + | sort -n   # every .rs file must stay < 1000 lines
+./scripts/check-naming.sh                        # naming hygiene check (AGENTS.md §3E)
 ```
 
-### Run Tests for Specific Crate
+<details>
+<summary><strong>Crate-scoped tests &amp; frontend development</strong></summary>
 
 ```bash
 cargo test -p mahcode-core
@@ -577,25 +468,21 @@ cargo test -p mahcode-tui
 cargo test -p mahcode-cli
 ```
 
-### Frontend Development
-
 ```bash
 cd frontend
 npm install
 npm run dev      # Vite dev server (proxies to daemon)
-npm run build    # Production build to frontend/dist (embedded by mahcode-server via rust-embed; rebuild the daemon afterwards)
+npm run build    # Production build to frontend/dist (embedded by mahcode-server)
 ```
 
----
+</details>
 
-## Project State
+### Versioning & Releases
 
-See [docs/STATE.md](docs/STATE.md) for detailed delivery history, phase completion, and verification records.
-
-**Current**: Phase 10 complete — all core features delivered, live testing defects resolved.
+Root [`VERSION`](VERSION) (`X.Y.Z`) and [`BUILD_NUMBER`](BUILD_NUMBER) are the single source of truth — never edit version numbers by hand in manifests. Releases are cut with `./scripts/release.sh [minor|patch|major]` (default `minor`), which bumps versions, runs all gates, commits, tags `vX.Y.Z`, and pushes. See [`AGENTS.md` §5](AGENTS.md#5-versioning--releases) for full details.
 
 ---
 
 ## License
 
-MIT OR Apache-2.0
+Dual-licensed under **MIT** OR **Apache-2.0**. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).

@@ -11,6 +11,63 @@ use crate::model_registry::Modalities;
 const OPENCODE_MODELS_URL: &str = "https://opencode.ai/inference/v1/models";
 const OPENCODE_CHAT_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
 
+/// Built-in Kilo OpenAI-compatible gateway base URL (keyless for `:free` models).
+pub const KILO_GATEWAY_BASE_URL: &str = "https://api.kilo.ai/api/gateway/v1";
+/// Default model when the user has not configured one.
+pub const KILO_DEFAULT_MODEL_ID: &str = "kilo/nvidia/nemotron-3-ultra-550b-a55b:free";
+/// Fast built-in Kilo option.
+pub const KILO_FAST_MODEL_ID: &str = "kilo/nvidia/nemotron-3.5-lightning:free";
+
+const KILO_BUILTIN_MODELS: [(&str, &str, u64, bool); 2] = [
+    (
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "Nemotron 3 Ultra (free, Kilo)",
+        1_000_000,
+        true,
+    ),
+    (
+        "nvidia/nemotron-3.5-lightning:free",
+        "Nemotron 3.5 Lightning (free, Kilo)",
+        1_000_000,
+        true,
+    ),
+];
+
+fn kilo_builtin_metadata(model_id: &str) -> Option<(&'static str, u64, bool)> {
+    let slug = model_id.strip_prefix("kilo/").unwrap_or(model_id);
+    KILO_BUILTIN_MODELS
+        .iter()
+        .find(|(id, _, _, _)| *id == slug)
+        .map(|(_, name, ctx, reasoning)| (*name, *ctx, *reasoning))
+}
+
+/// Returns the built-in keyless Kilo models so fresh installs work offline or
+/// before remote `/models` discovery completes.
+pub fn builtin_kilo_models(
+    api_key: Option<&str>,
+    headers: Option<&BTreeMap<String, String>>,
+) -> Vec<DiscoveredModel> {
+    let key = api_key
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(str::to_string);
+    let hdrs = headers.cloned().unwrap_or_default();
+    KILO_BUILTIN_MODELS
+        .iter()
+        .map(|(slug, name, ctx, reasoning)| DiscoveredModel {
+            id: format!("kilo/{slug}"),
+            name: (*name).to_string(),
+            base_url: KILO_GATEWAY_BASE_URL.to_string(),
+            api_key: key.clone(),
+            headers: hdrs.clone(),
+            context_window_tokens: Some(*ctx),
+            reasoning: *reasoning,
+            reasoning_efforts: Vec::new(),
+            vision: Some(false),
+        })
+        .collect()
+}
+
 /// A zero-cost chat model exposed by OpenCode's public inference catalog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoveredModel {
@@ -316,6 +373,9 @@ pub fn context_window_for_model(model_id: &str) -> Option<u64> {
         | "pulse-alpha-free" => Some(200_000),
         "flint-40b-free" | "nemotron-3.5-lightning-free" => Some(262_144),
         "beam-free" | "nemotron-3.5-super-vl-free" => Some(1_048_576),
+        "nvidia/nemotron-3-ultra-550b-a55b:free" | "nvidia/nemotron-3.5-lightning:free" => {
+            Some(1_000_000)
+        }
         _ => None,
     }
 }
@@ -345,7 +405,7 @@ pub async fn discover_gateway_provider_models(
     let root = normalized_base
         .strip_suffix("/v1")
         .unwrap_or(normalized_base);
-    if provider_name != "wirellm" {
+    if provider_name != "wirellm" && provider_name != "kilo" {
         let providers_url = format!("{root}/api/providers");
         let mut req = client.get(&providers_url);
         if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
@@ -435,14 +495,19 @@ pub async fn discover_gateway_provider_models(
                         .map(|input| input.iter().any(|kind| kind.eq_ignore_ascii_case("image")))
                 })
                 .or_else(|| meta.as_ref().and_then(|m| m.vision));
-            let name = entry
-                .name
-                .filter(|n| !n.trim().is_empty())
+            let kilo_meta = if provider_name == "kilo" {
+                kilo_builtin_metadata(&model_id)
+            } else {
+                None
+            };
+            let name = kilo_meta
+                .map(|(n, _, _)| n.to_string())
+                .or_else(|| entry.name.filter(|n| !n.trim().is_empty()))
                 .or_else(|| meta.as_ref().and_then(|m| m.display_name.clone()))
                 .unwrap_or_else(|| friendly_name_for_model(&model_id));
-            let context_window_tokens = entry
-                .limit
-                .and_then(|l| l.context)
+            let context_window_tokens = kilo_meta
+                .map(|(_, ctx, _)| ctx)
+                .or_else(|| entry.limit.and_then(|l| l.context))
                 .or_else(|| meta.as_ref().and_then(|m| m.context_window_tokens))
                 .or_else(|| context_window_for_model(&model_id));
 
@@ -486,6 +551,8 @@ pub async fn discover_gateway_provider_models(
             } else {
                 (false, Vec::new())
             };
+
+            let reasoning = reasoning || kilo_meta.is_some_and(|(_, _, r)| r);
 
             DiscoveredModel {
                 id: format!("{provider_name}/{model_id}"),

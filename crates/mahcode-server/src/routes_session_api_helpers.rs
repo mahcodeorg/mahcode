@@ -19,6 +19,7 @@ pub(super) fn resolve_requested_model(
             "no model is selected or configured; choose a model before starting a session".into(),
         )
     })?;
+    crate::dispatch_external::check_external_model_available(&model)?;
     if !state.model_is_available(&model) {
         return Err(ServerError::BadRequest(format!(
             "model '{model}' is not configured or available"

@@ -116,19 +116,15 @@ impl AppState {
 
     /// Whether a model ID is configured locally or present in a discovered catalog.
     pub fn model_is_available(&self, id: &str) -> bool {
+        if crate::dispatch_external::is_external_model_unavailable(id) {
+            return false;
+        }
         let base_id = strip_model_effort_suffix(id);
-        self.models.contains_key(id)
-            || self.models.contains_key(base_id)
-            || self
-                .discovered_models
-                .read()
-                .expect("discovered model catalog lock poisoned")
-                .contains_key(id)
-            || self
-                .discovered_models
-                .read()
-                .expect("discovered model catalog lock poisoned")
-                .contains_key(base_id)
+        if self.models.contains_key(id) || self.models.contains_key(base_id) {
+            return true;
+        }
+        let discovered = self.discovered_models.read().expect("discovered model catalog lock poisoned");
+        discovered.contains_key(id) || discovered.contains_key(base_id)
     }
 
     /// Return every configured and discovered model ID, sorted and deduplicated.
@@ -184,7 +180,9 @@ pub fn strip_model_effort_suffix(model_id: &str) -> &str {
     if let Some((base, _)) = trimmed.split_once('#') {
         return base.trim();
     }
-    if let Some((base, _)) = trimmed.split_once(':') {
+    if let Some((base, suffix)) = trimmed.rsplit_once(':')
+        && mahcode_provider::model_registry::is_known_effort_suffix(suffix)
+    {
         return base.trim();
     }
     for suffix in &["-high", "-low", "-medium", "-xhigh", "-max", "-none"] {
@@ -599,6 +597,7 @@ async fn update_session(
     }
     crate::routes_migration::apply_migration_patch(&state, &mut session, payload.migration_strategy, payload.migration_summary_model.as_deref())?;
     if let Some(selected_model) = payload.selected_model.as_deref() {
+        crate::dispatch_external::check_external_model_available(selected_model)?;
         if !state.model_is_available(selected_model) {
             return Err(ServerError::BadRequest(format!("selected_model is not configured: {selected_model}")));
         }
@@ -741,6 +740,7 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
     let mut models: Vec<ModelInfo> = state
         .models
         .iter()
+        .filter(|(id, _)| !crate::dispatch_external::is_external_model_unavailable(id))
         .map(|(id, model)| {
             let meta = mahcode_provider::model_registry::lookup_model_metadata(id);
             let reasoning = meta.as_ref().is_some_and(|m| m.reasoning);
@@ -769,7 +769,10 @@ async fn list_models(State(state): State<AppState>) -> Result<Json<Vec<ModelInfo
     models.extend(
         discovered_models
             .iter()
-            .filter(|(id, _)| !state.models.contains_key(*id))
+            .filter(|(id, _)| {
+                !state.models.contains_key(*id)
+                    && !crate::dispatch_external::is_external_model_unavailable(id)
+            })
             .map(|(id, model)| {
                 let meta = if !model.reasoning && model.reasoning_efforts.is_empty() {
                     mahcode_provider::model_registry::lookup_model_metadata(id)

@@ -298,13 +298,14 @@ pub async fn start_server(
     }
     let transcript_mgr = Arc::new(TranscriptManager::new(&config.transcripts_dir));
     let cache_path = crate::model_cache::model_catalog_cache_path();
-    let initial_discovered = match crate::model_cache::load_cached_models(&cache_path) {
+    let mut initial_discovered = match crate::model_cache::load_cached_models(&cache_path) {
         Some(cached) => {
             tracing::info!(count = cached.len(), "loaded cached model catalog");
             cached
         }
         None => std::collections::BTreeMap::new(),
     };
+    crate::model_cache::seed_builtin_kilo_models(&mut initial_discovered);
     let discovered_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, mahcode_provider::DiscoveredModel>>> =
         Arc::new(std::sync::RwLock::new(initial_discovered));
 

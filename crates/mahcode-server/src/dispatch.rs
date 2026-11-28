@@ -396,9 +396,9 @@ pub(crate) async fn dispatch_turn_locked(
         .and_then(|profile| profile.tools.clone());
 
     if let Some(engine) = external_engine {
-        if profile_tools.is_some() {
-            let engine = engine.display_name();
-            let error = format!("{engine} cannot enforce the agent profile's tool allowlist. Select a native mahcode model.");
+        if let Err(error) =
+            crate::dispatch_external::validate_external_dispatch(engine, profile_tools.is_some())
+        {
             fault_turn(&state, session_id, error);
             return;
         }

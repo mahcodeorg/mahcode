@@ -54,57 +54,67 @@ pub async fn discover_configured_gateway_models() -> BTreeMap<String, Discovered
 pub async fn discover_configured_gateway_models_from_path(
     config_path: &Path,
 ) -> BTreeMap<String, DiscoveredModel> {
-    let Ok(text) = fs::read_to_string(config_path) else {
-        return BTreeMap::new();
-    };
-    let Ok(parsed) = toml::from_str::<GatewayConfigFile>(&text) else {
-        return BTreeMap::new();
-    };
+    let parsed = fs::read_to_string(config_path)
+        .ok()
+        .and_then(|text| toml::from_str::<GatewayConfigFile>(&text).ok())
+        .unwrap_or_default();
 
     let mut discovered = BTreeMap::new();
     for (provider_name, cfg) in &parsed.providers {
         if !cfg.autodiscover {
             continue;
         }
+        let default_base = if provider_name == "kilo" {
+            Some(mahcode_provider::model_catalog::KILO_GATEWAY_BASE_URL)
+        } else {
+            parsed.wirellm_url.as_deref()
+        };
         let Some(base_url) = cfg
             .base_url
             .as_deref()
-            .or(parsed.wirellm_url.as_deref())
+            .or(default_base)
             .map(str::trim)
             .filter(|u| !u.is_empty())
         else {
             continue;
         };
-        let mut api_key = cfg
-            .api_key
-            .as_deref()
-            .or(parsed.wirellm_key.as_deref())
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-            .map(|k| {
-                if let Some(var) = k.strip_prefix('$') {
-                    mahcode_core::secrets::get(var).unwrap_or_default()
-                } else if let Some(var) = k.strip_prefix("env:") {
-                    mahcode_core::secrets::get(var).unwrap_or_default()
-                } else {
-                    k.to_string()
-                }
-            })
-            .filter(|k| !k.is_empty());
-
-        if api_key.is_none() {
-            // Check generic environment variable conventions:
-            // e.g. <PROVIDER>_API_KEY or <PROVIDER>_KEY
-            let env_prefix = provider_name.replace('-', "_").to_ascii_uppercase();
-            // Resolved once at startup (`<NAME>_API_KEY_FILE` wins over env).
-            api_key = mahcode_core::secrets::get(&format!("{env_prefix}_API_KEY"))
-                .or_else(|| mahcode_core::secrets::get(&format!("{env_prefix}_KEY")))
-                .map(|k| k.trim().to_string())
-                .filter(|k| !k.is_empty());
+        let api_key = resolve_provider_api_key(provider_name, cfg, parsed.wirellm_key.as_deref());
+        if provider_name == "kilo" {
+            for model in mahcode_provider::model_catalog::builtin_kilo_models(
+                api_key.as_deref(),
+                Some(&cfg.headers),
+            ) {
+                discovered.insert(model.id.clone(), model);
+            }
         }
-        if let Ok(models) =
-            mahcode_provider::discover_gateway_provider_models(provider_name, base_url, api_key.as_deref(), Some(&cfg.headers))
-                .await
+        if let Ok(models) = mahcode_provider::discover_gateway_provider_models(
+            provider_name,
+            base_url,
+            api_key.as_deref(),
+            Some(&cfg.headers),
+        )
+        .await
+        {
+            for model in models {
+                discovered.insert(model.id.clone(), model);
+            }
+        }
+    }
+
+    if !parsed.providers.contains_key("kilo") {
+        let kilo_key = resolve_env_provider_key("kilo");
+        for model in
+            mahcode_provider::model_catalog::builtin_kilo_models(kilo_key.as_deref(), None)
+        {
+            discovered.insert(model.id.clone(), model);
+        }
+        if let Ok(models) = mahcode_provider::discover_gateway_provider_models(
+            "kilo",
+            mahcode_provider::model_catalog::KILO_GATEWAY_BASE_URL,
+            kilo_key.as_deref(),
+            None,
+        )
+        .await
         {
             for model in models {
                 discovered.insert(model.id.clone(), model);
@@ -131,9 +141,101 @@ pub async fn discover_configured_gateway_models_from_path(
     discovered
 }
 
+fn resolve_env_provider_key(provider_name: &str) -> Option<String> {
+    let env_prefix = provider_name.replace('-', "_").to_ascii_uppercase();
+    mahcode_core::secrets::get(&format!("{env_prefix}_API_KEY"))
+        .or_else(|| mahcode_core::secrets::get(&format!("{env_prefix}_KEY")))
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+}
+
+fn resolve_provider_api_key(
+    provider_name: &str,
+    cfg: &ConfiguredGatewayProvider,
+    wirellm_key: Option<&str>,
+) -> Option<String> {
+    let mut api_key = cfg
+        .api_key
+        .as_deref()
+        .or(if provider_name == "kilo" {
+            None
+        } else {
+            wirellm_key
+        })
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|k| {
+            if let Some(var) = k.strip_prefix('$') {
+                mahcode_core::secrets::get(var).unwrap_or_default()
+            } else if let Some(var) = k.strip_prefix("env:") {
+                mahcode_core::secrets::get(var).unwrap_or_default()
+            } else {
+                k.to_string()
+            }
+        })
+        .filter(|k| !k.is_empty());
+
+    if api_key.is_none() {
+        api_key = resolve_env_provider_key(provider_name);
+    }
+    api_key
+}
+
+/// Seeds built-in keyless Kilo models into `models` synchronously at daemon
+/// startup (unless `[providers.kilo] autodiscover = false` is configured).
+pub fn seed_builtin_kilo_models(models: &mut BTreeMap<String, DiscoveredModel>) {
+    let parsed = std::env::home_dir()
+        .and_then(|home| fs::read_to_string(home.join(".config/mahcode/config.toml")).ok())
+        .and_then(|text| toml::from_str::<GatewayConfigFile>(&text).ok())
+        .unwrap_or_default();
+    if let Some(cfg) = parsed.providers.get("kilo") {
+        if !cfg.autodiscover {
+            return;
+        }
+        let api_key = resolve_provider_api_key("kilo", cfg, None);
+        for model in mahcode_provider::model_catalog::builtin_kilo_models(
+            api_key.as_deref(),
+            Some(&cfg.headers),
+        ) {
+            models.entry(model.id.clone()).or_insert(model);
+        }
+        return;
+    }
+    let kilo_key = resolve_env_provider_key("kilo");
+    for model in mahcode_provider::model_catalog::builtin_kilo_models(kilo_key.as_deref(), None) {
+        models.entry(model.id.clone()).or_insert(model);
+    }
+}
+
 /// Returns the default path for the persistent model catalog cache.
 pub fn model_catalog_cache_path() -> PathBuf {
     crate::daemon::default_data_dir().join("model_catalog_cache.json")
+}
+
+/// Filters cached models using explicit engine-availability flags.
+pub fn filter_cached_models_with(
+    mut models: BTreeMap<String, DiscoveredModel>,
+    agy_installed: bool,
+    claude_installed: bool,
+    codex_installed: bool,
+) -> Option<BTreeMap<String, DiscoveredModel>> {
+    models.retain(|id, model| {
+        if id.starts_with("antigravity/") {
+            return agy_installed;
+        }
+        if id.starts_with("claude-code/") {
+            return claude_installed;
+        }
+        if id.starts_with("codex/") {
+            return codex_installed;
+        }
+        !model.base_url.starts_with("cli://") && !id.starts_with("opencode/")
+    });
+    if models.is_empty() {
+        None
+    } else {
+        Some(models)
+    }
 }
 
 /// Reads cached models from the JSON cache file at `path`.
@@ -147,29 +249,12 @@ pub fn load_cached_models(path: &Path) -> Option<BTreeMap<String, DiscoveredMode
     };
 
     match serde_json::from_str::<BTreeMap<String, DiscoveredModel>>(&content) {
-        Ok(mut models) => {
-            let agy_installed = crate::antigravity_discovery::is_antigravity_installed();
-            let claude_installed = crate::claude_code_discovery::is_claude_code_installed();
-            let codex_installed = crate::codex_discovery::is_codex_installed();
-            models.retain(|id, model| {
-                if id.starts_with("antigravity/") {
-                    return agy_installed;
-                }
-                if id.starts_with("claude-code/") {
-                    return claude_installed;
-                }
-                if id.starts_with("codex/") {
-                    return codex_installed;
-                }
-                !model.base_url.starts_with("cli://")
-                    && !id.starts_with("opencode/")
-            });
-            if models.is_empty() {
-                None
-            } else {
-                Some(models)
-            }
-        }
+        Ok(models) => filter_cached_models_with(
+            models,
+            crate::antigravity_discovery::is_antigravity_installed(),
+            crate::claude_code_discovery::is_claude_code_installed(),
+            crate::codex_discovery::is_codex_installed(),
+        ),
         Err(e) => {
             tracing::warn!(error = %e, path = %path.display(), "corrupted model catalog cache; ignoring");
             None

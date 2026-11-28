@@ -249,13 +249,23 @@ impl ModelRegistry {
     }
 }
 
+/// Returns `true` when `s` is a recognized reasoning-effort suffix.
+pub fn is_known_effort_suffix(s: &str) -> bool {
+    matches!(
+        s.trim().to_ascii_lowercase().as_str(),
+        "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+    )
+}
+
 /// Strip reasoning variant or effort suffix from a model identifier.
 pub fn strip_effort_suffix(s: &str) -> &str {
     let trimmed = s.trim();
     if let Some((base, _)) = trimmed.split_once('#') {
         return base.trim();
     }
-    if let Some((base, _)) = trimmed.split_once(':') {
+    if let Some((base, suffix)) = trimmed.rsplit_once(':')
+        && is_known_effort_suffix(suffix)
+    {
         return base.trim();
     }
     for suffix in &[

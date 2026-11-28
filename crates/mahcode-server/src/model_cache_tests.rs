@@ -124,7 +124,7 @@ async fn discover_configured_gateway_models_discovers_wirellm_provider_models() 
     fs::write(
         &config_file,
         format!(
-            "wirellm_url = \"http://{addr}/v1\"\n\n[providers.opencode-free]\nbase_url = \"http://{addr}/v1\"\nautoDiscover = true\n"
+            "wirellm_url = \"http://{addr}/v1\"\n\n[providers.opencode-free]\nbase_url = \"http://{addr}/v1\"\nautoDiscover = true\n\n[providers.kilo]\nautoDiscover = false\n"
         ),
     )
     .unwrap();
@@ -135,4 +135,67 @@ async fn discover_configured_gateway_models_discovers_wirellm_provider_models() 
     assert_eq!(ds.name, "DeepSeek V4.1 Flash Free");
     assert_eq!(ds.base_url, format!("http://{addr}/v1"));
     assert_eq!(ds.context_window_tokens, Some(200_000));
+}
+
+#[test]
+fn filter_cached_models_hides_external_engines_when_binaries_absent() {
+    let mut models = BTreeMap::new();
+    for m in mahcode_provider::model_catalog::builtin_kilo_models(None, None) {
+        models.insert(m.id.clone(), m);
+    }
+    models.insert(
+        "antigravity/default".to_string(),
+        DiscoveredModel {
+            id: "antigravity/default".to_string(),
+            name: "Antigravity".to_string(),
+            base_url: "cli://agy".to_string(),
+            api_key: None,
+            headers: BTreeMap::new(),
+            context_window_tokens: Some(1_000_000),
+            reasoning: false,
+            reasoning_efforts: vec![],
+            vision: None,
+        },
+    );
+    models.insert(
+        "claude-code/default".to_string(),
+        DiscoveredModel {
+            id: "claude-code/default".to_string(),
+            name: "Claude Code".to_string(),
+            base_url: "cli://claude".to_string(),
+            api_key: None,
+            headers: BTreeMap::new(),
+            context_window_tokens: Some(200_000),
+            reasoning: false,
+            reasoning_efforts: vec![],
+            vision: None,
+        },
+    );
+    models.insert(
+        "codex/default".to_string(),
+        DiscoveredModel {
+            id: "codex/default".to_string(),
+            name: "Codex".to_string(),
+            base_url: "cli://codex".to_string(),
+            api_key: None,
+            headers: BTreeMap::new(),
+            context_window_tokens: None,
+            reasoning: false,
+            reasoning_efforts: vec![],
+            vision: None,
+        },
+    );
+
+    let none_installed = filter_cached_models_with(models.clone(), false, false, false)
+        .expect("kilo models remain");
+    assert!(!none_installed.contains_key("antigravity/default"));
+    assert!(!none_installed.contains_key("claude-code/default"));
+    assert!(!none_installed.contains_key("codex/default"));
+    assert!(none_installed.contains_key(mahcode_provider::model_catalog::KILO_DEFAULT_MODEL_ID));
+
+    let some_installed =
+        filter_cached_models_with(models, true, false, true).expect("models remain");
+    assert!(some_installed.contains_key("antigravity/default"));
+    assert!(!some_installed.contains_key("claude-code/default"));
+    assert!(some_installed.contains_key("codex/default"));
 }

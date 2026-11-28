@@ -595,3 +595,49 @@ fn mock_stream_processing_full_conversation() {
     );
     assert!(events.last().unwrap().is_done());
 }
+
+#[test]
+fn kilo_request_omits_authorization_without_key_and_sends_bearer_with_key() {
+    let req = CompletionRequest::new("nvidia/nemotron-3-ultra-550b-a55b:free", vec![]);
+
+    let keyless = OpenAiProvider::new(
+        OpenAiConfig::new("").with_base_url(crate::model_catalog::KILO_GATEWAY_BASE_URL),
+    );
+    let built_keyless = keyless.build_http_request(&req).expect("build keyless request");
+    assert!(
+        built_keyless
+            .headers()
+            .get(reqwest::header::AUTHORIZATION)
+            .is_none(),
+        "keyless Kilo request must not send Authorization header"
+    );
+
+    let keyed = OpenAiProvider::new(
+        OpenAiConfig::new("kilo-secret-key")
+            .with_base_url(crate::model_catalog::KILO_GATEWAY_BASE_URL),
+    );
+    let built_keyed = keyed.build_http_request(&req).expect("build keyed request");
+    assert_eq!(
+        built_keyed
+            .headers()
+            .get(reqwest::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok()),
+        Some("Bearer kilo-secret-key")
+    );
+}
+
+#[test]
+fn kilo_reasoning_field_parses_as_thinking_chunk() {
+    let chunk = r#"{"choices":[{"delta":{"reasoning":"pondering","content":"42"}}]}"#;
+    let events: Vec<_> = parse_chat_completion_chunk(chunk)
+        .into_iter()
+        .map(|r| r.expect("chunk parses"))
+        .collect();
+    assert_eq!(
+        events,
+        vec![
+            StreamChunk::Thinking("pondering".to_string()),
+            StreamChunk::Content("42".to_string()),
+        ]
+    );
+}

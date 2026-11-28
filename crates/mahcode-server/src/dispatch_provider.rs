@@ -210,11 +210,10 @@ pub(crate) fn parse_model_and_effort(model_id: &str) -> (String, Option<String>)
             return (base.trim().to_string(), Some(eff.to_string()));
         }
     }
-    if let Some((base, effort)) = trimmed.split_once(':') {
-        let eff = effort.trim();
-        if !eff.is_empty() {
-            return (base.trim().to_string(), Some(eff.to_string()));
-        }
+    if let Some((base, effort)) = trimmed.rsplit_once(':')
+        && mahcode_provider::model_registry::is_known_effort_suffix(effort)
+    {
+        return (base.trim().to_string(), Some(effort.trim().to_string()));
     }
     for suffix in &["-high", "-low", "-medium", "-xhigh", "-max", "-none"] {
         if let Some(base) = trimmed.strip_suffix(suffix) {
@@ -231,7 +230,23 @@ pub(crate) fn parse_model_and_effort(model_id: &str) -> (String, Option<String>)
 pub(crate) fn resolve_provider_for_model(state: &AppState, model_id: &str) -> Arc<dyn LlmProvider> {
     let base_id = crate::routes::strip_model_effort_suffix(model_id);
     if let Some(model) = state.discovered_model(model_id).or_else(|| state.discovered_model(base_id)) {
-        let key = model.api_key.as_deref().unwrap_or("public");
+        let is_opencode = model.base_url.contains("opencode.ai")
+            || base_id.starts_with("opencode")
+            || model.headers.contains_key("x-opencode-session");
+        let env_kilo_key = if base_id.starts_with("kilo/") && model.api_key.is_none() {
+            mahcode_core::secrets::get("KILO_API_KEY")
+                .or_else(|| mahcode_core::secrets::get("KILO_KEY"))
+                .map(|k| k.trim().to_string())
+                .filter(|k| !k.is_empty())
+        } else {
+            None
+        };
+        let key = model
+            .api_key
+            .as_deref()
+            .filter(|k| !k.trim().is_empty())
+            .or(env_kilo_key.as_deref())
+            .unwrap_or(if is_opencode { "public" } else { "" });
         let mut config = OpenAiConfig::new(key)
             .with_base_url(model.base_url.clone())
             .with_request_header(

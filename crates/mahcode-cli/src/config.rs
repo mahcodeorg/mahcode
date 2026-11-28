@@ -158,7 +158,11 @@ fn is_discovered_catalog_id(model: &str, configured_providers: &BTreeMap<String,
     let Some((provider, slug)) = model.split_once('/') else {
         return false;
     };
-    let known_or_configured = matches!(provider, "opencode-free" | "codex")
+    let builtin_enabled = matches!(provider, "opencode-free" | "kilo")
+        && configured_providers
+            .get(provider)
+            .is_none_or(|cfg| cfg.autodiscover);
+    let known_or_configured = builtin_enabled
         || configured_providers
             .get(provider)
             .is_some_and(|cfg| cfg.autodiscover);
@@ -185,11 +189,28 @@ impl MahcodeConfig {
         Ok(())
     }
 
-    /// Selected model for this invocation, falling back to the config default.
+    /// Effective default model, falling back to the built-in keyless Kilo
+    /// model when the user has not configured `default_model` (unless
+    /// `[providers.kilo] autodiscover = false` is set).
+    pub fn effective_default_model(&self) -> Option<&str> {
+        if let Some(default) = self.default_model.as_deref() {
+            return Some(default);
+        }
+        if self
+            .providers
+            .get("kilo")
+            .is_some_and(|cfg| !cfg.autodiscover)
+        {
+            return None;
+        }
+        Some(mahcode_provider::model_catalog::KILO_DEFAULT_MODEL_ID)
+    }
+
+    /// Selected model for this invocation, falling back to the effective default.
     pub fn selected_model(&self) -> Option<&str> {
         self.model_override
             .as_deref()
-            .or(self.default_model.as_deref())
+            .or_else(|| self.effective_default_model())
     }
 
     /// Effective server port, falling back to the built-in default of 4040.

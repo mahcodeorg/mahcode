@@ -67,6 +67,61 @@ impl ExternalEngineKind {
             Self::Codex => "Codex",
         }
     }
+
+    /// Locate the CLI binary for this engine, if installed.
+    pub fn find_binary(&self) -> Option<std::path::PathBuf> {
+        match self {
+            Self::Antigravity => crate::antigravity_discovery::find_agy_binary(),
+            Self::ClaudeCode => find_claude_binary(),
+            Self::Codex => crate::codex_discovery::find_codex_binary(),
+        }
+    }
+
+    /// Returns `true` when the CLI binary for this engine is installed.
+    pub fn is_installed(&self) -> bool {
+        self.find_binary().is_some()
+    }
+}
+
+/// Clear, user-facing error message when an external engine binary is missing.
+pub(crate) fn missing_binary_error(engine: ExternalEngineKind) -> String {
+    let bin = engine.binary_name();
+    let display = engine.display_name();
+    format!("{display} CLI ('{bin}') is not installed or not in PATH; install '{bin}' or select another model.")
+}
+
+/// Returns `true` when `id` names an external engine whose CLI binary is missing.
+pub(crate) fn is_external_model_unavailable(id: &str) -> bool {
+    detect_external_engine(Some(id), "", None).is_some_and(|e| !e.is_installed())
+}
+
+/// Returns `Err(ServerError::BadRequest)` with a clear message when `id` names
+/// an external engine whose CLI binary is missing.
+pub(crate) fn check_external_model_available(id: &str) -> Result<(), crate::ServerError> {
+    if let Some(engine) = detect_external_engine(Some(id), "", None)
+        && !engine.is_installed()
+    {
+        return Err(crate::ServerError::BadRequest(missing_binary_error(engine)));
+    }
+    Ok(())
+}
+
+/// Validate that an external engine can run the current turn (binary installed
+/// and no profile tool allowlist that the external CLI cannot enforce).
+pub(crate) fn validate_external_dispatch(
+    engine: ExternalEngineKind,
+    has_profile_tools: bool,
+) -> Result<(), String> {
+    if !engine.is_installed() {
+        return Err(missing_binary_error(engine));
+    }
+    if has_profile_tools {
+        let name = engine.display_name();
+        return Err(format!(
+            "{name} cannot enforce the agent profile's tool allowlist. Select a native mahcode model."
+        ));
+    }
+    Ok(())
 }
 
 /// Locates the `claude` CLI binary if installed.
@@ -189,12 +244,21 @@ pub fn dispatch_external_turn(
     let user_prompt = user_prompt.to_string();
     let model = model.map(str::to_string);
     Box::pin(async move {
-        let bin = match engine {
-            ExternalEngineKind::Antigravity => crate::antigravity_discovery::find_agy_binary()
-                .unwrap_or_else(|| std::path::PathBuf::from("agy")),
-            ExternalEngineKind::ClaudeCode => find_claude_binary().unwrap_or_else(|| std::path::PathBuf::from("claude")),
-            ExternalEngineKind::Codex => crate::codex_discovery::find_codex_binary()
-                .unwrap_or_else(|| std::path::PathBuf::from("codex")),
+        let Some(bin) = engine.find_binary() else {
+            let error = missing_binary_error(engine);
+            let _ = state.db.finish_session_run_with_error(
+                &session_id,
+                SessionStatus::Faulted,
+                "missing_binary",
+                Some(&error),
+            );
+            let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
+                session_id,
+                status: SessionStatus::Faulted,
+            });
+            crate::dispatch::publish_error(&state.event_bus, session_id, error);
+            clean_up_active_controls(&state, session_id);
+            return;
         };
         run_external_turn(state, session_id, session_record, workspace_root, user_prompt, model, engine, bin).await;
     })

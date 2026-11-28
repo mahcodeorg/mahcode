@@ -6,6 +6,13 @@
 
 ---
 
+### Zero-config free default model + README rewrite (2026-11-29)
+- Built-in key-less `kilo` provider (OpenAI-compatible Kilo gateway): with no config the default model is `kilo/nvidia/nemotron-3-ultra-550b-a55b:free` (fast option `kilo/nvidia/nemotron-3.5-lightning:free`); explicit config wins; `KILO_API_KEY` sent as Bearer only when set. Model ids keep `:free` (only known effort suffixes are stripped).
+- External engines (Claude Code, Codex, Antigravity) are listed and dispatchable only when their binaries are found; selecting a missing one fails immediately with a clear error.
+- README rewritten: header with badges, why/architecture (mermaid), agent-first quick start, one-line installer, Docker, feature tour, providers, contributing, license; reference material kept in collapsible sections.
+- Gates: clippy (all targets) clean, `cargo test --workspace` 2,312 passed, naming clean, no `.rs` over 1,000 lines. Live smoke test from an empty HOME with no keys: session on the default model answered "KILO OK".
+- Cloud: daemon + relay now run the public `ghcr.io/mahcodeorg/mahcode:latest` image (no pull secret); private Helm overrides live in `~/.config/mahcode/helm-daemon-values.yaml` (`DAEMON_VALUES_FILE`).
+
 ### Rust 1.100.1 pin + licenses (2026-11-29)
 - `rust-toolchain.toml` pins Rust 1.100.1 (clippy, rustfmt) so local builds and CI use the same compiler and lints. Removed unused deps the new toolchain reports (`anyhow`/`schemars` in mahcode-tools, workspace `schemars`).
 - Added `LICENSE-MIT` and `LICENSE-APACHE` (dual `MIT OR Apache-2.0`, as already declared in every crate); release archives now include them.

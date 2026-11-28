@@ -133,3 +133,22 @@ fn opencode_go_resolves_to_openai_provider_when_discovered() {
     let fallback_provider = resolve_provider_for_model(&state, "opencode-go/unknown-model");
     assert_eq!(fallback_provider.provider_name(), "echo");
 }
+
+#[test]
+fn parse_model_and_effort_preserves_kilo_free_suffix() {
+    use crate::dispatch_provider::parse_model_and_effort;
+    assert_eq!(
+        parse_model_and_effort("kilo/nvidia/nemotron-3-ultra-550b-a55b:free"),
+        (
+            "kilo/nvidia/nemotron-3-ultra-550b-a55b:free".to_string(),
+            None
+        )
+    );
+    assert_eq!(
+        parse_model_and_effort("kilo/nvidia/nemotron-3-ultra-550b-a55b:free#high"),
+        (
+            "kilo/nvidia/nemotron-3-ultra-550b-a55b:free".to_string(),
+            Some("high".to_string())
+        )
+    );
+}

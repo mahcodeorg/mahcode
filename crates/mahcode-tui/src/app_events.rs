@@ -5,11 +5,20 @@ use crate::modals::{PermissionPromptState, QuestionOption, QuestionState, TuiMod
 use crate::widgets::{ThinkingState, ToolCardState};
 use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
 
-/// Returns the base model ID before any `#variant` or `:variant` suffix.
+/// Returns the base model ID before any `#variant` or `:effort` suffix.
 fn base_model_id(id: &str) -> &str {
-    id.split_once('#')
-        .or_else(|| id.split_once(':'))
-        .map_or(id, |(base, _)| base)
+    if let Some((base, _)) = id.split_once('#') {
+        return base;
+    }
+    if let Some((base, suffix)) = id.rsplit_once(':')
+        && matches!(
+            suffix.trim().to_ascii_lowercase().as_str(),
+            "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+        )
+    {
+        return base;
+    }
+    id
 }
 
 /// The session that `event` is about, if any. Mirrors the server-side

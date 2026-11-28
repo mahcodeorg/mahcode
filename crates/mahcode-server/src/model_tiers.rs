@@ -54,9 +54,16 @@ pub fn mark_secondary(models: &mut [ModelInfo]) {
     }
 }
 
-/// Strips a reasoning-effort suffix introduced by `:` or `#`.
+/// Strips a reasoning-effort suffix introduced by `:` (for known effort
+/// names) or `#`.
 fn strip_effort(key: &str) -> &str {
-    key.split([':', '#']).next().unwrap_or(key)
+    let base = key.split('#').next().unwrap_or(key);
+    if let Some((prefix, suffix)) = base.rsplit_once(':')
+        && mahcode_provider::model_registry::is_known_effort_suffix(suffix)
+    {
+        return prefix;
+    }
+    base
 }
 
 /// Splits a model key into its family (non-version tokens joined by `-`) and

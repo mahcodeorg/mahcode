@@ -397,3 +397,46 @@ fn project_browser_section_only_tightens_the_global_one() {
     });
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn empty_config_resolves_to_kilo_default_and_explicit_config_wins() {
+    let tmp = temp_dir("kilo-default-resolution");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).expect("temp dir created");
+
+    with_home(&tmp, || {
+        let mut empty = load_config(None, Some(&tmp)).expect("empty config loads");
+        assert_eq!(
+            empty.effective_default_model(),
+            Some(mahcode_provider::model_catalog::KILO_DEFAULT_MODEL_ID)
+        );
+        assert_eq!(
+            empty.selected_model(),
+            Some(mahcode_provider::model_catalog::KILO_DEFAULT_MODEL_ID)
+        );
+        empty
+            .apply_model_override(Some(mahcode_provider::model_catalog::KILO_FAST_MODEL_ID))
+            .expect("built-in fast kilo model override is accepted");
+        assert_eq!(
+            empty.selected_model(),
+            Some(mahcode_provider::model_catalog::KILO_FAST_MODEL_ID)
+        );
+        assert!(empty.apply_model_override(Some("codex/default")).is_err());
+    });
+
+    write_toml(
+        &tmp.join(".config/mahcode"),
+        "config.toml",
+        "default_model = \"anthropic/claude-sonnet\"\n[models.\"anthropic/claude-sonnet\"]\nname = \"Claude Sonnet\"\n",
+    );
+    with_home(&tmp, || {
+        let configured = load_config(None, Some(&tmp)).expect("explicit config loads");
+        assert_eq!(
+            configured.effective_default_model(),
+            Some("anthropic/claude-sonnet")
+        );
+        assert_eq!(configured.selected_model(), Some("anthropic/claude-sonnet"));
+    });
+
+    let _ = fs::remove_dir_all(&tmp);
+}

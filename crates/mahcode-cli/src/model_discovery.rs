@@ -84,9 +84,15 @@ pub(super) fn dispatch_provider_refresh(
 }
 
 fn base_model_id(id: &str) -> &str {
-    id.split_once('#')
-        .or_else(|| id.split_once(':'))
-        .map_or(id, |(base, _)| base)
+    if let Some((base, _)) = id.split_once('#') {
+        return base;
+    }
+    if let Some((base, suffix)) = id.rsplit_once(':')
+        && mahcode_provider::model_registry::is_known_effort_suffix(suffix)
+    {
+        return base;
+    }
+    id
 }
 
 fn find_available_model<'a>(

@@ -107,6 +107,8 @@ curl -fsS http://127.0.0.1:4040/api/health
 Expected: `mahcode server status` reports running/healthy on `127.0.0.1:4040`,
 and `/api/health` succeeds.
 
+`mahcode` works with no API keys out of the box — the default model is the free Nemotron 3 Ultra via the Kilo gateway (`kilo/nvidia/nemotron-3-ultra-550b-a55b:free`); you can add your own providers any time in `~/.config/mahcode/config.toml`.
+
 ---
 
 ## Option C: Run the Prebuilt Container Image (Docker)

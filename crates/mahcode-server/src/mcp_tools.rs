@@ -628,6 +628,9 @@ pub fn handle_get_models(
     let mut models = Vec::new();
 
     for (id, model) in &state.models {
+        if crate::dispatch_external::is_external_model_unavailable(id) {
+            continue;
+        }
         let provider = id
             .split_once('/')
             .map_or("", |(p, _)| p)
@@ -651,7 +654,9 @@ pub fn handle_get_models(
     }
 
     for (id, model) in discovered_models {
-        if state.models.contains_key(&id) {
+        if state.models.contains_key(&id)
+            || crate::dispatch_external::is_external_model_unavailable(&id)
+        {
             continue;
         }
         let provider = id

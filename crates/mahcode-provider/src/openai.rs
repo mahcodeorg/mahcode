@@ -216,13 +216,12 @@ impl OpenAiProvider {
     }
 }
 
-#[async_trait]
-impl LlmProvider for OpenAiProvider {
-    fn provider_name(&self) -> &'static str {
-        "openai"
-    }
-
-    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+impl OpenAiProvider {
+    /// Build the HTTP request for a chat completion without sending it.
+    pub fn build_http_request(
+        &self,
+        req: &CompletionRequest,
+    ) -> Result<reqwest::Request, ProviderError> {
         let url = self.chat_completions_url();
         let body = self.build_request_body(req);
         debug!(
@@ -232,28 +231,26 @@ impl LlmProvider for OpenAiProvider {
             "sending chat completion"
         );
 
-        let api_key = self.config.api_key.clone();
-        let organization = self.config.organization.clone();
-        let request_headers = self.config.request_headers.clone();
-        let session_id_headers = self.config.session_id_headers.clone();
-        let inference_session_id_headers = self.config.inference_session_id_headers.clone();
-
+        let api_key = self.config.api_key.trim();
         let mut request = self
             .client
             .post(&url)
-            .bearer_auth(api_key)
             .header("Content-Type", "application/json")
             .json(&body);
 
-        if let Some(org) = organization {
+        if !api_key.is_empty() {
+            request = request.bearer_auth(api_key);
+        }
+
+        if let Some(org) = self.config.organization.as_deref() {
             request = request.header("OpenAI-Organization", org);
         }
 
-        for (name, value) in request_headers {
+        for (name, value) in &self.config.request_headers {
             request = request.header(name, value);
         }
         if let Some(session_id) = req.messages.first().map(|message| message.session_id) {
-            for name in session_id_headers {
+            for name in &self.config.session_id_headers {
                 request = request.header(name, session_id.to_string());
             }
         }
@@ -261,11 +258,27 @@ impl LlmProvider for OpenAiProvider {
             .inference_session_id
             .clone()
             .unwrap_or_else(mahcode_core::inference_session_id);
-        for name in inference_session_id_headers {
+        for name in &self.config.inference_session_id_headers {
             request = request.header(name, &inference_session_id);
         }
 
-        let response = request.send().await.map_err(ProviderError::Http)?;
+        request.build().map_err(ProviderError::Http)
+    }
+}
+
+#[async_trait]
+impl LlmProvider for OpenAiProvider {
+    fn provider_name(&self) -> &'static str {
+        "openai"
+    }
+
+    async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+        let request = self.build_http_request(req)?;
+        let response = self
+            .client
+            .execute(request)
+            .await
+            .map_err(ProviderError::Http)?;
         let status = response.status();
 
         if !status.is_success() {
