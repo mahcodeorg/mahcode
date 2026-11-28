@@ -6,6 +6,11 @@
 
 ---
 
+### Rust 1.100.1 pin + licenses (2026-11-29)
+- `rust-toolchain.toml` pins Rust 1.100.1 (clippy, rustfmt) so local builds and CI use the same compiler and lints. Removed unused deps the new toolchain reports (`anyhow`/`schemars` in mahcode-tools, workspace `schemars`).
+- Added `LICENSE-MIT` and `LICENSE-APACHE` (dual `MIT OR Apache-2.0`, as already declared in every crate); release archives now include them.
+- Gates: clippy (all targets) clean on 1.100.1, `cargo test --workspace` 2,307 passed, naming + version checks clean.
+
 ### Unified versioning + GitHub Releases (2026-11-29)
 - Root `VERSION` (1.1.0) and `BUILD_NUMBER` (9) are the single source of truth; `scripts/version.sh sync|check|bump` (default bump minor, build +1) propagates them to the Cargo workspace (`[workspace.package] version`), frontend/website package files, Android versionName/versionCode and iOS MARKETING_VERSION/CURRENT_PROJECT_VERSION. Continues the App Store Connect record (was 1.0.8 build 8).
 - `scripts/release.sh [minor|patch|major] [--dry-run]`: bump, gates, commit, annotated tag, push. `.github/workflows/release.yml` on `v*`: version/tag check, gates, native binaries (macOS arm64, Linux x86_64/arm64 built in a `rust:1-bookworm` container for glibc 2.36 compatibility; macOS on `macos-latest`), SHA256SUMS, GitHub Release. `scripts/install.sh` one-line installer verifies checksums. macOS MAS script reads VERSION/BUILD_NUMBER. AGENTS.md §5 documents the flow.

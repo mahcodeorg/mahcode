@@ -1,0 +1,6 @@
+[toolchain]
+# Pinned so local builds and CI use the same compiler and lints.
+# Upgrade deliberately: bump this, run the gates, fix new lints.
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
