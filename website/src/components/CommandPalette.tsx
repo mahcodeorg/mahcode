@@ -10,15 +10,10 @@ interface PaletteEntry {
 }
 
 const PALETTE_ENTRIES: PaletteEntry[] = [
-  { id: 'mcp', label: 'MCP-first session control', hint: '#mcp', to: '/#mcp' },
-  { id: 'engines', label: 'External engines (Claude Code, Codex, Antigravity)', hint: '#engines', to: '/#engines' },
-  { id: 'harness', label: 'Native Rust harness & tools', hint: '#harness', to: '/#harness' },
-  { id: 'providers', label: 'Models & providers', hint: '#providers', to: '/#providers' },
-  { id: 'clients', label: 'Clients (TUI, Web, macOS, iOS, Android)', hint: '#clients', to: '/#clients' },
-  { id: 'relay', label: 'Noise-encrypted remote relay', hint: '#relay', to: '/#relay' },
-  { id: 'workbench', label: 'Automations, Browser Control & Security', hint: '#workbench', to: '/#workbench' },
-  { id: 'arch', label: 'Workspace crate architecture', hint: '#architecture', to: '/#architecture' },
-  { id: 'install', label: 'Install & daemon service', hint: '#install', to: '/#install' },
+  { id: 'engines', label: 'Unified sessions & engine switching', hint: '#engines', to: '/#engines' },
+  { id: 'automations', label: 'Scheduled automations & MCP API', hint: '#automations', to: '/#automations' },
+  { id: 'mobile', label: 'Mobile apps & Noise IK relay', hint: '#mobile', to: '/#mobile' },
+  { id: 'install', label: 'Install & client surfaces', hint: '#install', to: '/#install' },
   { id: 'eula', label: 'End User License Agreement (EULA)', hint: '/eula', to: '/eula' },
   { id: 'privacy', label: 'Privacy Policy', hint: '/privacy', to: '/privacy' },
 ];
@@ -83,54 +78,50 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   return (
     <div
-      className="cmdk-backdrop"
+      className="palette-backdrop"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="cmdk-dialog"
+        className="palette"
         role="dialog"
         aria-modal="true"
         aria-label="Jump to section or page"
         onKeyDown={onKeyDown}
       >
-        <div className="cmdk-input-wrap">
+        <div className="palette__input-row">
           <Search size={16} aria-hidden="true" />
           <input
             ref={inputRef}
-            className="cmdk-input"
             type="text"
+            className="palette__input"
+            placeholder="Jump to section or page…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Jump to MCP, engines, relay, EULA…"
-            aria-label="Filter sections and pages"
           />
         </div>
-        <ul className="cmdk-list" role="listbox">
-          {filtered.length === 0 ? (
-            <li className="cmdk-item">No matching sections.</li>
-          ) : (
-            filtered.map((entry, idx) => (
-              <li key={entry.id}>
-                <button
-                  type="button"
-                  className="cmdk-item"
-                  data-active={idx === activeIndex}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onClick={() => activate(entry)}
-                >
-                  <span>{entry.label}</span>
-                  <span className="cmdk-item__hint">{entry.hint}</span>
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
+
+        <div className="palette__list" role="listbox">
+          {filtered.map((entry, idx) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="option"
+              aria-selected={idx === activeIndex}
+              data-active={idx === activeIndex ? 'true' : 'false'}
+              className="palette__item"
+              onClick={() => activate(entry)}
+            >
+              <span className="palette__item-label">{entry.label}</span>
+              <span className="palette__item-hint">{entry.hint}</span>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

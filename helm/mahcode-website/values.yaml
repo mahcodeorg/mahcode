@@ -1,0 +1,29 @@
+replicaCount: 1
+
+namespace: mahcode
+
+# Override per deployment (scripts/website-deploy.sh sets these from local.env).
+image:
+  repository: ghcr.io/example/mahcode-website
+  tag: "latest"
+  pullPolicy: Always
+
+# Registry pull secrets, e.g. [{name: my-registry}]. Empty for public images.
+imagePullSecrets: []
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: true
+  host: www.example.com
+  tls:
+    secretName: mahcode-website-tls
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi

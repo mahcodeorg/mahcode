@@ -6,6 +6,11 @@
 
 ---
 
+### Website redesign + cluster deploy (2026-11-28)
+- `website/` redesigned: near-black custom OKLCH theme with copper accent (Bricolage Grotesque / IBM Plex Sans / JetBrains Mono), "one harness for every coding agent" narrative, live React product mocks with invented data (desktop workspace, engine switch, automations, phone over relay). Legal pages unchanged in content.
+- Deploy: `website/Dockerfile` (multi-arch nginx-unprivileged, SPA fallback, `/healthz`), chart `helm/mahcode-website` (Traefik IngressRoute + cert-manager TLS), `scripts/website-deploy.sh` (reads `WEBSITE_HOST` etc. from `local.env`). Live at https://mahcode.example.com (release `mahcode-website`, namespace `mahcode`; cluster is mixed amd64/arm64). Relay and cloud daemon releases untouched.
+- Gates: `npm run build` clean, CDP screenshots at 1440/375/320 px without horizontal overflow, `./scripts/check-naming.sh` clean, `helm lint` clean.
+
 ### Promotional website package `website/` (2026-11-28)
 - New standalone Vite + React + TypeScript package at `website/` (independent of `frontend/`, not embedded in the daemon). Routes: `/` promo page, `/eula` (App Store custom EULA incl. Apple minimum terms), `/privacy`. EULA/Privacy linked in top nav, footer and the mobile-apps section. Legal placeholders (legal name, email, address, jurisdiction, effective date) live in `website/src/content/legalConfig.ts`.
 - Sections: MCP-first control plane, external engines (Claude Code, Codex CLI, Antigravity), native harness/subagents, providers, clients, relay, automations/browser/security tabs, workspace architecture, install. Design follows the Hallmark anti-slop rules (Cobalt theme, locked tokens, CSS-drawn diagrams, no fake chrome or invented metrics).

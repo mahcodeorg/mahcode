@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mahcode-website
+description: Static promo website for mahcode (nginx serving the website/ Vite build)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

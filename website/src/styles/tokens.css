@@ -1,39 +1,58 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
- * genre: modern-minimal · macrostructure: Workbench · theme: Cobalt · enrichment: none · nav: N13 · footer: Ft2
- * contrast: pass (40–41) · nav: N13 · footer: Ft2 · slop: pass (42–45) · honest: pass (46) · chrome: pass (47) · tokens: pass (48) · responsive: pass (49) · mobile: pass (34, 49, 50–57) · icons: pass (30)
+ * route: custom (tuned) · genre: modern-minimal · macrostructure: Split Studio · nav: N5 Floating pill · footer: Ft5 Statement
+ * axes: dark / geometric-sans / warm-copper · contrast: pass (40–41) · honest: pass (46) · chrome: pass (47) · tokens: pass (48) · responsive: pass (34, 49–53)
  */
 
 :root {
-  /* Cool engineered paper & ink (Cobalt) */
-  --color-paper: oklch(98.5% 0.004 250);
-  --color-paper-2: oklch(96% 0.006 250);
-  --color-paper-3: oklch(93% 0.008 250);
+  /* Near-black carbon paper & warm-tinted neutrals */
+  --color-paper: oklch(11% 0.005 42);
+  --color-paper-2: oklch(14.5% 0.007 42);
+  --color-paper-3: oklch(18.5% 0.008 42);
+  --color-paper-elevated: oklch(16% 0.008 42);
 
-  --color-ink: oklch(20% 0.02 258);
-  --color-ink-2: oklch(31% 0.018 257);
-  --color-muted: oklch(44% 0.015 255);
+  --color-ink: oklch(94% 0.005 60);
+  --color-ink-2: oklch(81% 0.006 52);
+  --color-muted: oklch(67% 0.008 46);
+  --color-faint: oklch(51% 0.007 44);
 
-  --color-rule: oklch(88% 0.008 252);
-  --color-rule-2: oklch(78% 0.012 254);
+  --color-rule: oklch(23% 0.008 42);
+  --color-rule-2: oklch(31% 0.010 42);
 
-  /* Electric cobalt signal */
-  --color-accent: oklch(52% 0.21 256);
-  --color-accent-hover: oklch(46% 0.21 256);
-  --color-accent-ink: oklch(98.5% 0.004 250);
-  --color-accent-tint: oklch(95% 0.025 254);
-  --color-accent-bright: oklch(74% 0.15 250);
-  --color-focus: oklch(52% 0.21 256);
+  /* Signal copper accent (≤ 5% viewport footprint) */
+  --color-accent: oklch(72% 0.17 44);
+  --color-accent-hover: oklch(78% 0.17 44);
+  --color-accent-ink: oklch(12% 0.010 42);
+  --color-accent-tint: oklch(21% 0.036 44);
+  --color-focus: oklch(74% 0.19 44);
 
-  /* Dark graphite band & code surface */
-  --color-graphite: oklch(19% 0.016 260);
-  --color-graphite-2: oklch(24% 0.018 260);
-  --color-graphite-rule: oklch(34% 0.018 260);
-  --color-graphite-ink: oklch(94% 0.006 250);
-  --color-graphite-muted: oklch(74% 0.012 252);
-  --color-status-ok: oklch(72% 0.14 155);
+  /* Semantic status tokens */
+  --color-ok: oklch(73% 0.14 152);
+  --color-ok-tint: oklch(22% 0.045 152);
+  --color-warn: oklch(78% 0.14 78);
+  --color-warn-tint: oklch(23% 0.045 78);
+  --color-err: oklch(68% 0.17 22);
+  --color-err-tint: oklch(22% 0.05 22);
+
+  /* Product mock tokens (mirrors real mahcode dark-mode app surface) */
+  --mock-bg: oklch(10% 0.006 265);
+  --mock-surface: oklch(14% 0.008 265);
+  --mock-raised: oklch(20% 0.010 265);
+  --mock-border: oklch(26% 0.010 265);
+  --mock-fg: oklch(95% 0.005 260);
+  --mock-muted: oklch(70% 0.010 262);
+  --mock-faint: oklch(53% 0.009 262);
+  --mock-accent: oklch(68% 0.16 280);
+  --mock-accent-tint: oklch(22% 0.04 280);
+  --mock-diff-panel: oklch(13% 0.004 260);
+  --mock-diff-add-bg: oklch(22% 0.055 148);
+  --mock-diff-add-gutter: oklch(19% 0.045 148);
+  --mock-diff-add-fg: oklch(76% 0.12 145);
+  --mock-diff-del-bg: oklch(21% 0.055 20);
+  --mock-diff-del-gutter: oklch(18% 0.045 20);
+  --mock-diff-del-fg: oklch(72% 0.12 20);
 
   /* 2+1 typography ceiling */
-  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
@@ -45,11 +64,11 @@
   --text-lg: 1.5625rem;
   --text-xl: 1.953rem;
   --text-2xl: 2.441rem;
-  --text-display: clamp(2.25rem, 4.2vw + 1rem, 4rem);
+  --text-display: clamp(2.2rem, 4.4vw + 0.85rem, 4.25rem);
 
-  --lh-tight: 1.06;
-  --lh-snug: 1.25;
-  --lh-body: 1.6;
+  --lh-tight: 1.04;
+  --lh-snug: 1.22;
+  --lh-body: 1.62;
 
   /* 4-pt spacing scale */
   --space-3xs: 0.25rem;
@@ -59,15 +78,17 @@
   --space-md: 1.5rem;
   --space-lg: 2rem;
   --space-xl: 3rem;
-  --space-2xl: 4rem;
-  --space-3xl: 5.5rem;
+  --space-2xl: 4.5rem;
+  --space-3xl: 6.5rem;
 
   /* Layout & radii */
-  --container-max: 74rem;
-  --measure: 65ch;
+  --container-max: 76rem;
+  --measure: 62ch;
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --banner-height: 4rem;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+  --banner-height: 4.5rem;
 
   /* Z-index layers */
   --z-sticky: 200;
@@ -75,6 +96,10 @@
   --z-modal: 400;
 
   /* Motion */
-  --dur-short: 140ms;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
