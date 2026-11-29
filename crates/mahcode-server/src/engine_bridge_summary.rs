@@ -4,7 +4,9 @@
 //! because the transcript exceeds [`crate::engine_migration::MIGRATION_MAX_CHARS`],
 //! [`bridge_if_truncated`] summarizes those dropped turns using a native LLM
 //! provider (never an external CLI engine) and splices the summary in place of
-//! the `[earlier messages omitted]` marker. Any failure falls back cleanly to
+//! the `[earlier messages omitted]` marker. Callers must only invoke it for the
+//! `Summarize` strategy: `AsIs` carries what fits and drops the rest without
+//! any provider call. Any failure falls back cleanly to
 //! the original context so a migration never fails a user turn.
 
 use std::future::Future;

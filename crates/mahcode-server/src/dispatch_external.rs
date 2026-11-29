@@ -367,12 +367,16 @@ pub(crate) async fn first_message_with_note(
         user_prompt,
         crate::engine_migration::MIGRATION_MAX_CHARS,
     );
+    // `AsIs` means literally as is: never spend a provider call on the dropped
+    // tail. Only the `Summarize` strategy may bridge-summarize what did not fit.
+    let may_bridge = effective_strategy == mahcode_core::MigrationStrategy::Summarize;
     let (migration, method) = match migration {
-        Some(ctx) => {
+        Some(ctx) if may_bridge => {
             let (ctx, method) =
                 crate::engine_bridge_summary::bridge_if_truncated(state, session_id, ctx).await;
             (Some(ctx), method)
         }
+        Some(ctx) => (Some(ctx), crate::engine_bridge_summary::MigrationMethod::Direct),
         None => (None, crate::engine_bridge_summary::MigrationMethod::Direct),
     };
     let body = match &migration {

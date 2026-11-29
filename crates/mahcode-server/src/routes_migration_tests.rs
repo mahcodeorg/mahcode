@@ -431,3 +431,64 @@ async fn summarize_migration_runs_handoff_while_session_is_running() {
         SessionStatus::Running
     );
 }
+
+#[tokio::test]
+async fn as_is_migration_drops_overflow_without_calling_a_summarizing_model() {
+    use async_trait::async_trait;
+    use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError};
+
+    struct PanickingProvider;
+
+    #[async_trait]
+    impl LlmProvider for PanickingProvider {
+        fn provider_name(&self) -> &'static str {
+            "panicking-stub"
+        }
+
+        async fn stream(&self, _req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+            panic!("as_is migration must not invoke a summarizing model");
+        }
+    }
+
+    let mut fx = fixture();
+    let session_id = seed_session(&fx, "p1", "/tmp/mig-as-is");
+    // Oversized transcript: forces `portable_context` to truncate.
+    for i in 0..12 {
+        let filler = "x".repeat(10_000);
+        fx.state
+            .db
+            .insert_message(&Message::user(session_id, format!("q{i} {filler}")))
+            .unwrap();
+        fx.state
+            .db
+            .insert_message(&Message::assistant(session_id, format!("a{i} {filler}")))
+            .unwrap();
+    }
+    fx.state
+        .db
+        .insert_message(&Message::user(session_id, "new prompt"))
+        .unwrap();
+    // A native summarizer IS resolvable, so only the strategy gate can stop it.
+    fx.state.default_model = Some("openai/gpt-4o".to_string());
+    fx.state.provider = Some(Arc::new(PanickingProvider));
+
+    let res = first_message_with_note(
+        &fx.state,
+        session_id,
+        ExternalEngineKind::ClaudeCode,
+        "new prompt",
+        true,
+        MigrationStrategy::AsIs,
+    )
+    .await;
+
+    assert_eq!(res.strategy, MigrationStrategy::AsIs);
+    assert!(res.omitted > 0, "transcript should have overflowed");
+    assert!(res.prompt.contains(crate::engine_migration::OMITTED));
+    assert!(!res.prompt.contains("written by"));
+    assert_eq!(res.bridge_model, None);
+    assert_eq!(
+        res.method,
+        crate::engine_bridge_summary::MigrationMethod::Direct
+    );
+}

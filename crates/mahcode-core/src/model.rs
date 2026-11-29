@@ -429,7 +429,8 @@ impl Session {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MigrationStrategy {
-    /// Carry the transcript verbatim (oversized tails are bridge-summarized).
+    /// Carry the transcript verbatim; turns too old to fit are dropped, never
+    /// summarized by a model.
     #[default]
     AsIs,
     /// Compact the conversation first, then migrate from the summary.
