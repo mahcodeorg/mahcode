@@ -22,8 +22,10 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
           </Link>
 
           <nav className="nav-links" aria-label="Primary">
-            <Link className="nav-link" to="/#harness">Harness</Link>
+            <Link className="nav-link" to="/#engines">Engines</Link>
+            <Link className="nav-link" to="/#workflow">Workflow</Link>
             <Link className="nav-link" to="/#mcp">MCP</Link>
+            <Link className="nav-link" to="/#connected">Relay</Link>
             <Link
               className="nav-link"
               to="/download"
@@ -69,9 +71,10 @@ export function SiteHeader({ onOpenPalette }: SiteHeaderProps) {
       {menuOpen ? (
         <nav id="mobile-nav" className="mobile-menu" aria-label="Mobile">
           <div className="mobile-menu__list">
-            <Link className="mobile-menu__link" to="/#harness" onClick={closeMenu}>Harness</Link>
+            <Link className="mobile-menu__link" to="/#engines" onClick={closeMenu}>Engines</Link>
+            <Link className="mobile-menu__link" to="/#workflow" onClick={closeMenu}>Workflow</Link>
             <Link className="mobile-menu__link" to="/#mcp" onClick={closeMenu}>MCP</Link>
-            <Link className="mobile-menu__link" to="/#connected" onClick={closeMenu}>Connected</Link>
+            <Link className="mobile-menu__link" to="/#connected" onClick={closeMenu}>Relay</Link>
             <Link className="mobile-menu__link" to="/download" onClick={closeMenu}>Download</Link>
             <Link className="mobile-menu__link" to="/install" onClick={closeMenu}>Install</Link>
             <Link className="mobile-menu__link" to="/eula" onClick={closeMenu}>EULA</Link>

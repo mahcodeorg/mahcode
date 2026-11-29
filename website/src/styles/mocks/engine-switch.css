@@ -17,6 +17,16 @@
   border: 1px solid var(--mock-border);
 }
 
+.mock-engine-tabs--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 32rem) {
+  .mock-engine-tabs--4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .mock-engine-tab {
   min-height: 2.25rem;
   padding: 0.35rem 0.25rem;

@@ -1,13 +1,13 @@
 export interface MockProject {
   name: string;
-  sessions: { title: string; active?: boolean; running?: boolean }[];
+  sessions: { title: string; active?: boolean; running?: boolean; branch?: string }[];
 }
 
 export const WORKSPACE_PROJECTS: MockProject[] = [
   {
     name: 'api-gateway',
     sessions: [
-      { title: 'Tighten rate-limit middleware', active: true, running: true },
+      { title: 'Tighten rate-limit middleware', active: true, running: true, branch: 'worktree/rate-limit' },
       { title: 'CI watch · 09:30' },
     ],
   },
@@ -29,8 +29,15 @@ export const WORKSPACE_DIFF_ROWS = [
   { num: '45', type: 'ctx', text: '    }' },
 ];
 
+export const TUI_SIDEBAR_ITEMS = [
+  { label: 'Tighten rate-limit middleware', status: 'run', model: 'claude/opus' },
+  { label: '  └ audit-headers (subagent)', status: 'run', model: 'agy/hydrogen' },
+  { label: 'CI watch · 09:30', status: 'idle', model: 'kilo/nemotron' },
+  { label: 'Noise IK key rotation check', status: 'done', model: 'codex/gpt-5.5' },
+];
+
 export interface EngineOption {
-  id: 'claude' | 'codex' | 'agy';
+  id: 'kilo' | 'claude' | 'codex' | 'agy';
   label: string;
   model: string;
   note: string;
@@ -39,17 +46,24 @@ export interface EngineOption {
 
 export const ENGINE_SWITCH_OPTIONS: EngineOption[] = [
   {
+    id: 'kilo',
+    label: 'Kilo Free',
+    model: 'kilo/nvidia/nemotron-3-ultra-550b-a55b:free',
+    note: 'Keyless 1M-context default · ready immediately on fresh install',
+    cardHeadline: 'Start keyless on Kilo Nemotron 3 Ultra',
+  },
+  {
     id: 'claude',
     label: 'Claude Code',
     model: 'claude-code/opus',
     note: '42k ctx · tool cards & child subagents streamed live',
-    cardHeadline: 'Active session on claude-code/opus',
+    cardHeadline: 'kilo/nemotron -> claude-code/opus',
   },
   {
     id: 'codex',
     label: 'Codex CLI',
     model: 'codex/gpt-5.5',
-    note: 'Migrates workspace lock, open files & turn history',
+    note: 'Migrates workspace lock, worktree path & turn history',
     cardHeadline: 'claude-code/opus -> codex/gpt-5.5',
   },
   {
@@ -62,6 +76,7 @@ export const ENGINE_SWITCH_OPTIONS: EngineOption[] = [
 ];
 
 export interface MockAutomationRow {
+  id: string;
   name: string;
   project: string;
   schedule: string;
@@ -72,6 +87,7 @@ export interface MockAutomationRow {
 
 export const MOCK_AUTOMATIONS: MockAutomationRow[] = [
   {
+    id: 'dep-audit',
     name: 'Nightly dependency audit',
     project: 'api-gateway',
     schedule: 'Weekdays at 09:00',
@@ -80,6 +96,7 @@ export const MOCK_AUTOMATIONS: MockAutomationRow[] = [
     runs: ['ok', 'ok', 'ok', 'ok', 'ok'],
   },
   {
+    id: 'ci-watch',
     name: 'CI watch',
     project: 'infra',
     schedule: 'Every 30 min, 09:00–17:00',
@@ -88,6 +105,7 @@ export const MOCK_AUTOMATIONS: MockAutomationRow[] = [
     runs: ['ok', 'err', 'ok', 'ok', 'ok'],
   },
   {
+    id: 'release-notes',
     name: 'Weekly release notes',
     project: 'ios-client',
     schedule: 'Mondays at 08:30',
@@ -107,7 +125,7 @@ export const TOPOLOGY_ENGINES = [
   'Claude Code',
   'Codex',
   'Antigravity',
-  'Native Rust agent',
+  'Kilo / Native Rust',
 ];
 
 export const TOPOLOGY_PHONE_SESSIONS = [

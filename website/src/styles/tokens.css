@@ -4,52 +4,56 @@
  */
 
 :root {
-  /* Near-black carbon paper & warm-tinted neutrals */
-  --color-paper: oklch(11% 0.005 42);
-  --color-paper-2: oklch(14.5% 0.007 42);
-  --color-paper-3: oklch(18.5% 0.008 42);
-  --color-paper-elevated: oklch(16% 0.008 42);
+  /* Deep obsidian carbon paper & neutral hairlines */
+  --color-paper: oklch(8.5% 0.004 42);
+  --color-paper-2: oklch(12.2% 0.005 42);
+  --color-paper-3: oklch(16.2% 0.007 42);
+  --color-paper-elevated: oklch(14.5% 0.006 42);
 
-  --color-ink: oklch(94% 0.005 60);
-  --color-ink-2: oklch(81% 0.006 52);
-  --color-muted: oklch(67% 0.008 46);
-  --color-faint: oklch(51% 0.007 44);
+  --color-ink: oklch(96% 0.004 60);
+  --color-ink-2: oklch(84% 0.006 52);
+  --color-muted: oklch(68% 0.007 46);
+  --color-faint: oklch(52% 0.006 44);
 
-  --color-rule: oklch(23% 0.008 42);
-  --color-rule-2: oklch(31% 0.010 42);
+  --color-rule: oklch(21.5% 0.006 42);
+  --color-rule-2: oklch(30% 0.009 42);
+  --color-grid-line: oklch(100% 0 0 / 0.035);
 
   /* Signal copper accent (≤ 5% viewport footprint) */
   --color-accent: oklch(72% 0.17 44);
   --color-accent-hover: oklch(78% 0.17 44);
-  --color-accent-ink: oklch(12% 0.010 42);
-  --color-accent-tint: oklch(21% 0.036 44);
+  --color-accent-ink: oklch(11% 0.010 42);
+  --color-accent-tint: oklch(20% 0.038 44);
+  --color-accent-glow: oklch(72% 0.17 44 / 0.14);
   --color-focus: oklch(74% 0.19 44);
 
   /* Semantic status tokens */
-  --color-ok: oklch(73% 0.14 152);
-  --color-ok-tint: oklch(22% 0.045 152);
+  --color-ok: oklch(74% 0.14 152);
+  --color-ok-tint: oklch(21% 0.045 152);
   --color-warn: oklch(78% 0.14 78);
-  --color-warn-tint: oklch(23% 0.045 78);
+  --color-warn-tint: oklch(22% 0.045 78);
   --color-err: oklch(68% 0.17 22);
-  --color-err-tint: oklch(22% 0.05 22);
+  --color-err-tint: oklch(21% 0.05 22);
 
   /* Product mock tokens (mirrors real mahcode dark-mode app surface) */
-  --mock-bg: oklch(10% 0.006 265);
-  --mock-surface: oklch(14% 0.008 265);
-  --mock-raised: oklch(20% 0.010 265);
-  --mock-border: oklch(26% 0.010 265);
-  --mock-fg: oklch(95% 0.005 260);
-  --mock-muted: oklch(70% 0.010 262);
-  --mock-faint: oklch(53% 0.009 262);
-  --mock-accent: oklch(68% 0.16 280);
-  --mock-accent-tint: oklch(22% 0.04 280);
-  --mock-diff-panel: oklch(13% 0.004 260);
-  --mock-diff-add-bg: oklch(22% 0.055 148);
-  --mock-diff-add-gutter: oklch(19% 0.045 148);
-  --mock-diff-add-fg: oklch(76% 0.12 145);
-  --mock-diff-del-bg: oklch(21% 0.055 20);
-  --mock-diff-del-gutter: oklch(18% 0.045 20);
-  --mock-diff-del-fg: oklch(72% 0.12 20);
+  --mock-bg: oklch(9.5% 0.005 265);
+  --mock-surface: oklch(13.2% 0.007 265);
+  --mock-raised: oklch(18.5% 0.009 265);
+  --mock-border: oklch(24.5% 0.009 265);
+  --mock-fg: oklch(96% 0.004 260);
+  --mock-muted: oklch(71% 0.009 262);
+  --mock-faint: oklch(53% 0.008 262);
+  --mock-accent: oklch(72% 0.17 44);
+  --mock-accent-tint: oklch(20% 0.038 44);
+  --mock-violet: oklch(68% 0.15 280);
+  --mock-violet-tint: oklch(22% 0.04 280);
+  --mock-diff-panel: oklch(11.8% 0.004 260);
+  --mock-diff-add-bg: oklch(21% 0.055 148);
+  --mock-diff-add-gutter: oklch(18% 0.045 148);
+  --mock-diff-add-fg: oklch(78% 0.12 145);
+  --mock-diff-del-bg: oklch(20% 0.055 20);
+  --mock-diff-del-gutter: oklch(17% 0.045 20);
+  --mock-diff-del-fg: oklch(74% 0.12 20);
 
   /* 2+1 typography ceiling */
   --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;

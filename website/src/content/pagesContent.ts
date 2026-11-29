@@ -94,18 +94,20 @@ export const DOWNLOAD_CARDS: DownloadCardItem[] = [
   {
     id: 'cli',
     tag: 'Linux & macOS · Rust 2024',
-    title: 'CLI & Daemon',
-    status: 'Agent-installed · single binary',
+    title: 'CLI & Daemon (v1.1.0)',
+    status: 'Prebuilt binary or agent-installed',
     statusTone: 'ready',
     description:
-      'Single Rust binary containing the daemon, Ratatui TUI, embedded Web UI, MCP server, and Noise IK relay. Paste the install prompt into your agent.',
+      'Single Rust binary containing the daemon, Ratatui TUI, embedded Web UI, MCP server, and Noise IK relay. Install via verified release tarball or paste the runbook into your agent.',
+    commandLabel: 'One-line verified installer',
+    command: 'curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh',
     primaryAction: {
-      label: 'Copy agent prompt',
+      label: 'Agent-first install',
       to: '/install#daemon',
     },
     secondaryAction: {
-      label: 'Install runbook',
-      href: DOWNLOAD_LINKS.installRunbookUrl,
+      label: 'GitHub Releases',
+      href: DOWNLOAD_LINKS.releasesUrl,
     },
   },
   {

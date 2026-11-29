@@ -1,9 +1,12 @@
-import { Bot, Check, ChevronRight, FilePen, Folder, Terminal } from 'lucide-react';
+import { useState } from 'react';
+import { Bot, Check, ChevronRight, FilePen, Folder, GitBranch, Terminal } from 'lucide-react';
 import { WORKSPACE_DIFF_ROWS, WORKSPACE_PROJECTS } from '../../content/mockData';
 
 export function DesktopWorkspaceMock() {
+  const [deliveryMode, setDeliveryMode] = useState<'steer' | 'queue'>('steer');
+
   return (
-    <div className="mock-shell mock-workspace" aria-label="mahcode desktop workspace preview">
+    <div className="mock-shell mock-workspace" aria-label="mahcode desktop and web workspace preview">
       <aside className="mock-sidebar" aria-label="Projects and sessions">
         <div className="mock-sidebar__head">
           <span>Projects</span>
@@ -39,14 +42,18 @@ export function DesktopWorkspaceMock() {
             <div className="mock-session-header__title">Tighten rate-limit middleware</div>
             <div className="mock-session-header__status">
               <span className="mock-dot mock-dot--accent" aria-hidden="true" />
-              <span>Running 18s · 1 subagent</span>
+              <span>Running 18s · 1 child subagent</span>
             </div>
           </div>
 
           <div className="mock-session-header__meters">
+            <span className="mock-chip">
+              <GitBranch size={11} aria-hidden="true" />
+              <span>worktree/rate-limit</span>
+            </span>
             <span className="mock-chip mock-chip--accent">claude-code/opus</span>
             <span className="mock-chip">
-              <span>Claude 68%</span>
+              <span>68% quota</span>
               <span className="mock-quota-bar" aria-hidden="true">
                 <span className="mock-quota-bar__fill" style={{ width: '68%' }} />
               </span>
@@ -56,7 +63,7 @@ export function DesktopWorkspaceMock() {
 
         <div className="mock-transcript">
           <div className="mock-user-msg">
-            Tighten rate-limit middleware and verify auth integration tests.
+            Tighten rate-limit middleware in its own worktree and verify auth integration tests.
           </div>
 
           <div className="mock-diff-card">
@@ -110,15 +117,42 @@ export function DesktopWorkspaceMock() {
               <span className="mock-dot mock-dot--accent" aria-hidden="true" />
               <span>Running integration suite…</span>
             </div>
-            <span className="mock-subagent-row__meta">~18.4k tok</span>
+            <span className="mock-subagent-row__meta">42.1k / 200k tok</span>
           </div>
         </div>
 
         <div className="mock-composer">
-          <span className="mock-composer__placeholder">Message or steer running turn…</span>
+          <span className="mock-composer__placeholder">
+            {deliveryMode === 'steer'
+              ? 'Steer running turn at next step boundary…'
+              : 'Queue follow-up turn after completion…'}
+          </span>
           <div className="mock-composer__tools">
+            <div className="mock-mode-switch" role="group" aria-label="Message delivery mode">
+              <button
+                type="button"
+                className={
+                  deliveryMode === 'steer'
+                    ? 'mock-mode-btn mock-mode-btn--active'
+                    : 'mock-mode-btn'
+                }
+                onClick={() => setDeliveryMode('steer')}
+              >
+                Steer
+              </button>
+              <button
+                type="button"
+                className={
+                  deliveryMode === 'queue'
+                    ? 'mock-mode-btn mock-mode-btn--active'
+                    : 'mock-mode-btn'
+                }
+                onClick={() => setDeliveryMode('queue')}
+              >
+                Queue
+              </button>
+            </div>
             <span className="mock-chip">claude-code/opus</span>
-            <span className="mock-chip">high</span>
           </div>
         </div>
       </div>

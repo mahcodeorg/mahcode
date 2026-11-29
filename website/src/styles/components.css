@@ -143,12 +143,17 @@
 
 .code-frame__pre {
   margin: 0;
-  padding: 0.875rem 1rem;
+  padding: 0.9rem 1rem;
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: 0.8rem;
+  line-height: 1.65;
   color: var(--color-ink-2);
+  tab-size: 2;
+}
+
+.code-frame__pre code {
+  display: block;
 }
 
 /* Command palette modal */
@@ -232,17 +237,17 @@
   color: var(--color-muted);
 }
 
-/* Subtle entrance reveal */
+/* Subtle entrance reveal (never hides content at opacity: 0 on first paint) */
 .reveal {
-  opacity: 0;
-  transform: translateY(8px);
-  animation: reveal var(--dur-long) var(--ease-out) forwards;
+  animation: reveal var(--dur-long) var(--ease-out) both;
   animation-delay: calc(var(--i, 0) * 60ms);
 }
 
 @keyframes reveal {
+  from {
+    transform: translateY(6px);
+  }
   to {
-    opacity: 1;
     transform: none;
   }
 }

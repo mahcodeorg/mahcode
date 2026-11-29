@@ -164,3 +164,224 @@
   gap: 0.45rem;
   min-width: 0;
 }
+
+.mock-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--mock-border);
+  background: var(--mock-bg);
+}
+
+.mock-mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--mock-muted);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 500;
+  padding: 0.18rem 0.55rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+
+.mock-mode-btn--active {
+  background: var(--mock-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+
+/* Ratatui TUI Mock */
+.mock-tui {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  background: var(--mock-bg);
+}
+
+.mock-tui__topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+}
+
+.mock-tui__cmd {
+  color: var(--mock-fg);
+  font-weight: 600;
+}
+
+.mock-tui__meta {
+  color: var(--mock-muted);
+  font-size: 0.6875rem;
+}
+
+.mock-tui__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 58rem) {
+  .mock-tui__grid {
+    grid-template-columns: 14rem minmax(0, 1fr) 13.5rem;
+  }
+}
+
+.mock-tui__pane {
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.mock-tui__pane--sessions {
+  border-bottom: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+}
+
+.mock-tui__pane--telemetry {
+  border-top: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+}
+
+@media (min-width: 58rem) {
+  .mock-tui__pane--sessions {
+    border-bottom: 0;
+    border-right: 1px solid var(--mock-border);
+  }
+
+  .mock-tui__pane--telemetry {
+    border-top: 0;
+    border-left: 1px solid var(--mock-border);
+  }
+}
+
+.mock-tui__pane-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mock-faint);
+}
+
+.mock-tui__session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.mock-tui__session {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+
+.mock-tui__session--active {
+  background: var(--mock-raised);
+  border-color: color-mix(in oklch, var(--mock-accent) 40%, transparent);
+}
+
+.mock-tui__session-name {
+  font-size: 0.71875rem;
+  color: var(--mock-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mock-tui__session-model {
+  font-size: 0.625rem;
+  color: var(--mock-faint);
+}
+
+.mock-tui__drawer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--mock-border);
+  border-radius: 4px;
+  background: var(--mock-surface);
+  font-size: 0.71875rem;
+}
+
+.mock-tui__card {
+  border: 1px solid var(--mock-border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.mock-tui__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.65rem;
+  background: var(--mock-surface);
+  border-bottom: 1px solid var(--mock-border);
+  font-size: 0.71875rem;
+  color: var(--mock-fg);
+}
+
+.mock-tui__prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--mock-border);
+  font-size: 0.6875rem;
+  color: var(--mock-muted);
+}
+
+.mock-tui__kv {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--mock-border);
+  font-size: 0.6875rem;
+}
+
+.mock-tui__kv:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.mock-tui__kv span:first-child {
+  color: var(--mock-faint);
+  text-transform: uppercase;
+  font-size: 0.625rem;
+  letter-spacing: 0.05em;
+}
+
+.mock-tui__kv span:last-child {
+  color: var(--mock-fg);
+}
+
+.mock-tui__accent {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.mock-tui__ok {
+  color: var(--color-ok);
+  font-weight: 600;
+}
+
+.mock-tui__dim {
+  color: var(--mock-muted);
+}

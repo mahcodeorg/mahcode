@@ -6,6 +6,15 @@
 
 ---
 
+### Website visual overhaul & zero-BS feature positioning (2026-11-29)
+- Reworked `website/` visual hierarchy and copy to compete directly with comparable agent control-plane landing pages using only verified `mahcode` capabilities and measured metrics:
+  - Centered architectural hero (`HeroSurfaceShowcase`) with interactive surface switcher across Web/macOS (`~1.2 MB` Swift/WKWebView), Ratatui TUI (`TuiWorkspaceMock`), and Phone over Noise IK (`PhoneRelayMock`), with above-the-fold immediate first-paint rendering.
+  - Added 6-cell engine grid (`#engines`: Claude Code, Codex CLI + ChatGPT OAuth, Antigravity, built-in keyless Kilo Nemotron 3 Ultra 1M default, direct APIs/WireLLM `autoDiscover`, and 4-engine mid-thread `/handoff` switcher).
+  - Added 3-pillar coding workflow section (`#workflow`: live mid-turn `Steer` / `Queue`, per-session git worktrees, and Markdown/YAML hierarchical subagents without swarm graphs).
+  - Upgraded `#mcp` with interactive tool inspection (`create_session`, `send_message`, `wait_for_session`, `get_session_logs`, `create_automation`, `pin_browser`), transport tabs (`stdio`, `--relay`, HTTP + NDJSON), and interactive `AutomationsMock` switches.
+  - Fixed `TopologyDiagram` Relay badge sizing (`Noise IK · opaque bytes`), added 3-step relay pairing commands, expanded `#footprint` to 4 measured stats (`< 20 MB` daemon RSS, `~1.2 MB` macOS app, `~3 MiB` relay pod, `0` keys required) + security defaults, added 3-tab quickstart (`Prebuilt binary`, `Agent-first prompt`, `From source / Docker`), and added the v1.1.0 one-line installer on `/download`.
+- Gates: `website` `npm run lint` (`tsc -b --noEmit`) & `npm run build` clean, `./scripts/check-naming.sh` clean, headless Chrome CDP layout checks clean with zero horizontal overflow at `1440` / `768` / `375` / `320` px on `/` and `1440` / `375` px on `/download` and `/install`. No Rust changes.
+
 ### Zero-config free default model + README rewrite (2026-11-29)
 - Built-in key-less `kilo` provider (OpenAI-compatible Kilo gateway): with no config the default model is `kilo/nvidia/nemotron-3-ultra-550b-a55b:free` (fast option `kilo/nvidia/nemotron-3.5-lightning:free`); explicit config wins; `KILO_API_KEY` sent as Bearer only when set. Model ids keep `:free` (only known effort suffixes are stripped).
 - External engines (Claude Code, Codex, Antigravity) are listed and dispatchable only when their binaries are found; selecting a missing one fails immediately with a clear error.

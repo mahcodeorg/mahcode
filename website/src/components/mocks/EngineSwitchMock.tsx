@@ -5,11 +5,12 @@ import { ENGINE_SWITCH_OPTIONS, type EngineOption } from '../../content/mockData
 export function EngineSwitchMock() {
   const [selected, setSelected] = useState<EngineOption['id']>('codex');
   const [strategy, setStrategy] = useState<'as_is' | 'summarize'>('as_is');
-  const current = ENGINE_SWITCH_OPTIONS.find((item) => item.id === selected) ?? ENGINE_SWITCH_OPTIONS[1]!;
+  const current =
+    ENGINE_SWITCH_OPTIONS.find((item) => item.id === selected) ?? ENGINE_SWITCH_OPTIONS[2]!;
 
   return (
     <div className="mock-shell mock-switch" aria-label="Cross-engine session switch preview">
-      <div className="mock-engine-tabs" role="tablist" aria-label="Select engine">
+      <div className="mock-engine-tabs mock-engine-tabs--4" role="tablist" aria-label="Select engine">
         {ENGINE_SWITCH_OPTIONS.map((opt) => (
           <button
             key={opt.id}
