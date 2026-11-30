@@ -526,6 +526,19 @@
   }
 }
 
+.workflow-automations {
+  margin-top: clamp(2.25rem, 4.5vw, 3.5rem);
+  padding-top: clamp(2rem, 4vw, 3rem);
+  border-top: 1px solid var(--color-rule);
+}
+
+.workflow-automations__title {
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  line-height: 1.14;
+  letter-spacing: -0.025em;
+  margin-bottom: var(--space-xs);
+}
+
 .workflow-card {
   display: flex;
   flex-direction: column;

@@ -6,6 +6,12 @@
 
 ---
 
+### Promote MCP first-class section to #2 on homepage (2026-11-30)
+- Promoted `#mcp` (`02 · MCP AS A FIRST-CLASS CITIZEN`) directly after `#engines` (`01 · Every engine in one session model.`), focused on creating sessions externally, event-driven completion waits (`wait_for_session` / `wait_idle`), live monitoring/log search (`get_session_status`, `get_session_logs`, `search_sessions`), and outbound MCP trust (`mahcode mcp trust`).
+- Added dedicated `McpControlMock.tsx` + `src/styles/mocks/mcp.css` pairing the 4-step external MCP lifecycle trace with the transport config switcher (`stdio`, `relay`, `http`). Moved `#workflow` + `AutomationsMock` cleanly to `03`.
+- Gates: `website` `npm run lint` & `npm run build` clean, `./scripts/check-naming.sh` clean, CDP check zero horizontal overflow at `1440` and `375` px.
+- Deployed to `https://mahcode.nchanged.eu/` via `IMAGE_PULL_SECRET=gitlab-registry ./scripts/website-deploy.sh` (`oracle` cluster).
+
 ### Remove Kilo/Nemotron marketing & pre-configured claims (2026-11-30)
 - Removed all references to Kilo, NVIDIA Nemotron 3 Ultra, keyless/0-key defaults, and pre-configured/out-of-the-box gateway blurbs from `website/`, `README.md`, and `docs/agents/install.md`. Replaced with straightforward bring-your-own engine/API provider copy (`Claude Code`, `Codex CLI`, `Antigravity`, `Anthropic · OpenAI · Gemini`, `OpenRouter & Gateways`).
 - Gates: `website` `npm run lint` & `npm run build` clean, `./scripts/check-naming.sh` clean, zero hits for `nemotron|kilo|keyless|0 keys|out of the box` across `website/`, `docs/`, and `README.md`.

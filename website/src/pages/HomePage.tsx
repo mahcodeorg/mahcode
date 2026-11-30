@@ -6,6 +6,7 @@ import { HeroSurfaceShowcase } from '../components/HeroSurfaceShowcase';
 import { TopologyDiagram } from '../components/TopologyDiagram';
 import { AutomationsMock } from '../components/mocks/AutomationsMock';
 import { EngineSwitchMock } from '../components/mocks/EngineSwitchMock';
+import { McpControlMock } from '../components/mocks/McpControlMock';
 import { PhoneRelayMock } from '../components/mocks/PhoneRelayMock';
 import { DOWNLOAD_LINKS } from '../content/downloadLinks';
 import {
@@ -21,12 +22,9 @@ import {
 } from '../content/siteContent';
 
 export function HomePage() {
-  const [activeMcpTab, setActiveMcpTab] = useState(MCP_SECTION.snippets[0]!.id);
   const [activeMcpTool, setActiveMcpTool] = useState(MCP_SECTION.tools[0]!.name);
   const [activeInstallTab, setActiveInstallTab] = useState(INSTALL_TABS[0]!.id);
 
-  const selectedMcpSnippet =
-    MCP_SECTION.snippets.find((s) => s.id === activeMcpTab) ?? MCP_SECTION.snippets[0]!;
   const selectedMcpTool =
     MCP_SECTION.tools.find((t) => t.name === activeMcpTool) ?? MCP_SECTION.tools[0]!;
   const selectedInstallTab =
@@ -131,37 +129,8 @@ export function HomePage() {
         </div>
       </section>
 
-      <section id="workflow" className="band">
-        <div className="container">
-          <div className="section-head">
-            <p className="diptych__eyebrow">{WORKFLOW_SECTION.eyebrow}</p>
-            <h2 className="diptych__title">{WORKFLOW_SECTION.title}</h2>
-            <p className="diptych__body">{WORKFLOW_SECTION.body}</p>
-          </div>
-
-          <div className="workflow-grid">
-            {WORKFLOW_SECTION.pillars.map((pillar) => (
-              <article key={pillar.title} className="workflow-card">
-                <span className="workflow-card__eyebrow">{pillar.eyebrow}</span>
-                <h3 className="workflow-card__title">{pillar.title}</h3>
-                <p className="workflow-card__body">{pillar.body}</p>
-                <ul className="workflow-card__list">
-                  {pillar.highlights.map((item) => (
-                    <li key={item} className="workflow-card__item">
-                      <span className="diptych__bullet" aria-hidden="true" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-                <code className="workflow-card__code">{pillar.codeTag}</code>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section id="mcp" className="band">
-        <div className="container diptych diptych--reverse">
+        <div className="container diptych">
           <div className="diptych__copy">
             <p className="diptych__eyebrow">{MCP_SECTION.eyebrow}</p>
             <h2 className="diptych__title">{MCP_SECTION.title}</h2>
@@ -197,33 +166,61 @@ export function HomePage() {
               <code>{selectedMcpTool.name}</code>
               <span>{selectedMcpTool.summary}</span>
             </div>
-
-            <div className="mcp-tabs" role="tablist" aria-label="MCP transport examples">
-              {MCP_SECTION.snippets.map((snippet) => (
-                <button
-                  key={snippet.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeMcpTab === snippet.id}
-                  className={
-                    activeMcpTab === snippet.id ? 'mcp-tab mcp-tab--active' : 'mcp-tab'
-                  }
-                  onClick={() => setActiveMcpTab(snippet.id)}
-                >
-                  {snippet.id}
-                </button>
-              ))}
-            </div>
-
-            <CodeFrame
-              label={selectedMcpSnippet.label}
-              status={selectedMcpSnippet.status}
-              code={selectedMcpSnippet.code}
-            />
           </div>
 
           <div className="diptych__visual">
-            <AutomationsMock />
+            <McpControlMock />
+          </div>
+        </div>
+      </section>
+
+      <section id="workflow" className="band">
+        <div className="container">
+          <div className="section-head">
+            <p className="diptych__eyebrow">{WORKFLOW_SECTION.eyebrow}</p>
+            <h2 className="diptych__title">{WORKFLOW_SECTION.title}</h2>
+            <p className="diptych__body">{WORKFLOW_SECTION.body}</p>
+          </div>
+
+          <div className="workflow-grid">
+            {WORKFLOW_SECTION.pillars.map((pillar) => (
+              <article key={pillar.title} className="workflow-card">
+                <span className="workflow-card__eyebrow">{pillar.eyebrow}</span>
+                <h3 className="workflow-card__title">{pillar.title}</h3>
+                <p className="workflow-card__body">{pillar.body}</p>
+                <ul className="workflow-card__list">
+                  {pillar.highlights.map((item) => (
+                    <li key={item} className="workflow-card__item">
+                      <span className="diptych__bullet" aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <code className="workflow-card__code">{pillar.codeTag}</code>
+              </article>
+            ))}
+          </div>
+
+          <div className="workflow-automations diptych diptych--reverse">
+            <div className="diptych__copy">
+              <p className="diptych__eyebrow">{WORKFLOW_SECTION.automations.eyebrow}</p>
+              <h3 className="workflow-automations__title">
+                {WORKFLOW_SECTION.automations.title}
+              </h3>
+              <p className="diptych__body">{WORKFLOW_SECTION.automations.body}</p>
+              <ul className="diptych__points">
+                {WORKFLOW_SECTION.automations.points.map((point) => (
+                  <li key={point} className="diptych__point">
+                    <span className="diptych__bullet" aria-hidden="true" />
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="diptych__visual">
+              <AutomationsMock />
+            </div>
           </div>
         </div>
       </section>

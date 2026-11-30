@@ -82,9 +82,9 @@ export interface WorkflowPillar {
 }
 
 export const WORKFLOW_SECTION = {
-  eyebrow: '02 · CODING WORKFLOW',
-  title: 'Steer live turns. Isolate worktrees. Run subagents.',
-  body: 'Direct control over running turns, branch isolation, and child sessions—across both the TUI and GUI.',
+  eyebrow: '03 · CODING WORKFLOW & AUTOMATIONS',
+  title: 'Steer live turns. Isolate worktrees. Automate on schedule.',
+  body: 'Direct control over running turns, branch isolation, child sessions, and recurring tasks—across both the TUI and GUI.',
   pillars: [
     {
       eyebrow: 'Live Turn Control',
@@ -120,6 +120,16 @@ export const WORKFLOW_SECTION = {
       codeTag: 'tools: ["read", "grep", "shell"]',
     },
   ] satisfies WorkflowPillar[],
+  automations: {
+    eyebrow: 'Scheduled Sessions & Browser Control',
+    title: 'Run recurring tasks and drive real Chrome tabs.',
+    body: 'Schedule cron, interval (>=300s), or one-shot sessions inside any repository with optional TTL auto-cleanup. Need browser verification? Enable --features browser to pin sessions to your real signed-in Chrome.',
+    points: [
+      'Manage schedules from the GUI, REST API, or MCP create_automation',
+      'Optional inactivity ttl_seconds automatically cleans up ephemeral runs',
+      'Per-session Chrome pinning (--features browser) with domain rules',
+    ],
+  },
 };
 
 export interface McpToolSpec {
@@ -128,38 +138,47 @@ export interface McpToolSpec {
 }
 
 export const MCP_SECTION = {
-  eyebrow: '03 · ONE MCP CONTROL PLANE & SCHEDULER',
-  title: 'Script sessions, cron jobs, and Chrome over one protocol.',
-  body: 'Expose the daemon over stdio, HTTP (with opt-in NDJSON streaming), or remotely through your Noise IK relay. External agents can drive mahcode, and mahcode discovers your project MCP configs with explicit trust.',
+  eyebrow: '02 · MCP AS A FIRST-CLASS CITIZEN',
+  title: 'Create sessions externally. Wait for completion. Monitor live.',
+  body: 'Expose the daemon as a full MCP server over stdio, HTTP (with live token streaming), or your Noise IK relay. Any external agent, CI job, or script can spin up sessions, steer running turns, wait event-driven until completion, and inspect logs.',
   points: [
-    'Discover .mcp.json, ~/.claude.json, .codex/config.toml & opencode.json with mahcode mcp trust',
-    'Cron, interval (>=300s), and one-shot automations with optional session TTL cleanup',
-    'Optional Chrome control (--features browser): your signed-in tabs + per-session browser pinning',
+    'Create & steer sessions from outside: create_session (with TTL & browser pin) and send_message',
+    'Zero-polling completion waits: wait_for_session / wait_idle blocks server-side up to 600s until idle, failed, or a user question',
+    'Live monitoring & search: get_session_status, search_sessions, and paginated get_session_logs with fuzzy filtering',
+    'Outbound MCP discovery: loads .mcp.json, ~/.claude.json, .codex/config.toml & opencode.json gated by mahcode mcp trust',
   ],
   tools: [
     {
       name: 'create_session',
-      summary: 'Start an isolated session in a directory with optional model, agent profile, TTL, and browser pin.',
+      summary: 'Create an isolated session in any directory with optional model, agent profile, ttl_seconds, and browser pin.',
     },
     {
       name: 'send_message',
-      summary: 'Steer a running turn, queue a follow-up, or stream tokens (stream: true) over HTTP/stdio.',
+      summary: 'Start a turn, steer a running turn, queue a follow-up, or stream tokens (stream: true) over stdio/HTTP.',
     },
     {
       name: 'wait_for_session',
-      summary: 'Event-driven server-side wait until idle, failed, or waiting on a structured user question.',
+      summary: 'Block server-side until the session becomes idle, fails, or asks a question—zero polling required.',
+    },
+    {
+      name: 'get_session_status',
+      summary: 'One-shot snapshot of session status, active child subagents, and latest assistant result.',
     },
     {
       name: 'get_session_logs',
-      summary: 'Paginated transcript search with fuzzy query and around_index context windows.',
+      summary: 'Read paginated transcripts with fuzzy query search and around_index context windows.',
+    },
+    {
+      name: 'search_sessions',
+      summary: 'Filter sessions by directory, status, parent/subagent hierarchy, or fuzzy query.',
     },
     {
       name: 'create_automation',
-      summary: 'Schedule cron, interval, or one-shot prompts with overlap/catch-up rules and session TTLs.',
+      summary: 'Schedule recurring cron, interval, or one-shot sessions in a project.',
     },
     {
       name: 'pin_browser',
-      summary: 'Lock a session to a specific connected Chrome instance by PID or profile directory.',
+      summary: 'Pin a session to a specific connected Chrome instance by PID or profile directory.',
     },
   ] satisfies McpToolSpec[],
   snippets: [

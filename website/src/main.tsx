@@ -23,6 +23,7 @@ import './styles/mocks/shared.css';
 import './styles/mocks/workspace.css';
 import './styles/mocks/engine-switch.css';
 import './styles/mocks/automations.css';
+import './styles/mocks/mcp.css';
 import './styles/mocks/phone.css';
 import { App } from './App';
 
