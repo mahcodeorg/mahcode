@@ -6,6 +6,11 @@
 
 ---
 
+### Website copy simplification & prod deploy (2026-11-30)
+- Scrubbed all `swarm`, `Ratatui`, `Syntect`, and `WKWebView` implementation trivia across `website/`, framing the product cleanly as TUI + GUI (Web & Mac app) with isolated child subagents and tighter, less cluttered copy.
+- Gates: `website` `npm run lint` & `npm run build` clean, `./scripts/check-naming.sh` clean, zero hits for `swarm|ratatui|syntect|wkwebview|gossip` in `website/src` and `website/index.html`.
+- Deployed to `https://mahcode.nchanged.eu/` via `IMAGE_PULL_SECRET=gitlab-registry ./scripts/website-deploy.sh` (`oracle` cluster).
+
 ### Website visual overhaul & zero-BS feature positioning (2026-11-29)
 - Reworked `website/` visual hierarchy and copy to compete directly with comparable agent control-plane landing pages using only verified `mahcode` capabilities and measured metrics:
   - Centered architectural hero (`HeroSurfaceShowcase`) with interactive surface switcher across Web/macOS (`~1.2 MB` Swift/WKWebView), Ratatui TUI (`TuiWorkspaceMock`), and Phone over Noise IK (`PhoneRelayMock`), with above-the-fold immediate first-paint rendering.

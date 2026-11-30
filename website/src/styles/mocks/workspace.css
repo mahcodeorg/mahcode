@@ -193,7 +193,7 @@
   font-weight: 600;
 }
 
-/* Ratatui TUI Mock */
+/* Terminal UI Mock */
 .mock-tui {
   font-family: var(--font-mono);
   font-size: 0.75rem;

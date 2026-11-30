@@ -1,7 +1,7 @@
 export const HERO_CONTENT = {
   eyebrow: 'Pure Rust 2024 · v1.1.0 · MIT / Apache-2.0',
   headlineLines: ['One Rust daemon.', 'Every coding agent.'],
-  lede: 'Run Claude Code, Codex, Antigravity, and native Rust sessions from a single daemon under 20 MB—across Ratatui TUI, Web UI, macOS, iOS, and Android, with zero open ports.',
+  lede: 'Run Claude Code, Codex, Antigravity, and native Rust sessions from a single daemon under 20 MB—across TUI, Web, macOS, iOS, and Android, with zero open ports.',
   primaryCta: { label: 'Install mahcode', to: '/install' },
   secondaryCta: { label: 'All downloads', to: '/download' },
   repoCta: { label: 'View source on GitHub' },
@@ -82,40 +82,40 @@ export interface WorkflowPillar {
 }
 
 export const WORKFLOW_SECTION = {
-  eyebrow: '02 · CODING WORKFLOW MECHANICS',
-  title: 'Steer live turns. Isolate worktrees. Delegate without swarms.',
-  body: 'Most wrappers only stream chat. mahcode gives you direct control over running turns, branch isolation, and structured child sessions.',
+  eyebrow: '02 · CODING WORKFLOW',
+  title: 'Steer live turns. Isolate worktrees. Run subagents.',
+  body: 'Direct control over running turns, branch isolation, and child sessions—across both the TUI and GUI.',
   pillars: [
     {
       eyebrow: 'Live Turn Control',
       title: 'Steer mid-flight instead of aborting',
-      body: 'Send a correction while the agent is still editing or running tests. Steer injects at the next safe step boundary; Queue holds the follow-up until idle.',
+      body: 'Send a correction while the agent is still working. Steer injects at the next safe step boundary; Queue holds the follow-up until idle.',
       highlights: [
-        'Works from TUI, Web/macOS UI, phone, and MCP send_message',
-        'Atomic persistence + runner ack so steers never vanish on abort',
-        'Live token & per-engine quota meters in every session header',
+        'Works from TUI, GUI, phone, and MCP send_message',
+        'Steers never drop silently if a turn finishes first',
+        'Live token & quota meters in every session header',
       ],
       codeTag: 'mode: "steer" | "queue"',
     },
     {
       eyebrow: 'Branch Isolation',
       title: 'Per-session git worktrees built in',
-      body: 'Spin up an isolated git worktree or check out a branch per session directly from the server API or workspace UI—parallel agents never step on your working tree.',
+      body: 'Spin up an isolated git worktree or switch branches per session directly in the workspace—parallel agents never collide on your working tree.',
       highlights: [
-        'Session working_dir override isolated under mahcode worktrees',
-        'Inspect dirty status, branches, and checkout state per session',
-        'Every edit and shell command renders as uniform diff & terminal cards',
+        'Dedicated working directory per session worktree',
+        'Inspect dirty status, branches, and checkout state',
+        'Unified diff & shell cards across every engine',
       ],
       codeTag: 'POST /api/sessions/{id}/git/worktree',
     },
     {
-      eyebrow: 'Hierarchical Subagents',
-      title: 'Markdown agent profiles, zero swarm chaos',
-      body: 'Define agents in .mahcode/agents/*.md with YAML frontmatter, model overrides, and strict tool allowlists. No peer-to-peer gossip graphs.',
+      eyebrow: 'Subagents',
+      title: 'Isolated child sessions & Markdown profiles',
+      body: 'Define reusable agents in .mahcode/agents/*.md with model overrides and tool allowlists. Delegate tasks in the foreground or background.',
       highlights: [
-        'Foreground (blocking) or background (auto-delivers to parent inbox)',
-        'View-only child drawers keep subagent logs out of main transcript',
-        'Reads .mahcode/agents, ~/.config/mahcode/agents, and ~/.config/opencode/agents',
+        'Background subagents deliver results back to the parent automatically',
+        'View-only drawers keep child logs out of the main transcript',
+        'Reads .mahcode/agents, ~/.config/mahcode/agents & ~/.config/opencode/agents',
       ],
       codeTag: 'tools: ["read", "grep", "shell"]',
     },
@@ -133,8 +133,8 @@ export const MCP_SECTION = {
   body: 'Expose the daemon over stdio, HTTP (with opt-in NDJSON streaming), or remotely through your Noise IK relay. External agents can drive mahcode, and mahcode discovers your project MCP configs with explicit trust.',
   points: [
     'Discover .mcp.json, ~/.claude.json, .codex/config.toml & opencode.json with mahcode mcp trust',
-    'DST-aware cron, interval (>=300s), and one-shot automations with inactivity TTL cleanup',
-    'Optional real-Chrome control (--features browser): your signed-in tabs + per-session browser pinning',
+    'Cron, interval (>=300s), and one-shot automations with optional session TTL cleanup',
+    'Optional Chrome control (--features browser): your signed-in tabs + per-session browser pinning',
   ],
   tools: [
     {
@@ -220,7 +220,7 @@ export const CONNECTED_SECTION = {
 export const FOOTPRINT_SECTION = {
   eyebrow: '05 · MEASURED ARCHITECTURE',
   title: 'No Electron. Measured in megabytes.',
-  subtitle: 'Pure Rust 2024 · 8 focused crates · MIT OR Apache-2.0',
+  subtitle: 'Pure Rust · MIT OR Apache-2.0',
   stats: [
     {
       value: '< 20 MB',
@@ -228,7 +228,7 @@ export const FOOTPRINT_SECTION = {
     },
     {
       value: '~1.2 MB',
-      label: 'Native Swift + WKWebView macOS thin client (156 KB binary + embedded UI)',
+      label: 'Native macOS app bundle (zero Electron or bundled Chromium)',
     },
     {
       value: '~3 MiB',
@@ -242,23 +242,23 @@ export const FOOTPRINT_SECTION = {
   securityPoints: [
     'Loopback-only (127.0.0.1:4040) by default; refuses non-loopback bind without MAHCODE_API_TOKEN',
     'Constant-time bearer auth, 401 rate-limiting, CSP headers, and secret-scrubbed tool subprocesses',
-    'Single 8-crate Rust workspace with every .rs file capped under 1,000 lines—easy to audit and fork',
+    'Clean modular Rust workspace—easy to audit, customize, and fork',
   ],
 };
 
 export const SURFACES_SECTION = {
-  eyebrow: '06 · EVERY SURFACE & INSTALL',
-  title: 'Forkable Rust architecture. Running in 60 seconds.',
+  eyebrow: '06 · TUI, GUI & INSTALL',
+  title: 'Every surface. Running in 60 seconds.',
   surfaces: [
     {
-      tag: 'mahcode-tui',
-      title: 'Ratatui Terminal UI',
-      desc: 'Syntect syntax highlighting, collapsible thinking drawer, streaming diff/shell cards, and subagent inspection.',
+      tag: 'TUI',
+      title: 'Terminal UI',
+      desc: 'Syntax-highlighted diffs, collapsible thinking drawer, streaming tool cards, and subagent inspection.',
     },
     {
-      tag: 'Web & macOS',
-      title: 'Embedded UI + ~1.2 MB Mac App',
-      desc: 'React + Tailwind SPA compiled into the Rust binary, plus a native Keychain-backed macOS thin client.',
+      tag: 'GUI · Web & macOS',
+      title: 'Web UI + ~1.2 MB Mac App',
+      desc: 'Built-in Web UI served directly by the daemon, plus a native Keychain-backed macOS app.',
     },
     {
       tag: 'iOS & Android',
@@ -268,7 +268,7 @@ export const SURFACES_SECTION = {
     {
       tag: '--features browser',
       title: 'Optional Chrome Control',
-      desc: 'Native-messaging Chromium extension with per-session pinning, real tabs/logins, and domain policies.',
+      desc: 'Let agents use your real Chrome tabs and sign-ins with per-session pinning and domain rules.',
     },
   ],
 };
@@ -281,8 +281,8 @@ export const INSTALL_TABS = [
     status: 'SHA256 verified',
     code: `curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh \\
   | sh
-mahcode              # launches Ratatui TUI & auto-starts daemon
-mahcode web          # opens embedded Web UI at 127.0.0.1:4040`,
+mahcode              # launches TUI & auto-starts daemon
+mahcode web          # opens Web UI at 127.0.0.1:4040`,
   },
   {
     id: 'agent',

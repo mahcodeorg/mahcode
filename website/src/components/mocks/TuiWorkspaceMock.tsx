@@ -2,7 +2,7 @@ import { TUI_SIDEBAR_ITEMS, WORKSPACE_DIFF_ROWS } from '../../content/mockData';
 
 export function TuiWorkspaceMock() {
   return (
-    <div className="mock-shell mock-tui" aria-label="mahcode Ratatui terminal UI preview">
+    <div className="mock-shell mock-tui" aria-label="mahcode terminal UI preview">
       <div className="mock-tui__topbar">
         <span className="mock-tui__cmd">mc --project ~/work/api-gateway</span>
         <span className="mock-tui__meta">18.4 MB RSS · 42k/200k ctx · relay online</span>

@@ -169,7 +169,7 @@ export function TopologyDiagram() {
               <Terminal size={13} aria-hidden="true" />
               <span>TUI</span>
             </div>
-            <span className="topo-local-card__meta">mc · Ratatui</span>
+            <span className="topo-local-card__meta">mc · Terminal UI</span>
           </div>
 
           <div className="topo-local-card">

@@ -98,7 +98,7 @@ export const DOWNLOAD_CARDS: DownloadCardItem[] = [
     status: 'Prebuilt binary or agent-installed',
     statusTone: 'ready',
     description:
-      'Single Rust binary containing the daemon, Ratatui TUI, embedded Web UI, MCP server, and Noise IK relay. Install via verified release tarball or paste the runbook into your agent.',
+      'Single Rust binary containing the daemon, TUI, Web UI, MCP server, and Noise IK relay. Install via verified release tarball or paste the runbook into your agent.',
     commandLabel: 'One-line verified installer',
     command: 'curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh',
     primaryAction: {
@@ -149,7 +149,7 @@ export const INSTALL_JOURNEY_STEPS: AgentPromptStep[] = [
     tag: 'Step 01 · Local Machine',
     title: 'Install mahcode',
     subtitle:
-      'Builds or installs the Rust daemon, CLI, Ratatui TUI, and embedded Web UI on your Mac or Linux machine.',
+      'Builds or installs the Rust daemon, CLI, TUI, and Web UI on your Mac or Linux machine.',
     prompt: `Install mahcode on this machine by following ${DOWNLOAD_LINKS.installRunbookUrl}`,
     runbookLabel: 'Prefer doing it yourself? Read the runbook',
     runbookUrl: DOWNLOAD_LINKS.installRunbookUrl,

@@ -12,8 +12,8 @@ const SURFACE_TABS: {
   meta: string;
   icon: typeof Monitor;
 }[] = [
-  { id: 'desktop', label: 'Web & macOS (~1.2 MB)', meta: 'Embedded SPA / Swift WKWebView', icon: Monitor },
-  { id: 'tui', label: 'Ratatui TUI (mc)', meta: 'Syntect · Subagent drawers', icon: Terminal },
+  { id: 'desktop', label: 'GUI · Web & macOS', meta: '~1.2 MB Mac app + Web UI', icon: Monitor },
+  { id: 'tui', label: 'TUI (mc)', meta: 'Diffs · Thinking & subagent drawers', icon: Terminal },
   { id: 'phone', label: 'Phone over Noise IK', meta: 'iOS & Android · zero open ports', icon: Smartphone },
 ];
 
