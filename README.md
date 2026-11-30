@@ -17,7 +17,7 @@ Website: coming soon · [Agent Runbooks](docs/agents/README.md) · [Releases](ht
 
 ## Why mahcode
 
-- **Works out of the box, no API keys:** the default model is the free NVIDIA Nemotron 3 Ultra (1M context) via the Kilo gateway. Add Anthropic, OpenAI, Gemini, OpenRouter or local gateways any time; Claude Code, Codex and Antigravity appear as engines only when their CLIs are installed.
+- **Bring your own engines & keys:** Add Anthropic, OpenAI (API keys or ChatGPT subscription), Gemini, OpenRouter, or local OpenAI-compatible gateways via `config.toml`; Claude Code, Codex, and Antigravity appear as engines automatically when their CLIs are installed.
 - **One Rust daemon, zero bloat:** Built from scratch in Rust 2024 edition (async Tokio, Axum, SQLite) serving REST, WebSocket, embedded Web UI, and MCP from a single binary — without micro-crate explosion or monolithic files.
 - **Many coding agents & engines:** Run native LLM providers or spawn hierarchical foreground and background subagents with strict tool contracts and markdown/YAML agent profiles (no peer-to-peer swarm graphs).
 - **MCP control plane:** Discover project and user MCP servers (Codex, OpenCode, Claude Code) with explicit project trust, and expose `mahcode` itself as an inbound MCP server over stdio, HTTP, or an encrypted relay.
@@ -375,11 +375,10 @@ For external integrations. Requires `MAHCODE_API_TOKEN` (or `MAHCODE_API_TOKEN_F
 
 ## Providers & configuration
 
-Works out of the box with no API keys — the default model is the free **Nemotron 3 Ultra** via the built-in **Kilo** gateway (`kilo/nvidia/nemotron-3-ultra-550b-a55b:free`), with **Nemotron 3.5 Lightning** (`kilo/nvidia/nemotron-3.5-lightning:free`) also built in. Add your own providers or API keys any time.
+Configure your preferred LLM API keys, OpenAI-compatible gateways, or ChatGPT subscription login in `~/.config/mahcode/config.toml`, or use installed CLI engines (Claude Code, Codex, Antigravity).
 
 | Provider | Models | Notes |
 |----------|--------|-------|
-| **Kilo Gateway (Built-in)** | `kilo/*` (`nemotron-3-ultra-550b-a55b:free`, `nemotron-3.5-lightning:free`) | Default keyless OpenAI-compatible gateway (`https://api.kilo.ai/api/gateway/v1`); optional `KILO_API_KEY` |
 | **WireLLM Gateway** | `wirellm/*` | Multi-provider routing ladder, SSE streaming, tool calls |
 | **OpenCode Free (via WireLLM)** | `opencode-free/*` | Native HTTP autodiscovery (`autoDiscover = true`), full tool calling |
 | **Anthropic** | Claude 3.7/3.5 Sonnet, Haiku, Opus | Thinking mode, tool use, streaming |

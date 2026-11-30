@@ -6,6 +6,11 @@
 
 ---
 
+### Remove Kilo/Nemotron marketing & pre-configured claims (2026-11-30)
+- Removed all references to Kilo, NVIDIA Nemotron 3 Ultra, keyless/0-key defaults, and pre-configured/out-of-the-box gateway blurbs from `website/`, `README.md`, and `docs/agents/install.md`. Replaced with straightforward bring-your-own engine/API provider copy (`Claude Code`, `Codex CLI`, `Antigravity`, `Anthropic · OpenAI · Gemini`, `OpenRouter & Gateways`).
+- Gates: `website` `npm run lint` & `npm run build` clean, `./scripts/check-naming.sh` clean, zero hits for `nemotron|kilo|keyless|0 keys|out of the box` across `website/`, `docs/`, and `README.md`.
+- Deployed to `https://mahcode.nchanged.eu/` via `IMAGE_PULL_SECRET=gitlab-registry ./scripts/website-deploy.sh` (`oracle` cluster).
+
 ### Website copy simplification & prod deploy (2026-11-30)
 - Scrubbed all `swarm`, `Ratatui`, `Syntect`, and `WKWebView` implementation trivia across `website/`, framing the product cleanly as TUI + GUI (Web & Mac app) with isolated child subagents and tighter, less cluttered copy.
 - Gates: `website` `npm run lint` & `npm run build` clean, `./scripts/check-naming.sh` clean, zero hits for `swarm|ratatui|syntect|wkwebview|gossip` in `website/src` and `website/index.html`.

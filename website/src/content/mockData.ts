@@ -32,12 +32,12 @@ export const WORKSPACE_DIFF_ROWS = [
 export const TUI_SIDEBAR_ITEMS = [
   { label: 'Tighten rate-limit middleware', status: 'run', model: 'claude/opus' },
   { label: '  └ audit-headers (subagent)', status: 'run', model: 'agy/hydrogen' },
-  { label: 'CI watch · 09:30', status: 'idle', model: 'kilo/nemotron' },
+  { label: 'CI watch · 09:30', status: 'idle', model: 'anthropic/sonnet' },
   { label: 'Noise IK key rotation check', status: 'done', model: 'codex/gpt-5.5' },
 ];
 
 export interface EngineOption {
-  id: 'kilo' | 'claude' | 'codex' | 'agy';
+  id: 'direct' | 'claude' | 'codex' | 'agy';
   label: string;
   model: string;
   note: string;
@@ -46,18 +46,18 @@ export interface EngineOption {
 
 export const ENGINE_SWITCH_OPTIONS: EngineOption[] = [
   {
-    id: 'kilo',
-    label: 'Kilo Free',
-    model: 'kilo/nvidia/nemotron-3-ultra-550b-a55b:free',
-    note: 'Keyless 1M-context default · ready immediately on fresh install',
-    cardHeadline: 'Start keyless on Kilo Nemotron 3 Ultra',
+    id: 'direct',
+    label: 'Native API',
+    model: 'anthropic/sonnet',
+    note: 'Direct streaming & native tool loop via config.toml provider keys',
+    cardHeadline: 'Running on anthropic/sonnet',
   },
   {
     id: 'claude',
     label: 'Claude Code',
     model: 'claude-code/opus',
     note: '42k ctx · tool cards & child subagents streamed live',
-    cardHeadline: 'kilo/nemotron -> claude-code/opus',
+    cardHeadline: 'anthropic/sonnet -> claude-code/opus',
   },
   {
     id: 'codex',
@@ -125,7 +125,7 @@ export const TOPOLOGY_ENGINES = [
   'Claude Code',
   'Codex',
   'Antigravity',
-  'Kilo / Native Rust',
+  'Native Rust agent',
 ];
 
 export const TOPOLOGY_PHONE_SESSIONS = [

@@ -121,8 +121,9 @@ export function HomePage() {
                 Switch engines mid-thread without losing the session.
               </h3>
               <p className="engine-switch-note__body">
-                Move a live session from Kilo Free to Claude Code, Codex CLI, or Antigravity—either
-                carrying full history as-is or compacting cleanly with <code>/handoff</code>.
+                Move a live session between Claude Code, Codex CLI, Antigravity, or direct API
+                models—either carrying full history as-is or compacting cleanly with{' '}
+                <code>/handoff</code>.
               </p>
             </div>
             <EngineSwitchMock />

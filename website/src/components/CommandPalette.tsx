@@ -14,7 +14,7 @@ const PALETTE_ENTRIES: PaletteEntry[] = [
   { id: 'download', label: 'Download mahcode (TestFlight, Android, CLI, Docker)', hint: '/download', to: '/download' },
   { id: 'relay', label: 'Deploy a relay anywhere & enroll your machine', hint: '/install#relay', to: '/install#relay' },
   { id: 'phone', label: 'Connect your phone (Android USB / iOS TestFlight)', hint: '/install#phone', to: '/install#phone' },
-  { id: 'engines', label: 'Supported engines & keyless Kilo default', hint: '#engines', to: '/#engines' },
+  { id: 'engines', label: 'Supported engines & API providers', hint: '#engines', to: '/#engines' },
   { id: 'workflow', label: 'Mid-turn steering, git worktrees & subagents', hint: '#workflow', to: '/#workflow' },
   { id: 'mcp', label: 'MCP control plane, automations & browser control', hint: '#mcp', to: '/#mcp' },
   { id: 'connected', label: 'Mobile apps & Noise IK relay', hint: '#connected', to: '/#connected' },

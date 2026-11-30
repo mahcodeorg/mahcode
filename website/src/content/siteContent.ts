@@ -9,7 +9,7 @@ export const HERO_CONTENT = {
     'Claude Code',
     'Codex CLI',
     'Antigravity',
-    'Kilo Free (0 keys)',
+    'Native Rust Agent',
     'Anthropic · OpenAI · Gemini',
     'Inbound & Outbound MCP',
   ],
@@ -24,9 +24,9 @@ export interface EngineGridItem {
 }
 
 export const ENGINES_SECTION = {
-  eyebrow: '01 · BRING YOUR OWN SUBSCRIPTION — OR ZERO KEYS',
+  eyebrow: '01 · BRING YOUR OWN ENGINE & KEYS',
   title: 'Every engine in one session model.',
-  body: 'Plug in the CLI subscriptions and API keys you already pay for, or start immediately with the built-in keyless Kilo gateway. No token markup, no locked-in thread history.',
+  body: 'Plug in the CLI subscriptions and API keys you already pay for—all inside one unified session model. No token markup, no locked-in thread history.',
   engines: [
     {
       id: 'claude',
@@ -50,18 +50,18 @@ export const ENGINES_SECTION = {
       badge: 'CLI Engine',
     },
     {
-      id: 'kilo',
-      name: 'Kilo Built-in',
-      auth: 'Zero API keys',
-      detail: 'Default keyless NVIDIA Nemotron 3 Ultra (1M ctx) & 3.5 Lightning.',
-      badge: 'Works OOTB',
+      id: 'direct',
+      name: 'Anthropic · OpenAI · Gemini',
+      auth: 'API keys in config.toml',
+      detail: 'Direct streaming, thinking mode, and native tool calling.',
+      badge: 'Native Rust',
     },
     {
-      id: 'direct',
-      name: 'Direct APIs & Gateways',
-      auth: '~/.config/mahcode/config.toml',
-      detail: 'Anthropic, OpenAI, Gemini, OpenRouter, WireLLM & autoDiscover.',
-      badge: 'Native Rust',
+      id: 'gateways',
+      name: 'OpenRouter & Gateways',
+      auth: 'autoDiscover = true',
+      detail: 'Connect OpenRouter, WireLLM, or any OpenAI-compatible /v1 endpoint.',
+      badge: 'OpenAI-compat',
     },
     {
       id: 'handoff',
@@ -235,8 +235,8 @@ export const FOOTPRINT_SECTION = {
       label: 'Self-hosted Noise IK relay pod running in Kubernetes',
     },
     {
-      value: '0 keys',
-      label: 'Required to start—built-in Kilo Nemotron 3 Ultra (1M ctx) works out of the box',
+      value: '1 binary',
+      label: 'Daemon, TUI, Web UI, MCP server, and Noise IK relay in one executable',
     },
   ],
   securityPoints: [
