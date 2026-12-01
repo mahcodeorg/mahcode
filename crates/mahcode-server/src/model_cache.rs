@@ -304,6 +304,81 @@ pub async fn run_discovery() -> BTreeMap<String, DiscoveredModel> {
     discovered
 }
 
+/// Merges freshly discovered models with previously cached entries.
+///
+/// When Antigravity is installed (`fresh` contains `antigravity/default`) but
+/// `agy models` timed out or failed (so `fresh` has no concrete `antigravity/*`
+/// models beyond `antigravity/default`), previously cached `antigravity/*`
+/// entries are preserved instead of wiping out the user's Antigravity model
+/// catalog until the next refresh.
+pub fn merge_discovered_models(
+    existing: &BTreeMap<String, DiscoveredModel>,
+    mut fresh: BTreeMap<String, DiscoveredModel>,
+) -> BTreeMap<String, DiscoveredModel> {
+    let has_agy_default = fresh.contains_key("antigravity/default");
+    let has_concrete_agy = fresh
+        .keys()
+        .any(|id| id.starts_with("antigravity/") && id != "antigravity/default");
+    if has_agy_default && !has_concrete_agy {
+        let mut preserved = 0usize;
+        for (id, model) in existing {
+            if id.starts_with("antigravity/") && id != "antigravity/default" {
+                fresh.entry(id.clone()).or_insert_with(|| {
+                    preserved += 1;
+                    model.clone()
+                });
+            }
+        }
+        if preserved > 0 {
+            tracing::warn!(
+                preserved,
+                "agy models discovery degraded; preserved cached Antigravity models"
+            );
+        }
+    }
+    fresh
+}
+
+/// Applies `fresh` discovery results to `discovered_models`, preserving cached
+/// entries for degraded probes, and persists the merged snapshot to `cache_path`.
+/// Returns `None` when `fresh` is empty (leaving the existing catalog untouched).
+pub fn apply_and_persist_discovered_models(
+    discovered_models: &RwLock<BTreeMap<String, DiscoveredModel>>,
+    cache_path: &Path,
+    fresh: BTreeMap<String, DiscoveredModel>,
+) -> Option<usize> {
+    if fresh.is_empty() {
+        return None;
+    }
+    Some(replace_and_persist_discovered_models(
+        discovered_models,
+        cache_path,
+        fresh,
+    ))
+}
+
+/// Replaces `discovered_models` with `merge_discovered_models(existing, fresh)`
+/// (even when `fresh` is empty, for explicit refresh endpoints) and persists
+/// the resulting catalog to `cache_path`.
+pub fn replace_and_persist_discovered_models(
+    discovered_models: &RwLock<BTreeMap<String, DiscoveredModel>>,
+    cache_path: &Path,
+    fresh: BTreeMap<String, DiscoveredModel>,
+) -> usize {
+    let merged = {
+        let mut map = discovered_models
+            .write()
+            .expect("discovered model catalog lock poisoned");
+        let merged = merge_discovered_models(&map, fresh);
+        *map = merged.clone();
+        merged
+    };
+    if let Err(e) = persist_cached_models(cache_path, &merged) {
+        tracing::warn!(error = %e, "failed to persist discovered models to cache");
+    }
+    merged.len()
+}
+
 /// Spawns an hourly background task that refreshes discovered models and persists them.
 pub fn spawn_hourly_model_refresh(
     discovered_models: Arc<RwLock<BTreeMap<String, DiscoveredModel>>>,
@@ -319,15 +394,10 @@ pub fn spawn_hourly_model_refresh(
             interval.tick().await;
             tracing::info!("running hourly model catalog auto-refresh");
             let fresh = run_discovery().await;
-            if !fresh.is_empty() {
-                if let Ok(mut map) = discovered_models.write() {
-                    *map = fresh;
-                    if let Err(e) = persist_cached_models(&cache_path, &map) {
-                        tracing::warn!(error = %e, "failed to persist hourly model catalog cache");
-                    } else {
-                        tracing::info!(count = map.len(), "persisted hourly model catalog cache");
-                    }
-                }
+            if let Some(count) =
+                apply_and_persist_discovered_models(&discovered_models, &cache_path, fresh)
+            {
+                tracing::info!(count, "persisted hourly model catalog cache");
             }
         }
     })

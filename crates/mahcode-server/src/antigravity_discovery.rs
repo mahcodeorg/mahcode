@@ -52,6 +52,11 @@ fn is_executable_file(path: &Path) -> bool {
     true
 }
 
+/// Timeout for `agy models` discovery. Cold starts right after an `agy` update
+/// routinely take longer than 5 seconds on macOS (binary verification + first-run
+/// handshake), so allow a generous 20-second budget.
+pub const AGY_MODELS_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// Parses output from `agy models` into a list of [`DiscoveredModel`].
 pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
     let mut models = Vec::new();
@@ -70,7 +75,7 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
     });
 
     for line in raw.lines() {
-        let line = line.trim();
+        let line = line.rsplit('\r').next().unwrap_or(line).trim();
         if line.is_empty()
             || line.contains("Fetching")
             || line.starts_with("Usage")
@@ -131,12 +136,23 @@ pub fn parse_agy_models_output(raw: &str) -> Vec<DiscoveredModel> {
 
 /// Runs `agy models` asynchronously with a timeout to discover available models.
 pub async fn discover_antigravity_models(agy_path: &Path) -> Vec<DiscoveredModel> {
+    discover_antigravity_models_with_timeout(agy_path, AGY_MODELS_TIMEOUT).await
+}
+
+/// Runs `agy models` with an explicit timeout, falling back to `antigravity/default`
+/// on timeout or process error.
+pub(crate) async fn discover_antigravity_models_with_timeout(
+    agy_path: &Path,
+    timeout: Duration,
+) -> Vec<DiscoveredModel> {
     let mut cmd = tokio::process::Command::new(agy_path);
     cmd.arg("models");
+    cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::null());
+    cmd.kill_on_drop(true);
 
-    let output = match tokio::time::timeout(Duration::from_secs(5), cmd.output()).await {
+    let output = match tokio::time::timeout(timeout, cmd.output()).await {
         Ok(Ok(output)) if output.status.success() => {
             String::from_utf8_lossy(&output.stdout).to_string()
         }
@@ -149,7 +165,7 @@ pub async fn discover_antigravity_models(agy_path: &Path) -> Vec<DiscoveredModel
             return parse_agy_models_output("");
         }
         Err(_) => {
-            tracing::warn!("timed out running agy models");
+            tracing::warn!(timeout_secs = timeout.as_secs(), "timed out running agy models");
             return parse_agy_models_output("");
         }
     };

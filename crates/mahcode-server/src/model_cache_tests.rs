@@ -199,3 +199,82 @@ fn filter_cached_models_hides_external_engines_when_binaries_absent() {
     assert!(!some_installed.contains_key("claude-code/default"));
     assert!(some_installed.contains_key("codex/default"));
 }
+
+fn sample_agy_model(id: &str, name: &str) -> DiscoveredModel {
+    DiscoveredModel {
+        id: id.to_string(),
+        name: name.to_string(),
+        base_url: "cli://agy".to_string(),
+        api_key: None,
+        headers: BTreeMap::new(),
+        context_window_tokens: Some(1_000_000),
+        reasoning: true,
+        reasoning_efforts: vec![],
+        vision: None,
+    }
+}
+
+#[test]
+fn merge_discovered_models_preserves_cached_antigravity_on_degraded_probe() {
+    let mut existing = BTreeMap::new();
+    existing.insert(
+        "antigravity/default".into(),
+        sample_agy_model("antigravity/default", "Antigravity (Default)"),
+    );
+    existing.insert(
+        "antigravity/gemini-4-neon-high".into(),
+        sample_agy_model("antigravity/gemini-4-neon-high", "Gemini 4 Neon (High)"),
+    );
+    existing.insert(
+        "antigravity/gemini-4-hydrogen-medium".into(),
+        sample_agy_model(
+            "antigravity/gemini-4-hydrogen-medium",
+            "Gemini 4 Hydrogen (Medium)",
+        ),
+    );
+
+    // Degraded discovery: agy is installed (default present), but `agy models` timed out.
+    let mut degraded = BTreeMap::new();
+    degraded.insert(
+        "antigravity/default".into(),
+        sample_agy_model("antigravity/default", "Antigravity (Default)"),
+    );
+
+    let merged = merge_discovered_models(&existing, degraded);
+    assert!(merged.contains_key("antigravity/default"));
+    assert!(merged.contains_key("antigravity/gemini-4-neon-high"));
+    assert!(merged.contains_key("antigravity/gemini-4-hydrogen-medium"));
+}
+
+#[test]
+fn merge_discovered_models_replaces_antigravity_when_fresh_succeeds_or_uninstalled() {
+    let mut existing = BTreeMap::new();
+    existing.insert(
+        "antigravity/default".into(),
+        sample_agy_model("antigravity/default", "Antigravity (Default)"),
+    );
+    existing.insert(
+        "antigravity/old-model".into(),
+        sample_agy_model("antigravity/old-model", "Old Model"),
+    );
+
+    // Successful discovery replaces stale Antigravity models cleanly.
+    let mut fresh_ok = BTreeMap::new();
+    fresh_ok.insert(
+        "antigravity/default".into(),
+        sample_agy_model("antigravity/default", "Antigravity (Default)"),
+    );
+    fresh_ok.insert(
+        "antigravity/new-model".into(),
+        sample_agy_model("antigravity/new-model", "New Model"),
+    );
+    let replaced = merge_discovered_models(&existing, fresh_ok);
+    assert!(replaced.contains_key("antigravity/default"));
+    assert!(replaced.contains_key("antigravity/new-model"));
+    assert!(!replaced.contains_key("antigravity/old-model"));
+
+    // When agy is uninstalled (`antigravity/default` absent), cached entries are dropped.
+    let uninstalled = merge_discovered_models(&existing, BTreeMap::new());
+    assert!(!uninstalled.contains_key("antigravity/default"));
+    assert!(!uninstalled.contains_key("antigravity/old-model"));
+}

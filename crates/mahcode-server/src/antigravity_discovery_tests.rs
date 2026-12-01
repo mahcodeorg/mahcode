@@ -75,3 +75,49 @@ fn is_executable_file_requires_an_executable_regular_file() {
     assert!(!is_executable_file(dir.path()));
     assert!(!is_executable_file(&dir.path().join("missing")));
 }
+
+#[test]
+fn parse_agy_models_handles_carriage_return_spinner_prefix() {
+    let raw = "\r⠋ Fetching available models...\r⠦ Fetching available models...\rgemini-4-neon-high\tGemini 4 Neon (High)\n";
+    let models = parse_agy_models_output(raw);
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0].id, "antigravity/default");
+    assert_eq!(models[1].id, "antigravity/gemini-4-neon-high");
+    assert_eq!(models[1].name, "Gemini 4 Neon (High)");
+}
+
+#[test]
+fn agy_models_timeout_allows_cold_starts() {
+    assert!(AGY_MODELS_TIMEOUT >= Duration::from_secs(15));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn discover_antigravity_models_falls_back_on_timeout_and_parses_when_fast() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    let slow_agy = dir.path().join("agy-slow");
+    std::fs::write(&slow_agy, "#!/bin/sh\nsleep 2\n").expect("write slow script");
+    std::fs::set_permissions(&slow_agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let timed_out =
+        discover_antigravity_models_with_timeout(&slow_agy, Duration::from_millis(80)).await;
+    assert_eq!(timed_out.len(), 1);
+    assert_eq!(timed_out[0].id, "antigravity/default");
+
+    let fast_agy = dir.path().join("agy-fast");
+    std::fs::write(
+        &fast_agy,
+        "#!/bin/sh\nprintf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n",
+    )
+    .expect("write fast script");
+    std::fs::set_permissions(&fast_agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let discovered =
+        discover_antigravity_models_with_timeout(&fast_agy, Duration::from_secs(5)).await;
+    assert_eq!(discovered.len(), 2);
+    assert_eq!(discovered[0].id, "antigravity/default");
+    assert_eq!(discovered[1].id, "antigravity/gemini-4-neon-high");
+}

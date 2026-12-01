@@ -774,15 +774,12 @@ pub fn handle_register_model(
     let refresh_state = state.clone();
     tokio::spawn(async move {
         let discovered = crate::model_cache::run_discovery().await;
-        if !discovered.is_empty() {
-            let mut guard = refresh_state
-                .discovered_models
-                .write()
-                .expect("discovered model catalog lock poisoned");
-            *guard = discovered.clone();
-            let path = crate::model_cache::model_catalog_cache_path();
-            let _ = crate::model_cache::persist_cached_models(&path, &discovered);
-        }
+        let path = crate::model_cache::model_catalog_cache_path();
+        crate::model_cache::apply_and_persist_discovered_models(
+            &refresh_state.discovered_models,
+            &path,
+            discovered,
+        );
     });
 
     Ok(serde_json::json!({

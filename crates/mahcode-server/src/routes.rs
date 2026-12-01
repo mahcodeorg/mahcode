@@ -823,16 +823,13 @@ pub struct ModelRefreshResult {
 async fn refresh_models(
     State(state): State<AppState>,
 ) -> Result<Json<ModelRefreshResult>, ServerError> {
-    let discovered: BTreeMap<String, DiscoveredModel> = crate::model_cache::run_discovery().await;
-    let count = discovered.len();
-    *state
-        .discovered_models
-        .write()
-        .expect("discovered model catalog lock poisoned") = discovered.clone();
+    let discovered = crate::model_cache::run_discovery().await;
     let cache_path = crate::model_cache::model_catalog_cache_path();
-    if let Err(e) = crate::model_cache::persist_cached_models(&cache_path, &discovered) {
-        tracing::warn!(error = %e, "failed to persist refreshed model catalog cache");
-    }
+    let count = crate::model_cache::replace_and_persist_discovered_models(
+        &state.discovered_models,
+        &cache_path,
+        discovered,
+    );
     Ok(Json(ModelRefreshResult {
         refreshed: true,
         model_count: count,

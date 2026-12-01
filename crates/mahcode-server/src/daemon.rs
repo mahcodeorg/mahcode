@@ -313,14 +313,11 @@ pub async fn start_server(
     let bg_cache_path = cache_path.clone();
     tokio::spawn(async move {
         let fresh = crate::model_cache::run_discovery().await;
-        if !fresh.is_empty() {
-            if let Ok(mut map) = bg_discovered.write() {
-                *map = fresh;
-                if let Err(e) = crate::model_cache::persist_cached_models(&bg_cache_path, &map) {
-                    tracing::warn!(error = %e, "failed to persist discovered models to cache");
-                }
-            }
-        }
+        crate::model_cache::apply_and_persist_discovered_models(
+            &bg_discovered,
+            &bg_cache_path,
+            fresh,
+        );
     });
 
     crate::model_cache::spawn_hourly_model_refresh(Arc::clone(&discovered_models), cache_path);

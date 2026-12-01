@@ -1,10 +1,17 @@
 # Project State: `mahcode`
 
-**Current Status:** Fixed duplicate cross-engine migration prompts on follow-up/steer messages by recording `last_engine` immediately upon migration completion / engine start (2026-12-01).
+**Current Status:** Hardened Antigravity (`agy models`) discovery against post-update cold-start timeouts and prevented degraded probes from wiping cached Antigravity models (2026-12-01).
 **Latest gates (2026-12-01):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Harden Antigravity model discovery timeout & cache merge (2026-12-01)
+- Fixed a bug where cold `agy models` invocations after an `agy` update exceeded the 5-second timeout, fell back to `antigravity/default` only, and overwrote `model_catalog_cache.json` + in-memory `discovered_models` — wiping out all concrete `antigravity/*` models until the next refresh.
+- Increased `AGY_MODELS_TIMEOUT` in `crates/mahcode-server/src/antigravity_discovery.rs` from 5s to 20s, added `stdin(Stdio::null())` and `kill_on_drop(true)`, and handled `\r`-overwritten spinner prefixes defensively in `parse_agy_models_output`.
+- Added `merge_discovered_models`, `apply_and_persist_discovered_models`, and `replace_and_persist_discovered_models` in `crates/mahcode-server/src/model_cache.rs` (wired into `daemon.rs`, `model_cache.rs`, `routes.rs`, and `mcp_tools.rs`) so degraded Antigravity probes preserve previously cached `antigravity/*` entries while successful probes and uninstalls update cleanly.
+- Added unit tests in `antigravity_discovery_tests.rs` and `model_cache_tests.rs` covering timeout fallback, `\r` spinner stripping, degraded merge preservation, clean replacement, and uninstall cleanup.
+- Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh`, and line-count check (<= 1,000 lines; `routes.rs` 995 lines) all green.
 
 ### Record `last_engine` immediately on migration and engine start (2026-12-01)
 - Fixed a bug where sending a follow-up prompt (e.g. mid-turn steer, or after a cancelled/faulted turn) on a session that had already migrated and summarized to Antigravity (or any other engine) still triggered the migration banner because `last_engine` was only updated after a turn completed successfully.
