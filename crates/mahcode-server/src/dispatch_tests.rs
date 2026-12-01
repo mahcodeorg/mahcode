@@ -379,23 +379,32 @@ async fn dispatch_rejects_requests_when_no_models_are_configured() {
 
 #[tokio::test]
 async fn background_titling_renames_lazily_created_session() {
+    struct TitlingAwareProvider;
+
+    #[async_trait]
+    impl LlmProvider for TitlingAwareProvider {
+        fn provider_name(&self) -> &'static str {
+            "titling-aware"
+        }
+
+        async fn stream(&self, req: &CompletionRequest) -> Result<BoxStreamChunk, ProviderError> {
+            let is_titling = req
+                .messages
+                .iter()
+                .any(|m| m.content.starts_with("Generate a concise 3 to 5 word title"));
+            let reply = if is_titling { "My Session" } else { "ok. " };
+            Ok(Box::pin(iter(vec![
+                Ok(StreamChunk::Content(reply.to_string())),
+                Ok(StreamChunk::Done(None)),
+            ])) as BoxStreamChunk)
+        }
+    }
+
     let Fixture { mut state, bus, .. } = fixture();
     let mut rx = bus.subscribe();
     let new_id = SessionId::new();
 
-    // Turn 1: echo provider streams "ok. " then Done.
-    // Turn 2 (titling): echo provider streams "My Session" then Done.
-    let provider = Arc::new(ScriptedProvider::new(vec![
-        vec![
-            StreamChunk::Content("ok. ".to_string()),
-            StreamChunk::Done(None),
-        ],
-        vec![
-            StreamChunk::Content("My Session".to_string()),
-            StreamChunk::Done(None),
-        ],
-    ]));
-    state.provider = Some(provider.clone());
+    state.provider = Some(Arc::new(TitlingAwareProvider));
 
     dispatch_turn(state.clone(), new_id, "hello world".to_string(), None).await;
 

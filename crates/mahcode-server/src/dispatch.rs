@@ -306,16 +306,13 @@ pub(crate) async fn dispatch_turn_locked(
             return;
         }
     };
-    let current_title = session_record.title.as_deref().unwrap_or("").trim();
-    let is_placeholder_title = current_title.eq_ignore_ascii_case("Interactive Session")
-        || current_title.eq_ignore_ascii_case("New session");
+    let is_placeholder_title = crate::session_titler::apply_provisional_title_if_placeholder(
+        &state,
+        session_id,
+        session_record.title.as_deref(),
+        &user_content,
+    );
     let needs_auto_title = is_lazy_created || is_placeholder_title;
-    if is_placeholder_title {
-        let prov = provisional_title(&user_content);
-        if !prov.is_empty() {
-            let _ = state.db.update_session_title(&session_id, Some(prov));
-        }
-    }
 
     // --- 4. Persist the user message ----------------------------------------
     let mut accepted_inputs = Vec::new();
@@ -550,6 +547,15 @@ pub(crate) async fn dispatch_turn_locked(
         .expect("configured model IDs were validated")
         .1
         .to_string();
+
+    if needs_auto_title {
+        crate::session_titler::spawn_auto_title_task(
+            state.clone(),
+            session_id,
+            user_content.clone(),
+            Some(base_model_id.clone()),
+        );
+    }
 
     // A parent registry for `spawn_agent` / `subagent`: every base tool is
     // available to child agents (the tool builds filtered child registries
@@ -829,21 +835,6 @@ pub(crate) async fn dispatch_turn_locked(
         .write()
         .expect("cancellation map lock poisoned")
         .remove(&session_id);
-
-    // --- 12. Background LLM titling for untitled / initial sessions ---------
-    //
-    // Detached so it never blocks the turn response. The resolved provider is
-    // asked to distill the user prompt into a concise title; once the stream
-    // finishes the title is persisted and a `SessionRenamed` event is emitted
-    // so clients (including the TUI) can refresh the session title.
-    if needs_auto_title {
-        crate::session_titler::spawn_auto_title_task(
-            state.clone(),
-            session_id,
-            user_content.clone(),
-            Some(normalized_model),
-        );
-    }
 
     // Terminal events are published once, after persistence and active-token
     // cleanup, so clients cannot drain the queue twice or race a stale steer.

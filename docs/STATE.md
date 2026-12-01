@@ -1,10 +1,18 @@
 # Project State: `mahcode`
 
-**Current Status:** Hardened Antigravity (`agy models`) discovery against post-update cold-start timeouts and prevented degraded probes from wiping cached Antigravity models (2026-12-01).
+**Current Status:** Fixed native LLM session auto-titling so placeholder titles broadcast immediately, LLM titling starts with the turn (not after it finishes), and discovered provider prefixes/effort suffixes resolve cleanly (2026-12-01).
 **Latest gates (2026-12-01):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Fix native LLM session auto-titling broadcast, timing, and provider resolution (2026-12-01)
+- Fixed three stacked bugs that left native (non-CLI) LLM sessions stuck on `"Interactive Session"` in the sidebar during long turns and stuck on the provisional fallback title after completion:
+  1. `dispatch.rs` wrote the provisional title to SQLite for placeholder titles (`"Interactive Session"` / `"New session"`) without publishing `SystemEvent::SessionRenamed`; moved into `session_titler::apply_provisional_title_if_placeholder`, which persists and immediately publishes `SessionRenamed`.
+  2. Native LLM `spawn_auto_title_task` ran only after `runner.run().await` finished (unlike external CLI engines); moved it to turn start (immediately after `base_model_id` resolution) and respected manual user renames that occur while titling is in flight.
+  3. `dispatch.rs` passed `normalized_model` (stripped of its `provider/` prefix) to `spawn_auto_title_task`, causing `resolve_provider_for_model` to miss discovered models (e.g. `opencode-go/deepseek-v4.1-flash#high`); added `session_titler::resolve_title_provider_and_model` to resolve the provider with the full `base_model_id` and strip the `provider/` prefix + effort suffix for `CompletionRequest`, plus a 30s stream timeout and leading-newline/quote cleanup in `clean_generated_title`.
+- Added regression tests in `crates/mahcode-server/src/session_titler_tests.rs` and updated `background_titling_renames_lazily_created_session` in `dispatch_tests.rs` for deterministic concurrent turn/titling routing.
+- Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh`, and line-count check (<= 1,000 lines; `dispatch.rs` 990 lines, `dispatch_tests.rs` 982 lines) all green.
 
 ### Harden Antigravity model discovery timeout & cache merge (2026-12-01)
 - Fixed a bug where cold `agy models` invocations after an `agy` update exceeded the 5-second timeout, fell back to `antigravity/default` only, and overwrote `model_catalog_cache.json` + in-memory `discovered_models` — wiping out all concrete `antigravity/*` models until the next refresh.
