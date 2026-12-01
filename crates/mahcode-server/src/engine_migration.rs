@@ -528,6 +528,9 @@ pub(crate) async fn prepare_native_migration(
         effective,
         summary_model,
     );
+    // Record native before finishing the migration guard so mid-turn follow-ups
+    // never re-trigger migration preview for the previous engine.
+    record_last_engine(state, session_record.id, "native");
     guard.finish(history.len(), 0, "direct");
     true
 }
@@ -550,6 +553,7 @@ pub(crate) async fn prepare_native_migration_or_cancel(
         .expect("cancellation map lock poisoned")
         .insert(session_id, cancel_token.clone());
     if prepare_native_migration(state, session_record, history, user_content, model_id, &cancel_token).await {
+        record_last_engine(state, session_id, "native");
         return Some(cancel_token);
     }
     let _ = state.db.finish_session_run(&session_id, mahcode_core::SessionStatus::Idle, "cancelled");

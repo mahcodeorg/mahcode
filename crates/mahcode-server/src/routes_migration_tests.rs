@@ -492,3 +492,71 @@ async fn as_is_migration_drops_overflow_without_calling_a_summarizing_model() {
         crate::engine_bridge_summary::MigrationMethod::Direct
     );
 }
+
+#[tokio::test]
+async fn native_migration_records_last_engine_immediately_and_clears_preview_requirement() {
+    let fx = fixture();
+    let session_id = seed_session(&fx, "p1", "/tmp/mig-native-immediate");
+    fx.state
+        .db
+        .set_last_engine(&session_id, "claude_code")
+        .unwrap();
+    fx.state
+        .db
+        .insert_message(&Message::user(session_id, "prior turn"))
+        .unwrap();
+    fx.state
+        .db
+        .insert_message(&Message::assistant(session_id, "prior reply"))
+        .unwrap();
+
+    // Before migration, preview reports migration required.
+    let (status, body) = send(
+        &fx.router,
+        Method::GET,
+        &format!("/api/sessions/{session_id}/migration-preview?model=openai/gpt-4o"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let before: MigrationPreviewResponse = serde_json::from_value(body).unwrap();
+    assert!(before.required);
+
+    // Run native migration prep (before any turn completes).
+    let record = fx.state.db.get_session(&session_id).unwrap().unwrap();
+    let mut history = crate::dispatch::load_session_history(&fx.state.db, &session_id).unwrap();
+    let cancel_token = crate::engine_migration::prepare_native_migration_or_cancel(
+        &fx.state,
+        &record,
+        &mut history,
+        "follow up",
+        "openai/gpt-4o",
+    )
+    .await;
+    assert!(cancel_token.is_some());
+
+    // Immediately after migration prep, last_engine is native and preview no
+    // longer prompts for migration on follow-ups.
+    assert_eq!(
+        fx.state
+            .db
+            .get_session(&session_id)
+            .unwrap()
+            .unwrap()
+            .last_engine
+            .as_deref(),
+        Some("native")
+    );
+    let (status, body) = send(
+        &fx.router,
+        Method::GET,
+        &format!("/api/sessions/{session_id}/migration-preview?model=openai/gpt-4o"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let after: MigrationPreviewResponse = serde_json::from_value(body).unwrap();
+    assert!(!after.required);
+    assert_eq!(after.from_key, "native");
+    assert_eq!(after.to_key, "native");
+}

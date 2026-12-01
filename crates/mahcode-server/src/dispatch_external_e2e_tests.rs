@@ -532,3 +532,73 @@ async fn external_quota_failures_and_empty_finals_are_persisted() {
         r#"printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Working"}}' '{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"true","exit_code":0}}' '{"type":"turn.completed"}'"#,
         Some("without a final message")).await;
 }
+
+#[tokio::test]
+async fn external_migration_records_last_engine_before_turn_exits() {
+    let dir = TempDir::new().unwrap();
+    let (state, _) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord {
+            id: "p".into(),
+            path: dir.path().display().to_string(),
+            name: "p".into(),
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("test", "p", None)).unwrap();
+    state.db.set_last_engine(&session_id, "claude_code").unwrap();
+    state
+        .db
+        .insert_message(&mahcode_core::Message::user(session_id, "prior question"))
+        .unwrap();
+    state
+        .db
+        .insert_message(&mahcode_core::Message::assistant(session_id, "prior answer"))
+        .unwrap();
+    state
+        .db
+        .insert_message(&mahcode_core::Message::user(session_id, "migrate now"))
+        .unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    let mut rx = state.event_bus.subscribe();
+
+    let turn = tokio::spawn(run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "migrate now".into(),
+        Some("antigravity/default".into()),
+        ExternalEngineKind::Antigravity,
+        fake_agy(&dir),
+    ));
+
+    // Wait for migration to finish while the Antigravity turn is still running.
+    next_matching(&mut rx, |e| matches!(e, SystemEvent::SessionMigrationFinished { .. })).await;
+    next_matching(&mut rx, |e| matches!(e, SystemEvent::SubagentSpawned { .. })).await;
+
+    let mid_turn = state.db.get_session(&session_id).unwrap().unwrap();
+    assert_eq!(mid_turn.status, SessionStatus::Running);
+    assert_eq!(
+        mid_turn.last_engine.as_deref(),
+        Some("antigravity"),
+        "last_engine must flip as soon as migration completes so mid-turn follow-ups do not re-prompt"
+    );
+
+    // Cancel mid-turn and verify last_engine stays on the migrated engine.
+    state
+        .active_cancellations
+        .read()
+        .unwrap()
+        .get(&session_id)
+        .unwrap()
+        .cancel();
+    tokio::time::timeout(Duration::from_secs(10), turn)
+        .await
+        .expect("cancelled turn exits")
+        .unwrap();
+
+    let after_cancel = state.db.get_session(&session_id).unwrap().unwrap();
+    assert_eq!(after_cancel.last_engine.as_deref(), Some("antigravity"));
+}

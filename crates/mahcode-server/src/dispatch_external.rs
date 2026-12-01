@@ -533,6 +533,10 @@ pub(crate) async fn run_external_turn(
             )
         {
             crate::engine_migration::emit_migration_card(&state, session_id, &notice);
+            // Record the target engine before finishing the migration guard so
+            // any follow-up prompt (including mid-turn steers) sees the new
+            // engine and never re-prompts for migration.
+            crate::engine_migration::record_last_engine(&state, session_id, engine.key());
             if let Some(guard) = migration_guard {
                 let method_str = match notice.method {
                     crate::engine_bridge_summary::MigrationMethod::Direct => "direct",
@@ -580,6 +584,10 @@ pub(crate) async fn run_external_turn(
             return;
         }
     };
+    // Mark the session on this engine as soon as the process is live so
+    // mid-turn steers (including resumed bindings) and cancelled/faulted turns
+    // reflect the active engine.
+    crate::engine_migration::record_last_engine(&state, session_id, engine.key());
 
     let mut stdin = child.stdin.take();
     // Drain stderr concurrently to prevent a full pipe from blocking the CLI.

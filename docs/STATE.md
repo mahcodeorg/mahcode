@@ -1,10 +1,16 @@
 # Project State: `mahcode`
 
-**Current Status:** MCP `send_message` supports opt-in token streaming (`stream`/`include_thinking`) over `mc mcp serve` (2026-11-27).
-**Latest gates (2026-11-27):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` 2,305 passed, 1 ignored · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
+**Current Status:** Fixed duplicate cross-engine migration prompts on follow-up/steer messages by recording `last_engine` immediately upon migration completion / engine start (2026-12-01).
+**Latest gates (2026-12-01):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Record `last_engine` immediately on migration and engine start (2026-12-01)
+- Fixed a bug where sending a follow-up prompt (e.g. mid-turn steer, or after a cancelled/faulted turn) on a session that had already migrated and summarized to Antigravity (or any other engine) still triggered the migration banner because `last_engine` was only updated after a turn completed successfully.
+- Updated `dispatch_external::run_external_turn` to call `record_last_engine` before finishing `MigrationGuard` and immediately after spawning the external engine process; updated `engine_migration::prepare_native_migration` and `prepare_native_migration_or_cancel` to record `"native"` immediately as well.
+- Added regression tests `external_migration_records_last_engine_before_turn_exits` and `native_migration_records_last_engine_immediately_and_clears_preview_requirement`.
+- Gates: `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh`, and line-count check (<= 1,000 lines) all green.
 
 ### Promote MCP first-class section to #2 on homepage (2026-11-30)
 - Promoted `#mcp` (`02 · MCP AS A FIRST-CLASS CITIZEN`) directly after `#engines` (`01 · Every engine in one session model.`), focused on creating sessions externally, event-driven completion waits (`wait_for_session` / `wait_idle`), live monitoring/log search (`get_session_status`, `get_session_logs`, `search_sessions`), and outbound MCP trust (`mahcode mcp trust`).
