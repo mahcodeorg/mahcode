@@ -31,6 +31,7 @@ pub fn build_command(
     model: Option<&str>,
     session_id: SessionId,
     model_label: Option<&str>,
+    memory_enabled: bool,
 ) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
@@ -62,6 +63,7 @@ pub fn build_command(
                 engine.display_name(),
                 session_id,
                 model_label,
+                memory_enabled,
             );
             cmd.arg("-p").arg("--verbose").arg("--include-partial-messages").arg("--append-system-prompt").arg(note);
         }

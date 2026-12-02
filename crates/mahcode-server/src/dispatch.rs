@@ -522,6 +522,9 @@ pub(crate) async fn dispatch_turn_locked(
     if session_record.parent_session_id.is_none() {
         tools.register(Arc::new(crate::automation_tool::AutomationsTool::new(state.clone())));
     }
+    if crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents {
+        tools.register(Arc::new(crate::memory_tool::MemoryTool::new(state.clone())));
+    }
 
     let skills = SkillRegistry::discover(&workspace_root);
     tools.register(Arc::new(AgentTool::new(&workspace_root, None)));

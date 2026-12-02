@@ -153,7 +153,7 @@ pub async fn handle_mcp_request_streaming(
                 );
             }
         },
-        "tools/list" => Ok(handle_tools_list()),
+        "tools/list" => Ok(handle_tools_list(state)),
         "tools/call" => match request.params.as_ref() {
             Some(params) => handle_tools_call(state, params, stream_sink).await,
             None => {
@@ -263,7 +263,7 @@ fn handle_resources_read(state: &AppState, params: &Value) -> Result<Value, Meth
 // Debugging tools
 // ---------------------------------------------------------------------------
 
-fn handle_tools_list() -> Value {
+fn handle_tools_list(state: &AppState) -> Value {
     let mut tools = vec![
         serde_json::json!({
             "name": "debug_inspect_session",
@@ -308,6 +308,7 @@ fn handle_tools_list() -> Value {
     tools.extend(crate::browser_pin::tools_catalog());
     tools.extend(crate::mcp_relay_tools::tools_catalog());
     tools.extend(crate::mcp_automation_tools::tools_catalog());
+    tools.extend(crate::mcp_memory_tools::tools_catalog(state));
 
     serde_json::json!({ "tools": tools })
 }
@@ -354,7 +355,10 @@ async fn handle_tools_call(
                 Some(result) => result,
                 None => match crate::mcp_automation_tools::call(state, other, &arguments) {
                     Some(result) => result,
-                    None => return Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+                    None => match crate::mcp_memory_tools::call(state, other, &arguments) {
+                        Some(result) => result,
+                        None => return Err((ERR_INVALID_PARAMS, format!("unknown tool: {other}"), None)),
+                    },
                 },
             },
         },

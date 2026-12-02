@@ -2,18 +2,18 @@
 
 use mahcode_core::SessionId;
 
-use super::{engine_identity_note, model_change_note};
+use super::{MEMORY_IDENTITY_NOTE, engine_identity_note, model_change_note};
 use crate::routes::AppState;
 use super::model_display_label;
 
 fn note(model: Option<&str>) -> String {
-    engine_identity_note("Claude Code", SessionId::new(), model)
+    engine_identity_note("Claude Code", SessionId::new(), model, false)
 }
 
 #[test]
 fn identity_note_matches_brief_wording() {
     let session_id = SessionId::new();
-    let expected = format!(
+    let expected_off = format!(
         "You are running inside a mahcode session through the Claude Code CLI.\n\
          mahcode is the client: it relays your messages and shows your output to the user on desktop, web and phone.\n\
          mahcode session id: {session_id} (this is the mahcode session id, not your own conversation id).\n\
@@ -21,7 +21,17 @@ fn identity_note_matches_brief_wording() {
          {}",
         mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
     );
-    assert_eq!(engine_identity_note("Claude Code", session_id, None), expected);
+    assert_eq!(engine_identity_note("Claude Code", session_id, None, false), expected_off);
+
+    let expected_on = format!(
+        "You are running inside a mahcode session through the Claude Code CLI.\n\
+         mahcode is the client: it relays your messages and shows your output to the user on desktop, web and phone.\n\
+         mahcode session id: {session_id} (this is the mahcode session id, not your own conversation id).\n\
+         mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n\
+         {MEMORY_IDENTITY_NOTE}{}",
+        mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
+    );
+    assert_eq!(engine_identity_note("Claude Code", session_id, None, true), expected_on);
 }
 
 #[test]
@@ -35,8 +45,8 @@ fn identity_note_with_model_adds_the_model_line() {
 #[test]
 fn identity_note_is_byte_stable_across_launches() {
     let session_id = SessionId::new();
-    let a = engine_identity_note("Antigravity", session_id, Some("gemini (antigravity/gemini)"));
-    let b = engine_identity_note("Antigravity", session_id, Some("gemini (antigravity/gemini)"));
+    let a = engine_identity_note("Antigravity", session_id, Some("gemini (antigravity/gemini)"), true);
+    let b = engine_identity_note("Antigravity", session_id, Some("gemini (antigravity/gemini)"), true);
     assert_eq!(a, b, "Claude prompt caching depends on byte-identical text");
     assert!(!a.contains("timestamp"), "no launch-varying content");
 }

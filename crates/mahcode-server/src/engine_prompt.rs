@@ -15,6 +15,10 @@ use mahcode_core::SessionId;
 
 use crate::routes::strip_model_effort_suffix;
 
+/// Static line appended to [`engine_identity_note`] when long-term memory is
+/// exposed to agents (`ReflectionSettings.expose_to_agents == true`).
+pub const MEMORY_IDENTITY_NOTE: &str = "mahcode keeps long-term memory about this user and their projects: call the local-mahcode memory_search tool with a few keywords before starting a non-trivial task or picking conventions, and memory_remember when the user states a lasting preference.\n";
+
 /// Byte-stable identity note for an engine running inside mahcode.
 ///
 /// `engine_display` is the engine's human name ([`ExternalEngineKind::
@@ -22,7 +26,13 @@ use crate::routes::strip_model_effort_suffix;
 /// `model` is the human label (`catalog name (id)`, falling back to the bare
 /// id with any effort suffix stripped); `None` omits the model line entirely,
 /// which Antigravity needs because its first message would bake the value in.
-pub fn engine_identity_note(engine_display: &str, session_id: SessionId, model: Option<&str>) -> String {
+/// `memory_enabled` appends [`MEMORY_IDENTITY_NOTE`] when true.
+pub fn engine_identity_note(
+    engine_display: &str,
+    session_id: SessionId,
+    model: Option<&str>,
+    memory_enabled: bool,
+) -> String {
     let mut note = format!(
         "You are running inside a mahcode session through the {engine_display} CLI.\n\
          mahcode is the client: it relays your messages and shows your output to the user on desktop, web and phone.\n\
@@ -34,6 +44,9 @@ pub fn engine_identity_note(engine_display: &str, session_id: SessionId, model: 
     note.push_str(
         "mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n",
     );
+    if memory_enabled {
+        note.push_str(MEMORY_IDENTITY_NOTE);
+    }
     note.push_str(mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE);
     note
 }

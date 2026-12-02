@@ -1,10 +1,18 @@
 # Project State: `mahcode`
 
-**Current Status:** Long-term memory + nightly self-reflection, Unit 3 (scheduler, events, HTTP routes) landed (2026-12-02).
+**Current Status:** Long-term memory + nightly self-reflection, Unit 4 (native memory tool, MCP memory tools, engine note) landed (2026-12-02).
 **Latest gates (2026-12-02):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Long-term memory, Unit 4: agent access (2026-12-02)
+- Memory is never auto-appended to prompts; agents pull it on demand. All of this is gated by `ReflectionSettings.expose_to_agents` (default true).
+- Native `memory` tool (`memory_tool.rs`): `search` / `list` (global + current project), `remember` (source=agent, dedupes identical content by confirming), `forget` (sets `rejected`, reversible). Automation sessions may only read.
+- Daemon MCP (`local-mahcode`) tools `memory_search` / `memory_remember` (`mcp_memory_tools.rs`); project resolved from `session_id`, else `directory` (longest project-path prefix), else global only.
+- `engine_identity_note` gained `memory_enabled`: one static line recommending `memory_search` / `memory_remember` for external CLIs. Byte-stable per setting.
+- Note: external CLIs reach `local-mahcode` through their own MCP config (not attached per launch), same as the existing identity note assumes.
+- Tests: `memory_tool_tests.rs`, `mcp_memory_tools_tests.rs`, `engine_prompt_tests.rs`. Gates all green.
 
 ### Long-term memory, Unit 3: scheduler, events, HTTP routes (2026-12-02)
 - `reflection_scheduler.rs`: daemon task (started/aborted next to the automation scheduler) that fails stale runs on startup, re-reads settings every <=60s (woken immediately on settings save), fires once per local daily `run_at` slot, dedupes per slot (in-memory + last succeeded run), skips slots missed by more than 6h. Pure `evaluate_schedule` is unit-tested.

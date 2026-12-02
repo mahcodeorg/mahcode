@@ -277,6 +277,7 @@ fn codex_command_line() {
             Some("codex/gpt-6-luna#high"),
             SessionId::new(),
             None,
+            true,
         );
         cmd.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()
     };

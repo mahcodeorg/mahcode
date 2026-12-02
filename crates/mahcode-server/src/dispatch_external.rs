@@ -306,7 +306,9 @@ pub(crate) async fn first_message_with_note(
     strategy: mahcode_core::MigrationStrategy,
 ) -> FirstMessageResult {
     if strategy == mahcode_core::MigrationStrategy::Fresh {
-        let prompt = wrap_with_identity_note(engine, session_id, user_prompt);
+        let memory_enabled =
+            crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
+        let prompt = wrap_with_identity_note(engine, session_id, user_prompt, memory_enabled);
         let has_prior = is_migration && state.db.session_has_messages(&session_id).unwrap_or(false);
         return FirstMessageResult {
             prompt,
@@ -383,7 +385,9 @@ pub(crate) async fn first_message_with_note(
         Some(ctx) => format!("{}\n\nUser: {user_prompt}", ctx.text),
         None => user_prompt.to_string(),
     };
-    let prompt = wrap_with_identity_note(engine, session_id, &body);
+    let memory_enabled =
+        crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
+    let prompt = wrap_with_identity_note(engine, session_id, &body, memory_enabled);
     let (carried, omitted, has_prior_context, bridge_model) = match migration {
         Some(ctx) => (
             ctx.included,
@@ -404,11 +408,16 @@ pub(crate) async fn first_message_with_note(
     }
 }
 
-fn wrap_with_identity_note(engine: ExternalEngineKind, session_id: SessionId, body: &str) -> String {
+fn wrap_with_identity_note(
+    engine: ExternalEngineKind,
+    session_id: SessionId,
+    body: &str,
+    memory_enabled: bool,
+) -> String {
     if !crate::external_turn::identity_note_in_stdin(engine) {
         return body.to_string();
     }
-    let mut composed = engine_identity_note(engine.display_name(), session_id, None);
+    let mut composed = engine_identity_note(engine.display_name(), session_id, None, memory_enabled);
     composed.push_str("\n\n---\n\n");
     composed.push_str(body);
     composed
@@ -561,6 +570,8 @@ pub(crate) async fn run_external_turn(
         };
         format!("{}{prompt}", catch_up.unwrap_or_default())
     };
+    let memory_enabled =
+        crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
     let mut cmd = build_command(
         engine,
         &bin,
@@ -569,6 +580,7 @@ pub(crate) async fn run_external_turn(
         model.as_deref(),
         session_id,
         model_label.as_deref(),
+        memory_enabled,
     );
 
     let mut child = match cmd.spawn() {
