@@ -200,15 +200,27 @@ export function hydrateSession(
   for (const item of previous.items) {
     if (item.kind === 'user' && item.delivery && !persistedIds.has(item.key)) items.push(item);
   }
-  seq = items.length;
-
   const running = session?.status === 'running';
+
+  // A re-hydrate mid-turn (socket reconnect, history-changed reload) must not
+  // drop the step that is still streaming: external engines persist its text
+  // only when the step ends, so the fetched history does not contain it yet.
+  // Without this, the streamed prefix vanishes and only later deltas show.
+  let pendingIndex: number | null = null;
+  const streaming = previous.pendingIndex !== null ? previous.items[previous.pendingIndex] : undefined;
+  if (running && streaming?.kind === 'assistant' && streaming.streaming && !persistedIds.has(streaming.messageId)) {
+    pendingIndex = items.length;
+    items.push(streaming);
+  }
+  seq = Math.max(items.length, previous.seq);
+
   const changedAt = session?.status_changed_at ? Date.parse(session.status_changed_at) : NaN;
   return {
     ...state,
     loaded: true,
     items,
     seq,
+    pendingIndex,
     subagents: { ...previous.subagents, ...subagents },
     running,
     turnStartedAt: running ? (Number.isNaN(changedAt) ? now : changedAt) : null,

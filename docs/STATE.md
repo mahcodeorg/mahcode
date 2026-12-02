@@ -1,10 +1,15 @@
 # Project State: `mahcode`
 
-**Current Status:** Fixed native LLM session auto-titling so placeholder titles broadcast immediately, LLM titling starts with the turn (not after it finishes), and discovered provider prefixes/effort suffixes resolve cleanly (2026-12-01).
+**Current Status:** Fixed web/desktop streaming losing the already-streamed prefix of an in-flight assistant step (seen with Antigravity) when the session view re-hydrates mid-turn (2026-12-02).
 **Latest gates (2026-12-01):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Keep in-flight streaming step across mid-turn re-hydrate (2026-12-02)
+- Bug: an Antigravity reply sometimes showed only its last sentences live; reopening the session showed the full text. Any mid-turn history reload in the web/desktop client (socket reconnect + re-subscribe, `session_history_changed`) rebuilt the transcript from SQLite, but external engines persist a step's text only when the step ends, so the streamed prefix was discarded and later deltas started a fresh item.
+- Fix: `frontend/src/session/hydrate.ts` carries the previous pending streaming assistant item (and its `pendingIndex`) across `hydrateSession` while the session is still `running` and its message id is not yet persisted; `seq` never moves backwards.
+- Tests: `frontend/src/session/hydrateStreaming.test.ts` (fails before the fix, passes after). Gates: `npx vitest run` 716/716, `tsc --noEmit` clean.
 
 ### Fix native LLM session auto-titling broadcast, timing, and provider resolution (2026-12-01)
 - Fixed three stacked bugs that left native (non-CLI) LLM sessions stuck on `"Interactive Session"` in the sidebar during long turns and stuck on the provisional fallback title after completion:
