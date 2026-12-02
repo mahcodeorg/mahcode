@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{Duration, Utc};
-use mahcode_core::SessionId;
+use mahcode_core::{SessionId, SystemEvent};
 use tracing::warn;
 
 use crate::AppState;
@@ -21,6 +21,11 @@ use crate::reflection::merge::{SessionCandidate, merge_scope_group};
 const MIN_DIGEST_CHARS: usize = 200;
 
 static REFLECTION_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Returns `true` if a reflection run is currently executing in this process.
+pub fn is_reflection_running() -> bool {
+    REFLECTION_RUNNING.load(Ordering::SeqCst)
+}
 
 struct RunGuard;
 
@@ -75,6 +80,9 @@ pub async fn run_reflection(
 
     let _guard = RunGuard::try_acquire()?;
     let run = state.db.start_reflection_run(trigger, &model)?;
+    let _ = state.event_bus.publish(SystemEvent::ReflectionStarted {
+        run_id: run.id.clone(),
+    });
 
     let idle_before = Utc::now() - Duration::minutes(i64::from(settings.min_idle_minutes));
     let pending = state
@@ -188,6 +196,14 @@ pub async fn run_reflection(
         output_tokens,
         error_summary.as_deref(),
     )?;
+    let _ = state.event_bus.publish(SystemEvent::ReflectionFinished {
+        run_id: run.id.clone(),
+        status: status.as_str().to_string(),
+        added: counters.added,
+        updated: counters.updated,
+        superseded: counters.superseded,
+        sessions_seen: counters.sessions_seen,
+    });
 
     let runs = state.db.list_reflection_runs(1)?;
     Ok(runs.into_iter().find(|r| r.id == run.id).unwrap_or(run))

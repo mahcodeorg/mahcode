@@ -282,6 +282,8 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::SessionDeleted { .. }
                                     | SystemEvent::AutomationUpdated { .. }
                                     | SystemEvent::AutomationRun { .. }
+                                    | SystemEvent::ReflectionStarted { .. }
+                                    | SystemEvent::ReflectionFinished { .. }
                             );
                             if !is_global_session_meta {
                                 if let Some(session_id) = subscribed_session.as_ref() {
@@ -402,7 +404,10 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
             parent_session_id, ..
         } => Some(*parent_session_id),
         SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
-        SystemEvent::AutomationUpdated { .. } | SystemEvent::AutomationRun { .. } => None,
+        SystemEvent::AutomationUpdated { .. }
+        | SystemEvent::AutomationRun { .. }
+        | SystemEvent::ReflectionStarted { .. }
+        | SystemEvent::ReflectionFinished { .. } => None,
     }
 }
 

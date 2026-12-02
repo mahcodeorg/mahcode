@@ -1,10 +1,16 @@
 # Project State: `mahcode`
 
-**Current Status:** Long-term memory + nightly self-reflection, Unit 2 (reflection pipeline) landed (2026-12-02).
+**Current Status:** Long-term memory + nightly self-reflection, Unit 3 (scheduler, events, HTTP routes) landed (2026-12-02).
 **Latest gates (2026-12-02):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Long-term memory, Unit 3: scheduler, events, HTTP routes (2026-12-02)
+- `reflection_scheduler.rs`: daemon task (started/aborted next to the automation scheduler) that fails stale runs on startup, re-reads settings every <=60s (woken immediately on settings save), fires once per local daily `run_at` slot, dedupes per slot (in-memory + last succeeded run), skips slots missed by more than 6h. Pure `evaluate_schedule` is unit-tested.
+- `SystemEvent::ReflectionStarted` / `ReflectionFinished` published by `run_reflection`, broadcast to all WS clients as global events.
+- `routes_memory.rs`: `GET/PUT /api/memory/settings` (validates; rejects external CLI engine models), `POST /api/memory/reflect` (202, 400 without model, 409 while running), `GET /api/memory/runs`, `GET/POST /api/memories` (list/search), `PATCH/DELETE /api/memories/{id}`.
+- Tests: `reflection_scheduler_tests.rs`, `routes_memory_tests.rs`. Gates all green.
 
 ### Long-term memory, Unit 2: reflection pipeline (2026-12-02)
 - Added `crates/mahcode-server/src/reflection/`: `digest.rs` (session transcript digest: full user messages, truncated assistant replies, one-line tool calls, 40k-char budget, secret redaction), `prompts.rs` (byte-stable extract/merge prompts), `extract.rs` (JSON candidates, robust parsing, max 8), `merge.rs` (add/confirm/update/supersede/drop ops, batches of 40 with reload between, pinned memories only confirmable, rejected never relearned), `run.rs` (`run_reflection`: requires configured model, process-wide single-run guard, skips trivial sessions, per-session failure isolation, watermark only after successful merge). LLM calls reuse the titler provider resolution, 180s timeout, token usage tracked.

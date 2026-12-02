@@ -423,6 +423,26 @@ pub enum SystemEvent {
         /// How the transcript was carried (`"direct"` or `"bridged"`).
         method: String,
     },
+    /// A long-term memory reflection run started.
+    ReflectionStarted {
+        /// Reflection run id (UUID string).
+        run_id: String,
+    },
+    /// A long-term memory reflection run finished.
+    ReflectionFinished {
+        /// Reflection run id (UUID string).
+        run_id: String,
+        /// Terminal status (`"succeeded"` or `"failed"`).
+        status: String,
+        /// Number of new memories added.
+        added: i64,
+        /// Number of existing memories updated/confirmed.
+        updated: i64,
+        /// Number of existing memories superseded.
+        superseded: i64,
+        /// Number of sessions inspected during the run.
+        sessions_seen: i64,
+    },
 }
 
 // ---------------------------------------------------------------------------

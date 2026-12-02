@@ -25,7 +25,7 @@ use crate::AppState;
 use crate::error::ServerError;
 use crate::session_titler::resolve_title_provider_and_model;
 
-pub use run::run_reflection;
+pub use run::{is_reflection_running, run_reflection};
 
 const REFLECTION_LLM_TIMEOUT: Duration = Duration::from_secs(180);
 

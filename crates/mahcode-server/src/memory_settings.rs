@@ -44,7 +44,7 @@ impl Default for ReflectionSettings {
     }
 }
 
-fn parse_hh_mm(raw: &str) -> Result<(u32, u32), ServerError> {
+pub(crate) fn parse_hh_mm(raw: &str) -> Result<(u32, u32), ServerError> {
     let bytes = raw.as_bytes();
     if bytes.len() != 5 || bytes[2] != b':' {
         return Err(ServerError::BadRequest(format!(

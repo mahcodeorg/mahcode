@@ -62,7 +62,10 @@ pub(super) fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
             parent_session_id, ..
         } => Some(*parent_session_id),
         SystemEvent::ErrorOccurred { session_id, .. } => *session_id,
-        SystemEvent::AutomationUpdated { .. } | SystemEvent::AutomationRun { .. } => None,
+        SystemEvent::AutomationUpdated { .. }
+        | SystemEvent::AutomationRun { .. }
+        | SystemEvent::ReflectionStarted { .. }
+        | SystemEvent::ReflectionFinished { .. } => None,
     }
 }
 
