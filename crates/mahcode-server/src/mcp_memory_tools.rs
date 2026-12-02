@@ -12,7 +12,7 @@ use crate::db_memories::{MemoryKind, MemoryScope};
 use crate::error::ServerError;
 use crate::mcp::{ERR_INTERNAL_ERROR, ERR_INVALID_PARAMS, MethodError, require_str};
 use crate::memory_settings::ReflectionSettings;
-use crate::memory_tool::{format_memory_lines, remember_memory};
+use crate::memory_tool::remember_memory;
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
@@ -123,10 +123,19 @@ fn handle_search(state: &AppState, args: &Map<String, Value>) -> Result<Value, M
         .db
         .search_memories(query, project_id.as_deref(), limit)
         .map_err(map_err)?;
-    Ok(json!({
-        "memories": records,
-        "text": format_memory_lines(&records),
-    }))
+    // Compact on purpose: external agents pay for every token of this result.
+    let memories: Vec<Value> = records
+        .iter()
+        .map(|m| {
+            json!({
+                "id": m.id,
+                "kind": m.kind,
+                "scope": m.scope,
+                "content": m.content,
+            })
+        })
+        .collect();
+    Ok(json!({ "memories": memories }))
 }
 
 fn handle_remember(state: &AppState, args: &Map<String, Value>) -> Result<Value, MethodError> {

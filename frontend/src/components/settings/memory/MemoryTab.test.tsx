@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEFAULT_REFLECTION_SETTINGS, type MemoryRecord, type ReflectionRunRecord } from '../../../api/memoryTypes';
 import type { ModelInfo, ProjectRecord } from '../../../api/types';
 import { MemoriesSection } from './MemoriesSection';

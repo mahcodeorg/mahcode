@@ -5,12 +5,12 @@ import { createPortal } from 'react-dom';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
+import { MemoryTab } from './memory/MemoryTab';
 import { isRelayServer, type ServerConfig } from '../../store/servers';
 import { updateAppSettings, useAppSettings, type FontSizePreference, type ThemePreference } from '../../store/appSettings';
 import { ConnectionKindBadge, StatusDot } from '../layout/sidebar/ServerTabs';
 import { Button, IconButton } from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
-import { MemoryTab } from './memory/MemoryTab';
 
 type SettingsTab = 'general' | 'appearance' | 'daemon' | 'memory';
 
@@ -48,22 +48,22 @@ export function SettingsDialog({
   server,
   version,
   connection,
+  onClose,
+  onManageServers,
   api,
   socket,
   models,
   projects,
-  onClose,
-  onManageServers,
 }: {
   server: ServerConfig;
   version: string;
   connection: ConnectionState;
+  onClose: () => void;
+  onManageServers: () => void;
   api?: ApiClient;
   socket?: MahcodeSocket;
   models?: ModelInfo[];
   projects?: ProjectRecord[];
-  onClose: () => void;
-  onManageServers: () => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>('general');
   const settings = useAppSettings();
@@ -88,7 +88,6 @@ export function SettingsDialog({
             <IconButton label="Close" onClick={onClose} className="sm:hidden">
               <X className="h-4 w-4" />
             </IconButton>
-            {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
           </div>
           <nav aria-label="Settings sections" className="scroll-thin flex gap-1 overflow-x-auto px-2 pb-2 sm:flex-col sm:overflow-x-visible sm:px-2 sm:pb-3">
             {NAV_ITEMS.map((item) => {
@@ -123,7 +122,6 @@ export function SettingsDialog({
             >
               <X className="h-4 w-4" />
             </button>
-            {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
           </div>
 
           <div className="scroll-thin flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
@@ -141,21 +139,17 @@ export function SettingsDialog({
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-fg">Send message</div>
                         <div className="text-xs text-muted">Choose which key sends a message in the chat composer.</div>
-                        {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                      </div>
                       <Segmented
                         label="Send message"
                         options={SEND_KEY_OPTIONS}
                         value={settings.sendOnEnter ? 'enter' : 'mod-enter'}
                         onChange={(value) => updateAppSettings({ sendOnEnter: value === 'enter' })}
                       />
-                      {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
-                    {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                    </div>
+                  </div>
                 </section>
-                {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+              </div>
             )}
 
             {tab === 'appearance' && (
@@ -172,36 +166,30 @@ export function SettingsDialog({
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-fg">Theme</div>
                         <div className="text-xs text-muted">Follow your OS or pin light or dark.</div>
-                        {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                      </div>
                       <Segmented
                         label="Theme"
                         options={THEME_OPTIONS}
                         value={settings.theme}
                         onChange={(theme) => updateAppSettings({ theme })}
                       />
-                      {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                    </div>
 
                     <div className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-fg">Text size</div>
                         <div className="text-xs text-muted">Adjusts interface and transcript scale.</div>
-                        {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                      </div>
                       <Segmented
                         label="Text size"
                         options={FONT_SIZE_OPTIONS}
                         value={settings.fontSize}
                         onChange={(fontSize) => updateAppSettings({ fontSize })}
                       />
-                      {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
-                    {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                    </div>
+                  </div>
                 </section>
-                {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+              </div>
             )}
 
             {tab === 'daemon' && (
@@ -217,24 +205,19 @@ export function SettingsDialog({
                     <div className="flex min-w-0 items-center gap-2.5">
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-raised text-muted">
                         <Server className="h-4 w-4" aria-hidden />
-                        {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                      </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-sm font-medium text-fg">
                           <StatusDot status={statusFor(connection)} />
                           <span className="truncate">{server.name}</span>
                           <ConnectionKindBadge relay={relayed} />
-                          {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                        </div>
                         <div className="truncate font-mono text-xs text-muted">
                           {relayed ? server.relay?.relayUrl : server.baseUrl}
                           {version ? ` · v${version}` : ''}
-                          {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
-                        {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
-                      {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                        </div>
+                      </div>
+                    </div>
                     <Button
                       variant="secondary"
                       onClick={() => {
@@ -244,12 +227,11 @@ export function SettingsDialog({
                     >
                       Manage servers
                     </Button>
-                    {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+                  </div>
                 </section>
-                {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
-          </div>
+              </div>
             )}
+
             {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
           </div>
         </div>

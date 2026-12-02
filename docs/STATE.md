@@ -9,6 +9,7 @@
 ### Long-term memory, Unit 5: web Settings "Memory" tab (2026-12-02)
 - `frontend/src/components/settings/memory/`: `ReflectionSection` (off-by-default nightly toggle, native-only model picker, local HH:MM time, idle minutes, max sessions, "Let agents use memory", dirty Save, Run now with live state from `reflection_started`/`reflection_finished`, last 5 runs), `MemoriesSection` (scope/kind/status/search filters, pin/unpin, inline edit, reject, delete, add), `MemoryTab`; API methods in `api/http.ts`, types in `api/memoryTypes.ts`.
 - Tests: `http.memory.test.ts`, `memoryState.test.ts`, `MemoryTab.test.tsx`, `SettingsDialog.test.tsx`. Gates: vitest all green, `tsc --noEmit` clean.
+- Follow-up fix: the unit's edits had duplicated `<MemoryTab>` before every `</div>` in `SettingsDialog.tsx` and repeated memory imports in `api/http.ts`; `tsc --noEmit` did not catch it (only `tsc -b`, used by `npm run build`, checks the app project). Repaired, added the reflection events to `eventSessionId`, and made MCP `memory_search` return compact `{id, kind, scope, content}` entries. Verified with `tsc -b`, vitest 730/730, `./scripts/daemon.sh build`, and a live smoke test on an isolated daemon (settings, reflect-without-model 400, create/search memories, MCP `memory_search`, catalog).
 
 ### Long-term memory, Unit 4: agent access (2026-12-02)
 - Memory is never auto-appended to prompts; agents pull it on demand. All of this is gated by `ReflectionSettings.expose_to_agents` (default true).

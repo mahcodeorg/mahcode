@@ -1,13 +1,5 @@
 // REST client for one mahcode daemon, over a direct or relay `Transport`.
 
-import type {
-  CreateMemoryInput,
-  ListMemoriesQuery,
-  MemoryRecord,
-  ReflectionRunRecord,
-  ReflectionSettings,
-  UpdateMemoryInput,
-} from './memoryTypes';
 import type { ServerConfig } from '../store/servers';
 import {
   TOKEN_REJECTED_MESSAGE,
@@ -19,14 +11,6 @@ import {
 } from '../store/authState';
 import { ApiError, authBlockedError } from './errors';
 import { DirectTransport, type Transport } from './transport';
-import type {
-  CreateMemoryInput,
-  ListMemoriesQuery,
-  MemoryRecord,
-  ReflectionRunRecord,
-  ReflectionSettings,
-  UpdateMemoryInput,
-} from './memoryTypes';
 import type {
   Automation,
   AutomationInput,

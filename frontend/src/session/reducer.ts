@@ -45,6 +45,9 @@ export function eventSessionId(event: SystemEvent): string | null {
       return event.parent_session_id;
     case 'error_occurred':
       return event.session_id;
+    case 'reflection_started':
+    case 'reflection_finished':
+      return null;
     default:
       return event.session_id;
   }
