@@ -52,6 +52,9 @@ pub mod cors;
 mod cors_tests;
 pub mod daemon;
 pub mod db;
+pub mod db_memories;
+mod db_memories_types;
+mod db_memory_reflections;
 #[path = "db_recovery.rs"]
 mod db_recovery;
 pub mod dispatch;
@@ -96,6 +99,7 @@ mod mcp_send_message;
 pub mod mcp_stream;
 pub mod mcp_relay_tools;
 pub mod mcp_automation_tools;
+pub mod memory_settings;
 pub mod model_cache;
 mod model_vision;
 pub mod permissions;
@@ -179,6 +183,8 @@ mod daemon_tests;
 #[cfg(test)]
 mod db_child_message_order_tests;
 #[cfg(test)]
+mod db_memories_tests;
+#[cfg(test)]
 mod db_tests;
 #[cfg(test)]
 mod dispatch_cancellation_tests;
@@ -188,6 +194,8 @@ mod dispatch_provider_tests;
 mod lib_tests;
 #[cfg(test)]
 mod mcp_tests;
+#[cfg(test)]
+mod memory_settings_tests;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]

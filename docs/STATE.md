@@ -1,10 +1,16 @@
 # Project State: `mahcode`
 
-**Current Status:** Fixed web/desktop streaming losing the already-streamed prefix of an in-flight assistant step (seen with Antigravity) when the session view re-hydrates mid-turn (2026-12-02).
-**Latest gates (2026-12-01):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
+**Current Status:** Long-term memory + nightly self-reflection, Unit 1 (storage + reflection settings) landed (2026-12-02).
+**Latest gates (2026-12-02):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Long-term memory, Unit 1: storage + reflection settings (2026-12-02)
+- Feature plan: an off-by-default nightly reflection job reads idle, unreflected top-level sessions with a user-chosen model, extracts durable facts (user preferences, coding style, project facts, corrections) and merges them into a `memories` table. Nothing is appended to prompts automatically: native models get a `memory` tool, external CLIs (Claude Code, Antigravity) get MCP memory tools plus one static sentence in the engine identity note. Units: (1) storage + settings, (2) transcript digest + extraction/merge prompts, (3) run job + scheduler + routes, (4) native tool + MCP tools + engine note, (5) web Settings "Memory" tab.
+- Added `db_memories.rs`, `db_memories_types.rs`, `db_memory_reflections.rs`: tables `memories` (+ FTS5 `memories_fts` synced by triggers), `session_reflections` (per-session watermark), `reflection_runs`; CRUD, confirm, sanitized FTS5 search (global + project, active/pinned), `sessions_pending_reflection` (skips subagent children and automation sessions, re-picks sessions with new messages), run lifecycle + stale-run recovery.
+- Added `memory_settings.rs`: `ReflectionSettings` JSON in `app_preferences` key `memory.reflection` (enabled=false, model, run_at "HH:MM" local, min_idle_minutes, max_sessions_per_run, expose_to_agents), validation, `next_run_after`.
+- Tests: `db_memories_tests.rs`, `memory_settings_tests.rs`. Gates all green.
 
 ### Keep in-flight streaming step across mid-turn re-hydrate (2026-12-02)
 - Bug: an Antigravity reply sometimes showed only its last sentences live; reopening the session showed the full text. Any mid-turn history reload in the web/desktop client (socket reconnect + re-subscribe, `session_history_changed`) rebuilt the transcript from SQLite, but external engines persist a step's text only when the step ends, so the streamed prefix was discarded and later deltas started a fresh item.

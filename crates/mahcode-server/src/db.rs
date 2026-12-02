@@ -560,6 +560,7 @@ impl Database {
         db_migrations::migrate_relay_devices(&conn)?;
         db_migrations::migrate_provider_charges(&conn)?;
         automations::migrate_automations(&conn)?;
+        crate::db_memories::migrate_memories(&conn)?;
         processes::migrate_background_processes(&conn)?;
         terminals::migrate_project_terminals(&conn)?;
         Ok(Database {
@@ -577,10 +578,9 @@ impl Database {
             .or_default()
             .clone()
     }
-
     /// Lock the shared connection, panicking if the mutex was poisoned.
     /// Mirrors the `"context lock poisoned"` convention in the agent layer.
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().expect("database mutex poisoned")
     }
 
