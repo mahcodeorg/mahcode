@@ -435,6 +435,10 @@ function WorkspaceInner({
             server={server}
             version={version}
             connection={connection}
+            api={api}
+            socket={socket}
+            models={data.models}
+            projects={data.projects}
             onClose={() => setSettingsOpen(false)}
             onManageServers={onSwitchServer}
           />

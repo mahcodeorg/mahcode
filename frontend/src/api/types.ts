@@ -381,6 +381,19 @@ export type SystemEvent =
       carried: number;
       omitted: number;
       method: string;
+    }
+  | {
+      type: 'reflection_started';
+      run_id: string;
+    }
+  | {
+      type: 'reflection_finished';
+      run_id: string;
+      status: string;
+      added: number;
+      updated: number;
+      superseded: number;
+      sessions_seen: number;
     };
 
 export type SystemEventType = SystemEvent['type'];

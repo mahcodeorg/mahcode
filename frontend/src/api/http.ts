@@ -1,5 +1,13 @@
 // REST client for one mahcode daemon, over a direct or relay `Transport`.
 
+import type {
+  CreateMemoryInput,
+  ListMemoriesQuery,
+  MemoryRecord,
+  ReflectionRunRecord,
+  ReflectionSettings,
+  UpdateMemoryInput,
+} from './memoryTypes';
 import type { ServerConfig } from '../store/servers';
 import {
   TOKEN_REJECTED_MESSAGE,
@@ -12,6 +20,14 @@ import {
 import { ApiError, authBlockedError } from './errors';
 import { DirectTransport, type Transport } from './transport';
 import type {
+  CreateMemoryInput,
+  ListMemoriesQuery,
+  MemoryRecord,
+  ReflectionRunRecord,
+  ReflectionSettings,
+  UpdateMemoryInput,
+} from './memoryTypes';
+import type {
   Automation,
   AutomationInput,
   AutomationPatch,
@@ -19,6 +35,14 @@ import type {
   Schedule,
   SchedulePreview,
 } from './automationTypes';
+import type {
+  CreateMemoryInput,
+  ListMemoriesQuery,
+  MemoryRecord,
+  ReflectionRunRecord,
+  ReflectionSettings,
+  UpdateMemoryInput,
+} from './memoryTypes';
 import type {
   AgentEntry,
   AntigravityQuotaSnapshot,
@@ -451,5 +475,53 @@ export class ApiClient {
 
   deleteTerminal(id: string): Promise<void> {
     return this.request('DELETE', `/api/terminals/${encodeURIComponent(id)}`);
+  }
+
+  // --- Long-term memory & reflection (see api/memoryTypes.ts) --------------
+
+  getMemorySettings(): Promise<ReflectionSettings> {
+    return this.request('GET', '/api/memory/settings');
+  }
+
+  updateMemorySettings(settings: ReflectionSettings): Promise<ReflectionSettings> {
+    return this.request('PUT', '/api/memory/settings', settings);
+  }
+
+  triggerMemoryReflection(): Promise<{ started: boolean }> {
+    return this.request('POST', '/api/memory/reflect');
+  }
+
+  async listMemoryRuns(limit = 5): Promise<ReflectionRunRecord[]> {
+    const body = await this.request<{ runs: ReflectionRunRecord[] }>(
+      'GET',
+      `/api/memory/runs?limit=${encodeURIComponent(String(limit))}`,
+    );
+    return body?.runs ?? [];
+  }
+
+  async listMemories(query: ListMemoriesQuery = {}): Promise<MemoryRecord[]> {
+    const params = new URLSearchParams();
+    if (query.scope) params.set('scope', query.scope);
+    if (query.project_id) params.set('project_id', query.project_id);
+    if (query.status) params.set('status', query.status);
+    if (query.kind) params.set('kind', query.kind);
+    if (query.q?.trim()) params.set('q', query.q.trim());
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.offset !== undefined) params.set('offset', String(query.offset));
+    const qs = params.toString();
+    const body = await this.request<{ memories: MemoryRecord[] }>('GET', `/api/memories${qs ? `?${qs}` : ''}`);
+    return body?.memories ?? [];
+  }
+
+  createMemory(body: CreateMemoryInput): Promise<MemoryRecord> {
+    return this.request('POST', '/api/memories', body);
+  }
+
+  updateMemory(id: string, body: UpdateMemoryInput): Promise<MemoryRecord> {
+    return this.request('PATCH', `/api/memories/${encodeURIComponent(id)}`, body);
+  }
+
+  deleteMemory(id: string): Promise<void> {
+    return this.request('DELETE', `/api/memories/${encodeURIComponent(id)}`);
   }
 }

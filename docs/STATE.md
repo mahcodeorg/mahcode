@@ -1,10 +1,14 @@
 # Project State: `mahcode`
 
-**Current Status:** Long-term memory + nightly self-reflection, Unit 4 (native memory tool, MCP memory tools, engine note) landed (2026-12-02).
+**Current Status:** Long-term memory + nightly self-reflection complete through Unit 5 (web Settings Memory tab) (2026-12-02).
 **Latest gates (2026-12-02):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Long-term memory, Unit 5: web Settings "Memory" tab (2026-12-02)
+- `frontend/src/components/settings/memory/`: `ReflectionSection` (off-by-default nightly toggle, native-only model picker, local HH:MM time, idle minutes, max sessions, "Let agents use memory", dirty Save, Run now with live state from `reflection_started`/`reflection_finished`, last 5 runs), `MemoriesSection` (scope/kind/status/search filters, pin/unpin, inline edit, reject, delete, add), `MemoryTab`; API methods in `api/http.ts`, types in `api/memoryTypes.ts`.
+- Tests: `http.memory.test.ts`, `memoryState.test.ts`, `MemoryTab.test.tsx`, `SettingsDialog.test.tsx`. Gates: vitest all green, `tsc --noEmit` clean.
 
 ### Long-term memory, Unit 4: agent access (2026-12-02)
 - Memory is never auto-appended to prompts; agents pull it on demand. All of this is gated by `ReflectionSettings.expose_to_agents` (default true).

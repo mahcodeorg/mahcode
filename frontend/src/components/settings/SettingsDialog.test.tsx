@@ -24,6 +24,7 @@ describe('SettingsDialog', () => {
     expect(html).toContain('General');
     expect(html).toContain('Appearance');
     expect(html).toContain('Daemon');
+    expect(html).toContain('Memory');
     expect(html).toContain('Input Box');
     expect(html).toContain('Send message');
     expect(html).toContain('Enter');
