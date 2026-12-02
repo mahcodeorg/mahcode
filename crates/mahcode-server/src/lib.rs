@@ -103,6 +103,7 @@ pub mod memory_settings;
 pub mod model_cache;
 mod model_vision;
 pub mod permissions;
+pub mod reflection;
 pub mod process_registry;
 mod process_signals;
 mod process_wake;

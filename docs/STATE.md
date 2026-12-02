@@ -1,10 +1,14 @@
 # Project State: `mahcode`
 
-**Current Status:** Long-term memory + nightly self-reflection, Unit 1 (storage + reflection settings) landed (2026-12-02).
+**Current Status:** Long-term memory + nightly self-reflection, Unit 2 (reflection pipeline) landed (2026-12-02).
 **Latest gates (2026-12-02):** `cargo check --workspace` and `cargo clippy --workspace -- -D warnings` passed · `cargo test --workspace` all passed · `./scripts/check-naming.sh` clean · largest `.rs` 1,000 lines.
 **Deployment:** Local install uses `MAHCODE_SKIP_AGENT_BUNDLE_REFRESH=1 ./scripts/daemon.sh build` to keep the running daemon in service. The fix takes effect when the user restarts it.
 
 ---
+
+### Long-term memory, Unit 2: reflection pipeline (2026-12-02)
+- Added `crates/mahcode-server/src/reflection/`: `digest.rs` (session transcript digest: full user messages, truncated assistant replies, one-line tool calls, 40k-char budget, secret redaction), `prompts.rs` (byte-stable extract/merge prompts), `extract.rs` (JSON candidates, robust parsing, max 8), `merge.rs` (add/confirm/update/supersede/drop ops, batches of 40 with reload between, pinned memories only confirmable, rejected never relearned), `run.rs` (`run_reflection`: requires configured model, process-wide single-run guard, skips trivial sessions, per-session failure isolation, watermark only after successful merge). LLM calls reuse the titler provider resolution, 180s timeout, token usage tracked.
+- Tests: `digest_tests.rs`, `extract_tests.rs`, `merge_tests.rs`, `run_tests.rs` (scripted fake provider). Gates all green.
 
 ### Long-term memory, Unit 1: storage + reflection settings (2026-12-02)
 - Feature plan: an off-by-default nightly reflection job reads idle, unreflected top-level sessions with a user-chosen model, extracts durable facts (user preferences, coding style, project facts, corrections) and merges them into a `memories` table. Nothing is appended to prompts automatically: native models get a `memory` tool, external CLIs (Claude Code, Antigravity) get MCP memory tools plus one static sentence in the engine identity note. Units: (1) storage + settings, (2) transcript digest + extraction/merge prompts, (3) run job + scheduler + routes, (4) native tool + MCP tools + engine note, (5) web Settings "Memory" tab.
