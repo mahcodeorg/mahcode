@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelInfo } from '../../api/types';
-import { groupModels, isNativeModel, ModelPicker, shortModelName } from './ModelPicker';
+import { buildPickerRows } from '../../lib/modelPickerNav';
+import { buildProviderEntries } from '../../lib/modelProviders';
+import { groupModels, isNativeModel, ModelPicker, pickerModels, shortModelName } from './ModelPicker';
+import { ModelPickerView, type ModelPickerViewProps } from './ModelPickerView';
 
 const TEST_MODELS: ModelInfo[] = [
   { id: 'antigravity/gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)', provider: 'antigravity', status: 'discovered', isActive: false },
@@ -63,5 +66,88 @@ describe('ModelPicker helpers', () => {
     expect(isNativeModel({ id: 'opencode-free/glm-5-free' })).toBe(true);
     expect(isNativeModel({ id: 'opencode-go/glm-5.2' })).toBe(true);
     expect(isNativeModel({ id: 'wirellm/smart' })).toBe(true);
+  });
+});
+
+describe('ModelPicker two-panel view', () => {
+  const MODELS: ModelInfo[] = [
+    ...TEST_MODELS,
+    { id: 'claude-code/opus', name: 'Claude Opus', provider: 'claude-code', status: 'discovered', isActive: false, contextWindowTokens: 1_000_000, reasoning: true },
+    { id: 'claude-code/claude-opus-4-1', name: 'Claude Opus 4.1', provider: 'claude-code', status: 'discovered', isActive: false, secondary: true },
+  ];
+
+  function view(overrides: Partial<ModelPickerViewProps> & { favorites?: string[] | null; olderOpen?: boolean } = {}) {
+    const { favorites = ['opencode-go/glm-5.2'], olderOpen = false, ...rest } = overrides;
+    const { deduped } = pickerModels(MODELS, false);
+    const entries = buildProviderEntries(deduped, favorites);
+    const query = rest.query ?? '';
+    const panel = rest.panel ?? 'claude-code';
+    const rows = buildPickerRows({ models: deduped, query, panel, favoriteIds: favorites, olderOpen });
+    const props: ModelPickerViewProps = {
+      listboxId: 'mp',
+      query,
+      onQueryChange: vi.fn(),
+      entries,
+      panel,
+      pane: 'models',
+      onSelectPanel: vi.fn(),
+      rows,
+      activeIndex: 0,
+      onHoverRow: vi.fn(),
+      value: 'claude-code/opus',
+      favoriteIds: favorites ? new Set(favorites) : null,
+      onToggleFavorite: vi.fn(),
+      hasReasoning: (m) => Boolean(m.reasoning),
+      onChoose: vi.fn(),
+      onToggleOlder: vi.fn(),
+      ...rest,
+    };
+    return renderToStaticMarkup(<ModelPickerView {...props} />);
+  }
+
+  const providerOrder = (html: string) => [...html.matchAll(/id="mp-prov-([^"]+)"/g)].map((match) => match[1]);
+
+  it('lists Favorites first, then providers with counts', () => {
+    const html = view();
+    expect(providerOrder(html)).toEqual(['favorites', 'claude-code', 'antigravity', 'opencode-go', 'wirellm']);
+    expect(html).toContain('Claude Code');
+    expect(html).toContain('OpenCode Go');
+    expect(html).toContain('role="tablist"');
+  });
+
+  it('shows the selected provider models with check, meta and older versions toggle', () => {
+    const html = view();
+    expect(html).toContain('Claude Opus');
+    expect(html).not.toContain('GLM-5.2');
+    expect(html).toContain('· 1M');
+    expect(html).toContain('Reasoning');
+    expect(html).toContain('aria-label="Older versions (1)"');
+    expect(html).not.toContain('Claude Opus 4.1');
+    expect(html.match(/lucide-check/g)?.length).toBe(1);
+    expect(view({ olderOpen: true })).toContain('Claude Opus 4.1');
+  });
+
+  it('searches across providers with provider headings and dims the provider list', () => {
+    const html = view({ query: 'flash' });
+    expect(html).toContain('Gemini 3.8 Flash');
+    expect(html).toContain('DeepSeek V4.1 Flash');
+    expect(html).toContain('Antigravity');
+    expect(html).toContain('Results');
+    expect(html).toContain('opacity-50');
+    expect(html).toContain('Clear search');
+  });
+
+  it('shows an empty favorites hint and hides stars without favorites support', () => {
+    expect(view({ favorites: [], panel: 'favorites' })).toContain('Star models to pin them here');
+    const noFavorites = view({ favorites: null });
+    expect(providerOrder(noFavorites)[0]).toBe('claude-code');
+    expect(noFavorites).not.toContain('to favorites');
+    expect(view()).toContain('Pin Claude Opus to favorites');
+  });
+
+  it('hides external engines when nativeOnly', () => {
+    const { deduped } = pickerModels(MODELS, true);
+    const keys = buildProviderEntries(deduped, []).map((entry) => entry.key);
+    expect(keys).toEqual(['favorites', 'opencode-go', 'wirellm']);
   });
 });

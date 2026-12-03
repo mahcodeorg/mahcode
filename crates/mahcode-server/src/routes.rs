@@ -310,6 +310,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .merge(crate::routes_relay::relay_routes())
         .merge(crate::routes_automations::automation_routes())
         .merge(crate::routes_memory::memory_routes())
+        .merge(crate::model_favorites::favorites_routes())
         .merge(crate::routes_processes::process_routes())
         .merge(crate::routes_terminals::terminal_routes())
         .merge(crate::browser_pin::browser_routes());

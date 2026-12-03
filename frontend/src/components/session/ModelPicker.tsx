@@ -1,21 +1,18 @@
 import { clsx } from 'clsx';
-import { ChevronDown, Cpu, Search } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ChevronDown, Cpu } from 'lucide-react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModelInfo } from '../../api/types';
-import {
-  cleanModelName,
-  deduplicateModels,
-  getAvailableEfforts,
-  parseModelEffort,
-  resolveModelForEffort,
-} from '../../lib/models';
-import { buildNavItems, groupModels, isSameBaseModel, navKey, placeFlyout, type FlyoutPlacement, type NavState } from '../../lib/modelTiers';
+import { cleanModelName, deduplicateModels, getAvailableEfforts, parseModelEffort, resolveModelForEffort } from '../../lib/models';
+import { buildPickerRows, pickerKey, selectedRowIndex, type PickerAction, type PickerNav } from '../../lib/modelPickerNav';
+import { baseModelId, buildProviderEntries, initialPanel, providerKey } from '../../lib/modelProviders';
+import { groupModels } from '../../lib/modelTiers';
+import { FavoriteModelsContext, type FavoriteModels } from '../../session/useFavoriteModels';
 import { EngineIcon, externalEngine } from '../ui/EngineIcon';
 import { Popover } from '../ui/Popover';
-import { FlyoutSurface, ModelOptionRow, MoreModelsList, MoreModelsRow } from './ModelPickerMore';
+import { ModelPickerView } from './ModelPickerView';
 
-const FLYOUT_WIDTH = 320;
-const HOVER_OPEN_MS = 150;
+const PICKER_WIDTH = 720;
+const PICKER_HEIGHT = 480;
 
 export { groupModels };
 
@@ -34,6 +31,14 @@ export function isNativeModel(model: Pick<ModelInfo, 'id'>): boolean {
   return !/^(antigravity|agy|claude-code|claude-cli|codex|codex-cli)\//i.test(model.id);
 }
 
+/** Visible picker models: optionally native-only, deduplicated by reasoning effort. */
+export function pickerModels(models: ModelInfo[], nativeOnly: boolean): { visible: ModelInfo[]; deduped: ModelInfo[] } {
+  const visible = nativeOnly ? models.filter(isNativeModel) : models;
+  return { visible, deduped: deduplicateModels(visible) };
+}
+
+const CLOSED_NAV: PickerNav = { pane: 'models', activeIndex: -1 };
+
 export function ModelPicker({
   models,
   value,
@@ -44,6 +49,7 @@ export function ModelPicker({
   onOpenChange,
   nativeOnly = false,
   disabled = false,
+  favorites: favoritesProp,
 }: {
   models: ModelInfo[];
   value: string | null;
@@ -56,192 +62,139 @@ export function ModelPicker({
   /** Exclude external CLI engine models (used when picking a native summary model). */
   nativeOnly?: boolean;
   disabled?: boolean;
+  /** Favorites source; defaults to the workspace context. Stars are hidden when neither exists. */
+  favorites?: FavoriteModels | null;
 }) {
+  const contextFavorites = useContext(FavoriteModelsContext);
+  const favorites = favoritesProp === undefined ? contextFavorites : favoritesProp;
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
   const setOpen = useCallback((next: boolean) => (onOpenChange ? onOpenChange(next) : setInnerOpen(next)), [onOpenChange]);
   const [query, setQuery] = useState('');
-  const [nav, setNav] = useState<NavState>({ activeIndex: -1, open: null, flyoutIndex: -1 });
-  const [flyout, setFlyout] = useState<FlyoutPlacement | null>(null);
-  const activeIndex = nav.activeIndex;
-  const setActiveIndex = useCallback((activeIndex: number) => setNav((prev) => ({ ...prev, activeIndex })), []);
+  const [panel, setPanel] = useState('');
+  const [olderOpenFor, setOlderOpenFor] = useState<string | null>(null);
+  const [nav, setNav] = useState<PickerNav>(CLOSED_NAV);
   const listboxId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const prevQueryRef = useRef('');
-  const moreRowRefs = useRef(new Map<string, HTMLButtonElement>());
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chosenRef = useRef(false);
 
-  // Group models deduplicated by reasoning effort
-  const visibleModels = useMemo(
-    () => (nativeOnly ? models.filter(isNativeModel) : models),
-    [models, nativeOnly],
+  const { visible, deduped } = useMemo(() => pickerModels(models, nativeOnly), [models, nativeOnly]);
+  const favoriteIds = favorites?.ids ?? null;
+  const favoriteSet = useMemo(() => (favoriteIds ? new Set(favoriteIds.map(baseModelId)) : null), [favoriteIds]);
+  const entries = useMemo(() => buildProviderEntries(deduped, favoriteIds), [deduped, favoriteIds]);
+  const searching = query.trim().length > 0;
+  const rows = useMemo(
+    () => buildPickerRows({ models: deduped, query, panel, favoriteIds, olderOpen: olderOpenFor === panel }),
+    [deduped, query, panel, favoriteIds, olderOpenFor],
   );
-  const dedupedModels = useMemo(() => deduplicateModels(visibleModels), [visibleModels]);
-  const groups = useMemo(() => groupModels(dedupedModels, query), [dedupedModels, query]);
-  const inline = flyout?.mode === 'inline';
-  const items = useMemo(() => buildNavItems(groups, query, inline ? nav.open : null), [groups, query, inline, nav.open]);
-  const indexOfItem = useMemo(() => new Map(items.map((item, idx) => [item, idx])), [items]);
-  const flyoutItem = !inline && nav.open ? items.find((i) => i.kind === 'more' && i.provider === nav.open) : undefined;
-  const flyoutModels = flyoutItem?.kind === 'more' ? flyoutItem.models : [];
 
-  const clearHover = () => {
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    hoverTimer.current = null;
-  };
+  const close = useCallback(() => setOpen(false), [setOpen]);
 
-  const resetState = useCallback(() => {
-    setQuery('');
-    setNav({ activeIndex: -1, open: null, flyoutIndex: -1 });
-    setFlyout(null);
-    prevQueryRef.current = '';
-  }, []);
-
-  const close = useCallback(() => {
-    setOpen(false);
-    resetState();
-  }, [setOpen, resetState]);
-
-  useEffect(() => () => clearHover(), []);
-
-  // Focus the search field immediately on open and scroll the selected option into view inside the list.
-  useEffect(() => {
-    if (!open) {
-      resetState();
-      return;
-    }
-    inputRef.current?.focus({ preventScroll: true });
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus({ preventScroll: true });
-      if (prevQueryRef.current.trim()) return;
-      const list = listRef.current;
-      const selected = list?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
-      if (list && selected) {
-        const listRect = list.getBoundingClientRect();
-        const itemRect = selected.getBoundingClientRect();
-        if (itemRect.top < listRect.top) {
-          list.scrollTop -= listRect.top - itemRect.top;
-        } else if (itemRect.bottom > listRect.bottom) {
-          list.scrollTop += itemRect.bottom - listRect.bottom;
-        }
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [open, resetState]);
-
-  // Whenever the search query changes, scroll the list back to top, close any flyout and preselect the top match.
+  // Opening: land on the current model's provider with its row active; refresh favorites.
+  const refreshFavorites = favorites?.refresh;
   useLayoutEffect(() => {
-    if (!open) return;
-    const fallback = query.trim().length > 0 && items.length > 0 ? 0 : -1;
-    if (prevQueryRef.current !== query) {
-      prevQueryRef.current = query;
-      if (listRef.current) listRef.current.scrollTop = 0;
-      setNav({ activeIndex: fallback, open: null, flyoutIndex: -1 });
-      setFlyout(null);
+    if (!open) {
+      setQuery('');
+      setNav(CLOSED_NAV);
+      prevQueryRef.current = '';
       return;
     }
-    if (activeIndex >= items.length) setActiveIndex(fallback);
-  }, [open, query, items.length, activeIndex, setActiveIndex]);
+    chosenRef.current = false;
+    const start = initialPanel(value, deduped, entries);
+    const current = value ? deduped.find((m) => baseModelId(m.id) === baseModelId(value)) : undefined;
+    const olderFor = current?.secondary ? providerKey(current) : null;
+    setPanel(start);
+    setOlderOpenFor(olderFor);
+    const startRows = buildPickerRows({ models: deduped, query: '', panel: start, favoriteIds, olderOpen: olderFor === start });
+    setNav({ pane: 'models', activeIndex: selectedRowIndex(startRows, value) });
+    refreshFavorites?.();
+    inputRef.current?.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+    // Only on open: later model/favorites updates must not yank the selection.
+  }, [open]);
 
-  const scrollOptionIntoView = useCallback(
-    (id: string, index: number) => {
-      if (index < 0) return;
-      if (index === 0 && id.includes('-opt-') && listRef.current) {
-        listRef.current.scrollTop = 0;
-        return;
-      }
-      document.getElementById(`${id}${index}`)?.scrollIntoView({ block: 'nearest' });
-    },
-    [],
-  );
+  // A changed query preselects the top match; clearing it returns to the panel's current row.
+  useLayoutEffect(() => {
+    if (!open || prevQueryRef.current === query) return;
+    prevQueryRef.current = query;
+    if (listRef.current) listRef.current.scrollTop = 0;
+    setNav({ pane: 'models', activeIndex: query.trim() ? (rows.length > 0 ? 0 : -1) : selectedRowIndex(rows, value) });
+  }, [open, query, rows, value]);
+
+  useLayoutEffect(() => {
+    if (nav.activeIndex >= rows.length) setNav((prev) => ({ ...prev, activeIndex: rows.length > 0 ? rows.length - 1 : -1 }));
+  }, [nav.activeIndex, rows.length]);
+
+  const activeDescendant =
+    !searching && nav.pane === 'providers'
+      ? `${listboxId}-prov-${panel}`
+      : nav.activeIndex >= 0 && rows[nav.activeIndex]
+        ? `${listboxId}-opt-${nav.activeIndex}`
+        : undefined;
+
+  useEffect(() => {
+    if (!open || !activeDescendant) return;
+    document.getElementById(activeDescendant)?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeDescendant]);
 
   const choose = (id: string) => {
-    clearHover();
-    const available = getAvailableEfforts(id, visibleModels);
+    if (chosenRef.current) return;
+    chosenRef.current = true;
+    const available = getAvailableEfforts(id, visible);
     let resolved = id;
     if (available.length > 0) {
       const { effort } = parseModelEffort(value);
-      if (effort && available.includes(effort)) {
-        resolved = resolveModelForEffort(id, effort, visibleModels);
-      } else {
-        const fallback = available.includes('high') ? 'high' : (available[0] ?? 'medium');
-        resolved = resolveModelForEffort(id, fallback, visibleModels);
-      }
+      const target = effort && available.includes(effort) ? effort : available.includes('high') ? 'high' : (available[0] ?? 'medium');
+      resolved = resolveModelForEffort(id, target, visible);
     }
     onChange(resolved);
     close();
     triggerRef.current?.focus();
   };
 
-  /** Measures where the flyout for `provider` fits (right, left, or inline accordion). */
-  const measureFlyout = (provider: string, count: number): FlyoutPlacement => {
-    const row = moreRowRefs.current.get(provider);
-    const panel = row?.closest('[role="dialog"]');
-    if (!row || !panel) return { mode: 'inline' };
-    return placeFlyout(
-      panel.getBoundingClientRect(),
-      row.getBoundingClientRect(),
-      { width: window.innerWidth, height: window.innerHeight },
-      { width: FLYOUT_WIDTH, height: Math.min(420, count * 44 + 40) },
-    );
+  const selectPanel = (key: string, pane: PickerNav['pane']) => {
+    setPanel(key);
+    if (query) setQuery('');
+    prevQueryRef.current = '';
+    if (listRef.current) listRef.current.scrollTop = 0;
+    setNav({ pane, activeIndex: -1 });
   };
 
-  const openMore = (provider: string, count: number, keyboard: boolean) => {
-    clearHover();
-    const placed = measureFlyout(provider, count);
-    setFlyout(placed);
-    setNav({
-      activeIndex: items.findIndex((i) => i.kind === 'more' && i.provider === provider),
-      open: provider,
-      flyoutIndex: keyboard && placed.mode !== 'inline' ? 0 : -1,
-    });
+  const runAction = (action: PickerAction) => {
+    switch (action.type) {
+      case 'choose':
+        return choose(action.id);
+      case 'toggleOlder':
+        return setOlderOpenFor((prev) => (prev === panel ? null : panel));
+      case 'panel':
+        return selectPanel(action.key, 'providers');
+      case 'clearQuery':
+        return setQuery('');
+      case 'close':
+        close();
+        triggerRef.current?.focus();
+    }
   };
 
-  const closeMore = () => {
-    clearHover();
-    setNav((prev) => ({ ...prev, open: null, flyoutIndex: -1 }));
-    setFlyout(null);
-  };
-
-  const handleNavKey = (event: KeyboardEvent<HTMLElement>): boolean => {
-    const result = navKey(nav, event.key, items, inline);
+  const handleKey = (event: KeyboardEvent<HTMLElement>): boolean => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return false;
+    const result = pickerKey(nav, event, { searching, rows, providers: entries.map((e) => e.key), panel });
     if (!result.handled) return false;
     event.preventDefault();
     event.stopPropagation();
-    if (result.choose) {
-      choose(result.choose);
-      return true;
-    }
-    const next = result.state;
-    if (next.open && next.open !== nav.open) {
-      const more = items.find((i) => i.kind === 'more' && i.provider === next.open);
-      openMore(next.open, more?.kind === 'more' ? more.models.length : 0, true);
-      return true;
-    }
-    if (!next.open && nav.open) setFlyout(null);
-    setNav(next);
-    if (next.open && !inline) requestAnimationFrame(() => scrollOptionIntoView(`${listboxId}-fly-`, next.flyoutIndex));
-    else requestAnimationFrame(() => scrollOptionIntoView(`${listboxId}-opt-`, next.activeIndex));
+    setNav(result.nav);
+    if (result.action) runAction(result.action);
     return true;
   };
 
-  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // Left/Right move the caret in the search field unless they drive the More flyout.
-    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !nav.open && items[activeIndex]?.kind !== 'more') return;
-    if (event.key === 'Enter' && activeIndex < 0 && !nav.open && query.trim() && items[0]?.kind === 'model') {
-      event.preventDefault();
-      event.stopPropagation();
-      choose(items[0].model.id);
-      return;
-    }
-    handleNavKey(event);
-  };
-
-  // Keep keyboard navigation anchored to the search input while allowing arrow/enter selection
+  // Focus normally stays in the search field; keys pressed elsewhere in the picker still navigate or type.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target === inputRef.current || document.activeElement === inputRef.current) return;
-    if (handleNavKey(event)) return;
+    if (event.target === inputRef.current) return;
+    if (handleKey(event)) return;
     if (event.key === 'Backspace') {
       event.preventDefault();
       inputRef.current?.focus();
@@ -253,13 +206,7 @@ export function ModelPicker({
     }
   };
 
-  const isCurrentModelSelected = (modelId: string) => isSameBaseModel(value, modelId);
-  const activeDescendant =
-    nav.open && !inline && nav.flyoutIndex >= 0
-      ? `${listboxId}-fly-${nav.flyoutIndex}`
-      : activeIndex >= 0 && items[activeIndex]
-        ? `${listboxId}-opt-${activeIndex}`
-        : undefined;
+  const hasReasoning = (model: ModelInfo) => Boolean(model.reasoning) || getAvailableEfforts(model.id, visible).length > 0;
 
   return (
     <div className={clsx('min-w-0', className)}>
@@ -267,7 +214,7 @@ export function ModelPicker({
         ref={triggerRef}
         type="button"
         disabled={disabled}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
         className="flex min-h-[36px] max-w-full items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
@@ -282,96 +229,38 @@ export function ModelPicker({
         <ChevronDown className="h-3.5 w-3.5 shrink-0" />
       </button>
       {open && (
-        <Popover anchorRef={triggerRef} onClose={close} side={placement} align={placement === 'up' ? 'start' : 'end'} label="Choose model">
-          <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
-            <div className="relative shrink-0 border-b border-border p-2">
-              <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-              <input
-                ref={inputRef}
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={onInputKeyDown}
-                placeholder="Search models"
-                aria-label="Search models"
-                role="combobox"
-                aria-expanded={open}
-                aria-autocomplete="list"
-                aria-controls={listboxId}
-                aria-activedescendant={activeDescendant}
-                className="min-h-[40px] w-full rounded-lg bg-bg pl-9 pr-3 text-[16px] placeholder:text-faint focus:outline-none sm:text-sm"
-              />
-            </div>
-            <div ref={listRef} id={listboxId} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1 overscroll-contain touch-pan-y" role="listbox" aria-label="Models">
-              {groups.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted">No models</p>}
-              {groups.map(([provider]) => (
-                <div key={provider} className="py-1" role="group" aria-label={provider}>
-                  <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-faint">{provider}</div>
-                  {items
-                    .filter((item) => item.provider === provider)
-                    .map((item) => {
-                      const idx = indexOfItem.get(item) ?? -1;
-                      const active = idx === activeIndex && !(nav.open && !inline && nav.flyoutIndex >= 0);
-                      if (item.kind === 'more') {
-                        const selectedInside = item.models.find((m) => isCurrentModelSelected(m.id));
-                        return (
-                          <MoreModelsRow
-                            key={`more-${provider}`}
-                            provider={provider}
-                            count={item.models.length}
-                            domId={`${listboxId}-opt-${idx}`}
-                            active={active}
-                            expanded={nav.open === provider}
-                            inline={inline}
-                            selectedLabel={selectedInside ? cleanModelName(selectedInside.name) : null}
-                            rowRef={(el) => {
-                              if (el) moreRowRefs.current.set(provider, el);
-                              else moreRowRefs.current.delete(provider);
-                            }}
-                            onToggle={() => (nav.open === provider ? closeMore() : openMore(provider, item.models.length, false))}
-                            onHoverOpen={() => {
-                              clearHover();
-                              if (nav.open === provider) return;
-                              hoverTimer.current = setTimeout(() => openMore(provider, item.models.length, false), HOVER_OPEN_MS);
-                            }}
-                            onHoverCancel={clearHover}
-                          />
-                        );
-                      }
-                      return (
-                        <ModelOptionRow
-                          key={item.model.id}
-                          model={item.model}
-                          domId={`${listboxId}-opt-${idx}`}
-                          active={active}
-                          nested={item.nested}
-                          selected={isCurrentModelSelected(item.model.id)}
-                          onChoose={choose}
-                          onHover={() => {
-                            // Hovering a top-level row dismisses an open side flyout, like native menus.
-                            if (nav.open && !inline) closeMore();
-                            setActiveIndex(idx);
-                          }}
-                        />
-                      );
-                    })}
-                </div>
-              ))}
-            </div>
-          </div>
-          {flyoutItem && flyout && flyout.mode !== 'inline' && (
-            <FlyoutSurface left={flyout.left} top={flyout.top} width={FLYOUT_WIDTH} maxHeight={flyout.maxHeight}>
-              <MoreModelsList
-                provider={flyoutItem.provider}
-                models={flyoutModels}
-                activeIndex={nav.flyoutIndex}
-                idPrefix={`${listboxId}-fly`}
-                isSelected={isCurrentModelSelected}
-                onChoose={choose}
-                onHover={(flyoutIndex) => setNav((prev) => ({ ...prev, flyoutIndex }))}
-              />
-            </FlyoutSurface>
-          )}
+        <Popover
+          anchorRef={triggerRef}
+          onClose={close}
+          side={placement}
+          align={placement === 'up' ? 'start' : 'end'}
+          width={PICKER_WIDTH}
+          maxHeight={PICKER_HEIGHT}
+          label="Choose model"
+        >
+          <ModelPickerView
+            listboxId={listboxId}
+            inputRef={inputRef}
+            listRef={listRef}
+            query={query}
+            onQueryChange={setQuery}
+            onInputKeyDown={(event) => void handleKey(event)}
+            onKeyDown={onKeyDown}
+            activeDescendant={activeDescendant}
+            entries={entries}
+            panel={panel}
+            pane={nav.pane}
+            onSelectPanel={(key) => selectPanel(key, 'providers')}
+            rows={rows}
+            activeIndex={nav.activeIndex}
+            onHoverRow={(activeIndex) => setNav({ pane: 'models', activeIndex })}
+            value={value}
+            favoriteIds={favoriteSet}
+            onToggleFavorite={(id) => favorites?.toggle(id)}
+            hasReasoning={hasReasoning}
+            onChoose={choose}
+            onToggleOlder={() => runAction({ type: 'toggleOlder' })}
+          />
         </Popover>
       )}
     </div>

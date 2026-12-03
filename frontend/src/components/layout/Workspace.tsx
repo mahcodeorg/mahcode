@@ -11,6 +11,7 @@ import { removeProject } from '../../session/projectActions';
 import { useSessionActions } from '../../session/useSessionActions';
 import { useUnread } from '../../session/useUnread';
 import { useAuthState } from '../../session/useAuthState';
+import { FavoriteModelsContext, useFavoriteModels } from '../../session/useFavoriteModels';
 import { useWorkspaceData } from '../../session/useWorkspaceData';
 import { automationHash, parseAutomationHash, type AutomationRoute } from '../../lib/automations/route';
 import { useAutomations } from '../automations/useAutomations';
@@ -57,6 +58,7 @@ interface WorkspaceProps {
 export function Workspace(props: WorkspaceProps) {
   const { server } = props;
   const api = useMemo(() => apiClientFor(server), [server]);
+  const favoriteModels = useFavoriteModels(api, server.id);
   const [socket, setSocket] = useState<MahcodeSocket | null>(null);
 
   useEffect(() => {
@@ -83,7 +85,9 @@ export function Workspace(props: WorkspaceProps) {
     );
   }
   return (
-<WorkspaceInner {...props} api={api} socket={socket} />
+    <FavoriteModelsContext.Provider value={favoriteModels}>
+      <WorkspaceInner {...props} api={api} socket={socket} />
+    </FavoriteModelsContext.Provider>
   );
 }
 

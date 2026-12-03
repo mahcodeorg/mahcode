@@ -132,6 +132,9 @@ mod routes_catalog;
 mod routes_projects;
 mod routes_automations;
 mod routes_memory;
+mod model_favorites;
+#[cfg(test)]
+mod model_favorites_tests;
 mod session_launch;
 mod session_steer;
 mod session_stop;

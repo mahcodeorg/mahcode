@@ -367,6 +367,18 @@ export class ApiClient {
     return this.request('POST', '/api/models/refresh', undefined, 60_000);
   }
 
+  /** Favorite (pinned) model ids, stored by base id without effort suffix. */
+  async getFavoriteModels(): Promise<string[]> {
+    const data = await this.request<{ models?: string[] }>('GET', '/api/models/favorites');
+    return data?.models ?? [];
+  }
+
+  /** Replaces the favorite model list; returns the server's deduped/trimmed list. */
+  async setFavoriteModels(ids: string[]): Promise<string[]> {
+    const data = await this.request<{ models?: string[] }>('PUT', '/api/models/favorites', { models: ids });
+    return data?.models ?? ids;
+  }
+
   /** Devices paired through the relay (§6.4); works locally and over the relay. */
   listRelayDevices(): Promise<RelayDevice[]> {
     return this.request('GET', '/api/v1/relay/devices');
