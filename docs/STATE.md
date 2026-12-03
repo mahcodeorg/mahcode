@@ -930,3 +930,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-03 — Engine identity note tells CLI agents to attach sessions
 - `engine_identity_note` adds one line: when creating mahcode sessions via local-mahcode `create_session`, pass `parent_session_id: <this session id>` so they are grouped under the session (Overview "Sessions") instead of the sidebar. Text stays byte-stable per session; existing Claude Code / Codex conversations pay one prompt-cache miss on their next launch.
 - Gates: `cargo test --workspace` 2369 passed / 0 failed; clippy clean; `check-naming` clean.
+
+## 2026-12-03 — Fix: model picker stars / provider list unclickable in the Mac app
+- WKWebView drops the first click while the picker's search field has focus. Model rows already selected on mouse press, but the favorite star, the provider list (incl. ★ Favorites), phone chips, "Older versions" and clear-search relied on `onClick`, so they did nothing in the Mac app. New `pressProps(action)` in `ModelPickerPanels.tsx` runs the action on primary mouse press and ignores the click a normal browser still fires (so toggles don't double-fire); touch/keyboard keep using click.
+- Gates: frontend `tsc -b` clean, vitest 762 passed.

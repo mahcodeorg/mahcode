@@ -5,7 +5,7 @@ import { cleanModelName } from '../../lib/models';
 import { FAVORITES_PANEL, baseModelId, type ProviderEntry } from '../../lib/modelProviders';
 import { isSameBaseModel } from '../../lib/modelTiers';
 import type { PickerPane, PickerRow } from '../../lib/modelPickerNav';
-import { ModelRow, OlderVersionsRow, ProviderChips, ProviderIcon, ProviderList } from './ModelPickerPanels';
+import { ModelRow, OlderVersionsRow, ProviderChips, ProviderIcon, ProviderList, pressProps } from './ModelPickerPanels';
 
 export interface ModelPickerViewProps {
   listboxId: string;
@@ -63,8 +63,7 @@ export function ModelPickerView(props: ModelPickerViewProps) {
           <button
             type="button"
             aria-label="Clear search"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => props.onQueryChange('')}
+            {...pressProps(() => props.onQueryChange(''))}
             className="absolute right-4 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-faint hover:bg-raised hover:text-fg"
           >
             <X className="h-3.5 w-3.5" />

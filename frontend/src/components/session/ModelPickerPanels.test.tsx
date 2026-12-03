@@ -2,7 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelInfo } from '../../api/types';
-import { ModelRow, OlderVersionsRow } from './ModelPickerPanels';
+import { ModelRow, OlderVersionsRow, pressProps } from './ModelPickerPanels';
 
 const MODEL: ModelInfo = { id: 'codex/gpt-5-high', name: 'GPT-5', provider: 'codex', status: 'discovered', isActive: false, contextWindowTokens: 400_000 };
 
@@ -75,5 +75,35 @@ describe('OlderVersionsRow', () => {
     expect(collapsed).toContain('aria-expanded="false"');
     const expanded = renderToStaticMarkup(<OlderVersionsRow count={3} expanded active onToggle={vi.fn()} />);
     expect(expanded).toContain('rotate-90');
+  });
+});
+
+describe('pressProps', () => {
+  const ev = (pointerType?: string, button = 0) => ({ pointerType, button, preventDefault: () => {}, stopPropagation: () => {} });
+
+  it('runs once on a mouse press and ignores the click that follows', () => {
+    let calls = 0;
+    const props = pressProps(() => (calls += 1));
+    props.onPointerDown(ev('mouse'));
+    props.onClick(ev());
+    expect(calls).toBe(1);
+  });
+
+  it('runs on click for touch and keyboard activation', () => {
+    let calls = 0;
+    const props = pressProps(() => (calls += 1));
+    props.onPointerDown(ev('touch'));
+    expect(calls).toBe(0);
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 5_000);
+    props.onClick(ev());
+    vi.useRealTimers();
+    expect(calls).toBe(1);
+  });
+
+  it('ignores non-primary mouse buttons', () => {
+    let calls = 0;
+    pressProps(() => (calls += 1)).onPointerDown(ev('mouse', 2));
+    expect(calls).toBe(0);
   });
 });

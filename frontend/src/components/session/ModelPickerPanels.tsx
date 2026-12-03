@@ -22,6 +22,35 @@ export function ProviderIcon({ provider, className = 'h-4 w-4' }: { provider: st
 /** Keeps the search field focused when a mouse presses a control inside the picker. */
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
 
+let lastMousePress = 0;
+const CLICK_AFTER_PRESS_MS = 700;
+
+type PressEvent = { pointerType?: string; button?: number; preventDefault: () => void; stopPropagation: () => void };
+
+/**
+ * Runs `action` on the primary mouse press instead of on click: WKWebView (the
+ * Mac app) drops the first click while the search field has focus. The click
+ * that a normal browser still fires afterwards is ignored so toggles do not
+ * run twice; touch and keyboard activation keep using click.
+ */
+export function pressProps(action: () => void) {
+  return {
+    onPointerDown: (e: PressEvent) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      lastMousePress = Date.now();
+      action();
+    },
+    onMouseDown: keepFocus,
+    onClick: (e: PressEvent) => {
+      e.stopPropagation();
+      if (Date.now() - lastMousePress < CLICK_AFTER_PRESS_MS) return;
+      action();
+    },
+  };
+}
+
 /** Desktop left panel: Favorites + one entry per provider. */
 export function ProviderList({
   entries,
@@ -58,8 +87,7 @@ export function ProviderList({
             type="button"
             role="option"
             aria-selected={selected}
-            onMouseDown={keepFocus}
-            onClick={() => onSelect(entry.key)}
+            {...pressProps(() => onSelect(entry.key))}
             className={clsx(
               'flex min-h-[34px] w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm focus:outline-none',
               selected ? 'bg-raised font-medium text-fg' : 'text-muted hover:bg-raised/60 hover:text-fg',
@@ -103,8 +131,7 @@ export function ProviderChips({
             type="button"
             role="tab"
             aria-selected={selected}
-            onMouseDown={keepFocus}
-            onClick={() => onSelect(entry.key)}
+            {...pressProps(() => onSelect(entry.key))}
             className={clsx(
               'flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs',
               selected ? 'border-accent/50 bg-accent/10 text-fg' : 'border-border text-muted',
@@ -198,16 +225,7 @@ export function ModelRow({
           aria-label={favorite ? `Unpin ${model.name} from favorites` : `Pin ${model.name} to favorites`}
           aria-pressed={favorite}
           tabIndex={-1}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-          }}
-          onMouseDown={keepFocus}
-          onClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            onToggleFavorite?.(model.id);
-          }}
+          {...pressProps(() => onToggleFavorite?.(model.id))}
           className={clsx(
             'flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-raised focus:outline-none',
             favorite ? 'text-warn' : 'text-faint hover:text-muted',
@@ -249,11 +267,10 @@ export function OlderVersionsRow({
       aria-expanded={expanded}
       aria-label={`Older versions (${count})`}
       data-active={active ? 'true' : undefined}
-      onMouseDown={keepFocus}
+      {...pressProps(onToggle)}
       onPointerMove={(e) => {
         if (e.pointerType === 'mouse' && !active) onHover?.();
       }}
-      onClick={onToggle}
       className={clsx(
         'flex min-h-[38px] w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 text-xs text-muted',
         active ? 'bg-accent/10 text-fg' : 'hover:bg-raised hover:text-fg',
