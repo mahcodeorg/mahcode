@@ -2,13 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { memoryStore } from '../store/servers';
 import { createFavoritesController, loadFavoriteCache, saveFavoriteCache, toggleFavoriteId } from './useFavoriteModels';
 
-function setup(api: { getFavoriteModels: () => Promise<string[]>; setFavoriteModels: (ids: string[]) => Promise<string[]> }, initial: string[] = []) {
+function setup(
+  api: { getFavoriteModels: () => Promise<string[]>; setFavoriteModels: (ids: string[]) => Promise<string[]> },
+  initial: string[] = [],
+  onSaveError?: (error: unknown) => void,
+) {
   const store = memoryStore();
   let ids = initial;
   const set = vi.fn((next: string[]) => {
     ids = next;
   });
-  const controller = createFavoritesController({ api, store, serverId: 's1', get: () => ids, set });
+  const controller = createFavoritesController({ api, store, serverId: 's1', get: () => ids, set, onSaveError });
   return { controller, store, set, ids: () => ids };
 }
 
@@ -42,10 +46,12 @@ describe('createFavoritesController', () => {
 
   it('reverts when saving fails', async () => {
     const api = { getFavoriteModels: vi.fn(), setFavoriteModels: vi.fn(async () => Promise.reject(new Error('offline'))) };
-    const { controller, ids, store } = setup(api, ['wirellm/smart']);
+    const onSaveError = vi.fn();
+    const { controller, ids, store } = setup(api, ['wirellm/smart'], onSaveError);
     await controller.toggle('wirellm/smart');
     expect(ids()).toEqual(['wirellm/smart']);
     expect(loadFavoriteCache(store, 's1')).toEqual(['wirellm/smart']);
+    expect(onSaveError).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes from the server and keeps the cache when the request fails', async () => {

@@ -2,6 +2,7 @@ import { createContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../api/http';
 import { baseModelId } from '../lib/modelProviders';
 import { browserStore, type KeyValueStore } from '../store/servers';
+import { toast } from '../components/ui/Toast';
 
 /** Favorite models as consumed by the model picker. */
 export interface FavoriteModels {
@@ -54,12 +55,15 @@ export function createFavoritesController({
   serverId,
   get,
   set,
+  onSaveError,
 }: {
   api: FavoritesApi;
   store: KeyValueStore | null;
   serverId: string;
   get: () => string[];
   set: (ids: string[]) => void;
+  /** Called when saving a toggle failed and it was reverted. */
+  onSaveError?: (error: unknown) => void;
 }) {
   let seq = 0;
   const apply = (ids: string[]) => {
@@ -87,8 +91,9 @@ export function createFavoritesController({
         (ids) => {
           if (ticket === seq) apply(ids);
         },
-        () => {
+        (error: unknown) => {
           if (ticket === seq) apply(previous);
+          onSaveError?.(error);
         },
       );
     },
@@ -111,6 +116,10 @@ export function useFavoriteModels(api: FavoritesApi, serverId: string): Favorite
         set: (next) => {
           idsRef.current = next;
           setIds(next);
+        },
+        onSaveError: (error) => {
+          const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
+          toast(`Couldn't save favorite models${detail}`, 'error');
         },
       }),
     [api, serverId],

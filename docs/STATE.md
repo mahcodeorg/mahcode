@@ -934,3 +934,8 @@ non-empty content. Not yet fixed.
 ## 2026-12-03 — Fix: model picker stars / provider list unclickable in the Mac app
 - WKWebView drops the first click while the picker's search field has focus. Model rows already selected on mouse press, but the favorite star, the provider list (incl. ★ Favorites), phone chips, "Older versions" and clear-search relied on `onClick`, so they did nothing in the Mac app. New `pressProps(action)` in `ModelPickerPanels.tsx` runs the action on primary mouse press and ignores the click a normal browser still fires (so toggles don't double-fire); touch/keyboard keep using click.
 - Gates: frontend `tsc -b` clean, vitest 762 passed.
+
+## 2026-12-03 — Fix: favorites (and memory settings) PUT blocked by CORS
+- Real cause of the dead star in the Mac app: the daemon's CORS preflight advertised `GET, POST, PATCH, DELETE, OPTIONS` — no `PUT`. The Mac app's UI runs on a non-daemon origin, so `PUT /api/models/favorites` (and `PUT /api/memory/settings`) failed preflight and the optimistic toggle silently reverted. `cors.rs` now allows `PUT`.
+- A failed favorites save now shows an error toast instead of silently flipping back (`onSaveError` on the favorites controller).
+- Gates: `cargo test --workspace` 2369 passed / 0 failed; clippy clean; `check-naming` clean; frontend `tsc -b` clean, vitest 762 passed. Needs a daemon restart to take effect.

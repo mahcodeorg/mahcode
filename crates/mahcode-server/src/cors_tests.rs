@@ -120,7 +120,7 @@ async fn preflight_from_allowlisted_origin_is_answered_without_credentials() {
     assert_eq!(headers.get(VARY).unwrap(), "Origin");
     assert_eq!(
         headers.get(ACCESS_CONTROL_ALLOW_METHODS).unwrap(),
-        "GET, POST, PATCH, DELETE, OPTIONS"
+        "GET, POST, PUT, PATCH, DELETE, OPTIONS"
     );
     assert_eq!(
         headers.get(ACCESS_CONTROL_ALLOW_HEADERS).unwrap(),
