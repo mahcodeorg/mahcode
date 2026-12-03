@@ -24,6 +24,7 @@ import { toast, Toaster } from '../ui/Toast';
 import { EmptyState } from './EmptyState';
 import { useWorkspaceCommands } from './useWorkspaceCommands';
 import { Sidebar } from './Sidebar';
+import { SidebarResizer, useSidebarWidth } from './SidebarResizer';
 import { ServerTabs } from './sidebar/ServerTabs';
 import { useServerTabs } from './useServerTabs';
 import type { RowHandlers } from './sidebar/rowHandlers';
@@ -111,6 +112,7 @@ function WorkspaceInner({
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const sidebarWidth = useSidebarWidth();
   const [creating, setCreating] = useState<null | 'session' | 'project'>(null);
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [connection, setConnection] = useState<ConnectionState>(socket.connectionState);
@@ -316,7 +318,13 @@ function WorkspaceInner({
   return (
     <div className="app-shell flex overflow-hidden">
       {/* Desktop sidebar */}
-      <aside className={clsx('hidden w-72 shrink-0 border-r border-border bg-surface lg:flex', collapsed && 'lg:hidden')}>{sidebar}</aside>
+      <aside
+        className={clsx('relative hidden shrink-0 border-r border-border bg-surface lg:flex', collapsed && 'lg:hidden')}
+        style={{ width: sidebarWidth.width }}
+      >
+        {sidebar}
+        <SidebarResizer width={sidebarWidth.width} onResize={sidebarWidth.setWidth} />
+      </aside>
 
       {/* Mobile drawer */}
       <div className={clsx('fixed inset-0 z-drawer lg:hidden', drawerOpen ? 'pointer-events-auto' : 'pointer-events-none')} aria-hidden={!drawerOpen}>
