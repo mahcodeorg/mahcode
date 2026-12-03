@@ -143,6 +143,7 @@ pub(crate) fn start_run(state: &AppState, automation: &AutomationRecord, trigger
                 model: automation.model.clone(),
                 ttl_seconds: automation.session_ttl_seconds,
                 automation_id: Some(&automation.id),
+                owner_session_id: None,
             })
         });
     let session = match session {

@@ -122,4 +122,25 @@ describe('OverviewCard', () => {
     expect(html).toContain('aria-label="Jump to App.tsx in chat"');
     expect(html).toContain('README.md');
   });
+
+  it('renders Sessions section for attached sessions and omits it when empty', () => {
+    expect(render(data())).not.toContain('aria-label="Attached sessions"');
+
+    const html = render(
+      data({
+        attachedSessions: [
+          { id: 'a1', title: 'Build API', agent: 'Code', state: 'idle', model: 'gemini-4-hydrogen', createdAt: '2026-01-01T00:00:00Z' },
+          { id: 'a2', title: 'Write tests', agent: 'Code', state: 'running', model: 'claude-sonnet-4', createdAt: '2026-01-01T00:01:00Z' },
+        ],
+      }),
+    );
+    expect(html).toContain('Sessions');
+    expect(html).toContain('aria-label="Attached sessions"');
+    expect(html).toContain('Build API');
+    expect(html).toContain('Write tests');
+    expect(html).toContain('gemini-4-hydrogen');
+    expect(html).toContain('claude-sonnet-4');
+    expect(html).toContain('bg-accent');
+    expect(html).toContain('bg-faint');
+  });
 });

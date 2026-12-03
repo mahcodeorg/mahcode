@@ -6,7 +6,7 @@ import type { ConnectionState } from '../../api/ws';
 import { copyText } from '../../lib/clipboard';
 import { loadFeatures } from '../../lib/features';
 import { projectSessionStats } from '../../session/projectActions';
-import { buildSidebarModel, type SidebarFilter } from '../../session/sidebarModel';
+import { buildSidebarModel, isAttachedSession, type SidebarFilter } from '../../session/sidebarModel';
 import type { AuthView } from '../../session/useAuthState';
 import { authStatusText } from '../servers/AuthNotice';
 import { browserStore, type ServerConfig } from '../../store/servers';
@@ -109,11 +109,12 @@ export function Sidebar({
   };
 
   const { activeCount, unreadCount, projectBadges } = useMemo(() => {
+    const sessionIds = new Set(sessions.map((s) => s.id));
     let active = 0;
     let unread = 0;
     const badges = new Map<string, { running: number; unread: number }>();
     for (const s of sessions) {
-      if (s.parent_session_id || s.archived_at) continue;
+      if (s.parent_session_id || isAttachedSession(s, sessionIds) || s.archived_at) continue;
       const isRun = s.status === 'running';
       const isUnr = handlers.isUnread(s);
       if (isRun) active += 1;

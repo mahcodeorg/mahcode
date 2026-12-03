@@ -15,6 +15,7 @@ pub(crate) struct NewSession<'a> {
     pub model: Option<String>,
     pub ttl_seconds: Option<i64>,
     pub automation_id: Option<&'a str>,
+    pub owner_session_id: Option<SessionId>,
 }
 
 /// Insert an idle top-level session, store its model/TTL/automation tags and
@@ -35,6 +36,9 @@ pub(crate) fn create_session_in_project(
     }
     if let Some(automation_id) = spec.automation_id {
         state.db.set_session_automation(&session.id, automation_id)?;
+    }
+    if let Some(owner_session_id) = spec.owner_session_id.as_ref() {
+        state.db.set_session_owner(&session.id, Some(owner_session_id))?;
     }
     let record = state
         .db

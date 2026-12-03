@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { ApiClient } from '../../../api/http';
 import type { TranscriptItem } from '../../../session/state';
 import {
+  attachedSessionEntries,
   CARD_WIDTH,
   mcpRow,
   overviewMode,
@@ -19,7 +20,7 @@ import { Popover } from '../../ui/Popover';
 import { Spinner } from '../../ui/primitives';
 import type { ChildRef } from '../tools/subagent';
 import { OverviewCard, type OverviewData } from './OverviewCard';
-import type { BackgroundProcess } from '../../../api/types';
+import type { BackgroundProcess, SessionRecord } from '../../../api/types';
 
 function storage(): Storage | null {
   try {
@@ -66,6 +67,8 @@ export function useSessionOverview({
   items,
   columnRef,
   onOpenChild,
+  attachedSessions,
+  onOpenAttachedSession,
   processes,
   onOpenProcess,
   quota,
@@ -76,6 +79,9 @@ export function useSessionOverview({
   items: TranscriptItem[];
   columnRef: RefObject<HTMLElement>;
   onOpenChild: (ref: ChildRef) => void;
+  /** Full session list (or attached subset) to derive attached sessions owned by `sessionId`. */
+  attachedSessions?: readonly SessionRecord[];
+  onOpenAttachedSession?: (sessionId: string) => void;
   /** Background processes of the session (`useSessionProcesses`). */
   processes?: { list: BackgroundProcess[]; tails: Record<string, string> };
   onOpenProcess?: (processId: string) => void;
@@ -93,6 +99,10 @@ export function useSessionOverview({
   const changes = useMemo(() => sessionChanges(items), [items]);
   const fileChanges = useMemo(() => sessionFileChanges(items), [items]);
   const subagents = useMemo(() => subagentEntries(items), [items]);
+  const attached = useMemo(
+    () => (attachedSessions ? attachedSessionEntries(attachedSessions, sessionId) : []),
+    [attachedSessions, sessionId],
+  );
   const openProcess = useCallback(
     (id: string) => {
       setPopoverOpen(false);
@@ -100,15 +110,26 @@ export function useSessionOverview({
     },
     [onOpenProcess],
   );
+  const openAttached = useCallback(
+    (id: string) => {
+      setPopoverOpen(false);
+      onOpenAttachedSession?.(id);
+    },
+    [onOpenAttachedSession],
+  );
   const data: OverviewData = {
     changes,
     fileChanges,
     subagents,
+    attachedSessions: attached,
     mcp,
     quota,
     processes: processes && onOpenProcess ? { list: processes.list, tails: processes.tails, onOpen: openProcess } : undefined,
   };
-  const running = subagents.some((s) => s.state === 'running') || (processes?.list ?? []).some((p) => p.status === 'running');
+  const running =
+    subagents.some((s) => s.state === 'running') ||
+    attached.some((s) => s.state === 'running') ||
+    (processes?.list ?? []).some((p) => p.status === 'running');
   const mcpFailed = (mcp.data ?? []).some((s) => mcpRow(s).kind === 'failed');
 
   const setCollapsedPersist = useCallback((next: boolean) => {
@@ -152,7 +173,7 @@ export function useSessionOverview({
           </button>
         ) : (
           <div className="pointer-events-auto flex max-h-full min-h-0 w-full flex-col">
-            <OverviewCard data={data} mode="floating" onJumpToChange={jump} onOpenChild={openChild} onCollapse={() => setCollapsedPersist(true)} />
+            <OverviewCard data={data} mode="floating" onJumpToChange={jump} onOpenChild={openChild} onOpenAttachedSession={openAttached} onCollapse={() => setCollapsedPersist(true)} />
           </div>
         )}
       </div>
@@ -182,7 +203,7 @@ export function useSessionOverview({
         </button>
         {popoverOpen && (
           <Popover anchorRef={buttonRef} onClose={() => setPopoverOpen(false)} side="down" align="end" width={CARD_WIDTH + 16} maxHeight={560} label="Session overview">
-            <OverviewCard data={data} mode="popover" onJumpToChange={jump} onOpenChild={openChild} />
+            <OverviewCard data={data} mode="popover" onJumpToChange={jump} onOpenChild={openChild} onOpenAttachedSession={openAttached} />
           </Popover>
         )}
       </>

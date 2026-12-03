@@ -122,6 +122,19 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
             [],
         )?;
     }
+    // TRANSITIONAL: attach external-CLI-created sessions to their creating
+    // session (`owner_session_id`) for UI grouping without making them
+    // subagent children.
+    if !session_column_exists(conn, "owner_session_id")? {
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN owner_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL",
+            [],
+        )?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sessions_owner ON sessions(owner_session_id)",
+        [],
+    )?;
     let missing_session_ids = {
         let mut statement =
             conn.prepare("SELECT id FROM sessions WHERE inference_session_id IS NULL")?;

@@ -52,7 +52,7 @@ impl Database {
     pub fn get_session(&self, id: &SessionId) -> Result<Option<SessionRecord>, ServerError> {
         let conn = self.lock();
         match conn.query_row(
-            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir, last_engine, migration_strategy, migration_summary_model
+            "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir, last_engine, migration_strategy, migration_summary_model, owner_session_id
              FROM sessions WHERE id = ?1",
             params![id.0],
             session_from_row,
@@ -74,7 +74,7 @@ impl Database {
         let rows: Vec<SessionRecord> = match project_id {
             Some(pid) => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir, last_engine, migration_strategy, migration_summary_model
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir, last_engine, migration_strategy, migration_summary_model, owner_session_id
                      FROM sessions WHERE project_id = ?1 ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![pid], session_from_row)?
@@ -82,7 +82,7 @@ impl Database {
             }
             None => {
                 let mut stmt = conn.prepare(
-                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir, last_engine, migration_strategy, migration_summary_model
+                    "SELECT id, project_id, parent_session_id, agent, title, status, selected_model, model_selected_at, last_outcome, inference_session_id, created_at, updated_at, status_changed_at, pinned_at, archived_at, ttl_seconds, automation_id, external_model, external_synced_at, working_dir, last_engine, migration_strategy, migration_summary_model, owner_session_id
                      FROM sessions ORDER BY created_at ASC, rowid ASC",
                 )?;
                 stmt.query_map(params![], session_from_row)?
@@ -140,7 +140,7 @@ impl Database {
             "SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
                     s.selected_model, s.model_selected_at, s.last_outcome, s.inference_session_id,
                     s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id,
-                    s.external_model, s.external_synced_at, s.working_dir, s.last_engine, s.migration_strategy, s.migration_summary_model
+                    s.external_model, s.external_synced_at, s.working_dir, s.last_engine, s.migration_strategy, s.migration_summary_model, s.owner_session_id
              FROM sessions s JOIN projects p ON p.id = s.project_id
              WHERE (?1 IS NULL OR instr(lower(s.id), ?1) > 0 OR instr(lower(coalesce(s.title, '')), ?1) > 0 OR instr(lower(p.path), ?1) > 0)
                AND (?2 IS NULL OR instr(lower(p.path), ?2) > 0)
@@ -171,7 +171,7 @@ impl Database {
              SELECT s.id, s.project_id, s.parent_session_id, s.agent, s.title, s.status,
                     s.selected_model, s.model_selected_at, s.last_outcome, s.inference_session_id,
                     s.created_at, s.updated_at, s.status_changed_at, s.pinned_at, s.archived_at, s.ttl_seconds, s.automation_id,
-                    s.external_model, s.external_synced_at, s.working_dir, s.last_engine, s.migration_strategy, s.migration_summary_model
+                    s.external_model, s.external_synced_at, s.working_dir, s.last_engine, s.migration_strategy, s.migration_summary_model, s.owner_session_id
              FROM sessions s JOIN tree ON tree.id = s.id ORDER BY tree.depth, s.id",
         )?;
         let rows = statement.query_map(params![root.0], session_from_row)?;
@@ -372,6 +372,40 @@ impl Database {
             return Err(ServerError::NotFoundSession(id.to_string()));
         }
         Ok(())
+    }
+
+    /// Attach or detach a session from an owning session for UI grouping.
+    pub fn set_session_owner(
+        &self,
+        id: &SessionId,
+        owner: Option<&SessionId>,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        let changed = conn.execute(
+            "UPDATE sessions SET owner_session_id = ?1 WHERE id = ?2",
+            params![owner.map(|o| o.0), id.0],
+        )?;
+        if changed == 0 {
+            return Err(ServerError::NotFoundSession(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Return the most recent unanswered interactive question for a session.
+    pub fn pending_question_call(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<ToolCallRecord>, ServerError> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at
+             FROM tool_calls WHERE session_id = ?1 AND tool_name = 'question' AND result IS NULL
+             ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            params![session_id.0],
+            tool_call_from_row,
+        )
+        .optional()
+        .map_err(Into::into)
     }
 
     /// Return `true` if the session has at least one persisted message.

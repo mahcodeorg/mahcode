@@ -382,6 +382,18 @@ function WorkspaceInner({
                   }
                 : null
             }
+            attachedSessions={data.sessions}
+            ownerSession={(() => {
+              const owner = active?.owner_session_id
+                ? data.sessions.find((s) => s.id === active.owner_session_id)
+                : null;
+              return owner
+                ? {
+                    title: owner.title?.trim() || owner.agent || 'owner session',
+                    onOpen: () => select(owner.id),
+                  }
+                : null;
+            })()}
             onDeleted={(id) => {
               data.removeSession(id);
               select(null);

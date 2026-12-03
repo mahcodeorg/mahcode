@@ -136,4 +136,18 @@ describe('buildSidebarModel', () => {
     });
     expect(search).toEqual({ kind: 'search', results: [{ session: unread, projectName: 'alpha' }] });
   });
+
+  it('hides attached sessions when their owner exists and shows them when owner is missing', () => {
+    const owner = session('a', 1);
+    const attached = session('a', 2, { owner_session_id: owner.id, pinned_at: '2026-11-02T00:00:00Z' });
+    const orphanAttached = session('b', 3, { owner_session_id: 'missing-owner' });
+
+    const withOwner = tree(buildSidebarModel({ sessions: [owner, attached, orphanAttached], projects }));
+    expect(withOwner.pinned).toEqual([]);
+    expect(withOwner.groups.find((g) => g.project.id === 'a')?.visible.map((s) => s.id)).toEqual([owner.id]);
+    expect(withOwner.groups.find((g) => g.project.id === 'b')?.visible.map((s) => s.id)).toEqual([orphanAttached.id]);
+
+    const withoutOwner = tree(buildSidebarModel({ sessions: [attached], projects }));
+    expect(withoutOwner.pinned.map((e) => e.session.id)).toEqual([attached.id]);
+  });
 });

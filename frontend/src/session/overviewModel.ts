@@ -1,8 +1,9 @@
 // Pure view-model for the session Overview card: MCP server status rows,
 // session edit totals, subagent entries, layout mode and collapse persistence.
 
-import type { McpServerStatus } from '../api/types';
+import type { McpServerStatus, SessionRecord, SessionStatus } from '../api/types';
 import type { DiffStats } from '../lib/diff';
+import { cleanModelName, parseModelEffort } from '../lib/models';
 import { canonicalTool } from '../components/session/tools/canonical';
 import { toolDiffFor, type FileDiffModel, type ToolDiff } from '../components/session/tools/fileChanges';
 import { childRefFor, subagentLabel, subagentState, type ChildRef } from '../components/session/tools/subagent';
@@ -188,6 +189,56 @@ export function subagentEntries(items: TranscriptItem[]): SubagentEntry[] {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Attached sessions
+// ---------------------------------------------------------------------------
+
+export type AttachedSessionState = 'running' | 'idle' | 'failed' | 'completed';
+
+export interface AttachedSessionEntry {
+  id: string;
+  title: string;
+  agent: string;
+  state: AttachedSessionState;
+  model: string | null;
+  createdAt: string;
+}
+
+function attachedSessionState(status: SessionStatus): AttachedSessionState {
+  if (status === 'running') return 'running';
+  if (status === 'faulted') return 'failed';
+  if (status === 'completed') return 'completed';
+  return 'idle';
+}
+
+/** Short display label for a session's `selected_model`. */
+export function shortModelLabel(selectedModel: string | null | undefined): string | null {
+  if (!selectedModel) return null;
+  const { baseId } = parseModelEffort(selectedModel);
+  const base = baseId || selectedModel;
+  return cleanModelName(base.split('/').slice(1).join('/') || base);
+}
+
+/** Attached sessions owned by `ownerId` (excluding archived), in created order (oldest first). */
+export function attachedSessionEntries(sessions: readonly SessionRecord[], ownerId: string): AttachedSessionEntry[] {
+  const owned = sessions.filter((s) => s.owner_session_id === ownerId && !s.archived_at);
+  owned.sort((a, b) => {
+    const ta = Date.parse(a.created_at);
+    const tb = Date.parse(b.created_at);
+    const na = Number.isNaN(ta) ? 0 : ta;
+    const nb = Number.isNaN(tb) ? 0 : tb;
+    return na - nb;
+  });
+  return owned.map((s) => ({
+    id: s.id,
+    title: s.title?.trim() || s.agent || 'Untitled session',
+    agent: s.agent,
+    state: attachedSessionState(s.status),
+    model: shortModelLabel(s.selected_model),
+    createdAt: s.created_at,
+  }));
 }
 
 // ---------------------------------------------------------------------------

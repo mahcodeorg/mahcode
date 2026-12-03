@@ -9,6 +9,7 @@
 
 import { ApiError } from '../api/errors';
 import type { ProjectRecord, SessionRecord } from '../api/types';
+import { isAttachedSession } from './sidebarModel';
 
 export interface ProjectSessionStats {
   /** Top-level sessions (subagent children are counted with their parent). */
@@ -18,11 +19,12 @@ export interface ProjectSessionStats {
 }
 
 export function projectSessionStats(sessions: readonly SessionRecord[], projectId: string): ProjectSessionStats {
+  const sessionIds = new Set(sessions.map((s) => s.id));
   let count = 0;
   let running = 0;
   for (const session of sessions) {
     if (session.project_id !== projectId) continue;
-    if (!session.parent_session_id) count += 1;
+    if (!session.parent_session_id && !isAttachedSession(session, sessionIds)) count += 1;
     if (session.status === 'running') running += 1;
   }
   return { sessions: count, running };

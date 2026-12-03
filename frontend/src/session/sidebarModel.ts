@@ -57,6 +57,11 @@ const time = (iso: string | null | undefined): number => {
 export const isPinned = (s: SessionRecord): boolean => !!s.pinned_at;
 export const isArchived = (s: SessionRecord): boolean => !!s.archived_at;
 
+/** True when `session` is attached to an owner session that is present in `sessionIds`. */
+export function isAttachedSession(session: Pick<SessionRecord, 'owner_session_id'>, sessionIds: ReadonlySet<string>): boolean {
+  return Boolean(session.owner_session_id && sessionIds.has(session.owner_session_id));
+}
+
 const byRecency = (a: SessionRecord, b: SessionRecord) => time(b.updated_at) - time(a.updated_at);
 
 function placeholderProject(id: string): ProjectRecord {
@@ -72,7 +77,8 @@ export function buildSidebarModel(input: SidebarModelInput): SidebarModel {
     if (filter === 'unread') return isUnread?.(s) ?? false;
     return true;
   };
-  const roots = input.sessions.filter((s) => !s.parent_session_id && matchesFilter(s));
+  const sessionIds = new Set(input.sessions.map((s) => s.id));
+  const roots = input.sessions.filter((s) => !s.parent_session_id && !isAttachedSession(s, sessionIds) && matchesFilter(s));
   const entry = (session: SessionRecord): SidebarEntry => ({ session, projectName: nameOf(session.project_id) });
 
   const term = (input.query ?? '').trim().toLowerCase();

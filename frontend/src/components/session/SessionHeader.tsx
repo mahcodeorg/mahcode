@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { CalendarClock, Folder, Menu, PanelLeftOpen, Square, Terminal } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Folder, Menu, PanelLeftOpen, Square, Terminal } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ConnectionState } from '../../api/ws';
 import { formatDuration } from '../../lib/format';
@@ -8,6 +8,11 @@ import { IconButton } from '../ui/primitives';
 
 export interface AutomationLink {
   name: string;
+  onOpen: () => void;
+}
+
+export interface OwnerSessionLink {
+  title: string;
   onOpen: () => void;
 }
 
@@ -42,6 +47,7 @@ export function SessionHeader({
   onOpenMenu,
   onExpandSidebar,
   automation,
+  ownerSession,
   agent,
   terminalOpen,
   terminalCount = 0,
@@ -65,6 +71,8 @@ export function SessionHeader({
   onExpandSidebar?: () => void;
   /** Set for sessions created by an automation run: "Run of <name>", links back. */
   automation?: AutomationLink | null;
+  /** Set for attached sessions whose owner session is known: "Back to <title>", links back. */
+  ownerSession?: OwnerSessionLink | null;
   terminalOpen?: boolean;
   terminalCount?: number;
   onToggleTerminal?: () => void;
@@ -104,6 +112,17 @@ export function SessionHeader({
               >
                 <CalendarClock className="h-3 w-3 shrink-0" aria-hidden />
                 <span className="truncate">Run of {automation.name}</span>
+              </button>
+            )}
+            {ownerSession && (
+              <button
+                type="button"
+                onClick={ownerSession.onOpen}
+                className="inline-flex min-w-0 items-center gap-1 rounded px-1 text-muted hover:bg-raised hover:text-fg"
+                title={`Back to ${ownerSession.title}`}
+              >
+                <ArrowLeft className="h-3 w-3 shrink-0" aria-hidden />
+                <span className="truncate">Back to {ownerSession.title}</span>
               </button>
             )}
           </div>

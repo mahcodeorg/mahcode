@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { McpServerStatus } from '../api/types';
+import type { McpServerStatus, SessionRecord } from '../api/types';
 import {
+  attachedSessionEntries,
   CARD_WIDTH,
   COLLAPSE_KEY,
   mcpListView,
@@ -211,5 +212,37 @@ describe('skipped servers', () => {
     const row = mcpRow({ name: 'local-mahcode', source: 'claude user', status: 'skipped: points at this mahcode daemon' });
     expect(row.kind).toBe('disabled');
     expect(row.meta).toBe('this daemon');
+  });
+});
+
+describe('attachedSessionEntries', () => {
+  const make = (id: string, over: Partial<SessionRecord> = {}): SessionRecord => ({
+    id,
+    project_id: 'p1',
+    parent_session_id: null,
+    owner_session_id: 'owner-1',
+    agent: 'Code',
+    title: `Task ${id}`,
+    status: 'idle',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...over,
+  });
+
+  it('filters by ownerId, excludes archived, and orders oldest first', () => {
+    const sessions = [
+      make('newer', { created_at: '2026-01-01T00:05:00Z', status: 'running', selected_model: 'antigravity/gemini-4-hydrogen-medium' }),
+      make('older', { created_at: '2026-01-01T00:01:00Z', title: null, agent: 'Reviewer', status: 'faulted' }),
+      make('done', { created_at: '2026-01-01T00:03:00Z', status: 'completed', selected_model: 'claude-code/claude-sonnet-4' }),
+      make('archived', { archived_at: '2026-01-02T00:00:00Z' }),
+      make('other-owner', { owner_session_id: 'owner-2' }),
+      make('unattached', { owner_session_id: undefined }),
+    ];
+
+    expect(attachedSessionEntries(sessions, 'owner-1')).toEqual([
+      { id: 'older', title: 'Reviewer', agent: 'Reviewer', state: 'failed', model: null, createdAt: '2026-01-01T00:01:00Z' },
+      { id: 'done', title: 'Task done', agent: 'Code', state: 'completed', model: 'claude-sonnet-4', createdAt: '2026-01-01T00:03:00Z' },
+      { id: 'newer', title: 'Task newer', agent: 'Code', state: 'running', model: 'gemini-4-hydrogen', createdAt: '2026-01-01T00:05:00Z' },
+    ]);
   });
 });

@@ -198,6 +198,7 @@ fn finalize_handoff(
                 model: prepared.source_record.selected_model.clone(),
                 ttl_seconds: None,
                 automation_id: None,
+                owner_session_id: None,
             },
         )?;
 

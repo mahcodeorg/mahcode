@@ -828,6 +828,7 @@ fn _record_type_guard() {
         last_engine: None,
         migration_strategy: None,
         migration_summary_model: None,
+        owner_session_id: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),

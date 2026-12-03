@@ -25,6 +25,8 @@ pub fn tools_catalog() -> Vec<Value> {
                     "subagents_only": { "type": "boolean", "description": "Filter strictly to child subagent sessions (defaults to false)." },
                     "parent_only": { "type": "boolean", "description": "Filter strictly to top-level/main chat sessions without parent_session_id (defaults to false)." },
                     "parent_session_id": { "type": "string", "description": "Filter to subagents belonging to a specific parent session UUID." },
+                    "include_attached": { "type": "boolean", "description": "Include sessions attached to an owner session via owner_session_id (defaults to true)." },
+                    "owner_session_id": { "type": "string", "description": "Filter to sessions attached to a specific owner session UUID." },
                     "order_by": { "type": "string", "enum": ["created_at", "updated_at", "title"], "description": "Sort field (defaults to created_at)." },
                     "ascending": { "type": "boolean", "description": "Sort ascending (true) or descending (false, defaults to false)." },
                     "limit": { "type": "number", "description": "Maximum number of sessions to return (defaults to 20, max 100)." },
@@ -63,6 +65,7 @@ pub fn tools_catalog() -> Vec<Value> {
                     "title": { "type": "string", "description": "Optional title for the session." },
                     "model": { "type": "string", "description": "Optional model override (e.g. opencode-go/claude-haiku-5-5, wirellm/main)." },
                     "agent": { "type": "string", "description": "Agent profile to use (defaults to Code)." },
+                    "parent_session_id": { "type": "string", "description": "Optional: your own mahcode session id (the 'mahcode session id' from your instructions). Attaches the new session to that session: it is hidden from the main session list and shown in that session's overview, where the user can open it. The new session stays a normal session you can message, wait for and give a TTL." },
                     "ttl_seconds": crate::session_ttl::create_session_ttl_schema(),
                     "browser": crate::browser_pin::create_session_browser_schema()
                 },
@@ -159,6 +162,11 @@ pub fn handle_search_sessions(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let parent_session_id = arguments.get("parent_session_id").and_then(Value::as_str);
+    let include_attached = arguments
+        .get("include_attached")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let owner_session_id = arguments.get("owner_session_id").and_then(Value::as_str);
     let order_by = arguments.get("order_by").and_then(Value::as_str);
     let ascending = arguments.get("ascending").and_then(Value::as_bool).unwrap_or(false);
     let limit = arguments
@@ -191,6 +199,18 @@ pub fn handle_search_sessions(
                 .as_ref()
                 .is_some_and(|pid| pid.to_string() == target_parent);
             if !matches_parent {
+                continue;
+            }
+        }
+        if !include_attached && s.owner_session_id.is_some() {
+            continue;
+        }
+        if let Some(target_owner) = owner_session_id {
+            let matches_owner = s
+                .owner_session_id
+                .as_ref()
+                .is_some_and(|oid| oid.to_string() == target_owner);
+            if !matches_owner {
                 continue;
             }
         }
@@ -377,6 +397,37 @@ pub async fn handle_create_session(
 ) -> Result<Value, MethodError> {
     let ttl_seconds = crate::session_ttl::parse_ttl(arguments.get("ttl_seconds"))
         .map_err(|e| (ERR_INVALID_PARAMS, e, None))?;
+    let owner_session_id = match arguments.get("parent_session_id") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let raw = value.as_str().ok_or_else(|| {
+                (
+                    ERR_INVALID_PARAMS,
+                    "parent_session_id must be a UUID string".to_string(),
+                    None,
+                )
+            })?;
+            let uuid = Uuid::parse_str(raw.trim()).map_err(|_| {
+                (
+                    ERR_INVALID_PARAMS,
+                    "invalid parent_session_id UUID".to_string(),
+                    None,
+                )
+            })?;
+            let owner_id = SessionId(uuid);
+            match state.db.get_session(&owner_id) {
+                Ok(Some(_)) => Some(owner_id),
+                Ok(None) => {
+                    return Err((
+                        ERR_INVALID_PARAMS,
+                        "parent session not found".to_string(),
+                        None,
+                    ));
+                }
+                Err(e) => return Err((ERR_INTERNAL_ERROR, format!("database error: {e}"), None)),
+            }
+        }
+    };
     let validated_browser = match arguments.get("browser") {
         None | Some(Value::Null) => None,
         Some(value) => {
@@ -432,6 +483,7 @@ pub async fn handle_create_session(
             model: arguments.get("model").and_then(Value::as_str).map(str::to_string),
             ttl_seconds,
             automation_id: None,
+            owner_session_id,
         },
     )
     .map_err(|e| (ERR_INTERNAL_ERROR, format!("failed to create session: {e}"), None))?;

@@ -125,7 +125,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     working_dir TEXT,
     last_engine TEXT,
     migration_strategy TEXT,
-    migration_summary_model TEXT
+    migration_summary_model TEXT,
+    owner_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -287,6 +288,9 @@ pub struct SessionRecord {
     /// Per-session summarizing model override for `Summarize` migrations.
     #[serde(default)]
     pub migration_summary_model: Option<String>,
+    /// Creating session that this session is attached to for UI grouping.
+    #[serde(default)]
+    pub owner_session_id: Option<SessionId>,
 }
 
 /// A persisted message record.
@@ -452,6 +456,7 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         last_engine: row.get(20)?,
         migration_strategy: row.get(21)?,
         migration_summary_model: row.get(22)?,
+        owner_session_id: row.get::<_, Option<Uuid>>(23)?.map(SessionId),
     })
 }
 
@@ -979,22 +984,5 @@ impl Database {
         let rows = stmt.query_map(params![session_id.0], tool_call_from_row)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
-    }
-
-    /// Return the most recent unanswered interactive question for a session.
-    pub fn pending_question_call(
-        &self,
-        session_id: &SessionId,
-    ) -> Result<Option<ToolCallRecord>, ServerError> {
-        let conn = self.lock();
-        conn.query_row(
-            "SELECT id, session_id, message_id, tool_name, arguments, result, is_error, duration_ms, created_at
-             FROM tool_calls WHERE session_id = ?1 AND tool_name = 'question' AND result IS NULL
-             ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            params![session_id.0],
-            tool_call_from_row,
-        )
-        .optional()
-        .map_err(Into::into)
     }
 }

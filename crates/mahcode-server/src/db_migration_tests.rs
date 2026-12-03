@@ -408,3 +408,69 @@ fn opening_legacy_database_renames_opencode_session_id_column() {
         "the stored identity must survive the column rename"
     );
 }
+
+#[test]
+fn legacy_database_adds_owner_session_id_and_deletes_owner_cleanly() {
+    let temp_dir = tempdir().expect("temporary directory is created");
+    let path = temp_dir.path().join("legacy-owner.sqlite");
+    let conn = rusqlite::Connection::open(&path).expect("legacy database opens");
+    conn.execute_batch(
+        "CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE sessions (
+             id TEXT PRIMARY KEY,
+             project_id TEXT NOT NULL,
+             parent_session_id TEXT,
+             agent TEXT NOT NULL,
+             title TEXT,
+             status TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )
+    .expect("legacy schema is created");
+    let owner_id = SessionId::new();
+    let attached_id = SessionId::new();
+    conn.execute(
+        "INSERT INTO projects (id, path, name, created_at) VALUES ('p', '/tmp/owner', 'owner', 1)",
+        [],
+    )
+    .unwrap();
+    for id in [owner_id, attached_id] {
+        conn.execute(
+            "INSERT INTO sessions (id, project_id, agent, status, created_at, updated_at)
+             VALUES (?1, 'p', 'Code', 'idle', 1, 1)",
+            params![id.0],
+        )
+        .unwrap();
+    }
+    drop(conn);
+
+    let db = Database::open(&path).expect("legacy database migrates");
+    let has_index: bool = db
+        .conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_owner')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(has_index, "idx_sessions_owner index must be created");
+
+    db.set_session_owner(&attached_id, Some(&owner_id)).unwrap();
+    assert_eq!(
+        db.get_session(&attached_id).unwrap().unwrap().owner_session_id,
+        Some(owner_id)
+    );
+
+    db.delete_session(&owner_id).unwrap();
+    let attached = db
+        .get_session(&attached_id)
+        .unwrap()
+        .expect("attached session must survive owner deletion");
+    assert_eq!(
+        attached.owner_session_id, None,
+        "deleting owner must clear owner_session_id via ON DELETE SET NULL"
+    );
+}

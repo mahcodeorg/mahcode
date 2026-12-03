@@ -793,6 +793,7 @@ pub fn read_antigravity_subagent_session_from_path(
         last_engine: None,
         migration_strategy: None,
         migration_summary_model: None,
+        owner_session_id: None,
     })
 }
 

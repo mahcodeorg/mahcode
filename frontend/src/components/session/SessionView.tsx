@@ -26,7 +26,7 @@ import { MigrationBanner } from './MigrationBanner';
 import { ModelPicker } from './ModelPicker';
 import { ReasoningPicker } from './ReasoningPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
-import { SessionHeader, type AutomationLink } from './SessionHeader';
+import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
 import { TelemetryChip } from './TelemetryChip';
 import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import { useSessionOverview } from './overview/SessionOverview';
@@ -80,6 +80,8 @@ export function SessionView({
   commands,
   onDeleted,
   automation,
+  ownerSession,
+  attachedSessions,
 }: {
   api: ApiClient;
   socket: MahcodeSocket;
@@ -103,6 +105,10 @@ export function SessionView({
   onDeleted?: (id: string) => void;
   /** Link back to the automation whose run created this session. */
   automation?: AutomationLink | null;
+  /** Link back to the owner session when this session is attached. */
+  ownerSession?: OwnerSessionLink | null;
+  /** Session list (or attached subset) for the Overview card's Sessions section. */
+  attachedSessions?: readonly SessionRecord[];
 }) {
   // Registered before useSession subscribes so the post-subscribe status events are seen.
   const live = useSessionTelemetry(socket, sessionId);
@@ -231,6 +237,8 @@ export function SessionView({
     items: state.items,
     columnRef,
     onOpenChild: openFromMain,
+    attachedSessions,
+    onOpenAttachedSession: onSelectSession,
     processes,
     onOpenProcess: setOpenProcessId,
     quota: quotaData,
@@ -407,6 +415,7 @@ export function SessionView({
         onOpenMenu={onOpenMenu}
         onExpandSidebar={onExpandSidebar}
         automation={automation}
+        ownerSession={ownerSession}
         terminalOpen={terminals.overlayOpen}
         terminalCount={terminals.terminals.length}
         onToggleTerminal={projectId ? terminals.toggleOverlay : undefined}

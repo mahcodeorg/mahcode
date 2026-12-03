@@ -46,6 +46,8 @@ export interface SessionRecord {
   id: Uuid;
   project_id: string;
   parent_session_id: Uuid | null;
+  /** Session that owns/attached this session; absent on older daemons. */
+  owner_session_id?: Uuid | null;
   agent: string;
   title: string | null;
   status: SessionStatus;

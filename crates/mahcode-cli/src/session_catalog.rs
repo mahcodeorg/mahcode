@@ -35,7 +35,11 @@ pub(super) async fn load(
         .collect();
     let mut top_level: Vec<_> = sessions
         .into_iter()
-        .filter(|session| session.parent_session_id.is_none() && session.archived_at.is_none())
+        .filter(|session| {
+            session.parent_session_id.is_none()
+                && session.owner_session_id.is_none()
+                && session.archived_at.is_none()
+        })
         .collect();
     top_level.sort_by_key(|left| std::cmp::Reverse(left.updated_at));
     Ok(top_level

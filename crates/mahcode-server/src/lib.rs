@@ -95,6 +95,8 @@ pub mod error;
 pub mod mcp;
 pub mod mcp_client;
 pub mod mcp_tools;
+#[cfg(test)]
+mod mcp_tools_tests;
 mod mcp_send_message;
 pub mod mcp_stream;
 pub mod mcp_relay_tools;

@@ -1,8 +1,8 @@
 import { clsx } from 'clsx';
-import { ArrowUpRight, Bot, ChevronDown, ChevronsDownUp, FileCode2, FileDiff, MoreVertical, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Bot, ChevronDown, ChevronsDownUp, FileCode2, FileDiff, MessageSquare, MoreVertical, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { AntigravityQuotaSnapshot } from '../../../api/types';
-import type { FileChangeEntry, SessionChanges, SubagentEntry } from '../../../session/overviewModel';
+import type { AttachedSessionEntry, AttachedSessionState, FileChangeEntry, SessionChanges, SubagentEntry } from '../../../session/overviewModel';
 import type { QuotaProvider } from '../../../session/quotaModel';
 import type { SessionMcp } from '../../../session/useSessionMcp';
 import { Menu, MenuItem } from '../../ui/Menu';
@@ -21,6 +21,8 @@ export interface OverviewData {
   changes: SessionChanges;
   fileChanges?: FileChangeEntry[];
   subagents: SubagentEntry[];
+  /** Attached sessions owned by this session; the section hides when empty. */
+  attachedSessions?: AttachedSessionEntry[];
   mcp: SessionMcp;
   /** Quota state from `useQuota`; null when polling is disabled. */
   quota?: { provider?: QuotaProvider; snapshot: AntigravityQuotaSnapshot | null; stale: boolean } | null;
@@ -164,8 +166,70 @@ function SubagentList({ entries, onOpen }: { entries: SubagentEntry[]; onOpen: (
   );
 }
 
+const ATTACHED_STATUS_TEXT: Record<AttachedSessionState, string> = {
+  running: 'Running',
+  idle: 'Idle',
+  failed: 'Failed',
+  completed: 'Completed',
+};
+
+function AttachedSessionDot({ state }: { state: AttachedSessionState }) {
+  if (state === 'running') return <span className="pulse-dot h-2 w-2 rounded-full bg-accent" aria-label="running" />;
+  if (state === 'failed') return <span className="h-2 w-2 rounded-full bg-danger" aria-label="failed" />;
+  if (state === 'completed') return <span className="h-2 w-2 rounded-full bg-success/80" aria-label="completed" />;
+  return <span className="h-2 w-2 rounded-full bg-faint" aria-label="idle" />;
+}
+
+function AttachedSessionsSection({ entries, onOpen }: { entries: AttachedSessionEntry[]; onOpen?: (sessionId: string) => void }) {
+  const [open, setOpen] = useState(true);
+  if (entries.length === 0) return null;
+  const running = entries.filter((e) => e.state === 'running').length;
+  // Running ones float to the top, newest first within same state.
+  const ordered = [...entries].reverse().sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running'));
+  return (
+    <div>
+      <OverviewRow
+        icon={running > 0 ? <Spinner className="h-3.5 w-3.5 text-accent" /> : <MessageSquare className="h-4 w-4" />}
+        label="Sessions"
+        meta={
+          <>
+            <span className="rounded-full bg-raised px-1.5 text-[11px] font-medium leading-[18px] text-muted tabular-nums">{entries.length}</span>
+            {running > 0 && <span className="text-accent">{running} running</span>}
+          </>
+        }
+        onClick={() => setOpen((v) => !v)}
+        expanded={open}
+      />
+      {open && (
+        <ul className="scroll-thin max-h-56 overflow-y-auto pb-0.5" aria-label="Attached sessions">
+          {ordered.map((entry) => (
+            <li key={entry.id}>
+              <button
+                type="button"
+                disabled={!onOpen}
+                onClick={() => onOpen?.(entry.id)}
+                title={entry.model ? `${entry.title} (${entry.model})` : entry.title}
+                aria-label={`${entry.title}, ${ATTACHED_STATUS_TEXT[entry.state]}, open session`}
+                className="flex h-7 touch:h-9 w-full items-center gap-2.5 rounded-md pl-2.5 pr-2 text-left hover:bg-raised/70 focus-visible:bg-raised focus-visible:outline-none disabled:cursor-default"
+              >
+                <span className="flex w-4 shrink-0 justify-center">
+                  <AttachedSessionDot state={entry.state} />
+                </span>
+                <span className={clsx('min-w-0 flex-1 truncate', entry.state === 'running' ? 'shimmer-text' : entry.state === 'failed' ? 'text-danger' : 'text-fg/90')}>
+                  {entry.title}
+                </span>
+                {entry.model && <span className="max-w-[90px] shrink-0 truncate text-[11px] text-faint">{entry.model}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
- * Session Overview: edits, subagents, background processes, and MCP servers.
+ * Session Overview: edits, subagents, attached sessions, background processes, and MCP servers.
  * `floating` is the gutter card (with collapse + ⋮ menu); `popover` is the body
  * of the header popover / phone sheet.
  */
@@ -174,6 +238,7 @@ export function OverviewCard({
   mode,
   onJumpToChange,
   onOpenChild,
+  onOpenAttachedSession,
   onCollapse,
   defaultChangesOpen = false,
 }: {
@@ -181,10 +246,11 @@ export function OverviewCard({
   mode: 'floating' | 'popover';
   onJumpToChange: (callId: string) => void;
   onOpenChild: (ref: ChildRef) => void;
+  onOpenAttachedSession?: (sessionId: string) => void;
   onCollapse?: () => void;
   defaultChangesOpen?: boolean;
 }) {
-  const { changes, fileChanges = [], subagents, mcp } = data;
+  const { changes, fileChanges = [], subagents, attachedSessions = [], mcp } = data;
   const [changesOpen, setChangesOpen] = useState(defaultChangesOpen);
   const [selectedFile, setSelectedFile] = useState<FileChangeEntry | null>(null);
   const [agentsOpen, setAgentsOpen] = useState(false);
@@ -271,6 +337,9 @@ export function OverviewCard({
           expanded={subagents.length > 0 ? agentsOpen : undefined}
         />
         {agentsOpen && subagents.length > 0 && <SubagentList entries={subagents} onOpen={onOpenChild} />}
+        {attachedSessions.length > 0 && (
+          <AttachedSessionsSection entries={attachedSessions} onOpen={onOpenAttachedSession} />
+        )}
         {data.processes && <ProcessesSection data={data.processes} />}
         <div className="mx-2.5 my-1 h-px bg-border/70" />
         <McpSection data={mcp.data} loading={mcp.loading} checking={mcp.checking} error={mcp.error} onRetry={mcp.reload} onCheck={mcp.refresh} />

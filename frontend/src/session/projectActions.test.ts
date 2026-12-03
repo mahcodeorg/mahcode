@@ -42,6 +42,15 @@ describe('projectSessionStats', () => {
     expect(projectSessionStats(sessions, 'p1')).toEqual({ sessions: 2, running: 2 });
     expect(projectSessionStats([], 'p1')).toEqual({ sessions: 0, running: 0 });
   });
+
+  it('excludes attached sessions when owner exists and includes them when owner is missing', () => {
+    const sessions = [
+      session('a'),
+      session('b', { owner_session_id: 'a', status: 'running' }),
+      session('c', { owner_session_id: 'missing', status: 'idle' }),
+    ];
+    expect(projectSessionStats(sessions, 'p1')).toEqual({ sessions: 2, running: 1 });
+  });
 });
 
 describe('removeProjectMessage', () => {

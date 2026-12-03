@@ -162,7 +162,11 @@ fn select_session(
     let parents = || {
         sessions
             .iter()
-            .filter(|s| s.project_id == project_id && s.parent_session_id.is_none())
+            .filter(|s| {
+                s.project_id == project_id
+                    && s.parent_session_id.is_none()
+                    && s.owner_session_id.is_none()
+            })
     };
     saved
         .filter(|id| parents().any(|s| s.id == *id))
