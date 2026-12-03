@@ -18,6 +18,7 @@ fn identity_note_matches_brief_wording() {
          mahcode is the client: it relays your messages and shows your output to the user on desktop, web and phone.\n\
          mahcode session id: {session_id} (this is the mahcode session id, not your own conversation id).\n\
          mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n\
+         When you create mahcode sessions with local-mahcode create_session, pass parent_session_id: {session_id} so they are grouped under this session in the user's overview instead of cluttering the session list.\n\
          {}",
         mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
     );
@@ -28,6 +29,7 @@ fn identity_note_matches_brief_wording() {
          mahcode is the client: it relays your messages and shows your output to the user on desktop, web and phone.\n\
          mahcode session id: {session_id} (this is the mahcode session id, not your own conversation id).\n\
          mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n\
+         When you create mahcode sessions with local-mahcode create_session, pass parent_session_id: {session_id} so they are grouped under this session in the user's overview instead of cluttering the session list.\n\
          {MEMORY_IDENTITY_NOTE}{}",
         mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE
     );

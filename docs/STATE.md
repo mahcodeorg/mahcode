@@ -926,3 +926,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-03 — Resizable web sidebar
 - Desktop sidebar (`lg:`) is now resizable via a drag handle on its right edge (`SidebarResizer.tsx`): default 320px (was fixed 288px), range 240–560px and never wider than viewport − 480px, persisted in `localStorage` (`mahcode.sidebar.width`), double-click/Home resets, ←/→ on the focused handle steps 16px. Phone drawer unchanged.
 - Gates: frontend `tsc -b` clean, vitest 759 passed.
+
+## 2026-12-03 — Engine identity note tells CLI agents to attach sessions
+- `engine_identity_note` adds one line: when creating mahcode sessions via local-mahcode `create_session`, pass `parent_session_id: <this session id>` so they are grouped under the session (Overview "Sessions") instead of the sidebar. Text stays byte-stable per session; existing Claude Code / Codex conversations pay one prompt-cache miss on their next launch.
+- Gates: `cargo test --workspace` 2369 passed / 0 failed; clippy clean; `check-naming` clean.

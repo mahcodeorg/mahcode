@@ -44,6 +44,9 @@ pub fn engine_identity_note(
     note.push_str(
         "mahcode exposes an MCP server (local-mahcode) you can use to create, inspect and message mahcode sessions.\n",
     );
+    note.push_str(&format!(
+        "When you create mahcode sessions with local-mahcode create_session, pass parent_session_id: {session_id} so they are grouped under this session in the user's overview instead of cluttering the session list.\n"
+    ));
     if memory_enabled {
         note.push_str(MEMORY_IDENTITY_NOTE);
     }
