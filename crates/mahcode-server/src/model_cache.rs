@@ -40,6 +40,71 @@ struct GatewayConfigFile {
     wirellm_key: Option<String>,
     #[serde(default)]
     providers: BTreeMap<String, ConfiguredGatewayProvider>,
+    #[serde(default)]
+    models: BTreeMap<String, crate::routes::ConfiguredModel>,
+}
+
+/// Synthesizes endpoint metadata for `[models]` entries whose provider is
+/// declared in `[providers]`.
+///
+/// An explicit `[models]` entry carries display metadata only (name, context
+/// window, vision) — never a base URL or API key. When its provider sets
+/// `autoDiscover = false`, nothing else ever supplies an endpoint, so
+/// `AppState::discovered_model` returns `None` and dispatch silently falls back
+/// to the WireLLM default gateway, which then rejects the model id as unknown.
+/// Binding each configured model to its declared provider fixes that.
+fn synthesized_configured_models(parsed: &GatewayConfigFile) -> BTreeMap<String, DiscoveredModel> {
+    let mut models = BTreeMap::new();
+    for (id, entry) in &parsed.models {
+        let Some((provider_name, slug)) = id.split_once('/') else {
+            continue;
+        };
+        if slug.trim().is_empty() {
+            continue;
+        }
+        let Some(cfg) = parsed.providers.get(provider_name) else {
+            continue;
+        };
+        let Some(base_url) = cfg
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+        else {
+            continue;
+        };
+        models.insert(
+            id.clone(),
+            DiscoveredModel {
+                id: id.clone(),
+                name: entry.name.clone().unwrap_or_else(|| id.clone()),
+                base_url: base_url.trim_end_matches('/').to_string(),
+                api_key: resolve_provider_api_key(
+                    provider_name,
+                    cfg,
+                    parsed.wirellm_key.as_deref(),
+                ),
+                headers: cfg.headers.clone(),
+                context_window_tokens: entry.context_window_tokens,
+                reasoning: false,
+                reasoning_efforts: Vec::new(),
+                vision: entry.vision,
+            },
+        );
+    }
+    models
+}
+
+/// Synthesizes endpoint metadata for configured `[models]` entries from a
+/// specific TOML config file.
+pub fn synthesized_configured_models_from_path(
+    config_path: &Path,
+) -> BTreeMap<String, DiscoveredModel> {
+    let parsed = fs::read_to_string(config_path)
+        .ok()
+        .and_then(|text| toml::from_str::<GatewayConfigFile>(&text).ok())
+        .unwrap_or_default();
+    synthesized_configured_models(&parsed)
 }
 
 /// Discovers models from `[providers.<name>]` entries configured in `~/.config/mahcode/config.toml`.
@@ -59,7 +124,9 @@ pub async fn discover_configured_gateway_models_from_path(
         .and_then(|text| toml::from_str::<GatewayConfigFile>(&text).ok())
         .unwrap_or_default();
 
-    let mut discovered = BTreeMap::new();
+    // Configured `[models]` entries first: real discovery below overwrites any
+    // of the same id with richer provider metadata.
+    let mut discovered = synthesized_configured_models(&parsed);
     for (provider_name, cfg) in &parsed.providers {
         if !cfg.autodiscover {
             continue;
@@ -204,6 +271,21 @@ pub fn seed_builtin_kilo_models(models: &mut BTreeMap<String, DiscoveredModel>) 
     let kilo_key = resolve_env_provider_key("kilo");
     for model in mahcode_provider::model_catalog::builtin_kilo_models(kilo_key.as_deref(), None) {
         models.entry(model.id.clone()).or_insert(model);
+    }
+}
+
+/// Seeds endpoint metadata for configured `[models]` entries at daemon startup.
+///
+/// Runs synchronously (unlike gateway discovery) so a configured model bound to
+/// an `autoDiscover = false` provider resolves correctly on the very first turn,
+/// even offline. Configured entries are authoritative, so they overwrite any
+/// cached copy of the same id.
+pub fn seed_synthesized_configured_models(models: &mut BTreeMap<String, DiscoveredModel>) {
+    let Some(home) = std::env::home_dir() else {
+        return;
+    };
+    for (id, model) in synthesized_configured_models_from_path(&home.join(".config/mahcode/config.toml")) {
+        models.insert(id, model);
     }
 }
 

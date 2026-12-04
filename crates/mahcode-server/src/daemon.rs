@@ -306,6 +306,7 @@ pub async fn start_server(
         None => std::collections::BTreeMap::new(),
     };
     crate::model_cache::seed_builtin_kilo_models(&mut initial_discovered);
+    crate::model_cache::seed_synthesized_configured_models(&mut initial_discovered);
     let discovered_models: Arc<std::sync::RwLock<std::collections::BTreeMap<String, mahcode_provider::DiscoveredModel>>> =
         Arc::new(std::sync::RwLock::new(initial_discovered));
 

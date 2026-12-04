@@ -278,3 +278,118 @@ fn merge_discovered_models_replaces_antigravity_when_fresh_succeeds_or_uninstall
     assert!(!uninstalled.contains_key("antigravity/default"));
     assert!(!uninstalled.contains_key("antigravity/old-model"));
 }
+
+#[test]
+fn configured_model_binds_to_declared_provider_without_autodiscovery() {
+    let dir = tempdir().unwrap();
+    let config_file = dir.path().join("config.toml");
+    fs::write(
+        &config_file,
+        "wirellm_url = \"http://127.0.0.1:8765/v1\"\n\
+         \n\
+         [providers.openrouter-ds]\n\
+         base_url = \"https://openrouter.ai/api/v1/\"\n\
+         api_key = \"sk-or-test\"\n\
+         autoDiscover = false\n\
+         \n\
+         [models.\"openrouter-ds/deepseek/deepseek-v4.1-flash-1017:floor\"]\n\
+         name = \"DeepSeek Floor\"\n\
+         context_window_tokens = 1048576\n",
+    )
+    .unwrap();
+
+    let synthesized = synthesized_configured_models_from_path(&config_file);
+    let model = synthesized
+        .get("openrouter-ds/deepseek/deepseek-v4.1-flash-1017:floor")
+        .expect("configured model gains an endpoint despite autoDiscover = false");
+    assert_eq!(model.base_url, "https://openrouter.ai/api/v1");
+    assert_eq!(model.api_key.as_deref(), Some("sk-or-test"));
+    assert_eq!(model.name, "DeepSeek Floor");
+    assert_eq!(model.context_window_tokens, Some(1_048_576));
+}
+
+#[test]
+fn configured_model_without_declared_provider_is_not_synthesized() {
+    let dir = tempdir().unwrap();
+    let config_file = dir.path().join("config.toml");
+    fs::write(
+        &config_file,
+        "[models.\"mystery/some-model\"]\nname = \"No Provider\"\n",
+    )
+    .unwrap();
+
+    assert!(synthesized_configured_models_from_path(&config_file).is_empty());
+}
+
+#[test]
+fn provider_headers_and_wirellm_key_fallbacks_apply_to_configured_models() {
+    let dir = tempdir().unwrap();
+    let config_file = dir.path().join("config.toml");
+    fs::write(
+        &config_file,
+        "wirellm_key = \"shared-gateway-key\"\n\
+         \n\
+         [providers.gw]\n\
+         base_url = \"https://gw.example/v1\"\n\
+         autoDiscover = false\n\
+         \n\
+         [providers.gw.headers]\n\
+         X-Trace = \"on\"\n\
+         \n\
+         [models.\"gw/model-a\"]\nname = \"Model A\"\n",
+    )
+    .unwrap();
+
+    let synthesized = synthesized_configured_models_from_path(&config_file);
+    let model = &synthesized["gw/model-a"];
+    assert_eq!(model.api_key.as_deref(), Some("shared-gateway-key"));
+    assert_eq!(model.headers["X-Trace"], "on");
+}
+
+#[tokio::test]
+async fn discovery_keeps_configured_model_and_still_discovers_siblings() {
+    use axum::{Json, Router, routing::get};
+    use serde_json::json;
+
+    // A provider whose live catalog does not contain the configured model id:
+    // exactly the OpenRouter `:floor` case, where the routing suffix is not a
+    // catalog entry.
+    let app = Router::new().route(
+        "/v1/models",
+        get(|| async {
+            Json(json!({
+                "data": [{ "id": "deepseek/deepseek-v4.1-flash-1017" }]
+            }))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let dir = tempdir().unwrap();
+    let config_file = dir.path().join("config.toml");
+    fs::write(
+        &config_file,
+        format!(
+            "[providers.openrouter-ds]\n\
+             base_url = \"http://{addr}/v1\"\n\
+             api_key = \"sk-or-test\"\n\
+             autoDiscover = true\n\
+             \n\
+             [models.\"openrouter-ds/deepseek/deepseek-v4.1-flash-1017:floor\"]\n\
+             name = \"DeepSeek Floor\"\n"
+        ),
+    )
+    .unwrap();
+
+    let discovered = discover_configured_gateway_models_from_path(&config_file).await;
+    assert!(
+        discovered.contains_key("openrouter-ds/deepseek/deepseek-v4.1-flash-1017"),
+        "live catalog entries are still discovered"
+    );
+    let floor = &discovered["openrouter-ds/deepseek/deepseek-v4.1-flash-1017:floor"];
+    assert_eq!(floor.base_url, format!("http://{addr}/v1"));
+    assert_eq!(floor.name, "DeepSeek Floor");
+}
