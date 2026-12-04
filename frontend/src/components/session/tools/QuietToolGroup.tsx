@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Check, ChevronRight, X } from 'lucide-react';
+import { Check, ChevronRight, Minus, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ToolCard as ToolCardState } from '../../../session/state';
 import { Spinner } from '../../ui/primitives';
@@ -56,12 +56,15 @@ export function QuietToolGroup({
   const total = cards.length;
   const running = cards.some((c) => !c.completed);
   const failed = cards.filter((c) => c.completed && c.isError).length;
+  const interrupted = cards.filter((c) => c.interrupted && !c.isError).length;
 
   const label = running
     ? `Executing ${total} steps…`
     : failed > 0
       ? `Executed ${total} steps (${failed} failed)`
-      : `Executed ${total} steps`;
+      : interrupted > 0
+        ? `Executed ${total} steps (${interrupted} interrupted)`
+        : `Executed ${total} steps`;
 
   return (
     <div
@@ -81,6 +84,8 @@ export function QuietToolGroup({
             <Spinner className="h-3.5 w-3.5 text-accent" />
           ) : failed > 0 ? (
             <X className="h-3.5 w-3.5 text-danger" aria-label="failed" />
+          ) : interrupted > 0 ? (
+            <Minus className="h-3.5 w-3.5 text-faint" aria-label="interrupted" />
           ) : (
             <Check className="h-3.5 w-3.5 text-success" aria-label="done" />
           )}
@@ -95,6 +100,10 @@ export function QuietToolGroup({
         ) : failed > 0 ? (
           <span className="shrink-0 rounded-full border border-danger/30 bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">
             {failed} failed
+          </span>
+        ) : interrupted > 0 ? (
+          <span className="shrink-0 rounded-full border border-border/60 bg-raised/60 px-2 py-0.5 text-[11px] font-medium text-faint">
+            {interrupted} interrupted
           </span>
         ) : (
           <span className="shrink-0 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">

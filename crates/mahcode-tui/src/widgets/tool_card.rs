@@ -67,6 +67,10 @@ pub struct ToolCardState {
     /// Whether the tool has finished running (`true` once its
     /// `ToolCompleted` event arrived, even when no output was captured).
     pub completed: bool,
+    /// The card was closed by the end of its turn while the call was still
+    /// running, so it never reported a result (an orphaned call). Renders as
+    /// "interrupted" rather than as a success or a failure.
+    pub interrupted: bool,
     /// Whether the card body is expanded.
     pub is_expanded: bool,
     /// Child session associated with a `subagent` / `spawn_agent` call.
@@ -88,6 +92,7 @@ impl Default for ToolCardState {
             images: Vec::new(),
             is_error: false,
             completed: false,
+            interrupted: false,
             is_expanded: false,
             subagent_session_id: None,
             subagent_model_id: None,
@@ -323,13 +328,15 @@ impl<'a> ToolCardWidget<'a> {
         lines
     }
 
-    /// The shared compact row: a muted green success dot, red failure dot, or
-    /// accent running dot, followed by the tool name and a dimmed single-line
-    /// argument summary truncated to `width`.
+    /// The shared compact row: a muted green success dot, red failure dot,
+    /// dimmed interrupted dot, or accent running dot, followed by the tool name
+    /// and a dimmed single-line argument summary truncated to `width`.
     fn title_line(&self, width: u16) -> Line<'static> {
         let name = self.state.tool_name.as_str();
         let (icon, icon_style) = if self.state.is_error {
             ("●", self.theme.danger)
+        } else if self.state.interrupted {
+            ("●", self.theme.text_muted)
         } else if self.state.completed
             || self.state.output.is_some()
             || !self.state.images.is_empty()

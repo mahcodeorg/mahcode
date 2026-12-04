@@ -31,6 +31,9 @@ export interface ToolCard {
   output: string | null;
   isError: boolean;
   completed: boolean;
+  /** Closed by the end of its turn while still running, so it never reported
+   * a result. Rendered as "interrupted", neither success nor failure. */
+  interrupted?: boolean;
   child?: ChildLink;
   /** Wall-clock time the call started executing, when seen live (ms). */
   startedAt?: number;

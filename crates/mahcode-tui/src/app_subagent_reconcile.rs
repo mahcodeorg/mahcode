@@ -88,6 +88,7 @@ impl App {
                     images: Vec::new(),
                     is_error: !success,
                     completed: true,
+                    interrupted: false,
                     is_expanded: false,
                     subagent_session_id: Some(child_id),
                     subagent_model_id: None,

@@ -126,7 +126,10 @@ export function hydrateSession(
         args: call.arguments,
         output: call.result,
         isError: call.is_error,
+        // History keeps no result row for a call that never finished: show it
+        // closed and marked interrupted, matching how the live view closes it.
         completed: true,
+        interrupted: call.result == null && !call.is_error,
       };
       const childId = backgroundChildId(call.tool_name, call.result);
       const foregroundId = !childId && SUBAGENT_TOOLS.has(call.tool_name) ? call.child_session_id : undefined;

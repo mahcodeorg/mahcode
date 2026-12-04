@@ -5,9 +5,21 @@ use crate::modals::{PermissionPromptState, QuestionOption, QuestionState, TuiMod
 use crate::widgets::{ThinkingState, ToolCardState};
 use crate::{TranscriptItem, TuiWsSender, WsServerMessage};
 
+/// Close a tool card whose turn ended while the call was still running: the
+/// completion event will never arrive, so the card would otherwise show a
+/// spinner forever. It is marked `interrupted` rather than errored, since the
+/// call may in fact have succeeded server-side.
+fn close_orphaned_tool(card: &mut ToolCardState) {
+    if card.completed {
+        return;
+    }
+    card.completed = true;
+    card.interrupted = true;
+    card.finish_subagent_timer();
+}
+
 /// Returns the base model ID before any `#variant` or `:effort` suffix.
-fn base_model_id(id: &str) -> &str {
-    if let Some((base, _)) = id.split_once('#') {
+fn base_model_id(id: &str) -> &str {    if let Some((base, _)) = id.split_once('#') {
         return base;
     }
     if let Some((base, suffix)) = id.rsplit_once(':')
@@ -323,7 +335,14 @@ impl App {
                         let item = TranscriptItem::Assistant {
                             content: pending.content,
                             thinking,
-                            tools: pending.tools.into_iter().map(|tool| tool.card).collect(),
+                            tools: pending
+                                .tools
+                                .into_iter()
+                                .map(|mut tool| {
+                                    close_orphaned_tool(&mut tool.card);
+                                    tool.card
+                                })
+                                .collect(),
                             duration: Some(pending.started_at.elapsed()),
                         };
 
@@ -343,7 +362,10 @@ impl App {
                                     tools: pending
                                         .tools
                                         .into_iter()
-                                        .map(|tool| tool.card)
+                                        .map(|mut tool| {
+                                            close_orphaned_tool(&mut tool.card);
+                                            tool.card
+                                        })
                                         .collect(),
                                     duration: Some(pending.started_at.elapsed()),
                                 },

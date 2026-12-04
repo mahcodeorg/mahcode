@@ -74,6 +74,29 @@ describe('streaming events', () => {
     expect(assistants(s)[0]!.tools[0]).toMatchObject({ isError: true, completed: true, output: 'boom' });
   });
 
+  it('closes a tool card whose turn ended while it was still running', () => {
+    const s = run([
+      { type: 'tool_started', session_id: S, message_id: M1, call_id: 'done', tool_name: 'read', arguments: { path: 'a.rs' } },
+      { type: 'tool_started', session_id: S, message_id: M1, call_id: 'orphan', tool_name: 'shell', arguments: { command: 'sleep 600' } },
+      { type: 'tool_completed', session_id: S, message_id: M1, call_id: 'done', is_error: false, output: 'fn main' },
+      { type: 'turn_completed', session_id: S, duration_ms: 900 },
+    ]);
+    const [answered, orphan] = assistants(s)[0]!.tools;
+    // The answered call keeps its clean success state.
+    expect(answered).toMatchObject({ completed: true, isError: false });
+    expect(answered!.interrupted).toBeFalsy();
+    // The abandoned call must stop spinning without claiming success or failure.
+    expect(orphan).toMatchObject({ completed: true, interrupted: true, isError: false });
+  });
+
+  it('closes orphaned tool cards when the turn fails with an error', () => {
+    const s = run([
+      { type: 'tool_started', session_id: S, message_id: M1, call_id: 'orphan', tool_name: 'shell', arguments: { command: 'sleep 600' } },
+      { type: 'error_occurred', session_id: S, message: 'provider died' },
+    ]);
+    expect(assistants(s)[0]!.tools[0]).toMatchObject({ completed: true, interrupted: true, isError: false });
+  });
+
   it('turn_completed finalizes the step and status idle stops running', () => {
     const s = run([
       { type: 'session_status_changed', session_id: S, status: 'running' },

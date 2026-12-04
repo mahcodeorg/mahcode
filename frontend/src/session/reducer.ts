@@ -74,11 +74,29 @@ function finishItem(item: AssistantItem, now: number): AssistantItem {
   };
 }
 
-/** Close the streaming step, if any. */
+/** Close the streaming step, if any, and any tool card the turn left running. */
 function finalizePending(state: SessionViewState, now: number): SessionViewState {
   const pending = pendingItem(state);
   if (!pending || state.pendingIndex === null) return { ...state, pendingIndex: null };
-  return { ...state, items: replaceItem(state.items, state.pendingIndex, finishItem(pending, now)), pendingIndex: null };
+  return {
+    ...state,
+    items: replaceItem(state.items, state.pendingIndex, finalizeAssistant(pending, now)),
+    pendingIndex: null,
+  };
+}
+
+/**
+ * Finish a step at the end of its turn. A tool call still running here never
+ * got its `tool_completed`, so it would spin forever: close it as interrupted
+ * (the call may have succeeded server-side, so it is neither success nor error).
+ */
+function finalizeAssistant(item: AssistantItem, now: number): AssistantItem {
+  const finished = finishItem(item, now);
+  if (finished.tools.every((tool) => tool.completed)) return finished;
+  return {
+    ...finished,
+    tools: finished.tools.map((tool) => (tool.completed ? tool : { ...tool, completed: true, interrupted: true })),
+  };
 }
 
 function startPending(state: SessionViewState, messageId: string, now: number): SessionViewState {

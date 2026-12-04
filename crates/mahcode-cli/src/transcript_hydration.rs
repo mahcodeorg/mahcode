@@ -175,6 +175,7 @@ pub(crate) fn populate_transcript_from_messages_deferred_reports(
                             // Unknown after a cold restart is shown statically;
                             // only a child known live in this daemon animates.
                             completed: !running,
+                            interrupted: false,
                             is_expanded: false,
                             subagent_session_id: child_id,
                             subagent_model_id: model_id,
@@ -374,18 +375,25 @@ pub(crate) fn populate_child_view_from_messages(
                             mahcode_tui::widgets::canonical_tool(tool.tool_name, tool.arguments);
                         (tool_name, arguments, tool.result, tool.is_error)
                     })
-                    .map(|(tool_name, arguments, result, is_error)| ToolCardState {
-                        tool_name,
-                        arguments,
-                        output: result,
-                        images: Vec::new(),
-                        is_error,
-                        completed: true,
-                        is_expanded: false,
-                        subagent_session_id: None,
-                        subagent_model_id: None,
-                        subagent_started_at: None,
-                        subagent_elapsed: None,
+                    .map(|(tool_name, arguments, result, is_error)| {
+                        // History has no result row for a call that never
+                        // finished, so show it closed and marked interrupted
+                        // instead of as a completed success.
+                        let interrupted = result.is_none() && !is_error;
+                        ToolCardState {
+                            tool_name,
+                            arguments,
+                            output: result,
+                            images: Vec::new(),
+                            is_error,
+                            completed: true,
+                            interrupted,
+                            is_expanded: false,
+                            subagent_session_id: None,
+                            subagent_model_id: None,
+                            subagent_started_at: None,
+                            subagent_elapsed: None,
+                        }
                     })
                     .collect();
                 if !message.content.trim().is_empty() || thinking.is_some() || !tools.is_empty() {

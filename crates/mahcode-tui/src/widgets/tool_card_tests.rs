@@ -570,14 +570,8 @@ fn todo_card_is_one_line_until_expanded_then_shows_meaningful_details() {
             "status": "completed"
         }),
         output: Some("[ ] 1 Create test agent profile".to_string()),
-        images: Vec::new(),
-        is_error: false,
         completed: true,
-        is_expanded: false,
-        subagent_session_id: None,
-        subagent_model_id: None,
-        subagent_started_at: None,
-        subagent_elapsed: None,
+        ..Default::default()
     };
     let widget = ToolCardWidget {
         state: &state,

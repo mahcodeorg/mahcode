@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Check, ChevronRight, X } from 'lucide-react';
+import { Check, ChevronRight, Minus, X } from 'lucide-react';
 import { useState } from 'react';
 import { prettyJson } from '../../../lib/format';
 import { toolPreviewPath } from '../../../lib/imagePaths';
@@ -15,6 +15,7 @@ import { OutputSection, Section } from './parts';
 export function QuietGlyph({ card }: { card: ToolCardState }) {
   if (!card.completed) return <Spinner className="h-3 w-3 text-muted" />;
   if (card.isError) return <X className="h-3 w-3 shrink-0 text-danger" aria-label="failed" />;
+  if (card.interrupted) return <Minus className="h-3 w-3 shrink-0 text-faint" aria-label="interrupted" />;
   return <Check className="h-3 w-3 shrink-0 text-faint" aria-label="done" />;
 }
 
@@ -89,6 +90,9 @@ export function QuietToolRow({
           )}
           {card.output !== null && <OutputSection output={card.output} isError={card.isError} />}
           {card.output === null && !card.completed && <p className="text-xs text-faint">Running…</p>}
+          {card.output === null && card.completed && card.interrupted && (
+            <p className="text-xs text-faint">Interrupted: the turn ended before this call reported a result.</p>
+          )}
         </div>
       )}
     </div>

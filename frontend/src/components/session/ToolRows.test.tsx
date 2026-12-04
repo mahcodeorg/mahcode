@@ -116,6 +116,17 @@ describe('quiet tool groups', () => {
     expect(html).toContain('aria-label="Copy command"');
   });
 
+  it('reports interrupted calls instead of dressing them up as done', () => {
+    const interrupted: ToolCardState = { ...glob, callId: 'i1', output: null, completed: true, interrupted: true };
+    const html = renderToStaticMarkup(<QuietToolGroup cards={[read, interrupted]} />);
+    expect(html).toContain('Executed 2 steps (1 interrupted)');
+    expect(html).toContain('1 interrupted');
+    // The group header and the interrupted row each carry the minus glyph;
+    // only the completed row carries the check.
+    expect(html.match(/aria-label="interrupted"/g)).toHaveLength(2);
+    expect(html.match(/aria-label="done"/g)).toHaveLength(1);
+  });
+
   it('can start collapsed when defaultOpen is false', () => {
     const html = renderToStaticMarkup(<QuietToolGroup cards={[read, shell]} defaultOpen={false} />);
     expect(html).toContain('aria-expanded="false"');
