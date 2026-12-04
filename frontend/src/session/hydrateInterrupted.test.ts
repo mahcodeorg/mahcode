@@ -20,7 +20,7 @@ function record(status: SessionRecord['status']): SessionRecord {
 }
 
 /** One assistant step holding a call that reported and one that never did. */
-const assistant = (status: SessionRecord['status']): MessageRecord => ({
+const assistant = (): MessageRecord => ({
   id: M1,
   session_id: S,
   role: 'assistant',
@@ -56,7 +56,7 @@ const assistant = (status: SessionRecord['status']): MessageRecord => ({
 });
 
 function hydrate(status: SessionRecord['status']): SessionViewState {
-  return hydrateSession(S, [assistant(status)], record(status), initialSessionState(S), 0);
+  return hydrateSession(S, [assistant()], record(status), initialSessionState(S), 0);
 }
 
 const tools = (state: SessionViewState) => (state.items.find((i): i is AssistantItem => i.kind === 'assistant')!).tools;
@@ -71,7 +71,7 @@ describe('hydrating abandoned tool calls', () => {
   });
 
   it('does not mark a call interrupted when it reported an empty result', () => {
-    const message = assistant('idle');
+    const message = assistant();
     message.tool_calls![1]!.result = '';
     const state = hydrateSession(S, [message], record('idle'), initialSessionState(S), 0);
     const [, abandoned] = tools(state);
@@ -79,7 +79,7 @@ describe('hydrating abandoned tool calls', () => {
   });
 
   it('does not mark a failed call interrupted', () => {
-    const message = assistant('idle');
+    const message = assistant();
     message.tool_calls![1]!.is_error = true;
     const state = hydrateSession(S, [message], record('idle'), initialSessionState(S), 0);
     const [, failed] = tools(state);
