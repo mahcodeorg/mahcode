@@ -6,6 +6,10 @@
 
 ---
 
+### Claude Code long-lived OAuth token (2026-12-04)
+
+- New `claude_auth` module: resolves a `claude setup-token` token once per daemon run (env `CLAUDE_CODE_OAUTH_TOKEN`/`CLAUDE_OAUTH_TOKEN` → `CLAUDE_CODE_OAUTH_TOKEN_FILE` or `~/.config/mahcode/secrets/claude-oauth-token` → login-shell profile) and passes it as `CLAUDE_CODE_OAUTH_TOKEN` to every spawned `claude` (sessions, titler, model probe). Avoids concurrent refresh-token rotation revoking the CLI login after ~8h. Guide: `docs/guides/claude-code-login.md`.
+
 ### Claude Code older versions with live model probe (2026-12-04)
 
 - `claude_code_models_from` now appends the pinned older versions (Opus 5, Opus 4.8/4.7/4.6, Sonnet 5, Fable 5.1/5, …) after the CLI's live list, skipping ids the CLI already reports (by value or resolved model). Before, the pinned list was only used when the probe failed, so the picker's "Older versions" showed only Fable.

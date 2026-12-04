@@ -582,6 +582,9 @@ pub(crate) async fn run_external_turn(
         model_label.as_deref(),
         memory_enabled,
     );
+    if engine == ExternalEngineKind::ClaudeCode {
+        crate::claude_auth::apply(&mut cmd).await;
+    }
 
     let mut child = match cmd.spawn() {
         Ok(child) => child,

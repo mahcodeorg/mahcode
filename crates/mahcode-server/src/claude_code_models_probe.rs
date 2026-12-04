@@ -76,7 +76,9 @@ pub async fn probe_claude_models(binary: &Path) -> Option<Vec<ClaudeModelEntry>>
 }
 
 async fn run_probe(binary: &Path) -> Option<Vec<ClaudeModelEntry>> {
-    let mut child = Command::new(binary)
+    let mut cmd = Command::new(binary);
+    crate::claude_auth::apply(&mut cmd).await;
+    let mut child = cmd
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())

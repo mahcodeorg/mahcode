@@ -224,7 +224,9 @@ pub fn spawn_auto_title_task(
             let prompt = format!(
                 "Generate a concise 3 to 5 word title for a conversation starting with: {excerpt}. Output ONLY the title, no quotes or prefixes."
             );
-            let output = tokio::process::Command::new(claude_bin)
+            let mut cmd = tokio::process::Command::new(claude_bin);
+            crate::claude_auth::apply(&mut cmd).await;
+            let output = cmd
                 .arg("-p")
                 .arg(&prompt)
                 .arg("--model")

@@ -61,6 +61,7 @@ pub mod dispatch;
 pub mod dispatch_compact;
 pub mod dispatch_external;
 pub mod dispatch_handoff;
+pub mod claude_auth;
 pub mod claude_code_discovery;
 pub mod claude_code_models_probe;
 pub mod model_tiers;

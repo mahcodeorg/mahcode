@@ -375,7 +375,7 @@ For external integrations. Requires `MAHCODE_API_TOKEN` (or `MAHCODE_API_TOKEN_F
 
 ## Providers & configuration
 
-Configure your preferred LLM API keys, OpenAI-compatible gateways, or ChatGPT subscription login in `~/.config/mahcode/config.toml`, or use installed CLI engines (Claude Code, Codex, Antigravity).
+Configure your preferred LLM API keys, OpenAI-compatible gateways, or ChatGPT subscription login in `~/.config/mahcode/config.toml`, or use installed CLI engines (Claude Code, Codex, Antigravity). Claude Code sessions that keep asking for `/login` after ~8–10 hours: use a long-lived `claude setup-token` token — see [`docs/guides/claude-code-login.md`](docs/guides/claude-code-login.md).
 
 | Provider | Models | Notes |
 |----------|--------|-------|
