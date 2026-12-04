@@ -578,7 +578,11 @@ pub(crate) fn parse_chat_completion_chunk(data: &str) -> Vec<Result<StreamChunk,
 
     for choice in chunk.choices {
         let delta = choice.delta;
-        if let Some(reasoning) = delta.reasoning_content.filter(|s| !s.is_empty()) {
+        let reasoning = delta
+            .reasoning_content
+            .filter(|s| !s.is_empty())
+            .or_else(|| delta.reasoning.filter(|s| !s.is_empty()));
+        if let Some(reasoning) = reasoning {
             events.push(Ok(StreamChunk::Thinking(reasoning)));
         }
         if let Some(content) = delta.content.filter(|s| !s.is_empty()) {
@@ -647,8 +651,13 @@ struct ChoiceDelta {
 
 #[derive(Deserialize, Default)]
 struct Delta {
-    #[serde(default, alias = "reasoning")]
+    #[serde(default)]
     reasoning_content: Option<String>,
+    /// Some gateways send `reasoning` instead of (or alongside)
+    /// `reasoning_content`; kept as a separate field because a serde alias
+    /// fails with "duplicate field" when both keys are present.
+    #[serde(default)]
+    reasoning: Option<String>,
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]

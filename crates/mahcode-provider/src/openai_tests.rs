@@ -641,3 +641,23 @@ fn kilo_reasoning_field_parses_as_thinking_chunk() {
         ]
     );
 }
+
+#[test]
+fn chunk_with_both_reasoning_keys_parses_once() {
+    use crate::types::StreamChunk;
+    let thinking = |data: &str| -> Vec<String> {
+        parse_chat_completion_chunk(data)
+            .into_iter()
+            .filter_map(|r| match r.expect("chunk parses") {
+                StreamChunk::Thinking(t) => Some(t),
+                _ => None,
+            })
+            .collect()
+    };
+    let both = r#"{"choices":[{"delta":{"reasoning_content":"think","reasoning":"think"}}]}"#;
+    assert_eq!(thinking(both), ["think"]);
+    let alias_only = r#"{"choices":[{"delta":{"reasoning":"why"}}]}"#;
+    assert_eq!(thinking(alias_only), ["why"]);
+    let null_primary = r#"{"choices":[{"delta":{"reasoning_content":null,"reasoning":"r"}}]}"#;
+    assert_eq!(thinking(null_primary), ["r"]);
+}

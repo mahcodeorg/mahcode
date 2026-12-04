@@ -6,6 +6,10 @@
 
 ---
 
+### OpenAI-compatible stream: accept both reasoning keys (2026-12-04)
+
+- `Delta` in `mahcode-provider/src/openai.rs` used `alias = "reasoning"` on `reasoning_content`; gateways (DeepSeek via opencode-go) sending both keys failed with `duplicate field reasoning_content`. Now two fields, `reasoning_content` preferred. Test `chunk_with_both_reasoning_keys_parses_once`. Provider tests 165 passed, clippy clean.
+
 ### Claude Code long-lived OAuth token (2026-12-04)
 
 - New `claude_auth` module: resolves a `claude setup-token` token once per daemon run (env `CLAUDE_CODE_OAUTH_TOKEN`/`CLAUDE_OAUTH_TOKEN` → `CLAUDE_CODE_OAUTH_TOKEN_FILE` or `~/.config/mahcode/secrets/claude-oauth-token` → login-shell profile) and passes it as `CLAUDE_CODE_OAUTH_TOKEN` to every spawned `claude` (sessions, titler, model probe). Avoids concurrent refresh-token rotation revoking the CLI login after ~8h. Guide: `docs/guides/claude-code-login.md`.
