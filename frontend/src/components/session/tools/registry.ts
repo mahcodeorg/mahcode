@@ -2,6 +2,7 @@
 
 import { summarizeToolArgs } from '../../../lib/format';
 import { SUBAGENT_TOOLS } from '../../../session/state';
+import { isCreateSessionTool } from './attachedSession';
 import { canonicalTool } from './canonical';
 import { argPath, parseArgs, toolDiffFor, type ToolDiff } from './fileChanges';
 
@@ -11,7 +12,7 @@ const SHELL_TOOLS = new Set(['shell', 'bash']);
 
 /** Picks the body renderer for a tool call; anything unrecognized uses the generic JSON view. */
 export function selectRenderer(rawName: string, rawArgs: unknown): ToolRenderer {
-  if (SUBAGENT_TOOLS.has(rawName)) return { kind: 'generic' };
+  if (SUBAGENT_TOOLS.has(rawName) || isCreateSessionTool(rawName)) return { kind: 'generic' };
   const { name, args } = canonicalTool(rawName, rawArgs);
   const diff = toolDiffFor(name, args);
   if (diff) return { kind: 'diff', diff };
@@ -70,10 +71,11 @@ export function toolSummary(rawName: string, rawArgs: unknown): string {
   return summarizeToolArgs(args);
 }
 
-/** How a call renders in the transcript: diff card, subagent row, or a quiet one-line row. */
-export type ToolKind = 'diff' | 'subagent' | 'quiet';
+/** How a call renders in the transcript: diff card, subagent row, session row, or a quiet one-line row. */
+export type ToolKind = 'diff' | 'subagent' | 'session' | 'quiet';
 
 export function toolKind(renderer: ToolRenderer, name: string): ToolKind {
   if (SUBAGENT_TOOLS.has(name)) return 'subagent';
+  if (isCreateSessionTool(name)) return 'session';
   return renderer.kind === 'diff' ? 'diff' : 'quiet';
 }

@@ -93,7 +93,7 @@ export function SessionHeader({
             <EngineIcon engine={externalEngine(agent, model, title)} className="h-4 w-4 shrink-0" />
             <h1 className="truncate text-[15px] font-semibold">{title}</h1>
           </div>
-          <div className="flex items-center gap-2 truncate text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             {running || activeSubagents > 0 ? (
               <span className="flex items-center gap-1.5 text-accent">
                 <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-accent" />
@@ -118,7 +118,8 @@ export function SessionHeader({
               <button
                 type="button"
                 onClick={ownerSession.onOpen}
-                className="inline-flex min-w-0 items-center gap-1 rounded px-1 text-muted hover:bg-raised hover:text-fg"
+                data-owner-session={ownerSession.title}
+                className="inline-flex min-w-0 max-w-full items-center gap-1 rounded px-1 text-muted hover:bg-raised hover:text-fg"
                 title={`Back to ${ownerSession.title}`}
               >
                 <ArrowLeft className="h-3 w-3 shrink-0" aria-hidden />

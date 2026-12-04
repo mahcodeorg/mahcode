@@ -27,6 +27,39 @@ describe('SessionHeader', () => {
     expect(html).not.toContain('Reasoning effort');
   });
 
+  it('shows the owner-session back link whenever an owner is known', () => {
+    const html = renderToStaticMarkup(
+      <SessionHeader
+        title="Attached session"
+        running={false}
+        turnStartedAt={null}
+        activeSubagents={0}
+        onStop={() => undefined}
+        onOpenMenu={() => undefined}
+        ownerSession={{ title: 'Manager session', onOpen: () => undefined }}
+      />,
+    );
+    expect(html).toContain('Back to Manager session');
+    expect(html).toContain('title="Back to Manager session"');
+    expect(html).toContain('data-owner-session="Manager session"');
+    expect(html).toContain('flex-wrap');
+    expect(html).toContain('lucide-arrow-left');
+  });
+
+  it('omits the owner-session link for a top-level session', () => {
+    const html = renderToStaticMarkup(
+      <SessionHeader
+        title="Top level"
+        running={false}
+        turnStartedAt={null}
+        activeSubagents={0}
+        onStop={() => undefined}
+        onOpenMenu={() => undefined}
+      />,
+    );
+    expect(html).not.toContain('Back to');
+  });
+
   it('omits static telemetry container when neither projectPath nor serverName is provided', () => {
     const html = renderToStaticMarkup(
       <SessionHeader

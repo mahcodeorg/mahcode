@@ -32,6 +32,7 @@ import { TelemetryPanel, type TelemetryPanelData } from './TelemetryPanel';
 import { useSessionOverview } from './overview/SessionOverview';
 import { useSubagentOverlays } from './SubagentOverlay';
 import { ProcessLinkContext, type ProcessLinks } from './processes/parts';
+import { AttachedSessionsContext } from './tools/attachedSession';
 import { OpenChildContext, type ChildRef } from './tools/subagent';
 
 const TerminalOverlay = lazy(() => import('../terminal/TerminalOverlay').then((m) => ({ default: m.TerminalOverlay })));
@@ -192,8 +193,33 @@ export function SessionView({
   useEffect(() => socket.onMessage((message) => childLog.record(message)), [socket, childLog]);
   const [childStack, setChildStack] = useState<ChildRef[]>([]);
   useEffect(() => setChildStack([]), [sessionId]);
-  const { openFromMain, overlay } = useSubagentOverlays(api, socket, childLog, childStack, setChildStack);
   const title = state.title ?? record?.title ?? 'Session';
+  // Attached sessions (created by the `create_session` tool) open read-only in
+  // the same overlay as subagents; "Open session" leaves for the full view.
+  const showAttachedSession = useCallback(
+    (id: string) => {
+      setChildStack(() => []);
+      onSelectSession?.(id);
+    },
+    [onSelectSession],
+  );
+  const { openFromMain, overlay } = useSubagentOverlays(api, socket, childLog, childStack, setChildStack, {
+    ownerTitle: title,
+    onOpenSession: showAttachedSession,
+    attachedSessions,
+  });
+  const openAttachedFromOverview = useCallback(
+    (id: string) => {
+      const owned = attachedSessions?.find((s) => s.id === id);
+      openFromMain({ sessionId: id, agent: owned?.title?.trim() || owned?.agent, kind: 'attached' });
+    },
+    [attachedSessions, openFromMain],
+  );
+  // Always provided: a session row can open even before the list has it.
+  const attachedHost = useMemo(
+    () => ({ sessions: attachedSessions ?? [], open: openFromMain }),
+    [attachedSessions, openFromMain],
+  );
   const subagentList = Object.values(state.subagents);
   const activeSubagents = subagentList.filter((s) => s.status === 'running').length;
 
@@ -238,7 +264,7 @@ export function SessionView({
     columnRef,
     onOpenChild: openFromMain,
     attachedSessions,
-    onOpenAttachedSession: onSelectSession,
+    onOpenAttachedSession: openAttachedFromOverview,
     processes,
     onOpenProcess: setOpenProcessId,
     quota: quotaData,
@@ -459,6 +485,7 @@ export function SessionView({
       <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
       <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col">
+        <AttachedSessionsContext.Provider value={attachedHost}>
         <OpenChildContext.Provider value={openFromMain}>
           <ProcessLinkContext.Provider value={processLinks}>
           <Transcript
@@ -478,6 +505,7 @@ export function SessionView({
           />
           </ProcessLinkContext.Provider>
         </OpenChildContext.Provider>
+        </AttachedSessionsContext.Provider>
         {overview.floating}
       </div>
       <div style={overview.inset + scrollbarWidth > 0 ? { paddingRight: overview.inset + scrollbarWidth } : undefined}>

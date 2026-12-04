@@ -161,6 +161,31 @@ impl Database {
         Ok(())
     }
 
+    /// Sessions attached to `owner_session_id` (created with
+    /// `parent_session_id` through `create_session`) plus their subagent
+    /// descendants. Their live events are routed to the owner's WebSocket
+    /// subscription so the owner can watch them in its overlay.
+    pub fn list_attached_session_ids(
+        &self,
+        owner_session_id: &SessionId,
+    ) -> Result<Vec<SessionId>, ServerError> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "WITH RECURSIVE attached(id, depth) AS (
+                SELECT id, 1 FROM sessions WHERE owner_session_id = ?1
+                UNION ALL
+                SELECT child.id, parent.depth + 1
+                FROM sessions child
+                JOIN attached parent ON child.parent_session_id = parent.id
+            )
+            SELECT id FROM attached ORDER BY depth, id",
+        )?;
+        let rows = statement.query_map(params![owner_session_id.0], |row| {
+            row.get::<_, Uuid>(0).map(SessionId)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// List all persisted descendants of a session in parent-before-child
     /// order. Used to restore live WebSocket event routing after reconnect.
     pub fn list_descendant_session_ids(

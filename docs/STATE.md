@@ -6,6 +6,12 @@
 
 ---
 
+### Attached sessions in transcript + overlay (2026-12-04)
+
+- `create_session` tool calls (any MCP prefix) render as a session row (`AttachedSessionRow`, helpers `tools/attachedSession.ts`) where they were spawned; click opens the session read-only in the subagent drawer with "Attached to <owner>" and "Open session". Overview "Sessions" entries open the drawer too.
+- Server: owner's WebSocket subscription now routes attached sessions' live events (`list_attached_session_ids`, `SessionCreated` with matching owner), so the drawer streams live; `useChildSession` polls only as a fallback.
+- Gates: frontend typecheck/vitest 790/build ok; cargo test 2374 passed; clippy + naming clean. Frontend coded by DeepSeek V4.1 Flash executor, server routing by manager.
+
 ### Prompt: file changes through edit/patch/write, not shell (2026-12-04)
 
 - Native agents (seen with DeepSeek V4.1 Flash) rewrote files via `python3 - <<EOF` in `shell` instead of `edit`. Manager prompt gains a "File changes" section; `shell` tool description says not to modify files through it. Agent + tools tests 320 passed; clippy clean.

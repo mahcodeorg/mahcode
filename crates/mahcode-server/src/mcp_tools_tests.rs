@@ -79,6 +79,9 @@ async fn create_session_attaches_owner_without_setting_parent() {
     let record = state.db.get_session(&attached_id).unwrap().unwrap();
     assert_eq!(record.owner_session_id, Some(owner_id));
     assert_eq!(record.parent_session_id, None);
+    // The owner's WebSocket subscription routes the attached session's events.
+    assert_eq!(state.db.list_attached_session_ids(&owner_id).unwrap(), vec![attached_id]);
+    assert!(state.db.list_attached_session_ids(&attached_id).unwrap().is_empty());
 }
 
 #[tokio::test]

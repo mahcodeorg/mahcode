@@ -10,6 +10,11 @@ export interface ChildRef {
   agent?: string;
   /** Status known to the opener; the overlay refines it from the child record. */
   status?: ChildStatus;
+  /**
+   * `attached` for a session created by the `create_session` tool (a full
+   * top-level session, not a subagent child). Absent means `subagent`.
+   */
+  kind?: 'subagent' | 'attached';
 }
 
 /** Opens a child session in the read-only overlay; null where no overlay is mounted. */

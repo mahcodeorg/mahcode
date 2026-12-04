@@ -272,6 +272,13 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     child_sessions.insert(*child_session_id);
                                 }
                             }
+                            if let SystemEvent::SessionCreated { session_id: created } = &event
+                                && let Some(owner) = subscribed_session
+                                && let Ok(Some(record)) = state.db.get_session(created)
+                                && record.owner_session_id.is_some_and(|o| o == owner || child_sessions.contains(&o))
+                            {
+                                child_sessions.insert(*created);
+                            }
                             let is_global_session_meta = matches!(
                                 event,
                                 SystemEvent::SessionCreated { .. }
@@ -444,7 +451,11 @@ fn process_command(
             *subscribed_session = session_id;
             child_sessions.clear();
             if let Some(session_id) = session_id {
-                match state.db.list_descendant_session_ids(&session_id) {
+                let routed = state.db.list_descendant_session_ids(&session_id).and_then(|mut ids| {
+                    ids.extend(state.db.list_attached_session_ids(&session_id)?);
+                    Ok(ids)
+                });
+                match routed {
                     Ok(descendants) => child_sessions.extend(descendants),
                     Err(error) => {
                         send_json(

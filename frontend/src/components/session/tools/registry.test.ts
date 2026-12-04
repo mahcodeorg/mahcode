@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildRows, separatorLabel } from './diffRows';
 import { shortPath, toolDiffFor } from './fileChanges';
-import { selectRenderer, toolSummary } from './registry';
+import { selectRenderer, toolKind, toolSummary } from './registry';
 
 describe('selectRenderer', () => {
   it('routes edit/write/patch (and aliases) to the diff renderer', () => {
@@ -26,6 +26,15 @@ describe('selectRenderer', () => {
   it('gives shell/bash a command renderer', () => {
     expect(selectRenderer('shell', { command: 'ls -la' })).toEqual({ kind: 'shell', command: 'ls -la' });
     expect(selectRenderer('bash', {}).kind).toBe('generic');
+  });
+});
+
+describe('toolKind', () => {
+  it('routes created sessions to a session row, not a quiet row', () => {
+    expect(toolKind(selectRenderer('create_session', {}), 'create_session')).toBe('session');
+    expect(toolKind(selectRenderer('mcp__local-mahcode__create_session', {}), 'mcp__local-mahcode__create_session')).toBe('session');
+    expect(toolKind(selectRenderer('subagent', {}), 'subagent')).toBe('subagent');
+    expect(toolKind(selectRenderer('read', { path: 'a' }), 'read')).toBe('quiet');
   });
 });
 
