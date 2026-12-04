@@ -191,10 +191,13 @@ fn canonicalize_allow_missing_suffix(
         let Some(parent) = existing.parent() else {
             break;
         };
-        let name = existing.file_name().ok_or_else(|| {
+        // The last component, which may be `..` or `.` (no `file_name`);
+        // the suffix is normalized lexically after the existing prefix
+        // resolves.
+        let name = existing.components().next_back().map(|c| c.as_os_str().to_os_string()).ok_or_else(|| {
             ToolError::InvalidArguments(format!("path '{}' has no file name", candidate.display()))
         })?;
-        suffix.push(name.to_os_string());
+        suffix.push(name);
         existing = parent.to_path_buf();
     }
 
@@ -245,10 +248,29 @@ fn is_protected_path(target: &Path, workspace: &Path) -> bool {
     target.starts_with(workspace) && target.file_name().is_some_and(|name| name == ".env")
 }
 
+/// True for directories too broad to offer as a directory grant: the
+/// filesystem root, a top-level directory (`/Users`, `/home`, `/private`) or
+/// the user's home directory.
+fn is_too_broad_for_grant(dir: &Path) -> bool {
+    let depth = dir.components().filter(|c| matches!(c, std::path::Component::Normal(_))).count();
+    depth <= 1 || home_directory().is_some_and(|home| Path::new(&home) == dir)
+}
+
 /// Suggest the deepest existing canonical directory that contains a target.
 /// Existing directories suggest themselves; file and create targets suggest
-/// their nearest existing parent directory.
+/// their nearest existing parent directory. When that is too broad (a
+/// mistyped path such as `/Users/work/x` only exists up to `/Users`), the
+/// target's own parent directory is suggested instead, even though it does
+/// not exist yet, so "Allow directory" never grants a whole top-level tree.
 fn suggested_grant_directory(target: &Path) -> Result<PathBuf, ToolError> {
+    let existing = nearest_existing_directory(target)?;
+    if !is_too_broad_for_grant(&existing) || target.is_dir() {
+        return Ok(existing);
+    }
+    Ok(target.parent().map(Path::to_path_buf).unwrap_or(existing))
+}
+
+fn nearest_existing_directory(target: &Path) -> Result<PathBuf, ToolError> {
     let start = if target.is_dir() {
         target
     } else {
@@ -273,3 +295,7 @@ fn suggested_grant_directory(target: &Path) -> Result<PathBuf, ToolError> {
         target.display()
     )))
 }
+
+#[cfg(test)]
+#[path = "path_tests.rs"]
+mod tests;

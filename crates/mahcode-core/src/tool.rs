@@ -132,8 +132,12 @@ pub struct PermissionGrant {
 impl PermissionGrant {
     /// Returns whether this grant covers `target` using path-component
     /// containment. The supplied paths must already be canonicalized.
+    /// True when the grant applies to `target` for `capability`. A write
+    /// grant also covers reads; nothing else is implied.
     pub fn covers(&self, target: &Path, capability: PermissionCapability) -> bool {
-        self.capability == capability && target.starts_with(&self.canonical_directory)
+        let capability_ok = self.capability == capability
+            || (self.capability == PermissionCapability::Write && capability == PermissionCapability::Read);
+        capability_ok && target.starts_with(&self.canonical_directory)
     }
 }
 

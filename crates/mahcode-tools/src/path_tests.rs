@@ -12,7 +12,8 @@ fn fresh_workspace(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mahcode-path-tests-{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("create test workspace");
-    dir
+    // Canonical form: on macOS the temp dir lives behind `/var` -> `/private/var`.
+    fs::canonicalize(&dir).expect("canonicalize test workspace")
 }
 
 #[test]
@@ -370,4 +371,29 @@ async fn workspace_env_permission_request_is_marked_protected() {
         request.suggested_directory,
         fs::canonicalize(workspace).unwrap()
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn mistyped_path_never_suggests_a_top_level_directory() {
+    let workspace = fresh_workspace("mistyped");
+    // Only `/Users` (or `/`) exists along this path, like a model dropping the
+    // user name from `/Users/<name>/work/...`.
+    let target = "/Users/mahcode-missing-user/work/project/AGENTS.md";
+    let error = resolve_path(&workspace, target, PermissionCapability::Write)
+        .expect_err("outside path should request permission");
+    let ToolError::PermissionRequired { suggested_directory, .. } = error else {
+        panic!("expected permission request, got {error:?}");
+    };
+    assert_eq!(suggested_directory, "/Users/mahcode-missing-user/work/project");
+}
+
+#[test]
+fn broad_directories_are_detected() {
+    assert!(is_too_broad_for_grant(Path::new("/")));
+    assert!(is_too_broad_for_grant(Path::new("/Users")));
+    assert!(!is_too_broad_for_grant(Path::new("/private/tmp")));
+    if let Some(home) = home_directory() {
+        assert!(is_too_broad_for_grant(Path::new(&home)));
+    }
 }

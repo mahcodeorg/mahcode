@@ -6,6 +6,13 @@
 
 ---
 
+### Permission grants: write covers read, no top-level suggestions (2026-12-04)
+
+- `PermissionGrant::covers`: a `write` grant now also covers reads (a `/private/tmp` write grant prompted for reading `/private/tmp/x.png`).
+- `suggested_grant_directory`: a mistyped path (`/Users/work/...` without the user name) suggested `/Users`, so "Allow directory" granted write on all of `/Users`. Root, top-level dirs and `$HOME` are no longer suggested; the target's parent is offered instead.
+- `crates/mahcode-tools/src/path_tests.rs` was never compiled (missing `mod tests`); wired it in, fixed macOS `/var`→`/private/var` test paths and a real bug: `new/../file` with a missing `new` failed with "has no file name".
+- Gates: cargo test workspace green; clippy + naming clean.
+
 ### Attached sessions in transcript + overlay (2026-12-04)
 
 - `create_session` tool calls (any MCP prefix) render as a session row (`AttachedSessionRow`, helpers `tools/attachedSession.ts`) where they were spawned; click opens the session read-only in the subagent drawer with "Attached to <owner>" and "Open session". Overview "Sessions" entries open the drawer too.

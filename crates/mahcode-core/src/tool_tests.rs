@@ -399,6 +399,18 @@ fn permission_grant_only_covers_descendants_for_its_capability() {
     ));
 }
 
+#[test]
+fn write_grant_also_covers_reads() {
+    let grant = PermissionGrant {
+        canonical_directory: std::path::PathBuf::from("/private/tmp"),
+        capability: PermissionCapability::Write,
+    };
+    let target = std::path::Path::new("/private/tmp/deepdive.png");
+    assert!(grant.covers(target, PermissionCapability::Read));
+    assert!(grant.covers(target, PermissionCapability::Write));
+    assert!(!grant.covers(target, PermissionCapability::Automation));
+}
+
 // ---------------------------------------------------------------------------
 // ToolDefinition JSON serialization
 // ---------------------------------------------------------------------------
