@@ -6,6 +6,10 @@
 
 ---
 
+### Prompt: file changes through edit/patch/write, not shell (2026-12-04)
+
+- Native agents (seen with DeepSeek V4.1 Flash) rewrote files via `python3 - <<EOF` in `shell` instead of `edit`. Manager prompt gains a "File changes" section; `shell` tool description says not to modify files through it. Agent + tools tests 320 passed; clippy clean.
+
 ### OpenAI-compatible stream: accept both reasoning keys (2026-12-04)
 
 - `Delta` in `mahcode-provider/src/openai.rs` used `alias = "reasoning"` on `reasoning_content`; gateways (DeepSeek via opencode-go) sending both keys failed with `duplicate field reasoning_content`. Now two fields, `reasoning_content` preferred. Test `chunk_with_both_reasoning_keys_parses_once`. Provider tests 165 passed, clippy clean.
