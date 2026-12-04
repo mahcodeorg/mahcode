@@ -6,6 +6,11 @@
 
 ---
 
+### Claude Code older versions with live model probe (2026-12-04)
+
+- `claude_code_models_from` now appends the pinned older versions (Opus 5, Opus 4.8/4.7/4.6, Sonnet 5, Fable 5.1/5, …) after the CLI's live list, skipping ids the CLI already reports (by value or resolved model). Before, the pinned list was only used when the probe failed, so the picker's "Older versions" showed only Fable.
+- Gates: `cargo test -p mahcode-server` 863 passed; clippy clean; check-naming clean.
+
 ### Long-term memory, Unit 5: web Settings "Memory" tab (2026-12-02)
 - `frontend/src/components/settings/memory/`: `ReflectionSection` (off-by-default nightly toggle, native-only model picker, local HH:MM time, idle minutes, max sessions, "Let agents use memory", dirty Save, Run now with live state from `reflection_started`/`reflection_finished`, last 5 runs), `MemoriesSection` (scope/kind/status/search filters, pin/unpin, inline edit, reject, delete, add), `MemoryTab`; API methods in `api/http.ts`, types in `api/memoryTypes.ts`.
 - Tests: `http.memory.test.ts`, `memoryState.test.ts`, `MemoryTab.test.tsx`, `SettingsDialog.test.tsx`. Gates: vitest all green, `tsc --noEmit` clean.

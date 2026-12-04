@@ -52,3 +52,20 @@ fn default_without_matching_alias_uses_plain_name() {
     let entries = vec![entry("default", "claude-x", "Default", &[])];
     assert_eq!(claude_code_models_from(&entries)[0].name, "Claude Code (Default)");
 }
+
+#[test]
+fn live_entries_append_older_pinned_versions() {
+    let entries = vec![
+        entry("opus", "claude-opus-5-5", "Opus 5.5", &["low", "max"]),
+        entry("claude-opus-4-8", "claude-opus-4-8", "Opus 4.8", &["low"]),
+    ];
+    let models = claude_code_models_from(&entries);
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids[..2], ["claude-code/opus", "claude-code/claude-opus-4-8"]);
+    assert!(ids.contains(&"claude-code/claude-opus-4-7"));
+    assert!(ids.contains(&"claude-code/claude-opus-5"));
+    let unique: std::collections::BTreeSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "duplicate catalog ids");
+    // Live efforts win over the pinned fallback for entries the CLI reports.
+    assert_eq!(models[1].reasoning_efforts, ["low"]);
+}

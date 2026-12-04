@@ -56,21 +56,38 @@ fn cli_model(value: &str, name: String, reasoning_efforts: Vec<String>) -> Disco
     }
 }
 
+fn all_efforts() -> Vec<String> {
+    CLAUDE_EFFORTS.iter().map(|e| e.to_string()).collect()
+}
+
+fn pinned_models() -> impl Iterator<Item = DiscoveredModel> {
+    CLAUDE_PINNED.into_iter().map(|(id, name)| cli_model(id, name.to_string(), all_efforts()))
+}
+
 /// Hardcoded fallback catalog (`claude-code/<alias>` for rolling aliases,
 /// `claude-code/<full id>` for pinned versions).
 pub fn claude_code_models() -> Vec<DiscoveredModel> {
     CLAUDE_ALIASES
         .into_iter()
-        .chain(CLAUDE_PINNED.into_iter().map(|(id, name)| (id, name, true)))
         .map(|(value, name, reasoning)| {
-            let efforts = if reasoning { CLAUDE_EFFORTS.iter().map(|e| e.to_string()).collect() } else { Vec::new() };
-            cli_model(value, name.to_string(), efforts)
+            cli_model(value, name.to_string(), if reasoning { all_efforts() } else { Vec::new() })
         })
+        .chain(pinned_models())
         .collect()
 }
 
-/// Builds catalog entries from the CLI's live model list.
+/// Builds catalog entries from the CLI's live model list, followed by the
+/// older pinned versions the CLI does not list itself (it only reports the
+/// rolling aliases). Pinned versions the CLI already reports, by value or by
+/// resolved model, are skipped.
 pub fn claude_code_models_from(entries: &[ClaudeModelEntry]) -> Vec<DiscoveredModel> {
+    let known = |id: &str| {
+        entries.iter().any(|e| {
+            e.value == id || e.resolved_model.as_deref().is_some_and(|r| r == id || r.starts_with(&format!("{id}[")))
+        })
+    };
+    let pinned: Vec<DiscoveredModel> =
+        pinned_models().filter(|m| !known(m.id.trim_start_matches("claude-code/"))).collect();
     entries
         .iter()
         .map(|entry| {
@@ -84,6 +101,7 @@ pub fn claude_code_models_from(entries: &[ClaudeModelEntry]) -> Vec<DiscoveredMo
             model.reasoning = entry.supports_effort;
             model
         })
+        .chain(pinned)
         .collect()
 }
 
