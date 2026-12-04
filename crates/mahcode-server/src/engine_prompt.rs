@@ -50,6 +50,7 @@ pub fn engine_identity_note(
     if memory_enabled {
         note.push_str(MEMORY_IDENTITY_NOTE);
     }
+    note.push_str(mahcode_agent::system_prompts::TEMP_FILES_NOTE);
     note.push_str(mahcode_agent::system_prompts::IMAGE_DISPLAY_NOTE);
     note
 }

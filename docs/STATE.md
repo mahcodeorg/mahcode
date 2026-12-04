@@ -6,6 +6,10 @@
 
 ---
 
+### Prompt: project-local temp files (2026-12-04)
+
+- New shared `TEMP_FILES_NOTE` (native manager prompt + external engine identity note): never use /tmp or global temp folders; use `.tmp/<task>/` in the project, keep it out of git, delete when done. `.tmp/` added to `.gitignore`. Workspace tests 2392 passed; clippy + naming clean.
+
 ### Permission grants: write covers read, no top-level suggestions (2026-12-04)
 
 - `PermissionGrant::covers`: a `write` grant now also covers reads (a `/private/tmp` write grant prompted for reading `/private/tmp/x.png`).
