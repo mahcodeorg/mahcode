@@ -106,7 +106,7 @@ describe('live telemetry events', () => {
     );
     const other = applyTelemetryMessage(state, event({ type: 'watchdog_status', session_id: 'x', enabled: false, frequency_seconds: null, running: false }), SID);
     expect(other).toBe(state);
-    expect(state.watchdog).toEqual({ enabled: true, frequencySeconds: 60, running: false });
+    expect(state.watchdog).toEqual({ enabled: true, available: false, frequencySeconds: 60, running: false });
     expect(state.compaction).toEqual({ model: 'm', contextLimit: 1000, sessionModelContextWindow: 2000, customPrompt: true, settingsValid: true });
   });
 });
@@ -114,9 +114,11 @@ describe('live telemetry events', () => {
 describe('labels', () => {
   it('formats watchdog like the TUI header', () => {
     expect(watchdogLabel(null)).toBe('off');
-    expect(watchdogLabel({ enabled: true, frequencySeconds: 30, running: true })).toBe('running');
-    expect(watchdogLabel({ enabled: true, frequencySeconds: 30, running: false })).toBe('every 30s');
-    expect(watchdogLabel({ enabled: true, frequencySeconds: null, running: false })).toBe('on stop');
+    expect(watchdogLabel({ enabled: true, available: true, frequencySeconds: 30, running: true })).toBe('running');
+    expect(watchdogLabel({ enabled: true, available: true, frequencySeconds: 30, running: false })).toBe('every 30s');
+    expect(watchdogLabel({ enabled: true, available: true, frequencySeconds: null, running: false })).toBe('on stop');
+    expect(watchdogLabel({ enabled: false, available: true, frequencySeconds: null, running: false })).toBe('off for this session');
+    expect(watchdogLabel({ enabled: false, available: false, frequencySeconds: null, running: false })).toBe('not configured');
   });
 
   it('totals input + output and groups digits', () => {

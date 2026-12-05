@@ -19,6 +19,8 @@ export interface CompactionSettings {
 
 export interface WatchdogStatus {
   enabled: boolean;
+  /** Whether `.mc/watchdog.md` enables the project watchdog for this session. */
+  available?: boolean;
   frequencySeconds: number | null;
   running: boolean;
 }
@@ -35,7 +37,7 @@ export function applyTelemetryMessage(state: LiveTelemetry, message: ServerMessa
   if (message.kind !== 'event') return state;
   const event = message as SystemEvent;
   if (event.type === 'watchdog_status' && event.session_id === sessionId) {
-    return { ...state, watchdog: { enabled: event.enabled, frequencySeconds: event.frequency_seconds, running: event.running } };
+    return { ...state, watchdog: { enabled: event.enabled, available: event.available ?? false, frequencySeconds: event.frequency_seconds, running: event.running } };
   }
   if (event.type === 'project_compaction_settings' && event.session_id === sessionId) {
     return {
@@ -144,9 +146,12 @@ export function usageTotal(usage: TokenUsage): number {
   return usage.input_tokens + usage.output_tokens;
 }
 
-/** Header label: `running`, `every 60s`, or `on stop` (TUI render.rs watchdog label). */
+/** Header label: `running`, `every 60s`, `on stop`, `off for this session`, or `not configured` (TUI render.rs watchdog label). */
 export function watchdogLabel(status: WatchdogStatus | null): string {
-  if (!status?.enabled) return 'off';
+  if (!status?.enabled) {
+    if (!status) return 'off';
+    return status.available ? 'off for this session' : 'not configured';
+  }
   if (status.running) return 'running';
   if (status.frequencySeconds !== null) return `every ${status.frequencySeconds}s`;
   return 'on stop';

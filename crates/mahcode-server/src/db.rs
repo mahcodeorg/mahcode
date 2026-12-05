@@ -197,6 +197,14 @@ CREATE TABLE IF NOT EXISTS watchdog_stop_reservations (
     reserved_at INTEGER NOT NULL
 );
 
+-- Per-session opt-in for the project watchdog. A missing row means the
+-- session has not opted in, even when .mc/watchdog.md is enabled.
+CREATE TABLE IF NOT EXISTS session_watchdog (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS session_engine_bindings (
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     engine TEXT NOT NULL,

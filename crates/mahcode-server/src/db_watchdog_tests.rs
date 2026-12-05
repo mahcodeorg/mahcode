@@ -17,6 +17,31 @@ fn fixture() -> (Database, SessionId) {
 }
 
 #[test]
+fn session_watchdog_flag_defaults_off_and_round_trips() {
+    let (db, session_id) = fixture();
+    assert!(!db.session_watchdog_enabled(&session_id).unwrap(), "absent row means opted out");
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
+    assert!(db.session_watchdog_enabled(&session_id).unwrap());
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
+    assert!(db.session_watchdog_enabled(&session_id).unwrap());
+    db.set_session_watchdog_enabled(&session_id, false).unwrap();
+    assert!(!db.session_watchdog_enabled(&session_id).unwrap());
+}
+
+#[test]
+fn session_watchdog_flag_cascades_on_session_delete() {
+    let (db, session_id) = fixture();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
+    db.update_session_status(&session_id, mahcode_core::SessionStatus::Idle).unwrap();
+    db.delete_session(&session_id).unwrap();
+    let conn = db.lock();
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM session_watchdog", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 0, "deleting a session removes its watchdog opt-in");
+}
+
+#[test]
 fn manual_stop_latch_survives_until_explicit_clear() {
     let (db, session_id) = fixture();
     assert_eq!(db.stop_latch_source(&session_id).unwrap(), None);

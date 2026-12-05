@@ -81,7 +81,7 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
     CommandSuggestion {
         command: "/watchdog",
         aliases: &[],
-        description: "Enable or disable the project watchdog",
+        description: "Enable or disable the watchdog for this session",
         prefill_on_enter: true,
     },
     CommandSuggestion {

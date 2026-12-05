@@ -21,7 +21,7 @@ export interface SessionController {
   reload: () => void;
   /** Request context compaction (WS `compact`). Returns false when not delivered. */
   compact: (model: string | null) => boolean;
-  /** Enable/disable the project watchdog (WS `set_watchdog_enabled`). */
+  /** Enable/disable the watchdog for this session (WS `set_watchdog_enabled`). */
   setWatchdogEnabled: (enabled: boolean) => boolean;
   /** Append a local system notice to the transcript. */
   notify: (text: string, tone?: 'info' | 'error') => void;

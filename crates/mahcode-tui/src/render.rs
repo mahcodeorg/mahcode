@@ -135,6 +135,8 @@ impl App {
             } else {
                 "  · Watchdog on stop".to_string()
             }
+        } else if self.watchdog_available {
+            "  · Watchdog off for session".to_string()
         } else {
             String::new()
         };

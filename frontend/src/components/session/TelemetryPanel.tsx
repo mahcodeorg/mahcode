@@ -198,7 +198,7 @@ export function TelemetryPanel({
         </Section>
         <Section
           title="Watchdog"
-          aside={<Switch checked={!!wd?.enabled} disabled={!data.connected || !wd} onChange={onWatchdog} label="Project watchdog" />}
+          aside={<Switch checked={!!wd?.enabled} disabled={!data.connected || !wd || wd.available === false} onChange={onWatchdog} label="Session watchdog" />}
         >
           <Row label="Status">
             {wd?.running ? (
@@ -207,8 +207,10 @@ export function TelemetryPanel({
               </span>
             ) : wd?.enabled ? (
               'idle'
+            ) : wd?.available === false ? (
+              <span className="text-warn">unavailable (.mc/watchdog.md)</span>
             ) : (
-              <span className="text-muted">off</span>
+              <span className="text-muted">off for this session</span>
             )}
           </Row>
           {wd?.enabled && <Row label="Frequency">{wd.frequencySeconds !== null ? `every ${wd.frequencySeconds}s` : watchdogLabel(wd)}</Row>}

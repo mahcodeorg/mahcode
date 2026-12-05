@@ -85,7 +85,7 @@ pub enum WsCommand {
         #[serde(default)]
         model: Option<String>,
     },
-    /// Enable or disable the project watchdog configuration for a session.
+    /// Enable or disable this session's watchdog opt-in.
     SetWatchdogEnabled {
         session_id: SessionId,
         enabled: bool,

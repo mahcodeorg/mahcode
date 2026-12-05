@@ -67,6 +67,7 @@ fn queued_watchdog_compact_rejects_stale_epoch_config_and_manual_stop() {
     let session = Session::new("Code", &project.id, None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.insert_message(&Message::user(session_id, "original work"))
         .unwrap();
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
@@ -157,6 +158,7 @@ async fn disabling_during_continuous_watchdog_compaction_cancels_before_checkpoi
     let session = Session::new("Code", &project.id, None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.insert_message(&Message::user(session_id, "work to preserve"))
         .unwrap();
     let started = Arc::new(tokio::sync::Notify::new());
@@ -245,6 +247,7 @@ async fn watchdog_compaction_continues_generation_after_checkpoint() {
     let session = Session::new("Code", &project.id, None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.insert_message(&Message::user(session_id, "continue active work"))
         .unwrap();
     let provider = Arc::new(SequencedCompactProvider(Mutex::new(vec![

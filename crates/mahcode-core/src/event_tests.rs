@@ -111,6 +111,7 @@ pub(super) fn all_variants() -> Vec<SystemEvent> {
         SystemEvent::WatchdogStatus {
             session_id,
             enabled: true,
+            available: true,
             frequency_seconds: Some(600),
             running: true,
         },

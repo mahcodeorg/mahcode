@@ -17,11 +17,11 @@ context_messages: 20
 Review the recent conversation and decide whether an action is needed.
 ```
 
-`enabled` defaults to `true` for existing files without the property. Set it to `false` to pause all watchdog activity while retaining the policy. `/watchdog on` enables it and creates a starter file if missing; `/watchdog off` sets the property to false. Toggling an existing file should preserve its prompt and other settings. A missing file is not created by `/watchdog off`.
+`enabled` defaults to `true` for existing files without the property. It only makes the watchdog *available* to the project; each session must also opt in with `/watchdog on` (a new or existing session starts opted out). Set it to `false` to pause all watchdog activity for the whole project while retaining the policy. `/watchdog on` opts the current session in and creates a starter file if missing; `/watchdog off` opts the current session out. Toggling an existing file should preserve its prompt and other settings. A missing file is not created by `/watchdog off`.
 
 Direct edits to `enabled` are reloaded at evaluation and action boundaries. While watchdog or watchdog-triggered compaction work is streaming, the runtime checks for policy changes periodically and cancels stale work before it can take actions or persist a checkpoint. The `/watchdog` commands also notify active sessions immediately.
 
-`context_messages` selects the number of latest conversation messages provided as analysis context; thinking blocks are excluded. It defaults to 20. The optional `model` selects the evaluation model; otherwise the session's selected model is used. `frequency` enables periodic watching in seconds (600 is ten minutes). It is commented out in the starter file, so periodic checks do not run until configured. Stop reaction can still run after work completes while the watchdog is enabled.
+`context_messages` selects the number of latest conversation messages provided as analysis context; thinking blocks are excluded. It defaults to 20. The optional `model` selects the evaluation model; otherwise the session's selected model is used. `frequency` enables periodic watching in seconds (600 is ten minutes). It is commented out in the starter file, so periodic checks do not run until configured. Stop reaction can still run after work completes while the watchdog is enabled and the session has opted in.
 
 The runtime identifies two modes: `watching` runs on the configured interval during the main session, and `reacting_to_stop` evaluates after the main session and its subagents become idle. Both use the same policy body and shared watchdog actions. Consider whether each action is appropriate in both modes:
 

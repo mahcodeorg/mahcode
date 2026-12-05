@@ -175,8 +175,11 @@ pub struct App {
     pub subagents: Vec<SubagentInfo>,
     /// The active LLM model, shown in the header chip (`None` renders "—").
     pub active_model: Option<String>,
-    /// Whether `.mc/watchdog.md` enables the workspace watchdog.
+    /// Whether the project watchdog is effectively active for this session.
     pub watchdog_enabled: bool,
+    /// Whether `.mc/watchdog.md` enables the project watchdog, so this
+    /// session could opt in with `/watchdog on`.
+    pub watchdog_available: bool,
     /// Configured watchdog interval; `None` means reacting-to-stop only.
     pub watchdog_frequency_seconds: Option<u64>,
     /// Whether a watchdog evaluation or its follow-up is active.
@@ -332,6 +335,7 @@ impl Default for App {
             subagents: Vec::new(),
             active_model: None,
             watchdog_enabled: false,
+            watchdog_available: false,
             watchdog_frequency_seconds: None,
             watchdog_running: false,
             compaction_settings: None,

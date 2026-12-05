@@ -58,7 +58,11 @@ export const TelemetryChip = forwardRef<
       : view.used !== null
         ? `${formatTokens(view.used)} tokens, context window unknown`
         : 'Context usage not reported yet',
-    watchdog?.enabled ? `watchdog ${watchdog.running ? 'running' : 'on'}` : null,
+    watchdog?.enabled
+      ? `watchdog ${watchdog.running ? 'running' : 'on'}`
+      : watchdog?.available
+        ? 'watchdog off for this session'
+        : null,
   ]
     .filter(Boolean)
     .join(', ');

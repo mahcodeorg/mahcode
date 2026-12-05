@@ -40,7 +40,7 @@ fn typing_slash_activates_suggestions() {
 }
 
 #[test]
-fn watchdog_slash_command_dispatches_property_toggle_and_reports_usage() {
+fn watchdog_slash_command_dispatches_session_toggle_and_reports_usage() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let sender = crate::TuiWsSender::test_new(tx);
     let session_id = mahcode_core::SessionId::new();
@@ -53,7 +53,7 @@ fn watchdog_slash_command_dispatches_property_toggle_and_reports_usage() {
         matches!(rx.try_recv(), Ok(crate::WsCommand::SetWatchdogEnabled { session_id: id, enabled: true }) if id == session_id)
     );
     assert!(
-        matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Watchdog enable requested.")
+        matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Watchdog enable requested for this session.")
     );
 
     type_text(&mut app, "/watchdog off", &sender);
@@ -66,7 +66,7 @@ fn watchdog_slash_command_dispatches_property_toggle_and_reports_usage() {
     app.handle_key_event(enter(), &sender);
     assert!(rx.try_recv().is_err());
     assert!(
-        matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Usage: /watchdog on|off")
+        matches!(app.transcript.items().last(), Some(crate::TranscriptItem::System(text)) if text == "Usage: /watchdog on|off (applies to this session; needs an enabled .mc/watchdog.md)")
     );
 }
 

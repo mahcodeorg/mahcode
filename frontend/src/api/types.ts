@@ -314,6 +314,7 @@ export type SystemEvent =
       type: 'watchdog_status';
       session_id: Uuid;
       enabled: boolean;
+      available?: boolean;
       frequency_seconds: number | null;
       running: boolean;
     }

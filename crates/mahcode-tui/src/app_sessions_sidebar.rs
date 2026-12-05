@@ -138,6 +138,10 @@ pub(crate) fn prepare_session_switch(app: &mut App, id: SessionId, title: &str) 
     app.session_history_loading = true;
     app.pending_assistant = None;
     app.pending_watchdog = None;
+    app.watchdog_enabled = false;
+    app.watchdog_available = false;
+    app.watchdog_frequency_seconds = None;
+    app.watchdog_running = false;
     app.transcript.clear();
     app.session_token_usage = mahcode_core::TokenUsage::default();
     app.current_prompt_input_tokens = None;

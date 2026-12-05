@@ -185,8 +185,13 @@ pub enum SystemEvent {
     WatchdogStatus {
         /// Root session whose watchdog is reported.
         session_id: SessionId,
-        /// Whether `.mc/watchdog.md` exists and parses successfully.
+        /// Whether the watchdog is effectively active for this session: the
+        /// project file is valid and enabled *and* this session opted in.
         enabled: bool,
+        /// Whether `.mc/watchdog.md` exists, parses, and enables the project
+        /// watchdog, so this session could opt in.
+        #[serde(default)]
+        available: bool,
         /// Periodic interval in seconds; `None` means stop-only.
         frequency_seconds: Option<u64>,
         /// Whether an evaluation or its follow-up is processing.

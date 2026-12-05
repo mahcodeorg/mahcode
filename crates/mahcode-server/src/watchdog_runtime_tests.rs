@@ -102,8 +102,59 @@ fn disabled_watchdog_is_not_claimed_and_status_reports_disabled() {
         super::watchdog_status_event(&state, session_id),
         SystemEvent::WatchdogStatus {
             enabled: false,
+            available: false,
             frequency_seconds: None,
             running: false,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn enabled_project_file_without_session_opt_in_is_not_active() {
+    let directory = tempfile::tempdir().unwrap();
+    let project_root = directory.path().join("opt-in-required");
+    std::fs::create_dir_all(project_root.join(".mc")).unwrap();
+    std::fs::write(
+        project_root.join(".mc/watchdog.md"),
+        "---\nenabled: true\nfrequency: 600\n---\nReview when a session opts in.\n",
+    ).unwrap();
+    let db = Database::open_in_memory().unwrap();
+    db.insert_project(&ProjectRecord {
+        id: "opt-in-required-project".into(),
+        path: project_root.to_string_lossy().into_owned(),
+        name: "opt in required".into(),
+        created_at: Utc::now(),
+    }).unwrap();
+    let session = Session::new("Code", "opt-in-required-project", None);
+    let session_id = session.id;
+    db.insert_session(&session).unwrap();
+
+    // Available to the project, but this session never opted in.
+    assert!(!claim_stop_handoff(&db, &project_root, &session_id));
+    assert!(!db.watchdog_stop_reserved(&session_id).unwrap());
+    let state = app_state(db, &directory, Arc::new(CountingProvider(AtomicUsize::new(0))));
+    assert!(matches!(
+        super::watchdog_status_event(&state, session_id),
+        SystemEvent::WatchdogStatus {
+            enabled: false,
+            available: true,
+            frequency_seconds: Some(600),
+            running: false,
+            ..
+        }
+    ));
+
+    // After opting in, the same file makes the session active.
+    state.db.set_session_watchdog_enabled(&session_id, true).unwrap();
+    assert!(claim_stop_handoff(&state.db, &project_root, &session_id));
+    assert!(state.db.watchdog_stop_reserved(&session_id).unwrap());
+    assert!(matches!(
+        super::watchdog_status_event(&state, session_id),
+        SystemEvent::WatchdogStatus {
+            enabled: true,
+            available: true,
+            frequency_seconds: Some(600),
             ..
         }
     ));
@@ -128,6 +179,7 @@ async fn enabling_during_a_disabled_root_turn_starts_periodic_watching() {
     let session = Session::new("Code", "watch-toggle-project", None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     let provider = Arc::new(CountingProvider(AtomicUsize::new(0)));
     let state = app_state(db, &directory, provider.clone());
     let runner_cancel = mahcode_agent::CancellationToken::new();
@@ -194,6 +246,7 @@ async fn replaced_turn_channel_ends_old_stop_waiter_without_removing_new_owner()
     let session = Session::new("Code", "replaced-turn-project", None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.update_session_status(&session_id, SessionStatus::Idle).unwrap();
     assert!(db.reserve_watchdog_stop(&session_id).unwrap());
     let state = app_state(db, &directory, Arc::new(CountingProvider(AtomicUsize::new(0))));
@@ -239,6 +292,7 @@ async fn new_completed_turn_adopts_stale_reservation_and_runs_stop_reaction() {
     let session = Session::new("Code", "overlapping-stop-project", None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.update_session_status(&session_id, SessionStatus::Idle).unwrap();
     assert!(db.reserve_watchdog_stop(&session_id).unwrap());
     let provider = Arc::new(CountingProvider(AtomicUsize::new(0)));
@@ -303,6 +357,7 @@ async fn disabled_or_manually_interrupted_new_turn_clears_inherited_reservation(
         let session = Session::new("Code", &project_id, None);
         let session_id = session.id;
         db.insert_session(&session).unwrap();
+        db.set_session_watchdog_enabled(&session_id, true).unwrap();
         assert!(db.reserve_watchdog_stop(&session_id).unwrap());
         if manually_interrupted {
             db.set_stop_latch(&session_id, SessionStopSource::ManualUser).unwrap();
@@ -341,6 +396,7 @@ async fn disabling_before_deferred_resume_lock_release_suppresses_followup() {
     let session_id = session.id;
     let initial_status = session.status;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     let user = mahcode_core::Message::user(session_id, "initial request");
     db.insert_message(&user).unwrap();
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
@@ -396,6 +452,7 @@ async fn off_then_on_before_deferred_resume_still_invalidates_old_action() {
     let session_id = session.id;
     let initial_status = session.status;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.insert_message(&mahcode_core::Message::user(session_id, "initial request")).unwrap();
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
     let expected_generation = project_config_generation(&project_root);
@@ -453,6 +510,7 @@ async fn new_user_epoch_before_deferred_resume_lock_release_suppresses_followup(
     let session_id = session.id;
     let initial_status = session.status;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.insert_message(&mahcode_core::Message::user(session_id, "initial request")).unwrap();
     let settings = WatchdogSettings::load(&project_root).unwrap().unwrap();
     let state = app_state(db, &directory, Arc::new(CountingProvider(AtomicUsize::new(0))));
@@ -505,6 +563,7 @@ async fn disabling_during_stalled_stop_evaluation_cancels_watchdog_only() {
     let session = Session::new("Code", "stalled-stop-project", None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.update_session_status(&session_id, SessionStatus::Idle).unwrap();
     assert!(db.reserve_watchdog_stop(&session_id).unwrap());
     let started = Arc::new(tokio::sync::Notify::new());
@@ -543,6 +602,7 @@ async fn stop_handoff_is_claimed_before_root_turn_lock_release() {
     let root = Session::new("Code", "watchdog-runtime-project", None);
     let root_id = root.id;
     db.insert_session(&root).unwrap();
+    db.set_session_watchdog_enabled(&root_id, true).unwrap();
     let directory = tempfile::tempdir().unwrap();
     std::fs::create_dir(directory.path().join(".mc")).unwrap();
     std::fs::write(directory.path().join(".mc/watchdog.md"), "watch for drift").unwrap();
@@ -580,6 +640,7 @@ async fn stop_landing_while_stop_reaction_waits_for_lock_suppresses_it() {
     let session = Session::new("Code", "stop-race-project", None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     db.update_session_status(&session_id, SessionStatus::Idle).unwrap();
     assert!(db.reserve_watchdog_stop(&session_id).unwrap());
     let provider = Arc::new(CountingProvider(AtomicUsize::new(0)));
@@ -622,6 +683,7 @@ async fn periodic_tick_evaluates_while_stop_reservation_is_pending() {
     let session = Session::new("Code", "periodic-reservation-project", None);
     let session_id = session.id;
     db.insert_session(&session).unwrap();
+    db.set_session_watchdog_enabled(&session_id, true).unwrap();
     assert!(db.reserve_watchdog_stop(&session_id).unwrap());
     let provider = Arc::new(CountingProvider(AtomicUsize::new(0)));
     let state = app_state(db, &directory, provider.clone());

@@ -106,17 +106,37 @@ pub(crate) fn subscribe_project_updates(workspace_root: &Path) -> watch::Receive
     project_updates(workspace_root).sender.subscribe()
 }
 
+/// Whether the watchdog is effectively active for one session.
+///
+/// The project file must exist, parse, and enable the watchdog, *and* the
+/// session must have opted in. A missing row in `session_watchdog` means the
+/// session never opted in, so freshly created and pre-existing sessions stay
+/// off until `/watchdog on` targets them explicitly.
+fn session_watchdog_active(
+    db: &crate::Database,
+    session_id: &SessionId,
+    settings: Option<&WatchdogSettings>,
+) -> bool {
+    settings.is_some_and(|settings| settings.enabled)
+        && db.session_watchdog_enabled(session_id).unwrap_or(false)
+}
+
+/// Whether the project watchdog is available to this session (project file
+/// valid and enabled), independent of the per-session opt-in.
+fn project_watchdog_available(settings: Option<&WatchdogSettings>) -> bool {
+    settings.is_some_and(|settings| settings.enabled)
+}
+
 /// Claim stop-mode work before the caller releases the root turn lock.
 pub(crate) fn claim_stop_handoff(
     db: &crate::Database,
     workspace_root: &Path,
     session_id: &SessionId,
 ) -> bool {
-    let enabled = WatchdogSettings::load(workspace_root)
-        .ok()
-        .flatten()
-        .is_some_and(|settings| settings.enabled);
-    if !enabled || db.has_stop_latch(session_id).unwrap_or(true) {
+    let settings = WatchdogSettings::load(workspace_root).ok().flatten();
+    if !session_watchdog_active(db, session_id, settings.as_ref())
+        || db.has_stop_latch(session_id).unwrap_or(true)
+    {
         return false;
     }
     db.reserve_watchdog_stop(session_id).unwrap_or(false)
@@ -158,7 +178,8 @@ pub(crate) fn start_for_turn(is_root: bool, turn: RootTurnWatchdog) {
                     None
                 }
             };
-            let next_tick = periodic_deadline(settings.as_ref());
+            let active = session_watchdog_active(&state.db, &session_id, settings.as_ref());
+            let next_tick = periodic_deadline(settings.as_ref()).filter(|_| active);
             if let Some(deadline) = next_tick {
                 let expected_settings = settings.clone();
                 tokio::select! {
@@ -170,7 +191,10 @@ pub(crate) fn start_for_turn(is_root: bool, turn: RootTurnWatchdog) {
                     }
                     _ = wait_for_loaded_settings_change(&workspace_root, &expected_settings) => continue,
                     _ = tokio::time::sleep_until(deadline) => {
-                        if let Some(settings) = settings.filter(|settings| settings.enabled && settings.frequency.is_some()) {
+                        let due = settings.filter(|settings| settings.enabled && settings.frequency.is_some());
+                        if let Some(settings) = due
+                            && session_watchdog_active(&state.db, &session_id, Some(&settings))
+                        {
                             if let Err(error) = evaluate_once(
                                 state.clone(), EvaluationJob {
                                     session_id,
@@ -238,7 +262,8 @@ pub(crate) fn finish_root_turn(
         unregister_turn_updates(session_id, owner);
         return;
     };
-    if !WatchdogSettings::load(&workspace_root).ok().flatten().is_some_and(|settings| settings.enabled)
+    let settings = WatchdogSettings::load(&workspace_root).ok().flatten();
+    if !session_watchdog_active(&state.db, &session_id, settings.as_ref())
         || state.db.has_stop_latch(&session_id).unwrap_or(true)
     {
         let had_reservation = state.db.watchdog_stop_reserved(&session_id).unwrap_or(false);
@@ -283,11 +308,16 @@ pub(crate) fn watchdog_status_event(state: &AppState, session_id: SessionId) -> 
     let settings = state.db.get_session(&session_id).ok().flatten()
         .and_then(|session| state.db.get_project_by_id(&session.project_id).ok().flatten())
         .and_then(|project| WatchdogSettings::load(Path::new(&project.path)).ok().flatten());
+    // `available` reports whether the project file enables the watchdog at all,
+    // while `enabled` reports whether it is active for *this* session. A session
+    // with an enabled project file but no opt-in shows available/off.
+    let available = project_watchdog_available(settings.as_ref());
     SystemEvent::WatchdogStatus {
         session_id,
-        enabled: settings.as_ref().is_some_and(|settings| settings.enabled),
+        enabled: session_watchdog_active(&state.db, &session_id, settings.as_ref()),
+        available,
         frequency_seconds: settings.as_ref().and_then(|settings| {
-            settings.enabled.then_some(settings.frequency).flatten()
+            available.then_some(settings.frequency).flatten()
         }),
         running: state.db.watchdog_processing(&session_id).unwrap_or(false),
     }
@@ -387,7 +417,7 @@ async fn react_to_stop_with_updates(
     let lock = state.db.turn_lock(session_id);
     loop {
         let observed_settings = match WatchdogSettings::load(workspace_root) {
-            Ok(Some(settings)) if settings.enabled => settings,
+            Ok(Some(settings)) if session_watchdog_active(&state.db, &session_id, Some(&settings)) => settings,
             _ => return,
         };
         let guard = tokio::select! {
@@ -396,13 +426,13 @@ async fn react_to_stop_with_updates(
                     reservation_guard.owns_reservation = false;
                     return;
                 }
-                if WatchdogSettings::load(workspace_root).ok().flatten().is_none_or(|settings| !settings.enabled) {
+                if !session_watchdog_active(&state.db, &session_id, WatchdogSettings::load(workspace_root).ok().flatten().as_ref()) {
                     return;
                 }
                 continue;
             }
             _ = wait_for_file_settings_change(workspace_root, &observed_settings) => {
-                if WatchdogSettings::load(workspace_root).ok().flatten().is_none_or(|settings| !settings.enabled) {
+                if !session_watchdog_active(&state.db, &session_id, WatchdogSettings::load(workspace_root).ok().flatten().as_ref()) {
                     return;
                 }
                 continue;
@@ -420,7 +450,7 @@ async fn react_to_stop_with_updates(
             return;
         }
         let settings = match WatchdogSettings::load(workspace_root) {
-            Ok(Some(settings)) if settings.enabled => settings,
+            Ok(Some(settings)) if session_watchdog_active(&state.db, &session_id, Some(&settings)) => settings,
             Ok(Some(_)) => return,
             Ok(None) => return,
             Err(error) => {
@@ -534,6 +564,7 @@ async fn evaluate_once(state: AppState, job: EvaluationJob) -> Result<(), String
     let expected_config_generation = project_config_generation(&workspace_root);
     let settings_are_current = || {
         settings.enabled
+            && session_watchdog_active(&state.db, &session_id, Some(&settings))
             && WatchdogSettings::load(&workspace_root).ok().flatten().as_ref() == Some(&settings)
     };
     if !processing_claimed && !settings_are_current() {
@@ -673,6 +704,7 @@ fn apply_action(
     if queued.epoch != user_epoch || u64::try_from(user_message_count(state, queued.session_id)?).ok() != Some(user_epoch) { return Ok(false); }
     let current = WatchdogSettings::load(workspace_root).map_err(|error| error.to_string())?;
     if current.as_ref() != Some(settings)
+        || !session_watchdog_active(&state.db, &queued.session_id, current.as_ref())
         || project_config_generation(workspace_root) != config_generation
     { return Ok(false); }
     let latch = state.db.stop_latch_source(&queued.session_id).map_err(|error| error.to_string())?;
@@ -716,7 +748,9 @@ fn apply_action(
             let state = state.clone();
             let session_id = queued.session_id;
             let epoch = queued.epoch;
-            let model = settings.model.clone().or_else(|| Some(model_id.to_string()));
+            // `settings.model` only selects the watchdog evaluator; the compaction
+            // and its continuation turn must stay on the session's own model.
+            let model = Some(model_id.to_string());
             let expected_settings = settings.clone();
             let expected_config_generation = config_generation;
             let workspace_root = workspace_root.to_path_buf();
@@ -777,12 +811,17 @@ fn schedule_resume(state: AppState, session_id: SessionId, resume: DeferredResum
         let settings_still_current = project_root.as_deref().is_some_and(|root| {
             WatchdogSettings::load(root).ok().flatten().as_ref() == Some(&expected_settings)
         });
+        let session_still_opted_in = state
+            .db
+            .session_watchdog_enabled(&session_id)
+            .unwrap_or(false);
         let config_generation_is_current = project_root.as_deref().is_some_and(|root| {
             project_config_generation(root) == expected_config_generation
         });
         let epoch_still_current = user_message_count(&state, session_id)
             .ok().and_then(|count| u64::try_from(count).ok()) == Some(expected_epoch);
         if !settings_still_current
+            || !session_still_opted_in
             || !expected_settings.enabled
             || !epoch_still_current
             || !config_generation_is_current
@@ -851,11 +890,14 @@ impl Drop for WatchdogWorkGuard {
         if !self.keep_until_followup {
             let _ = self.db.finish_watchdog_processing(&self.session_id);
             let settings = WatchdogSettings::load(&self.session_root).ok().flatten();
+            let available = project_watchdog_available(settings.as_ref());
+            let enabled = session_watchdog_active(&self.db, &self.session_id, settings.as_ref());
             let _ = self.event_bus.publish(SystemEvent::WatchdogStatus {
                 session_id: self.session_id,
-                enabled: settings.as_ref().is_some_and(|settings| settings.enabled),
+                enabled,
+                available,
                 frequency_seconds: settings.and_then(|settings| {
-                    settings.enabled.then_some(settings.frequency).flatten()
+                    available.then_some(settings.frequency).flatten()
                 }),
                 running: false,
             });

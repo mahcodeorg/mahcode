@@ -41,6 +41,7 @@ fn watchdog_running_status_displays_active_thinking_block_and_finalizes_on_idle(
     app.handle_server_message(
         WsServerMessage::Event(SystemEvent::WatchdogStatus {
             session_id: session,
+            available: true,
             enabled: true,
             frequency_seconds: None,
             running: true,
@@ -76,6 +77,7 @@ fn watchdog_running_status_displays_active_thinking_block_and_finalizes_on_idle(
     app.handle_server_message(
         WsServerMessage::Event(SystemEvent::WatchdogStatus {
             session_id: session,
+            available: true,
             enabled: true,
             frequency_seconds: None,
             running: false,
@@ -107,6 +109,7 @@ fn watchdog_running_status_finalizes_with_message_on_watchdog_message() {
     app.handle_server_message(
         WsServerMessage::Event(SystemEvent::WatchdogStatus {
             session_id: session,
+            available: true,
             enabled: true,
             frequency_seconds: None,
             running: true,
@@ -149,14 +152,52 @@ fn watchdog_status_hydrates_enabled_frequency_and_running_state() {
         WsServerMessage::Event(SystemEvent::WatchdogStatus {
             session_id: session,
             enabled: true,
+            available: true,
             frequency_seconds: Some(600),
             running: true,
         }),
         &ws_sender(),
     );
     assert!(app.watchdog_enabled);
+    assert!(app.watchdog_available);
     assert_eq!(app.watchdog_frequency_seconds, Some(600));
     assert!(app.watchdog_running);
+}
+
+#[test]
+fn watchdog_status_distinguishes_off_for_session_from_not_configured() {
+    let mut app = App::new();
+    let session = SessionId::new();
+    app.handle_server_message(
+        WsServerMessage::Subscribed { session_id: Some(session) },
+        &ws_sender(),
+    );
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::WatchdogStatus {
+            session_id: session,
+            enabled: false,
+            available: true,
+            frequency_seconds: Some(600),
+            running: false,
+        }),
+        &ws_sender(),
+    );
+    assert!(!app.watchdog_enabled);
+    assert!(app.watchdog_available);
+    assert!(!app.watchdog_running);
+
+    app.handle_server_message(
+        WsServerMessage::Event(SystemEvent::WatchdogStatus {
+            session_id: session,
+            enabled: false,
+            available: false,
+            frequency_seconds: None,
+            running: false,
+        }),
+        &ws_sender(),
+    );
+    assert!(!app.watchdog_enabled);
+    assert!(!app.watchdog_available);
 }
 
 #[test]

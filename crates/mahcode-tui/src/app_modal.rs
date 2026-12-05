@@ -541,7 +541,7 @@ pub(crate) fn handle_slash_command(
                 "off" => false,
                 _ => {
                     app.transcript.push(TranscriptItem::System(
-                        "Usage: /watchdog on|off".to_string(),
+                        "Usage: /watchdog on|off (applies to this session; needs an enabled .mc/watchdog.md)".to_string(),
                     ));
                     return true;
                 }
@@ -557,7 +557,7 @@ pub(crate) fn handle_slash_command(
                 enabled,
             });
             app.transcript.push(TranscriptItem::System(format!(
-                "Watchdog {} requested.",
+                "Watchdog {} requested for this session.",
                 if enabled { "enable" } else { "disable" },
             )));
             true

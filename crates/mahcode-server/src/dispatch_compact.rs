@@ -561,11 +561,12 @@ fn watchdog_compact_is_current(
         return false;
     };
     let root = crate::routes_git::resolve_session_workspace(&project, &session);
-    if mahcode_agent::WatchdogSettings::load(&root)
-        .ok()
-        .flatten()
-        .as_ref()
-        != Some(&validation.expected_settings)
+    if !state.db.session_watchdog_enabled(&session_id).unwrap_or(false)
+        || mahcode_agent::WatchdogSettings::load(&root)
+            .ok()
+            .flatten()
+            .as_ref()
+            != Some(&validation.expected_settings)
         || crate::watchdog_runtime::project_config_generation(&root)
             != validation.expected_config_generation
     {

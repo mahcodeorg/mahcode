@@ -521,11 +521,13 @@ impl App {
                     }
                     SystemEvent::WatchdogStatus {
                         enabled,
+                        available,
                         frequency_seconds,
                         running,
                         ..
                     } => {
                         self.watchdog_enabled = enabled;
+                        self.watchdog_available = available;
                         self.watchdog_frequency_seconds = frequency_seconds;
                         self.watchdog_running = running;
                         if running {

@@ -99,7 +99,7 @@ pub enum ClientCommand {
         #[serde(default)]
         model: Option<String>,
     },
-    /// Enable or disable the project watchdog configuration for a session.
+    /// Enable or disable this session's watchdog opt-in.
     SetWatchdogEnabled {
         session_id: SessionId,
         enabled: bool,
@@ -685,31 +685,36 @@ fn process_command(
             session_id,
             enabled,
         } => {
-            let result = state
-                .db
-                .get_session(&session_id)
-                .map_err(|error| error.to_string())
-                .and_then(|session| session.ok_or_else(|| "unknown session".to_string()))
-                .and_then(|session| {
-                    state
-                        .db
-                        .get_project_by_id(&session.project_id)
-                        .map_err(|error| error.to_string())?
-                        .ok_or_else(|| "session project was not found".to_string())
-                })
-                .and_then(|project| {
-                    mahcode_agent::WatchdogSettings::set_enabled(
-                        std::path::Path::new(&project.path),
-                        enabled,
-                    )
+            // The opt-in is per session; `.mc/watchdog.md` is never rewritten.
+            let previous = state.db.session_watchdog_enabled(&session_id).ok();
+            let apply = || -> Result<std::path::PathBuf, String> {
+                let session = state
+                    .db
+                    .get_session(&session_id)
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| "unknown session".to_string())?;
+                let project = state
+                    .db
+                    .get_project_by_id(&session.project_id)
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| "session project was not found".to_string())?;
+                // Wake watchdog loops watching the same workspace, which can
+                // differ from the project root.
+                let workspace_root =
+                    crate::routes_git::resolve_session_workspace(&project, &session);
+                state
+                    .db
+                    .set_session_watchdog_enabled(&session_id, enabled)
                     .map_err(|error| error.to_string())?;
-                    Ok(project.path)
-                });
-            match result {
-                Ok(project_path) => {
-                    crate::watchdog_runtime::notify_config_changed(std::path::Path::new(
-                        &project_path,
-                    ));
+                Ok(workspace_root)
+            };
+            match apply() {
+                Ok(workspace_root) => {
+                    // Only a real change invalidates queued work; re-issuing the
+                    // same state must not cancel an in-flight evaluation.
+                    if previous != Some(enabled) {
+                        crate::watchdog_runtime::notify_config_changed(&workspace_root);
+                    }
                     if subscribed_session.is_some() {
                         *subscribed_session = Some(session_id);
                     }

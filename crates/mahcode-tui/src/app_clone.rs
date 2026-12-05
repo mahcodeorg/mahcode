@@ -21,6 +21,7 @@ impl Clone for App {
             subagents: self.subagents.clone(),
             active_model: self.active_model.clone(),
             watchdog_enabled: self.watchdog_enabled,
+            watchdog_available: self.watchdog_available,
             watchdog_frequency_seconds: self.watchdog_frequency_seconds,
             watchdog_running: self.watchdog_running,
             compaction_settings: self.compaction_settings.clone(),

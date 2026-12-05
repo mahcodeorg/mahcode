@@ -23,6 +23,34 @@ impl SessionStopSource {
 }
 
 impl Database {
+    /// Whether this session has opted in to the project watchdog.
+    ///
+    /// A missing row means the session has not opted in; project enablement
+    /// alone never activates a session.
+    pub(crate) fn session_watchdog_enabled(&self, session_id: &SessionId) -> Result<bool, ServerError> {
+        let conn = self.lock();
+        let enabled: Option<i64> = conn.query_row(
+            "SELECT enabled FROM session_watchdog WHERE session_id = ?1",
+            params![session_id.0],
+            |row| row.get(0),
+        ).optional()?;
+        Ok(enabled.is_some_and(|value| value != 0))
+    }
+
+    /// Record this session's watchdog opt-in state.
+    pub(crate) fn set_session_watchdog_enabled(
+        &self,
+        session_id: &SessionId,
+        enabled: bool,
+    ) -> Result<(), ServerError> {
+        self.lock().execute(
+            "INSERT INTO session_watchdog (session_id, enabled, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at",
+            params![session_id.0, i64::from(enabled), chrono::Utc::now().timestamp()],
+        )?;
+        Ok(())
+    }
+
     /// Claim watchdog processing for one session and coalesce concurrent ticks.
     pub(crate) fn begin_watchdog_processing(&self, session_id: &SessionId) -> Result<bool, ServerError> {
         let conn = self.lock();
