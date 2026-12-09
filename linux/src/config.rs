@@ -8,6 +8,7 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct AppConfig {
     pub url: String,
     pub inspector: bool,
+    pub new_window: bool,
     pub show_help: bool,
     pub show_version: bool,
 }
@@ -20,6 +21,7 @@ pub fn help_text() -> &'static str {
      Options:\n\
        --url <URL>     Target mahcode URL (default: MAHCODE_URL or daemon host/port)\n\
        --inspector     Enable WebKit Web Inspector (also MAHCODE_WEB_INSPECTOR=1)\n\
+       --new-window    Open a separate window instead of focusing an existing one\n\
        -V, --version   Print version and exit\n\
        -h, --help      Print help and exit\n"
 }
@@ -50,6 +52,7 @@ where
     let mut cfg = AppConfig {
         url: default_url,
         inspector: default_inspector,
+        new_window: false,
         show_help: false,
         show_version: false,
     };
@@ -60,15 +63,18 @@ where
             "-h" | "--help" => cfg.show_help = true,
             "-V" | "--version" => cfg.show_version = true,
             "--inspector" => cfg.inspector = true,
+            "--new-window" => cfg.new_window = true,
             "--url" => {
                 let value = iter
                     .next()
                     .ok_or_else(|| "missing value for --url".to_string())?;
                 cfg.url = validate_start_url(&value)?;
+                cfg.new_window = true;
             }
             other => {
                 if let Some(value) = other.strip_prefix("--url=") {
                     cfg.url = validate_start_url(value)?;
+                    cfg.new_window = true;
                 } else {
                     return Err(format!("unknown argument: {other}"));
                 }

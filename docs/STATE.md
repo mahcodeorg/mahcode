@@ -6,6 +6,12 @@
 
 ---
 
+### Linux `mahcode-gui`: image drag-and-drop preview + `--new-window` (2026-12-09)
+
+- Added `linux/src/drop.rs` (`drop_tests.rs`): intercepts GTK `drag-data-received` / `drag-drop` on WebKitGTK when `text/uri-list` (`file://...`) or plain filesystem paths refer to local `.png`/`.jpg`/`.jpeg`/`.gif`/`.webp` files (<= 10 MiB), prevents WebKitGTK from pasting the raw path text into the composer, and dispatches a synthetic `window` `drop` `DragEvent` carrying real `File` objects so `useComposerAttachments` renders the thumbnail preview and uploads the attachment.
+- Added `--new-window` flag (also implied by `--url`) in `config.rs`/`main.rs` using `ApplicationFlags::NON_UNIQUE`.
+- Verified: `./scripts/linux-app.sh --test` (10/10 unit tests + clippy `-D warnings` clean), live WebKitGTK `DragEvent` `DataTransfer` file check (`hasFiles=true&name=shot.png&size=4&type=image/png`), `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/version.sh check`, `./scripts/check-naming.sh` clean.
+
 ### Linux thin WebKitGTK client (`mahcode-gui`), OS-aware `reload-all.sh`, and isolated Chrome fallback (2026-12-09)
 
 - Added standalone Rust Linux desktop crate under `linux/` (`linux/Cargo.toml`, `linux/Cargo.lock`, `linux/README.md`, `linux/src/{main,config,config_tests,policy,policy_tests,theme,theme_tests}.rs`), kept outside the root workspace so headless CI/Docker builds without `libwebkit2gtk-4.1-dev` remain unaffected.

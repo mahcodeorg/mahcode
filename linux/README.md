@@ -20,7 +20,7 @@ Or run `./scripts/reload-all.sh` on Linux — it detects Linux and builds/instal
 ## URL resolution & flags
 
 - Defaults to `http://127.0.0.1:4040`, reading `MAHCODE_URL`, `HOST`/`PORT`, or `~/.config/mahcode/daemon.env` (normalizing `0.0.0.0` to `127.0.0.1`).
-- Override with `--url <URL>` or `MAHCODE_URL=...`.
+- Override with `--url <URL>` or `MAHCODE_URL=...` (`--url` and `--new-window` open a separate window).
 - Enable Web Inspector with `--inspector` or `MAHCODE_WEB_INSPECTOR=1` (`F12` / `Ctrl+Shift+I`).
 - Shortcuts: `Ctrl+R` / `F5` reload, `Ctrl+Shift+R` hard reload, `Ctrl+=`/`-`/`0` zoom, `Ctrl+Q` quit.
 - Persistent WebKit storage (localStorage, IndexedDB, cookies) lives under `${XDG_DATA_HOME:-~/.local/share}/mahcode/webkit`.

@@ -1,9 +1,12 @@
 mod config;
+mod drop;
 mod policy;
 mod theme;
 
 #[cfg(test)]
 mod config_tests;
+#[cfg(test)]
+mod drop_tests;
 #[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
@@ -48,7 +51,12 @@ fn main() {
     glib::set_prgname(Some("mahcode-gui"));
     glib::set_application_name("mahcode");
 
-    let app = gtk::Application::new(Some(APP_ID), gio::ApplicationFlags::FLAGS_NONE);
+    let flags = if cfg.new_window {
+        gio::ApplicationFlags::NON_UNIQUE
+    } else {
+        gio::ApplicationFlags::FLAGS_NONE
+    };
+    let app = gtk::Application::new(Some(APP_ID), flags);
     let url = cfg.url.clone();
     let inspector = cfg.inspector;
 
@@ -88,6 +96,7 @@ fn build_window(app: &gtk::Application, target_url: &str, inspector: bool) {
 
     configure_settings(&webview, inspector);
     wire_navigation(&webview, target_url);
+    drop::wire_image_drop(&webview);
     wire_shortcuts(&window, &webview, app, inspector);
 
     let win_title = window.clone();
