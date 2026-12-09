@@ -1,10 +1,13 @@
 mod config;
 mod policy;
+mod theme;
 
 #[cfg(test)]
 mod config_tests;
 #[cfg(test)]
 mod policy_tests;
+#[cfg(test)]
+mod theme_tests;
 
 use std::fs;
 use std::process;
@@ -81,8 +84,7 @@ fn build_window(app: &gtk::Application, target_url: &str, inspector: bool) {
         .user_content_manager(&content_manager)
         .build();
 
-    let bg = gdk::RGBA::new(0.051, 0.067, 0.090, 1.0);
-    webview.set_background_color(&bg);
+    theme::init_and_watch_theme(&webview);
 
     configure_settings(&webview, inspector);
     wire_navigation(&webview, target_url);
