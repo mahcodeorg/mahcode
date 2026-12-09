@@ -480,6 +480,9 @@ pub(crate) trait QuotaSource: Send + Sync {
         port: u16,
         csrf: &'a str,
     ) -> BoxFuture<'a, Result<QuotaSummary, QuotaError>>;
+    fn fetch_cli(&self) -> BoxFuture<'_, Result<QuotaSummary, QuotaError>> {
+        Box::pin(async { Err(QuotaError::Client("no agy CLI fallback".into())) })
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -496,6 +499,10 @@ impl QuotaSource for RealQuotaSource {
         csrf: &'a str,
     ) -> BoxFuture<'a, Result<QuotaSummary, QuotaError>> {
         Box::pin(fetch_quota_summary(port, csrf))
+    }
+
+    fn fetch_cli(&self) -> BoxFuture<'_, Result<QuotaSummary, QuotaError>> {
+        Box::pin(crate::antigravity_quota_cli::fetch_cli_quota_summary())
     }
 }
 
@@ -538,8 +545,8 @@ impl AntigravityQuotaCache {
     }
 
     /// Return the current quota snapshot, refreshing from the language server
-    /// when the cache is stale or empty. Only one discovery+fetch runs at a
-    /// time (the mutex serializes the fetch path).
+    /// (or `agy usage --json` fallback) when the cache is stale or empty. Only
+    /// one discovery+fetch runs at a time (the mutex serializes the fetch path).
     pub async fn get(&self) -> QuotaSnapshot {
         let mut inner = self.inner.lock().await;
         let now = self.clock.now();
@@ -566,17 +573,7 @@ impl AntigravityQuotaCache {
 
         inner.last_discovery_attempt = Some(now);
 
-        // Attempt discovery + fetch while holding the lock (one concurrent request).
-        let (port, csrf) = match self.source.discover().await {
-            Some(s) => s,
-            None => {
-                let err = "no Antigravity language_server process found".to_string();
-                inner.last_error = Some(err.clone());
-                return QuotaSnapshot::unavailable_with_error(err);
-            }
-        };
-
-        match self.source.fetch(port, &csrf).await {
+        match self.fetch_from_sources().await {
             Ok(summary) => {
                 let fetched_at = now;
                 inner.last_good = Some(summary.clone());
@@ -584,8 +581,7 @@ impl AntigravityQuotaCache {
                 inner.last_error = None;
                 QuotaSnapshot::from_summary(summary, fetched_at, false)
             }
-            Err(err) => {
-                let err_str = err.to_string();
+            Err(err_str) => {
                 inner.last_error = Some(err_str.clone());
                 if let Some(good) = inner.last_good.clone() {
                     let fetched_at = inner.fetched_at.expect("last_good implies fetched_at");
@@ -594,6 +590,24 @@ impl AntigravityQuotaCache {
                 QuotaSnapshot::unavailable_with_error(err_str)
             }
         }
+    }
+
+    async fn fetch_from_sources(&self) -> Result<QuotaSummary, String> {
+        if let Some((port, csrf)) = self.source.discover().await {
+            match self.source.fetch(port, &csrf).await {
+                Ok(summary) => return Ok(summary),
+                Err(server_err) => {
+                    if let Ok(summary) = self.source.fetch_cli().await {
+                        return Ok(summary);
+                    }
+                    return Err(server_err.to_string());
+                }
+            }
+        }
+
+        self.source.fetch_cli().await.map_err(|cli_err| {
+            format!("no Antigravity language_server process found ({cli_err})")
+        })
     }
 }
 

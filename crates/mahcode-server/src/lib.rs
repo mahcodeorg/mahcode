@@ -85,6 +85,7 @@ pub mod external_turn;
 pub mod antigravity_discovery;
 pub mod antigravity_history;
 pub mod antigravity_quota;
+pub(crate) mod antigravity_quota_cli;
 pub mod opencode_quota;
 pub mod antigravity_tasks;
 pub mod antigravity_followup;

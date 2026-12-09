@@ -6,6 +6,13 @@
 
 ---
 
+### Antigravity quota CLI fallback (`agy usage --json`) (2026-12-09)
+
+- Added `crates/mahcode-server/src/antigravity_quota_cli.rs` (`parse_agy_usage_json`, `fetch_cli_quota_summary`, `fetch_cli_quota_summary_from`) and wired `QuotaSource::fetch_cli` into `AntigravityQuotaCache` in `antigravity_quota.rs`.
+- Behavior: continues to prefer the desktop `language_server` endpoint when available (preserving existing macOS behavior), and falls back to `agy usage --json` (15s timeout via `find_agy_binary()`) when no `language_server` process is running or its request fails, before falling back to stale cached data.
+- Verified Claude quota reachability on Linux: `https://api.anthropic.com/api/oauth/usage` is reachable (HTTP 401 unauthenticated); `claude_quota` reads `~/.claude/.credentials.json` on Linux and macOS Keychain (`Claude Code-credentials`) + `~/.claude/.credentials.json` on macOS.
+- Tests: `antigravity_quota_cli_tests.rs` (8 tests) + `mahcode-server` (882 unit + 2 integration passed, 1 ignored); `mahcode-core/tools/provider/agent/cli/browser` all passed; `mahcode-tui` 641 passed / 1 pre-existing Linux 6-digit-PID failure (`file_thumbnail_renders_real_temp_png_in_pure_rust`); `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/check-naming.sh` clean; max `.rs` 999 lines.
+
 ### Prompt: project-local temp files (2026-12-04)
 
 - New shared `TEMP_FILES_NOTE` (native manager prompt + external engine identity note): never use /tmp or global temp folders; use `.tmp/<task>/` in the project, keep it out of git, delete when done. `.tmp/` added to `.gitignore`. Workspace tests 2392 passed; clippy + naming clean.
