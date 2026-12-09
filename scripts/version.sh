@@ -15,6 +15,7 @@ BUILD_FILE="$PROJECT_ROOT/BUILD_NUMBER"
 
 CARGO_TOML="$PROJECT_ROOT/Cargo.toml"
 CARGO_LOCK="$PROJECT_ROOT/Cargo.lock"
+LINUX_CARGO_TOML="$PROJECT_ROOT/linux/Cargo.toml"
 FRONTEND_PKG="$PROJECT_ROOT/frontend/package.json"
 FRONTEND_LOCK="$PROJECT_ROOT/frontend/package-lock.json"
 WEBSITE_PKG="$PROJECT_ROOT/website/package.json"
@@ -77,6 +78,20 @@ sync_cargo_toml() {
         }
         { print }
     ' "$CARGO_TOML" | rewrite_file "$CARGO_TOML"
+}
+
+sync_linux_cargo_toml() {
+    local ver="$1"
+    [[ -f "$LINUX_CARGO_TOML" ]] || return 0
+    awk -v ver="$ver" '
+        /^\[package\]/ { in_pkg=1; print; next }
+        /^\[/ { in_pkg=0; print; next }
+        in_pkg && /^version[[:space:]]*=/ {
+            print "version = \"" ver "\""
+            next
+        }
+        { print }
+    ' "$LINUX_CARGO_TOML" | rewrite_file "$LINUX_CARGO_TOML"
 }
 
 sync_package_json() {
@@ -142,6 +157,7 @@ cmd_sync() {
     build="$(read_build)"
 
     sync_cargo_toml "$ver"
+    sync_linux_cargo_toml "$ver"
     sync_package_json "$FRONTEND_PKG" "$ver"
     sync_package_lock "$FRONTEND_LOCK" "$ver"
     sync_package_json "$WEBSITE_PKG" "$ver"
@@ -151,6 +167,9 @@ cmd_sync() {
 
     if command -v cargo >/dev/null 2>&1; then
         (cd "$PROJECT_ROOT" && cargo metadata --format-version 1 >/dev/null)
+        if [[ -f "$LINUX_CARGO_TOML" ]]; then
+            (cd "$PROJECT_ROOT/linux" && cargo metadata --format-version 1 >/dev/null)
+        fi
     fi
 
     echo "Synced version $ver (build $build)"
@@ -184,6 +203,23 @@ check_cargo_toml() {
             fi
         fi
     done
+    if [[ -f "$LINUX_CARGO_TOML" ]]; then
+        local lv
+        lv="$(awk '
+            /^\[package\]/ { in_pkg=1; next }
+            /^\[/ { in_pkg=0; next }
+            in_pkg && /^version[[:space:]]*=/ {
+                gsub(/.*=[[:space:]]*"|".*/, "")
+                print
+                exit
+            }
+        ' "$LINUX_CARGO_TOML")"
+        if [[ "$lv" != "$ver" ]]; then
+            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
+            bad=1
+        fi
+    fi
+
     return "$bad"
 }
 
@@ -240,6 +276,23 @@ check_package_lock() {
         echo "OUT OF SYNC: ${file#"$PROJECT_ROOT/"} packages[\"\"].version is '$root_pkg' (expected '$ver')" >&2
         bad=1
     fi
+    if [[ -f "$LINUX_CARGO_TOML" ]]; then
+        local lv
+        lv="$(awk '
+            /^\[package\]/ { in_pkg=1; next }
+            /^\[/ { in_pkg=0; next }
+            in_pkg && /^version[[:space:]]*=/ {
+                gsub(/.*=[[:space:]]*"|".*/, "")
+                print
+                exit
+            }
+        ' "$LINUX_CARGO_TOML")"
+        if [[ "$lv" != "$ver" ]]; then
+            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
+            bad=1
+        fi
+    fi
+
     return "$bad"
 }
 
@@ -258,6 +311,23 @@ check_android_gradle() {
         echo "OUT OF SYNC: frontend/android/app/build.gradle versionName is '$actual_name' (expected '$ver')" >&2
         bad=1
     fi
+    if [[ -f "$LINUX_CARGO_TOML" ]]; then
+        local lv
+        lv="$(awk '
+            /^\[package\]/ { in_pkg=1; next }
+            /^\[/ { in_pkg=0; next }
+            in_pkg && /^version[[:space:]]*=/ {
+                gsub(/.*=[[:space:]]*"|".*/, "")
+                print
+                exit
+            }
+        ' "$LINUX_CARGO_TOML")"
+        if [[ "$lv" != "$ver" ]]; then
+            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
+            bad=1
+        fi
+    fi
+
     return "$bad"
 }
 
@@ -283,6 +353,23 @@ check_ios_pbxproj() {
             bad=1
         fi
     done < <(grep 'CURRENT_PROJECT_VERSION =' "$IOS_PBXPROJ")
+    if [[ -f "$LINUX_CARGO_TOML" ]]; then
+        local lv
+        lv="$(awk '
+            /^\[package\]/ { in_pkg=1; next }
+            /^\[/ { in_pkg=0; next }
+            in_pkg && /^version[[:space:]]*=/ {
+                gsub(/.*=[[:space:]]*"|".*/, "")
+                print
+                exit
+            }
+        ' "$LINUX_CARGO_TOML")"
+        if [[ "$lv" != "$ver" ]]; then
+            echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
+            bad=1
+        fi
+    fi
+
     return "$bad"
 }
 

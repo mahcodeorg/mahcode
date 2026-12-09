@@ -200,9 +200,10 @@ cd frontend && npm ci && npm run build && cd .. && ./scripts/daemon.sh build
 
 </details>
 
-### Mobile & macOS Apps
+### Mobile & Desktop Apps
 
 - **iPhone & macOS:** A ~1 MB native macOS thin client (Swift + WKWebView, Apple Silicon, macOS 13+) and the iPhone app share the Web/mobile UI with Keychain token storage and `mahcode://pair` link handling. Both are distributed via **TestFlight** (invite-only; public link coming). Contributors can build the macOS app locally with `./scripts/macos-app.sh --install` or `--dmg` (requires `MAHCODE_ALLOWED_ORIGINS=...,mahcode-app://app` in `local.env`; see [`macos/README.md`](macos/README.md)).
+- **Linux:** A native Rust + WebKitGTK thin client (`mahcode-gui`, GTK3 + `webkit2gtk-4.1`) that loads the daemon Web UI without launching Chromium. Build and install with `./scripts/linux-app.sh --install` (or `./scripts/reload-all.sh`, which detects macOS vs Linux automatically), or use `./scripts/linux-chrome-app.sh` for an isolated, extension-free Chrome profile; see [`linux/README.md`](linux/README.md).
 - **Android:** Your coding agent can build and install the APK directly over USB (see [`docs/agents/phone.md`](docs/agents/phone.md)); Play Store release coming.
 
 ### Remote Access (Relay)

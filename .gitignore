@@ -1,5 +1,6 @@
 # Rust build artifacts
 /target/
+/linux/target/
 .mc/permissions.local.toml
 .mahcode/
 

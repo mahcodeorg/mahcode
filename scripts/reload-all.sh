@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Rebuild and reload every local mahcode piece in one go:
-#   1. daemon + `mc` CLI   — release build, install, restart the launchd service
-#   2. macOS app           — rebuild (incl. web UI), install, quit + reopen
+#   1. daemon + `mc` CLI   — release build, install, restart the service (launchd / systemd)
+#   2. desktop app         — OS-aware: macOS app (darwin) or Linux WebKitGTK app (linux)
 #   3. Android app         — auto-detected when an adb device is connected (or forced with --phone; skip with --no-phone)
 #   4. Oracle cloud        — only with --cloud (daemon + relay)
 #
@@ -12,7 +12,7 @@ set -euo pipefail
 #   --phone      force Android APK build/install (default: auto-detect connected adb device)
 #   --no-phone   skip Android even if an adb device is connected
 #   --no-daemon  skip rebuilding/restarting the daemon and mc
-#   --no-app     skip the macOS app
+#   --no-app     skip the desktop app (macOS / Linux)
 #
 # Run it from your own terminal: restarting the daemon ends any agent session
 # (Claude Code / Antigravity) that is hosted by it.
@@ -60,13 +60,27 @@ if [[ $DO_DAEMON == 1 ]]; then
     ok "${BINARY_NAME} → $(command -v "$BINARY_NAME" || echo 'not on PATH') ($("$BINARY_NAME" --version 2>/dev/null || echo '?'))"
 fi
 
+HOST_OS="$(uname -s)"
+
 if [[ $DO_APP == 1 ]]; then
-    step "macOS app: build, install, relaunch"
-    ./scripts/macos-app.sh --install
-    osascript -e 'tell application "mahcode" to quit' >/dev/null 2>&1 || true
-    sleep 2
-    open -a /Applications/mahcode.app
-    ok "mahcode.app relaunched"
+    case "$HOST_OS" in
+        Darwin)
+            step "macOS app: build, install, relaunch"
+            ./scripts/macos-app.sh --install
+            osascript -e 'tell application "mahcode" to quit' >/dev/null 2>&1 || true
+            sleep 2
+            open -a /Applications/mahcode.app
+            ok "mahcode.app relaunched"
+            ;;
+        Linux)
+            step "Linux app: build, install, relaunch"
+            ./scripts/linux-app.sh --install --relaunch
+            ok "mahcode-gui installed and relaunched"
+            ;;
+        *)
+            step "Desktop app: skipped (unsupported OS '$HOST_OS')"
+            ;;
+    esac
 fi
 
 has_adb_device() {
@@ -86,7 +100,9 @@ if [[ $DO_PHONE == 1 ]]; then
     if ! has_adb_device; then
         echo "    skipped: no adb device connected"
     else
-        export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
+        if [[ "$HOST_OS" == "Darwin" && -d "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" ]]; then
+            export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
+        fi
         (cd frontend && npm run build && npx cap sync android && cd android && ./gradlew assembleDebug)
         adb install -r frontend/android/app/build/outputs/apk/debug/app-debug.apk
         adb shell monkey -p dev.mahcode.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true

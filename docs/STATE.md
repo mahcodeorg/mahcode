@@ -6,6 +6,14 @@
 
 ---
 
+### Linux thin WebKitGTK client (`mahcode-gui`), OS-aware `reload-all.sh`, and isolated Chrome fallback (2026-12-09)
+
+- Added standalone Rust Linux desktop crate under `linux/` (`linux/Cargo.toml`, `linux/Cargo.lock`, `linux/README.md`, `linux/src/{main,config,config_tests,policy,policy_tests}.rs`), kept outside the root workspace so headless CI/Docker builds without `libwebkit2gtk-4.1-dev` remain unaffected.
+- `mahcode-gui` uses GTK3 + `webkit2gtk-4.1` (`HardwareAccelerationPolicy::Always`), single-instance `gtk::Application` (`dev.mahcode.app`), persistent WebKit storage under `${XDG_DATA_HOME:-~/.local/share}/mahcode/webkit`, same-origin/loopback navigation with external HTTP(S) links routed to the default browser, reload/zoom/inspector shortcuts (`Ctrl+R`/`F5`, `Ctrl+=`/`-`/`0`, `F12`/`Ctrl+Shift+I`, `Ctrl+Q`), and a dark auto-retrying offline screen.
+- Added `scripts/linux-app.sh` (build, test/clippy, install `~/.local/bin/mahcode-gui`, icon, and `Mahcode.desktop`, `--relaunch`, optional `--chrome-desktop`) and `scripts/linux-chrome-app.sh` (isolated `--user-data-dir` Chrome `--app` launcher with `--disable-extensions --disable-sync`).
+- Updated `scripts/reload-all.sh` to detect `uname -s` (`Darwin` vs `Linux`) and run either `macos-app.sh --install` or `linux-app.sh --install --relaunch`; updated `scripts/version.sh`, `.gitignore`, and `README.md`.
+- Verified: `./scripts/linux-app.sh --test` (5/5 unit tests + clippy `-D warnings` clean), live WebKitGTK launch (~226 MB PSS across 3 processes vs ~1,055 MB PSS for Chrome), `cargo check --workspace`, `cargo clippy --workspace -- -D warnings`, `./scripts/version.sh check`, `./scripts/check-naming.sh` clean, max `.rs` file 1,000 lines; `cargo test --workspace` passed all crates except the pre-existing 6-digit-PID `mahcode-tui` test `file_thumbnail_renders_real_temp_png_in_pure_rust`.
+
 ### Antigravity quota CLI fallback (`agy usage --json`) (2026-12-09)
 
 - Added `crates/mahcode-server/src/antigravity_quota_cli.rs` (`parse_agy_usage_json`, `fetch_cli_quota_summary`, `fetch_cli_quota_summary_from`) and wired `QuotaSource::fetch_cli` into `AntigravityQuotaCache` in `antigravity_quota.rs`.
