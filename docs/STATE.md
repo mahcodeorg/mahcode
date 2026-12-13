@@ -6,6 +6,15 @@
 
 ---
 
+### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
+
+- Refines the entry below after user feedback: interrupting real work (`cargo test`, a build) is wrong; the problem is Claude not answering while it only waits for background work.
+- Root cause of "not responding while a background process runs": stdin was closed at the turn's `result` unless a background *subagent* ran. Background *shells* (and monitors) did not count, and the real CLI (verified) outlives stdin EOF until its background tasks finish and then runs a wake turn. A message sent meanwhile found stdin closed and was deferred until the process exited, i.e. until the shell ended (never, for a dev server).
+- `TurnState.background_tasks`: size of Claude Code's latest `background_tasks_changed` list (shells, monitors, agents; verified it drops to `[]` on completion). `done()` and the quiet close require it to be 0, and a merged-steer close now returns `done()`. A message during a background task reaches the idle process and is answered at once with no interrupt.
+- New `claude_wait.rs` (`claude_wait_tests.rs`): `is_wait_call` recognizes foreground calls that only wait: Bash `sleep N; …`, `until`/`while` loops that sleep, `tail -f`, `wait`, `gh run watch`, looking through `cd … &&`, `timeout N`, `bash -c '…'`, plus blocking `TaskOutput`. Patterns taken from real Claude Code transcripts. `TurnState.waiting_calls` / `only_waiting()`: a user steer interrupts only when every open top-level call is a wait. Anything else (tests, builds, edits, foreground subagents) gets the message at its next tool boundary as before.
+- Tests: `claude_wait_tests` (3), `only_polling_waits_count_as_interruptible`, `live_background_tasks_keep_stdin_open`, e2e `user_steer_interrupts_a_polling_wait` and `message_during_a_background_shell_is_answered_right_away` (fake `claude`: stdin stays open while the shell runs, the steer is answered with no interrupt, the turn closes after the wake). `mahcode-server` 892 passed.
+- Gates: `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace` all passed except the pre-existing Linux `file_thumbnail_renders_real_temp_png_in_pure_rust`; `./scripts/check-naming.sh` clean; max `.rs` 999 lines. Manager-coded (no `local-mahcode` MCP in this session).
+
 ### Claude Code: a user steer interrupts the running step and is answered right away (2026-12-13)
 
 - Problem: a message sent while a Claude Code turn was busy (long foreground Bash, a blocking wait on a background task) was written to stdin, but Claude Code only reads it at the next tool boundary, so the answer waited until the tool finished. The only workaround was Stop, which kills the `claude` process and its background shells/agents.

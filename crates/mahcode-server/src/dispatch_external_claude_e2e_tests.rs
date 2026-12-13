@@ -341,12 +341,12 @@ async fn deferred_steers_all_reach_the_follow_up_prompt() {
     assert_eq!(users, ["start", "first steer", "second steer"], "steers persisted once, never re-inserted");
 }
 
-/// Fake `claude` stuck in a long Bash call: it only moves on once it reads
-/// the interrupt, then answers the steer, as the real CLI does.
+/// Fake `claude` blocked in a polling loop on a log file: it only moves on
+/// once it reads the interrupt, then answers the steer, as the real CLI does.
 fn fake_claude_interruptible(dir: &TempDir) -> std::path::PathBuf {
     let d = dir.path().display();
     let init = format!(r#"{{"type":"system","subtype":"init","session_id":"{CLAUDE_SESSION}"}}"#);
-    let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_long","name":"Bash","input":{"command":"cargo test"}}]}}"#;
+    let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_long","name":"Bash","input":{"command":"until grep -q done run.log; do sleep 10; done; tail run.log"}}]}}"#;
     let rejected = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_long","is_error":true,"content":"Tool use rejected: request interrupted by user."}]}}"#;
     let stopped = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":""}"#;
     let text = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"4"}]}}"#;
@@ -363,13 +363,13 @@ fn fake_claude_interruptible(dir: &TempDir) -> std::path::PathBuf {
     path
 }
 
-/// A person's steer interrupts a long tool call instead of waiting for it:
-/// the interrupt precedes the message, the stopped turn is not a failure and
-/// the session ends idle once the steer is answered.
+/// A person's steer interrupts a call that only waits instead of waiting for
+/// it: the interrupt precedes the message, the stopped turn is not a failure
+/// and the session ends idle once the steer is answered.
 #[tokio::test]
-async fn user_steer_interrupts_a_long_tool_call() {
+async fn user_steer_interrupts_a_polling_wait() {
     let dir = TempDir::new().unwrap();
-    let (state, _bus) = test_state(&dir);
+    let (state, bus) = test_state(&dir);
     state
         .db
         .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
@@ -378,6 +378,7 @@ async fn user_steer_interrupts_a_long_tool_call() {
     state.db.insert_message(&mahcode_core::Message::user(session_id, "run the tests")).unwrap();
     let record = state.db.get_session(&session_id).unwrap().unwrap();
     let bin = fake_claude_interruptible(&dir);
+    let mut rx = bus.subscribe();
 
     let turn = tokio::spawn(run_external_turn(
         state.clone(),
@@ -390,8 +391,11 @@ async fn user_steer_interrupts_a_long_tool_call() {
         bin,
     ));
     let log = dir.path().join("stdin.log");
-    eventually("first prompt", || std::fs::read_to_string(&log).is_ok_and(|s| s.lines().count() == 1)).await;
-    eventually("steer channel", || state.active_steers.read().unwrap().contains_key(&session_id)).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !matches!(rx.recv().await.unwrap(), SystemEvent::ToolStarted { .. }) {}
+    })
+    .await
+    .expect("the polling call is running");
 
     let steer_id = mahcode_core::MessageId::new();
     let outcome = match crate::session_steer::begin_steer(&state, session_id, steer_id, "what is 2+2?".into(), true) {
@@ -412,4 +416,84 @@ async fn user_steer_interrupts_a_long_tool_call() {
     assert_eq!(session.status, SessionStatus::Idle, "a stopped step is not a failed turn");
     let messages = state.db.list_messages(&session_id).unwrap();
     assert!(messages.iter().any(|m| m.role == Role::Assistant && m.content == "4"), "the steer is answered");
+}
+
+/// Fake `claude` whose turn ended while a background shell still runs: it
+/// answers a message at once, then reports the shell done and wakes.
+fn fake_claude_background_shell(dir: &TempDir) -> std::path::PathBuf {
+    let d = dir.path().display();
+    let init = format!(r#"{{"type":"system","subtype":"init","session_id":"{CLAUDE_SESSION}"}}"#);
+    let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_bg","name":"Bash","input":{"command":"./backtest","run_in_background":true}}]}}"#;
+    let started = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_bg","content":"Command running in background with ID: bshell1. Output is being written to: /tmp/x/bshell1.output"}]}}"#;
+    let tasks = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bshell1","task_type":"local_bash"}]}"#;
+    let ended = r#"{"type":"result","subtype":"success","is_error":false,"result":"started"}"#;
+    let answer = r#"{"type":"result","subtype":"success","is_error":false,"result":"4"}"#;
+    let done = r#"{"type":"system","subtype":"task_notification","task_id":"bshell1","tool_use_id":"toolu_bg","status":"completed","summary":"completed (exit code 0)"}"#;
+    let none = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#;
+    let woke = r#"{"type":"result","subtype":"success","is_error":false,"result":"backtest finished"}"#;
+    let script = format!(
+        "#!/bin/sh\nlog='{d}/stdin.log'\nread -r p1\nprintf '%s\\n' \"$p1\" >> \"$log\"\n\
+         printf '%s\\n' '{init}' '{tool}' '{started}' '{tasks}' '{ended}'\n\
+         read -r steer\nprintf '%s\\n' \"$steer\" >> \"$log\"\nprintf '%s\\n' '{answer}'\n\
+         while [ ! -f '{d}/go' ]; do sleep 0.02; done\nprintf '%s\\n' '{done}' '{none}' '{init}' '{woke}'\n\
+         while read -r rest; do :; done\nexit 0\n"
+    );
+    let path = dir.path().join("claude-background");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// While a background shell runs, Claude's stdin stays open: a message is
+/// answered by the live process right away (not deferred until the shell
+/// ends), without an interrupt, and the turn closes after the wake.
+#[tokio::test]
+async fn message_during_a_background_shell_is_answered_right_away() {
+    let dir = TempDir::new().unwrap();
+    let (state, bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "run the backtest")).unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    let bin = fake_claude_background_shell(&dir);
+    let mut rx = bus.subscribe();
+
+    let turn = tokio::spawn(run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "run the backtest".into(),
+        Some("claude-code/haiku".into()),
+        ExternalEngineKind::ClaudeCode,
+        bin,
+    ));
+    let assistant_says = |text: &str| {
+        state.db.list_messages(&session_id).unwrap().iter().any(|m| m.role == Role::Assistant && m.content == text)
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !matches!(rx.recv().await.unwrap(), SystemEvent::TurnCompleted { .. }) {}
+    })
+    .await
+    .expect("first turn ends");
+
+    let outcome = match crate::session_steer::begin_steer(&state, session_id, mahcode_core::MessageId::new(), "what is 2+2?".into(), true) {
+        crate::session_steer::SteerStart::Pending(steer) => steer.finish().await,
+        crate::session_steer::SteerStart::Done(outcome) => panic!("steer not taken by the live process: {outcome:?}"),
+    };
+    assert_eq!(outcome, crate::session_steer::SteerOutcome::Accepted);
+    eventually("answered while the shell runs", || assistant_says("4")).await;
+    let log = dir.path().join("stdin.log");
+    let lines: Vec<serde_json::Value> =
+        std::fs::read_to_string(&log).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1]["type"], "user", "Claude was idle: no interrupt");
+    assert!(!turn.is_finished(), "stdin stays open until the shell ends");
+
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn ends after the wake").unwrap();
+    assert_eq!(state.db.get_session(&session_id).unwrap().unwrap().status, SessionStatus::Idle);
 }

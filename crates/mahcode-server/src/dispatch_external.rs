@@ -661,10 +661,11 @@ pub(crate) async fn run_external_turn(
                     continue;
                 }
                 let mut line = encode_user_message(engine, &steer.content);
-                // A person is waiting: stop the current step (a long tool call
-                // would otherwise hold the message until it finishes) instead
-                // of killing the process, so background work survives.
-                let interrupt = steer.interrupt && engine == ExternalEngineKind::ClaudeCode;
+                // A person is waiting and Claude is only waiting too (a polling
+                // loop, `sleep; tail`): stop that call so the message is
+                // answered now. Real work (a build, tests) is never cut short;
+                // the process and its background tasks survive either way.
+                let interrupt = steer.interrupt && engine == ExternalEngineKind::ClaudeCode && turn.only_waiting();
                 if interrupt {
                     line.insert_str(0, &encode_interrupt_request(&format!("mahcode-steer-{}", steer.id)));
                 }

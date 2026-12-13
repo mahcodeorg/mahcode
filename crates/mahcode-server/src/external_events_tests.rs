@@ -861,3 +861,36 @@ fn interrupt_while_idle_expects_no_extra_result() {
     assert!(turn.apply(&state, failed), "the steer's own result closes the turn");
     assert_eq!(turn.last_error.as_deref(), Some("API Error: overloaded"), "a real failure is still reported");
 }
+
+#[test]
+fn only_polling_waits_count_as_interruptible() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    assert!(!turn.only_waiting(), "nothing running");
+    let bash = |id: &str, command: &str| ExternalEngineEvent::CallStarted {
+        call_id: id.into(),
+        tool_name: "Bash".into(),
+        parameters: serde_json::json!({"command": command}),
+        scope: None,
+    };
+    turn.apply(&state, bash("toolu_wait", "until grep -q done run.log; do sleep 10; done"));
+    assert!(turn.only_waiting());
+    turn.apply(&state, bash("toolu_test", "cargo test --workspace"));
+    assert!(!turn.only_waiting(), "tests are running alongside the wait");
+    turn.apply(&state, ExternalEngineEvent::CallFinished { call_id: "toolu_wait".into(), output: String::new(), is_error: false, scope: None });
+    assert!(!turn.only_waiting(), "cargo test is real work");
+}
+
+#[test]
+fn live_background_tasks_keep_stdin_open() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, ExternalEngineEvent::BackgroundTasks { task_ids: vec!["bshell1".into()] });
+    assert!(!turn.apply(&state, result()), "the CLI outlives EOF until its tasks end");
+    turn.last_activity -= QUIET_CLOSE_AFTER;
+    assert!(!turn.tick(&state), "no quiet close while a task runs");
+    turn.apply(&state, ExternalEngineEvent::BackgroundTasks { task_ids: Vec::new() });
+    assert!(turn.apply(&state, result()), "the wake result closes stdin");
+}

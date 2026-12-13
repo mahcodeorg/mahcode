@@ -76,6 +76,14 @@ pub struct TurnState {
     /// An interrupt was sent while a turn was in progress, so the next
     /// failed `result` is that turn being stopped, not a real error.
     pub interrupt_pending: bool,
+    /// Open top-level calls that only wait for other work
+    /// ([`crate::claude_wait::is_wait_call`]): safe to interrupt.
+    pub waiting_calls: HashSet<String>,
+    /// Claude Code's live background tasks (shells, monitors, agents), from
+    /// its latest `background_tasks_changed`. The CLI outlives stdin EOF
+    /// until they finish, so stdin stays open meanwhile: a message sent then
+    /// is answered right away instead of after the task.
+    pub background_tasks: usize,
     /// Previous cumulative `result.usage` from Antigravity, so subsequent turns
     /// store per-turn deltas instead of cumulative conversation totals.
     pub prev_agy_cumulative_usage: Option<TokenUsage>,
@@ -118,6 +126,8 @@ impl TurnState {
             claude_tool_args: HashMap::new(),
             quiet_after_result: false,
             interrupt_pending: false,
+            waiting_calls: HashSet::new(),
+            background_tasks: 0,
             open_calls: HashSet::new(),
             mid_turn: false,
             prev_agy_cumulative_usage: None,
@@ -135,7 +145,13 @@ impl TurnState {
     /// back later), so tracked children keep the engine alive as well as
     /// inline (background Claude) ones.
     pub fn done(&self) -> bool {
-        self.results >= self.expected_results() && !self.has_running_children()
+        self.results >= self.expected_results() && !self.has_running_children() && self.background_tasks == 0
+    }
+
+    /// Every running top-level call only waits for other work (and at least
+    /// one is running): interrupting loses nothing.
+    pub fn only_waiting(&self) -> bool {
+        !self.open_calls.is_empty() && self.open_calls.iter().all(|id| self.waiting_calls.contains(id))
     }
 
     fn has_running_children(&self) -> bool {
@@ -162,7 +178,7 @@ impl TurnState {
         }
         if self.prompts_were_merged() {
             self.results = self.expected_results();
-            return true;
+            return self.done();
         }
         // A wake the engine never started must not hold the turn open, but
         // every user prompt still needs its answer. Antigravity children
@@ -172,6 +188,7 @@ impl TurnState {
         self.results > 0
             && self.results >= self.prompts_sent
             && !self.has_running_children()
+            && self.background_tasks == 0
             && self.open_calls.is_empty()
             && self.last_activity.elapsed() >= quiet_limit
     }
@@ -180,11 +197,17 @@ impl TurnState {
     /// calls are still running, so the quiet close never cuts a turn short.
     fn track_progress(&mut self, event: &ExternalEngineEvent) {
         match event {
-            ExternalEngineEvent::CallStarted { call_id, scope: None, .. } => {
+            ExternalEngineEvent::CallStarted { call_id, tool_name, parameters, scope: None } => {
                 self.open_calls.insert(call_id.clone());
+                if self.engine == ExternalEngineKind::ClaudeCode && crate::claude_wait::is_wait_call(tool_name, parameters) {
+                    self.waiting_calls.insert(call_id.clone());
+                } else {
+                    self.waiting_calls.remove(call_id);
+                }
             }
             ExternalEngineEvent::CallFinished { call_id, scope: None, .. } => {
                 self.open_calls.remove(call_id);
+                self.waiting_calls.remove(call_id);
             }
             ExternalEngineEvent::ToolStarted { step_index, .. } => {
                 self.open_calls.insert(format!("step:{step_index}"));
@@ -194,6 +217,7 @@ impl TurnState {
             }
             ExternalEngineEvent::Result { .. } => {
                 self.open_calls.clear();
+                self.waiting_calls.clear();
                 self.mid_turn = false;
                 return;
             }
@@ -422,7 +446,10 @@ impl TurnState {
                 }
                 self.inline.mark_background(&call_id, task_id);
             }
-            ExternalEngineEvent::BackgroundTasks { task_ids } => self.inline.reconcile_background(state, &task_ids),
+            ExternalEngineEvent::BackgroundTasks { task_ids } => {
+                self.background_tasks = task_ids.len();
+                self.inline.reconcile_background(state, &task_ids);
+            }
             ExternalEngineEvent::TaskFinished { call_id, success, summary, status } => {
                 if self.engine == ExternalEngineKind::ClaudeCode
                     && finish_from_notification(
