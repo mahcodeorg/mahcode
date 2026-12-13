@@ -73,6 +73,9 @@ pub struct TurnState {
     /// The engine streamed turn output (text, thinking, tool calls) since
     /// its last `result`: a turn is in progress.
     pub mid_turn: bool,
+    /// An interrupt was sent while a turn was in progress, so the next
+    /// failed `result` is that turn being stopped, not a real error.
+    pub interrupt_pending: bool,
     /// Previous cumulative `result.usage` from Antigravity, so subsequent turns
     /// store per-turn deltas instead of cumulative conversation totals.
     pub prev_agy_cumulative_usage: Option<TokenUsage>,
@@ -114,6 +117,7 @@ impl TurnState {
             tool_args: HashMap::new(),
             claude_tool_args: HashMap::new(),
             quiet_after_result: false,
+            interrupt_pending: false,
             open_calls: HashSet::new(),
             mid_turn: false,
             prev_agy_cumulative_usage: None,
@@ -217,6 +221,13 @@ impl TurnState {
             && self.last_activity.elapsed() >= STEER_MERGE_GRACE
     }
 
+    /// An interrupt was written ahead of a steer. Call before
+    /// [`Self::note_prompt_sent`] for that steer. When nothing was running the
+    /// engine emits no extra `result`, so nothing is expected.
+    pub fn note_interrupt_sent(&mut self) {
+        self.interrupt_pending = self.mid_turn || self.results < self.expected_results();
+    }
+
     /// A user message was forwarded to the running engine.
     pub fn note_prompt_sent(&mut self) {
         self.prompts_sent += 1;
@@ -249,13 +260,18 @@ impl TurnState {
             return false;
         }
         self.last_activity = Instant::now();
+        let interrupted = matches!(&event, ExternalEngineEvent::Result { status, .. } if self.interrupt_pending && status != "SUCCESS");
+        if matches!(event, ExternalEngineEvent::Result { .. }) {
+            self.interrupt_pending = false;
+        }
         if self.quiet_after_result && matches!(&event,
             ExternalEngineEvent::ContentDelta { .. } | ExternalEngineEvent::CallStarted { scope: None, .. }
                 | ExternalEngineEvent::ToolStarted { .. } | ExternalEngineEvent::Result { .. })
         {
             self.final_text.clear();
         }
-        self.quiet_after_result = matches!(event, ExternalEngineEvent::Result { .. });
+        // The steer behind an interrupt is answered next: no merge grace.
+        self.quiet_after_result = matches!(event, ExternalEngineEvent::Result { .. }) && !interrupted;
         self.track_progress(&event);
         let event = match self.engine {
             ExternalEngineKind::Codex => match self.codex_call(state, event) {
@@ -443,6 +459,14 @@ impl TurnState {
                 let _ = state.event_bus.publish(SystemEvent::TokenDelta { session_id, message_id: self.accum.message_id, delta });
             }
             ExternalEngineEvent::RateLimit { .. } => {}
+            ExternalEngineEvent::Result { usage, .. } if interrupted => {
+                // The stopped turn: it is answered (counted) but is neither an
+                // error nor the end of the user's turn.
+                if usage.is_some() { self.accum.usage = usage; }
+                self.accum.flush(state, session_id);
+                self.results += 1;
+                return self.done();
+            }
             ExternalEngineEvent::Result { response, status, usage } => {
                 if !response.trim().is_empty() { self.final_text = response.clone(); }
                 if !response.is_empty() && self.accum.content.is_empty() && self.accum.tool_calls.is_empty() {

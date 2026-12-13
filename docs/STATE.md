@@ -6,6 +6,15 @@
 
 ---
 
+### Claude Code: a user steer interrupts the running step and is answered right away (2026-12-13)
+
+- Problem: a message sent while a Claude Code turn was busy (long foreground Bash, a blocking wait on a background task) was written to stdin, but Claude Code only reads it at the next tool boundary, so the answer waited until the tool finished. The only workaround was Stop, which kills the `claude` process and its background shells/agents.
+- Verified against the real CLI (2.1.345): with a 45 s foreground command, a plain steer was answered 36 s later; a `{"type":"control_request","request":{"subtype":"interrupt"}}` line before it got an answer in 0.6 s. Only the foreground tool is cancelled (`result` `error_during_execution`); the process, `run_in_background` shells and their completion wake-ups survive. When Claude is idle the interrupt is a no-op.
+- `SteerInput.interrupt` (mahcode-agent; native runner ignores it). `begin_steer(.., interrupt)`: WebSocket `Steer` (web UI, TUI: a person typing) passes `true`; MCP `send_message` and child-control steers stay `false` (agent messages still wait for a safe boundary).
+- `dispatch_external`: for Claude Code, writes `encode_interrupt_request("mahcode-steer-<id>")` before the user message. `TurnState::note_interrupt_sent` expects a stopped-turn `result` only when a turn was in progress; that `result` still counts as answered but records no error, publishes no `TurnCompleted` and starts no steer-merge grace (which could otherwise close stdin before Claude answers).
+- Tests: `interrupt_during_a_tool_call_is_not_a_failure_and_waits_for_the_steer`, `interrupt_while_idle_expects_no_extra_result`, `interrupt_request_is_a_claude_control_request`, e2e `user_steer_interrupts_a_long_tool_call` (fake `claude` that only proceeds after reading the interrupt).
+- Gates: `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace` all passed except the pre-existing Linux 6-digit-PID `mahcode-tui` test `file_thumbnail_renders_real_temp_png_in_pure_rust`; `./scripts/check-naming.sh` clean; max `.rs` 999 lines. Coded directly by the manager: the `local-mahcode` MCP tools were not available in this Claude Code session.
+
 ### Linux `mahcode-gui`: image drag-and-drop preview + `--new-window` (2026-12-09)
 
 - Added `linux/src/drop.rs` (`drop_tests.rs`): intercepts GTK `drag-data-received` / `drag-drop` on WebKitGTK when `text/uri-list` (`file://...`) or plain filesystem paths refer to local `.png`/`.jpg`/`.jpeg`/`.gif`/`.webp` files (<= 10 MiB), prevents WebKitGTK from pasting the raw path text into the composer, and dispatches a synthetic `window` `drop` `DragEvent` carrying real `File` objects so `useComposerAttachments` renders the thumbnail preview and uploads the attachment.

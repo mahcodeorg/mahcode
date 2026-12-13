@@ -25,7 +25,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use crate::AppState;
 use crate::db::SessionRecord;
 pub use crate::external_stream::{
-    ExternalChild, ExternalEngineEvent, encode_user_message, engine_call_id, parse_engine_line, parse_external_stream_line,
+    ExternalChild, ExternalEngineEvent, encode_interrupt_request, encode_user_message, engine_call_id, parse_engine_line,
+    parse_external_stream_line,
 };
 use crate::external_events::TurnState;
 use crate::external_turn::{build_command, elapsed_ms};
@@ -659,12 +660,22 @@ pub(crate) async fn run_external_turn(
                     let _ = steer.acknowledgment.send(false);
                     continue;
                 }
-                let line = encode_user_message(engine, &steer.content);
+                let mut line = encode_user_message(engine, &steer.content);
+                // A person is waiting: stop the current step (a long tool call
+                // would otherwise hold the message until it finishes) instead
+                // of killing the process, so background work survives.
+                let interrupt = steer.interrupt && engine == ExternalEngineKind::ClaudeCode;
+                if interrupt {
+                    line.insert_str(0, &encode_interrupt_request(&format!("mahcode-steer-{}", steer.id)));
+                }
                 let written = match stdin.as_mut() {
                     Some(pipe) => pipe.write_all(line.as_bytes()).await.is_ok() && pipe.flush().await.is_ok(),
                     None => false,
                 };
                 if written {
+                    if interrupt {
+                        turn.note_interrupt_sent();
+                    }
                     tracing::info!(%session_id, "external engine steer forwarded to running process");
                     turn.note_prompt_sent();
                     let _ = steer.acknowledgment.send(true);

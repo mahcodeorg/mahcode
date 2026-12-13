@@ -26,6 +26,7 @@ fn prepared_input(
             skill_context: String::new(),
             persistence_request,
             acknowledgment,
+            interrupt: false,
         },
         id,
         acknowledgment_rx,

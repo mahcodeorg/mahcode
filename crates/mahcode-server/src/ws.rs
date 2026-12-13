@@ -658,7 +658,7 @@ fn process_command(
             content,
         } => {
             use crate::session_steer::{SteerStart, begin_steer};
-            match begin_steer(state, session_id, steer_id, content) {
+            match begin_steer(state, session_id, steer_id, content, true) {
                 SteerStart::Pending(pending) => {
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {

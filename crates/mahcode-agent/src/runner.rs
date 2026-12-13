@@ -120,6 +120,10 @@ pub struct SteerInput {
     pub persistence_request: tokio::sync::oneshot::Sender<tokio::sync::oneshot::Sender<bool>>,
     /// Resolved only after the runner records the input at a safe boundary.
     pub acknowledgment: tokio::sync::oneshot::Sender<bool>,
+    /// Stop the current step so the message is answered right away instead
+    /// of at the next tool boundary. Honored by external engines that can
+    /// interrupt without exiting (Claude Code); the native runner ignores it.
+    pub interrupt: bool,
 }
 
 /// A child control message whose durable persistence has already succeeded.

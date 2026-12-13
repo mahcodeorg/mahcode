@@ -167,6 +167,7 @@ async fn subagent_is_tracked_and_steer_reaches_the_live_process() {
             skill_context: String::new(),
             persistence_request: persist_tx,
             acknowledgment: ack_tx,
+            interrupt: false,
         })
         .unwrap();
     persist_rx.await.unwrap().send(true).unwrap();

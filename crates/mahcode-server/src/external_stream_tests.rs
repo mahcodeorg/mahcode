@@ -124,3 +124,13 @@ fn call_ids_are_namespaced_by_conversation() {
     assert_eq!(engine_call_id(ExternalEngineKind::Antigravity, CHILD, 6), "agy-b10fff4b-6");
     assert_eq!(engine_call_id(ExternalEngineKind::Antigravity, "", 3), "agy-3");
 }
+
+#[test]
+fn interrupt_request_is_a_claude_control_request() {
+    let line = crate::external_stream::encode_interrupt_request("mahcode-steer-1");
+    assert!(line.ends_with('\n'));
+    let value: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(value["type"], "control_request");
+    assert_eq!(value["request_id"], "mahcode-steer-1");
+    assert_eq!(value["request"]["subtype"], "interrupt");
+}

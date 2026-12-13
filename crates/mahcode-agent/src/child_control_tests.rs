@@ -206,6 +206,7 @@ fn steer_input(content: &str) -> (SteerInput, tokio::sync::oneshot::Receiver<boo
             skill_context: String::new(),
             persistence_request,
             acknowledgment,
+            interrupt: false,
         },
         ack_rx,
     )

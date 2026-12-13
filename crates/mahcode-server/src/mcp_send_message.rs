@@ -216,7 +216,7 @@ async fn deliver(
 ) -> Result<&'static str, MethodError> {
     let ticket = QueuedTurn::enter(&state.db, session_id);
     if mode != Mode::Queue {
-        match begin_steer(state, session_id, message_id, content.clone()) {
+        match begin_steer(state, session_id, message_id, content.clone(), false) {
             SteerStart::Done(SteerOutcome::Accepted) => return Ok("steered"),
             SteerStart::Done(_) if mode == Mode::Steer => {
                 return Err((

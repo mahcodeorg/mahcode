@@ -79,7 +79,7 @@ async fn finish(start: SteerStart) -> SteerOutcome {
 async fn no_registered_turn_is_no_active_turn() {
     let harness = harness();
     let session_id = session(&harness.state);
-    let start = begin_steer(&harness.state, session_id, MessageId::new(), "hi".into());
+    let start = begin_steer(&harness.state, session_id, MessageId::new(), "hi".into(), false);
     assert!(matches!(
         start,
         SteerStart::Done(SteerOutcome::NoActiveTurn)
@@ -98,7 +98,7 @@ async fn already_persisted_id_is_accepted_without_a_turn() {
     let mut message = Message::user(session_id, "replayed");
     message.id = steer_id;
     harness.state.db.insert_message_once(&message).unwrap();
-    let start = begin_steer(&harness.state, session_id, steer_id, "replayed".into());
+    let start = begin_steer(&harness.state, session_id, steer_id, "replayed".into(), false);
     assert!(matches!(start, SteerStart::Done(SteerOutcome::Accepted)));
     assert_eq!(count_id(&harness.state, session_id, steer_id), 1);
 }
@@ -114,7 +114,7 @@ async fn live_turn_accepts_persists_once_and_clears_latch() {
         .unwrap();
     let mut rx = register_turn(&harness, session_id, Some(CancellationToken::new()));
     let steer_id = MessageId::new();
-    let start = begin_steer(state, session_id, steer_id, "correction".into());
+    let start = begin_steer(state, session_id, steer_id, "correction".into(), false);
     let runner = tokio::spawn(async move { runner_applies(&mut rx).await });
     assert_eq!(finish(start).await, SteerOutcome::Accepted);
     assert!(runner.await.unwrap());
@@ -127,7 +127,7 @@ async fn closed_runner_channel_is_no_active_turn() {
     let harness = harness();
     let session_id = session(&harness.state);
     drop(register_turn(&harness, session_id, None));
-    let start = begin_steer(&harness.state, session_id, MessageId::new(), "late".into());
+    let start = begin_steer(&harness.state, session_id, MessageId::new(), "late".into(), false);
     assert!(matches!(
         start,
         SteerStart::Done(SteerOutcome::NoActiveTurn)
@@ -141,7 +141,7 @@ async fn turn_that_finished_without_taking_it_rejects() {
     let session_id = session(state);
     let mut rx = register_turn(&harness, session_id, None);
     let steer_id = MessageId::new();
-    let start = begin_steer(state, session_id, steer_id, "late".into());
+    let start = begin_steer(state, session_id, steer_id, "late".into(), false);
     // The runner's end-of-turn drain acks `false` without persisting.
     let input = rx.recv().await.unwrap();
     input.acknowledgment.send(false).unwrap();
@@ -161,7 +161,7 @@ async fn stopped_turn_never_receives_the_steer() {
     let token = CancellationToken::new();
     token.cancel();
     let mut rx = register_turn(&harness, session_id, Some(token));
-    let start = begin_steer(state, session_id, MessageId::new(), "after stop".into());
+    let start = begin_steer(state, session_id, MessageId::new(), "after stop".into(), false);
     assert!(matches!(
         start,
         SteerStart::Done(SteerOutcome::NoActiveTurn)
@@ -177,7 +177,7 @@ async fn stop_after_hand_off_refuses_persistence_and_keeps_latch() {
     let token = CancellationToken::new();
     let mut rx = register_turn(&harness, session_id, Some(token.clone()));
     let steer_id = MessageId::new();
-    let start = begin_steer(state, session_id, steer_id, "racing a stop".into());
+    let start = begin_steer(state, session_id, steer_id, "racing a stop".into(), false);
     assert!(matches!(start, SteerStart::Pending(_)));
     state
         .db

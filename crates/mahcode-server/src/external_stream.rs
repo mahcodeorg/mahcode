@@ -257,6 +257,19 @@ pub fn encode_user_message(engine: ExternalEngineKind, text: &str) -> String {
     format!("{value}\n")
 }
 
+/// Claude Code stream-json control request that stops the current turn
+/// (like pressing Esc): the running foreground tool is cancelled, the
+/// process and its background shells/agents keep running, and queued user
+/// messages are answered right away. `request_id` must be unique per process.
+pub fn encode_interrupt_request(request_id: &str) -> String {
+    let value = serde_json::json!({
+        "type": "control_request",
+        "request_id": request_id,
+        "request": { "subtype": "interrupt" },
+    });
+    format!("{value}\n")
+}
+
 /// Stable, globally unique tool-call id for an engine step. Step indices
 /// restart at 0 in every engine conversation while `tool_calls.id` is a global
 /// primary key, so ids are namespaced by the conversation.

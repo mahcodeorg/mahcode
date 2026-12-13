@@ -818,3 +818,46 @@ fn antigravity_failed_send_message_reverts_optimistic_wake() {
     assert_eq!(ag_child_status(&state), mahcode_core::SessionStatus::Completed);
     assert!(!turn.tracker.has_running());
 }
+
+fn interrupted_result() -> ExternalEngineEvent {
+    ExternalEngineEvent::Result { response: String::new(), status: "ERROR".into(), usage: None }
+}
+
+#[test]
+fn interrupt_during_a_tool_call_is_not_a_failure_and_waits_for_the_steer() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, ExternalEngineEvent::CallStarted {
+        call_id: "toolu_bash".into(),
+        tool_name: "Bash".into(),
+        parameters: serde_json::json!({"command": "cargo test"}),
+        scope: None,
+    });
+    turn.note_interrupt_sent();
+    turn.note_prompt_sent();
+    let mut rx = state.event_bus.subscribe();
+    assert!(!turn.apply(&state, interrupted_result()), "the steer is still owed an answer");
+    while let Ok(event) = rx.try_recv() {
+        assert!(!matches!(event, SystemEvent::TurnCompleted { .. }), "the user's turn is not over");
+    }
+    assert_eq!(turn.last_error, None, "a stopped turn is not an error");
+    turn.last_activity -= STEER_MERGE_GRACE;
+    assert!(!turn.tick(&state), "no merge grace: Claude answers the steer next");
+    turn.apply(&state, ExternalEngineEvent::ContentDelta { delta: "4".into() });
+    assert!(turn.apply(&state, result()), "the steer's answer ends the turn");
+    assert!(turn.turn_succeeded);
+}
+
+#[test]
+fn interrupt_while_idle_expects_no_extra_result() {
+    let (state, _dir, session) = setup();
+    let mut turn = TurnState::new(ExternalEngineKind::ClaudeCode, session, None);
+    turn.prompts_sent = 1;
+    turn.apply(&state, result());
+    turn.note_interrupt_sent();
+    turn.note_prompt_sent();
+    let failed = ExternalEngineEvent::Result { response: "API Error: overloaded".into(), status: "ERROR".into(), usage: None };
+    assert!(turn.apply(&state, failed), "the steer's own result closes the turn");
+    assert_eq!(turn.last_error.as_deref(), Some("API Error: overloaded"), "a real failure is still reported");
+}

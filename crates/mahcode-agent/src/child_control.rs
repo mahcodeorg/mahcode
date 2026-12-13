@@ -828,6 +828,7 @@ async fn persist_control_input(
         skill_context,
         persistence_request,
         acknowledgment,
+        interrupt: _,
     } = input;
     let (persisted_tx, persisted_rx) = oneshot::channel();
     if persistence_request.send(persisted_tx).is_err() || !matches!(persisted_rx.await, Ok(true)) {

@@ -469,6 +469,7 @@ async fn steer_is_acknowledged_at_boundary_and_duplicate_id_is_recorded_once() {
                 skill_context: "runtime skill context".into(),
                 persistence_request: persistence_tx,
                 acknowledgment: ack_tx,
+                interrupt: false,
             })
             .unwrap();
         let (duplicate_ack, duplicate_rx) = tokio::sync::oneshot::channel();
@@ -480,6 +481,7 @@ async fn steer_is_acknowledged_at_boundary_and_duplicate_id_is_recorded_once() {
                 skill_context: "runtime skill context".into(),
                 persistence_request: duplicate_persistence_tx,
                 acknowledgment: duplicate_ack,
+                interrupt: false,
             })
             .unwrap();
         let persist_first = persistence_rx.await.unwrap();
@@ -552,6 +554,7 @@ async fn steer_is_rejected_without_recording_when_persistence_fails() {
                 skill_context: String::new(),
                 persistence_request: persistence_tx,
                 acknowledgment: ack_tx,
+                interrupt: false,
             })
             .unwrap();
         persistence_rx.await.unwrap().send(false).unwrap();

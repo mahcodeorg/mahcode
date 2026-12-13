@@ -252,6 +252,7 @@ impl ChildControlTool {
             skill_context: String::new(),
             persistence_request: persist_request_tx,
             acknowledgment: acknowledgment_tx,
+            interrupt: false,
         };
         let accepted = handle.steer(input).await.accepted();
         if !accepted {
@@ -302,6 +303,7 @@ impl ChildControlTool {
             skill_context: String::new(),
             persistence_request: persist_request_tx,
             acknowledgment: acknowledgment_tx,
+            interrupt: false,
         };
         let db = Arc::clone(&self.db);
         tokio::spawn(async move {

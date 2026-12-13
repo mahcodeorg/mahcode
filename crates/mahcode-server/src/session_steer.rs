@@ -57,12 +57,15 @@ pub(crate) struct PendingSteer {
 ///
 /// Runs inline so callers that must order the steer against later commands
 /// on the same connection (the websocket) can do so, then await
-/// [`PendingSteer::finish`] elsewhere.
+/// [`PendingSteer::finish`] elsewhere. `interrupt` asks an engine that
+/// supports it to stop its current step so the message is answered now
+/// (a person typing), instead of at the next tool boundary (agent messages).
 pub(crate) fn begin_steer(
     state: &AppState,
     session_id: SessionId,
     steer_id: MessageId,
     content: String,
+    interrupt: bool,
 ) -> SteerStart {
     let active = state
         .active_steers
@@ -92,6 +95,7 @@ pub(crate) fn begin_steer(
                 skill_context,
                 persistence_request: persistence_tx,
                 acknowledgment: ack_tx,
+                interrupt,
             })
             .is_ok(),
         _ => false,

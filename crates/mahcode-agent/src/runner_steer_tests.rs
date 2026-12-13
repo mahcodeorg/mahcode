@@ -78,6 +78,7 @@ async fn steer_skips_tool_execution_when_steer_arrived_during_generation() {
                 skill_context: String::new(),
                 persistence_request: persistence_tx,
                 acknowledgment: ack_tx,
+                interrupt: false,
             })
             .unwrap();
         let persist = persistence_rx.await.unwrap();
@@ -179,6 +180,7 @@ async fn steer_interrupts_in_flight_tool_execution() {
                 skill_context: String::new(),
                 persistence_request: persistence_tx,
                 acknowledgment: ack_tx,
+                interrupt: false,
             })
             .unwrap();
         let persist = persistence_rx.await.unwrap();
@@ -274,6 +276,7 @@ async fn steer_queues_and_does_not_interrupt_subagent_tool_execution() {
                 skill_context: String::new(),
                 persistence_request: persistence_tx,
                 acknowledgment: ack_tx,
+                interrupt: false,
             })
             .unwrap();
         let persist = persistence_rx.await.unwrap();

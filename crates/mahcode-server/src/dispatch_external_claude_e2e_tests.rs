@@ -312,7 +312,7 @@ async fn deferred_steers_all_reach_the_follow_up_prompt() {
 
     let mut pending = Vec::new();
     for text in ["first steer", "second steer"] {
-        match crate::session_steer::begin_steer(&state, session_id, mahcode_core::MessageId::new(), text.into()) {
+        match crate::session_steer::begin_steer(&state, session_id, mahcode_core::MessageId::new(), text.into(), false) {
             crate::session_steer::SteerStart::Pending(steer) => pending.push(tokio::spawn(steer.finish())),
             crate::session_steer::SteerStart::Done(outcome) => panic!("steer not taken by the turn: {outcome:?}"),
         }
@@ -339,4 +339,77 @@ async fn deferred_steers_all_reach_the_follow_up_prompt() {
     let users: Vec<String> =
         state.db.list_messages(&session_id).unwrap().into_iter().filter(|m| m.role == Role::User).map(|m| m.content).collect();
     assert_eq!(users, ["start", "first steer", "second steer"], "steers persisted once, never re-inserted");
+}
+
+/// Fake `claude` stuck in a long Bash call: it only moves on once it reads
+/// the interrupt, then answers the steer, as the real CLI does.
+fn fake_claude_interruptible(dir: &TempDir) -> std::path::PathBuf {
+    let d = dir.path().display();
+    let init = format!(r#"{{"type":"system","subtype":"init","session_id":"{CLAUDE_SESSION}"}}"#);
+    let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_long","name":"Bash","input":{"command":"cargo test"}}]}}"#;
+    let rejected = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_long","is_error":true,"content":"Tool use rejected: request interrupted by user."}]}}"#;
+    let stopped = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":""}"#;
+    let text = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"4"}]}}"#;
+    let answer = r#"{"type":"result","subtype":"success","is_error":false,"result":"4"}"#;
+    let script = format!(
+        "#!/bin/sh\nlog='{d}/stdin.log'\nread -r p1\nprintf '%s\\n' \"$p1\" >> \"$log\"\nprintf '%s\\n' '{init}' '{tool}'\n\
+         read -r ctl\nprintf '%s\\n' \"$ctl\" >> \"$log\"\nprintf '%s\\n' '{rejected}' '{stopped}'\n\
+         read -r steer\nprintf '%s\\n' \"$steer\" >> \"$log\"\nprintf '%s\\n' '{text}' '{answer}'\n\
+         while read -r rest; do :; done\nexit 0\n"
+    );
+    let path = dir.path().join("claude-interruptible");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// A person's steer interrupts a long tool call instead of waiting for it:
+/// the interrupt precedes the message, the stopped turn is not a failure and
+/// the session ends idle once the steer is answered.
+#[tokio::test]
+async fn user_steer_interrupts_a_long_tool_call() {
+    let dir = TempDir::new().unwrap();
+    let (state, _bus) = test_state(&dir);
+    state
+        .db
+        .insert_project(&ProjectRecord { id: "p".into(), path: dir.path().display().to_string(), name: "p".into(), created_at: Utc::now() })
+        .unwrap();
+    let session_id = state.db.insert_session(&Session::new("claude-code", "p", None)).unwrap();
+    state.db.insert_message(&mahcode_core::Message::user(session_id, "run the tests")).unwrap();
+    let record = state.db.get_session(&session_id).unwrap().unwrap();
+    let bin = fake_claude_interruptible(&dir);
+
+    let turn = tokio::spawn(run_external_turn(
+        state.clone(),
+        session_id,
+        record,
+        dir.path().to_path_buf(),
+        "run the tests".into(),
+        Some("claude-code/haiku".into()),
+        ExternalEngineKind::ClaudeCode,
+        bin,
+    ));
+    let log = dir.path().join("stdin.log");
+    eventually("first prompt", || std::fs::read_to_string(&log).is_ok_and(|s| s.lines().count() == 1)).await;
+    eventually("steer channel", || state.active_steers.read().unwrap().contains_key(&session_id)).await;
+
+    let steer_id = mahcode_core::MessageId::new();
+    let outcome = match crate::session_steer::begin_steer(&state, session_id, steer_id, "what is 2+2?".into(), true) {
+        crate::session_steer::SteerStart::Pending(steer) => steer.finish().await,
+        crate::session_steer::SteerStart::Done(outcome) => panic!("steer not taken by the turn: {outcome:?}"),
+    };
+    assert_eq!(outcome, crate::session_steer::SteerOutcome::Accepted);
+    tokio::time::timeout(Duration::from_secs(10), turn).await.expect("turn ends after the steer is answered").unwrap();
+
+    let lines: Vec<serde_json::Value> =
+        std::fs::read_to_string(&log).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[1]["type"], "control_request");
+    assert_eq!(lines[1]["request"]["subtype"], "interrupt");
+    assert_eq!(lines[1]["request_id"], format!("mahcode-steer-{steer_id}"));
+    assert_eq!(lines[2]["message"]["content"], "what is 2+2?");
+    let session = state.db.get_session(&session_id).unwrap().unwrap();
+    assert_eq!(session.status, SessionStatus::Idle, "a stopped step is not a failed turn");
+    let messages = state.db.list_messages(&session_id).unwrap();
+    assert!(messages.iter().any(|m| m.role == Role::Assistant && m.content == "4"), "the steer is answered");
 }
