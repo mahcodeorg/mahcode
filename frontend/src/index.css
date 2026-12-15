@@ -83,6 +83,12 @@ body,
   height: 100%;
 }
 
+/* The app shell owns all scrolling; the document itself never scrolls. */
+html,
+body {
+  overflow: hidden;
+}
+
 body {
   @apply bg-bg font-sans text-fg antialiased;
   font-size: var(--app-font-size, 15px);
