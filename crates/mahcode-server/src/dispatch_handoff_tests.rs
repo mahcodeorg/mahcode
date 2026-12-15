@@ -8,7 +8,10 @@ use mahcode_agent::system_prompts::DEFAULT_HANDOFF_PROMPT;
 use mahcode_core::{Message, Session, SessionStatus};
 use mahcode_provider::{BoxStreamChunk, CompletionRequest, LlmProvider, ProviderError, StreamChunk};
 
-use super::{HANDOFF_MODEL_PREF_KEY, HandoffStreamEvent, handoff_session, handoff_session_stream};
+use super::{
+    HANDOFF_MODEL_PREF_KEY, HandoffStreamEvent, handoff_request_model, handoff_session,
+    handoff_session_stream,
+};
 use crate::db::ProjectRecord;
 use crate::routes::AppState;
 use crate::{Database, ServerError, TranscriptManager};
@@ -347,4 +350,17 @@ async fn handoff_override_current_clears_uuid_title_and_rejects_running_session(
         .unwrap();
     assert_eq!(result.session.id, running.id);
     assert!(result.session.title.is_none());
+}
+
+#[test]
+fn handoff_request_model_strips_effort_suffix_and_provider_prefix() {
+    let (base, api, effort) = handoff_request_model("opencode-go/deepseek-v4.1-flash#high");
+    assert_eq!(base, "opencode-go/deepseek-v4.1-flash");
+    assert_eq!(api, "deepseek-v4.1-flash");
+    assert_eq!(effort.as_deref(), Some("high"));
+
+    let (base, api, effort) = handoff_request_model("anthropic/claude-sonnet-5-5");
+    assert_eq!(base, "anthropic/claude-sonnet-5-5");
+    assert_eq!(api, "claude-sonnet-5-5");
+    assert_eq!(effort, None);
 }

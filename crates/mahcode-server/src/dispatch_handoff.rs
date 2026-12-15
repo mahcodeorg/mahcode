@@ -18,7 +18,7 @@ use mahcode_agent::{
     system_prompts::DEFAULT_HANDOFF_PROMPT,
 };
 use mahcode_core::{Message, SessionId, SessionStatus, SystemEvent};
-use mahcode_provider::{CompletionRequest, StreamChunk};
+use mahcode_provider::{CompletionRequest, StreamChunk, ThinkingConfig};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
@@ -355,6 +355,22 @@ fn format_handoff_title(source_title: Option<&str>) -> String {
     format!("Handoff: {trimmed}")
 }
 
+/// Split a selected handoff model id into `(base_model_id, api_model, effort)`.
+///
+/// The effort suffix (`#high`, `:low`, ...) is a mahcode-side selector, never
+/// part of the upstream model name, so it is stripped before routing and sent
+/// as a reasoning-effort setting instead. The `provider/` prefix is kept for
+/// provider resolution and dropped from the upstream model name.
+fn handoff_request_model(selected_model_id: &str) -> (String, String, Option<String>) {
+    let (base_model_id, effort) =
+        crate::dispatch_provider::parse_model_and_effort(selected_model_id);
+    let api_model = base_model_id
+        .split_once('/')
+        .map_or(base_model_id.as_str(), |(_, slug)| slug)
+        .to_string();
+    (base_model_id, api_model, effort)
+}
+
 async fn synthesize_handoff_summary(
     state: &AppState,
     source_session_id: SessionId,
@@ -363,11 +379,8 @@ async fn synthesize_handoff_summary(
     history: Vec<Message>,
     stream_tx: Option<&mpsc::UnboundedSender<HandoffStreamEvent>>,
 ) -> Result<String, ServerError> {
-    let provider = resolve_provider_for_model(state, selected_model_id);
-    let normalized_model = selected_model_id
-        .split_once('/')
-        .map(|(_, slug)| slug.to_string())
-        .unwrap_or_else(|| selected_model_id.to_string());
+    let (base_model_id, api_model, effort) = handoff_request_model(selected_model_id);
+    let provider = resolve_provider_for_model(state, &base_model_id);
 
     let mut request_messages = Vec::with_capacity(history.len() + 2);
     request_messages.push(Message::system(
@@ -380,8 +393,9 @@ async fn synthesize_handoff_summary(
         "Generate the comprehensive session handoff document now.",
     ));
 
-    let mut request = CompletionRequest::new(normalized_model, request_messages);
-    request.supports_images = state.model_supports_images(selected_model_id);
+    let mut request = CompletionRequest::new(api_model, request_messages);
+    request.supports_images = state.model_supports_images(&base_model_id);
+    request.thinking = effort.map(ThinkingConfig::for_effort);
     let mut stream = tokio::time::timeout(HANDOFF_STREAM_IDLE_TIMEOUT, provider.stream(&request))
         .await
         .map_err(|_| {
