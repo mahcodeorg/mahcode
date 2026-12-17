@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::drop::{
-    build_drop_script, decode_file_uri, encode_base64, load_dropped_images,
-    parse_dropped_image_paths,
+    build_drop_pending_script, build_drop_script, build_drop_settled_script, decode_file_uri,
+    encode_base64, load_dropped_images, parse_dropped_image_paths,
 };
 
 fn unique_temp_dir(name: &str) -> PathBuf {
@@ -55,9 +55,19 @@ fn filters_dropped_paths_to_existing_images() {
     assert_eq!(loaded[0].mime, "image/png");
     assert_eq!(loaded[0].base64, encode_base64(b"\x89PNG\r\n\x1a\n"));
 
-    let script = build_drop_script(&loaded);
+    let pending = build_drop_pending_script(7, 1);
+    assert!(pending.contains("mahcode:drop-pending"));
+    assert!(pending.contains("id:7,count:1"));
+
+    let script = build_drop_script(&loaded, Some(7));
     assert!(script.contains("DataTransfer"));
     assert!(script.contains("shot.png"));
+    assert!(script.contains("mahcode:drop-settled"));
+    assert!(script.contains("id:7"));
+
+    let settled = build_drop_settled_script(7);
+    assert!(settled.contains("mahcode:drop-settled"));
+    assert!(settled.contains("id:7"));
 
     let _ = fs::remove_dir_all(&dir);
 }

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AttachmentStrip } from './Attachments';
 import { Composer, estimateDraftTokens } from './Composer';
 
 function stubLocalStorage(initial: Record<string, string> = {}) {
@@ -81,5 +82,15 @@ describe('Composer token estimate badge', () => {
     expect(html).toMatch(/disabled=""[^>]*aria-label="Attach images"/);
     expect(html).toMatch(/disabled=""[^>]*aria-label="Stop"/);
     expect(html).toMatch(/disabled=""[^>]*aria-label="Steer"/);
+  });
+});
+
+describe('AttachmentStrip pending placeholders', () => {
+  it('renders one spinner tile per pending dropped image', () => {
+    const html = renderToStaticMarkup(
+      <AttachmentStrip attachments={[]} preparing preparingCount={2} onRemove={() => undefined} />,
+    );
+    const matches = html.match(/aria-label="Preparing image"/g) ?? [];
+    expect(matches).toHaveLength(2);
   });
 });

@@ -74,6 +74,7 @@ export async function prepareImage(file: File): Promise<Attachment> {
 
     let { width, height } = fitWithin(image.width, image.height, MAX_DIMENSION);
     let quality = QUALITY;
+    let keepPng: boolean | null = null;
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -81,11 +82,18 @@ export async function prepareImage(file: File): Promise<Attachment> {
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('could not be resized');
       ctx.drawImage(image.source, 0, 0, width, height);
-      const alpha = file.type !== 'image/jpeg' && hasTransparency(ctx, width, height);
-      const type = alpha ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+      if (keepPng === null) {
+        keepPng = file.type !== 'image/jpeg' && hasTransparency(ctx, width, height);
+      }
+      const type = keepPng ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
       const blob = await encode(canvas, type, quality);
       if (blob.size <= MAX_UPLOAD_BYTES) {
         return { id: newId(), name: file.name, mime: blob.type, dataUrl: await readAsDataUrl(blob), size: blob.size };
+      }
+      // Lossless PNG ignores quality; fall back to JPEG instead of repeating slow PNG encodes.
+      if (keepPng) {
+        keepPng = false;
+        continue;
       }
       width = Math.max(1, Math.round(width * 0.75));
       height = Math.max(1, Math.round(height * 0.75));

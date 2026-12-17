@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 import { ImageOff, X, ZoomIn } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { attachmentUrl, type AttachmentFetcher } from '../../lib/attachmentCache';
-import type { Attachment, AttachmentRef } from '../../lib/attachments';
+import { MAX_ATTACHMENTS, type Attachment, type AttachmentRef } from '../../lib/attachments';
 import { Spinner } from '../ui/primitives';
 import { ZoomLightbox } from './ZoomLightbox';
 
@@ -15,13 +15,18 @@ const THUMB = 'h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-borde
 export function AttachmentStrip({
   attachments,
   preparing,
+  preparingCount,
   onRemove,
 }: {
   attachments: Attachment[];
   preparing: boolean;
+  preparingCount?: number;
   onRemove: (id: string) => void;
 }) {
-  if (attachments.length === 0 && !preparing) return null;
+  const slots = preparing
+    ? Math.max(1, Math.min(preparingCount ?? 1, Math.max(1, MAX_ATTACHMENTS - attachments.length)))
+    : 0;
+  if (attachments.length === 0 && slots === 0) return null;
   return (
     <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Attached images">
       {attachments.map((a) => (
@@ -41,11 +46,11 @@ export function AttachmentStrip({
           </button>
         </li>
       ))}
-      {preparing && (
-        <li className={clsx(THUMB, 'flex items-center justify-center text-muted')} aria-label="Preparing image">
+      {Array.from({ length: slots }, (_, idx) => (
+        <li key={`preparing-${idx}`} className={clsx(THUMB, 'flex items-center justify-center text-muted')} aria-label="Preparing image">
           <Spinner />
         </li>
-      )}
+      ))}
     </ul>
   );
 }

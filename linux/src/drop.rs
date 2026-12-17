@@ -1,12 +1,41 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
+use gtk::glib;
 use gtk::prelude::*;
 use webkit2gtk::{WebView, WebViewExt};
 
 const MAX_DROP_BYTES: u64 = 10 * 1024 * 1024;
+const PENDING_DROP_TIMEOUT: Duration = Duration::from_millis(500);
+
+static NEXT_WEBVIEW_ID: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static DROP_WEBVIEWS: RefCell<HashMap<u64, glib::WeakRef<WebView>>> = RefCell::new(HashMap::new());
+}
+
+fn debug_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        env::var("MAHCODE_DROP_DEBUG")
+            .map(|v| !v.is_empty() && v != "0")
+            .unwrap_or(false)
+    })
+}
+
+fn debug_log(msg: &str) {
+    if debug_enabled() {
+        eprintln!("[mahcode-gui drop] {msg}");
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DroppedImage {
@@ -151,30 +180,50 @@ pub fn load_dropped_images(paths: &[PathBuf]) -> Vec<DroppedImage> {
     images
 }
 
-pub fn build_drop_script(images: &[DroppedImage]) -> String {
-    let mut items = String::new();
+pub fn build_drop_pending_script(drop_id: u64, count: usize) -> String {
+    format!(
+        "window.dispatchEvent(new CustomEvent('mahcode:drop-pending',{{detail:{{id:{drop_id},count:{count}}}}}));"
+    )
+}
+
+pub fn build_drop_settled_script(drop_id: u64) -> String {
+    format!(
+        "window.dispatchEvent(new CustomEvent('mahcode:drop-settled',{{detail:{{id:{drop_id}}}}}));"
+    )
+}
+
+pub fn build_drop_script(images: &[DroppedImage], drop_id: Option<u64>) -> String {
+    let total_b64: usize = images.iter().map(|img| img.base64.len()).sum();
+    let mut items = String::with_capacity(total_b64 + images.len() * 96);
     for (idx, img) in images.iter().enumerate() {
         if idx > 0 {
             items.push(',');
         }
-        items.push_str(&format!(
-            "{{name:{},mime:{},b64:{}}}",
-            js_string(&img.name),
-            js_string(img.mime),
-            js_string(&img.base64),
-        ));
+        items.push_str("{name:");
+        items.push_str(&js_string(&img.name));
+        items.push_str(",mime:");
+        items.push_str(&js_string(img.mime));
+        // Base64 uses only ASCII [A-Za-z0-9+/=], so no escaping is needed.
+        items.push_str(",b64:\"");
+        items.push_str(&img.base64);
+        items.push_str("\"}");
     }
+    let settle = drop_id
+        .map(build_drop_settled_script)
+        .unwrap_or_default();
     format!(
         "(function(){{\
-         var items=[{items}];\
-         var dt=new DataTransfer();\
-         for(var i=0;i<items.length;i++){{\
-           var bin=atob(items[i].b64);\
-           var bytes=new Uint8Array(bin.length);\
-           for(var j=0;j<bin.length;j++)bytes[j]=bin.charCodeAt(j);\
-           dt.items.add(new File([bytes],items[i].name,{{type:items[i].mime}}));\
-         }}\
-         window.dispatchEvent(new DragEvent('drop',{{bubbles:true,cancelable:true,dataTransfer:dt}}));\
+         try{{\
+           var items=[{items}];\
+           var dt=new DataTransfer();\
+           for(var i=0;i<items.length;i++){{\
+             var bin=atob(items[i].b64);\
+             var bytes=new Uint8Array(bin.length);\
+             for(var j=0;j<bin.length;j++)bytes[j]=bin.charCodeAt(j);\
+             dt.items.add(new File([bytes],items[i].name,{{type:items[i].mime}}));\
+           }}\
+           window.dispatchEvent(new DragEvent('drop',{{bubbles:true,cancelable:true,dataTransfer:dt}}));\
+         }}finally{{{settle}}}\
          }})();"
     )
 }
@@ -199,23 +248,88 @@ fn js_string(raw: &str) -> String {
     out
 }
 
-fn inject_dropped_images(webview: &WebView, paths: &[PathBuf]) {
-    let images = load_dropped_images(paths);
-    if images.is_empty() {
+fn lookup_webview(webview_id: u64) -> Option<WebView> {
+    DROP_WEBVIEWS.with(|map| {
+        let mut map = map.borrow_mut();
+        match map.get(&webview_id).and_then(glib::WeakRef::upgrade) {
+            Some(wv) => Some(wv),
+            None => {
+                map.remove(&webview_id);
+                None
+            }
+        }
+    })
+}
+
+fn inject_dropped_images_async(
+    webview: &WebView,
+    webview_id: u64,
+    paths: Vec<PathBuf>,
+    next_id: &Cell<u64>,
+) {
+    if paths.is_empty() {
         return;
     }
-    let script = build_drop_script(&images);
-    webview.run_javascript(&script, gtk::gio::Cancellable::NONE, |_| {});
+    let drop_id = next_id.get().wrapping_add(1);
+    next_id.set(drop_id);
+    let count = paths.len();
+
+    // Immediately notify the web UI so the composer shows a spinner without
+    // waiting on disk I/O, base64 encoding, or large IPC transfer.
+    let pending_script = build_drop_pending_script(drop_id, count);
+    webview.run_javascript(&pending_script, gtk::gio::Cancellable::NONE, |_| {});
+    debug_log(&format!(
+        "drop #{drop_id}: dispatched pending intent ({count} file(s))"
+    ));
+
+    thread::spawn(move || {
+        let started = Instant::now();
+        let images = load_dropped_images(&paths);
+        let image_count = images.len();
+        let script = if images.is_empty() {
+            build_drop_settled_script(drop_id)
+        } else {
+            build_drop_script(&images, Some(drop_id))
+        };
+        let bg_ms = started.elapsed().as_millis();
+
+        glib::MainContext::default().invoke(move || {
+            let Some(wv) = lookup_webview(webview_id) else {
+                return;
+            };
+            let ipc_started = Instant::now();
+            debug_log(&format!(
+                "drop #{drop_id}: bg ready ({image_count} image(s)) in {bg_ms}ms, sending {} bytes to WebView",
+                script.len()
+            ));
+            wv.run_javascript(&script, gtk::gio::Cancellable::NONE, move |_| {
+                debug_log(&format!(
+                    "drop #{drop_id}: run_javascript finished in {}ms",
+                    ipc_started.elapsed().as_millis()
+                ));
+            });
+        });
+    });
 }
 
 /// Intercept file URI / image path drops on WebKitGTK and deliver them to the
 /// web page as real `File` objects inside a synthetic `drop` `DragEvent`.
+/// File reading and base64 encoding run on a background thread while the web UI
+/// immediately displays a pending spinner.
 pub fn wire_image_drop(webview: &WebView) {
+    let webview_id = NEXT_WEBVIEW_ID.fetch_add(1, Ordering::Relaxed);
+    DROP_WEBVIEWS.with(|map| {
+        map.borrow_mut().insert(webview_id, webview.downgrade());
+    });
+
     let cached_paths: Rc<RefCell<Vec<PathBuf>>> = Rc::new(RefCell::new(Vec::new()));
     let pending_drop = Rc::new(Cell::new(false));
+    let pending_gen = Rc::new(Cell::new(0u64));
+    let next_drop_id = Rc::new(Cell::new(0u64));
 
     let paths_rx = cached_paths.clone();
     let pending_rx = pending_drop.clone();
+    let id_rx = next_drop_id.clone();
     webview.connect_drag_data_received(move |wv, ctx, _x, _y, sel, _info, time| {
         let uris: Vec<String> = sel.uris().into_iter().map(|s| s.to_string()).collect();
         let text = sel.text().map(|s| s.to_string());
@@ -225,19 +339,23 @@ pub fn wire_image_drop(webview: &WebView) {
             *paths_rx.borrow_mut() = found.clone();
         }
 
-        if pending_rx.get() {
+        if pending_rx.get() && !found.is_empty() {
             pending_rx.set(false);
-            if !found.is_empty() {
-                wv.stop_signal_emission_by_name("drag-data-received");
-                ctx.drag_finish(true, false, time);
-                paths_rx.borrow_mut().clear();
-                inject_dropped_images(wv, &found);
-            }
+            wv.stop_signal_emission_by_name("drag-data-received");
+            ctx.drag_finish(true, false, time);
+            paths_rx.borrow_mut().clear();
+            debug_log(&format!(
+                "drag-data-received (pending drop): {} image path(s)",
+                found.len()
+            ));
+            inject_dropped_images_async(wv, webview_id, found, &id_rx);
         }
     });
 
     let paths_drop = cached_paths.clone();
     let pending_drop_flag = pending_drop.clone();
+    let pending_drop_gen = pending_gen;
+    let id_drop = next_drop_id;
     webview.connect_drag_drop(move |wv, ctx, _x, _y, time| {
         let found = paths_drop.borrow().clone();
         if !found.is_empty() {
@@ -245,10 +363,21 @@ pub fn wire_image_drop(webview: &WebView) {
             pending_drop_flag.set(false);
             wv.stop_signal_emission_by_name("drag-drop");
             ctx.drag_finish(true, false, time);
-            inject_dropped_images(wv, &found);
+            debug_log(&format!("drag-drop (cached): {} image path(s)", found.len()));
+            inject_dropped_images_async(wv, webview_id, found, &id_drop);
             return true;
         }
+        let generation = pending_drop_gen.get().wrapping_add(1);
+        pending_drop_gen.set(generation);
         pending_drop_flag.set(true);
+        debug_log("drag-drop (uncached): waiting for drag-data-received");
+        let flag = pending_drop_flag.clone();
+        let gen_ref = pending_drop_gen.clone();
+        glib::timeout_add_local_once(PENDING_DROP_TIMEOUT, move || {
+            if gen_ref.get() == generation {
+                flag.set(false);
+            }
+        });
         false
     });
 
@@ -259,7 +388,7 @@ pub fn wire_image_drop(webview: &WebView) {
         let pending = pending_leave.clone();
         // GTK3 emits `drag-leave` immediately before `drag-drop`; defer
         // clearing until the next idle tick if no drop materialized.
-        gtk::glib::idle_add_local_once(move || {
+        glib::idle_add_local_once(move || {
             if !pending.get() {
                 paths.borrow_mut().clear();
             }

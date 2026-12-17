@@ -220,7 +220,12 @@ export function Composer({
               : 'border-border focus-within:border-accent/60',
         )}
       >
-        <AttachmentStrip attachments={images.attachments} preparing={images.preparing} onRemove={images.remove} />
+        <AttachmentStrip
+          attachments={images.attachments}
+          preparing={images.preparing}
+          preparingCount={images.preparingCount}
+          onRemove={images.remove}
+        />
         {images.errors.length > 0 && (
           <div role="alert" className="mx-3 mt-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-2.5 py-1.5 text-xs text-danger">
             <ul className="min-w-0 flex-1 space-y-0.5">
