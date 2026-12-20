@@ -1092,3 +1092,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-20 — Workspace UI E2 P1-U2: git_runner
 - `crates/mahcode-server/src/git_runner.rs` (+ `git_porcelain.rs`, `git_runner_tests.rs`): argv-only `run_git`/`run_git_with` (timeout default 15 s, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `LC_ALL=C`, stdout/stderr caps with `truncated`, kill on timeout), `git_status` (porcelain v2 -z incl. renames/unmerged/untracked/ignored), `git_worktree_list`, `parse_diff_numstat_z`, `workspace_git_summary` (fields match `WorkspaceGitSummary`), `validate_repo_relative_path`.
 - Gates: `cargo test -p mahcode-server git_runner` 10/10; `clippy --workspace -D warnings` clean; `check-naming` clean.
+
+## 2026-12-20 — Workspace UI E6 P4-U2: tool lines
+- `components/session/tools/toolLineLabel.ts` (+tests): phase-aware verbs (Reading/Read/Couldn't read …), targets (short paths, first command line, URL host+path), icon keys for native, external-engine and MCP tools; `runSentence` ("Read 2 files, edited 1 file", live "Reading 1 file…"). `QuietToolRow` restyled to `[icon] Verb target ›`, `QuietToolGroup` header = run sentence.
+- Gates: vitest 114 files / 831 tests; build ok; `check-naming` clean.
