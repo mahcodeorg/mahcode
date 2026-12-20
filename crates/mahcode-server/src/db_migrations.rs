@@ -151,13 +151,21 @@ pub(super) fn migrate_sessions(conn: &Connection) -> Result<(), ServerError> {
     Ok(())
 }
 
-fn session_column_exists(conn: &Connection, column: &str) -> Result<bool, ServerError> {
-    let mut statement = conn.prepare("PRAGMA table_info(sessions)")?;
+pub(super) fn table_column_exists(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+) -> Result<bool, ServerError> {
+    let mut statement = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
     Ok(columns
         .collect::<rusqlite::Result<Vec<_>>>()?
         .iter()
         .any(|name| name == column))
+}
+
+pub(super) fn session_column_exists(conn: &Connection, column: &str) -> Result<bool, ServerError> {
+    table_column_exists(conn, "sessions", column)
 }
 
 /// Per-model OpenCode Go dollar charges (`provider_charges` table). One row is

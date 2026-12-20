@@ -568,6 +568,7 @@ impl Database {
         )?;
         conn.execute_batch(SCHEMA)?;
         db_migrations::migrate_sessions(&conn)?;
+        crate::db_workspaces::migrate_workspaces(&conn)?;
         db_migrations::migrate_engine_bindings(&conn)?;
         db_migrations::migrate_reaction_markers(&conn)?;
         db_migrations::migrate_relay_devices(&conn)?;

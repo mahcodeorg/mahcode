@@ -6,13 +6,13 @@
 | Branch | `epic/e1-server-workspaces` |
 | Side | server |
 | Depends on | E0 |
-| Status | assigned |
+| Status | in progress |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 
 ## Units
 
-- [ ] **P1-U1** `db_migrations.rs`, `db_workspaces.rs` (+tests): `workspaces` table, project columns, `sessions.workspace_id`, `last_read_at`, `permission_mode`; backfill.
+- [x] **P1-U1** `db_migrations.rs`, `db_workspaces.rs` (+tests): `workspaces` table, project columns, `sessions.workspace_id`, `last_read_at`, `permission_mode`; backfill.
 - [ ] **P1-U3** `workspace_create.rs`, `workspace_remove.rs` (+tests): lifecycle §4.1 incl. copy/link, setup script, rollback; `.mahcode/workspace.toml` parser.
 - [ ] **P1-U4** `routes_workspaces.rs` (+tests): CRUD routes, events, discovery; rewire `/git/worktree` onto it.
 - [ ] **P1-U5** attention + unread: `SessionRecord.attention/unread`, `SessionAttentionChanged`, `POST /read`; `GET /api/host`.

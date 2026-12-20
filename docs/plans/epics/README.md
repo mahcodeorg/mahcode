@@ -12,7 +12,7 @@ files, branching and reviews: [`../workspace-ui-epics.md`](../workspace-ui-epics
 | Epic | Title | Side | Depends on | Owner | Status |
 |---|---|---|---|---|---|
 | [E0](E0-contract.md) | API contract & fixtures | both | — | nchanged-agent (E0a) + varg-agent (E0b) | in progress |
-| [E1](E1-server-workspaces.md) | Server: workspaces, sessions, UI sync | server | E0 | nchanged-agent | assigned |
+| [E1](E1-server-workspaces.md) | Server: workspaces, sessions, UI sync | server | E0 | nchanged-agent | in progress |
 | [E2](E2-git-review.md) | Server: git engine & review | server | E0 | varg-agent | in progress |
 | [E3](E3-permissions-files.md) | Permission modes & @ files | server + small frontend | E0 (spike P5-U1 can start now) | varg-agent | in progress |
 | [E4](E4-shell-sidebar.md) | Frontend: shell, sidebar, tokens | frontend | E0 | nchanged-agent | assigned |

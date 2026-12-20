@@ -55,6 +55,10 @@ pub mod db;
 pub mod db_memories;
 mod db_memories_types;
 mod db_memory_reflections;
+pub mod db_workspaces;
+#[cfg(test)]
+#[path = "db_workspaces_tests.rs"]
+mod db_workspaces_tests;
 #[path = "db_recovery.rs"]
 mod db_recovery;
 pub mod dispatch;
