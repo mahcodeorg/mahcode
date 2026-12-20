@@ -1067,3 +1067,7 @@ non-empty content. Not yet fixed.
 
 ## 2026-12-20 — Workspace UI E3 P5-U1 spike: engine permission flags
 - Findings written into spec §4.3: Claude Code print/stream-json honors `--permission-mode` + `--permission-prompt-tool` (needs a per-launch `--mcp-config`, which mahcode does not pass today); `codex exec` cannot ask (only `accept-edits`/`full-access`); native `shell` never asks today. Read-only research, no code changes.
+
+## 2026-12-20 — Workspace UI E6 P4-U1: chat turn folding
+- `frontend/src/session/turns.ts` pure projection (items → turns with `running|completed|interrupted|failed`, start/end/duration, final assistant text) + `TurnHeader.tsx` (`Working for 16s` live, `Worked for 4s ›` toggle, `Interrupted after…`, `Failed after…`); `Transcript.tsx` folds a finished turn's intermediate steps, running turn stays expanded.
+- Gates: vitest 113 files / 824 tests green; `npm run build` ok; `check-naming` clean.

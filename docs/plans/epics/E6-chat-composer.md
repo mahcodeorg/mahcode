@@ -12,7 +12,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 
 ## Units
 
-- [ ] **P4-U1** `session/turns.ts` projection (+tests) and turn header component.
+- [x] **P4-U1** `session/turns.ts` projection (+tests) and turn header component.
 - [ ] **P4-U2** tool line verbs/icons + run sentences (`tools/toolLineLabel.ts` +tests).
 - [ ] **P4-U3** user bubble, prose width, timeline row primitive, worker/coordinator cards.
 - [ ] **P5-U3** `PermissionModePicker.tsx`, composer card + responsive overflow toolbar.
