@@ -1,0 +1,20 @@
+[
+  {
+    "name": "cargo test",
+    "state": "COMPLETED",
+    "conclusion": "SUCCESS",
+    "url": "https://github.com/mahcodeorg/mahcode/actions/runs/1001/job/1"
+  },
+  {
+    "name": "frontend vitest",
+    "state": "COMPLETED",
+    "conclusion": "FAILURE",
+    "url": "https://github.com/mahcodeorg/mahcode/actions/runs/1001/job/2"
+  },
+  {
+    "name": "clippy",
+    "state": "IN_PROGRESS",
+    "conclusion": null,
+    "url": "https://github.com/mahcodeorg/mahcode/actions/runs/1001/job/3"
+  }
+]

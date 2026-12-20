@@ -1,0 +1,24 @@
+[
+  {
+    "id": "note-1",
+    "workspace_id": "ws-eu-promo",
+    "path": "src/checkout/tax.ts",
+    "start_line": 40,
+    "line": 44,
+    "scope": "unstaged",
+    "body": "VAT must be applied after the promo discount.",
+    "sent_at": null,
+    "created_at": "2026-12-20T20:15:00Z"
+  },
+  {
+    "id": "note-2",
+    "workspace_id": "ws-eu-promo",
+    "path": "src/checkout/discount.ts",
+    "start_line": null,
+    "line": 12,
+    "scope": "staged",
+    "body": "Clamp negative discount to zero.",
+    "sent_at": "2026-12-20T20:18:00Z",
+    "created_at": "2026-12-20T20:10:00Z"
+  }
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "path": "src/checkout",
+    "kind": "dir"
+  },
+  {
+    "path": "src/checkout/tax.ts",
+    "kind": "file"
+  },
+  {
+    "path": "src/checkout/tax.test.ts",
+    "kind": "file"
+  }
+]

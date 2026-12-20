@@ -1,0 +1,5 @@
+{
+  "permission_mode": null,
+  "effective_permission_mode": "full-access",
+  "permission_modes": ["ask", "accept-edits", "full-access"]
+}

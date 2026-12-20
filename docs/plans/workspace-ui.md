@@ -220,7 +220,7 @@ creation (keeps the composer `BranchPicker` working).
 
 ```
 GET  /api/workspaces/{id}/git/status            porcelain v2 → files[{path, x, y, renamed_from?}], branch, ahead, behind
-GET  /api/workspaces/{id}/git/diff?path=&scope=unstaged|staged|branch   unified diff text (branch = merge-base(base_ref)..worktree)
+GET  /api/workspaces/{id}/git/diff?path=&scope=unstaged|staged|branch   → {diff, truncated} (branch = merge-base(base_ref)..worktree; capped at 512 KiB)
 POST /api/workspaces/{id}/git/stage     {paths[]}     /unstage {paths[]}   /discard {paths[]} (confirm in UI)
 POST /api/workspaces/{id}/git/commit    {message, amend?: bool}
 POST /api/workspaces/{id}/git/commit-message   → {message}   (drafts from staged diff, ≤200 KB, cheap model)
@@ -232,9 +232,14 @@ POST /api/workspaces/{id}/git/checks/fix {session_id?} → sends a prompt with t
 ```
 
 - All git runs go through one helper (`git_runner.rs`) with a timeout, `-C <path>`,
-  `GIT_TERMINAL_PROMPT=0`, and output caps.
-- PR/checks require `gh` on the host; when missing the endpoints return
-  `412 {"error":"gh_missing"}` and the UI shows an install hint.
+  `GIT_TERMINAL_PROMPT=0`, and output caps (`git/diff` caps `diff` at 512 KiB and sets
+  `truncated: true` when cut).
+- Path validation: every `path` / `paths[]` argument must be repo-relative (no `..`
+  segments, no leading `/` / absolute paths).
+- Error responses use `{"error": "<code>"}`: `404` (`workspace_not_found` /
+  `note_not_found`), `409` (`nothing_staged` on commit), `412` (`gh_missing` when `gh`
+  is missing on the host; UI shows an install hint), `422` (`invalid_path` /
+  `invalid_branch`), `500` (`git_failed`; `message` carries the stderr tail).
 - Drafting uses the handoff/summary model already configured (`/api/handoff/model`), not
   the session's model.
 
@@ -267,9 +272,9 @@ and stamps `sent_at`. Editing a note clears `sent_at`.
 
 ### 4.3 Permission modes
 
-Session-level mode, stored in `sessions.permission_mode` (TEXT, default from app setting
-`default_permission_mode`, default **`full-access`** — decided 2026-12-20; matches today's
-behavior).
+Session-level mode, stored in `sessions.permission_mode` (nullable `TEXT`, no SQL default).
+`NULL` means inherit the app setting `default_permission_mode` (default **`full-access`**
+— decided 2026-12-20; matches today's behavior), resolved when read.
 
 | Mode | Label | Native loop | Claude Code engine | Codex engine |
 |---|---|---|---|---|
@@ -277,10 +282,11 @@ behavior).
 | `accept-edits` | Accept edits | writes inside workspace auto-allowed; shell + outside paths prompt | `--permission-mode acceptEdits` + prompt tool | `--sandbox workspace-write` |
 | `full-access` | Full access | today's behavior | `--dangerously-skip-permissions` (today) | `--dangerously-bypass-approvals-and-sandbox` (today) |
 
-- `PATCH /api/sessions/{id}` accepts `permission_mode`; takes effect at the next turn
-  (external engines restart their process; that is already how model switches work).
+- `PATCH /api/sessions/{id}` accepts `permission_mode` (`null` resets to inherit); takes
+  effect at the next turn (external engines restart their process; that is already how model
+  switches work).
 - The picker only offers modes the session's engine supports (`GET /api/sessions/{id}`
-  returns `permission_modes: [...]`).
+  returns `permission_mode`, `effective_permission_mode`, and `permission_modes: [...]`).
 - **Open question:** whether Claude Code print mode honors `--permission-prompt-tool` with
   our NDJSON stdin protocol — needs a spike (P5-U1) before committing the Claude column.
 
@@ -312,7 +318,8 @@ GET /api/workspaces/{id}/files?q=tax&limit=50   → [{path, kind: "file"|"dir"}]
 ```
 
 Fuzzy match over an ignore-aware walk (reuse `mahcode-tools` glob/grep walker; cache the
-list per workspace for 30 s; cap 200k entries).
+list per workspace for 30 s; cap 200k entries). `limit` defaults to 50 and is capped at
+max 200.
 
 ### 4.7 UI state sync (thin client)
 

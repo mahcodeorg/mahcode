@@ -1,0 +1,23 @@
+{
+  "branch": "feat/git-review",
+  "ahead": 2,
+  "behind": 0,
+  "files": [
+    {
+      "path": "src/checkout/tax.ts",
+      "x": "M",
+      "y": " "
+    },
+    {
+      "path": "src/checkout/discount.ts",
+      "x": "R",
+      "y": " ",
+      "renamed_from": "src/checkout/promo.ts"
+    },
+    {
+      "path": "src/checkout/tax.test.ts",
+      "x": "?",
+      "y": "?"
+    }
+  ]
+}
