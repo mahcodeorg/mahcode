@@ -410,6 +410,8 @@ pub async fn start_server(
     let session_sweeper = crate::session_ttl::spawn_session_ttl_sweeper(state.clone());
     let automation_scheduler = crate::automation_runner::spawn_automation_scheduler(state.clone());
     let reflection_scheduler = crate::reflection_scheduler::spawn_reflection_scheduler(state.clone());
+    let quota_warmup_scheduler =
+        crate::antigravity_quota_warmup::spawn_quota_warmup_scheduler(state.clone());
     let process_wake = crate::process_wake::spawn_process_wake(state.clone());
     let relay = state.relay.clone();
     let router =
@@ -435,6 +437,7 @@ pub async fn start_server(
     session_sweeper.abort();
     automation_scheduler.abort();
     reflection_scheduler.abort();
+    quota_warmup_scheduler.abort();
     process_wake.abort();
     relay.stop();
     result?;

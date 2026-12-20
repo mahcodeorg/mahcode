@@ -1,24 +1,26 @@
 import { clsx } from 'clsx';
-import { Brain, Monitor, Server, SlidersHorizontal, X } from 'lucide-react';
+import { Brain, Gauge, Monitor, Server, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import { MemoryTab } from './memory/MemoryTab';
+import { QuotaTab } from './quota/QuotaTab';
 import { isRelayServer, type ServerConfig } from '../../store/servers';
 import { updateAppSettings, useAppSettings, type FontSizePreference, type ThemePreference } from '../../store/appSettings';
 import { ConnectionKindBadge, StatusDot } from '../layout/sidebar/ServerTabs';
 import { Button, IconButton } from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
 
-type SettingsTab = 'general' | 'appearance' | 'daemon' | 'memory';
+type SettingsTab = 'general' | 'appearance' | 'daemon' | 'memory' | 'quota';
 
 const NAV_ITEMS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: 'general', label: 'General', icon: <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden /> },
   { id: 'appearance', label: 'Appearance', icon: <Monitor className="h-4 w-4 shrink-0" aria-hidden /> },
   { id: 'daemon', label: 'Daemon', icon: <Server className="h-4 w-4 shrink-0" aria-hidden /> },
   { id: 'memory', label: 'Memory', icon: <Brain className="h-4 w-4 shrink-0" aria-hidden /> },
+  { id: 'quota', label: 'Quota', icon: <Gauge className="h-4 w-4 shrink-0" aria-hidden /> },
 ];
 
 const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
@@ -233,6 +235,8 @@ export function SettingsDialog({
             )}
 
             {tab === 'memory' && <MemoryTab api={api} socket={socket} models={models} projects={projects} />}
+
+            {tab === 'quota' && <QuotaTab api={api} models={models} />}
           </div>
         </div>
       </div>

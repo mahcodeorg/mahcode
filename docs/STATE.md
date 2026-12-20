@@ -26,6 +26,7 @@
 - Web UI: new `Quota` tab in `SettingsDialog` (`frontend/src/components/settings/quota/QuotaTab.tsx`) with a `Switch` for the flag and an Antigravity-filtered `ModelPicker` (excluding redundant `antigravity/default`, disabling controls while loading/saving); API client methods `getQuotaWarmupSettings` / `updateQuotaWarmupSettings` and `quotaWarmupTypes.ts`.
 - Tests: 20 server tests (`antigravity_quota_warmup_tests`, `routes_quota_warmup_tests`), 5 frontend tests (`QuotaTab.test.tsx`, `http.quotaWarmup.test.ts`, `SettingsDialog.test.tsx`).
 - Gates: `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test -p mahcode-server quota_warmup` 20/20 passed; frontend `tsc -b` + `vitest run` 109 files / 800 tests passed; `./scripts/check-naming.sh` clean.
+- Landed on `main` 2026-12-20 (it had sat uncommitted until then). Re-gated: `cargo check`/`clippy -D warnings` clean, `cargo test -p mahcode-server` 913 passed, frontend `tsc` + quota/settings vitest 17/17, naming clean. Known unrelated failure: `mahcode-tui` `image_preview::tests::file_thumbnail_renders_real_temp_png_in_pure_rust` (thumbnail returns `None`; TUI untouched by this unit).
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
 

@@ -27,6 +27,7 @@ import type {
   ReflectionSettings,
   UpdateMemoryInput,
 } from './memoryTypes';
+import type { QuotaWarmupSettings } from './quotaWarmupTypes';
 import type {
   AgentEntry,
   AntigravityQuotaSnapshot,
@@ -477,6 +478,14 @@ export class ApiClient {
 
   getMemorySettings(): Promise<ReflectionSettings> {
     return this.request('GET', '/api/memory/settings');
+  }
+
+  getQuotaWarmupSettings(): Promise<QuotaWarmupSettings> {
+    return this.request('GET', '/api/antigravity/quota-warmup');
+  }
+
+  updateQuotaWarmupSettings(settings: QuotaWarmupSettings): Promise<QuotaWarmupSettings> {
+    return this.request('PUT', '/api/antigravity/quota-warmup', settings);
   }
 
   updateMemorySettings(settings: ReflectionSettings): Promise<ReflectionSettings> {
