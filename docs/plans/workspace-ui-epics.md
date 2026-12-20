@@ -6,7 +6,7 @@ conflicts. Unit IDs (`P1-U3` etc.) refer to §11 of the spec; the spec stays the
 truth for *what* each unit does. This file only decides *who can work on what, in which
 order, and which files they own*.
 
-Status: **plan, not started** · Date: 2026-12-20
+Status: **plan, not started** · Date: 2026-12-20 · Board: [`epics/`](epics/README.md) (claim an epic there)
 
 ---
 
