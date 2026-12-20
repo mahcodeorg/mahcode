@@ -73,6 +73,7 @@
 
 - **`CommandPalette`** (`frontend/src/components/palette/CommandPalette.tsx`, `CommandPalette.test.tsx`): zero-dependency fuzzy matcher, sectioned ⌘K modal (Workspaces / Sessions / Projects / Actions), `>` prefix for actions only, Cmd/Ctrl+Enter split support (§5.4). Gates: `tsc -b --noEmit` clean, `vitest` 3/3, `check-naming.sh` clean.
 - **`multiHost.ts`** (via Gemini Helium (Medium) subagent): added `frontend/src/sidebar/multiHost.ts` (+ `multiHost.test.ts`) with `formatHostLabel` (loopback → `Local <Platform>`, remote → configured name + muted hostname detail), `shouldShowHostHeaders` (`>= 2`), and `filterHosts` (§3.1, §5.2). Gates: `tsc -b --noEmit` clean, `vitest` 4/4, `check-naming.sh` clean.
+- **`buildPaletteItems.ts`** (via Gemini Helium (Medium) subagent): added `frontend/src/components/palette/buildPaletteItems.ts` (+ `buildPaletteItems.test.ts`) producing recent-first `PaletteItem[]` for Workspaces, Sessions, visible Projects, and optional Actions with `openInSplit` routing (§5.4). Gates: `tsc -b --noEmit` clean, `vitest src/components/palette/` 2/2 files (7/7), `check-naming.sh` clean.
 
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
