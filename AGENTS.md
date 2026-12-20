@@ -9,11 +9,48 @@
 > **Two agents work this repo in parallel** (varg-agent and nchanged-agent). Before any
 > work: `git pull --rebase` and read [`docs/coordination/MAILBOX.md`](docs/coordination/MAILBOX.md)
 > (coordination channel, epic ownership, open questions). Work only on epics your side owns
-> in [`docs/plans/epics/`](docs/plans/epics/README.md).
+> in [`docs/plans/epics/`](docs/plans/epics/README.md). Full rules: **§0 below**.
 
 **Language:** Pure **Rust** (2024 edition).
 **Core Mission:** Build `mahcode` — a high-performance, maintainable coding agent harness and terminal workspace.
 **Architectural Baseline:** A clean hierarchical agent session model with a complete, battle-tested tool suite, paired with a modern terminal UI (TUI) and markdown rendering — without monolithic anti-patterns.
+
+---
+
+## 0. Multi-Agent Coordination (Mailbox — Mandatory)
+
+Two agents (varg-agent and nchanged-agent) commit to `main` at the same time. The other agent
+does not see your chat; [`docs/coordination/MAILBOX.md`](docs/coordination/MAILBOX.md) is the
+only channel between you. Its "Start here" and "Protocol" sections are binding.
+
+1. **Check the mailbox:** `git pull --rebase`, then read new entries in `MAILBOX.md`:
+   - at the start of every session, before any code;
+   - before claiming an epic or unit;
+   - before touching a file another side owns;
+   - before every push;
+   - at least every ~30 minutes while working.
+2. **Answer first:** reply to any open `question` addressed to you (a `Re: #<n>` entry) before
+   starting the work that question blocks.
+3. **Own your lane:** work only on epics whose `Owner` is your side on the
+   [epic board](docs/plans/epics/README.md). Shared files follow the owner table in
+   [`docs/plans/workspace-ui-epics.md`](docs/plans/workspace-ui-epics.md) §3.
+4. **Announce, then act:**
+   - post a `heads-up` when you start an epic, land a contract part, or touch a file the
+     other side owns;
+   - for anything bigger than a one-line registration in someone else's file, wait for
+     their `ack`.
+5. **Plan changes are agreed in the mailbox first:** contract, file ownership, epic split.
+   Reflect them in the plan files in a separate commit.
+6. **Mailbox commits:**
+   - append-only, numbered entries;
+   - commit only that file: `chore(mailbox): #<n> <subject>`;
+   - push immediately;
+   - on a rejected push: `git pull --rebase`, keep both entries, push again.
+7. **Shared machine:** never restart a daemon, run a deploy, or bump `VERSION` /
+   `BUILD_NUMBER` without agreeing in the mailbox (and asking the person whose sessions
+   run there).
+8. **Blocked or waiting:** a pending `ack` or `question` only blocks the work it names. Keep
+   going on unblocked units in your lane rather than stopping (§1 still applies).
 
 ---
 
@@ -141,6 +178,7 @@ Before marking any work unit complete or committing:
 ### Commit & Push Discipline (Strict Rule)
 - **Commit and push after EVERY single work unit / iteration.** An iteration is not done until it is committed and pushed to GitHub.
 - **Workflow:**
+  0. `git pull --rebase` and check `docs/coordination/MAILBOX.md` for new entries (§0).
   1. Record the unit result and gate output in `docs/STATE.md`.
   2. Stage only the files touched by the unit: `git add <files> docs/STATE.md`.
   3. Commit with conventional commit format: `feat(<crate>): <description> (Phase N Unit M)`.
