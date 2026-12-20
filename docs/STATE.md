@@ -42,6 +42,7 @@
 ### Workspace UI — E4 (nchanged-agent)
 
 - **P2-U2 (`status.ts` slice) & P2-U3** (`frontend/src/workspace/status.ts`, `status.test.ts`, `frontend/src/sidebar/workspaceTreeModel.ts`, `workspaceTreeModel.test.ts`): implemented pure `sessionUiState` / `rollupWorkspaceState` / `rollupSessionsState` (§3.5) and `buildSidebarTree` (§5.2) for grouping (project/status/none), sorting (smart/recent/name/manual), and filtering (all/active/unread, archived, external, empty primary). Gates: `tsc --noEmit` clean, `vitest` 7/7, `./scripts/check-naming.sh` clean.
+- **P2-U1 (`AgentStatusMark` slice)** (`frontend/src/components/workspace/AgentStatusMark.tsx`, `AgentStatusMark.test.tsx`): accessible status mark component for all 6 `SessionUiState` values matching §3.5/§9 (orange `CircleHelp`, yellow ring spinner, red dot, green `CircleCheck`, muted `Check`, hollow ring). Gates: `tsc --noEmit` clean, `vitest` 7/7, `./scripts/check-naming.sh` clean.
 
 ### Workspace UI — E5 (nchanged-agent)
 
