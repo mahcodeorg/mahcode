@@ -289,7 +289,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/handoff/model", get(get_handoff_model_handler))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
-        .merge(crate::routes_git::router()).merge(crate::routes_git_review::router()).merge(crate::routes_git_commit::router()).merge(crate::routes_migration::router()).merge(crate::routes_ui_state::router()).merge(crate::routes_host::router())
+        .merge(crate::routes_modules::router())
         .route("/api/models", get(list_models))
         .route("/api/models/refresh", post(refresh_models))
         .route("/api/web/status", get(routes_web::web_status))
@@ -307,14 +307,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/mcp", post(mcp_handler))
         // Non-API requests (e.g. the Web UI's client-router paths such as
         // `/sessions/123`) are served by the static asset handler.
-        .merge(crate::routes_relay::relay_routes())
-        .merge(crate::routes_automations::automation_routes())
-        .merge(crate::routes_memory::memory_routes())
-        .merge(crate::routes_quota_warmup::quota_warmup_routes())
-        .merge(crate::model_favorites::favorites_routes())
-        .merge(crate::routes_processes::process_routes())
-        .merge(crate::routes_terminals::terminal_routes())
-        .merge(crate::browser_pin::browser_routes());
+        ;
     if web_ui {
         router.fallback(static_handler).with_state(state)
     } else {
