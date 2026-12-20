@@ -21,4 +21,4 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 ## Done when
 
 Folded turns, tool lines, new bubbles/cards, permission picker and queued-message cards in the composer.
-- [ ] **E6-W1** Wire PermissionModePicker, onQueue/onSteer and QueuedMessages from SessionView / SessionPane (after the other agent's P3-U3 extraction).
+- [x] **E6-W1** Wire PermissionModePicker, onQueue/onSteer and QueuedMessages from SessionView / SessionPane (after the other agent's P3-U3 extraction).

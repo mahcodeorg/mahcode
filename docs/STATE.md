@@ -1143,3 +1143,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-20 — Workspace UI E3 P5-U2a: permission_mode storage + API
 - `db_migrations_permissions.rs` (+tests): `PermissionMode` (`ask|accept-edits|full-access`), guarded nullable `sessions.permission_mode` (NULL = inherit `app_preferences.default_permission_mode`, default `full-access`), called from `db_workspaces::migrate_workspaces`; `routes_permissions.rs` (+tests): GET session adds `permission_mode`/`effective_permission_mode`/`permission_modes` (Codex → accept-edits, full-access), PATCH sets or resets (null), 422 `unsupported_permission_mode`, emits `session_metadata_changed`. TS `SessionRecord` gains `Partial<SessionPermissionInfo>`.
 - Gates: `cargo test --workspace` green; clippy clean; frontend tsc + vitest 866/866; `check-naming` clean. `db.rs` is now exactly 1000 lines.
+
+## 2026-12-21 — Workspace UI E6-W1: composer wiring
+- `SessionView.tsx` isolated block (marked `E6-W1`) passes queue/steer/remove handlers, `queuedMessages(state)`, `PermissionModePicker` (from optional session permission fields) and overflow/right toolbars to `Composer`; `reducer.ts` `remove_queued` + `queuedMessages`; `useSession` `removeQueued`/`steerQueued`.
+- Gates (after rebase on main): vitest 136 files / 916 tests; build ok; `check-naming` clean.
