@@ -17,7 +17,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 - [ ] **P1-U4** `routes_workspaces.rs` (+tests): CRUD routes, events, discovery; rewire `/git/worktree` onto it.
 - [ ] **P1-U5** attention + unread: `SessionRecord.attention/unread`, `SessionAttentionChanged`, `POST /read`; `GET /api/host`.
 - [x] **P1-U6** `ws.rs`: `watch{session_ids}` multi-subscription (+tests).
-- [ ] **P1-U7** `routes_ui_state.rs`, `db_layouts.rs` (+tests): §4.7 ui-state + layout documents, revisions, events.
+- [x] **P1-U7** `routes_ui_state.rs`, `db_layouts.rs` (+tests): §4.7 ui-state + layout documents, revisions, events.
 - [ ] **P1-U8** session move between workspaces (§4.5) (+tests).
 - [ ] **P7-U1** `create_session` / `subagent` `workspace` option, lineage fields (+tests).
 - [ ] **P7-U2** `messages.origin_session_id`; "Task from" / "Message from" rendering.

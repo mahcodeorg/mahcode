@@ -202,6 +202,7 @@ pub(crate) fn migrate_workspaces(conn: &Connection) -> Result<(), ServerError> {
     add_column_if_missing(conn, "sessions", "last_read_at", "TEXT")?;
 
     backfill_workspaces(conn)?;
+    crate::db_layouts::migrate_layouts(conn)?;
     Ok(())
 }
 

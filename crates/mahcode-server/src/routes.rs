@@ -289,7 +289,7 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/handoff/model", get(get_handoff_model_handler))
         .route("/api/sessions/{id}/skills", get(list_session_skills))
         .route("/api/sessions/{id}/mcp", get(list_session_mcp))
-        .merge(crate::routes_git::router()).merge(crate::routes_migration::router())
+        .merge(crate::routes_git::router()).merge(crate::routes_migration::router()).merge(crate::routes_ui_state::router())
         .route("/api/models", get(list_models))
         .route("/api/models/refresh", post(refresh_models))
         .route("/api/web/status", get(routes_web::web_status))

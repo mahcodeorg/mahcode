@@ -59,6 +59,11 @@ pub mod db_workspaces;
 #[cfg(test)]
 #[path = "db_workspaces_tests.rs"]
 mod db_workspaces_tests;
+pub mod db_layouts;
+#[cfg(test)]
+#[path = "db_layouts_tests.rs"]
+mod db_layouts_tests;
+pub mod routes_ui_state;
 #[path = "db_recovery.rs"]
 mod db_recovery;
 pub mod dispatch;

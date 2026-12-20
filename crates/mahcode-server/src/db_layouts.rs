@@ -1,0 +1,334 @@
+//! Persistence for synced UI state (`app_preferences["ui_state"]`) and
+//! per-workspace tab/split layouts (`workspace_layouts`), matching
+//! `frontend/src/api/uiState.ts` (§4.7).
+
+use chrono::{SecondsFormat, Utc};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::db::Database;
+use crate::error::ServerError;
+
+pub const UI_STATE_PREF_KEY: &str = "ui_state";
+pub const LAYOUT_MAX_BYTES: usize = 64 * 1024;
+pub const LAYOUT_MAX_GROUPS: usize = 16;
+pub const LAYOUT_MAX_TABS: usize = 200;
+pub const LAYOUT_MIN_RATIO: f64 = 0.1;
+pub const LAYOUT_MAX_RATIO: f64 = 0.9;
+
+const LAYOUT_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS workspace_layouts (
+    workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    layout_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiStateDocument {
+    pub revision: u64,
+    pub prefs: Value,
+    pub active_workspace_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayoutDocument {
+    pub workspace_id: String,
+    pub revision: u64,
+    pub layout: Option<Value>,
+}
+
+pub fn default_ui_prefs() -> Value {
+    json!({
+        "sidebar": {
+            "group_by": "project",
+            "sort": "smart",
+            "filter": "all",
+            "show_archived": false,
+            "show_external_worktrees": false,
+            "show_empty_primary": true,
+            "show_models": true,
+            "host_filter": [],
+            "collapsed": []
+        },
+        "panels": {
+            "sidebar_open": true,
+            "sidebar_width": 280,
+            "right_panel_open": false,
+            "right_panel_tab": "changes",
+            "right_panel_width": 420,
+            "status_bar_visible": true
+        }
+    })
+}
+
+impl Default for UiStateDocument {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            prefs: default_ui_prefs(),
+            active_workspace_id: None,
+        }
+    }
+}
+
+pub(crate) fn migrate_layouts(conn: &Connection) -> Result<(), ServerError> {
+    conn.execute_batch(LAYOUT_SCHEMA)?;
+    Ok(())
+}
+
+fn now_ts() -> String {
+    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+fn merge_object_level(target: &mut Value, patch: &Value) -> Result<(), String> {
+    let Some(patch_map) = patch.as_object() else {
+        return Err("expected object".to_string());
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    let dst = target.as_object_mut().expect("object ensured");
+    for (key, value) in patch_map {
+        dst.insert(key.clone(), value.clone());
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_ui_state_patch(
+    doc: &mut UiStateDocument,
+    patch: &Value,
+) -> Result<(), String> {
+    let Some(map) = patch.as_object() else {
+        return Err("patch must be a JSON object".to_string());
+    };
+    for key in map.keys() {
+        if key != "prefs" && key != "active_workspace_id" {
+            return Err(format!("unknown patch key: {key}"));
+        }
+    }
+    if let Some(prefs_patch) = map.get("prefs") {
+        let Some(prefs_map) = prefs_patch.as_object() else {
+            return Err("patch.prefs must be a JSON object".to_string());
+        };
+        if !doc.prefs.is_object() {
+            doc.prefs = default_ui_prefs();
+        }
+        for (section, section_patch) in prefs_map {
+            if section != "sidebar" && section != "panels" {
+                return Err(format!("unknown prefs section: {section}"));
+            }
+            let target = doc
+                .prefs
+                .as_object_mut()
+                .expect("prefs object")
+                .entry(section.clone())
+                .or_insert_with(|| json!({}));
+            merge_object_level(target, section_patch)
+                .map_err(|e| format!("patch.prefs.{section}: {e}"))?;
+        }
+    }
+    if let Some(ws_id) = map.get("active_workspace_id") {
+        match ws_id {
+            Value::Null => doc.active_workspace_id = None,
+            Value::String(id) => doc.active_workspace_id = Some(id.clone()),
+            _ => return Err("patch.active_workspace_id must be a string or null".to_string()),
+        }
+    }
+    Ok(())
+}
+
+fn validate_layout_node(
+    node: &Value,
+    groups: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
+    let Some(obj) = node.as_object() else {
+        return Err("layout node must be an object".to_string());
+    };
+    match obj.get("type").and_then(Value::as_str) {
+        Some("leaf") => {
+            let group_id = obj
+                .get("group_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "leaf node missing group_id".to_string())?;
+            if !groups.contains_key(group_id) {
+                return Err(format!("dangling group_id in root: {group_id}"));
+            }
+            Ok(())
+        }
+        Some("split") => {
+            let dir = obj.get("dir").and_then(Value::as_str);
+            if dir != Some("row") && dir != Some("column") {
+                return Err("split dir must be 'row' or 'column'".to_string());
+            }
+            let ratio = obj
+                .get("ratio")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "split node missing numeric ratio".to_string())?;
+            if !(LAYOUT_MIN_RATIO..=LAYOUT_MAX_RATIO).contains(&ratio) {
+                return Err(format!(
+                    "split ratio {ratio} out of range [{LAYOUT_MIN_RATIO}, {LAYOUT_MAX_RATIO}]"
+                ));
+            }
+            let a = obj
+                .get("a")
+                .ok_or_else(|| "split node missing child 'a'".to_string())?;
+            let b = obj
+                .get("b")
+                .ok_or_else(|| "split node missing child 'b'".to_string())?;
+            validate_layout_node(a, groups)?;
+            validate_layout_node(b, groups)
+        }
+        _ => Err("layout node type must be 'leaf' or 'split'".to_string()),
+    }
+}
+
+pub(crate) fn validate_layout_json(layout: &Value) -> Result<String, String> {
+    let encoded = serde_json::to_string(layout).map_err(|e| format!("encode layout: {e}"))?;
+    if encoded.len() > LAYOUT_MAX_BYTES {
+        return Err(format!(
+            "layout exceeds max size of {LAYOUT_MAX_BYTES} bytes"
+        ));
+    }
+    let Some(obj) = layout.as_object() else {
+        return Err("layout must be a JSON object".to_string());
+    };
+    let tabs = obj
+        .get("tabs")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "layout.tabs must be an object".to_string())?;
+    if tabs.len() > LAYOUT_MAX_TABS {
+        return Err(format!("layout exceeds max {LAYOUT_MAX_TABS} tabs"));
+    }
+    let groups = obj
+        .get("groups")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "layout.groups must be an object".to_string())?;
+    if groups.is_empty() || groups.len() > LAYOUT_MAX_GROUPS {
+        return Err(format!(
+            "layout groups count must be in 1..={LAYOUT_MAX_GROUPS}"
+        ));
+    }
+    let active_group_id = obj
+        .get("active_group_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "layout.active_group_id must be a string".to_string())?;
+    if !groups.contains_key(active_group_id) {
+        return Err(format!("dangling active_group_id: {active_group_id}"));
+    }
+    let root = obj
+        .get("root")
+        .ok_or_else(|| "layout.root is required".to_string())?;
+    validate_layout_node(root, groups)?;
+    Ok(encoded)
+}
+
+fn read_ui_state_locked(conn: &Connection) -> Result<UiStateDocument, ServerError> {
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS app_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        [],
+    )?;
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_preferences WHERE key = ?1",
+            params![UI_STATE_PREF_KEY],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(raw) = raw else {
+        return Ok(UiStateDocument::default());
+    };
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+fn read_layout_locked(
+    conn: &Connection,
+    workspace_id: &str,
+) -> Result<LayoutDocument, ServerError> {
+    let row: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT revision, layout_json FROM workspace_layouts WHERE workspace_id = ?1",
+            params![workspace_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match row {
+        Some((revision, json_str)) => Ok(LayoutDocument {
+            workspace_id: workspace_id.to_string(),
+            revision: revision.max(0) as u64,
+            layout: Some(serde_json::from_str(&json_str)?),
+        }),
+        None => Ok(LayoutDocument {
+            workspace_id: workspace_id.to_string(),
+            revision: 0,
+            layout: None,
+        }),
+    }
+}
+
+impl Database {
+    pub fn get_ui_state(&self) -> Result<UiStateDocument, ServerError> {
+        let conn = self.lock();
+        read_ui_state_locked(&conn)
+    }
+
+    /// Returns `Ok(Ok(updated))` on success, or `Ok(Err(current))` on revision conflict.
+    pub fn put_ui_state(
+        &self,
+        base_revision: u64,
+        patch: &Value,
+    ) -> Result<Result<UiStateDocument, UiStateDocument>, ServerError> {
+        let conn = self.lock();
+        let mut current = read_ui_state_locked(&conn)?;
+        if current.revision != base_revision {
+            return Ok(Err(current));
+        }
+        apply_ui_state_patch(&mut current, patch).map_err(ServerError::BadRequest)?;
+        current.revision += 1;
+        let encoded = serde_json::to_string(&current)?;
+        conn.execute(
+            "INSERT INTO app_preferences (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![UI_STATE_PREF_KEY, encoded],
+        )?;
+        Ok(Ok(current))
+    }
+
+    pub fn get_workspace_layout(&self, workspace_id: &str) -> Result<LayoutDocument, ServerError> {
+        let conn = self.lock();
+        read_layout_locked(&conn, workspace_id)
+    }
+
+    /// Returns `Ok(Ok(updated))` on success, or `Ok(Err(current))` on revision conflict.
+    pub fn put_workspace_layout(
+        &self,
+        workspace_id: &str,
+        base_revision: u64,
+        layout_json: &str,
+        layout_value: &Value,
+    ) -> Result<Result<LayoutDocument, LayoutDocument>, ServerError> {
+        let conn = self.lock();
+        let current = read_layout_locked(&conn, workspace_id)?;
+        if current.revision != base_revision {
+            return Ok(Err(current));
+        }
+        let next_rev = current.revision + 1;
+        let now = now_ts();
+        conn.execute(
+            "INSERT INTO workspace_layouts (workspace_id, revision, layout_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(workspace_id) DO UPDATE SET
+               revision = excluded.revision,
+               layout_json = excluded.layout_json,
+               updated_at = excluded.updated_at",
+            params![workspace_id, next_rev as i64, layout_json, now],
+        )?;
+        Ok(Ok(LayoutDocument {
+            workspace_id: workspace_id.to_string(),
+            revision: next_rev,
+            layout: Some(layout_value.clone()),
+        }))
+    }
+}
