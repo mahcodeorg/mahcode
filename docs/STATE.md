@@ -39,6 +39,10 @@
 - **P1-U7** (`db_layouts.rs`, `routes_ui_state.rs`, `db_layouts_tests.rs`, `db_workspaces.rs`, `lib.rs`, `routes.rs`): added `workspace_layouts` table, `app_preferences["ui_state"]` document persistence with one-level merge & optimistic `base_revision` check (409 `revision_conflict` with `current`), layout structural/size/ratio validation (422 `invalid_layout`), and routes `GET/PUT /api/ui-state` and `GET/PUT /api/workspaces/{id}/layout`. Gates: `cargo test -p mahcode-server db_layouts` 2/2, `cargo clippy -p mahcode-server -- -D warnings` clean, `./scripts/check-naming.sh` clean. (Live WS broadcast events for `ui_state_changed` / `workspace_layout_changed` follow once `SystemEvent` in `mahcode-core` is extended.)
 - **P1-U5 (routes slice)** (`routes_host.rs`, `routes_host_tests.rs`, `lib.rs`, `routes.rs`): added `GET /api/host` (stable `host_id` in `app_preferences`, hostname, platform, version, loopback detection) and `POST`/`DELETE /api/sessions/{id}/read`. Gates: `cargo test -p mahcode-server routes_host` 3/3, `cargo clippy -p mahcode-server -- -D warnings` clean, `./scripts/check-naming.sh` clean. (Remaining P1-U5: `SessionRecord.attention/unread` + `SessionAttentionChanged`.)
 
+### Workspace UI — E4 (nchanged-agent)
+
+- **P2-U2 (`status.ts` slice) & P2-U3** (`frontend/src/workspace/status.ts`, `status.test.ts`, `frontend/src/sidebar/workspaceTreeModel.ts`, `workspaceTreeModel.test.ts`): implemented pure `sessionUiState` / `rollupWorkspaceState` / `rollupSessionsState` (§3.5) and `buildSidebarTree` (§5.2) for grouping (project/status/none), sorting (smart/recent/name/manual), and filtering (all/active/unread, archived, external, empty primary). Gates: `tsc --noEmit` clean, `vitest` 7/7, `./scripts/check-naming.sh` clean.
+
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
 

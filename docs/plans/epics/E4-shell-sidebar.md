@@ -6,7 +6,7 @@
 | Branch | `epic/e4-shell-sidebar` |
 | Side | frontend |
 | Depends on | E0 |
-| Status | assigned |
+| Status | in progress |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 
@@ -14,7 +14,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 
 - [ ] **P2-U1** tokens + Geist + status mark components (`AgentStatusMark`, spinner).
 - [ ] **P2-U2** `api/workspaces.ts`, `store/workspaces.ts`, `workspace/status.ts` (+tests).
-- [ ] **P2-U3** `sidebar/workspaceTreeModel.ts` (+tests): grouping/sort/filter from prefs.
+- [x] **P2-U3** `sidebar/workspaceTreeModel.ts` (+tests): grouping/sort/filter from prefs.
 - [ ] **P2-U4** `WorkspaceCard.tsx`, `SessionMiniRow.tsx`, project header restyle.
 - [ ] **P2-U5** `AppShell.tsx`, `HeaderBar.tsx`, `StatusBar.tsx`; `Workspace.tsx` slimmed.
 - [ ] **P2-U6** `NewWorkspaceDialog.tsx` + pending card; workspace context menu.
