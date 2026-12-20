@@ -67,6 +67,10 @@ pub mod db_layouts;
 #[cfg(test)]
 #[path = "db_layouts_tests.rs"]
 mod db_layouts_tests;
+pub mod db_message_origin;
+#[cfg(test)]
+#[path = "db_message_origin_tests.rs"]
+mod db_message_origin_tests;
 pub mod routes_ui_state;
 pub mod routes_modules;
 pub mod workspace_create;
