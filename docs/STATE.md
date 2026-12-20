@@ -48,6 +48,7 @@
 - **P2-U2 (`status.ts` slice) & P2-U3** (`frontend/src/workspace/status.ts`, `status.test.ts`, `frontend/src/sidebar/workspaceTreeModel.ts`, `workspaceTreeModel.test.ts`): implemented pure `sessionUiState` / `rollupWorkspaceState` / `rollupSessionsState` (§3.5) and `buildSidebarTree` (§5.2) for grouping (project/status/none), sorting (smart/recent/name/manual), and filtering (all/active/unread, archived, external, empty primary). Gates: `tsc --noEmit` clean, `vitest` 7/7, `./scripts/check-naming.sh` clean.
 - **P2-U1 (`AgentStatusMark` slice)** (`frontend/src/components/workspace/AgentStatusMark.tsx`, `AgentStatusMark.test.tsx`): accessible status mark component for all 6 `SessionUiState` values matching §3.5/§9 (orange `CircleHelp`, yellow ring spinner, red dot, green `CircleCheck`, muted `Check`, hollow ring). Gates: `tsc --noEmit` clean, `vitest` 7/7, `./scripts/check-naming.sh` clean.
 - **P2-U4 (`WorkspaceCard` & `SessionMiniRow`)** (`frontend/src/components/sidebar/WorkspaceCard.tsx`, `SessionMiniRow.tsx`, `WorkspaceCard.test.tsx`): workspace card with rollup status mark, `primary` badge, note icon, mono branch/ahead/behind/`+N/−M`, up to 3 draggable `SessionMiniRow` children with `+N more`, and drop target for moving sessions between workspaces (§4.5, §5.2). Gates: `tsc -b --noEmit` clean, `vitest` 2/2, `check-naming.sh` clean.
+- **P2-U5 (`AppShell`, `HeaderBar`, `StatusBar`)** (`frontend/src/components/shell/{AppShell,HeaderBar,StatusBar}.tsx`, `AppShell.test.tsx`): composable shell exposing `header`, `sidebar`, `main`, `rightPanel`, and `statusBar` slots for E5/E7/E8 (§5.1, §5.6). Gates: `tsc -b --noEmit` clean, `vitest` 2/2, `check-naming.sh` clean.
 
 ### Workspace UI — E5 (nchanged-agent)
 
@@ -55,6 +56,11 @@
 - **P3-U2** (`frontend/src/api/watchSet.ts`, `watchSet.test.ts`, `frontend/src/api/ws.ts`): added ref-counted, debounced `WatchSet` (50 ms batching, capped at `WATCH_MAX_SESSIONS = 8`, idempotent disposers) and wired `MahcodeSocket.watch(sessionId)` with reconnect replay and dispose cleanup. Gates: `tsc --noEmit` clean, `vitest` 2/2, `./scripts/check-naming.sh` clean.
 - **Typecheck fix (`tsc -b --noEmit`)**: fixed 32 strict `noUncheckedIndexedAccess` / exhaustive-switch errors caught by `tsc -b` across `session/reducer.ts` (added `WorkspaceEvent`/`UiStateEvent` cases to `eventSessionId`), `layout/model.ts`, `workspace/status.ts`, and tests (`contractE0a.test.ts`, `layout/model.test.ts`, `workspaceTreeModel.test.ts`, `status.test.ts`). Gates: `tsc -b --noEmit` clean, 5/5 vitest files (16/16), `./scripts/check-naming.sh` clean.
 - **P3-U4 (`TabStrip` & `SplitView`)** (`frontend/src/components/tabs/TabStrip.tsx`, `SplitView.tsx`, `TabStrip.test.tsx`): status-badged tab strip (middle-click/button close, `+` button, drag-to-reorder) and recursive binary `SplitView` with 4 px ratio drag handle firing only on drag end (§4.7, §5.3). Gates: `tsc -b --noEmit` clean, `vitest` 2/2, `check-naming.sh` clean.
+- **P3-U5 (`keymap.ts`)** (`frontend/src/lib/keymap.ts`, `keymap.test.ts`): cross-platform Cmd/Ctrl workspace shortcut matcher (§8). Gates: `tsc -b --noEmit` clean, `vitest` 2/2, `check-naming.sh` clean.
+
+### Workspace UI — E8 (nchanged-agent)
+
+- **`CommandPalette`** (`frontend/src/components/palette/CommandPalette.tsx`, `CommandPalette.test.tsx`): zero-dependency fuzzy matcher, sectioned ⌘K modal (Workspaces / Sessions / Projects / Actions), `>` prefix for actions only, Cmd/Ctrl+Enter split support (§5.4). Gates: `tsc -b --noEmit` clean, `vitest` 3/3, `check-naming.sh` clean.
 
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)

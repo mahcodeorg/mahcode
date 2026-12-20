@@ -16,7 +16,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 - [x] **P3-U2** `MahcodeSocket` ref-counted watch set (+tests).
 - [ ] **P3-U3** `SessionPane` extraction from `SessionView` (prop-driven, own watch).
 - [x] **P3-U4** `TabStrip.tsx`, `TabGroupView.tsx`, `SplitView.tsx` with drag-to-split.
-- [ ] **P3-U5** `lib/keymap.ts` + shortcuts §8; mobile single-pane fallback.
+- [x] **P3-U5** `lib/keymap.ts` + shortcuts §8; mobile single-pane fallback.
 
 ## Done when
 
