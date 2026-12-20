@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Clock, Eye, Info, Layers, Pencil, RotateCw } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
@@ -32,6 +32,7 @@ export function Transcript({
   onLoadMore,
   onTrimToLatest,
   onScrollbarWidth,
+  onEditMessage,
   sessionId = null,
 }: {
   items: TranscriptItem[];
@@ -49,6 +50,8 @@ export function Transcript({
   onLoadMore?: () => void;
   onTrimToLatest?: () => void;
   onScrollbarWidth?: (width: number) => void;
+  /** Optional edit-and-resend callback for user messages. */
+  onEditMessage?: (text: string) => void;
   /** Session the items belong to (image previews fetch through it). */
   sessionId?: string | null;
 }) {
@@ -146,7 +149,7 @@ export function Transcript({
     <div className="relative min-h-0 flex-1">
       <div ref={scrollRef} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overscroll-contain [overflow-anchor:none]" style={insetRight ? { paddingRight: insetRight } : undefined}>
         <div className={clsx('px-4 py-6 sm:px-8', loaded && items.length === 0 && !running && 'flex min-h-full flex-col justify-center')}>
-          <div className="mx-auto w-full max-w-3xl">
+          <div className="mx-auto w-full max-w-[46rem]">
           {(loadingOlder || hasMoreHistory) && items.length > 0 && (
             <div className="mb-4 flex justify-center text-xs text-muted">
               {loadingOlder ? (
@@ -185,7 +188,7 @@ export function Transcript({
                 turn.items.length > 0;
               return (
                 <div key={turn.id} data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
-                  {turn.userItem && <Row item={turn.userItem} />}
+                  {turn.userItem && <Row item={turn.userItem} onEditMessage={onEditMessage} />}
                   {showHeader && (
                     <TurnHeader
                       status={turn.status}
@@ -196,8 +199,8 @@ export function Transcript({
                       onToggle={() => toggleTurn(turn.id)}
                     />
                   )}
-                  {expanded && turn.items.map((item) => <Row key={item.key} item={item} />)}
-                  {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} />}
+                  {expanded && turn.items.map((item) => <Row key={item.key} item={item} onEditMessage={onEditMessage} />)}
+                  {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} onEditMessage={onEditMessage} />}
                 </div>
               );
             })}
@@ -228,37 +231,61 @@ export function Transcript({
   );
 }
 
-const Row = memo(function Row({ item }: { item: TranscriptItem }) {
+function formatMessageTime(value: unknown): string | null {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+const Row = memo(function Row({
+  item,
+  onEditMessage,
+}: {
+  item: TranscriptItem;
+  onEditMessage?: (text: string) => void;
+}) {
   if (item.kind === 'user') {
     const { text, images } = splitAttachments(item.text);
     const hasBubble = images.length > 0 || Boolean(text);
+    const time = formatMessageTime((item as { createdAt?: unknown }).createdAt);
+    const showHoverStrip = Boolean(text) || Boolean(time);
     return (
-      <div className="flex flex-col items-end">
+      <div className="group/user flex flex-col items-end">
         {hasBubble && (
-          <div className="group/user flex max-w-[85%] items-center gap-1.5">
-            {text && (
-              <CopyButton
-                text={text}
-                label="Copy message"
-                className="shrink-0 can-hover:opacity-0 can-hover:group-hover/user:opacity-100 can-hover:group-focus-within/user:opacity-100 can-hover:focus-visible:opacity-100"
-              />
+          <div
+            className={clsx(
+              'min-w-0 max-w-[80%] rounded-xl border border-border bg-raised text-[13px] leading-[1.5]',
+              images.length > 0 && !text ? 'p-2' : 'px-3.5 py-2.5',
+              item.delivery && 'opacity-70',
             )}
-            <div
-              className={clsx(
-                'min-w-0 rounded-2xl rounded-br-md bg-raised text-[15px]',
-                images.length > 0 && !text ? 'p-2' : 'px-4 py-2.5',
-                item.delivery && 'opacity-70',
-              )}
-            >
-              {images.length > 0 && (
-                <div className={clsx('flex flex-wrap justify-end gap-1.5', text && 'mb-2')}>
-                  {images.map((image) => (
-                    <SentImage key={image.name} image={image} />
-                  ))}
-                </div>
-              )}
-              {text && <div className="whitespace-pre-wrap break-words">{text}</div>}
-            </div>
+          >
+            {images.length > 0 && (
+              <div className={clsx('flex flex-wrap justify-end gap-1.5', text && 'mb-2')}>
+                {images.map((image) => (
+                  <SentImage key={image.name} image={image} />
+                ))}
+              </div>
+            )}
+            {text && <div className="whitespace-pre-wrap break-words">{text}</div>}
+          </div>
+        )}
+        {showHoverStrip && (
+          <div className="mt-1 flex items-center justify-end gap-1.5 text-[11px] text-faint can-hover:opacity-0 can-hover:transition-opacity can-hover:group-hover/user:opacity-100 can-hover:group-focus-within/user:opacity-100">
+            {text && <CopyButton text={text} label="Copy message" />}
+            {text && onEditMessage && (
+              <button
+                type="button"
+                onClick={() => onEditMessage(text)}
+                aria-label="Edit and resend"
+                title="Edit and resend"
+                className="inline-flex select-none items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-faint hover:bg-raised hover:text-fg"
+              >
+                <Pencil className="h-3 w-3 shrink-0" aria-hidden />
+                <span>Edit</span>
+              </button>
+            )}
+            {time && <span className="tabular-nums">{time}</span>}
           </div>
         )}
         {item.delivery && (
@@ -279,8 +306,10 @@ const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem 
   const toolSegments = useMemo(() => groupToolCards(item.tools), [item.tools]);
   return (
     <div className="group/msg min-w-0">
-      {item.thinking && <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} />}
-      {item.content && <Markdown text={item.content} className="text-[15px]" />}
+      {item.thinking && (
+        <ThinkingBlock text={item.thinking} active={item.streaming && !item.thinkingDone} durationMs={item.durationMs} />
+      )}
+      {item.content && <Markdown text={item.content} className="text-[13px] leading-[1.5]" />}
       {toolSegments.length > 0 && (
         <div className={clsx('flex flex-col', item.content && 'mt-2')}>
           {toolSegments.map((seg) =>
@@ -314,15 +343,15 @@ const AssistantRow = memo(function AssistantRow({ item }: { item: AssistantItem 
 function NoticeRow({ item }: { item: NoticeItem }) {
   if (item.tone === 'error') {
     return (
-      <div className="flex gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="flex items-center justify-center gap-2 py-1 text-center text-xs text-danger/90">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 whitespace-pre-wrap break-words">{item.text}</span>
       </div>
     );
   }
   if (item.tone === 'info') {
     return (
-      <div className="flex items-center gap-3 text-xs text-faint">
+      <div className="flex items-center justify-center gap-3 py-1 text-xs text-faint">
         <span className="h-px flex-1 bg-border" />
         <span className="flex items-center gap-1.5">
           <Info className="h-3 w-3" /> {item.text}
@@ -333,13 +362,13 @@ function NoticeRow({ item }: { item: NoticeItem }) {
   }
   const Icon = item.tone === 'watchdog' ? Eye : Layers;
   return (
-    <details className="group rounded-lg border border-border bg-surface">
-      <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 px-3 text-sm text-muted">
-        <Icon className="h-4 w-4" />
-        <span className="font-medium">{item.label ?? 'Note'}</span>
-        <span className="ml-auto text-xs group-open:hidden">Show</span>
+    <details className="group text-center">
+      <summary className="inline-flex cursor-pointer list-none items-center justify-center gap-1.5 py-1 text-xs text-faint hover:text-muted">
+        <Icon className="h-3.5 w-3.5" />
+        <span>{item.label ?? 'Note'}</span>
+        <span className="group-open:hidden">›</span>
       </summary>
-      <div className="border-t border-border px-3 py-3 text-sm">
+      <div className="mt-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-left text-xs text-muted">
         {item.markdown ? <Markdown text={item.text} /> : <p className="whitespace-pre-wrap">{item.text}</p>}
       </div>
     </details>

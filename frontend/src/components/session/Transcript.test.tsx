@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AttachmentFetcherContext } from './Attachments';
+import { ThinkingBlock } from './ThinkingBlock';
 import { Transcript } from './Transcript';
 
 const SID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -21,7 +22,7 @@ describe('Transcript user images', () => {
     expect(html).toContain('what is this?');
     expect(html).not.toContain(PATH);
     expect(html).toContain('aria-label="Loading image"');
-    const bubbleStart = html.indexOf('rounded-2xl rounded-br-md bg-raised');
+    const bubbleStart = html.indexOf('max-w-[80%] rounded-xl border border-border bg-raised');
     const imgIdx = html.indexOf('aria-label="Loading image"');
     const textIdx = html.indexOf('what is this?');
     expect(bubbleStart).toBeGreaterThan(-1);
@@ -32,7 +33,7 @@ describe('Transcript user images', () => {
   it('renders image-only messages inside the user bubble without a copy button', () => {
     const html = render(PATH);
     expect(html).toContain('aria-label="Loading image"');
-    expect(html).toContain('rounded-2xl rounded-br-md bg-raised');
+    expect(html).toContain('max-w-[80%] rounded-xl border border-border bg-raised');
     expect(html).not.toContain('aria-label="Copy message"');
   });
 
@@ -112,5 +113,55 @@ describe('Transcript tool grouping', () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('Checking files');
     expect(html).not.toContain('quiet-tool-group');
+  });
+});
+
+describe('Transcript §6.3 styling', () => {
+  it('centers prose at max-w-[46rem] with 13px/1.5 text and Thought for <duration>', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          {
+            kind: 'assistant',
+            key: 'a1',
+            messageId: 'm1',
+            startedAt: 1000,
+            thinking: 'Deep thought',
+            thinkingDone: true,
+            content: 'Final reply',
+            tools: [],
+            durationMs: 6000,
+            streaming: false,
+          },
+        ]}
+        running
+        retry={null}
+        loaded
+      />,
+    );
+    expect(html).toContain('max-w-[46rem]');
+    expect(html).toContain('text-[13px] leading-[1.5]');
+    expect(html).toContain('Thought for 6s');
+
+    const fallbackThought = renderToStaticMarkup(<ThinkingBlock text="Hmm" active={false} />);
+    expect(fallbackThought).toContain('Thought');
+    expect(fallbackThought).not.toContain('Thought for');
+  });
+
+  it('renders notices as centered faint rows', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        items={[
+          { kind: 'notice', key: 'n1', tone: 'error', text: 'Something failed' },
+          { kind: 'notice', key: 'n2', tone: 'info', text: 'Context compacted' },
+        ]}
+        running
+        retry={null}
+        loaded
+      />,
+    );
+    expect(html).toContain('justify-center');
+    expect(html).toContain('Something failed');
+    expect(html).toContain('Context compacted');
   });
 });

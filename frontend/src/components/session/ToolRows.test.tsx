@@ -175,6 +175,32 @@ describe('subagent rows', () => {
     // Without an overlay host it falls back to an inline toggle.
     expect(renderToStaticMarkup(<SubagentRow card={card} />)).toContain('aria-expanded="false"');
   });
+
+  it('shows inline summary toggle only when summary is available on the client', () => {
+    const withSummary = sub({
+      completed: true,
+      child: { sessionId: 'child-42', status: 'completed', summary: 'Found 3 matches' },
+    });
+    const htmlWith = renderToStaticMarkup(
+      <OpenChildContext.Provider value={() => undefined}>
+        <SubagentRow card={withSummary} defaultOpen />
+      </OpenChildContext.Provider>,
+    );
+    expect(htmlWith).toContain('Started worker');
+    expect(htmlWith).toContain('aria-expanded="true"');
+    expect(htmlWith).toContain('Found 3 matches');
+
+    const withoutSummary = sub({
+      completed: true,
+      child: { sessionId: 'child-42', status: 'completed' },
+    });
+    const htmlWithout = renderToStaticMarkup(
+      <OpenChildContext.Provider value={() => undefined}>
+        <SubagentRow card={withoutSummary} />
+      </OpenChildContext.Provider>,
+    );
+    expect(htmlWithout).not.toContain('aria-expanded');
+  });
 });
 
 describe('subagent overlay panel', () => {

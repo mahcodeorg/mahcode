@@ -1,11 +1,26 @@
 import { clsx } from 'clsx';
 import { Brain, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
+import { formatDuration } from '../../session/turns';
 import { CopyButton } from '../ui/CopyButton';
 
-export function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
+export function ThinkingBlock({
+  text,
+  active,
+  durationMs,
+}: {
+  text: string;
+  active: boolean;
+  durationMs?: number | null;
+}) {
   const [open, setOpen] = useState(false);
   const preview = text.trim().split('\n').filter(Boolean).slice(-1)[0] ?? '';
+  const label = active
+    ? 'Thinking'
+    : durationMs !== null && durationMs !== undefined && durationMs > 0
+      ? `Thought for ${formatDuration(durationMs)}`
+      : 'Thought';
+
   return (
     <div className="group/thought my-1">
       <div className="flex items-center gap-1.5">
@@ -13,13 +28,13 @@ export function ThinkingBlock({ text, active }: { text: string; active: boolean 
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          className="flex min-h-[36px] min-w-0 items-center gap-1.5 rounded-md py-1 pr-2 text-sm text-muted hover:text-fg"
+          className="flex min-h-[36px] min-w-0 items-center gap-1.5 rounded-md py-1 pr-2 text-xs text-muted hover:text-fg"
         >
-          <ChevronRight className={clsx('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
           <Brain className={clsx('h-3.5 w-3.5 shrink-0', active && 'pulse-dot text-accent')} />
           <span className={clsx('shrink-0 font-medium', active && 'shimmer-text')}>
-            {active ? 'Thinking' : 'Thought'}
+            {label}
           </span>
+          <ChevronRight className={clsx('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
           {!open && active && <span className="truncate text-faint">{preview}</span>}
         </button>
         {open && (
@@ -31,7 +46,7 @@ export function ThinkingBlock({ text, active }: { text: string; active: boolean 
         )}
       </div>
       {open && (
-        <div className="ml-[7px] whitespace-pre-wrap border-l-2 border-border pl-4 text-sm leading-relaxed text-muted">{text.trim()}</div>
+        <div className="ml-[7px] whitespace-pre-wrap border-l-2 border-border pl-4 text-xs leading-relaxed text-muted">{text.trim()}</div>
       )}
     </div>
   );
