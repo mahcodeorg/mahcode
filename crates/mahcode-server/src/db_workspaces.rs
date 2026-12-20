@@ -329,7 +329,7 @@ fn backfill_workspaces(conn: &Connection) -> Result<(), ServerError> {
 
     for (project_id, project_path) in &projects {
         let primary_id = ensure_primary_row(conn, project_id, project_path)?;
-        let sessions: Vec<(String, Option<String>)> = {
+        let sessions: Vec<(rusqlite::types::Value, Option<String>)> = {
             let mut stmt = conn.prepare(
                 "SELECT id, working_dir FROM sessions WHERE project_id = ?1 AND workspace_id IS NULL",
             )?;

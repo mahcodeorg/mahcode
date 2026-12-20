@@ -253,3 +253,38 @@ fn crud_filtering_detach_and_read_at() {
         .expect("read_at");
     assert!(read_at.is_some());
 }
+
+#[test]
+fn backfill_handles_blob_uuid_session_ids() {
+    let conn = Connection::open_in_memory().expect("conn");
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+         CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+             agent TEXT NOT NULL, status TEXT NOT NULL, working_dir TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
+    )
+    .expect("base schema");
+
+    let s_blob = SessionId::new();
+    conn.execute(
+        "INSERT INTO projects VALUES ('p1', '/repo/mahcode', 'mahcode', 1)",
+        [],
+    )
+    .expect("project");
+    conn.execute(
+        "INSERT INTO sessions VALUES (?1, 'p1', 'coder', 'idle', NULL, 1, 1)",
+        params![s_blob.0],
+    )
+    .expect("s_blob");
+
+    migrate_workspaces(&conn).expect("migrate");
+
+    let ws_id: Option<String> = conn
+        .query_row(
+            "SELECT workspace_id FROM sessions WHERE id = ?1",
+            params![s_blob.0],
+            |r| r.get(0),
+        )
+        .expect("s_blob ws");
+    assert!(ws_id.is_some());
+}
