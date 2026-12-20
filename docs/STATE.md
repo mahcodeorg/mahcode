@@ -1154,3 +1154,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-21 — Workspace UI E2 P6-U4: review notes
 - `db_migrations_review.rs` (table `review_notes`, called from `db_workspaces::migrate_workspaces`), `db_review_notes.rs` (+tests), `routes_review_notes.rs` (+tests): notes CRUD, `POST …/notes/send` (spec 4.2 format, `Line:`/`Lines:`, stamps `sent_at`; edits clear it). Registered in `routes_modules.rs`. E2 server side complete.
 - Gates: `cargo test -p mahcode-server review_notes` green, full server suite green except 2 pre-existing `db_workspaces_tests` failures on main (`no such table: messages`, reported in mailbox #28); clippy clean; `check-naming` clean.
+
+## 2026-12-21 — Workspace UI E3 P5-U2b: permission modes enforced
+- `external_permissions.rs` (+tests): per-engine flags (Claude Code `--permission-mode acceptEdits|default` + `--permission-prompt-tool mcp__mahcode__permission_prompt` + per-launch 0600 `--mcp-config`; Codex `--sandbox workspace-write`; full-access unchanged). `mcp_permission_prompt.rs` (+tests) brokers prompts to `PermissionCoordinator` (10 min timeout → deny). Native: `shell` asks in ask/accept-edits, in-workspace writes ask in ask, fail-closed without an approval channel; shell grants never persist. `PermissionMode::restrict` keeps subagents (native + external children) no more permissive than the parent.
+- Gates: `cargo test --workspace` green except the 2 known `db_workspaces_tests` failures on main; clippy clean; `check-naming` clean. Follow-up E3-X1: scoped token instead of the internal token in `--mcp-config`.
