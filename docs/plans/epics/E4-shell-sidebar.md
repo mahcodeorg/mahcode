@@ -18,7 +18,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 - [x] **P2-U4** `WorkspaceCard.tsx`, `SessionMiniRow.tsx`, project header restyle.
 - [x] **P2-U5** `AppShell.tsx`, `HeaderBar.tsx`, `StatusBar.tsx`; `Workspace.tsx` slimmed.
 - [x] **P2-U6** `NewWorkspaceDialog.tsx` + pending card; workspace context menu.
-- [ ] **E4-X1** Drag a session row onto another workspace card / context menu "Move to workspace…" (UI for P1-U8).
+- [x] **E4-X1** Drag a session row onto another workspace card / context menu "Move to workspace…" (UI for P1-U8).
 
 ## Done when
 
