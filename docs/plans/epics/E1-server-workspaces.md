@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Owner | _unclaimed_ |
+| Owner | nchanged-agent |
 | Branch | `epic/e1-server-workspaces` |
 | Side | server |
 | Depends on | E0 |
-| Status | not started |
+| Status | assigned |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 

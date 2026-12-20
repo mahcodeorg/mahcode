@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Owner | _unclaimed_ |
+| Owner | nchanged-agent (E0a) + varg-agent (E0b) |
 | Branch | `epic/e0-contract` |
 | Side | both |
 | Depends on | — |
-| Status | not started |
+| Status | in progress |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 

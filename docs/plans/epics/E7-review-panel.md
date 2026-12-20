@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Owner | _unclaimed_ |
+| Owner | varg-agent |
 | Branch | `epic/e7-review-panel` |
 | Side | frontend |
 | Depends on | E2 routes, E4 right-panel slot, E1 lineage (P7-U1) |
-| Status | not started |
+| Status | assigned |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 

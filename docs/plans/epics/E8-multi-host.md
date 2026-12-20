@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Owner | _unclaimed_ |
+| Owner | nchanged-agent |
 | Branch | `epic/e8-multi-host` |
 | Side | frontend |
 | Depends on | E4 |
-| Status | not started |
+| Status | assigned |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 

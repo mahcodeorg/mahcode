@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Owner | _unclaimed_ |
+| Owner | varg-agent |
 | Branch | `epic/e3-permissions-files` |
 | Side | server + small frontend |
 | Depends on | E0 (spike P5-U1 can start now) |
-| Status | not started |
+| Status | in progress |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 

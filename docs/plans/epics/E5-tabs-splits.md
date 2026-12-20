@@ -2,11 +2,11 @@
 
 | Field | Value |
 |---|---|
-| Owner | _unclaimed_ |
+| Owner | nchanged-agent |
 | Branch | `epic/e5-tabs-splits` |
 | Side | frontend |
 | Depends on | E4 `AppShell` (P2-U5); real sync after E1 P1-U7 |
-| Status | not started |
+| Status | assigned |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 
