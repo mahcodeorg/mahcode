@@ -35,6 +35,7 @@
 ### Workspace UI — E1 (nchanged-agent)
 
 - **P1-U1** (`db_workspaces.rs`, `db_workspaces_tests.rs`, `db_migrations.rs`, `db.rs`, `lib.rs`): added idempotent `workspaces` table + `(project_id)` index, nullable `projects` columns (`icon`, `sort_order`, `base_ref`, `setup_script`, `hidden_at`), nullable `sessions` columns (`workspace_id`, `last_read_at`), backfill (null/primary `working_dir` → primary workspace; other `working_dir` → managed workspace), CRUD helpers (`ensure_primary_workspace`, `list_workspaces`, `get_workspace`, `insert_workspace`, `update_workspace`, `delete_workspace_row`, `set_session_read_at`), and made `db_migrations::session_column_exists` `pub(super)` for E3's `db_migrations_permissions.rs`. Gates: `cargo test -p mahcode-server db_workspaces` 3/3, `cargo clippy -p mahcode-server -- -D warnings` clean, `./scripts/check-naming.sh` clean, all files <1,000 lines (`db.rs` 997).
+- **P1-U6** (`ws.rs`, `ws_watch_tests.rs`): added WebSocket `ClientCommand::Watch { session_ids }` and `ServerMessage::Watching { session_ids }` (deduplicated, capped at `WATCH_MAX_SESSIONS = 8`) with multi-session event routing, permission broker filtering/authorization across watched sessions, and preserved `Subscribe` legacy behavior (`None` = all sessions, `Some(id)` = single session). Gates: `cargo test -p mahcode-server ws_watch` 3/3, `cargo clippy -p mahcode-server -- -D warnings` clean, `./scripts/check-naming.sh` clean.
 
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)

@@ -1,0 +1,53 @@
+use mahcode_core::SessionId;
+
+use super::{
+    ClientCommand, ServerMessage, WATCH_MAX_SESSIONS, normalize_watch_ids, watched_contains,
+};
+
+#[test]
+fn normalize_watch_ids_deduplicates_and_caps_at_max() {
+    let ids: Vec<SessionId> = (0..12).map(|_| SessionId::new()).collect();
+    let input = vec![
+        ids[0], ids[1], ids[0], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7], ids[8], ids[9],
+    ];
+    let normalized = normalize_watch_ids(input);
+    assert_eq!(normalized.len(), WATCH_MAX_SESSIONS);
+    assert_eq!(normalized[0], ids[0]);
+    assert_eq!(normalized[1], ids[1]);
+    assert_eq!(normalized[2], ids[2]);
+    assert_eq!(normalized[7], ids[7]);
+    assert!(!normalized.contains(&ids[8]));
+}
+
+#[test]
+fn watched_contains_handles_all_empty_and_populated() {
+    let a = SessionId::new();
+    let b = SessionId::new();
+    assert!(!watched_contains(&None, a));
+    assert!(!watched_contains(&Some(vec![]), a));
+    assert!(watched_contains(&Some(vec![a]), a));
+    assert!(!watched_contains(&Some(vec![a]), b));
+    assert!(watched_contains(&Some(vec![a, b]), b));
+}
+
+#[test]
+fn watch_command_and_watching_message_serde_roundtrip() {
+    let a = SessionId::new();
+    let b = SessionId::new();
+    let raw = serde_json::json!({
+        "command": "watch",
+        "session_ids": [a, b]
+    });
+    let cmd: ClientCommand = serde_json::from_value(raw).expect("parse watch command");
+    match cmd {
+        ClientCommand::Watch { session_ids } => assert_eq!(session_ids, vec![a, b]),
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    let reply = ServerMessage::Watching {
+        session_ids: vec![a, b],
+    };
+    let json = serde_json::to_value(&reply).expect("serialize watching");
+    assert_eq!(json["kind"], "watching");
+    assert_eq!(json["session_ids"].as_array().expect("arr").len(), 2);
+}

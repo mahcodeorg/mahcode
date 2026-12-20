@@ -40,6 +40,9 @@ use mahcode_core::{MessageId, SessionId, SessionStatus, SystemEvent};
 // Wire protocol
 // ---------------------------------------------------------------------------
 
+/// Maximum number of sessions a single WebSocket client may watch at once.
+pub const WATCH_MAX_SESSIONS: usize = 8;
+
 /// Client-to-server control command, received as a JSON text frame.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -48,6 +51,8 @@ pub enum ClientCommand {
     Ping,
     /// Filter subsequent events to `session_id` (`None` = every session).
     Subscribe { session_id: Option<SessionId> },
+    /// Replace the socket's watched session set (deduplicated, capped at [`WATCH_MAX_SESSIONS`]).
+    Watch { session_ids: Vec<SessionId> },
     /// Request cancellation of the active [`mahcode_agent::CancellationToken`]
     /// for a session.
     Cancel { session_id: SessionId },
@@ -114,6 +119,8 @@ pub enum ServerMessage {
     Pong,
     /// Confirmation of [`ClientCommand::Subscribe`].
     Subscribed { session_id: Option<SessionId> },
+    /// Confirmation of [`ClientCommand::Watch`] with the accepted deduplicated set.
+    Watching { session_ids: Vec<SessionId> },
     /// A live [`SystemEvent`] forwarded from the event bus.
     Event(SystemEvent),
     /// An error condition reported back to the client.
@@ -240,7 +247,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
     let (mut sink, mut stream) = socket.split();
     let mut bus_rx = state.event_bus.subscribe();
     let mut permission_rx = state.permission_service.subscribe();
-    let mut subscribed_session: Option<SessionId> = None;
+    let mut subscribed_sessions: Option<Vec<SessionId>> = None;
     let mut child_sessions: std::collections::HashSet<SessionId> = std::collections::HashSet::new();
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
@@ -266,16 +273,18 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                 ..
                             } = &event
                             {
-                                if subscribed_session == Some(*parent_session_id)
+                                if watched_contains(&subscribed_sessions, *parent_session_id)
                                     || child_sessions.contains(parent_session_id)
                                 {
                                     child_sessions.insert(*child_session_id);
                                 }
                             }
                             if let SystemEvent::SessionCreated { session_id: created } = &event
-                                && let Some(owner) = subscribed_session
                                 && let Ok(Some(record)) = state.db.get_session(created)
-                                && record.owner_session_id.is_some_and(|o| o == owner || child_sessions.contains(&o))
+                                && record.owner_session_id.is_some_and(|o| {
+                                    watched_contains(&subscribed_sessions, o)
+                                        || child_sessions.contains(&o)
+                                })
                             {
                                 child_sessions.insert(*created);
                             }
@@ -292,15 +301,14 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                                     | SystemEvent::ReflectionStarted { .. }
                                     | SystemEvent::ReflectionFinished { .. }
                             );
-                            if !is_global_session_meta {
-                                if let Some(session_id) = subscribed_session.as_ref() {
-                                    let ev_sid = event_session_id(&event);
-                                    let matches_parent = ev_sid == Some(*session_id);
-                                    let matches_child =
-                                        ev_sid.is_some_and(|sid| child_sessions.contains(&sid));
-                                    if !matches_parent && !matches_child {
-                                        continue;
-                                    }
+                            if !is_global_session_meta && subscribed_sessions.is_some() {
+                                let ev_sid = event_session_id(&event);
+                                let matches_parent = ev_sid
+                                    .is_some_and(|sid| watched_contains(&subscribed_sessions, sid));
+                                let matches_child =
+                                    ev_sid.is_some_and(|sid| child_sessions.contains(&sid));
+                                if !matches_parent && !matches_child {
+                                    continue;
                                 }
                             }
                             let Ok(json) = serde_json::to_string(&ServerMessage::Event(event)) else {
@@ -322,8 +330,8 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                 permission = permission_rx.recv() => {
                     match permission {
                         Ok(prompt) => {
-                            let is_subscribed = subscribed_session == Some(prompt.prompt_session_id)
-                                || subscribed_session == Some(prompt.session_id);
+                            let is_subscribed = watched_contains(&subscribed_sessions, prompt.prompt_session_id)
+                                || watched_contains(&subscribed_sessions, prompt.session_id);
                             if !is_subscribed {
                                 continue;
                             }
@@ -333,10 +341,12 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                         }
                         Err(RecvError::Lagged(skipped)) => {
                             warn!(skipped, "websocket permission receiver lagged behind");
-                            if let Some(session_id) = subscribed_session {
-                                for prompt in state.permission_service.pending_for_session(session_id) {
-                                    if !send_permission_prompt(&out_tx, prompt) {
-                                        return;
+                            if let Some(ids) = subscribed_sessions.as_deref() {
+                                for &session_id in ids {
+                                    for prompt in state.permission_service.pending_for_session(session_id) {
+                                        if !send_permission_prompt(&out_tx, prompt) {
+                                            return;
+                                        }
                                     }
                                 }
                             }
@@ -350,7 +360,7 @@ async fn connection_task(socket: WebSocket, state: AppState) {
                         if process_command(
                             &text,
                             &state,
-                            &mut subscribed_session,
+                            &mut subscribed_sessions,
                             &mut child_sessions,
                             &out_tx,
                         )
@@ -423,10 +433,130 @@ fn event_session_id(event: &SystemEvent) -> Option<SessionId> {
 /// Returns `Err(())` only when the reply channel is closed, which means the
 /// connection should be torn down. Invalid JSON is answered with
 /// [`ServerMessage::Error`] without closing the connection.
+pub(crate) fn watched_contains(
+    watched: &Option<Vec<SessionId>>,
+    session_id: SessionId,
+) -> bool {
+    watched
+        .as_deref()
+        .is_some_and(|ids| ids.contains(&session_id))
+}
+
+/// Deduplicate `session_ids` preserving order and cap at [`WATCH_MAX_SESSIONS`].
+pub(crate) fn normalize_watch_ids(session_ids: Vec<SessionId>) -> Vec<SessionId> {
+    let mut out = Vec::with_capacity(session_ids.len().min(WATCH_MAX_SESSIONS));
+    for id in session_ids {
+        if !out.contains(&id) {
+            out.push(id);
+            if out.len() >= WATCH_MAX_SESSIONS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn prepare_watched_session(
+    state: &AppState,
+    session_id: SessionId,
+    child_sessions: &mut std::collections::HashSet<SessionId>,
+    out_tx: &mpsc::UnboundedSender<String>,
+) -> Result<(), ()> {
+    let routed = state
+        .db
+        .list_descendant_session_ids(&session_id)
+        .and_then(|mut ids| {
+            ids.extend(state.db.list_attached_session_ids(&session_id)?);
+            Ok(ids)
+        });
+    match routed {
+        Ok(descendants) => child_sessions.extend(descendants),
+        Err(error) => {
+            send_json(
+                out_tx,
+                ServerMessage::Error {
+                    message: format!("failed to restore child session routing: {error}"),
+                },
+            );
+        }
+    }
+    if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
+        send_json(
+            out_tx,
+            ServerMessage::Error {
+                message: format!("failed to load completed subagent reports: {error}"),
+            },
+        );
+    }
+    if let Ok(Some(record)) = state.db.pending_question_call(&session_id)
+        && let Ok(event) = crate::dispatch::event_from_pending_question(session_id, record)
+    {
+        send_json(out_tx, ServerMessage::Event(event));
+    }
+    for prompt in state.permission_service.pending_for_session(session_id) {
+        if !send_permission_prompt(out_tx, prompt) {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
+fn emit_session_status_snapshot(
+    state: &AppState,
+    session_id: SessionId,
+    out_tx: &mpsc::UnboundedSender<String>,
+) {
+    send_json(
+        out_tx,
+        ServerMessage::Event(crate::watchdog_runtime::watchdog_status_event(
+            state,
+            session_id,
+        )),
+    );
+    send_json(
+        out_tx,
+        ServerMessage::Event(crate::watchdog_runtime::compaction_settings_event(
+            state,
+            session_id,
+        )),
+    );
+}
+
+fn emit_running_children(
+    state: &AppState,
+    child_sessions: &std::collections::HashSet<SessionId>,
+    out_tx: &mpsc::UnboundedSender<String>,
+) {
+    for child_id in child_sessions.iter() {
+        if let Ok(Some(child)) = state.db.get_session(child_id)
+            && child.status == SessionStatus::Running
+        {
+            send_json(
+                out_tx,
+                ServerMessage::Event(SystemEvent::SessionStatusChanged {
+                    session_id: *child_id,
+                    status: SessionStatus::Running,
+                }),
+            );
+        }
+    }
+}
+
+fn maybe_retarget_single_subscription(
+    subscribed_sessions: &mut Option<Vec<SessionId>>,
+    session_id: SessionId,
+) {
+    if let Some(ids) = subscribed_sessions.as_mut()
+        && ids.len() == 1
+    {
+        ids[0] = session_id;
+    }
+}
+
 fn process_command(
     text: &str,
     state: &AppState,
-    subscribed_session: &mut Option<SessionId>,
+    subscribed_sessions: &mut Option<Vec<SessionId>>,
     child_sessions: &mut std::collections::HashSet<SessionId>,
     out_tx: &mpsc::UnboundedSender<String>,
 ) -> Result<(), ()> {
@@ -448,84 +578,37 @@ fn process_command(
             send_json(out_tx, ServerMessage::Pong);
         }
         ClientCommand::Subscribe { session_id } => {
-            *subscribed_session = session_id;
+            *subscribed_sessions = session_id.map(|id| vec![id]);
             child_sessions.clear();
             if let Some(session_id) = session_id {
-                let routed = state.db.list_descendant_session_ids(&session_id).and_then(|mut ids| {
-                    ids.extend(state.db.list_attached_session_ids(&session_id)?);
-                    Ok(ids)
-                });
-                match routed {
-                    Ok(descendants) => child_sessions.extend(descendants),
-                    Err(error) => {
-                        send_json(
-                            out_tx,
-                            ServerMessage::Error {
-                                message: format!(
-                                    "failed to restore child session routing: {error}"
-                                ),
-                            },
-                        );
-                    }
-                }
-                if let Err(error) = state.db.deliver_pending_subagent_results(&session_id) {
-                    send_json(
-                        out_tx,
-                        ServerMessage::Error {
-                            message: format!("failed to load completed subagent reports: {error}"),
-                        },
-                    );
-                }
-                if let Ok(Some(record)) = state.db.pending_question_call(&session_id)
-                    && let Ok(event) =
-                        crate::dispatch::event_from_pending_question(session_id, record)
-                {
-                    send_json(out_tx, ServerMessage::Event(event));
-                }
-                for prompt in state.permission_service.pending_for_session(session_id) {
-                    if !send_permission_prompt(out_tx, prompt) {
-                        return Err(());
-                    }
-                }
+                prepare_watched_session(state, session_id, child_sessions, out_tx)?;
             }
             // The acknowledgement is the synchronization point for clients
             // that fetch history immediately after subscribing. Deliver
             // completion reports first so that fetch cannot miss them.
+            send_json(out_tx, ServerMessage::Subscribed { session_id });
+            if let Some(session_id) = session_id {
+                emit_session_status_snapshot(state, session_id, out_tx);
+                emit_running_children(state, child_sessions, out_tx);
+            }
+        }
+        ClientCommand::Watch { session_ids } => {
+            let ids = normalize_watch_ids(session_ids);
+            *subscribed_sessions = Some(ids.clone());
+            child_sessions.clear();
+            for &session_id in &ids {
+                prepare_watched_session(state, session_id, child_sessions, out_tx)?;
+            }
             send_json(
                 out_tx,
-                ServerMessage::Subscribed {
-                    session_id: *subscribed_session,
+                ServerMessage::Watching {
+                    session_ids: ids.clone(),
                 },
             );
-            if let Some(session_id) = subscribed_session {
-                send_json(
-                    out_tx,
-                    ServerMessage::Event(crate::watchdog_runtime::watchdog_status_event(
-                        state,
-                        *session_id,
-                    )),
-                );
-                send_json(
-                    out_tx,
-                    ServerMessage::Event(crate::watchdog_runtime::compaction_settings_event(
-                        state,
-                        *session_id,
-                    )),
-                );
-                for child_id in child_sessions.iter() {
-                    if let Ok(Some(child)) = state.db.get_session(child_id)
-                        && child.status == SessionStatus::Running
-                    {
-                        send_json(
-                            out_tx,
-                            ServerMessage::Event(SystemEvent::SessionStatusChanged {
-                                session_id: *child_id,
-                                status: SessionStatus::Running,
-                            }),
-                        );
-                    }
-                }
+            for session_id in ids {
+                emit_session_status_snapshot(state, session_id, out_tx);
             }
+            emit_running_children(state, child_sessions, out_tx);
         }
         ClientCommand::Cancel { session_id } => {
             if state.db.get_session(&session_id).ok().flatten().is_none() {
@@ -555,9 +638,7 @@ fn process_command(
             model,
             message_id,
         } => {
-            if subscribed_session.is_some() {
-                *subscribed_session = Some(session_id);
-            }
+            maybe_retarget_single_subscription(subscribed_sessions, session_id);
             // The agent turn runs in the background so the command round trip
             // stays fast; progress and results stream back through the event
             // bus as [`SystemEvent`]s.
@@ -583,9 +664,7 @@ fn process_command(
             messages,
             model,
         } => {
-            if subscribed_session.is_some() {
-                *subscribed_session = Some(session_id);
-            }
+            maybe_retarget_single_subscription(subscribed_sessions, session_id);
             let state = state.clone();
             let ack_tx = out_tx.clone();
             let ticket = crate::turn_queue::QueuedTurn::enter(&state.db, session_id);
@@ -611,9 +690,7 @@ fn process_command(
             call_id,
             answer,
         } => {
-            if subscribed_session.is_some() {
-                *subscribed_session = Some(session_id);
-            }
+            maybe_retarget_single_subscription(subscribed_sessions, session_id);
             let state = state.clone();
             tokio::spawn(async move {
                 crate::dispatch::dispatch_answer_question(
@@ -627,15 +704,14 @@ fn process_command(
             request_id,
             decision,
         } => {
-            let is_authorized = match *subscribed_session {
-                Some(sub_id) => {
+            let is_authorized = subscribed_sessions.as_deref().is_some_and(|ids| {
+                ids.iter().any(|&sub_id| {
                     sub_id == session_id
                         || state
                             .permission_service
                             .is_session_authorized(sub_id, &request_id)
-                }
-                None => false,
-            };
+                })
+            });
             if !is_authorized {
                 send_json(
                     out_tx,
@@ -670,9 +746,7 @@ fn process_command(
             }
         }
         ClientCommand::Compact { session_id, model } => {
-            if subscribed_session.is_some() {
-                *subscribed_session = Some(session_id);
-            }
+            maybe_retarget_single_subscription(subscribed_sessions, session_id);
             let _ = state.event_bus.publish(
                 crate::watchdog_runtime::compaction_settings_event(state, session_id),
             );
@@ -715,9 +789,7 @@ fn process_command(
                     if previous != Some(enabled) {
                         crate::watchdog_runtime::notify_config_changed(&workspace_root);
                     }
-                    if subscribed_session.is_some() {
-                        *subscribed_session = Some(session_id);
-                    }
+                    maybe_retarget_single_subscription(subscribed_sessions, session_id);
                     let _ =
                         state
                             .event_bus
@@ -791,3 +863,7 @@ fn send_steer_outcome(
     };
     send_json(out_tx, message);
 }
+
+#[cfg(test)]
+#[path = "ws_watch_tests.rs"]
+mod ws_watch_tests;
