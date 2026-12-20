@@ -31,6 +31,8 @@ pub struct ExternalChildTurn {
     pub model: String,
     /// Text sent to the engine: the profile instructions followed by the task.
     pub prompt: String,
+    /// Effective permission mode inherited from the parent session.
+    pub permission_mode: mahcode_core::PermissionMode,
 }
 
 /// Final child text on success, an error description otherwise.
@@ -116,12 +118,13 @@ impl SubagentTool {
         task: &str,
         child_session: Session,
         call_id: &str,
+        permission_mode: mahcode_core::PermissionMode,
     ) -> Result<ToolResult, ToolError> {
         let engine = Arc::clone(self.external_children.as_ref().expect("external engine installed"));
         let child_session_id = child_session.id;
         let parent = self.start_external_child(&model, task, &child_session, call_id);
         let prompt = engine_prompt(profile, task);
-        let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt }).await;
+        let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt, permission_mode }).await;
         let success = result.is_ok();
         if let Some(sink) = &self.result_sink {
             let (status, outcome) = child_terminal_status(success, false);
@@ -152,6 +155,7 @@ impl SubagentTool {
         task: String,
         child_session: Session,
         call_id: &str,
+        permission_mode: mahcode_core::PermissionMode,
     ) -> Result<ToolResult, ToolError> {
         let engine = Arc::clone(self.external_children.as_ref().expect("external engine installed"));
         let child_session_id = child_session.id;
@@ -161,7 +165,7 @@ impl SubagentTool {
         let result_sink = self.result_sink.clone();
         let agent_name = profile.name.clone();
         tokio::spawn(async move {
-            let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt }).await;
+            let result = (engine.run)(ExternalChildTurn { child_session_id, model, prompt, permission_mode }).await;
             let success = result.is_ok();
             if let Some(sink) = &result_sink {
                 let (status, outcome) = child_terminal_status(success, false);

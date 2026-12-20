@@ -66,6 +66,7 @@ pub struct RunnerConfig {
     pub max_provider_retries: usize,
     /// Maximum number of model/tool steps allowed in a single turn before stopping.
     pub max_steps: usize,
+    pub permission_mode: mahcode_core::PermissionMode,
 }
 
 impl Default for RunnerConfig {
@@ -74,6 +75,7 @@ impl Default for RunnerConfig {
             parallel_tool_execution: true,
             max_provider_retries: 10,
             max_steps: usize::MAX,
+            permission_mode: mahcode_core::PermissionMode::FullAccess,
         }
     }
 }
@@ -917,6 +919,7 @@ impl SessionRunner {
             permission_service: self.permission_service.as_ref().map(Arc::clone),
             permission_prompt_session_id: self.session.parent_session_id,
             process_host: self.process_host.clone(),
+            permission_mode: self.config.permission_mode,
         };
 
         let execute_one = |index: usize, call: ToolCall| {

@@ -154,6 +154,8 @@ pub struct SubagentTool {
     result_sink: Option<Arc<dyn BackgroundSubagentResultSink>>,
     /// Host-side permission broker inherited by child sessions.
     permission_service: Option<Arc<dyn ToolPermissionService>>,
+    /// Effective permission mode inherited by child sessions.
+    permission_mode: mahcode_core::PermissionMode,
     /// Host background-process registry inherited by child sessions.
     process_host: Option<Arc<dyn mahcode_core::ProcessHost>>,
     /// Optional runtime supervisor used by the server to expose live controls.
@@ -190,6 +192,7 @@ impl SubagentTool {
             available_models: HashSet::new(),
             result_sink: None,
             permission_service: None,
+            permission_mode: mahcode_core::PermissionMode::FullAccess,
             process_host: None,
             child_controls: None,
             external_children: None,
@@ -213,6 +216,12 @@ impl SubagentTool {
     /// Set the transient provider retry limit inherited by child sessions.
     pub fn with_max_provider_retries(mut self, max_provider_retries: usize) -> Self {
         self.max_provider_retries = max_provider_retries;
+        self
+    }
+
+    /// Set the effective permission mode inherited by child sessions.
+    pub fn with_permission_mode(mut self, permission_mode: mahcode_core::PermissionMode) -> Self {
+        self.permission_mode = permission_mode;
         self
     }
 
@@ -430,6 +439,7 @@ impl SubagentTool {
         child_session: Session,
         child_tools: ToolRegistry,
         provider: Arc<dyn LlmProvider>,
+        permission_mode: mahcode_core::PermissionMode,
     ) -> SessionRunner {
         let child_session_id = child_session.id;
         let selected_model = profile.model.as_deref().or(self.default_model.as_deref());
@@ -467,6 +477,7 @@ impl SubagentTool {
             context_assembler,
             RunnerConfig {
                 max_provider_retries: self.max_provider_retries,
+                permission_mode,
                 ..RunnerConfig::default()
             },
         );
@@ -491,6 +502,7 @@ impl SubagentTool {
     }
 
     /// Run the child agent synchronously and return its final completion text.
+    #[allow(clippy::too_many_arguments)]
     async fn run_foreground(
         &self,
         profile: &AgentProfile,
@@ -499,6 +511,7 @@ impl SubagentTool {
         child_tools: ToolRegistry,
         cancel_token: CancellationToken,
         call_id: &str,
+        permission_mode: mahcode_core::PermissionMode,
     ) -> Result<ToolResult, ToolError> {
         let child_session_id = child_session.id;
         let parent_session_id = child_session.parent_session_id;
@@ -528,7 +541,7 @@ impl SubagentTool {
         }
 
         let provider = self.provider_for_profile(profile)?;
-        let runner = self.build_child_runner(profile, child_session.clone(), child_tools, provider);
+        let runner = self.build_child_runner(profile, child_session.clone(), child_tools, provider, permission_mode);
 
         if let Some(registry) = &self.child_controls {
             let parent = parent_session_id.expect("child session has a parent");
@@ -604,6 +617,7 @@ impl SubagentTool {
         child_session: Session,
         child_tools: ToolRegistry,
         call_id: &str,
+        permission_mode: mahcode_core::PermissionMode,
     ) -> Result<ToolResult, ToolError> {
         let child_session_id = child_session.id;
         let parent_session_id = child_session
@@ -624,7 +638,7 @@ impl SubagentTool {
 
         if let Some(registry) = &self.child_controls {
             let runner =
-                self.build_child_runner(profile, child_session.clone(), child_tools, provider);
+                self.build_child_runner(profile, child_session.clone(), child_tools, provider, permission_mode);
             return control_runtime::spawn_background_registered(
                 registry,
                 child_session,
@@ -669,7 +683,7 @@ impl SubagentTool {
         });
 
         let mut runner =
-            self.build_child_runner(profile, child_session.clone(), child_tools, provider);
+            self.build_child_runner(profile, child_session.clone(), child_tools, provider, permission_mode);
         tokio::spawn(async move {
             let result = runner.run_turn(Some(&task), CancellationToken::new()).await;
 
@@ -884,12 +898,13 @@ impl AsyncTool for SubagentTool {
                 profile.disallowed_tools.as_deref(),
             )?;
 
+            let effective_mode = self.permission_mode.restrict(ctx.permission_mode);
             match (mode, self.external_child_model(&profile)) {
                 ("foreground", Some(model)) => {
-                    self.run_external_foreground(&profile, model, &task, child_session, call_id).await
+                    self.run_external_foreground(&profile, model, &task, child_session, call_id, effective_mode).await
                 }
                 ("background", Some(model)) => {
-                    self.run_external_background(&profile, model, task, child_session, call_id)
+                    self.run_external_background(&profile, model, task, child_session, call_id, effective_mode)
                 }
                 ("foreground", None) => {
                     let cancel_token = CancellationToken::shared(ctx.cancellation_flag.clone());
@@ -900,11 +915,12 @@ impl AsyncTool for SubagentTool {
                         child_tools,
                         cancel_token,
                         call_id,
+                        effective_mode,
                     )
                     .await
                 }
                 ("background", None) => {
-                    self.run_background(&profile, task, child_session, child_tools, call_id)
+                    self.run_background(&profile, task, child_session, child_tools, call_id, effective_mode)
                 }
                 (other, _) => Err(ToolError::InvalidArguments(format!(
                     "unknown subagent mode: {other}",

@@ -2,8 +2,8 @@
 //! permission modes (`sessions.permission_mode` and `default_permission_mode`).
 
 use mahcode_core::SessionId;
+pub use mahcode_core::PermissionMode;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 
 use crate::db::{Database, SessionRecord, db_migrations::session_column_exists};
 use crate::dispatch_external::{ExternalEngineKind, detect_external_engine};
@@ -11,39 +11,6 @@ use crate::error::ServerError;
 
 /// Key in `app_preferences` storing the workspace-wide fallback permission mode.
 pub const DEFAULT_PERMISSION_MODE_KEY: &str = "default_permission_mode";
-
-/// Per-session tool/write approval mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum PermissionMode {
-    #[serde(rename = "ask")]
-    Ask,
-    #[serde(rename = "accept-edits")]
-    AcceptEdits,
-    #[serde(rename = "full-access")]
-    #[default]
-    FullAccess,
-}
-
-impl PermissionMode {
-    /// Wire/SQL string representation (`ask` | `accept-edits` | `full-access`).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ask => "ask",
-            Self::AcceptEdits => "accept-edits",
-            Self::FullAccess => "full-access",
-        }
-    }
-
-    /// Parse a stored or wire permission mode string.
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "ask" => Some(Self::Ask),
-            "accept-edits" => Some(Self::AcceptEdits),
-            "full-access" => Some(Self::FullAccess),
-            _ => None,
-        }
-    }
-}
 
 /// Idempotent schema migration adding nullable `sessions.permission_mode`.
 ///

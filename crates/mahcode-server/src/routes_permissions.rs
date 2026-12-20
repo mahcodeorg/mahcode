@@ -28,13 +28,21 @@ pub(crate) fn session_permission_info(
     state: &AppState,
     session: &SessionRecord,
 ) -> (PermissionMode, Vec<PermissionMode>) {
+    let effective = effective_permission_mode_for_session(state, session);
+    let modes = supported_permission_modes(session);
+    (effective, modes)
+}
+
+/// Resolve the effective permission mode for `session` using the current app default.
+pub(crate) fn effective_permission_mode_for_session(
+    state: &AppState,
+    session: &SessionRecord,
+) -> PermissionMode {
     let default_mode = state
         .db
         .get_default_permission_mode()
         .unwrap_or(PermissionMode::FullAccess);
-    let effective = resolve_effective_permission_mode(session, default_mode);
-    let modes = supported_permission_modes(session);
-    (effective, modes)
+    resolve_effective_permission_mode(session, default_mode)
 }
 
 /// Validate and persist `permission_mode` from `PATCH /api/sessions/{id}`,

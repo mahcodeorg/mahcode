@@ -397,3 +397,69 @@ fn broad_directories_are_detected() {
         assert!(is_too_broad_for_grant(Path::new(&home)));
     }
 }
+
+#[tokio::test]
+async fn in_workspace_write_prompts_in_ask_mode_only() {
+    let workspace = fresh_workspace("ask-write");
+    let received = Arc::new(Mutex::new(None));
+    let service = Arc::new(FixedPermissionService {
+        decision: PermissionDecision::AllowOnce,
+        received: Arc::clone(&received),
+    });
+
+    let accept_ctx = ToolContext::new(SessionId::new(), MessageId::new(), workspace.clone())
+        .with_permission_service(service.clone())
+        .with_permission_mode(mahcode_core::PermissionMode::AcceptEdits);
+    resolve_path_with_permission(
+        &accept_ctx,
+        "c1",
+        "write",
+        serde_json::json!({ "file_path": "a.txt" }),
+        "a.txt",
+        PermissionCapability::Write,
+    )
+    .await
+    .expect("accept-edits allows in-workspace write");
+    assert!(received.lock().unwrap().is_none());
+
+    let ask_ctx = ToolContext::new(SessionId::new(), MessageId::new(), workspace.clone())
+        .with_permission_service(service)
+        .with_permission_mode(mahcode_core::PermissionMode::Ask);
+    resolve_path_with_permission(
+        &ask_ctx,
+        "c2",
+        "write",
+        serde_json::json!({ "file_path": "a.txt" }),
+        "a.txt",
+        PermissionCapability::Write,
+    )
+    .await
+    .expect("ask allows when coordinator approves");
+    assert!(received.lock().unwrap().is_some());
+}
+
+#[tokio::test]
+async fn in_workspace_write_denies_without_permission_service_in_ask_mode() {
+    let workspace = fresh_workspace("ask-no-svc");
+    let ask_ctx = ToolContext::new(SessionId::new(), MessageId::new(), workspace)
+        .with_permission_mode(mahcode_core::PermissionMode::Ask);
+    let err = resolve_path_with_permission(
+        &ask_ctx,
+        "c-no-svc",
+        "write",
+        serde_json::json!({ "file_path": "a.txt" }),
+        "a.txt",
+        PermissionCapability::Write,
+    )
+    .await
+    .unwrap_err();
+    match err {
+        ToolError::PermissionDenied { canonical_path, .. } => {
+            assert!(
+                canonical_path.contains("no approval channel available for ask"),
+                "unexpected message: {canonical_path}"
+            );
+        }
+        other => panic!("expected PermissionDenied, got {other:?}"),
+    }
+}

@@ -33,10 +33,38 @@ pub fn build_command(
     model_label: Option<&str>,
     memory_enabled: bool,
 ) -> tokio::process::Command {
+    build_command_with_permissions(
+        engine,
+        bin,
+        workspace_root,
+        conversation_id,
+        model,
+        session_id,
+        model_label,
+        memory_enabled,
+        mahcode_core::PermissionMode::FullAccess,
+        None,
+    )
+}
+
+/// Build the engine command with explicit permission mode and optional `--mcp-config`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_command_with_permissions(
+    engine: ExternalEngineKind,
+    bin: &Path,
+    workspace_root: &Path,
+    conversation_id: Option<&str>,
+    model: Option<&str>,
+    session_id: SessionId,
+    model_label: Option<&str>,
+    memory_enabled: bool,
+    permission_mode: mahcode_core::PermissionMode,
+    mcp_config_path: Option<&Path>,
+) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.current_dir(workspace_root);
     if engine == ExternalEngineKind::Codex {
-        codex_args(&mut cmd, conversation_id, model);
+        codex_args(&mut cmd, conversation_id, model, permission_mode);
         return finish_command(cmd);
     }
     if let Some(conv_id) = conversation_id {
@@ -48,7 +76,11 @@ pub fn build_command(
     }
     cmd.arg("--input-format").arg("stream-json");
     cmd.arg("--output-format").arg("stream-json");
-    cmd.arg("--dangerously-skip-permissions");
+    cmd.args(crate::external_permissions::permission_args(
+        engine,
+        permission_mode,
+        mcp_config_path,
+    ));
     cmd.args(engine_model_args(engine, model));
     match engine {
         // `agy -p` consumes the next argv token as its prompt; `-p=` selects
@@ -76,12 +108,22 @@ pub fn build_command(
 /// from stdin until EOF. `resume` takes no `--cd`; the process cwd is the
 /// workspace root. Codex has no launch flag for the mahcode identity note, so
 /// like Antigravity it travels in the first message of a new conversation.
-fn codex_args(cmd: &mut tokio::process::Command, conversation_id: Option<&str>, model: Option<&str>) {
+fn codex_args(
+    cmd: &mut tokio::process::Command,
+    conversation_id: Option<&str>,
+    model: Option<&str>,
+    permission_mode: mahcode_core::PermissionMode,
+) {
     cmd.arg("exec");
     if let Some(conv_id) = conversation_id {
         cmd.arg("resume").arg(conv_id);
     }
-    cmd.arg("--json").arg("--skip-git-repo-check").arg("--dangerously-bypass-approvals-and-sandbox");
+    cmd.arg("--json").arg("--skip-git-repo-check");
+    cmd.args(crate::external_permissions::permission_args(
+        ExternalEngineKind::Codex,
+        permission_mode,
+        None,
+    ));
     cmd.args(engine_model_args(ExternalEngineKind::Codex, model));
     cmd.arg("-");
 }

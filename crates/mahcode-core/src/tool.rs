@@ -52,6 +52,49 @@ pub enum ToolError {
     Internal(String),
 }
 
+/// Per-session tool/write approval mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum PermissionMode {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "accept-edits")]
+    AcceptEdits,
+    #[serde(rename = "full-access")]
+    #[default]
+    FullAccess,
+}
+
+impl PermissionMode {
+    /// Wire/SQL string representation (`ask` | `accept-edits` | `full-access`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::AcceptEdits => "accept-edits",
+            Self::FullAccess => "full-access",
+        }
+    }
+
+    /// Parse a stored or wire permission mode string.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "ask" => Some(Self::Ask),
+            "accept-edits" => Some(Self::AcceptEdits),
+            "full-access" => Some(Self::FullAccess),
+            _ => None,
+        }
+    }
+
+    /// Return the stricter of `self` and `other` (`ask` < `accept-edits` < `full-access`)
+    /// so a child session can never be more permissive than its parent.
+    pub fn restrict(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Ask, _) | (_, Self::Ask) => Self::Ask,
+            (Self::AcceptEdits, _) | (_, Self::AcceptEdits) => Self::AcceptEdits,
+            (Self::FullAccess, Self::FullAccess) => Self::FullAccess,
+        }
+    }
+}
+
 /// Filesystem capability requested when a tool targets a path outside its
 /// active workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -64,6 +107,8 @@ pub enum PermissionCapability {
     /// Create, change, delete or run a scheduled automation. Never covered
     /// by persistent grants: every request is approved once or denied.
     Automation,
+    /// Execute a shell command. Never covered by persistent directory grants.
+    Shell,
 }
 
 impl std::fmt::Display for PermissionCapability {
@@ -72,6 +117,7 @@ impl std::fmt::Display for PermissionCapability {
             Self::Read => "read",
             Self::Write => "write",
             Self::Automation => "automation",
+            Self::Shell => "shell",
         })
     }
 }
@@ -171,6 +217,8 @@ pub struct ToolContext {
     /// Host registry for long-running background processes. `None` in tests
     /// and TUI-only harnesses, where tools keep their foreground behavior.
     pub process_host: Option<Arc<dyn ProcessHost>>,
+    /// Effective permission mode for this turn.
+    pub permission_mode: PermissionMode,
 }
 
 impl ToolContext {
@@ -185,7 +233,14 @@ impl ToolContext {
             permission_service: None,
             permission_prompt_session_id: None,
             process_host: None,
+            permission_mode: PermissionMode::FullAccess,
         }
+    }
+
+    /// Set the effective permission mode for this execution context.
+    pub fn with_permission_mode(mut self, mode: PermissionMode) -> Self {
+        self.permission_mode = mode;
+        self
     }
 
     /// Attach the host background-process registry.

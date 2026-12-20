@@ -345,3 +345,93 @@ async fn shell_normal_command_captures_output_with_process_group() {
     assert!(!result.is_error);
     assert_eq!(result.output, "one\ntwo\n");
 }
+
+struct RecordingShellPermission {
+    decision: mahcode_core::tool::PermissionDecision,
+    requests: std::sync::Mutex<Vec<mahcode_core::tool::PermissionRequest>>,
+}
+
+impl mahcode_core::tool::ToolPermissionService for RecordingShellPermission {
+    fn request_permission<'a>(
+        &'a self,
+        request: mahcode_core::tool::PermissionRequest,
+        _cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> mahcode_core::tool::BoxFuture<'a, Result<mahcode_core::tool::PermissionDecision, mahcode_core::tool::ToolError>> {
+        self.requests.lock().unwrap().push(request);
+        let decision = self.decision;
+        Box::pin(async move { Ok(decision) })
+    }
+}
+
+#[tokio::test]
+async fn shell_asks_in_accept_edits_and_not_in_full_access() {
+    let workspace = fresh_workspace("perm-modes");
+    let allow_svc = std::sync::Arc::new(RecordingShellPermission {
+        decision: mahcode_core::tool::PermissionDecision::AllowOnce,
+        requests: std::sync::Mutex::new(Vec::new()),
+    });
+
+    // full-access does not prompt.
+    let full_ctx = test_ctx(&workspace)
+        .with_permission_service(allow_svc.clone())
+        .with_permission_mode(mahcode_core::PermissionMode::FullAccess);
+    let res = ShellTool
+        .execute(&full_ctx, "c1", json!({ "command": "echo hi" }))
+        .await
+        .expect("full-access succeeds");
+    assert_eq!(res.output, "hi\n");
+    assert!(allow_svc.requests.lock().unwrap().is_empty());
+
+    // accept-edits prompts with PermissionCapability::Shell and detail.
+    let accept_ctx = test_ctx(&workspace)
+        .with_permission_service(allow_svc.clone())
+        .with_permission_mode(mahcode_core::PermissionMode::AcceptEdits);
+    let res = ShellTool
+        .execute(&accept_ctx, "c2", json!({ "command": "echo hi" }))
+        .await
+        .expect("accept-edits succeeds when allowed");
+    assert_eq!(res.output, "hi\n");
+    let reqs = allow_svc.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].capability, mahcode_core::PermissionCapability::Shell);
+    assert_eq!(reqs[0].detail.as_deref(), Some("echo hi"));
+    drop(reqs);
+
+    // Deny blocks execution.
+    let deny_svc = std::sync::Arc::new(RecordingShellPermission {
+        decision: mahcode_core::tool::PermissionDecision::Deny,
+        requests: std::sync::Mutex::new(Vec::new()),
+    });
+    let deny_ctx = test_ctx(&workspace)
+        .with_permission_service(deny_svc)
+        .with_permission_mode(mahcode_core::PermissionMode::AcceptEdits);
+    let err = ShellTool
+        .execute(&deny_ctx, "c3", json!({ "command": "echo nope" }))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, mahcode_core::tool::ToolError::PermissionDenied { .. }));
+}
+
+#[tokio::test]
+async fn shell_denies_without_permission_service_in_ask_and_accept_edits() {
+    let workspace = fresh_workspace("no-service-deny");
+    for mode in [
+        mahcode_core::PermissionMode::Ask,
+        mahcode_core::PermissionMode::AcceptEdits,
+    ] {
+        let ctx = test_ctx(&workspace).with_permission_mode(mode);
+        let err = ShellTool
+            .execute(&ctx, "c-no-svc", json!({ "command": "echo hi" }))
+            .await
+            .unwrap_err();
+        match err {
+            mahcode_core::tool::ToolError::PermissionDenied { canonical_path, .. } => {
+                assert!(
+                    canonical_path.contains("no approval channel available"),
+                    "unexpected message: {canonical_path}"
+                );
+            }
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
+    }
+}

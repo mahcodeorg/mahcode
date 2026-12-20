@@ -152,6 +152,7 @@ impl WatchdogEvaluator {
                     permission_service: None,
                     permission_prompt_session_id: None,
                     process_host: None,
+                    permission_mode: mahcode_core::PermissionMode::FullAccess,
                 };
                 let executed = tokio::select! {
                     _ = cancel_token.cancelled() => return Err(AgentError::Cancelled),

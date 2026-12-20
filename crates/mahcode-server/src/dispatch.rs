@@ -596,6 +596,8 @@ pub(crate) async fn dispatch_turn_locked(
     // foreground turn, rather than reusing the parent's provider protocol.
     let subagent_provider_state = state.clone();
 
+    let permission_mode =
+        crate::routes_permissions::effective_permission_mode_for_session(&state, &session_record);
     let spawn_agent_tool = SubagentTool::new(
         registry.clone(),
         Arc::clone(&provider),
@@ -607,6 +609,7 @@ pub(crate) async fn dispatch_turn_locked(
     .with_result_sink(state.db.clone())
     .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
+    .with_permission_mode(permission_mode)
     .with_process_host(Arc::new(state.processes.clone()))
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(base_model_id.clone())
@@ -640,6 +643,7 @@ pub(crate) async fn dispatch_turn_locked(
     .with_result_sink(state.db.clone())
     .with_child_control_registry(state.child_controls.clone())
     .with_permission_service(state.permission_service.clone())
+    .with_permission_mode(permission_mode)
     .with_process_host(Arc::new(state.processes.clone()))
     .with_max_provider_retries(state.max_provider_retries)
     .with_default_model(base_model_id.clone())
@@ -767,6 +771,7 @@ pub(crate) async fn dispatch_turn_locked(
         assembler,
         RunnerConfig {
             max_provider_retries: state.max_provider_retries,
+            permission_mode,
             ..RunnerConfig::default()
         },
     )

@@ -17,6 +17,7 @@ async fn steer_skips_tool_execution_when_steer_arrived_during_generation() {
         max_steps: 5,
         parallel_tool_execution: false,
         max_provider_retries: 0,
+        permission_mode: mahcode_core::PermissionMode::FullAccess,
     };
     let (mut runner, provider) = {
         let session = mahcode_core::Session::new("test-agent", "test-project", None);
@@ -118,6 +119,7 @@ async fn steer_interrupts_in_flight_tool_execution() {
         max_steps: 5,
         parallel_tool_execution: false,
         max_provider_retries: 0,
+        permission_mode: mahcode_core::PermissionMode::FullAccess,
     };
     let tool_log = Arc::new(Mutex::new(Vec::new()));
     let (mut runner, provider) = {
@@ -214,6 +216,7 @@ async fn steer_queues_and_does_not_interrupt_subagent_tool_execution() {
         max_steps: 5,
         parallel_tool_execution: false,
         max_provider_retries: 0,
+        permission_mode: mahcode_core::PermissionMode::FullAccess,
     };
     let tool_log = Arc::new(Mutex::new(Vec::new()));
     let (mut runner, provider) = {

@@ -60,7 +60,10 @@ impl PermissionPromptState {
     }
 
     fn is_automation(&self) -> bool {
-        self.capability == PermissionCapability::Automation
+        matches!(
+            self.capability,
+            PermissionCapability::Automation | PermissionCapability::Shell
+        )
     }
 
     /// Number of lines rendered before the focused choice.

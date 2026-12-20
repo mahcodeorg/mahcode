@@ -13,7 +13,10 @@ use serde_json::json;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
-use mahcode_core::tool::{AsyncTool, BoxFuture, ToolContext, ToolError};
+use mahcode_core::tool::{
+    AsyncTool, BoxFuture, PermissionCapability, PermissionDecision, PermissionMode,
+    PermissionRequest, ToolContext, ToolError,
+};
 use mahcode_core::{ProcessHost, ScrubSensitiveEnv, ToolResult};
 
 use crate::process_group::ProcessGroupGuard;
@@ -122,12 +125,66 @@ impl AsyncTool for ShellTool {
             if ctx.is_cancelled() {
                 return Err(ToolError::Cancelled);
             }
+            if matches!(
+                ctx.permission_mode,
+                PermissionMode::Ask | PermissionMode::AcceptEdits
+            ) {
+                request_shell_permission(ctx, call_id, &args.command).await?;
+            }
             if args.background {
                 run_background(ctx, call_id, &args).await
             } else {
                 run_foreground(ctx, call_id, &args).await
             }
         })
+    }
+}
+
+/// Ask the host permission coordinator before executing a shell command in
+/// `ask` or `accept-edits` mode.
+async fn request_shell_permission(
+    ctx: &ToolContext,
+    call_id: &str,
+    command: &str,
+) -> Result<(), ToolError> {
+    let Some(service) = &ctx.permission_service else {
+        return Err(ToolError::PermissionDenied {
+            canonical_path: format!(
+                "no approval channel available for {}",
+                ctx.permission_mode.as_str()
+            ),
+            capability: PermissionCapability::Shell,
+        });
+    };
+    let request = PermissionRequest {
+        session_id: ctx.session_id,
+        prompt_session_id: ctx.permission_prompt_session_id.unwrap_or(ctx.session_id),
+        message_id: ctx.message_id,
+        call_id: call_id.to_string(),
+        workspace_root: ctx.workspace_dir.clone(),
+        tool_name: "shell".to_string(),
+        arguments: json!({ "command": command }),
+        canonical_target: ctx.workspace_dir.clone(),
+        suggested_directory: ctx.workspace_dir.clone(),
+        capability: PermissionCapability::Shell,
+        protected_path: false,
+        detail: Some(command.to_string()),
+    };
+    match service
+        .request_permission(request, Arc::clone(&ctx.cancellation_flag))
+        .await?
+    {
+        PermissionDecision::AllowOnce | PermissionDecision::AllowDirectory => {
+            if ctx.is_cancelled() {
+                Err(ToolError::Cancelled)
+            } else {
+                Ok(())
+            }
+        }
+        PermissionDecision::Deny => Err(ToolError::PermissionDenied {
+            canonical_path: command.to_string(),
+            capability: PermissionCapability::Shell,
+        }),
     }
 }
 

@@ -19,7 +19,7 @@ pub fn set_listen_port(port: u16) {
 }
 
 #[cfg_attr(test, allow(dead_code))]
-fn listen_port() -> Option<u16> {
+pub fn listen_port() -> Option<u16> {
     match LISTEN_PORT.load(Ordering::Relaxed) {
         0 => None,
         port => Some(port),

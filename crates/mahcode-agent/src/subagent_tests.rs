@@ -882,6 +882,7 @@ async fn test_cancelling_parent_token_cancels_child() {
         permission_service: None,
         permission_prompt_session_id: None,
         process_host: None,
+        permission_mode: mahcode_core::PermissionMode::FullAccess,
     };
 
     let err = tool.execute(&ctx, "call-9", params).await.unwrap_err();
@@ -944,3 +945,6 @@ async fn test_child_image_support_uses_resolver_then_family_heuristic() {
         .await
     );
 }
+
+#[path = "subagent_permission_tests.rs"]
+mod permission_tests;

@@ -133,6 +133,15 @@ pub async fn handle_mcp_request_streaming(
     request: JsonRpcRequest,
     sink_tx: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
 ) -> JsonRpcResponse {
+    handle_mcp_request_streaming_with_session(state, request, sink_tx, None).await
+}
+
+async fn handle_mcp_request_streaming_with_session(
+    state: &AppState,
+    request: JsonRpcRequest,
+    sink_tx: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
+    session_id: Option<SessionId>,
+) -> JsonRpcResponse {
     let id = request.id;
     let stream_sink = sink_tx.map(|tx| {
         let req_id = id.clone().unwrap_or(Value::Null);
@@ -155,7 +164,7 @@ pub async fn handle_mcp_request_streaming(
         },
         "tools/list" => Ok(handle_tools_list(state)),
         "tools/call" => match request.params.as_ref() {
-            Some(params) => handle_tools_call(state, params, stream_sink).await,
+            Some(params) => handle_tools_call(state, params, stream_sink, session_id).await,
             None => {
                 return error_response(
                     id,
@@ -309,6 +318,7 @@ fn handle_tools_list(state: &AppState) -> Value {
     tools.extend(crate::mcp_relay_tools::tools_catalog());
     tools.extend(crate::mcp_automation_tools::tools_catalog());
     tools.extend(crate::mcp_memory_tools::tools_catalog(state));
+    tools.extend(crate::mcp_permission_prompt::tools_catalog());
 
     serde_json::json!({ "tools": tools })
 }
@@ -318,6 +328,7 @@ async fn handle_tools_call(
     state: &AppState,
     params: &Value,
     stream_sink: Option<crate::mcp_stream::StreamSink>,
+    session_id: Option<SessionId>,
 ) -> Result<Value, MethodError> {
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| {
         (
@@ -349,6 +360,10 @@ async fn handle_tools_call(
         "get_session_status" => crate::mcp_tools::handle_get_session_status(state, &arguments),
         "get_models" => crate::mcp_tools::handle_get_models(state, &arguments),
         "register_model" => crate::mcp_tools::handle_register_model(state, &arguments),
+        "permission_prompt" => {
+            crate::mcp_permission_prompt::handle_permission_prompt(state, session_id, &arguments)
+                .await
+        }
         other => match crate::browser_pin::call(state, other, &arguments).await {
             Some(result) => result,
             None => match crate::mcp_relay_tools::call(state, other, &arguments).await {
@@ -661,14 +676,23 @@ pub async fn mcp_handler(
     headers: HeaderMap,
     JsonExtractor(request): JsonExtractor<JsonRpcRequest>,
 ) -> Response {
+    let session_id = headers
+        .get(crate::external_permissions::MCP_SESSION_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| SessionId::from_str(s.trim()).ok());
     if !should_stream_ndjson(&headers, &request) {
-        return Json(handle_mcp_request(&state, request).await).into_response();
+        return Json(
+            handle_mcp_request_streaming_with_session(&state, request, None, session_id).await,
+        )
+        .into_response();
     }
 
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
     let task_tx = tx.clone();
     let handle = tokio::spawn(async move {
-        let response = handle_mcp_request_streaming(&state, request, Some(task_tx)).await;
+        let response =
+            handle_mcp_request_streaming_with_session(&state, request, Some(task_tx), session_id)
+                .await;
         if let Ok(val) = serde_json::to_value(&response) {
             let _ = tx.send(val);
         }

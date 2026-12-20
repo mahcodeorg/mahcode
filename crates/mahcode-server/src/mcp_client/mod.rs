@@ -15,7 +15,7 @@ use tracing::{debug, warn};
 
 pub use config::McpServerStatus;
 pub use config::set_project_trusted;
-pub use self_ref::{SELF_REFERENCE, set_listen_port};
+pub use self_ref::{SELF_REFERENCE, listen_port, set_listen_port};
 pub use status_cache::{AUTO_MAX_AGE, McpStatusCache, NOT_STARTED, REFRESH_WINDOW, ReadMode};
 
 const BLOCKED_UNTIL_TRUSTED: &str =

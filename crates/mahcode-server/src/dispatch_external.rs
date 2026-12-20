@@ -29,7 +29,7 @@ pub use crate::external_stream::{
     parse_external_stream_line,
 };
 use crate::external_events::TurnState;
-use crate::external_turn::{build_command, elapsed_ms};
+use crate::external_turn::{build_command_with_permissions, elapsed_ms};
 
 use crate::antigravity_followup::spawn_followup_watcher;
 use crate::engine_prompt::engine_identity_note;
@@ -573,7 +573,15 @@ pub(crate) async fn run_external_turn(
     };
     let memory_enabled =
         crate::memory_settings::ReflectionSettings::load(&state.db).expose_to_agents;
-    let mut cmd = build_command(
+    let permission_mode =
+        crate::routes_permissions::effective_permission_mode_for_session(&state, &session_record);
+    let _mcp_config_guard = crate::external_permissions::prepare_claude_mcp_config(
+        &state,
+        session_id,
+        engine,
+        permission_mode,
+    );
+    let mut cmd = build_command_with_permissions(
         engine,
         &bin,
         &workspace_root,
@@ -582,6 +590,8 @@ pub(crate) async fn run_external_turn(
         session_id,
         model_label.as_deref(),
         memory_enabled,
+        permission_mode,
+        _mcp_config_guard.as_ref().map(|g| g.path()),
     );
     if engine == ExternalEngineKind::ClaudeCode {
         crate::claude_auth::apply(&mut cmd).await;

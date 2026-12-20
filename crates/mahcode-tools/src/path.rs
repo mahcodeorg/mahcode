@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mahcode_core::tool::{
-    PermissionCapability, PermissionDecision, PermissionRequest, ToolContext, ToolError,
+    PermissionCapability, PermissionDecision, PermissionMode, PermissionRequest, ToolContext,
+    ToolError,
 };
 
 /// Resolve a caller-supplied path to its canonical target, preserving the
@@ -70,7 +71,55 @@ pub async fn resolve_path_with_permission(
         return Err(ToolError::Cancelled);
     }
     match resolve_path(&ctx.workspace_dir, input, capability) {
-        Ok(path) => Ok(path),
+        Ok(path) => {
+            if ctx.permission_mode == PermissionMode::Ask
+                && capability == PermissionCapability::Write
+            {
+                let Some(service) = &ctx.permission_service else {
+                    return Err(ToolError::PermissionDenied {
+                        canonical_path: format!(
+                            "no approval channel available for {}",
+                            ctx.permission_mode.as_str()
+                        ),
+                        capability,
+                    });
+                };
+                let workspace_root = ctx.workspace_dir.canonicalize().unwrap_or_else(|_| ctx.workspace_dir.clone());
+                let canonical_str = path.display().to_string();
+                let suggested = path.parent().unwrap_or(&workspace_root).display().to_string();
+                let request = PermissionRequest {
+                    session_id: ctx.session_id,
+                    prompt_session_id: ctx.permission_prompt_session_id.unwrap_or(ctx.session_id),
+                    message_id: ctx.message_id,
+                    call_id: call_id.to_string(),
+                    workspace_root,
+                    tool_name: tool_name.to_string(),
+                    arguments,
+                    canonical_target: path.clone(),
+                    suggested_directory: PathBuf::from(suggested),
+                    capability,
+                    protected_path: false,
+                    detail: None,
+                };
+                match service
+                    .request_permission(request, Arc::clone(&ctx.cancellation_flag))
+                    .await?
+                {
+                    PermissionDecision::AllowOnce | PermissionDecision::AllowDirectory => {
+                        if ctx.is_cancelled() {
+                            return Err(ToolError::Cancelled);
+                        }
+                    }
+                    PermissionDecision::Deny => {
+                        return Err(ToolError::PermissionDenied {
+                            canonical_path: canonical_str,
+                            capability,
+                        });
+                    }
+                }
+            }
+            Ok(path)
+        }
         Err(ToolError::PermissionRequired {
             canonical_path,
             suggested_directory,

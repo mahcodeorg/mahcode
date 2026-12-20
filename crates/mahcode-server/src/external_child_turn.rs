@@ -22,11 +22,16 @@ pub(crate) fn run_external_child_turn(state: AppState, turn: ExternalChildTurn) 
         let id = turn.child_session_id;
         let engine = detect_external_engine(Some(&turn.model), "", None)
             .ok_or_else(|| format!("model '{}' is not served by an external engine", turn.model))?;
-        let record = state
+        let mut record = state
             .db
             .get_session(&id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("child session {id} was not persisted"))?;
+        record.permission_mode = Some(
+            record
+                .permission_mode
+                .map_or(turn.permission_mode, |m| m.restrict(turn.permission_mode)),
+        );
         let project = state
             .db
             .get_project_by_id(&record.project_id)

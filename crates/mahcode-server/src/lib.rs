@@ -114,6 +114,10 @@ pub mod claude_stream;
 pub mod external_child_turn;
 pub mod external_events;
 pub mod external_inline_subagents;
+pub mod external_permissions;
+#[cfg(test)]
+#[path = "external_permissions_tests.rs"]
+mod external_permissions_tests;
 pub mod engine_prompt;
 pub(crate) mod engine_bridge_summary;
 pub(crate) mod engine_catch_up;
@@ -141,6 +145,10 @@ pub mod session_titler;
 mod dispatch_provider;
 pub mod error;
 pub mod mcp;
+pub mod mcp_permission_prompt;
+#[cfg(test)]
+#[path = "mcp_permission_prompt_tests.rs"]
+mod mcp_permission_prompt_tests;
 pub mod mcp_client;
 pub mod mcp_tools;
 #[cfg(test)]

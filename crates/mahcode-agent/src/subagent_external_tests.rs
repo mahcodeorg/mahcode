@@ -187,3 +187,26 @@ async fn effort_suffixed_model_of_a_configured_model_is_accepted() {
         .unwrap_err();
     assert!(matches!(error, ToolError::InvalidArguments(ref m) if m.contains("is not configured")));
 }
+
+#[tokio::test]
+async fn external_child_inherits_parent_permission_mode() {
+    let dir = TempDir::new().unwrap();
+    let sink = Arc::new(Sink::default());
+    let (tool, turns, _bus) = tool(&dir, Arc::clone(&sink), Ok("ok"));
+    let tool = tool.with_permission_mode(mahcode_core::PermissionMode::AcceptEdits);
+    let parent_ctx = ctx().with_permission_mode(mahcode_core::PermissionMode::AcceptEdits);
+    tool.execute(
+        &parent_ctx,
+        "c-ext-mode",
+        json!({ "name": "probe-role", "model": "codex/gpt-6-luna", "prompt": "hi" }),
+    )
+    .await
+    .unwrap();
+
+    let turns = turns.lock().unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0].permission_mode,
+        mahcode_core::PermissionMode::AcceptEdits
+    );
+}

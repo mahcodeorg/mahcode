@@ -141,10 +141,12 @@ impl PermissionCoordinator {
             request.request.clone()
         };
 
-        // Automation approvals are always one-shot: "allow directory" from a
-        // generic client counts as allow-once and never persists a grant.
-        let decision = if request.capability == PermissionCapability::Automation
-            && decision == PermissionDecision::AllowDirectory
+        // Automation and shell approvals are always one-shot: "allow directory"
+        // from a generic client counts as allow-once and never persists a grant.
+        let decision = if matches!(
+            request.capability,
+            PermissionCapability::Automation | PermissionCapability::Shell
+        ) && decision == PermissionDecision::AllowDirectory
         {
             PermissionDecision::AllowOnce
         } else {
@@ -294,7 +296,10 @@ impl ToolPermissionService for PermissionCoordinator {
                     .map_err(|_| ToolError::Internal("permission prompt queue is closed".into()))?,
                 () = wait_until_cancelled(Arc::clone(&cancellation_flag)) => return Err(ToolError::Cancelled),
             };
-            if request.capability != PermissionCapability::Automation {
+            if !matches!(
+                request.capability,
+                PermissionCapability::Automation | PermissionCapability::Shell
+            ) {
                 ensure_grant_file(&request).map_err(ToolError::Internal)?;
                 if self.has_grant(&request).map_err(ToolError::Internal)? {
                     return Ok(PermissionDecision::AllowDirectory);
