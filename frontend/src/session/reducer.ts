@@ -28,6 +28,7 @@ export type SessionAction =
   | { type: 'local_send'; messageId: string; text: string; now: number }
   | { type: 'local_steer'; steerId: string; text: string }
   | { type: 'dequeue'; key: string; now: number }
+  | { type: 'remove_queued'; key: string }
   | { type: 'question_answered'; now: number }
   | { type: 'permission_resolved'; requestId: string }
   /** Slash-command feedback shown in the transcript (TUI `TranscriptItem::System`). */
@@ -439,6 +440,13 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
       items.push({ ...item, delivery: 'sending' });
       return { ...state, items, running: true, turnStartedAt: action.now, ...awaitingModel(action.now) };
     }
+    case 'remove_queued':
+      return {
+        ...state,
+        items: state.items.filter(
+          (item) => !(item.kind === 'user' && item.key === action.key && item.delivery === 'queued'),
+        ),
+      };
     case 'question_answered':
       return { ...state, question: null, running: true, turnStartedAt: action.now, ...awaitingModel(action.now) };
     case 'permission_resolved':
@@ -452,6 +460,13 @@ export function sessionReducer(state: SessionViewState, action: SessionAction): 
     default:
       return state;
   }
+}
+
+/** All queued (rejected-steer) user messages in FIFO order. */
+export function queuedMessages(state: SessionViewState): { key: string; text: string }[] {
+  return state.items
+    .filter((i): i is TranscriptItem & { kind: 'user' } => i.kind === 'user' && i.delivery === 'queued')
+    .map((i) => ({ key: i.key, text: i.text }));
 }
 
 /** First queued (rejected-steer) message waiting to be sent once idle. */

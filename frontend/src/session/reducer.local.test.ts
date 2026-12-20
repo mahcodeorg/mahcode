@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionReducer } from './reducer';
+import { queuedMessages, sessionReducer } from './reducer';
 import { initialSessionState } from './state';
 
 describe('slash-command local actions', () => {
@@ -21,5 +21,20 @@ describe('slash-command local actions', () => {
     const state = sessionReducer(initialSessionState('s'), { type: 'local_compact', now: 42 });
     expect(state.running).toBe(true);
     expect(state.turnStartedAt).toBe(42);
+  });
+
+  it('lists and removes queued user messages', () => {
+    let state = sessionReducer(initialSessionState('s'), { type: 'local_steer', steerId: 'q1', text: 'first' });
+    state = sessionReducer(state, { type: 'server', message: { kind: 'steer_rejected', steer_id: 'q1', reason: 'idle' }, now: 2 });
+    state = sessionReducer(state, { type: 'local_steer', steerId: 'q2', text: 'second' });
+    state = sessionReducer(state, { type: 'server', message: { kind: 'steer_rejected', steer_id: 'q2', reason: 'idle' }, now: 3 });
+
+    expect(queuedMessages(state)).toEqual([
+      { key: 'q1', text: 'first' },
+      { key: 'q2', text: 'second' },
+    ]);
+
+    state = sessionReducer(state, { type: 'remove_queued', key: 'q1' });
+    expect(queuedMessages(state)).toEqual([{ key: 'q2', text: 'second' }]);
   });
 });

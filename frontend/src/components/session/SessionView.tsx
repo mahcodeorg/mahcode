@@ -1,9 +1,12 @@
 import { WifiOff } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
+import type { SessionPermissionInfo } from '../../api/permissions';
+import { updateSessionPermission } from '../../api/permissionsHttp';
 import { transportFor } from '../../api/transportFor';
 import type { MigrationPreviewResponse, ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
+import { queuedMessages } from '../../session/reducer';
 import { contextView } from '../../session/telemetry';
 import { ChildEventLog } from '../../session/childEventLog';
 import { useSession } from '../../session/useSession';
@@ -24,6 +27,7 @@ import { BranchPicker } from './BranchPicker';
 import { Composer } from './Composer';
 import { MigrationBanner } from './MigrationBanner';
 import { ModelPicker } from './ModelPicker';
+import { PermissionModePicker } from './PermissionModePicker';
 import { ReasoningPicker } from './ReasoningPicker';
 import { PermissionPrompt, QuestionPrompt } from './Prompts';
 import { SessionHeader, type AutomationLink, type OwnerSessionLink } from './SessionHeader';
@@ -525,39 +529,68 @@ export function SessionView({
             onDismiss={() => setPendingMigration(null)}
             onCancel={session.cancel}
           />
-          <Composer
-            key={`${server.id}:${sessionId}`}
-            draftKey={`mahcode.draft.${server.id}.${sessionId}`}
-            running={state.running}
-            disabled={connection !== 'open' || roleUnknown || isMigrating}
-            placeholder={
-              isMigrating
-                ? 'Migrating session…'
-                : connection !== 'open'
-                  ? 'Waiting for connection…'
-                  : undefined
-            }
-            onSend={sendMessage}
-            onStop={session.cancel}
-            onCommand={runCommand}
-            loadMentions={loadMentions}
-            clearSeq={composerClearSeq}
-            toolbar={
-              <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
-                <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isMigrating} className="min-w-0 shrink" />
-                <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
-                <BranchPicker
-                  api={api}
-                  sessionId={sessionId}
-                  disabled={connection !== 'open' || isMigrating}
-                  running={state.running}
-                  workingDir={record?.working_dir}
-                  onSessionChanged={onSessionChanged}
-                  onSelectSession={onSelectSession}
-                />
-              </div>
-            }
-          />
+          {/* --- E6-W1: Composer queue/steer + permission mode wiring --- */}
+          {(() => {
+            const permissionInfo = record as (SessionRecord & Partial<SessionPermissionInfo>) | null;
+            const queued = queuedMessages(state);
+            return (
+              <Composer
+                key={`${server.id}:${sessionId}`}
+                draftKey={`mahcode.draft.${server.id}.${sessionId}`}
+                running={state.running}
+                disabled={connection !== 'open' || roleUnknown || isMigrating}
+                placeholder={
+                  isMigrating
+                    ? 'Migrating session…'
+                    : connection !== 'open'
+                      ? 'Waiting for connection…'
+                      : undefined
+                }
+                onSend={sendMessage}
+                onQueue={sendMessage}
+                onSteer={sendMessage}
+                queuedMessages={queued}
+                onSteerQueued={session.steerQueued}
+                onEditQueued={(key) => session.removeQueued(key)}
+                onRemoveQueued={session.removeQueued}
+                onStop={session.cancel}
+                onCommand={runCommand}
+                loadMentions={loadMentions}
+                clearSeq={composerClearSeq}
+                permissionPicker={
+                  <PermissionModePicker
+                    value={permissionInfo?.permission_mode}
+                    effectiveMode={permissionInfo?.effective_permission_mode}
+                    permissionModes={permissionInfo?.permission_modes}
+                    disabled={connection !== 'open' || isMigrating}
+                    onChange={(mode) => {
+                      void updateSessionPermission(api, sessionId, { permission_mode: mode })
+                        .then(onSessionChanged)
+                        .catch(() => undefined);
+                    }}
+                  />
+                }
+                lowPriorityToolbar={
+                  <div className="flex items-center gap-1.5">
+                    <ReasoningPicker models={models} value={model} onChange={changeModel} placement="up" />
+                    <BranchPicker
+                      api={api}
+                      sessionId={sessionId}
+                      disabled={connection !== 'open' || isMigrating}
+                      running={state.running}
+                      workingDir={record?.working_dir}
+                      onSessionChanged={onSessionChanged}
+                      onSelectSession={onSelectSession}
+                    />
+                  </div>
+                }
+                rightToolbar={
+                  <ModelPicker models={models} value={model} onChange={changeModel} placement="up" open={pickerOpen} onOpenChange={setPickerOpen} disabled={isMigrating} className="min-w-0 shrink" />
+                }
+              />
+            );
+          })()}
+          {/* --- /E6-W1 --- */}
         </>
       )}
       </div>

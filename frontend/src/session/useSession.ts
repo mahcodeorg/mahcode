@@ -31,6 +31,10 @@ export interface SessionController {
   loadOlderHistory: () => void;
   /** Trim older messages when returning to the bottom. */
   trimHistory: () => void;
+  /** Remove a queued message by key without sending. */
+  removeQueued: (key: string) => void;
+  /** Steer the running turn with a queued message immediately. */
+  steerQueued: (key: string) => void;
   /** True while an older-history page is currently being fetched. */
   loadingOlder: boolean;
 }
@@ -300,6 +304,20 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     dispatch({ type: 'trim_history', keepLatest: HISTORY_PAGE_SIZE });
   }, []);
 
+  const removeQueued = useCallback((key: string) => {
+    dispatch({ type: 'remove_queued', key });
+  }, []);
+
+  const steerQueued = useCallback(
+    (key: string) => {
+      const item = state.items.find((i) => i.kind === 'user' && i.key === key && i.delivery === 'queued');
+      if (!item || item.kind !== 'user') return;
+      dispatch({ type: 'remove_queued', key });
+      send(item.text, modelRef.current);
+    },
+    [state.items, send],
+  );
+
   return {
     state,
     loadError,
@@ -314,6 +332,8 @@ export function useSession(api: ApiClient, socket: MahcodeSocket, sessionId: str
     clear,
     loadOlderHistory,
     trimHistory,
+    removeQueued,
+    steerQueued,
     loadingOlder,
   };
 }
