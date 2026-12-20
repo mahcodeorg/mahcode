@@ -4,13 +4,20 @@
 //! project's persisted `workspaces` rows, registering any unknown worktrees as
 //! [`WorkspaceKind::External`] without mutating or deleting primary/managed rows.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::db::Database;
 use crate::db_workspaces::{NewWorkspace, WorkspaceKind, WorkspaceSetupState};
 use crate::error::ServerError;
 use crate::git_runner::git_worktree_list;
+
+/// Minimum interval between external worktree scans for a given project.
+pub const DISCOVERY_CACHE_TTL: Duration = Duration::from_secs(10);
+
+static DISCOVERY_CACHE: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
 
 /// Summary of an external worktree reconciliation pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +92,30 @@ pub async fn reconcile_external_worktrees(
         added_external,
         existing,
     })
+}
+
+/// Cached variant of [`reconcile_external_worktrees`] that skips re-running
+/// `git worktree list` if `project_id` was scanned within [`DISCOVERY_CACHE_TTL`].
+pub async fn reconcile_external_worktrees_cached(
+    db: &Database,
+    project_id: &str,
+    project_path: &Path,
+) -> Result<DiscoveryResult, ServerError> {
+    let cache = DISCOVERY_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if let Some(last) = guard.get(project_id)
+            && now.duration_since(*last) < DISCOVERY_CACHE_TTL
+        {
+            return Ok(DiscoveryResult {
+                added_external: 0,
+                existing: 0,
+            });
+        }
+        guard.insert(project_id.to_string(), now);
+    }
+    reconcile_external_worktrees(db, project_id, project_path).await
 }
 
 fn normalize_path(raw: &str) -> String {

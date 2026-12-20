@@ -5,7 +5,9 @@ use rusqlite::params;
 
 use crate::db::Database;
 use crate::db_workspaces::WorkspaceKind;
-use crate::workspace_discovery::reconcile_external_worktrees;
+use crate::workspace_discovery::{
+    reconcile_external_worktrees, reconcile_external_worktrees_cached,
+};
 
 fn open_test_db() -> Database {
     Database::open_in_memory().expect("open in-memory db")
@@ -140,4 +142,57 @@ async fn non_git_directory_returns_zero_without_error() {
         .expect("non-git should succeed");
     assert_eq!(res.added_external, 0);
     assert_eq!(res.existing, 0);
+}
+
+#[tokio::test]
+async fn cached_reconcile_skips_second_scan_within_ttl() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let repo = tmp.path().join("repo");
+    let ext1 = tmp.path().join("ext-one");
+    let ext2 = tmp.path().join("ext-two");
+    std::fs::create_dir_all(&repo).expect("mkdir repo");
+    init_temp_repo(&repo);
+
+    run_git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feature/one",
+            ext1.to_str().expect("utf8"),
+            "HEAD",
+        ],
+    );
+
+    let project_id = "p-discovery-cache-ttl-test";
+    let db = open_test_db();
+    seed_project(&db, project_id, &repo);
+
+    let first = reconcile_external_worktrees_cached(&db, project_id, &repo)
+        .await
+        .expect("first cached discovery");
+    assert_eq!(first.added_external, 1);
+    assert_eq!(first.existing, 1);
+
+    run_git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feature/two",
+            ext2.to_str().expect("utf8"),
+            "HEAD",
+        ],
+    );
+
+    let second = reconcile_external_worktrees_cached(&db, project_id, &repo)
+        .await
+        .expect("second cached discovery");
+    assert_eq!(second.added_external, 0);
+    assert_eq!(second.existing, 0);
+
+    let rows = db.list_workspaces(project_id, true, true).expect("list");
+    assert_eq!(rows.len(), 2);
 }

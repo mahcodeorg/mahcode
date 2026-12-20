@@ -117,10 +117,19 @@ pub async fn list_workspaces(
     Path(project_id): Path<String>,
     Query(query): Query<ListWorkspacesQuery>,
 ) -> Response {
-    if state.db.get_project_by_id(&project_id).ok().flatten().is_none() {
-        return err_resp(StatusCode::NOT_FOUND, "project_not_found", None);
-    }
+    let project = match state.db.get_project_by_id(&project_id).ok().flatten() {
+        Some(p) => p,
+        None => return err_resp(StatusCode::NOT_FOUND, "project_not_found", None),
+    };
     let _ = state.db.ensure_primary_workspace(&project_id);
+    if query.include_external {
+        let _ = crate::workspace_discovery::reconcile_external_worktrees_cached(
+            &state.db,
+            &project_id,
+            std::path::Path::new(&project.path),
+        )
+        .await;
+    }
     let rows = match state
         .db
         .list_workspaces(&project_id, query.include_external, query.include_archived)
