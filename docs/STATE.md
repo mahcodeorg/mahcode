@@ -43,6 +43,10 @@
 
 - **P2-U2 (`status.ts` slice) & P2-U3** (`frontend/src/workspace/status.ts`, `status.test.ts`, `frontend/src/sidebar/workspaceTreeModel.ts`, `workspaceTreeModel.test.ts`): implemented pure `sessionUiState` / `rollupWorkspaceState` / `rollupSessionsState` (§3.5) and `buildSidebarTree` (§5.2) for grouping (project/status/none), sorting (smart/recent/name/manual), and filtering (all/active/unread, archived, external, empty primary). Gates: `tsc --noEmit` clean, `vitest` 7/7, `./scripts/check-naming.sh` clean.
 
+### Workspace UI — E5 (nchanged-agent)
+
+- **P3-U1 (model slice)** (`frontend/src/layout/model.ts`, `model.test.ts`): implemented pure tab & binary split-pane layout model matching `api/uiState.ts` (`openTab`, `closeTab` with MRU fallback and empty-group collapse, `activateTab`, `moveTab` across/within groups, `splitGroup`, `setSplitRatio` clamped to `[0.1, 0.9]`, `focusGroup`, `listLeafGroups`). Gates: `tsc --noEmit` clean, `vitest` 3/3, `./scripts/check-naming.sh` clean.
+
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
 
