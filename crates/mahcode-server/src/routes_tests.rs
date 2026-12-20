@@ -832,6 +832,9 @@ fn _record_type_guard() {
         migration_summary_model: None,
         owner_session_id: None,
         permission_mode: None,
+        workspace_id: None,
+        last_read_at: None,
+        unread: false,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),

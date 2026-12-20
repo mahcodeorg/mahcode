@@ -239,68 +239,10 @@ pub struct ProjectRecord {
     pub created_at: DateTime<Utc>,
 }
 
-/// A persisted session record (metadata only; messages live in their own
-/// table).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SessionRecord {
-    pub id: SessionId,
-    pub project_id: String,
-    pub parent_session_id: Option<SessionId>,
-    pub agent: String,
-    pub title: Option<String>,
-    pub status: SessionStatus,
-    #[serde(default)]
-    pub selected_model: Option<String>,
-    #[serde(default)]
-    pub model_selected_at: Option<DateTime<Utc>>,
-    /// Outcome of the most recent completed main-agent run.
-    #[serde(default)]
-    pub last_outcome: Option<String>,
-    /// mahcode's native inference identity persisted for this conversation.
-    /// It is internal metadata and is not serialized to API clients.
-    #[serde(default, skip_serializing)]
-    pub inference_session_id: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    #[serde(default)]
-    pub status_changed_at: Option<DateTime<Utc>>,
-    /// When the session was pinned as a favorite; `None` when unpinned.
-    #[serde(default)]
-    pub pinned_at: Option<DateTime<Utc>>,
-    /// When the session was archived (hidden by clients); `None` otherwise.
-    #[serde(default)]
-    pub archived_at: Option<DateTime<Utc>>,
-    /// Inactivity TTL in seconds after which the background sweeper deletes
-    /// the session tree; `None` keeps it forever. Set only via MCP.
-    #[serde(default)]
-    pub ttl_seconds: Option<i64>,
-    /// Automation that created this session (read-only); `None` otherwise.
-    #[serde(default)]
-    pub automation_id: Option<String>,
-    /// Model id of the engine's own last known model on the external engine
-    /// (or the id under which its system context was last established);
-    /// `None` when never established. Used to detect mid-session model
-    /// switches for external engines.
-    #[serde(default)]
-    pub external_model: Option<String>,
-    #[serde(default)]
-    pub external_synced_at: Option<DateTime<Utc>>,
-    #[serde(default)]
-    pub working_dir: Option<String>,
-    #[serde(default)]
-    pub last_engine: Option<String>,
-    /// Remembered cross-engine migration strategy (`as_is`, `summarize`,
-    /// `fresh`), or `None` when the user has not chosen a persistent default.
-    #[serde(default)]
-    pub migration_strategy: Option<String>,
-    /// Per-session summarizing model override for `Summarize` migrations.
-    #[serde(default)]
-    pub migration_summary_model: Option<String>,
-    /// Creating session that this session is attached to for UI grouping.
-    #[serde(default)]
-    pub owner_session_id: Option<SessionId>,
-    #[serde(default)] pub permission_mode: Option<crate::db_migrations_permissions::PermissionMode>,
-}
+#[path = "db_session_record.rs"]
+mod session_record;
+pub use session_record::SessionRecord;
+use session_record::session_from_row;
 
 /// A persisted message record.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -433,40 +375,6 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> 
         path: row.get(1)?,
         name: row.get(2)?,
         created_at: timestamp_to_datetime(row.get::<_, i64>(3)?)?,
-    })
-}
-
-fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
-    // Columns: id(0), project_id(1), parent_session_id(2), agent(3),
-    // title(4), status(5), selected_model(6), model_selected_at(7),
-    // last_outcome(8), inference_session_id(9), created_at(10), updated_at(11).
-    let parent: Option<Uuid> = row.get(2)?;
-    Ok(SessionRecord {
-        id: SessionId(row.get(0)?),
-        project_id: row.get(1)?,
-        parent_session_id: parent.map(SessionId),
-        agent: row.get(3)?,
-        title: row.get(4)?,
-        status: status_from_string(&row.get::<_, String>(5)?)?,
-        selected_model: row.get(6)?,
-        model_selected_at: row.get::<_, Option<i64>>(7)?.map(timestamp_to_datetime).transpose()?,
-        last_outcome: row.get(8)?,
-        inference_session_id: row.get(9)?,
-        created_at: timestamp_to_datetime(row.get::<_, i64>(10)?)?,
-        updated_at: timestamp_to_datetime(row.get::<_, i64>(11)?)?,
-        status_changed_at: row.get::<_, Option<i64>>(12)?.map(timestamp_to_datetime).transpose()?,
-        pinned_at: row.get::<_, Option<i64>>(13)?.map(timestamp_to_datetime).transpose()?,
-        archived_at: row.get::<_, Option<i64>>(14)?.map(timestamp_to_datetime).transpose()?,
-        ttl_seconds: row.get(15)?,
-        automation_id: row.get(16)?,
-        external_model: row.get(17)?,
-        external_synced_at: row.get::<_, Option<i64>>(18)?.map(timestamp_to_datetime).transpose()?,
-        working_dir: row.get(19)?,
-        last_engine: row.get(20)?,
-        migration_strategy: row.get(21)?,
-        migration_summary_model: row.get(22)?,
-        owner_session_id: row.get::<_, Option<Uuid>>(23)?.map(SessionId),
-        permission_mode: row.get::<_, Option<String>>(24)?.as_deref().and_then(crate::db_migrations_permissions::PermissionMode::parse),
     })
 }
 

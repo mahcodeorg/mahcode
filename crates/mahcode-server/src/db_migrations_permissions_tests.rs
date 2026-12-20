@@ -128,6 +128,9 @@ fn supported_permission_modes_by_engine() {
         migration_summary_model: None,
         owner_session_id: None,
         permission_mode: None,
+        workspace_id: None,
+        last_read_at: None,
+        unread: false,
     };
 
     let mut native = base.clone();

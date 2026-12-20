@@ -71,6 +71,9 @@ fn resolve_session_workspace_prefers_working_dir() {
         migration_summary_model: None,
         owner_session_id: None,
         permission_mode: None,
+        workspace_id: None,
+        last_read_at: None,
+        unread: false,
     };
     assert_eq!(
         resolve_session_workspace(&project, &session),
