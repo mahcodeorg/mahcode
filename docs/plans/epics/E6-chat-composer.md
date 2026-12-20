@@ -6,7 +6,7 @@
 | Branch | `epic/e6-chat-composer` |
 | Side | frontend |
 | Depends on | E0 |
-| Status | assigned |
+| Status | in progress |
 
 Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epics.md`](../workspace-ui-epics.md)
 

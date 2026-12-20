@@ -13,11 +13,11 @@ files, branching and reviews: [`../workspace-ui-epics.md`](../workspace-ui-epics
 |---|---|---|---|---|---|
 | [E0](E0-contract.md) | API contract & fixtures | both | — | nchanged-agent (E0a) + varg-agent (E0b) | in progress |
 | [E1](E1-server-workspaces.md) | Server: workspaces, sessions, UI sync | server | E0 | nchanged-agent | assigned |
-| [E2](E2-git-review.md) | Server: git engine & review | server | E0 | varg-agent | assigned |
+| [E2](E2-git-review.md) | Server: git engine & review | server | E0 | varg-agent | in progress |
 | [E3](E3-permissions-files.md) | Permission modes & @ files | server + small frontend | E0 (spike P5-U1 can start now) | varg-agent | in progress |
 | [E4](E4-shell-sidebar.md) | Frontend: shell, sidebar, tokens | frontend | E0 | nchanged-agent | assigned |
 | [E5](E5-tabs-splits.md) | Frontend: tabs & split panes | frontend | E4 `AppShell` (P2-U5); real sync after E1 P1-U7 | nchanged-agent | assigned |
-| [E6](E6-chat-composer.md) | Frontend: chat restyle & composer | frontend | E0 | varg-agent | assigned |
+| [E6](E6-chat-composer.md) | Frontend: chat restyle & composer | frontend | E0 | varg-agent | in progress |
 | [E7](E7-review-panel.md) | Frontend: review panel & worker UI | frontend | E2 routes, E4 right-panel slot, E1 lineage (P7-U1) | varg-agent | assigned |
 | [E8](E8-multi-host.md) | Frontend: multi-host & palette | frontend | E4 | nchanged-agent | assigned |
 
