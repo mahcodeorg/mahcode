@@ -13,6 +13,9 @@ export type Uuid = string;
 /** RFC 3339 timestamp produced by chrono's `DateTime<Utc>`. */
 export type Timestamp = string;
 
+import type { ProjectWorkspaceFields, SessionWorkspaceFields, WatchCommand, WatchingMessage, WorkspaceEvent } from './workspaces';
+import type { UiStateEvent } from './uiState';
+
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 export type SessionStatus = 'running' | 'idle' | 'faulted' | 'completed';
 export type PermissionCapability = 'read' | 'write' | 'automation';
@@ -35,14 +38,16 @@ export interface ApiErrorBody {
   error: string;
 }
 
-export interface ProjectRecord {
+/** Workspace-era fields (`ProjectWorkspaceFields`) are optional: absent on older daemons. */
+export interface ProjectRecord extends ProjectWorkspaceFields {
   id: string;
   path: string;
   name: string;
   created_at: Timestamp;
 }
 
-export interface SessionRecord {
+/** Workspace-era fields (`SessionWorkspaceFields`) are optional: absent on older daemons. */
+export interface SessionRecord extends SessionWorkspaceFields {
   id: Uuid;
   project_id: string;
   parent_session_id: Uuid | null;
@@ -357,6 +362,8 @@ export type SystemEvent =
       session_id: Uuid;
       pinned_at: Timestamp | null;
       archived_at: Timestamp | null;
+      /** Present when the session moved to another workspace (§4.5). */
+      workspace_id?: Uuid | null;
     }
   | { type: 'session_deleted'; session_id: Uuid }
   | { type: 'process_started'; session_id: Uuid; process: BackgroundProcess }
@@ -397,7 +404,9 @@ export type SystemEvent =
       updated: number;
       superseded: number;
       sessions_seen: number;
-    };
+    }
+  | WorkspaceEvent
+  | UiStateEvent;
 
 export type SystemEventType = SystemEvent['type'];
 
@@ -409,6 +418,7 @@ export type SystemEventType = SystemEvent['type'];
 export type ClientCommand =
   | { command: 'ping' }
   | { command: 'subscribe'; session_id: Uuid | null }
+  | WatchCommand
   | { command: 'cancel'; session_id: Uuid }
   | {
       command: 'send_message';
@@ -470,7 +480,8 @@ export type ServerMessage =
   | { kind: 'messages_accepted'; batch_id: Uuid }
   | { kind: 'steer_accepted'; steer_id: Uuid }
   | { kind: 'steer_rejected'; steer_id: Uuid; reason: string }
-  | PermissionRequestedMessage;
+  | PermissionRequestedMessage
+  | WatchingMessage;
 
 export const EMPTY_USAGE: TokenUsage = {
   input_tokens: 0,

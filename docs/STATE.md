@@ -28,6 +28,11 @@
 - Gates: `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test -p mahcode-server quota_warmup` 20/20 passed; frontend `tsc -b` + `vitest run` 109 files / 800 tests passed; `./scripts/check-naming.sh` clean.
 - Landed on `main` 2026-12-20 (it had sat uncommitted until then). Re-gated: `cargo check`/`clippy -D warnings` clean, `cargo test -p mahcode-server` 913 passed, frontend `tsc` + quota/settings vitest 17/17, naming clean. Known unrelated failure: `mahcode-tui` `image_preview::tests::file_thumbnail_renders_real_temp_png_in_pure_rust` (thumbnail returns `None`; TUI untouched by this unit).
 
+### Workspace UI — E0a (nchanged-agent)
+
+- Landed E0a TypeScript contract (`frontend/src/api/workspaces.ts`, `frontend/src/api/uiState.ts`), additive edits to `frontend/src/api/types.ts` (`ProjectRecord` / `SessionRecord` optional fields, `session_metadata_changed.workspace_id`, `WorkspaceEvent` + `UiStateEvent`, WS `watch` / `watching`), fixtures in `frontend/src/test/fixtures/{workspaces,uiState}/`, and `frontend/src/api/contractE0a.test.ts`.
+
+
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
 
 - Refines the entry below after user feedback: interrupting real work (`cargo test`, a build) is wrong; the problem is Claude not answering while it only waits for background work.

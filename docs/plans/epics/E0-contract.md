@@ -17,8 +17,8 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 - [ ] **E0-X3** Fixtures for frontend epics: `frontend/src/test/fixtures/workspaces/*.json` + a fake `MahcodeSocket` that replays events.
 - [ ] **E0-X4** Reserve migration slots and module names for E1/E2/E3 (list in this file) so their migrations never collide.
 
-- [x] **E0b** (varg-agent) git review / permissions / files contract — landed, awaiting review in mailbox #6.
-- [ ] **E0a** (nchanged-agent) workspaces / WS watch / session move / ui-state contract.
+- [x] **E0b** (varg-agent) git review / permissions / files contract — landed, `ack`ed in mailbox #8.
+- [x] **E0a** (nchanged-agent) workspaces / WS watch / session move / ui-state contract — landed, awaiting review in mailbox #8.
 
 ## Done when
 

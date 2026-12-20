@@ -1,0 +1,54 @@
+[
+  {
+    "id": "ws-primary-1",
+    "project_id": "proj-mahcode",
+    "path": "/home/dev/work/mahcode",
+    "kind": "primary",
+    "name": "main",
+    "display_name": null,
+    "base_ref": null,
+    "parent_workspace_id": null,
+    "created_by_session_id": null,
+    "note": "",
+    "setup_state": "none",
+    "pinned_at": null,
+    "archived_at": null,
+    "sort_order": 0,
+    "last_activity_at": "2026-12-20T20:10:00Z",
+    "created_at": "2026-12-01T10:00:00Z",
+    "git": {
+      "branch": "main",
+      "ahead": 1,
+      "behind": 0,
+      "dirty_files": 2,
+      "insertions": 45,
+      "deletions": 12
+    }
+  },
+  {
+    "id": "ws-managed-2",
+    "project_id": "proj-mahcode",
+    "path": "/home/dev/.local/share/mahcode/worktrees/proj-mahcode/calm-river",
+    "kind": "managed",
+    "name": "calm-river",
+    "display_name": "Fix CI checks detail link",
+    "base_ref": "origin/main",
+    "parent_workspace_id": "ws-primary-1",
+    "created_by_session_id": "sess-coord-1",
+    "note": "Check flaky retry test",
+    "setup_state": "ok",
+    "pinned_at": "2026-12-20T19:00:00Z",
+    "archived_at": null,
+    "sort_order": 1,
+    "last_activity_at": "2026-12-20T20:15:00Z",
+    "created_at": "2026-12-20T18:30:00Z",
+    "git": {
+      "branch": "mahcode/calm-river",
+      "ahead": 2,
+      "behind": 0,
+      "dirty_files": 0,
+      "insertions": 0,
+      "deletions": 0
+    }
+  }
+]

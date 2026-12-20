@@ -1,0 +1,43 @@
+{
+  "workspace_id": "ws-primary-1",
+  "revision": 2,
+  "layout": {
+    "tabs": {
+      "tab-1": {
+        "id": "tab-1",
+        "kind": "session",
+        "ref": "sess-1",
+        "created_at": 1766261400000
+      },
+      "tab-2": {
+        "id": "tab-2",
+        "kind": "diff",
+        "ref": "src/checkout/tax.ts",
+        "title": "tax.ts",
+        "created_at": 1766261460000
+      }
+    },
+    "groups": {
+      "grp-1": {
+        "id": "grp-1",
+        "tab_ids": ["tab-1"],
+        "active_tab_id": "tab-1",
+        "mru": ["tab-1"]
+      },
+      "grp-2": {
+        "id": "grp-2",
+        "tab_ids": ["tab-2"],
+        "active_tab_id": "tab-2",
+        "mru": ["tab-2"]
+      }
+    },
+    "root": {
+      "type": "split",
+      "dir": "row",
+      "ratio": 0.6,
+      "a": { "type": "leaf", "group_id": "grp-1" },
+      "b": { "type": "leaf", "group_id": "grp-2" }
+    },
+    "active_group_id": "grp-1"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "revision": 3,
+  "prefs": {
+    "sidebar": {
+      "group_by": "project",
+      "sort": "smart",
+      "filter": "all",
+      "show_archived": false,
+      "show_external_worktrees": false,
+      "show_empty_primary": true,
+      "show_models": true,
+      "host_filter": [],
+      "collapsed": ["project:proj-archived"]
+    },
+    "panels": {
+      "sidebar_open": true,
+      "sidebar_width": 280,
+      "right_panel_open": true,
+      "right_panel_tab": "changes",
+      "right_panel_width": 420,
+      "status_bar_visible": true
+    }
+  },
+  "active_workspace_id": "ws-primary-1"
+}
