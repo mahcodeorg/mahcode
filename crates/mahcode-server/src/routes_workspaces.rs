@@ -390,10 +390,7 @@ pub async fn create_workspace_session(
             workspace_id
         ],
     );
-    let _ = state.db.lock().execute(
-        "UPDATE sessions SET workspace_id = ?1 WHERE id = ?2",
-        rusqlite::params![workspace_id, session.id.to_string()],
-    );
+    let _ = state.db.assign_session_to_workspace(&session.id, &workspace_id);
     (
         StatusCode::CREATED,
         Json(json!({ "session_id": session.id.to_string() })),

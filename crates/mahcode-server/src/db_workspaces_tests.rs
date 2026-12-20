@@ -26,7 +26,7 @@ fn seed_session(db: &Database, id: SessionId, project_id: &str, working_dir: Opt
     conn.execute(
         "INSERT INTO sessions (id, project_id, agent, status, working_dir, created_at, updated_at) \
          VALUES (?1, ?2, 'coder', 'idle', ?3, 1700000000, 1700000000)",
-        params![id.to_string(), project_id, working_dir],
+        params![id.0, project_id, working_dir],
     )
     .expect("seed session");
 }
@@ -221,7 +221,7 @@ fn crud_filtering_detach_and_read_at() {
     db.lock()
         .execute(
             "UPDATE sessions SET workspace_id = ?1 WHERE id = ?2",
-            params![managed.id, sid.to_string()],
+            params![managed.id, sid.0],
         )
         .expect("attach session");
 
@@ -235,7 +235,7 @@ fn crud_filtering_detach_and_read_at() {
         .lock()
         .query_row(
             "SELECT workspace_id FROM sessions WHERE id = ?1",
-            params![sid.to_string()],
+            params![sid.0],
             |r| r.get(0),
         )
         .expect("detached ws");
@@ -247,7 +247,7 @@ fn crud_filtering_detach_and_read_at() {
         .lock()
         .query_row(
             "SELECT last_read_at FROM sessions WHERE id = ?1",
-            params![sid.to_string()],
+            params![sid.0],
             |r| r.get(0),
         )
         .expect("read_at");
@@ -287,4 +287,35 @@ fn backfill_handles_blob_uuid_session_ids() {
         )
         .expect("s_blob ws");
     assert!(ws_id.is_some());
+}
+
+#[test]
+fn insert_session_assigns_primary_workspace_organically() {
+    let db = open_test_db();
+    seed_project(&db, "p-org", "/repo/organic");
+    let now = Utc::now();
+    let sid = SessionId::new();
+    let session = mahcode_core::Session {
+        id: sid,
+        project_id: "p-org".to_string(),
+        parent_session_id: None,
+        agent: "coder".to_string(),
+        title: Some("Organic".to_string()),
+        status: mahcode_core::SessionStatus::Idle,
+        messages: Vec::new(),
+        created_at: now,
+        updated_at: now,
+    };
+    db.insert_session(&session).expect("insert session");
+
+    let primary = db.ensure_primary_workspace("p-org").expect("primary");
+    let ws_id: Option<String> = db
+        .lock()
+        .query_row(
+            "SELECT workspace_id FROM sessions WHERE id = ?1",
+            params![sid.0],
+            |r| r.get(0),
+        )
+        .expect("query ws_id");
+    assert_eq!(ws_id.as_deref(), Some(primary.id.as_str()));
 }

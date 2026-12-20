@@ -703,6 +703,7 @@ impl Database {
                 session.updated_at.timestamp_micros(),
             ],
         )?;
+        let _ = crate::db_workspaces::assign_default_workspace_locked(&conn, &session.id, &session.project_id);
         Ok(session.id)
     }
 

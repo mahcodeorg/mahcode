@@ -549,8 +549,46 @@ impl Database {
         let formatted = at.map(|t| t.to_rfc3339_opts(SecondsFormat::Millis, true));
         let affected = conn.execute(
             "UPDATE sessions SET last_read_at = ?1 WHERE id = ?2",
-            params![formatted, session_id.to_string()],
+            params![formatted, session_id.0],
         )?;
         Ok(affected > 0)
     }
+
+    pub fn assign_session_to_workspace(
+        &self,
+        session_id: &SessionId,
+        workspace_id: &str,
+    ) -> Result<(), ServerError> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE sessions SET workspace_id = ?1 WHERE id = ?2",
+            params![workspace_id, session_id.0],
+        )?;
+        Ok(())
+    }
+}
+
+/// Assign a newly inserted session to its project's primary workspace (best-effort
+/// helper called from `Database::insert_session`).
+pub(crate) fn assign_default_workspace_locked(
+    conn: &Connection,
+    session_id: &SessionId,
+    project_id: &str,
+) -> Result<(), ServerError> {
+    let Some(project_path) = conn
+        .query_row(
+            "SELECT path FROM projects WHERE id = ?1",
+            params![project_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    else {
+        return Ok(());
+    };
+    let primary_id = ensure_primary_row(conn, project_id, &project_path)?;
+    conn.execute(
+        "UPDATE sessions SET workspace_id = ?1 WHERE id = ?2 AND workspace_id IS NULL",
+        params![primary_id, session_id.0],
+    )?;
+    Ok(())
 }
