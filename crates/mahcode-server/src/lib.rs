@@ -75,6 +75,10 @@ pub mod workspace_remove;
 #[path = "workspace_lifecycle_tests.rs"]
 mod workspace_lifecycle_tests;
 pub mod routes_workspaces;
+pub mod workspace_move;
+#[cfg(test)]
+#[path = "workspace_move_tests.rs"]
+mod workspace_move_tests;
 pub mod routes_host;
 #[cfg(test)]
 #[path = "routes_host_tests.rs"]

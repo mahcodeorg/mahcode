@@ -603,6 +603,7 @@ async fn update_session(
     }
     crate::routes_session_meta::apply_session_flags(&state, &mut session, payload.pinned, payload.archived)?;
     crate::routes_permissions::apply_permission_patch(&state, &mut session, payload.permission_mode)?;
+    crate::workspace_move::apply_workspace_move(&state, &mut session, payload.workspace_id.as_deref())?;
     Ok(Json(session))
 }
 
@@ -626,6 +627,8 @@ pub struct UpdateSessionRequest {
     pub migration_summary_model: Option<String>,
     #[serde(default, deserialize_with = "crate::routes_permissions::deserialize_permission_mode_patch")]
     pub permission_mode: Option<Option<crate::db_migrations_permissions::PermissionMode>>,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
