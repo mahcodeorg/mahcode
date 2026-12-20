@@ -278,8 +278,8 @@ Session-level mode, stored in `sessions.permission_mode` (nullable `TEXT`, no SQ
 
 | Mode | Label | Native loop | Claude Code engine | Codex engine |
 |---|---|---|---|---|
-| `ask` | Ask for approval | prompt for every write/shell (`PermissionCoordinator`) | `--permission-mode default` + `--permission-prompt-tool` → mahcode MCP tool that raises a `PermissionPrompt` | `--sandbox workspace-write`, approvals `on-request` (if exec mode supports it; else falls back to `accept-edits` and the picker says so) |
-| `accept-edits` | Accept edits | writes inside workspace auto-allowed; shell + outside paths prompt | `--permission-mode acceptEdits` + prompt tool | `--sandbox workspace-write` |
+| `ask` | Ask for approval | prompt for every write/shell (`PermissionCoordinator`) | `--permission-mode default` + `--permission-prompt-tool mcp__mahcode__permission_prompt` + per-launch `--mcp-config` | **not offered** — `codex exec` rejects approval requests non-interactively (spike P5-U1) |
+| `accept-edits` | Accept edits | writes inside workspace auto-allowed; shell + outside paths prompt | `--permission-mode acceptEdits` + same prompt tool + `--mcp-config` | `--sandbox workspace-write` (no prompts; writes outside the workspace are blocked by the sandbox) |
 | `full-access` | Full access | today's behavior | `--dangerously-skip-permissions` (today) | `--dangerously-bypass-approvals-and-sandbox` (today) |
 
 - `PATCH /api/sessions/{id}` accepts `permission_mode` (`null` resets to inherit); takes
@@ -287,8 +287,30 @@ Session-level mode, stored in `sessions.permission_mode` (nullable `TEXT`, no SQ
   switches work).
 - The picker only offers modes the session's engine supports (`GET /api/sessions/{id}`
   returns `permission_mode`, `effective_permission_mode`, and `permission_modes: [...]`).
-- **Open question:** whether Claude Code print mode honors `--permission-prompt-tool` with
-  our NDJSON stdin protocol — needs a spike (P5-U1) before committing the Claude column.
+- **Spike P5-U1 findings (2026-12-20, Claude Code 2.1.326, codex-cli 0.179.0):**
+  - Claude Code `-p --input-format stream-json --output-format stream-json` **accepts**
+    `--permission-mode acceptEdits|default` with `--permission-prompt-tool <mcp tool>` and
+    calls that tool when a permission is needed. The tool gets the intercepted tool name and
+    input; it returns `{"behavior":"allow","updatedInput":<input>}` or
+    `{"behavior":"deny","message":"…"}`. Without a prompt tool, a needed permission is
+    denied immediately (`system/permission_denied` event, `permission_denials` in `result`);
+    nothing hangs.
+  - mahcode does **not** pass `--mcp-config` to Claude Code today, so the prompt tool is only
+    reachable when the user configured the mahcode MCP themselves. P5-U2 must inject a
+    per-launch `--mcp-config` pointing at the daemon's `/api/mcp` with the calling
+    `session_id`, and add the `permission_prompt` MCP tool that awaits
+    `PermissionCoordinator::request_permission` (which already reaches the UI as
+    `PermissionRequested`).
+  - `codex exec` has no `--ask-for-approval`; with `-a on-request` it warns that exec
+    "immediately rejects approval requests". Codex sessions therefore list only
+    `accept-edits` and `full-access` in `permission_modes`.
+  - Native loop today: in-workspace file reads/writes are already auto-allowed (except
+    protected paths like `.env`); outside paths go through `PermissionCoordinator`;
+    **`shell` never asks**. P5-U2 passes the mode into the tool context so `shell` (and, in
+    `ask`, in-workspace writes) prompt; `full-access` keeps today's behavior.
+  - Risks for P5-U2: the MCP HTTP call stays open while the human decides (check the CLI's
+    MCP tool timeout; fall back to deny with a clear message on timeout); `PermissionPrompt`
+    needs a non-path shape for `Bash`-like tools (command text instead of a target path).
 
 ### 4.4 WebSocket: multi-session subscription
 

@@ -12,7 +12,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 
 ## Units
 
-- [ ] **P5-U1** spike: Claude Code `--permission-prompt-tool` under our stdin protocol; Codex approval flags in exec mode. Write findings into this spec (§4.3).
+- [x] **P5-U1** spike: Claude Code `--permission-prompt-tool` under our stdin protocol; Codex approval flags in exec mode. Write findings into this spec (§4.3).
 - [ ] **P5-U2** server permission modes (`permission_mode`, engine flag mapping, native `PermissionCoordinator` policy) (+tests).
 - [ ] **P5-U4** `/files` endpoint + `@` file popover.
 

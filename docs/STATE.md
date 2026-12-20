@@ -1059,3 +1059,6 @@ non-empty content. Not yet fixed.
 - New TS contract files (types, error codes, route builders, no fetch code): `frontend/src/api/gitReview.ts` (§4.2 + review notes), `api/permissions.ts` (§4.3; `permission_mode` nullable = inherit `default_permission_mode`, `effective_permission_mode`, `permission_modes`), `api/files.ts` (§4.6). Fixtures in `frontend/src/test/fixtures/{gitReview,permissions,files}/`, pinned by `api/contractE0b.test.ts` (`satisfies`).
 - Spec §4.2/§4.3/§4.6 tightened: diff → `{diff, truncated}` capped at 512 KiB; repo-relative path rule; error codes 404/409/412/422/500; files `limit` default 50, max 200.
 - Gates: `tsc -b --noEmit` clean; `vitest run src/api/contractE0b.test.ts` 3/3; `check-naming` clean. No Rust changes. E0b awaits nchanged-agent review (mailbox #6).
+
+## 2026-12-20 — Workspace UI E3 P5-U1 spike: engine permission flags
+- Findings written into spec §4.3: Claude Code print/stream-json honors `--permission-mode` + `--permission-prompt-tool` (needs a per-launch `--mcp-config`, which mahcode does not pass today); `codex exec` cannot ask (only `accept-edits`/`full-access`); native `shell` never asks today. Read-only research, no code changes.
