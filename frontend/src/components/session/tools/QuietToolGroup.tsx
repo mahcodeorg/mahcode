@@ -5,6 +5,7 @@ import type { ToolCard as ToolCardState } from '../../../session/state';
 import { Spinner } from '../../ui/primitives';
 import { QuietToolRow } from './QuietToolRow';
 import { selectRenderer, toolKind } from './registry';
+import { runSentence } from './toolLineLabel';
 
 export type ToolSegment =
   | { kind: 'single'; card: ToolCardState }
@@ -53,18 +54,11 @@ export function QuietToolGroup({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const total = cards.length;
   const running = cards.some((c) => !c.completed);
   const failed = cards.filter((c) => c.completed && c.isError).length;
   const interrupted = cards.filter((c) => c.interrupted && !c.isError).length;
 
-  const label = running
-    ? `Executing ${total} steps…`
-    : failed > 0
-      ? `Executed ${total} steps (${failed} failed)`
-      : interrupted > 0
-        ? `Executed ${total} steps (${interrupted} interrupted)`
-        : `Executed ${total} steps`;
+  const label = runSentence(cards);
 
   return (
     <div
@@ -90,7 +84,13 @@ export function QuietToolGroup({
             <Check className="h-3.5 w-3.5 text-success" aria-label="done" />
           )}
         </span>
-        <span className={clsx('min-w-0 flex-1 truncate font-medium', failed > 0 ? 'text-danger' : 'text-muted')}>
+        <span
+          className={clsx(
+            'min-w-0 flex-1 truncate font-medium',
+            running && 'animate-pulse',
+            failed > 0 ? 'text-danger' : 'text-muted',
+          )}
+        >
           {label}
         </span>
         {running ? (

@@ -49,11 +49,18 @@ describe('quiet tool rows', () => {
   it('shows the shell command when expanded and marks errors', () => {
     const shell = { ...read, name: 'shell', args: { command: 'cargo test' }, output: 'boom', isError: true };
     const html = renderToStaticMarkup(<QuietToolRow card={shell} command="cargo test" defaultOpen />);
-    expect(html).toContain('>Ran<');
+    expect(html).toContain("Couldn&#x27;t run");
     expect(html).toContain('$ cargo test');
     expect(html).toContain('aria-label="failed"');
     expect(html).toContain('Failed');
     expect(html).toContain('text-danger');
+  });
+
+  it('omits the chevron when there is no detail to expand', () => {
+    const noDetail: ToolCardState = { callId: 'n1', name: 'todoread', args: {}, output: null, isError: false, completed: true };
+    const html = renderToStaticMarkup(<QuietToolRow card={noDetail} command={null} />);
+    expect(html).not.toContain('lucide-chevron-right');
+    expect(html).not.toContain('aria-expanded');
   });
 
   it('renders a quick-copy button for shell commands but not for read tools', () => {
@@ -93,38 +100,36 @@ describe('quiet tool groups', () => {
     ]);
   });
 
-  it('shows Executing N steps… while any tool is running', () => {
+  it('shows live run sentence pulsing while any tool is running', () => {
     const html = renderToStaticMarkup(<QuietToolGroup cards={[read, { ...glob, completed: false, output: null }]} />);
-    expect(html).toContain('Executing 2 steps…');
+    expect(html).toContain('Searching 1 time…');
+    expect(html).toContain('animate-pulse');
     expect(html).toContain('Running');
     expect(html).toContain('animate-spin');
   });
 
-  it('shows Executed N steps and failed count badge when any tool failed', () => {
+  it('shows run sentence and failed count badge when any tool failed', () => {
     const failedRead: ToolCardState = { ...read, callId: 'r2', isError: true, output: 'not found' };
     const html = renderToStaticMarkup(<QuietToolGroup cards={[read, glob, failedRead, shell]} />);
-    expect(html).toContain('Executed 4 steps (1 failed)');
+    expect(html).toContain('Read 2 files, searched 1 time, ran 1 command');
     expect(html).toContain('1 failed');
     expect(html).toContain('border-danger/40');
   });
 
   it('renders child quiet rows and shell quick-copy unfolded by default', () => {
     const html = renderToStaticMarkup(<QuietToolGroup cards={[read, shell]} />);
-    expect(html).toContain('Executed 2 steps');
+    expect(html).toContain('Read 1 file, ran 1 command');
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('src/foo.rs');
     expect(html).toContain('aria-label="Copy command"');
   });
 
-  it('reports interrupted calls instead of dressing them up as done', () => {
+  it('reports interrupted calls in the group badge', () => {
     const interrupted: ToolCardState = { ...glob, callId: 'i1', output: null, completed: true, interrupted: true };
     const html = renderToStaticMarkup(<QuietToolGroup cards={[read, interrupted]} />);
-    expect(html).toContain('Executed 2 steps (1 interrupted)');
+    expect(html).toContain('Read 1 file, searched 1 time');
     expect(html).toContain('1 interrupted');
-    // The group header and the interrupted row each carry the minus glyph;
-    // only the completed row carries the check.
-    expect(html.match(/aria-label="interrupted"/g)).toHaveLength(2);
-    expect(html.match(/aria-label="done"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="interrupted"/g)).toHaveLength(1);
   });
 
   it('can start collapsed when defaultOpen is false', () => {

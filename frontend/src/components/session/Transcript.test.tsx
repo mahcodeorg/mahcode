@@ -99,7 +99,7 @@ describe('Transcript tool grouping', () => {
       <Transcript items={[toolTurnItem]} running retry={null} loaded />,
     );
     expect(html).toContain('quiet-tool-group');
-    expect(html).toContain('Executed 2 steps');
+    expect(html).toContain('Read 1 file, searched 1 time');
     expect(html).toContain('data-call-id="e1"');
   });
 
