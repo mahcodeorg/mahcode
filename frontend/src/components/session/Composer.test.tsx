@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentStrip } from './Attachments';
-import { Composer, estimateDraftTokens } from './Composer';
+import { Composer, estimateDraftTokens, isCompactToolbar } from './Composer';
+import { QueuedMessages } from './QueuedMessages';
 
 function stubLocalStorage(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
@@ -80,8 +81,80 @@ describe('Composer token estimate badge', () => {
     expect(html).toContain('placeholder="Migrating session…"');
     expect(html).toMatch(/<textarea[^>]*disabled=""/);
     expect(html).toMatch(/disabled=""[^>]*aria-label="Attach images"/);
-    expect(html).toMatch(/disabled=""[^>]*aria-label="Stop"/);
     expect(html).toMatch(/disabled=""[^>]*aria-label="Steer"/);
+
+    const emptyRunning = renderToStaticMarkup(
+      <Composer running disabled onSend={() => true} onStop={() => undefined} draftKey="draft.empty-run" />,
+    );
+    expect(emptyRunning).toMatch(/disabled=""[^>]*aria-label="Stop"/);
+  });
+
+  it('uses §6.5 card styling, placeholder, 48px min-height, and 32px round primary button', () => {
+    stubLocalStorage();
+    const html = renderToStaticMarkup(
+      <Composer running={false} onSend={() => true} onStop={() => undefined} draftKey="draft.style" />,
+    );
+    expect(html).toContain('max-w-[46rem] rounded-xl border bg-surface p-1.5 shadow-xs');
+    expect(html).toContain('min-h-[48px]');
+    expect(html).toContain('placeholder="Ask anything, @ to mention files, / for commands"');
+    expect(html).toContain('h-8 w-8');
+    expect(html).toContain('aria-label="Send"');
+  });
+
+  it('moves low-priority toolbar controls into overflow menu when narrow', () => {
+    stubLocalStorage();
+    expect(isCompactToolbar(320)).toBe(true);
+    expect(isCompactToolbar(640)).toBe(false);
+
+    const wide = renderToStaticMarkup(
+      <Composer
+        running={false}
+        onSend={() => true}
+        onStop={() => undefined}
+        draftKey="draft.wide"
+        lowPriorityToolbar={<span>BranchCtl</span>}
+        defaultCompactToolbar={false}
+      />,
+    );
+    expect(wide).toContain('BranchCtl');
+    expect(wide).not.toContain('aria-label="More options"');
+
+    const narrow = renderToStaticMarkup(
+      <Composer
+        running={false}
+        onSend={() => true}
+        onStop={() => undefined}
+        draftKey="draft.narrow"
+        lowPriorityToolbar={<span>BranchCtl</span>}
+        defaultCompactToolbar
+      />,
+    );
+    expect(narrow).not.toContain('BranchCtl');
+    expect(narrow).toContain('aria-label="More options"');
+  });
+
+  it('renders queued message cards above the composer with Steer now, Edit, and Remove', () => {
+    stubLocalStorage();
+    const html = renderToStaticMarkup(
+      <Composer
+        running
+        onSend={() => true}
+        onStop={() => undefined}
+        draftKey="draft.queued"
+        queuedMessages={[{ key: 'q1', text: 'Run tests after this' }]}
+        onSteerQueued={() => undefined}
+        onEditQueued={() => undefined}
+        onRemoveQueued={() => undefined}
+      />,
+    );
+    expect(html).toContain('data-testid="queued-messages"');
+    expect(html).toContain('lucide-list-end');
+    expect(html).toContain('Run tests after this');
+    expect(html).toContain('Steer now');
+    expect(html).toContain('aria-label="Edit queued message"');
+    expect(html).toContain('aria-label="Remove queued message"');
+
+    expect(renderToStaticMarkup(<QueuedMessages items={[]} />)).toBe('');
   });
 });
 

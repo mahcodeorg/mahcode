@@ -1,10 +1,11 @@
 import { clsx } from 'clsx';
-import { ArrowUp, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, MoreHorizontal, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
 import type { Attachment } from '../../lib/attachments';
 import { formatTokens } from '../../lib/format';
 import type { MentionItem } from '../../lib/mentions';
+import { Popover } from '../ui/Popover';
 import { Spinner } from '../ui/primitives';
 import { AttachmentStrip } from './Attachments';
 import { MentionMenu, mentionOptionId } from './MentionMenu';
@@ -17,13 +18,20 @@ import {
   stepHistoryUp,
   type HistoryNavState,
 } from './promptHistory';
+import { QueuedMessages, type QueuedMessageItem } from './QueuedMessages';
 import { SlashMenu } from './SlashMenu';
 import { useComposerAttachments } from './useComposerAttachments';
 import { useMentionMenu } from './useMentionMenu';
 import { useAppSettings } from '../../store/appSettings';
 
-const MAX_HEIGHT_PX = 240;
+const MIN_HEIGHT_PX = 48;
+const MAX_HEIGHT_PX = 288; // 12 lines * 24px (leading-6)
+const OVERFLOW_WIDTH_PX = 460;
 const TOKENS_PER_IMAGE = 850;
+
+export function isCompactToolbar(width: number): boolean {
+  return width > 0 && width < OVERFLOW_WIDTH_PX;
+}
 
 /** Heuristic token count for the unsent draft (~4 chars/token + ~850 tokens/image). */
 export function estimateDraftTokens(text: string, imageCount: number): number {
@@ -46,8 +54,18 @@ export function Composer({
   disabled,
   placeholder,
   onSend,
+  onQueue,
+  onSteer,
   onStop,
   toolbar,
+  permissionPicker,
+  lowPriorityToolbar,
+  rightToolbar,
+  defaultCompactToolbar = false,
+  queuedMessages = [],
+  onSteerQueued,
+  onEditQueued,
+  onRemoveQueued,
   draftKey,
   onCommand,
   loadMentions,
@@ -58,8 +76,21 @@ export function Composer({
   placeholder?: string;
   /** Returns false when the message could not be delivered (text and images are kept). */
   onSend: (text: string, attachments: Attachment[]) => boolean | Promise<boolean>;
+  /** Optional queue handler when running + Enter (falls back to `onSend`). */
+  onQueue?: (text: string, attachments: Attachment[]) => boolean | Promise<boolean>;
+  /** Optional direct-steer handler when running + ⌘Enter (falls back to `onSend`). */
+  onSteer?: (text: string, attachments: Attachment[]) => boolean | Promise<boolean>;
   onStop: () => void;
   toolbar?: ReactNode;
+  permissionPicker?: ReactNode;
+  /** Low-priority controls (e.g. BranchPicker, ReasoningPicker) moved into `…` on narrow panes. */
+  lowPriorityToolbar?: ReactNode;
+  rightToolbar?: ReactNode;
+  defaultCompactToolbar?: boolean;
+  queuedMessages?: QueuedMessageItem[];
+  onSteerQueued?: (key: string) => void;
+  onEditQueued?: (key: string, text: string) => void;
+  onRemoveQueued?: (key: string) => void;
   /** sessionStorage key for preserving an unsent draft per session. */
   draftKey: string;
   /** Runs a slash command; returns true when `content` was a command (it is then not sent). */
@@ -79,6 +110,10 @@ export function Composer({
   const images = useComposerAttachments(!disabled);
   const [sending, setSending] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
+  const toolbarRowRef = useRef<HTMLDivElement>(null);
+  const overflowBtnRef = useRef<HTMLButtonElement>(null);
+  const [compactToolbar, setCompactToolbar] = useState(defaultCompactToolbar);
+  const [overflowOpen, setOverflowOpen] = useState(false);
   // Selection is keyed by the query it was made for, so a new query always
   // starts at the top match — no effect race where Enter runs a stale row.
   const [selection, setSelection] = useState<SlashSelection>({ query: null, index: 0 });
@@ -107,8 +142,23 @@ export function Composer({
     const el = ref.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
+    el.style.height = `${Math.max(MIN_HEIGHT_PX, Math.min(el.scrollHeight, MAX_HEIGHT_PX))}px`;
   }, [text]);
+
+  useEffect(() => {
+    const el = toolbarRowRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = (width: number) => {
+      if (width > 0) setCompactToolbar(isCompactToolbar(width));
+    };
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? el.clientWidth;
+      update(width);
+    });
+    observer.observe(el);
+    update(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     saveDraft(draftKey, text);
@@ -123,7 +173,7 @@ export function Composer({
     }
   }, [clearSeq, images]);
 
-  const submit = () => {
+  const submit = (mode: 'send' | 'queue' | 'steer' = 'send') => {
     const content = text.trim();
     const attached = images.attachments;
     if ((!content && attached.length === 0) || disabled || sending || images.preparing) return;
@@ -138,7 +188,13 @@ export function Composer({
       setText('');
       images.clear();
     };
-    const result = onSend(content, attached);
+    const handler =
+      mode === 'steer'
+        ? (onSteer ?? onSend)
+        : mode === 'queue'
+          ? (onQueue ?? onSend)
+          : onSend;
+    const result = handler(content, attached);
     if (typeof result === 'boolean') {
       done(result);
       return;
@@ -207,12 +263,26 @@ export function Composer({
       ? `Estimated draft size: ~${estimatedTokens.toLocaleString()} tokens (${images.attachments.length} image${images.attachments.length === 1 ? '' : 's'} × ~${TOKENS_PER_IMAGE} tok)`
       : `Estimated draft size: ~${estimatedTokens.toLocaleString()} tokens`;
 
+  const showStopPrimary = running && !hasContent;
+
+  const handleEditQueued = (key: string, queuedText: string) => {
+    onEditQueued?.(key, queuedText);
+    setBuffer(queuedText);
+  };
+
   return (
     <div className="pb-safe shrink-0 bg-gradient-to-t from-bg via-bg to-bg/0 px-4 pt-2 sm:px-8">
+      <QueuedMessages
+        items={queuedMessages}
+        onSteer={onSteerQueued}
+        onEdit={onEditQueued || onRemoveQueued ? handleEditQueued : undefined}
+        onRemove={onRemoveQueued}
+        disabled={disabled}
+      />
       <div
         ref={boxRef}
         className={clsx(
-          'composer-box mx-auto mb-3 w-full max-w-3xl rounded-2xl border bg-surface shadow-sm transition-colors',
+          'composer-box mx-auto mb-3 w-full max-w-[46rem] rounded-xl border bg-surface p-1.5 shadow-xs transition-colors',
           disabled
             ? 'cursor-not-allowed border-border bg-raised/40 opacity-60'
             : images.dragging
@@ -279,15 +349,28 @@ export function Composer({
               }
             }
             if (e.key === 'Enter' && !e.nativeEvent.isComposing && !isTouchPrimary()) {
-              const shouldSend = sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey;
-              if (shouldSend) {
-                e.preventDefault();
-                submit();
+              if (running) {
+                if (e.metaKey || e.ctrlKey) {
+                  e.preventDefault();
+                  submit('steer');
+                  return;
+                }
+                if (sendOnEnter && !e.shiftKey) {
+                  e.preventDefault();
+                  submit('queue');
+                  return;
+                }
+              } else {
+                const shouldSend = sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey;
+                if (shouldSend) {
+                  e.preventDefault();
+                  submit('send');
+                }
               }
             }
           }}
           rows={1}
-          placeholder={placeholder ?? (running ? 'Steer the current turn…' : 'Message mahcode…')}
+          placeholder={placeholder ?? 'Ask anything, @ to mention files, / for commands'}
           aria-label="Message"
           role="combobox"
           aria-expanded={menuOpen || mentions.open}
@@ -300,19 +383,19 @@ export function Composer({
                 ? mentionOptionId(mentions.matches[mentions.selected]!)
                 : undefined
           }
-          className="scroll-thin block w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[16px] leading-6 placeholder:text-faint focus:outline-none disabled:cursor-not-allowed sm:text-[15px]"
+          className="scroll-thin block min-h-[48px] w-full resize-none bg-transparent px-3 pb-1 pt-2 text-[16px] leading-6 placeholder:text-faint focus:outline-none disabled:cursor-not-allowed sm:text-[15px]"
           enterKeyHint={isTouchPrimary() ? 'enter' : 'send'}
         />
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div ref={toolbarRowRef} data-testid="composer-toolbar" className="flex items-center gap-1 px-1 pb-1">
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
             disabled={disabled}
             aria-label="Attach images"
             title="Attach images"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
           >
-            <Plus className="h-5 w-5" />
+            <Plus className="h-4 w-4" />
           </button>
           <input
             ref={fileRef}
@@ -326,7 +409,38 @@ export function Composer({
               images.add(files);
             }}
           />
+          {permissionPicker}
+          {!compactToolbar && lowPriorityToolbar}
+          {compactToolbar && lowPriorityToolbar && (
+            <>
+              <button
+                ref={overflowBtnRef}
+                type="button"
+                onClick={() => setOverflowOpen((v) => !v)}
+                aria-label="More options"
+                aria-expanded={overflowOpen}
+                title="More options"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-fg"
+              >
+                <MoreHorizontal className="h-4 w-4" aria-hidden />
+              </button>
+              {overflowOpen && (
+                <Popover
+                  anchorRef={overflowBtnRef}
+                  onClose={() => setOverflowOpen(false)}
+                  side="up"
+                  align="start"
+                  width={260}
+                  maxHeight={320}
+                  label="More options"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 p-2">{lowPriorityToolbar}</div>
+                </Popover>
+              )}
+            </>
+          )}
           <div className="min-w-0 flex-1">{toolbar}</div>
+          {rightToolbar}
           {hasContent && (
             <span
               data-testid="draft-token-estimate"
@@ -337,31 +451,32 @@ export function Composer({
               ~{formatTokens(estimatedTokens)} tok
             </span>
           )}
-          {running && (
+          {showStopPrimary ? (
             <button
               type="button"
               onClick={onStop}
               disabled={disabled}
               aria-label="Stop"
               title="Stop"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border text-fg hover:bg-raised disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fg text-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => submit(running ? 'steer' : 'send')}
+              disabled={!canSend}
+              aria-label={running ? 'Steer' : 'Send'}
+              title={running ? 'Steer' : 'Send'}
+              className={clsx(
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors',
+                canSend ? 'bg-accent text-accent-fg hover:bg-accent/90' : 'bg-raised text-faint',
+              )}
+            >
+              {sending ? <Spinner className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
+            </button>
           )}
-          <button
-            type="button"
-            onClick={submit}
-            disabled={!canSend}
-            aria-label={running ? 'Steer' : 'Send'}
-            title={running ? 'Steer' : 'Send'}
-            className={clsx(
-              'flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors',
-              canSend ? 'bg-accent text-accent-fg hover:bg-accent/90' : 'bg-raised text-faint',
-            )}
-          >
-            {sending ? <Spinner className="h-5 w-5" /> : <ArrowUp className="h-5 w-5" />}
-          </button>
         </div>
       </div>
       {menuOpen && (
