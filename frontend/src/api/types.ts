@@ -15,6 +15,7 @@ export type Timestamp = string;
 
 import type { ProjectWorkspaceFields, SessionWorkspaceFields, WatchCommand, WatchingMessage, WorkspaceEvent } from './workspaces';
 import type { UiStateEvent } from './uiState';
+import type { SessionPermissionInfo } from './permissions';
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 export type SessionStatus = 'running' | 'idle' | 'faulted' | 'completed';
@@ -47,7 +48,9 @@ export interface ProjectRecord extends ProjectWorkspaceFields {
 }
 
 /** Workspace-era fields (`SessionWorkspaceFields`) are optional: absent on older daemons. */
-export interface SessionRecord extends SessionWorkspaceFields {
+export interface SessionRecord
+  extends SessionWorkspaceFields,
+    Partial<SessionPermissionInfo> {
   id: Uuid;
   project_id: string;
   parent_session_id: Uuid | null;

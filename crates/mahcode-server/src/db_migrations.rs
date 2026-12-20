@@ -164,7 +164,7 @@ pub(super) fn table_column_exists(
         .any(|name| name == column))
 }
 
-pub(super) fn session_column_exists(conn: &Connection, column: &str) -> Result<bool, ServerError> {
+pub(crate) fn session_column_exists(conn: &Connection, column: &str) -> Result<bool, ServerError> {
     table_column_exists(conn, "sessions", column)
 }
 

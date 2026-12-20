@@ -28,12 +28,29 @@ pub struct ActiveMigration {
 }
 
 /// Response wrapper for `GET /api/sessions/{id}` that flattens
-/// [`crate::SessionRecord`] and attaches any live [`ActiveMigration`].
+/// [`crate::SessionRecord`] and attaches any live [`ActiveMigration`]
+/// plus resolved permission info.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct SessionWithMigration {
     #[serde(flatten)]
     pub session: crate::SessionRecord,
     pub migration: Option<ActiveMigration>,
+    pub effective_permission_mode: crate::db_migrations_permissions::PermissionMode,
+    pub permission_modes: Vec<crate::db_migrations_permissions::PermissionMode>,
+}
+
+impl SessionWithMigration {
+    pub(crate) fn for_session(state: &AppState, session: crate::SessionRecord) -> Self {
+        let migration = active_migration(state, &session.id);
+        let (effective_permission_mode, permission_modes) =
+            crate::routes_permissions::session_permission_info(state, &session);
+        Self {
+            session,
+            migration,
+            effective_permission_mode,
+            permission_modes,
+        }
+    }
 }
 
 /// Render the human-facing headline for a migration strategy.

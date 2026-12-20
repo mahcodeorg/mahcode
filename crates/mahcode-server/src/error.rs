@@ -61,6 +61,10 @@ pub enum ServerError {
     #[error("bad request: {0}")]
     BadRequest(String),
 
+    /// Requested permission mode is not supported by the session's engine.
+    #[error("unsupported_permission_mode")]
+    UnsupportedPermissionMode,
+
     /// The PID file records a live process that is not this one, so a
     /// daemon instance is already running.
     #[error("daemon already running: pid {0} is active")]

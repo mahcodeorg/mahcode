@@ -59,6 +59,10 @@ pub mod db_workspaces;
 #[cfg(test)]
 #[path = "db_workspaces_tests.rs"]
 mod db_workspaces_tests;
+pub mod db_migrations_permissions;
+#[cfg(test)]
+#[path = "db_migrations_permissions_tests.rs"]
+mod db_migrations_permissions_tests;
 pub mod db_layouts;
 #[cfg(test)]
 #[path = "db_layouts_tests.rs"]
@@ -142,6 +146,7 @@ pub(crate) mod charges_observer;
 mod routes_processes_tests;
 pub mod routes;
 pub(crate) mod routes_migration;
+pub(crate) mod routes_permissions;
 pub mod routes_git;
 pub mod routes_git_review;
 #[cfg(test)]

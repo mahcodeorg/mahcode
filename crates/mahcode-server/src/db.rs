@@ -7,7 +7,7 @@
 //! seconds, milliseconds, or microseconds depending on the persisted record.
 
 #[path = "db_migrations.rs"]
-mod db_migrations;
+pub(crate) mod db_migrations;
 #[path = "db_engine_bindings.rs"]
 mod engine_bindings;
 #[cfg(test)]
@@ -299,6 +299,7 @@ pub struct SessionRecord {
     /// Creating session that this session is attached to for UI grouping.
     #[serde(default)]
     pub owner_session_id: Option<SessionId>,
+    #[serde(default)] pub permission_mode: Option<crate::db_migrations_permissions::PermissionMode>,
 }
 
 /// A persisted message record.
@@ -465,6 +466,7 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         migration_strategy: row.get(21)?,
         migration_summary_model: row.get(22)?,
         owner_session_id: row.get::<_, Option<Uuid>>(23)?.map(SessionId),
+        permission_mode: row.get::<_, Option<String>>(24)?.as_deref().and_then(crate::db_migrations_permissions::PermissionMode::parse),
     })
 }
 

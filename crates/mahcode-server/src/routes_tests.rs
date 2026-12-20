@@ -31,6 +31,8 @@ mod session_meta_tests;
 mod projects_tests;
 #[path = "routes_catalog_tests.rs"]
 mod catalog_tests;
+#[path = "routes_permissions_tests.rs"]
+mod permissions_tests;
 use super::{
     AppState, Database, TranscriptEntry, TranscriptManager, build_router,
 };
@@ -829,6 +831,7 @@ fn _record_type_guard() {
         migration_strategy: None,
         migration_summary_model: None,
         owner_session_id: None,
+        permission_mode: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),

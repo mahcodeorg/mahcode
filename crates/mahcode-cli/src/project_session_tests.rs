@@ -29,6 +29,7 @@ fn session(project: &str, parent: Option<SessionId>, minutes_ago: i64) -> Sessio
         migration_strategy: None,
         migration_summary_model: None,
         owner_session_id: None,
+        permission_mode: None,
     }
 }
 

@@ -566,8 +566,7 @@ async fn get_session(
             None => return Err(ServerError::NotFoundSession(id)),
         },
     };
-    let migration = crate::migration_state::active_migration(&state, &session_id);
-    Ok(Json(crate::migration_state::SessionWithMigration { session, migration }))
+    Ok(Json(crate::migration_state::SessionWithMigration::for_session(&state, session)))
 }
 
 /// `PATCH /api/sessions/:id` — update user-editable session metadata.
@@ -602,12 +601,8 @@ async fn update_session(
         let _ = state.event_bus.publish(mahcode_core::SystemEvent::SessionModelChanged { session_id, selected_model: session.selected_model.clone() });
         let _ = state.event_bus.publish(crate::watchdog_runtime::compaction_settings_event(&state, session_id));
     }
-    crate::routes_session_meta::apply_session_flags(
-        &state,
-        &mut session,
-        payload.pinned,
-        payload.archived,
-    )?;
+    crate::routes_session_meta::apply_session_flags(&state, &mut session, payload.pinned, payload.archived)?;
+    crate::routes_permissions::apply_permission_patch(&state, &mut session, payload.permission_mode)?;
     Ok(Json(session))
 }
 
@@ -629,6 +624,8 @@ pub struct UpdateSessionRequest {
     pub migration_strategy: Option<mahcode_core::MigrationStrategy>,
     #[serde(default)]
     pub migration_summary_model: Option<String>,
+    #[serde(default, deserialize_with = "crate::routes_permissions::deserialize_permission_mode_patch")]
+    pub permission_mode: Option<Option<crate::db_migrations_permissions::PermissionMode>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -967,6 +964,7 @@ impl IntoResponse for ServerError {
                 (StatusCode::SERVICE_UNAVAILABLE, self.to_string())
             }
             ServerError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
+            ServerError::UnsupportedPermissionMode => (StatusCode::UNPROCESSABLE_ENTITY, self.to_string()),
             ServerError::AlreadyRunning(_) => (StatusCode::CONFLICT, self.to_string()),
             _ => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),
         };
