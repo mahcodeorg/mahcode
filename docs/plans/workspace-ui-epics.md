@@ -38,12 +38,12 @@ Status: **plan, not started** · Date: 2026-12-20
 
 | Epic | Scope (spec units) | Side | Starts after | Size |
 |---|---|---|---|---|
-| **E0 Contract** | Freeze JSON shapes and routes of §4.1, §4.2, §4.3, §4.4 and events; TS mirrors in `frontend/src/api/types.ts` + fixtures; migration numbering slots for E1/E2/E3 | both | — | S |
-| **E1 Server: workspaces & sessions** | P1-U1, U3, U4, U5, U6; P7-U1, U2 | server | E0 | L |
+| **E0 Contract** | Freeze JSON shapes and routes of §4.1–§4.5, §4.7 (ui-state/layout documents) and events; TS mirrors in `frontend/src/api/types.ts` + fixtures; migration numbering slots for E1/E2/E3 | both | — | S |
+| **E1 Server: workspaces & sessions** | P1-U1, U3, U4, U5, U6, U7 (ui-state/layout sync), U8 (session move); P7-U1, U2 | server | E0 | L |
 | **E2 Server: git & review** | P1-U2 (`git_runner`), P6-U1, U2, U3, U4 | server | E0 | L |
 | **E3 Permissions & files** | P5-U1 spike, P5-U2, P5-U4 (`/files` + `@` popover) | server + small FE | E0 (spike: now) | M |
 | **E4 Shell & sidebar** | P2-U1…U6 | frontend | E0 | L |
-| **E5 Tabs & splits** | P3-U1…U5 | frontend | E4 `AppShell` (P2-U5) | L |
+| **E5 Tabs & splits** | P3-U1…U5 | frontend | E4 `AppShell` (P2-U5); real sync needs E1 P1-U7 (fixtures until then) | L |
 | **E6 Chat & composer UI** | P4-U1…U3, P5-U3, P5-U5 | frontend | E0 | M |
 | **E7 Review panel & worker UI** | P6-U5, U6; P7-U3 | frontend | E2 routes, E4 right-panel slot, E1 lineage | M |
 | **E8 Multi-host & palette** | P8-U1…U3 | frontend | E4 | M |
@@ -85,14 +85,14 @@ them only in a small, separate commit announced to that owner.
 - **Reference app:** paths in spec Appendix A; copy information architecture, never code or
   names (AGENTS.md §3E, `./scripts/check-naming.sh`).
 
-## 5. Decisions needed before or during the epics
+## 5. Decisions (spec §12, 2026-12-20)
 
-From spec §12. Each blocks only the epic named.
+| Decision | Lands in |
+|---|---|
+| Default permission mode `full-access` | E3 (P5-U2), E6 (picker default) |
+| Tasks row deferred to P9 | no epic |
+| Sessions can move between workspaces when not running | E1 (P1-U8); drag-and-drop UI in E4 |
+| Full server-side UI/layout sync, GUI is a thin client | E1 (P1-U7) server, E4 sidebar prefs, E5 layout sync client |
 
-| # | Question | Blocks | Proposed default |
-|---|---|---|---|
-| 1 | Permission "ask" for external engines | E3 (P5-U2) | decide from the P5-U1 spike |
-| 2 | Default permission mode for new sessions | E3, E6 | keep `full-access` (today's behavior); make it a per-project setting |
-| 3 | Tasks row (GitHub issues/PRs → workspace) in this milestone? | none (would be a new epic) | defer to P9 |
-| 4 | Move an idle session to another workspace? | E1 | no in this milestone; sessions stay where they started |
-| 5 | Layout sync across devices | E5 | per-device only; sync later via `app_preferences` |
+Still open: **permission "ask" for external engines** — blocks only E3 P5-U2, answered by
+the P5-U1 spike, which can start immediately.
