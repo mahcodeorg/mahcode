@@ -1105,3 +1105,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-20 — Workspace UI E6 P4-U3: messages and timeline rows
 - User bubble (right, 80%, rounded-xl, hover strip copy/edit/time), assistant prose 13px/1.5 at 46rem, centred faint notices, `Thought for Ns ›`; new `components/session/timeline/TimelineRow.tsx` (28px row, icon/arrow slots, expandable body) used by `SubagentRow`/`AttachedSessionRow`; `OriginMessageRow` waits for `messages.origin_session_id` (P7-U2) and an edit-and-resend handler from `SessionView`.
 - Gates: vitest 121 files / 860 tests; `npm run build` ok (pre-existing esbuild CSS minify warning `-: #;` also on main); `check-naming` clean.
+
+## 2026-12-20 — Workspace UI E2 P6-U2: commit, message draft, push
+- `routes_git_commit.rs` (+tests): `POST …/git/commit {message, amend?}` → `{commit, status}` (`-c core.editor=true`, hooks kept; 422 `invalid_message`, 409 `nothing_staged`), `POST …/git/commit-message` drafts from `git diff --cached` (≤200 KiB) with the configured summary model, `POST …/git/push {set_upstream}` (120 s, `-u origin <branch>`, 422 on detached HEAD). TS contract: `GitCommitResponse`, `invalid_message`.
+- Gates: `cargo test -p mahcode-server routes_git` 16/16; clippy clean; frontend `tsc -b` + `vitest src/api` 41/41; `check-naming` clean.

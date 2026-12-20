@@ -14,7 +14,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 
 - [x] **P1-U2** `git_runner.rs` (+tests): timed git helper, porcelain parsers (status v2, worktree list).
 - [x] **P6-U1** `routes_git_review.rs`: status/diff/stage/unstage/discard (+tests).
-- [ ] **P6-U2** commit, commit-message drafting, push.
+- [x] **P6-U2** commit, commit-message drafting, push.
 - [ ] **P6-U3** PR + checks via `gh` (+tests with a fake `gh` on PATH), checks → fix prompt.
 - [ ] **P6-U4** `review_notes` table + routes + send formatting (+tests).
 
