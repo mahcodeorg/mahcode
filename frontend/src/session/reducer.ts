@@ -47,6 +47,11 @@ export function eventSessionId(event: SystemEvent): string | null {
       return event.session_id;
     case 'reflection_started':
     case 'reflection_finished':
+    case 'workspace_created':
+    case 'workspace_updated':
+    case 'workspace_deleted':
+    case 'ui_state_changed':
+    case 'workspace_layout_changed':
       return null;
     default:
       return event.session_id;

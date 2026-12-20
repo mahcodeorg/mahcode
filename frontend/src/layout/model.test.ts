@@ -19,15 +19,15 @@ describe('layout/model (§5.3)', () => {
     // Re-opening same (kind, ref) activates existing tab instead of duplicating.
     layout = openTab(layout, { id: 't-dup', kind: 'session', ref: 's1' });
     expect(Object.keys(layout.tabs)).toHaveLength(3);
-    expect(layout.groups.g1.active_tab_id).toBe('t1');
+    expect(layout.groups.g1!.active_tab_id).toBe('t1');
 
     // Closing t1 falls back to MRU (t3).
     layout = closeTab(layout, 't1');
-    expect(layout.groups.g1.active_tab_id).toBe('t3');
-    expect(layout.groups.g1.tab_ids).toEqual(['t2', 't3']);
+    expect(layout.groups.g1!.active_tab_id).toBe('t3');
+    expect(layout.groups.g1!.tab_ids).toEqual(['t2', 't3']);
 
     layout = activateTab(layout, 'g1', 't2');
-    expect(layout.groups.g1.mru).toEqual(['t2', 't3']);
+    expect(layout.groups.g1!.mru).toEqual(['t2', 't3']);
   });
 
   it('splits groups, moves tabs across groups, clamps ratios, and collapses empty groups', () => {
@@ -41,8 +41,8 @@ describe('layout/model (§5.3)', () => {
     expect(layout.root.type === 'split' && layout.root.ratio).toBe(0.9);
 
     layout = moveTab(layout, 't2', 'g2');
-    expect(layout.groups.g1.tab_ids).toEqual(['t1']);
-    expect(layout.groups.g2.tab_ids).toEqual(['t2']);
+    expect(layout.groups.g1!.tab_ids).toEqual(['t1']);
+    expect(layout.groups.g2!.tab_ids).toEqual(['t2']);
 
     // Closing last tab in g2 collapses g2 back to single leaf g1.
     layout = closeTab(layout, 't2');
@@ -56,6 +56,6 @@ describe('layout/model (§5.3)', () => {
     layout = openTab(layout, { id: 't2', kind: 'session', ref: 's2' });
     layout = openTab(layout, { id: 't3', kind: 'session', ref: 's3' });
     layout = moveTab(layout, 't3', 'g1', 0);
-    expect(layout.groups.g1.tab_ids).toEqual(['t3', 't1', 't2']);
+    expect(layout.groups.g1!.tab_ids).toEqual(['t3', 't1', 't2']);
   });
 });

@@ -50,7 +50,7 @@ export function rollupWorkspaceState(states: readonly SessionUiState[]): Session
       bestIndex = idx;
     }
   }
-  return SESSION_UI_STATE_PRIORITY[bestIndex];
+  return SESSION_UI_STATE_PRIORITY[bestIndex] ?? 'idle';
 }
 
 /** Roll up directly from session records belonging to a workspace. */

@@ -172,6 +172,9 @@ export function closeTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayou
     return layout;
   }
   const group = layout.groups[groupId];
+  if (!group) {
+    return layout;
+  }
   const nextTabIds = group.tab_ids.filter((id) => id !== tabId);
   const nextMru = group.mru.filter((id) => id !== tabId);
   const nextTabs = { ...layout.tabs };
@@ -237,6 +240,9 @@ export function moveTab(
   }
 
   const source = layout.groups[sourceGroupId];
+  if (!source) {
+    return layout;
+  }
   const nextSourceIds = source.tab_ids.filter((id) => id !== tabId);
   const nextSourceMru = source.mru.filter((id) => id !== tabId);
   const nextTargetWithout = targetGroup.tab_ids.filter((id) => id !== tabId);

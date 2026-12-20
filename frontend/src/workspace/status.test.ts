@@ -46,6 +46,6 @@ describe('workspace status rollup (§3.5)', () => {
     expect(rollupSessionsState(sessions)).toBe('done-unread');
 
     const withTurns = new Map([['s1', true]]);
-    expect(rollupSessionsState([sessions[0]], withTurns)).toBe('done');
+    expect(rollupSessionsState([sessions[0]!], withTurns)).toBe('done');
   });
 });

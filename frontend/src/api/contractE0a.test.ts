@@ -71,8 +71,8 @@ describe('E0a API contract fixtures', () => {
       setup_state: asSetupState(w.setup_state),
     })) satisfies WorkspaceRecord[];
     expect(workspaces).toHaveLength(2);
-    expect(workspaces[0].kind).toBe('primary');
-    expect(workspaces[1].parent_workspace_id).toBe('ws-primary-1');
+    expect(workspaces[0]!.kind).toBe('primary');
+    expect(workspaces[1]!.parent_workspace_id).toBe('ws-primary-1');
   });
 
   it('type-checks uiState and layout fixtures against contract types', () => {

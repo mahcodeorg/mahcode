@@ -48,6 +48,7 @@
 
 - **P3-U1 (model slice)** (`frontend/src/layout/model.ts`, `model.test.ts`): implemented pure tab & binary split-pane layout model matching `api/uiState.ts` (`openTab`, `closeTab` with MRU fallback and empty-group collapse, `activateTab`, `moveTab` across/within groups, `splitGroup`, `setSplitRatio` clamped to `[0.1, 0.9]`, `focusGroup`, `listLeafGroups`). Gates: `tsc --noEmit` clean, `vitest` 3/3, `./scripts/check-naming.sh` clean.
 - **P3-U2** (`frontend/src/api/watchSet.ts`, `watchSet.test.ts`, `frontend/src/api/ws.ts`): added ref-counted, debounced `WatchSet` (50 ms batching, capped at `WATCH_MAX_SESSIONS = 8`, idempotent disposers) and wired `MahcodeSocket.watch(sessionId)` with reconnect replay and dispose cleanup. Gates: `tsc --noEmit` clean, `vitest` 2/2, `./scripts/check-naming.sh` clean.
+- **Typecheck fix (`tsc -b --noEmit`)**: fixed 32 strict `noUncheckedIndexedAccess` / exhaustive-switch errors caught by `tsc -b` across `session/reducer.ts` (added `WorkspaceEvent`/`UiStateEvent` cases to `eventSessionId`), `layout/model.ts`, `workspace/status.ts`, and tests (`contractE0a.test.ts`, `layout/model.test.ts`, `workspaceTreeModel.test.ts`, `status.test.ts`). Gates: `tsc -b --noEmit` clean, 5/5 vitest files (16/16), `./scripts/check-naming.sh` clean.
 
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)

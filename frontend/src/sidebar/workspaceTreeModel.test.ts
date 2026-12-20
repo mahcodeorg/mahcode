@@ -106,8 +106,8 @@ describe('buildSidebarTree (§5.2)', () => {
   it('groups by project, hides archived/external by default, and sorts smart', () => {
     const groups = buildSidebarTree(projects, workspaces, sessions, DEFAULT_UI_PREFS.sidebar);
     expect(groups).toHaveLength(1);
-    expect(groups[0].label).toBe('mahcode');
-    expect(groups[0].workspaces.map((w) => w.workspace.id)).toEqual(['w2', 'w1']);
+    expect(groups[0]!.label).toBe('mahcode');
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w2', 'w1']);
   });
 
   it('includes external and archived workspaces when prefs enable them', () => {
@@ -117,10 +117,10 @@ describe('buildSidebarTree (§5.2)', () => {
       show_archived: true,
     });
     expect(groups).toHaveLength(2);
-    expect(groups[0].label).toBe('docs');
-    expect(groups[0].workspaces.map((w) => w.workspace.id)).toEqual(['w4']);
-    expect(groups[1].label).toBe('mahcode');
-    expect(groups[1].workspaces.map((w) => w.workspace.id)).toEqual(['w2', 'w3', 'w1']);
+    expect(groups[0]!.label).toBe('docs');
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w4']);
+    expect(groups[1]!.label).toBe('mahcode');
+    expect(groups[1]!.workspaces.map((w) => w.workspace.id)).toEqual(['w2', 'w3', 'w1']);
   });
 
   it('groups by status and filters active sessions', () => {
@@ -130,8 +130,8 @@ describe('buildSidebarTree (§5.2)', () => {
       filter: 'active',
     });
     expect(groups).toHaveLength(1);
-    expect(groups[0].status).toBe('working');
-    expect(groups[0].workspaces[0].workspace.id).toBe('w2');
+    expect(groups[0]!.status).toBe('working');
+    expect(groups[0]!.workspaces[0]!.workspace.id).toBe('w2');
   });
 
   it('hides empty primary workspace when show_empty_primary is false', () => {
@@ -139,6 +139,6 @@ describe('buildSidebarTree (§5.2)', () => {
       ...DEFAULT_UI_PREFS.sidebar,
       show_empty_primary: false,
     });
-    expect(groups[0].workspaces.map((w) => w.workspace.id)).toEqual(['w2']);
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['w2']);
   });
 });
