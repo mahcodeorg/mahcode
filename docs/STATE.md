@@ -1101,3 +1101,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-20 — Workspace UI E2 P6-U1: git review routes
 - `routes_git_review.rs` (+tests): `GET /api/workspaces/{id}/git/status|diff`, `POST …/git/stage|unstage|discard` on top of `git_runner` (argv only, `--` before paths, path validation, diff `{diff, truncated}` ≤ 512 KiB, `branch` scope = merge-base(base_ref)..worktree, discard splits tracked/untracked). Registered with one `.merge` in `routes.rs`.
 - Gates: `cargo test -p mahcode-server routes_git_review` 8/8; clippy `-D warnings` clean; `check-naming` clean.
+
+## 2026-12-20 — Workspace UI E6 P4-U3: messages and timeline rows
+- User bubble (right, 80%, rounded-xl, hover strip copy/edit/time), assistant prose 13px/1.5 at 46rem, centred faint notices, `Thought for Ns ›`; new `components/session/timeline/TimelineRow.tsx` (28px row, icon/arrow slots, expandable body) used by `SubagentRow`/`AttachedSessionRow`; `OriginMessageRow` waits for `messages.origin_session_id` (P7-U2) and an edit-and-resend handler from `SessionView`.
+- Gates: vitest 121 files / 860 tests; `npm run build` ok (pre-existing esbuild CSS minify warning `-: #;` also on main); `check-naming` clean.
