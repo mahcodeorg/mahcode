@@ -9,6 +9,7 @@
 ### Spec: workspace UI (Host → Project → Workspace → Sessions) (2026-12-20)
 
 - New `docs/plans/workspace-ui.md`: spec for reorganizing the web/desktop UI around a first-class `workspaces` entity (primary / managed / external git worktrees), a sidebar grouped host → project → workspace card → session rows with rolled-up status (needs-you / working / failed / done-unread / done / idle), tabs + split panes per workspace with multi-session WebSocket `watch`, folded chat turns ("Worked for 4s"), verb-phase tool lines, worker/coordinator cards, a composer with permission modes (ask / accept-edits / full-access), `@` file mentions and queued-message cards, a git review loop (status/diff/stage/commit/push, PR + checks via `gh`, review notes sent to an agent), worktree-isolated orchestration workers, a ⌘K palette, a status bar, and a neutral greyscale token set with Geist. Includes the inventory of what already exists, the server/API changes, and delivery phases P1–P9 sliced into executor-sized units, plus a source map of the reference app.
+- Decisions (2026-12-20): default permission mode `full-access`; Tasks row deferred to P9; sessions can move between workspaces when not running; full server-side UI/layout sync (GUI is a thin client) — new §4.5 and §4.7, units P1-U7/U8.
 - Docs only; no code changed. Gates: `./scripts/check-naming.sh` clean.
 
 ### Linux `mahcode-gui`: non-blocking background image drop with immediate composer spinner (2026-12-17)

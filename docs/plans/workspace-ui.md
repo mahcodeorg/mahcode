@@ -34,8 +34,10 @@ The TUI is out of scope except where noted in §10.
    no task DAG, no peer mail graph.
 4. **Quiet transcript.** Finished turns collapse to their final answer; tool activity is a
    one-line verb + target; detail is one click away.
-5. **The server owns the truth, the client owns the layout.** Workspaces, sessions, notes
-   and git live on the daemon. Tabs/splits/collapsed state are per-device client state.
+5. **The GUI is a thin client; the daemon owns everything.** Workspaces, sessions, notes,
+   git *and* UI state (tabs, splits, collapsed groups, sidebar prefs) live on the daemon
+   and sync live to every connected device (§4.7). Clients keep only transient state
+   (hover, scroll, an in-flight drag) and a read cache for offline start.
 6. **Mobile degrades, never forks.** The same components render single-pane on phones:
    the sidebar becomes the drawer, tabs become a list, splits are disabled.
 
@@ -266,7 +268,8 @@ and stamps `sent_at`. Editing a note clears `sent_at`.
 ### 4.3 Permission modes
 
 Session-level mode, stored in `sessions.permission_mode` (TEXT, default from app setting
-`default_permission_mode`, initial `full-access` to match today's behavior).
+`default_permission_mode`, default **`full-access`** — decided 2026-12-20; matches today's
+behavior).
 
 | Mode | Label | Native loop | Claude Code engine | Codex engine |
 |---|---|---|---|---|
@@ -293,7 +296,16 @@ Split panes need several live sessions per socket.
 - Frontend `MahcodeSocket` keeps a ref-counted watch set; each pane `watch`es on mount and
   `unwatch`es on unmount (debounced 50 ms into one `watch` command).
 
-### 4.5 Files for `@` mentions
+### 4.5 Moving a session between workspaces
+
+`PATCH /api/sessions/{id} {workspace_id}` — allowed only when the session is not Running.
+Sets `workspace_id` and `working_dir` to the target workspace path. External engines key
+their conversations by cwd, so the next turn goes through the existing engine migration
+(`engine_migration.rs`, strategy `summarize`) to start a fresh engine conversation in the
+new cwd; the native loop just continues. UI: drag a session row onto another workspace
+card, or context menu "Move to workspace…". Emits `SessionMetadataChanged`.
+
+### 4.6 Files for `@` mentions
 
 ```
 GET /api/workspaces/{id}/files?q=tax&limit=50   → [{path, kind: "file"|"dir"}]
@@ -302,7 +314,31 @@ GET /api/workspaces/{id}/files?q=tax&limit=50   → [{path, kind: "file"|"dir"}]
 Fuzzy match over an ignore-aware walk (reuse `mahcode-tools` glob/grep walker; cache the
 list per workspace for 30 s; cap 200k entries).
 
-### 4.6 Orchestration in worktrees
+### 4.7 UI state sync (thin client)
+
+All durable UI state is server-side, versioned, and pushed live:
+
+```
+GET  /api/ui-state                         → { revision, prefs: SidebarPrefs & PanelPrefs, active_workspace_id }
+PUT  /api/ui-state        {base_revision, patch}
+GET  /api/workspaces/{id}/layout           → { revision, layout: WorkspaceLayout }
+PUT  /api/workspaces/{id}/layout  {base_revision, layout}
+```
+
+- Storage: `ui_state` row in `app_preferences` and a `workspace_layouts (workspace_id PK,
+  revision, layout_json, updated_at)` table.
+- Every write emits `UiStateChanged` / `WorkspaceLayoutChanged {workspace_id, revision}`
+  to all clients; others refetch (or apply the payload if under 32 KB).
+- Conflicts: last-writer-wins on the whole document with `base_revision` check; on 409 the
+  client rebases its pending op on the fresh document and retries once. Layout ops are
+  small and idempotent (open tab, close tab, split, set ratio), so rebasing is cheap.
+- Writes are debounced 300 ms client-side (ratio drags send only on drag end).
+- Per-device exceptions (not synced): window size, sidebar width on phones, the mobile
+  single-pane view of the layout — the phone renders the *same* layout but shows the
+  focused group's active tab only.
+- "Active workspace" is synced too, so picking up the phone lands where the desktop is.
+
+### 4.8 Orchestration in worktrees
 
 No new protocol; extend what exists.
 
@@ -349,7 +385,7 @@ No new protocol; extend what exists.
 ### 5.2 Sidebar
 
 Top block (fixed): **Search** pill (opens ⌘K palette, shows `⌘K` hint) · **Automations**
-row (existing view) · optional **Tasks** row (hidden until §11 Q3 is decided).
+row (existing view). A **Tasks** row (GitHub issues → workspace) is deferred to P9.
 
 Section header: "Projects" + hover actions: options menu (`SlidersHorizontal`), add project
 (`FolderPlus`), new workspace (`Plus`, ⌘N).
@@ -383,7 +419,7 @@ Workspace card (`components/sidebar/WorkspaceCard.tsx`):
 - Keyboard: ↑/↓ moves selection, Enter activates, ⌘⇧↑/↓ previous/next workspace,
   ⌘1–9 workspace by index (server tabs move to ⌘⌥1–9), Delete → two-press confirm.
 
-Options menu (client prefs, `store/sidebarPrefs.ts`, persisted in localStorage):
+Options menu (`store/sidebarPrefs.ts`, synced via `/api/ui-state`, §4.7):
 - Group by: **Project** (default) · Status · None
 - Sort: **Smart** (needs-you, then working, then done-unread, then recent) · Recent · Name · Manual
 - Show: archived, external worktrees, primary workspace when it has no sessions, model chips
@@ -408,7 +444,7 @@ type LayoutNode = { type: 'leaf'; groupId: string }
                 | { type: 'split'; dir: 'row' | 'column'; ratio: number; a: LayoutNode; b: LayoutNode }
 type WorkspaceLayout = { tabs: Record<string, Tab>; groups: Record<string, TabGroup>;
                          root: LayoutNode; activeGroupId: string }
-// persisted: localStorage key `layout:<hostId>:<workspaceId>`
+// persisted on the daemon: /api/workspaces/{id}/layout (§4.7), live-synced to all devices
 ```
 
 - Opening a workspace with no saved layout → one group with its most recent session.
@@ -527,7 +563,7 @@ Toolbar (measures itself; low-priority controls move into a `…` overflow on na
   reasoning picker · context-usage ring (from telemetry) · mic (§6.6) · round 32 px
   primary button: `ArrowUp` send / `Square` stop when running with an empty draft /
   hold ⌘: `CornerDownRight` steer.
-- `@` popover: files & folders (§4.5), plus existing skills/agents; inserts `@path`
+- `@` popover: files & folders (§4.6), plus existing skills/agents; inserts `@path`
   (quoted when it has spaces). `/` popover: existing commands.
 - **Queued messages**: while running, Enter queues; queued messages render as cards above
   the composer (`ListEnd` icon) with Steer now / Edit / Remove; ⌘Enter steers directly.
@@ -654,6 +690,9 @@ sized for one executor session (1–3 files + a sibling test file). Frontend uni
 - **U5** attention + unread: `SessionRecord.attention/unread`, `SessionAttentionChanged`,
   `POST /read`; `GET /api/host`.
 - **U6** `ws.rs`: `watch{session_ids}` multi-subscription (+tests).
+- **U7** `routes_ui_state.rs`, `db_layouts.rs` (+tests): §4.7 ui-state + layout documents,
+  revisions, events.
+- **U8** session move between workspaces (§4.5) (+tests).
 
 ### P2 — Shell, sidebar, tokens (frontend)
 - **U1** tokens + Geist + status mark components (`AgentStatusMark`, spinner).
@@ -664,7 +703,8 @@ sized for one executor session (1–3 files + a sibling test file). Frontend uni
 - **U6** `NewWorkspaceDialog.tsx` + pending card; workspace context menu.
 
 ### P3 — Tabs & split panes
-- **U1** `layout/model.ts` + reducer (+tests): open/close/move/split/ratio/MRU, persistence.
+- **U1** `layout/model.ts` + reducer (+tests): open/close/move/split/ratio/MRU; sync
+  client for `/layout` with debounce, revision rebase, live apply of remote changes.
 - **U2** `MahcodeSocket` ref-counted watch set (+tests).
 - **U3** `SessionPane` extraction from `SessionView` (prop-driven, own watch).
 - **U4** `TabStrip.tsx`, `TabGroupView.tsx`, `SplitView.tsx` with drag-to-split.
@@ -704,7 +744,7 @@ sized for one executor session (1–3 files + a sibling test file). Frontend uni
   (kept on mobile).
 
 ### P9 — Later
-Dictation, TUI grouping (§10), external-worktree import UI, automatic workspace cleanup
+Dictation, Tasks row (GitHub issues → new workspace via `gh`), TUI grouping (§10), external-worktree import UI, automatic workspace cleanup
 policy (merged / inactive N days), project icons from favicon/GitHub avatar.
 
 Milestone review (AGENTS.md §2) after P3 and after P6: tui/ui reviewer for layout,
@@ -713,17 +753,16 @@ command injection in branch names — all args passed as argv, never through a s
 
 ---
 
-## 12. Open questions
+## 12. Decisions & open questions
 
+Decided 2026-12-20:
+- **Default permission mode:** `full-access` (§4.3).
+- **Tasks row:** not important now → deferred to P9.
+- **Session ↔ workspace move:** yes, for non-running sessions (§4.5, P1-U8).
+- **Layout/UI sync:** full sync; the GUI is a thin client (§4.7, P1-U7).
+
+Open:
 1. **Permission "ask" for external engines** — depends on the P5-U1 spike.
-2. **Default permission mode** — keep `full-access` (today's behavior) or default new
-   sessions to `accept-edits`?
-3. **Tasks row** (GitHub issues/PRs as a sidebar list → "create workspace from issue") —
-   cheap with `gh`, but is it wanted in this milestone?
-4. **Session ↔ workspace move** — allow moving an idle session into another workspace
-   (changes its cwd), or keep sessions pinned to where they started?
-5. **Layout sync** — per-device only (spec) or synced via `app_preferences` so the phone
-   opens the same tabs?
 
 ---
 
