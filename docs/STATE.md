@@ -1149,3 +1149,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-21 — Workspace UI E6-W1: composer wiring
 - `SessionView.tsx` isolated block (marked `E6-W1`) passes queue/steer/remove handlers, `queuedMessages(state)`, `PermissionModePicker` (from optional session permission fields) and overflow/right toolbars to `Composer`; `reducer.ts` `remove_queued` + `queuedMessages`; `useSession` `removeQueued`/`steerQueued`.
 - Gates (after rebase on main): vitest 136 files / 916 tests; build ok; `check-naming` clean.
+
+## 2026-12-21 — Workspace UI E2 P6-U4: review notes
+- `db_migrations_review.rs` (table `review_notes`, called from `db_workspaces::migrate_workspaces`), `db_review_notes.rs` (+tests), `routes_review_notes.rs` (+tests): notes CRUD, `POST …/notes/send` (spec 4.2 format, `Line:`/`Lines:`, stamps `sent_at`; edits clear it). Registered in `routes_modules.rs`. E2 server side complete.
+- Gates: `cargo test -p mahcode-server review_notes` green, full server suite green except 2 pre-existing `db_workspaces_tests` failures on main (`no such table: messages`, reported in mailbox #28); clippy clean; `check-naming` clean.
