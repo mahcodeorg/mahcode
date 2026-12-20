@@ -1097,3 +1097,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-20 — Workspace UI E6 P4-U2: tool lines
 - `components/session/tools/toolLineLabel.ts` (+tests): phase-aware verbs (Reading/Read/Couldn't read …), targets (short paths, first command line, URL host+path), icon keys for native, external-engine and MCP tools; `runSentence` ("Read 2 files, edited 1 file", live "Reading 1 file…"). `QuietToolRow` restyled to `[icon] Verb target ›`, `QuietToolGroup` header = run sentence.
 - Gates: vitest 114 files / 831 tests; build ok; `check-naming` clean.
+
+## 2026-12-20 — Workspace UI E2 P6-U1: git review routes
+- `routes_git_review.rs` (+tests): `GET /api/workspaces/{id}/git/status|diff`, `POST …/git/stage|unstage|discard` on top of `git_runner` (argv only, `--` before paths, path validation, diff `{diff, truncated}` ≤ 512 KiB, `branch` scope = merge-base(base_ref)..worktree, discard splits tracked/untracked). Registered with one `.merge` in `routes.rs`.
+- Gates: `cargo test -p mahcode-server routes_git_review` 8/8; clippy `-D warnings` clean; `check-naming` clean.
