@@ -5,6 +5,7 @@ import { splitAttachments } from '../../lib/attachments';
 import { formatDuration } from '../../lib/format';
 import type { ActivitySource } from '../../session/activity';
 import type { AssistantItem, NoticeItem, RetryNotice, TranscriptItem } from '../../session/state';
+import { projectTurns } from '../../session/turns';
 import { Spinner } from '../ui/primitives';
 import { CopyButton } from '../ui/CopyButton';
 import { ActivityLine } from './ActivityLine';
@@ -13,6 +14,7 @@ import { TranscriptSessionContext } from './ImagePreviews';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCard } from './ToolCard';
+import { TurnHeader } from './TurnHeader';
 import { groupToolCards, QuietToolGroup } from './tools/QuietToolGroup';
 import { MahcodeLogo } from '../ui/MahcodeLogo';
 
@@ -56,6 +58,20 @@ export function Transcript({
   const prevFirstKeyRef = useRef<string | null>(null);
   const prevScrollRef = useRef<{ scrollHeight: number; scrollTop: number }>({ scrollHeight: 0, scrollTop: 0 });
   const scrollbarWidthRef = useRef(0);
+  const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setExpandedTurns({});
+  }, [sessionId]);
+
+  const toggleTurn = (id: string) => {
+    setExpandedTurns((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const turns = useMemo(
+    () => projectTurns(items, { running, turnStartedAt: activity?.turnStartedAt ?? null }),
+    [items, running, activity?.turnStartedAt],
+  );
 
   const onLoadMoreRef = useRef(onLoadMore);
   onLoadMoreRef.current = onLoadMore;
@@ -159,9 +175,32 @@ export function Transcript({
             </div>
           )}
           <div className="space-y-5">
-            {items.map((item) => (
-              <Row key={item.key} item={item} />
-            ))}
+            {turns.map((turn) => {
+              const isRunning = turn.status === 'running';
+              const expanded = isRunning || Boolean(expandedTurns[turn.id]);
+              const showHeader =
+                isRunning ||
+                turn.status === 'failed' ||
+                turn.status === 'interrupted' ||
+                turn.items.length > 0;
+              return (
+                <div key={turn.id} data-turn-id={turn.id} data-turn-status={turn.status} className="space-y-5">
+                  {turn.userItem && <Row item={turn.userItem} />}
+                  {showHeader && (
+                    <TurnHeader
+                      status={turn.status}
+                      startedAt={turn.startedAt}
+                      durationMs={turn.durationMs}
+                      expanded={expanded}
+                      canToggle={!isRunning && turn.items.length > 0}
+                      onToggle={() => toggleTurn(turn.id)}
+                    />
+                  )}
+                  {expanded && turn.items.map((item) => <Row key={item.key} item={item} />)}
+                  {turn.finalAssistantItem && <Row item={turn.finalAssistantItem} />}
+                </div>
+              );
+            })}
           </div>
           {retry && <RetryRow retry={retry} />}
           {activity && <ActivityLine source={activity} running={running} />}

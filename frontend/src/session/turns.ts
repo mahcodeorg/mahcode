@@ -1,0 +1,213 @@
+// Pure projection from flat transcript items to logical turns.
+//
+// Mapped reducer/hydration signals (from `session/reducer.ts` and `session/hydrate.ts`):
+// - `running`: `options.running` (set by `local_send`, `dequeue`, `question_answered`,
+//   `local_compact`, `session_status_changed('running')`, `provider_retry`, and
+//   `hydrateSession` when `session.status === 'running'`), any `AssistantItem.streaming`,
+//   or any `ToolCard` with `completed === false`.
+// - `failed`: any `NoticeItem` with `tone === 'error'` (emitted by `error_occurred` or
+//   `local_notice`), or a turn with no `finalAssistantItem` whose last `ToolCard` has
+//   `isError === true`.
+// - `interrupted`: any `ToolCard` with `interrupted === true` (set by `finalizeAssistant`
+//   on turn end/abort or `hydrateSession` when `result == null && !is_error`) when the turn
+//   did not end with a subsequent non-interrupted `finalAssistantItem`.
+// - `completed`: any other finished turn.
+
+import type { AssistantItem, ToolCard, TranscriptItem, UserItem } from './state';
+
+export type TurnStatus = 'running' | 'completed' | 'interrupted' | 'failed';
+
+export interface Turn {
+  id: string;
+  userItem: UserItem | null;
+  /** Everything between `userItem` and `finalAssistantItem` (folded when finished). */
+  items: TranscriptItem[];
+  /** Last assistant text in the turn, shown unfolded. */
+  finalAssistantItem: AssistantItem | null;
+  status: TurnStatus;
+  startedAt: number | null;
+  endedAt: number | null;
+  durationMs: number | null;
+}
+
+export interface ProjectTurnsOptions {
+  running?: boolean;
+  turnStartedAt?: number | null;
+  now?: number;
+}
+
+/** Format a duration in milliseconds as `4s`, `1m 12s`, or `1h 3m 5s`. */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(Number.isFinite(ms) ? ms / 1000 : 0));
+  if (total < 60) return `${total}s`;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m < 60) return `${m}m ${s}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m ${s}s`;
+}
+
+interface RawTurn {
+  userItem: UserItem | null;
+  rawItems: TranscriptItem[];
+}
+
+function groupRawTurns(items: TranscriptItem[]): RawTurn[] {
+  const groups: RawTurn[] = [];
+  let current: RawTurn | null = null;
+
+  for (const item of items) {
+    if (item.kind === 'user') {
+      if (current) groups.push(current);
+      current = { userItem: item, rawItems: [] };
+    } else {
+      if (!current) current = { userItem: null, rawItems: [] };
+      current.rawItems.push(item);
+    }
+  }
+  if (current) groups.push(current);
+  return groups;
+}
+
+function collectTools(items: TranscriptItem[]): ToolCard[] {
+  const tools: ToolCard[] = [];
+  for (const item of items) {
+    if (item.kind === 'assistant') {
+      tools.push(...item.tools);
+    }
+  }
+  return tools;
+}
+
+function extractFinalAssistant(rawItems: TranscriptItem[]): {
+  items: TranscriptItem[];
+  finalAssistantItem: AssistantItem | null;
+} {
+  const last = rawItems[rawItems.length - 1];
+  if (last?.kind === 'assistant' && last.content.trim().length > 0) {
+    if (last.tools.length === 0 && !last.thinking) {
+      return {
+        items: rawItems.slice(0, -1),
+        finalAssistantItem: last,
+      };
+    }
+    return {
+      items: [...rawItems.slice(0, -1), { ...last, content: '' }],
+      finalAssistantItem: { ...last, thinking: null, tools: [] },
+    };
+  }
+  return { items: rawItems, finalAssistantItem: null };
+}
+
+function firstStartTimestamp(
+  rawItems: TranscriptItem[],
+  tools: ToolCard[],
+): number | null {
+  for (const item of rawItems) {
+    if (item.kind === 'assistant' && item.startedAt !== null) {
+      return item.startedAt;
+    }
+  }
+  for (const tool of tools) {
+    if (tool.startedAt !== undefined) return tool.startedAt;
+    if (tool.child?.startedAt !== undefined) return tool.child.startedAt;
+  }
+  return null;
+}
+
+function lastEndTimestamp(rawItems: TranscriptItem[]): number | null {
+  for (let i = rawItems.length - 1; i >= 0; i -= 1) {
+    const item = rawItems[i];
+    if (item?.kind === 'assistant' && item.startedAt !== null && item.durationMs !== null) {
+      return item.startedAt + item.durationMs;
+    }
+  }
+  return null;
+}
+
+function sumAssistantDurations(rawItems: TranscriptItem[]): number | null {
+  let total = 0;
+  let hasDuration = false;
+  for (const item of rawItems) {
+    if (item.kind === 'assistant' && item.durationMs !== null) {
+      total += item.durationMs;
+      hasDuration = true;
+    }
+  }
+  return hasDuration ? total : null;
+}
+
+export function projectTurns(
+  transcriptItems: TranscriptItem[],
+  options: ProjectTurnsOptions = {},
+): Turn[] {
+  const now = options.now ?? Date.now();
+  const groups = groupRawTurns(transcriptItems);
+
+  return groups.map((group, idx) => {
+    const isLast = idx === groups.length - 1;
+    const isQueuedOnly = group.userItem?.delivery === 'queued' && group.rawItems.length === 0;
+    const tools = collectTools(group.rawItems);
+
+    const hasStreamingAssistant = group.rawItems.some(
+      (item) => item.kind === 'assistant' && item.streaming,
+    );
+    const hasIncompleteTool = tools.some((tool) => !tool.completed);
+    const isRunning =
+      !isQueuedOnly &&
+      (hasStreamingAssistant || hasIncompleteTool || (isLast && Boolean(options.running)));
+
+    const { items, finalAssistantItem } = extractFinalAssistant(group.rawItems);
+
+    const hasErrorNotice = group.rawItems.some(
+      (item) => item.kind === 'notice' && item.tone === 'error',
+    );
+    const lastTool = tools[tools.length - 1];
+    const endedOnFailedTool = !finalAssistantItem && Boolean(lastTool?.isError);
+    const hasInterruptedTool = tools.some((tool) => tool.interrupted === true);
+    const lastItem = group.rawItems[group.rawItems.length - 1];
+    const lastItemInterrupted =
+      lastItem?.kind === 'assistant' && lastItem.tools.some((tool) => tool.interrupted === true);
+
+    let status: TurnStatus;
+    if (isRunning) {
+      status = 'running';
+    } else if (hasErrorNotice || endedOnFailedTool) {
+      status = 'failed';
+    } else if (hasInterruptedTool && (!finalAssistantItem || lastItemInterrupted)) {
+      status = 'interrupted';
+    } else {
+      status = 'completed';
+    }
+
+    const firstStart = firstStartTimestamp(group.rawItems, tools);
+    const startedAt = isRunning
+      ? (options.turnStartedAt ?? firstStart)
+      : firstStart;
+    const endedAt = isRunning ? null : lastEndTimestamp(group.rawItems);
+
+    let durationMs: number | null;
+    if (isRunning) {
+      durationMs = startedAt !== null ? Math.max(0, now - startedAt) : null;
+    } else if (startedAt !== null && endedAt !== null) {
+      durationMs = Math.max(0, endedAt - startedAt);
+    } else {
+      durationMs = sumAssistantDurations(group.rawItems);
+    }
+
+    const id = group.userItem
+      ? group.userItem.key
+      : (group.rawItems[0]?.key ?? `turn-${idx}`);
+
+    return {
+      id,
+      userItem: group.userItem,
+      items,
+      finalAssistantItem,
+      status,
+      startedAt,
+      endedAt,
+      durationMs,
+    };
+  });
+}

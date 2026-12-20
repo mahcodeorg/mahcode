@@ -70,41 +70,47 @@ describe('Transcript copy buttons', () => {
 });
 
 describe('Transcript tool grouping', () => {
-  it('groups consecutive quiet tools into QuietToolGroup while keeping diff cards standalone', () => {
+  const toolTurnItem = {
+    kind: 'assistant' as const,
+    key: 'a1',
+    messageId: 'm1',
+    startedAt: 1000,
+    thinking: '',
+    thinkingDone: true,
+    content: 'Checking files',
+    tools: [
+      { callId: 'r1', name: 'read', args: { path: 'a.ts' }, output: 'ok', isError: false, completed: true },
+      { callId: 'g1', name: 'glob', args: { pattern: '*.ts' }, output: 'a.ts', isError: false, completed: true },
+      {
+        callId: 'e1',
+        name: 'edit',
+        args: { path: 'a.ts', old_string: 'a', new_string: 'b' },
+        output: 'ok',
+        isError: false,
+        completed: true,
+      },
+    ],
+    durationMs: 500,
+    streaming: false,
+  };
+
+  it('groups consecutive quiet tools into QuietToolGroup while keeping diff cards standalone in a running turn', () => {
     const html = renderToStaticMarkup(
-      <Transcript
-        items={[
-          {
-            kind: 'assistant',
-            key: 'a1',
-            messageId: 'm1',
-            startedAt: 1000,
-            thinking: '',
-            thinkingDone: true,
-            content: 'Checking files',
-            tools: [
-              { callId: 'r1', name: 'read', args: { path: 'a.ts' }, output: 'ok', isError: false, completed: true },
-              { callId: 'g1', name: 'glob', args: { pattern: '*.ts' }, output: 'a.ts', isError: false, completed: true },
-              {
-                callId: 'e1',
-                name: 'edit',
-                args: { path: 'a.ts', old_string: 'a', new_string: 'b' },
-                output: 'ok',
-                isError: false,
-                completed: true,
-              },
-            ],
-            durationMs: 500,
-            streaming: false,
-          },
-        ]}
-        running={false}
-        retry={null}
-        loaded
-      />,
+      <Transcript items={[toolTurnItem]} running retry={null} loaded />,
     );
     expect(html).toContain('quiet-tool-group');
     expect(html).toContain('Executed 2 steps');
     expect(html).toContain('data-call-id="e1"');
+  });
+
+  it('folds tools behind TurnHeader when finished while keeping final assistant text visible', () => {
+    const html = renderToStaticMarkup(
+      <Transcript items={[toolTurnItem]} running={false} retry={null} loaded />,
+    );
+    expect(html).toContain('data-testid="turn-header"');
+    expect(html).toContain('Worked for 0s');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Checking files');
+    expect(html).not.toContain('quiet-tool-group');
   });
 });
