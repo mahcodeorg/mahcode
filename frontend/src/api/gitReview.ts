@@ -55,6 +55,13 @@ export interface GitCommitRequest {
   amend?: boolean;
 }
 
+/** `POST /api/workspaces/{id}/git/commit` response. */
+export interface GitCommitResponse {
+  /** Short commit SHA (`git rev-parse --short HEAD`). */
+  commit: string;
+  status: GitStatus;
+}
+
 /** `POST /api/workspaces/{id}/git/commit-message` */
 export interface GitCommitMessageResponse {
   message: string;
@@ -156,6 +163,7 @@ export type GitReviewErrorCode =
   | 'gh_missing'          // HTTP 412
   | 'invalid_path'        // HTTP 422
   | 'invalid_branch'      // HTTP 422
+  | 'invalid_message'     // HTTP 422
   | 'git_failed';         // HTTP 500 (git exited non-zero; `message` carries the stderr tail)
 
 export interface GitReviewErrorBody {

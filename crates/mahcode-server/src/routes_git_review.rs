@@ -69,7 +69,7 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn new(status: StatusCode, code: &'static str, message: Option<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, code: &'static str, message: Option<String>) -> Self {
         Self {
             status,
             code,
@@ -122,7 +122,10 @@ impl From<GitError> for ApiError {
     }
 }
 
-fn load_workspace(state: &AppState, workspace_id: &str) -> Result<WorkspaceRecord, ApiError> {
+pub(crate) fn load_workspace(
+    state: &AppState,
+    workspace_id: &str,
+) -> Result<WorkspaceRecord, ApiError> {
     match state.db.get_workspace(workspace_id) {
         Ok(Some(ws)) => Ok(ws),
         Ok(None) => Err(ApiError::new(
@@ -153,7 +156,7 @@ fn validate_paths(paths: &[String]) -> Result<Vec<&str>, ApiError> {
     Ok(validated)
 }
 
-async fn fetch_status(repo: &std::path::Path) -> Result<GitStatusResponse, ApiError> {
+pub(crate) async fn fetch_status(repo: &std::path::Path) -> Result<GitStatusResponse, ApiError> {
     let raw = git_status(repo).await?;
     let files = raw
         .files

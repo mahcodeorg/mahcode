@@ -139,6 +139,9 @@ pub mod routes_git;
 pub mod routes_git_review;
 #[cfg(test)]
 mod routes_git_review_tests;
+pub mod routes_git_commit;
+#[cfg(test)]
+mod routes_git_commit_tests;
 pub mod git_runner;
 #[cfg(test)]
 mod git_runner_tests;

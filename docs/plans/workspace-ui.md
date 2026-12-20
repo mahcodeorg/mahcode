@@ -222,7 +222,7 @@ creation (keeps the composer `BranchPicker` working).
 GET  /api/workspaces/{id}/git/status            porcelain v2 → files[{path, x, y, renamed_from?}], branch, ahead, behind
 GET  /api/workspaces/{id}/git/diff?path=&scope=unstaged|staged|branch   → {diff, truncated} (branch = merge-base(base_ref)..worktree; capped at 512 KiB)
 POST /api/workspaces/{id}/git/stage     {paths[]}     /unstage {paths[]}   /discard {paths[]} (confirm in UI)
-POST /api/workspaces/{id}/git/commit    {message, amend?: bool}
+POST /api/workspaces/{id}/git/commit    {message, amend?: bool}   → {commit, status}
 POST /api/workspaces/{id}/git/commit-message   → {message}   (drafts from staged diff, ≤200 KB, cheap model)
 POST /api/workspaces/{id}/git/push      {set_upstream: bool}
 GET  /api/workspaces/{id}/git/pr                → {number, url, state, checks_summary} | null   (gh pr view --json)
@@ -239,7 +239,7 @@ POST /api/workspaces/{id}/git/checks/fix {session_id?} → sends a prompt with t
 - Error responses use `{"error": "<code>"}`: `404` (`workspace_not_found` /
   `note_not_found`), `409` (`nothing_staged` on commit), `412` (`gh_missing` when `gh`
   is missing on the host; UI shows an install hint), `422` (`invalid_path` /
-  `invalid_branch`), `500` (`git_failed`; `message` carries the stderr tail).
+  `invalid_branch` / `invalid_message`), `500` (`git_failed`; `message` carries the stderr tail).
 - Drafting uses the handoff/summary model already configured (`/api/handoff/model`), not
   the session's model.
 
