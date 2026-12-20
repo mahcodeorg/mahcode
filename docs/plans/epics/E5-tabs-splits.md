@@ -13,7 +13,7 @@ Spec: [`../workspace-ui.md`](../workspace-ui.md) · Rules: [`../workspace-ui-epi
 ## Units
 
 - [x] **P3-U1** `layout/model.ts` + reducer (+tests): open/close/move/split/ratio/MRU; sync client for `/layout` with debounce, revision rebase, live apply of remote changes.
-- [ ] **P3-U2** `MahcodeSocket` ref-counted watch set (+tests).
+- [x] **P3-U2** `MahcodeSocket` ref-counted watch set (+tests).
 - [ ] **P3-U3** `SessionPane` extraction from `SessionView` (prop-driven, own watch).
 - [ ] **P3-U4** `TabStrip.tsx`, `TabGroupView.tsx`, `SplitView.tsx` with drag-to-split.
 - [ ] **P3-U5** `lib/keymap.ts` + shortcuts §8; mobile single-pane fallback.

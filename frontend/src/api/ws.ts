@@ -15,6 +15,7 @@ import type { ClientCommand, ServerMessage } from './types';
 import { ApiClient } from './http';
 import { authKey, getAuthState } from '../store/authState';
 import { DirectTransport, SOCKET_OPEN, type Transport, type VirtualSocket } from './transport';
+import { WatchSet } from './watchSet';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
 
@@ -46,6 +47,9 @@ export class MahcodeSocket {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private subscription: string | null | undefined = undefined;
+  private readonly watchSet = new WatchSet((sessionIds) => {
+    this.rawSend({ command: 'watch', session_ids: sessionIds });
+  });
   private readonly messageListeners = new Set<MessageListener>();
   private readonly stateListeners = new Set<StateListener>();
   private probing = false;
@@ -83,7 +87,9 @@ export class MahcodeSocket {
       if (this.ws !== socket) return;
       this.attempt = 0;
       this.setState('open');
-      if (this.subscription !== undefined) {
+      if (this.watchSet.hasActive) {
+        this.rawSend({ command: 'watch', session_ids: this.watchSet.snapshot() });
+      } else if (this.subscription !== undefined) {
         this.rawSend({ command: 'subscribe', session_id: this.subscription });
       }
       this.pingTimer = setInterval(() => this.rawSend({ command: 'ping' }), PING_INTERVAL_MS);
@@ -112,6 +118,14 @@ export class MahcodeSocket {
   subscribe(sessionId: string | null): void {
     this.subscription = sessionId;
     this.rawSend({ command: 'subscribe', session_id: sessionId });
+  }
+
+  /**
+   * Add a ref-counted watch for `sessionId` (debounced into one `watch` command
+   * and persisted across reconnects). Returns an idempotent unwatch disposer.
+   */
+  watch(sessionId: string): () => void {
+    return this.watchSet.add(sessionId);
   }
 
   /** Send a command; returns false when the socket is not open. */
@@ -144,6 +158,7 @@ export class MahcodeSocket {
   dispose(): void {
     this.disposed = true;
     this.clearRetry();
+    this.watchSet.dispose();
     const socket = this.ws;
     this.teardown();
     if (socket) {
@@ -185,6 +200,7 @@ export class MahcodeSocket {
     const state = getAuthState(this.authKey);
     if (state.kind === 'ok') return false;
     this.clearRetry();
+    this.watchSet.dispose();
     if (this.state !== 'closed') this.setState('closed');
     if (state.kind === 'throttled') {
       this.retryTimer = setTimeout(() => {
