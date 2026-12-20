@@ -6,6 +6,11 @@
 
 ---
 
+### Spec: workspace UI (Host → Project → Workspace → Sessions) (2026-12-20)
+
+- New `docs/plans/workspace-ui.md`: spec for reorganizing the web/desktop UI around a first-class `workspaces` entity (primary / managed / external git worktrees), a sidebar grouped host → project → workspace card → session rows with rolled-up status (needs-you / working / failed / done-unread / done / idle), tabs + split panes per workspace with multi-session WebSocket `watch`, folded chat turns ("Worked for 4s"), verb-phase tool lines, worker/coordinator cards, a composer with permission modes (ask / accept-edits / full-access), `@` file mentions and queued-message cards, a git review loop (status/diff/stage/commit/push, PR + checks via `gh`, review notes sent to an agent), worktree-isolated orchestration workers, a ⌘K palette, a status bar, and a neutral greyscale token set with Geist. Includes the inventory of what already exists, the server/API changes, and delivery phases P1–P9 sliced into executor-sized units, plus a source map of the reference app.
+- Docs only; no code changed. Gates: `./scripts/check-naming.sh` clean.
+
 ### Linux `mahcode-gui`: non-blocking background image drop with immediate composer spinner (2026-12-17)
 
 - `linux/src/drop.rs` (`drop_tests.rs`): offloaded file reading, base64 encoding, and JS payload assembly off the GTK main thread onto a background worker thread (`std::thread::spawn` + `glib::MainContext::default().invoke` via a thread-local weak-ref table). On `drag-drop` (or pending `drag-data-received`), `mahcode-gui` now finishes the GTK/Wayland drag immediately and dispatches a tiny `mahcode:drop-pending` event (`{id, count}`) so the UI shows spinner placeholder tile(s) right away without freezing; when the background load finishes, it dispatches the synthetic `drop` `DragEvent` and settles the pending slot in a `finally` block (with direct quoting for pure-ASCII base64, a 500ms timeout disarm for non-image drops, and optional `MAHCODE_DROP_DEBUG=1` timing logs).
