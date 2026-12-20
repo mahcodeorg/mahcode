@@ -65,6 +65,12 @@ pub mod db_layouts;
 mod db_layouts_tests;
 pub mod routes_ui_state;
 pub mod routes_modules;
+pub mod workspace_create;
+pub mod workspace_remove;
+#[cfg(test)]
+#[path = "workspace_lifecycle_tests.rs"]
+mod workspace_lifecycle_tests;
+pub mod routes_workspaces;
 pub mod routes_host;
 #[cfg(test)]
 #[path = "routes_host_tests.rs"]

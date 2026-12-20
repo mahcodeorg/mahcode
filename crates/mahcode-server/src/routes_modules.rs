@@ -14,6 +14,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::routes_migration::router())
         .merge(crate::routes_ui_state::router())
         .merge(crate::routes_host::router())
+        .merge(crate::routes_workspaces::router())
         .merge(crate::routes_relay::relay_routes())
         .merge(crate::routes_automations::automation_routes())
         .merge(crate::routes_memory::memory_routes())
