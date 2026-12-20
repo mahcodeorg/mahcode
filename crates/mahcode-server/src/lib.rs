@@ -64,6 +64,10 @@ pub mod db_layouts;
 #[path = "db_layouts_tests.rs"]
 mod db_layouts_tests;
 pub mod routes_ui_state;
+pub mod routes_host;
+#[cfg(test)]
+#[path = "routes_host_tests.rs"]
+mod routes_host_tests;
 #[path = "db_recovery.rs"]
 mod db_recovery;
 pub mod dispatch;
