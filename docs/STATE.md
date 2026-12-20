@@ -59,11 +59,13 @@
 - **P3-U2** (`frontend/src/api/watchSet.ts`, `watchSet.test.ts`, `frontend/src/api/ws.ts`): added ref-counted, debounced `WatchSet` (50 ms batching, capped at `WATCH_MAX_SESSIONS = 8`, idempotent disposers) and wired `MahcodeSocket.watch(sessionId)` with reconnect replay and dispose cleanup. Gates: `tsc --noEmit` clean, `vitest` 2/2, `./scripts/check-naming.sh` clean.
 - **Typecheck fix (`tsc -b --noEmit`)**: fixed 32 strict `noUncheckedIndexedAccess` / exhaustive-switch errors caught by `tsc -b` across `session/reducer.ts` (added `WorkspaceEvent`/`UiStateEvent` cases to `eventSessionId`), `layout/model.ts`, `workspace/status.ts`, and tests (`contractE0a.test.ts`, `layout/model.test.ts`, `workspaceTreeModel.test.ts`, `status.test.ts`). Gates: `tsc -b --noEmit` clean, 5/5 vitest files (16/16), `./scripts/check-naming.sh` clean.
 - **P3-U4 (`TabStrip` & `SplitView`)** (`frontend/src/components/tabs/TabStrip.tsx`, `SplitView.tsx`, `TabStrip.test.tsx`): status-badged tab strip (middle-click/button close, `+` button, drag-to-reorder) and recursive binary `SplitView` with 4 px ratio drag handle firing only on drag end (§4.7, §5.3). Gates: `tsc -b --noEmit` clean, `vitest` 2/2, `check-naming.sh` clean.
+- **P3-U4 (`TabGroupView`)** (via Gemini Helium (Medium) subagent): added `frontend/src/components/tabs/TabGroupView.tsx` (+ `TabGroupView.test.tsx`) pairing `TabStrip` with active tab rendering, empty-group placeholder, focus ring, and `isMobileSinglePane(widthPx)` (`< 900`). Gates: `tsc -b --noEmit` clean, `vitest` 4/4, `check-naming.sh` clean.
 - **P3-U5 (`keymap.ts`)** (`frontend/src/lib/keymap.ts`, `keymap.test.ts`): cross-platform Cmd/Ctrl workspace shortcut matcher (§8). Gates: `tsc -b --noEmit` clean, `vitest` 2/2, `check-naming.sh` clean.
 
 ### Workspace UI — E8 (nchanged-agent)
 
 - **`CommandPalette`** (`frontend/src/components/palette/CommandPalette.tsx`, `CommandPalette.test.tsx`): zero-dependency fuzzy matcher, sectioned ⌘K modal (Workspaces / Sessions / Projects / Actions), `>` prefix for actions only, Cmd/Ctrl+Enter split support (§5.4). Gates: `tsc -b --noEmit` clean, `vitest` 3/3, `check-naming.sh` clean.
+- **`multiHost.ts`** (via Gemini Helium (Medium) subagent): added `frontend/src/sidebar/multiHost.ts` (+ `multiHost.test.ts`) with `formatHostLabel` (loopback → `Local <Platform>`, remote → configured name + muted hostname detail), `shouldShowHostHeaders` (`>= 2`), and `filterHosts` (§3.1, §5.2). Gates: `tsc -b --noEmit` clean, `vitest` 4/4, `check-naming.sh` clean.
 
 
 ### Claude Code: interrupt only waits; stdin stays open while background tasks run (2026-12-13)
