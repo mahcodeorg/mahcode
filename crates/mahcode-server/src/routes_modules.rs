@@ -11,6 +11,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::routes_git::router())
         .merge(crate::routes_git_review::router())
         .merge(crate::routes_git_commit::router())
+        .merge(crate::routes_git_pr::router())
         .merge(crate::routes_migration::router())
         .merge(crate::routes_ui_state::router())
         .merge(crate::routes_host::router())

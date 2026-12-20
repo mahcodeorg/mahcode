@@ -161,6 +161,7 @@ export type GitReviewErrorCode =
   | 'note_not_found'      // HTTP 404
   | 'nothing_staged'      // HTTP 409
   | 'gh_missing'          // HTTP 412
+  | 'gh_unauthenticated'  // HTTP 412
   | 'invalid_path'        // HTTP 422
   | 'invalid_branch'      // HTTP 422
   | 'invalid_message'     // HTTP 422

@@ -238,7 +238,7 @@ POST /api/workspaces/{id}/git/checks/fix {session_id?} → sends a prompt with t
   segments, no leading `/` / absolute paths).
 - Error responses use `{"error": "<code>"}`: `404` (`workspace_not_found` /
   `note_not_found`), `409` (`nothing_staged` on commit), `412` (`gh_missing` when `gh`
-  is missing on the host; UI shows an install hint), `422` (`invalid_path` /
+  is missing on the host; `gh_unauthenticated` when `gh` is not logged in), `422` (`invalid_path` /
   `invalid_branch` / `invalid_message`), `500` (`git_failed`; `message` carries the stderr tail).
 - Drafting uses the handoff/summary model already configured (`/api/handoff/model`), not
   the session's model.
