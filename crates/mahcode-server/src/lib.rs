@@ -74,6 +74,10 @@ mod db_message_origin_tests;
 pub mod routes_ui_state;
 pub mod routes_modules;
 pub mod workspace_create;
+pub mod workspace_discovery;
+#[cfg(test)]
+#[path = "workspace_discovery_tests.rs"]
+mod workspace_discovery_tests;
 pub mod workspace_remove;
 #[cfg(test)]
 #[path = "workspace_lifecycle_tests.rs"]
