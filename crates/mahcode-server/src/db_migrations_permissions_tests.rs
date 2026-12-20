@@ -131,6 +131,7 @@ fn supported_permission_modes_by_engine() {
         workspace_id: None,
         last_read_at: None,
         unread: false,
+        attention: None,
     };
 
     let mut native = base.clone();

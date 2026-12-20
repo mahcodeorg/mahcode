@@ -80,6 +80,9 @@ pub struct SessionRecord {
     /// Derived unread flag: `status_changed_at > last_read_at` for terminal/idle statuses.
     #[serde(default)]
     pub unread: bool,
+    /// Dynamically derived attention state at API boundaries (not persisted in SQLite).
+    #[serde(default)]
+    pub attention: Option<crate::session_attention::SessionAttention>,
 }
 
 fn parse_optional_rfc3339(raw: Option<String>) -> Option<DateTime<Utc>> {
@@ -160,5 +163,6 @@ pub(super) fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         workspace_id: row.get(25)?,
         last_read_at,
         unread,
+        attention: None,
     })
 }

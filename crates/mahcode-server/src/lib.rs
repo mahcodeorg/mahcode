@@ -121,6 +121,10 @@ pub mod antigravity_followup;
 pub mod claude_quota;
 pub mod claude_tasks;
 mod claude_wait;
+pub mod session_attention;
+#[cfg(test)]
+#[path = "session_attention_tests.rs"]
+mod session_attention_tests;
 pub mod session_titler;
 mod dispatch_provider;
 pub mod error;

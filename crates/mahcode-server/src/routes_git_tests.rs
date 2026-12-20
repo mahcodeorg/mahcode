@@ -74,6 +74,7 @@ fn resolve_session_workspace_prefers_working_dir() {
         workspace_id: None,
         last_read_at: None,
         unread: false,
+        attention: None,
     };
     assert_eq!(
         resolve_session_workspace(&project, &session),

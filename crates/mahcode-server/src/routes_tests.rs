@@ -835,6 +835,7 @@ fn _record_type_guard() {
         workspace_id: None,
         last_read_at: None,
         unread: false,
+        attention: None,
     };
     let _: HealthResponse = HealthResponse {
         status: String::new(),

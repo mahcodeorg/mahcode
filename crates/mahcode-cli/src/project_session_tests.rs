@@ -30,6 +30,10 @@ fn session(project: &str, parent: Option<SessionId>, minutes_ago: i64) -> Sessio
         migration_summary_model: None,
         owner_session_id: None,
         permission_mode: None,
+        workspace_id: None,
+        last_read_at: None,
+        unread: false,
+        attention: None,
     }
 }
 
