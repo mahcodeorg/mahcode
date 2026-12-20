@@ -59,6 +59,10 @@ pub mod db_workspaces;
 #[cfg(test)]
 #[path = "db_workspaces_tests.rs"]
 mod db_workspaces_tests;
+pub mod db_migrations_review;
+pub mod db_review_notes;
+#[cfg(test)]
+mod db_review_notes_tests;
 pub mod db_migrations_permissions;
 #[cfg(test)]
 #[path = "db_migrations_permissions_tests.rs"]
@@ -174,6 +178,9 @@ pub mod gh_runner;
 pub mod routes_git_pr;
 #[cfg(test)]
 mod routes_git_pr_tests;
+pub mod routes_review_notes;
+#[cfg(test)]
+mod routes_review_notes_tests;
 pub mod git_runner;
 #[cfg(test)]
 mod git_runner_tests;
