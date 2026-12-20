@@ -1109,3 +1109,7 @@ non-empty content. Not yet fixed.
 ## 2026-12-20 — Workspace UI E2 P6-U2: commit, message draft, push
 - `routes_git_commit.rs` (+tests): `POST …/git/commit {message, amend?}` → `{commit, status}` (`-c core.editor=true`, hooks kept; 422 `invalid_message`, 409 `nothing_staged`), `POST …/git/commit-message` drafts from `git diff --cached` (≤200 KiB) with the configured summary model, `POST …/git/push {set_upstream}` (120 s, `-u origin <branch>`, 422 on detached HEAD). TS contract: `GitCommitResponse`, `invalid_message`.
 - Gates: `cargo test -p mahcode-server routes_git` 16/16; clippy clean; frontend `tsc -b` + `vitest src/api` 41/41; `check-naming` clean.
+
+## 2026-12-20 — Workspace UI E6 P5-U3 + P5-U5: composer
+- Composer card per §6.5 (46rem, rounded-xl, 48px→12 lines, new placeholder, 32px round send/stop), ResizeObserver toolbar with `…` overflow under 460px; `PermissionModePicker.tsx` (only `permission_modes` of the session, `Default (…)` for inherit, hidden on older daemons) + `api/permissionsHttp.ts`; `QueuedMessages.tsx` cards (Steer now / Edit / Remove), Enter queues and ⌘Enter steers when `onQueue`/`onSteer` are given.
+- Not wired from `SessionView` yet (E6-W1, after SessionPane extraction). Gates: vitest 122 files / 866 tests; build ok; `tsc -b` clean; `check-naming` clean.
