@@ -69,8 +69,9 @@ Operate with full autonomy:
 ## 2. The Manager Role & Execution Agents
 
 - **Coding Execution Depends on the Host Environment:**
-  - **Running in Antigravity:** Use Antigravity's **own native** flow — native subagents / direct execution. Do **not** route coding work through `mahcode` sessions.
-  - **Running in Claude Code:** Do **not** code with Claude Code's own subagents. Instead, spawn a **`mahcode` session running the Antigravity Hydrogen model on medium** (`antigravity/gemini-4-hydrogen-medium`, via the `local-mahcode` MCP `create_session` / `send_message` tools) and hand it the work unit. Always create it with `ttl_seconds: 3600` so the session self-destructs after an hour of inactivity. Claude Code stays the manager: it plans, reviews the resulting diff, and runs the gates.
+  - **Default Coding Executor:** Unless a maintainer has explicitly configured a different coding model globally or in their session instructions (for example, using Claude Sonnet for coding), delegate coding tasks to a **separate subagent using Gemini Helium (Medium)**. The manager stays focused on planning, reviewing the resulting diff, and verifying the gates.
+  - **Running in Antigravity:** Use Antigravity's **own native** flow — invoke a separate native subagent with `Model: "Gemini Helium (Medium)"` for coding work, and verify the diff and gates in the manager session. Do **not** route coding work through `mahcode` sessions.
+  - **Running in Claude Code:** Do **not** code with Claude Code's own subagents unless explicitly configured by the user. Otherwise, spawn a **`mahcode` session** using the user's configured coding model (default: Gemini Helium Medium; e.g., Claude Sonnet when overridden globally) with `ttl_seconds: 3600` so the session self-destructs after an hour of inactivity. Claude Code stays the manager: it plans, reviews the resulting diff, and runs the gates.
   - Everything else is identical in both environments — same work-unit slicing, same gates, same commit discipline; only the executor differs.
 - **Continue or start fresh? Decide per unit.** Sending the next unit into the same executor session keeps growing its context: every file it read, every gate run and every diff from the previous units stays in the window, gets re-sent on every step, and dilutes the new task. Starting fresh costs one re-orientation but gives a clean, cheap window. Judge it before each unit:
   - **Continue the existing session** when the next unit works on the *same code* the session already has in context — a follow-up on the files it just wrote, a fix for a gate it just ran, a refactor of its own output. The context it holds is an asset, not a tax.
@@ -79,11 +80,11 @@ Operate with full autonomy:
 - **No WireLLM:** Do not touch WireLLM unless the user explicitly asks for it.
 - **Planning & Verification:** Plan and structure work, coordinate implementation (via the host's executor per the rule above), verify all gates, and record delivery state.
 - **Coding & Implementation:** Keep changes modular, follow the file-size and test-separation rules in §3, and run the required gates before committing.
-- **Review at Milestones:** At the conclusion of a phase or major milestone, dispatch reviewers appropriate to the changed area (Antigravity: native reviewers; Claude Code: a `mahcode` Hydrogen-medium session in a review role, or Claude Code reviewers for read-only review).
+- **Review at Milestones:** At the conclusion of a phase or major milestone, dispatch reviewers appropriate to the changed area (Antigravity: native reviewers; Claude Code: a `mahcode` session in a review role, or Claude Code reviewers for read-only review).
 
 ### Specialized Agent Roles
 
-Map these roles onto the host's executor (Antigravity native subagents, or `mahcode` Hydrogen-medium sessions when running in Claude Code). The role names below describe useful responsibilities:
+Map these roles onto the host's executor (by default a separate subagent using **Gemini Helium (Medium)**, unless explicitly overridden globally by the user). The role names below describe useful responsibilities:
 
 - `rust-coder`: Pure Rust 2024 developer. Slices before writing, enforces file caps (<400 lines), keeps tests in separate files.
 - `rust-build-resolver`: Surgically resolves `cargo check`, `cargo test`, or `cargo clippy` failures.
