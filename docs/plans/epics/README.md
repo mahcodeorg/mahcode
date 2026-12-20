@@ -1,5 +1,7 @@
 # Workspace UI epics — board
 
+Two agents work this board at once — agree on splits in [`../../coordination/MAILBOX.md`](../../coordination/MAILBOX.md) first.
+
 One file per epic. **To take an epic:** pull `main`, put your name/account in its `Owner` row,
 set `Status` to `in progress` (in the epic file and in the table below), commit `docs(epics): claim E<n>` and push **before** writing code.
 If the push is rejected because someone claimed it first, pull and pick another one.
