@@ -136,6 +136,9 @@ mod routes_processes_tests;
 pub mod routes;
 pub(crate) mod routes_migration;
 pub mod routes_git;
+pub mod routes_git_review;
+#[cfg(test)]
+mod routes_git_review_tests;
 pub mod git_runner;
 #[cfg(test)]
 mod git_runner_tests;
