@@ -6,6 +6,11 @@
 
 ---
 
+### BUG-008: foreground Claude Code subagents keep their card link (2026-12-21)
+
+- `f39aadd` (`external_events.rs`, `external_inline_subagents.rs`): `task_started` no longer marks a child background; a foreground child's `task_notification` neither counts a wake nor finishes it, so its tool result keeps the `child_session_id` wrapper.
+- Executor: Claude Sonnet. Gates: `cargo test --workspace` 2594 passed / 0 failed · clippy `--all-targets -D warnings` clean · `check-naming` clean · largest `.rs` 999.
+
 ### Progress card completed and committed, test fixes (2026-12-21)
 
 - `fde8694`: the E6/E7 progress card entry below is now committed. Review fixes:

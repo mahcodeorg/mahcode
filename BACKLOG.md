@@ -93,3 +93,33 @@ The session has **392 messages** (387 assistant/tool messages inside a single tu
 - `0fbd941`: `mahcode-agent/src/quota_window.rs` recognises usage-window 429s; when the reset is longer than 2 min (or unknown with a usage-limit/quota marker) the runner fails at once instead of ten short retries, and the error says when it resets and that sending a message resumes the saved conversation. Short 429s still retry.
 - `d151ae8`: faulted sessions show a **Continue** button under the trailing error notice (sends `continue`).
 - Not done: automatic resume once the window resets.
+
+---
+
+## BUG-008 — Foreground Claude Code subagent: "working", nothing displayed
+
+**Status:** Fixed (2026-12-21)
+**Reported:** 2026-12-21
+**Severity:** High
+
+### Description
+In a Claude Code engine session (`d15344c8-c284-46b1-9799-eeb34366622a`), a foreground `Agent` call
+(`run_in_background: false`) showed the subagent in the Subagents panel but nothing in the transcript.
+In the DB, the parent's Agent result was stored raw (`[Subagent hand-back] …`), without the
+`{"child_session_id": …}` wrapper, so the card lost its link to the child session.
+
+### Root cause
+Claude Code emits `task_started` / `task_notification` / `background_tasks_changed` for **every** Agent
+subagent. `external_events.rs` treated `task_started` as "background":
+- the foreground child was finished early by its `task_notification`;
+- it counted an engine wake that never comes, so the turn could wait on a missing `result`;
+- the late foreground tool result then found no child and was published unwrapped.
+
+### Resolution
+- `f39aadd`: `task_started` only records the task id (`InlineSubagents::set_task_id`). Background is set by
+  `run_in_background: true` or the "Async agent launched" receipt.
+- A foreground child's `task_notification` is ignored; its own tool result finishes it and keeps the card link.
+- Tests: `foreground_agent_with_task_events_expects_no_wake_and_keeps_its_link`,
+  `run_in_background_input_marks_the_child_and_task_ids_do_not`.
+- Not verified against a freshly captured foreground stream: the nested CLI could not authenticate. The
+  fix is based on the recorded background stream and the production DB rows.
