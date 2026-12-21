@@ -62,6 +62,10 @@ pub struct DeleteWorkspaceQuery {
     pub delete_sessions: bool,
 }
 
+/// Title a new workspace session carries until its first message names it
+/// (`session_titler::is_placeholder_title` recognises it).
+pub const PLACEHOLDER_SESSION_TITLE: &str = "Interactive Session";
+
 #[derive(Debug, Default, Deserialize)]
 pub struct CreateWorkspaceSessionRequest {
     pub model: Option<String>,
@@ -476,7 +480,8 @@ pub async fn create_workspace_session(
         &project,
         &ws,
         "coder",
-        None,
+        // A placeholder (not NULL) so the first message auto-titles the session.
+        Some(PLACEHOLDER_SESSION_TITLE.to_string()),
         req.model,
     ) {
         Ok(session) => session,

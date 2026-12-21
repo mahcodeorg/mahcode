@@ -382,3 +382,10 @@ async fn auto_title_does_not_clobber_manual_user_rename() {
         .expect("session exists");
     assert_eq!(stored.title.as_deref(), Some("User Chosen Name"));
 }
+
+#[test]
+fn workspace_sessions_start_with_a_title_the_titler_replaces() {
+    assert!(is_placeholder_title(Some(
+        crate::routes_workspaces::PLACEHOLDER_SESSION_TITLE
+    )));
+}
