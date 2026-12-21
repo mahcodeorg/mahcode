@@ -22,6 +22,7 @@ use tracing::trace;
 use crate::compaction_config::CompactionSettings;
 use crate::context::ContextAssembler;
 use crate::error::AgentError;
+use crate::runner_retry::is_retryable_provider_error;
 use mahcode_core::{
     EventBus, Message, MessageId, ProcessHost, Session, SystemEvent, TokenUsage, ToolCall,
     ToolDefinition, ToolResult,
@@ -856,6 +857,9 @@ impl SessionRunner {
         if cancel_token.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
+        if let Some(error) = crate::quota_window::long_window_error(&error) {
+            return Err(AgentError::Provider(error));
+        }
         if !is_retryable_provider_error(&error) || *retry_count >= self.config.max_provider_retries
         {
             return Err(AgentError::Provider(error));
@@ -968,27 +972,6 @@ impl SessionRunner {
             }
         }
         Ok(())
-    }
-}
-
-fn is_retryable_provider_error(error: &ProviderError) -> bool {
-    match error {
-        ProviderError::Http(error) => {
-            error.is_connect()
-                || error.is_timeout()
-                || error.is_body()
-                || error
-                    .status()
-                    .is_some_and(|status| status.as_u16() == 429 || status.is_server_error())
-        }
-        ProviderError::Stream(_) | ProviderError::RateLimit(_) => true,
-        ProviderError::ApiError { status, .. } => *status == 429 || (500..600).contains(status),
-        ProviderError::Json(_)
-        | ProviderError::Authentication(_)
-        | ProviderError::InvalidRequest(_)
-        | ProviderError::RemoteApi(_)
-        | ProviderError::Io(_)
-        | ProviderError::Other(_) => false,
     }
 }
 

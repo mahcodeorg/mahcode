@@ -197,3 +197,54 @@ async fn non_transient_provider_errors_are_not_retried() {
 fn runner_config_defaults_to_ten_provider_retries() {
     assert_eq!(RunnerConfig::default().max_provider_retries, 10);
 }
+
+#[tokio::test]
+async fn long_usage_window_rate_limit_fails_fast_with_guidance() {
+    let dir = TempDir::new().unwrap();
+    let (mut runner, provider, event_bus) = test_runner(dir.path());
+    provider.queue_turn(ScriptedTurn {
+        rate_limit_error: Some("Provider usage limit reached (5-hour, resets in 1h 14m)".into()),
+        ..Default::default()
+    });
+    let mut rx = event_bus.subscribe();
+
+    let error = runner
+        .run_turn(Some("hit the window"), CancellationToken::new())
+        .await
+        .expect_err("long quota window is not retried");
+    let text = error.to_string();
+    assert!(text.contains("resets in 1h 14m"), "{text}");
+    assert!(text.contains("send a message"), "{text}");
+    assert_eq!(provider.requests().len(), 1);
+    assert!(
+        collect_events(&mut rx)
+            .await
+            .iter()
+            .all(|event| !matches!(event, SystemEvent::ProviderRetry { .. }))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn short_rate_limit_is_still_retried() {
+    let dir = TempDir::new().unwrap();
+    let (mut runner, provider, _event_bus) = test_runner_with_config(
+        dir.path(),
+        RunnerConfig {
+            max_provider_retries: 1,
+            ..Default::default()
+        },
+    );
+    provider.queue_turn(ScriptedTurn {
+        rate_limit_error: Some("Too many requests".into()),
+        ..Default::default()
+    });
+    provider.queue_turn(ScriptedTurn {
+        content: vec!["ok".into()],
+        ..Default::default()
+    });
+    runner
+        .run_turn(Some("retry"), CancellationToken::new())
+        .await
+        .expect("retried after a generic 429");
+    assert_eq!(provider.requests().len(), 2);
+}

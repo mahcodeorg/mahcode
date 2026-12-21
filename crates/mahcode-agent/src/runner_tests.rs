@@ -57,6 +57,7 @@ struct ScriptedTurn {
     stream_start_error: Option<String>,
     /// Non-transient authentication error returned before streaming.
     authentication_error: Option<String>,
+    rate_limit_error: Option<String>,
     /// Transient error inserted after this many chunks have been yielded.
     stream_error_after: Option<(usize, String)>,
 }
@@ -104,6 +105,9 @@ impl LlmProvider for MockProvider {
         }
         if let Some(message) = turn.stream_start_error {
             return Err(ProviderError::Stream(message));
+        }
+        if let Some(message) = turn.rate_limit_error {
+            return Err(ProviderError::RateLimit(message));
         }
         if let Some(message) = turn.authentication_error {
             return Err(ProviderError::Authentication(message));
