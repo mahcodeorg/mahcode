@@ -1,12 +1,15 @@
 import { clsx } from 'clsx';
-import { ArrowUp, MoreHorizontal, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, Camera, Images, Mic, MoreHorizontal, Plus, Square, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { acceptOnEnter, filterCommands, resolveSelection, suggestionQuery, type CommandSuggestion, type SlashSelection } from '../../lib/commands';
 import type { FileMatch } from '../../api/files';
 import type { Attachment } from '../../lib/attachments';
 import { formatTokens } from '../../lib/format';
 import type { MentionItem } from '../../lib/mentions';
+import { Menu, MenuItem } from '../ui/Menu';
 import { Popover } from '../ui/Popover';
+import { toast } from '../ui/Toast';
+import { spliceDictation, useDictation } from '../../session/useDictation';
 import { Spinner } from '../ui/primitives';
 import { AttachmentStrip } from './Attachments';
 import { MentionMenu, mentionOptionId } from './MentionMenu';
@@ -113,6 +116,13 @@ export function Composer({
   const [historyNav, setHistoryNav] = useState<HistoryNavState>({ index: null, draft: '' });
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const attachRef = useRef<HTMLButtonElement>(null);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const dictation = useDictation();
+  useEffect(() => {
+    if (dictation.error) toast(dictation.error, 'error');
+  }, [dictation.error]);
   const { sendOnEnter } = useAppSettings();
   const images = useComposerAttachments(!disabled);
   const [sending, setSending] = useState(false);
@@ -396,10 +406,13 @@ export function Composer({
         />
         <div ref={toolbarRowRef} data-testid="composer-toolbar" className="flex items-center gap-1 px-1 pb-1">
           <button
+            ref={attachRef}
             type="button"
-            onClick={() => fileRef.current?.click()}
+            // Phones get a choice so the camera opens straight away; desktops go to the file picker.
+            onClick={() => (isTouchPrimary() ? setAttachMenuOpen((v) => !v) : fileRef.current?.click())}
             disabled={disabled}
             aria-label="Attach images"
+            aria-haspopup={isTouchPrimary() ? 'menu' : undefined}
             title="Attach images"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
           >
@@ -417,6 +430,41 @@ export function Composer({
               images.add(files);
             }}
           />
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            data-testid="camera-input"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              images.add(files);
+            }}
+          />
+          {attachMenuOpen && (
+            <Menu anchorRef={attachRef} onClose={() => setAttachMenuOpen(false)} label="Attach" align="start" width={200}>
+              <MenuItem
+                icon={<Camera className="h-4 w-4" />}
+                onSelect={() => {
+                  setAttachMenuOpen(false);
+                  cameraRef.current?.click();
+                }}
+              >
+                Take photo
+              </MenuItem>
+              <MenuItem
+                icon={<Images className="h-4 w-4" />}
+                onSelect={() => {
+                  setAttachMenuOpen(false);
+                  fileRef.current?.click();
+                }}
+              >
+                Photos &amp; files
+              </MenuItem>
+            </Menu>
+          )}
           {leftToolbar}
           {permissionPicker}
           {!compactToolbar && lowPriorityToolbar}
@@ -450,6 +498,35 @@ export function Composer({
           )}
           <div className="min-w-0 flex-1">{toolbar}</div>
           {rightToolbar}
+          {dictation.supported && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                if (dictation.listening) {
+                  dictation.stop();
+                  return;
+                }
+                const base = text;
+                const at = caret;
+                dictation.start((transcript) => {
+                  const next = spliceDictation(base, at, transcript);
+                  setText(next.text);
+                  setCaret(next.caret);
+                });
+              }}
+              aria-label={dictation.listening ? 'Stop dictation' : 'Dictate'}
+              aria-pressed={dictation.listening}
+              title={dictation.listening ? 'Stop dictation' : 'Dictate'}
+              className={clsx(
+                'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40',
+                dictation.listening ? 'bg-danger/15 text-danger' : 'text-muted hover:bg-raised hover:text-fg',
+              )}
+            >
+              {dictation.listening && <span className="absolute inset-0 animate-ping rounded-full bg-danger/20" aria-hidden />}
+              <Mic className="relative h-4 w-4" />
+            </button>
+          )}
           {hasContent && (
             <span
               data-testid="draft-token-estimate"
