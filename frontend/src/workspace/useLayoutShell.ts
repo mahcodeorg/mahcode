@@ -41,7 +41,8 @@ export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
   // session's tab; a focus change in the layout (tab click, shortcut, remote) updates the route.
   const seen = useRef<{ workspaceId: string; activeId: string | null; focused: string | null } | null>(null);
   const focused = shell?.focusedSessionId ?? null;
-  const openSession = shell?.openSession;
+  // Route and prune edits wait for the live layout (a cached one is shown first).
+  const openSession = shell?.ready ? shell.openSession : undefined;
   const layoutRef = useRef(shell?.layout ?? null);
   layoutRef.current = shell?.layout ?? null;
   const suspended = o.suspended ?? false;
@@ -65,7 +66,7 @@ export function useLayoutShell(o: Options): WorkspaceLayoutApi | null {
   }, [workspaceId, activeId, focused, openSession, select, suspended]);
 
   // Sessions deleted here or elsewhere leave no dangling tabs.
-  const closeSession = shell?.closeSession;
+  const closeSession = shell?.ready ? shell.closeSession : undefined;
   useEffect(
     () =>
       o.socket.onMessage((message) => {

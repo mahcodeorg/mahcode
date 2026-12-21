@@ -29,6 +29,7 @@ function shellFor(layout: WorkspaceLayoutApi['layout']): WorkspaceLayoutApi {
   return {
     workspaceId: 'w1',
     layout,
+    ready: true,
     focusedSessionId: b.id,
     openSession: noop,
     openTerminal: noop,

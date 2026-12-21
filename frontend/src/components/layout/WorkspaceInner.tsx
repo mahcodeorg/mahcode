@@ -35,6 +35,7 @@ import { WorkspaceRightPanel } from './WorkspaceRightPanel';
 import { WorkspaceSidebarPane } from './WorkspaceSidebarPane';
 import { SidebarToggleButton, TrailingWindowControls } from '../shell/WindowControls';
 import { tabCount } from '../../workspace/layoutOps';
+import { prefetchLayouts } from '../../workspace/layoutCache';
 import { PinnedSessionsStrip } from '../shell/PinnedSessionsStrip';
 import { WorkspaceView } from './WorkspaceView';
 
@@ -125,6 +126,13 @@ export function WorkspaceInner({
     select: routeSelect,
     suspended: autoRoute !== null,
   });
+
+  // Desktop: load every workspace's tab layout up front so switching never
+  // shows the untabbed view (and its header) while one loads.
+  const workspaceIdsKey = tree.workspaces.map((w) => w.id).join(',');
+  useEffect(() => {
+    if (desktop && workspaceIdsKey) prefetchLayouts(api.workspaceClient(), workspaceIdsKey.split(','));
+  }, [api, desktop, workspaceIdsKey]);
 
   layoutTabs.current = {
     workspaceId: layoutWorkspaceId,

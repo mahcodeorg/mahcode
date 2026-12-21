@@ -17,6 +17,7 @@ import {
   setSplitRatio,
 } from '../layout/model';
 import { LayoutSyncClient } from '../layout/sync';
+import { cachedLayout, rememberLayout } from './layoutCache';
 import { newId } from '../lib/id';
 import {
   closeFocusedOp,
@@ -39,6 +40,8 @@ const CLOSED_STACK_LIMIT = 20;
 export interface WorkspaceLayoutApi {
   workspaceId: string;
   layout: WorkspaceLayout;
+  /** False while `layout` is the cached copy and the live one is still loading (edits are dropped). */
+  ready: boolean;
   focusedSessionId: string | null;
   openSession: (sessionId: string, opts?: { split?: boolean; groupId?: string }) => void;
   /** Show a project terminal as a top-level tab. */
@@ -78,7 +81,9 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
   const closedRef = useRef<ClosedTab[]>([]);
   const initialRef = useRef(initialSessionId);
   initialRef.current = initialSessionId;
-  const layout = loaded && loaded.workspaceId === workspaceId ? loaded.layout : null;
+  // Until this workspace's layout loads, show its last known one (no flash of the untabbed view).
+  const ready = !!loaded && loaded.workspaceId === workspaceId;
+  const layout = ready ? loaded.layout : cachedLayout(workspaceId);
   layoutRef.current = layout;
 
   useEffect(() => {
@@ -90,6 +95,7 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
     const client = api.workspaceClient();
     const publish = (next: WorkspaceLayout) => {
       layoutRef.current = next;
+      rememberLayout(workspaceId, next);
       setLoaded({ workspaceId, layout: next });
     };
     getWorkspaceLayout(client, workspaceId)
@@ -141,6 +147,7 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
       const next = op(current);
       if (next === current) return;
       layoutRef.current = next;
+      rememberLayout(workspaceId, next);
       setLoaded({ workspaceId, layout: next });
       sync.update(next, (base) => op(base ?? current));
     },
@@ -158,6 +165,7 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
     return {
       workspaceId,
       layout,
+      ready,
       focusedSessionId: focusedSessionId(layout),
       openSession: (sessionId, opts) => apply(openSessionOp(sessionId, ids(), opts)),
       openTerminal: (terminalId, opts) => apply(openTerminalOp(terminalId, ids(), opts)),
@@ -187,5 +195,5 @@ export function useWorkspaceLayout({ api, socket, workspaceId, initialSessionId 
       cycleGroup: (delta) => apply(cycleGroupOp(delta)),
       cycleTab: (delta) => apply(cycleTabOp(delta)),
     };
-  }, [layout, workspaceId, apply]);
+  }, [layout, ready, workspaceId, apply]);
 }
