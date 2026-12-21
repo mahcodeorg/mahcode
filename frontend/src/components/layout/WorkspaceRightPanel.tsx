@@ -12,6 +12,8 @@ export function WorkspaceRightPanel({
   initialTab,
   onClose,
   onSendToAgent,
+  focusedSessionId,
+  onOpenSession,
 }: {
   workspaceId: string;
   api: ApiClient;
@@ -19,6 +21,9 @@ export function WorkspaceRightPanel({
   initialTab: RightPanelTab;
   onClose: () => void;
   onSendToAgent?: (text: string) => void;
+  /** Session that "Send notes" / "Fix checks" target; none → the server starts a new one. */
+  focusedSessionId?: string | null;
+  onOpenSession?: (sessionId: string) => void;
 }) {
   return (
     <Suspense fallback={null}>
@@ -30,6 +35,8 @@ export function WorkspaceRightPanel({
         initialTab={initialTab}
         onClose={onClose}
         onSendToAgent={onSendToAgent}
+        focusedSessionId={focusedSessionId}
+        onOpenSession={onOpenSession}
       />
     </Suspense>
   );

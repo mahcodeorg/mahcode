@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import { ChangesTab, type ChangesTabSnapshot } from './ChangesTab';
 import { ChecksTab, type ChecksTabSnapshot } from './ChecksTab';
@@ -11,7 +11,10 @@ export type ReviewTabId = 'changes' | 'checks' | 'notes';
 export interface RightPanelProps {
   workspaceId: string;
   onClose?: () => void;
+  /** @deprecated Legacy callback kept for layout compatibility; ChecksTab/NotesTab now call server routes directly. */
   onSendToAgent?: (text: string) => void;
+  focusedSessionId?: string | null;
+  onOpenSession?: (sessionId: string) => void;
   client?: WorkspaceHttpClient;
   baseBranch?: string;
   initialTab?: ReviewTabId;
@@ -26,11 +29,30 @@ const TABS: ReadonlyArray<{ id: ReviewTabId; label: string }> = [
   { id: 'notes', label: 'Notes' },
 ];
 
+/** Computes the next tab id for WAI-ARIA tablist keyboard navigation. */
+export function nextReviewTabForKey(current: ReviewTabId, key: string): ReviewTabId | null {
+  const idx = TABS.findIndex((t) => t.id === current);
+  if (idx === -1) return null;
+  switch (key) {
+    case 'ArrowRight':
+      return TABS[(idx + 1) % TABS.length]!.id;
+    case 'ArrowLeft':
+      return TABS[(idx - 1 + TABS.length) % TABS.length]!.id;
+    case 'Home':
+      return TABS[0]!.id;
+    case 'End':
+      return TABS[TABS.length - 1]!.id;
+    default:
+      return null;
+  }
+}
+
 /** Right review panel with Changes, Checks, and Notes tabs (§7). */
 export function RightPanel({
   workspaceId,
   onClose,
-  onSendToAgent,
+  focusedSessionId,
+  onOpenSession,
   client,
   baseBranch,
   initialTab = 'changes',
@@ -39,6 +61,19 @@ export function RightPanel({
   initialNotesSnapshot,
 }: RightPanelProps) {
   const [activeTab, setActiveTab] = useState<ReviewTabId>(initialTab);
+  const baseId = useId();
+  const tabRefs = useRef<Partial<Record<ReviewTabId, HTMLButtonElement | null>>>({});
+
+  const tabId = (id: ReviewTabId) => `${baseId}-tab-${id}`;
+  const panelId = `${baseId}-panel`;
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentId: ReviewTabId) => {
+    const next = nextReviewTabForKey(currentId, event.key);
+    if (!next) return;
+    event.preventDefault();
+    setActiveTab(next);
+    tabRefs.current[next]?.focus();
+  };
 
   return (
     <div data-testid="right-panel" className="flex min-h-0 flex-1 flex-col bg-white text-neutral-950 dark:bg-[#171717] dark:text-[#f0f0f0]">
@@ -49,10 +84,17 @@ export function RightPanel({
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={tabId(tab.id)}
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                aria-controls={panelId}
+                tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
                 className={clsx(
                   'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
                   selected
@@ -78,7 +120,12 @@ export function RightPanel({
         ) : null}
       </div>
 
-      <div role="tabpanel" aria-label={TABS.find((t) => t.id === activeTab)?.label} className="flex min-h-0 flex-1 flex-col">
+      <div
+        id={panelId}
+        role="tabpanel"
+        aria-labelledby={tabId(activeTab)}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         {activeTab === 'changes' ? (
           <ChangesTab
             workspaceId={workspaceId}
@@ -90,14 +137,16 @@ export function RightPanel({
           <ChecksTab
             workspaceId={workspaceId}
             client={client}
-            onSendToAgent={onSendToAgent}
+            focusedSessionId={focusedSessionId}
+            onOpenSession={onOpenSession}
             initialSnapshot={initialChecksSnapshot}
           />
         ) : (
           <NotesTab
             workspaceId={workspaceId}
             client={client}
-            onSendToAgent={onSendToAgent}
+            focusedSessionId={focusedSessionId}
+            onOpenSession={onOpenSession}
             initialSnapshot={initialNotesSnapshot}
           />
         )}

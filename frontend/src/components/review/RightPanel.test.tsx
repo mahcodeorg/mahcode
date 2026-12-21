@@ -1,13 +1,21 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import statusFixture from '../../test/fixtures/gitReview/status.json';
 import diffFixture from '../../test/fixtures/gitReview/diff.json';
 import prFixture from '../../test/fixtures/gitReview/pr.json';
-import type { GitStatus } from '../../api/gitReview';
-import { ChangesTab } from './ChangesTab';
+import type { GitDiffResponse, GitStatus, PrInfo, ReviewNote } from '../../api/gitReview';
+import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
+import { createLatestRequestGuard } from './asyncGuard';
+import { ChangesFileList, unstagePathsForEntry } from './ChangesFileList';
+import { ChangesTab, loadChangesWithGuard, loadDiffWithGuard } from './ChangesTab';
 import { CommitBox } from './CommitBox';
-import { RightPanel } from './RightPanel';
-import { canSubmitCommit, partitionStatusFiles, toFileDiffModels } from './changesModel';
+import { RightPanel, nextReviewTabForKey } from './RightPanel';
+import {
+  canSubmitCommit,
+  partitionStatusFiles,
+  resolveSelectedAfterStatus,
+  toFileDiffModels,
+} from './changesModel';
 
 describe('changesModel helpers', () => {
   it('partitions porcelain v2 status files into Staged and Unstaged groups', () => {
@@ -65,7 +73,23 @@ describe('RightPanel & ChangesTab', () => {
     expect(html).toContain('Checks');
     expect(html).toContain('Notes');
     expect(html).toContain('aria-label="Close review panel"');
-    expect(html).toContain('role="tab" aria-selected="true"');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('aria-controls=');
+    expect(html).toContain('aria-labelledby=');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('tabindex="-1"');
+  });
+
+  it('switches review tabs via ArrowLeft, ArrowRight, Home, and End keys', () => {
+    expect(nextReviewTabForKey('changes', 'ArrowRight')).toBe('checks');
+    expect(nextReviewTabForKey('checks', 'ArrowRight')).toBe('notes');
+    expect(nextReviewTabForKey('notes', 'ArrowRight')).toBe('changes');
+    expect(nextReviewTabForKey('changes', 'ArrowLeft')).toBe('notes');
+    expect(nextReviewTabForKey('notes', 'ArrowLeft')).toBe('checks');
+    expect(nextReviewTabForKey('notes', 'Home')).toBe('changes');
+    expect(nextReviewTabForKey('changes', 'End')).toBe('notes');
+    expect(nextReviewTabForKey('changes', 'Enter')).toBeNull();
   });
 
   it('renders Checks and Notes tabs when selected', () => {
@@ -179,5 +203,140 @@ describe('RightPanel & ChangesTab', () => {
     );
     expect(errorHtml).toContain('data-testid="commit-error"');
     expect(errorHtml).toContain('Nothing staged to commit.');
+
+    const draftingHtml = renderToStaticMarkup(
+      <CommitBox
+        message="feat: wip"
+        stagedCount={1}
+        drafting
+        onChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+    expect(draftingHtml).toMatch(/<textarea[^>]*disabled=""/);
+  });
+
+  it('unstages both path and renamedFrom for staged renames (single and Unstage all)', () => {
+    const { staged, unstaged } = partitionStatusFiles(statusFixture.files);
+    const renameEntry = staged.find((e) => e.path === 'src/checkout/discount.ts')!;
+    expect(unstagePathsForEntry(renameEntry)).toEqual([
+      'src/checkout/discount.ts',
+      'src/checkout/promo.ts',
+    ]);
+
+    const onUnstage = vi.fn();
+    const tree = ChangesFileList({
+      staged,
+      unstaged,
+      selected: null,
+      onSelect: () => undefined,
+      onStage: () => undefined,
+      onUnstage,
+      onDiscard: () => undefined,
+    });
+
+    type ReactEl = { type?: unknown; props?: Record<string, unknown> };
+    const collectSections = (node: unknown, acc: ReactEl[] = []): ReactEl[] => {
+      if (Array.isArray(node)) {
+        for (const item of node) collectSections(item, acc);
+      } else if (node && typeof node === 'object' && 'type' in node && 'props' in node) {
+        const el = node as ReactEl;
+        if (el.props?.bulkLabel === 'Unstage all') acc.push(el);
+        collectSections(el.props?.children, acc);
+      }
+      return acc;
+    };
+
+    const sections = collectSections(tree);
+    expect(sections).toHaveLength(1);
+    (sections[0]!.props!.onBulkAction as () => void)();
+    expect(onUnstage).toHaveBeenCalledWith([
+      'src/checkout/tax.ts',
+      'src/checkout/discount.ts',
+      'src/checkout/promo.ts',
+    ]);
+  });
+
+  it('updates selected scope after stage/unstage and clears selection on discard', () => {
+    expect(
+      resolveSelectedAfterStatus(
+        { path: 'src/a.ts', scope: 'unstaged' },
+        [{ path: 'src/a.ts', x: 'M', y: ' ' }],
+      ),
+    ).toEqual({ path: 'src/a.ts', scope: 'staged' });
+
+    expect(
+      resolveSelectedAfterStatus(
+        { path: 'src/a.ts', scope: 'staged' },
+        [{ path: 'src/a.ts', x: ' ', y: 'M' }],
+      ),
+    ).toEqual({ path: 'src/a.ts', scope: 'unstaged' });
+
+    expect(
+      resolveSelectedAfterStatus({ path: 'src/a.ts', scope: 'unstaged' }, []),
+    ).toBeNull();
+  });
+
+  it('ignores stale loadDiff and refresh responses when a newer request resolves first', async () => {
+    let resolveA!: (v: GitDiffResponse) => void;
+    let resolveB!: (v: GitDiffResponse) => void;
+    let callIdx = 0;
+    const client: WorkspaceHttpClient = {
+      request: vi.fn(() => {
+        callIdx += 1;
+        return new Promise<GitDiffResponse>((resolve) => {
+          if (callIdx === 1) resolveA = resolve;
+          else resolveB = resolve;
+        });
+      }) as WorkspaceHttpClient['request'],
+    };
+
+    const guard = createLatestRequestGuard();
+    let appliedDiff: GitDiffResponse | null = null;
+    const applyDiff = {
+      setDiffLoading: vi.fn(),
+      setDiffError: vi.fn(),
+      setDiff: (d: GitDiffResponse | null) => {
+        appliedDiff = d;
+      },
+    };
+
+    const pA = loadDiffWithGuard(client, 'ws-1', { path: 'a.ts', scope: 'unstaged' }, guard, applyDiff);
+    const pB = loadDiffWithGuard(client, 'ws-1', { path: 'b.ts', scope: 'unstaged' }, guard, applyDiff);
+
+    resolveB({ diff: 'diff-B', truncated: false });
+    await pB;
+    expect(appliedDiff).toEqual({ diff: 'diff-B', truncated: false });
+
+    resolveA({ diff: 'diff-A', truncated: false });
+    await pA;
+    expect(appliedDiff).toEqual({ diff: 'diff-B', truncated: false });
+
+    let resolveStatusSlow!: (v: GitStatus) => void;
+    const slowClient: WorkspaceHttpClient = {
+      request: vi.fn((_m, path: string) => {
+        if (path.endsWith('/git/status')) {
+          return new Promise<GitStatus>((r) => {
+            resolveStatusSlow = r;
+          });
+        }
+        return Promise.resolve(path.endsWith('/pr') ? null : []);
+      }) as WorkspaceHttpClient['request'],
+    };
+    const refreshGuard = createLatestRequestGuard();
+    let appliedStatus: GitStatus | null = null;
+    const pRefresh = loadChangesWithGuard(slowClient, 'ws-1', refreshGuard, {
+      setLoading: vi.fn(),
+      setLoadError: vi.fn(),
+      setStatus: (s) => {
+        appliedStatus = s;
+      },
+      setPr: (_p: PrInfo | null) => undefined,
+      setNotes: (_n: ReviewNote[]) => undefined,
+    });
+    refreshGuard.unmount();
+    resolveStatusSlow(statusFixture);
+    await pRefresh;
+    expect(appliedStatus).toBeNull();
   });
 });

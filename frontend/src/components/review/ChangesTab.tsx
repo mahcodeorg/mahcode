@@ -1,5 +1,5 @@
 import { Loader2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GitDiffResponse, GitStatus, PrInfo, ReviewNote } from '../../api/gitReview';
 import {
   commitGit, createGitReviewFetchClient, createPr, createReviewNote,
@@ -9,12 +9,18 @@ import {
 } from '../../api/gitReviewHttp';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
 import type { DiffLineTarget } from '../session/tools/DiffView';
+import { createLatestRequestGuard, type LatestRequestGuard } from './asyncGuard';
 import { ChangesDiffPanel } from './ChangesDiffPanel';
 import { ChangesFileList, type SelectedChange } from './ChangesFileList';
 import { ChangesHeader } from './ChangesHeader';
 import { CommitBox } from './CommitBox';
 import type { NoteDraft } from './InlineNoteWidget';
-import { partitionStatusFiles, toFileDiffModels, type ChangeEntry } from './changesModel';
+import {
+  partitionStatusFiles,
+  resolveSelectedAfterStatus,
+  toFileDiffModels,
+  type ChangeEntry,
+} from './changesModel';
 
 export interface ChangesTabSnapshot {
   status?: GitStatus | null;
@@ -41,6 +47,75 @@ export interface ChangesTabProps {
 }
 
 const DEFAULT_CLIENT = createGitReviewFetchClient();
+
+/** Loads workspace git status, PR info, and notes with a stale-response / unmount guard. */
+export async function loadChangesWithGuard(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+  guard: LatestRequestGuard,
+  apply: {
+    setLoading: (v: boolean) => void;
+    setLoadError: (v: string | null) => void;
+    setStatus: (v: GitStatus | null) => void;
+    setPr: (v: PrInfo | null) => void;
+    setNotes: (v: ReviewNote[]) => void;
+  },
+): Promise<void> {
+  const reqId = guard.next();
+  apply.setLoading(true);
+  apply.setLoadError(null);
+  try {
+    const [nextStatus, nextPr, nextNotes] = await Promise.all([
+      getGitStatus(client, workspaceId),
+      getPrInfo(client, workspaceId).catch(() => null),
+      listReviewNotes(client, workspaceId).catch(() => []),
+    ]);
+    if (!guard.isCurrent(reqId)) return;
+    apply.setStatus(nextStatus);
+    apply.setPr(nextPr);
+    apply.setNotes(nextNotes);
+  } catch (err) {
+    if (!guard.isCurrent(reqId)) return;
+    apply.setLoadError(toGitReviewError(err).message);
+  } finally {
+    if (guard.isCurrent(reqId)) {
+      apply.setLoading(false);
+    }
+  }
+}
+
+/** Loads a single file diff with a stale-response / unmount guard. */
+export async function loadDiffWithGuard(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+  target: SelectedChange,
+  guard: LatestRequestGuard,
+  apply: {
+    setDiffLoading: (v: boolean) => void;
+    setDiffError: (v: string | null) => void;
+    setDiff: (v: GitDiffResponse | null) => void;
+  },
+): Promise<void> {
+  const reqId = guard.next();
+  apply.setDiffLoading(true);
+  apply.setDiffError(null);
+  try {
+    const res = await getGitDiff(client, workspaceId, {
+      path: target.path,
+      scope: target.scope,
+    });
+    if (!guard.isCurrent(reqId)) return;
+    apply.setDiff(res);
+  } catch (err) {
+    if (!guard.isCurrent(reqId)) return;
+    apply.setDiff(null);
+    apply.setDiffError(toGitReviewError(err).message);
+  } finally {
+    if (guard.isCurrent(reqId)) {
+      apply.setDiffLoading(false);
+    }
+  }
+}
 
 /** Changes tab inside `RightPanel`: branch header, staged/unstaged files, inline diff, commit box (§7). */
 export function ChangesTab({
@@ -73,24 +148,28 @@ export function ChangesTab({
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(initialSnapshot?.noteDraft ?? null);
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
+  const refreshGuardRef = useRef<LatestRequestGuard>(createLatestRequestGuard());
+  const diffGuardRef = useRef<LatestRequestGuard>(createLatestRequestGuard());
+
+  useEffect(() => {
+    const refreshGuard = createLatestRequestGuard();
+    const diffGuard = createLatestRequestGuard();
+    refreshGuardRef.current = refreshGuard;
+    diffGuardRef.current = diffGuard;
+    return () => {
+      refreshGuard.unmount();
+      diffGuard.unmount();
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [nextStatus, nextPr, nextNotes] = await Promise.all([
-        getGitStatus(client, workspaceId),
-        getPrInfo(client, workspaceId).catch(() => null),
-        listReviewNotes(client, workspaceId).catch(() => []),
-      ]);
-      setStatus(nextStatus);
-      setPr(nextPr);
-      setNotes(nextNotes);
-    } catch (err) {
-      setLoadError(toGitReviewError(err).message);
-    } finally {
-      setLoading(false);
-    }
+    await loadChangesWithGuard(client, workspaceId, refreshGuardRef.current, {
+      setLoading,
+      setLoadError,
+      setStatus,
+      setPr,
+      setNotes,
+    });
   }, [client, workspaceId]);
 
   useEffect(() => {
@@ -100,26 +179,18 @@ export function ChangesTab({
 
   const loadDiff = useCallback(
     async (target: SelectedChange) => {
-      setDiffLoading(true);
-      setDiffError(null);
-      try {
-        const res = await getGitDiff(client, workspaceId, {
-          path: target.path,
-          scope: target.scope,
-        });
-        setDiff(res);
-      } catch (err) {
-        setDiff(null);
-        setDiffError(toGitReviewError(err).message);
-      } finally {
-        setDiffLoading(false);
-      }
+      await loadDiffWithGuard(client, workspaceId, target, diffGuardRef.current, {
+        setDiffLoading,
+        setDiffError,
+        setDiff,
+      });
     },
     [client, workspaceId],
   );
 
   const handleSelectFile = (entry: ChangeEntry) => {
     if (selected?.path === entry.path && selected?.scope === entry.scope) {
+      diffGuardRef.current.invalidate();
       setSelected(null);
       setDiff(null);
       setDiffError(null);
@@ -136,14 +207,28 @@ export function ChangesTab({
     setActionError(null);
     try {
       const next = await op(paths);
+      if (!refreshGuardRef.current.isMounted()) return;
       setStatus(next);
       if (selected && paths.includes(selected.path)) {
-        void loadDiff(selected);
+        const nextSelected = resolveSelectedAfterStatus(selected, next.files);
+        if (nextSelected) {
+          setSelected(nextSelected);
+          void loadDiff(nextSelected);
+        } else {
+          diffGuardRef.current.invalidate();
+          setSelected(null);
+          setDiff(null);
+          setDiffError(null);
+        }
       }
     } catch (err) {
-      setActionError(toGitReviewError(err).message);
+      if (refreshGuardRef.current.isMounted()) {
+        setActionError(toGitReviewError(err).message);
+      }
     } finally {
-      setBusy(false);
+      if (refreshGuardRef.current.isMounted()) {
+        setBusy(false);
+      }
     }
   };
 

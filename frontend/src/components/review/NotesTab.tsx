@@ -1,24 +1,28 @@
 import { Loader2, RefreshCw, Send, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReviewNote } from '../../api/gitReview';
 import {
   createGitReviewFetchClient,
   deleteReviewNote,
   listReviewNotes,
+  sendReviewNotes,
   toGitReviewError,
 } from '../../api/gitReviewHttp';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
+import { createLatestRequestGuard, type LatestRequestGuard } from './asyncGuard';
 
 export interface NotesTabSnapshot {
   notes?: ReviewNote[];
   loading?: boolean;
   error?: string | null;
+  sending?: boolean;
 }
 
 export interface NotesTabProps {
   workspaceId: string;
   client?: WorkspaceHttpClient;
-  onSendToAgent?: (text: string) => void;
+  focusedSessionId?: string | null;
+  onOpenSession?: (sessionId: string) => void;
   initialSnapshot?: NotesTabSnapshot;
 }
 
@@ -43,11 +47,40 @@ export function formatNotesForAgent(notes: readonly ReviewNote[]): string {
   return `Review notes on the current changes:\n\n${blocks.join('\n\n')}`;
 }
 
+/** Loads notes with a stale-response / unmount guard. */
+export async function loadNotesWithGuard(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+  guard: LatestRequestGuard,
+  apply: {
+    setLoading: (v: boolean) => void;
+    setError: (v: string | null) => void;
+    setNotes: (v: ReviewNote[]) => void;
+  },
+): Promise<void> {
+  const reqId = guard.next();
+  apply.setLoading(true);
+  apply.setError(null);
+  try {
+    const next = await listReviewNotes(client, workspaceId);
+    if (!guard.isCurrent(reqId)) return;
+    apply.setNotes(next);
+  } catch (err) {
+    if (!guard.isCurrent(reqId)) return;
+    apply.setError(toGitReviewError(err).message);
+  } finally {
+    if (guard.isCurrent(reqId)) {
+      apply.setLoading(false);
+    }
+  }
+}
+
 /** Notes tab inside `RightPanel`: review notes list, delete, and "Send N notes to agent" (§7). */
 export function NotesTab({
   workspaceId,
   client = DEFAULT_CLIENT,
-  onSendToAgent,
+  focusedSessionId,
+  onOpenSession,
   initialSnapshot,
 }: NotesTabProps) {
   const [notes, setNotes] = useState<ReviewNote[]>(initialSnapshot?.notes ?? []);
@@ -56,18 +89,23 @@ export function NotesTab({
   );
   const [error, setError] = useState<string | null>(initialSnapshot?.error ?? null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [sending, setSending] = useState<boolean>(initialSnapshot?.sending ?? false);
+  const guardRef = useRef<LatestRequestGuard>(createLatestRequestGuard());
+
+  useEffect(() => {
+    const guard = createLatestRequestGuard();
+    guardRef.current = guard;
+    return () => {
+      guard.unmount();
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await listReviewNotes(client, workspaceId);
-      setNotes(next);
-    } catch (err) {
-      setError(toGitReviewError(err).message);
-    } finally {
-      setLoading(false);
-    }
+    await loadNotesWithGuard(client, workspaceId, guardRef.current, {
+      setLoading,
+      setError,
+      setNotes,
+    });
   }, [client, workspaceId]);
 
   useEffect(() => {
@@ -80,16 +118,43 @@ export function NotesTab({
     setError(null);
     try {
       await deleteReviewNote(client, noteId);
+      if (!guardRef.current.isMounted()) return;
       setNotes((prev) => prev.filter((n) => n.id !== noteId));
     } catch (err) {
-      setError(toGitReviewError(err).message);
+      if (guardRef.current.isMounted()) {
+        setError(toGitReviewError(err).message);
+      }
     } finally {
-      setDeletingId(null);
+      if (guardRef.current.isMounted()) {
+        setDeletingId(null);
+      }
     }
   };
 
   const unsentNotes = useMemo(() => notes.filter((n) => n.sent_at === null), [notes]);
   const sendCount = unsentNotes.length;
+
+  const handleSendToAgent = async () => {
+    if (sendCount === 0 || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const body = focusedSessionId ? { session_id: focusedSessionId } : { new_session: {} };
+      const res = await sendReviewNotes(client, workspaceId, body);
+      if (!guardRef.current.isMounted()) return;
+      await refresh();
+      if (!guardRef.current.isMounted()) return;
+      onOpenSession?.(res.session_id);
+    } catch (err) {
+      if (guardRef.current.isMounted()) {
+        setError(toGitReviewError(err).message);
+      }
+    } finally {
+      if (guardRef.current.isMounted()) {
+        setSending(false);
+      }
+    }
+  };
 
   return (
     <div data-testid="notes-tab" className="flex min-h-0 flex-1 flex-col">
@@ -162,13 +227,15 @@ export function NotesTab({
       <div className="shrink-0 border-t border-neutral-200 p-2.5 dark:border-white/[0.07]">
         <button
           type="button"
-          disabled={sendCount === 0 || !onSendToAgent}
-          onClick={() => onSendToAgent?.(formatNotesForAgent(unsentNotes))}
+          disabled={sendCount === 0 || sending}
+          onClick={() => void handleSendToAgent()}
           className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Send size={12} />
           <span>
-            Send {sendCount} {sendCount === 1 ? 'note' : 'notes'} to agent
+            {sending
+              ? 'Sending…'
+              : `Send ${sendCount} ${sendCount === 1 ? 'note' : 'notes'} to agent`}
           </span>
         </button>
       </div>

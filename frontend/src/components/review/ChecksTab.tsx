@@ -1,25 +1,30 @@
 import { CheckCircle2, Clock, ExternalLink, Loader2, RefreshCw, Sparkles, XCircle } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PrCheck, PrInfo } from '../../api/gitReview';
 import {
   createGitReviewFetchClient,
+  fixPrChecks,
   getPrChecks,
   getPrInfo,
   toGitReviewError,
 } from '../../api/gitReviewHttp';
 import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
+import { createLatestRequestGuard, type LatestRequestGuard } from './asyncGuard';
 
 export interface ChecksTabSnapshot {
   pr?: PrInfo | null;
   checks?: PrCheck[];
   loading?: boolean;
   error?: string | null;
+  fixError?: string | null;
+  fixing?: boolean;
 }
 
 export interface ChecksTabProps {
   workspaceId: string;
   client?: WorkspaceHttpClient;
-  onSendToAgent?: (text: string) => void;
+  focusedSessionId?: string | null;
+  onOpenSession?: (sessionId: string) => void;
   initialSnapshot?: ChecksTabSnapshot;
 }
 
@@ -70,11 +75,48 @@ function CheckStatusIcon({ outcome }: { outcome: CheckOutcome }) {
   return <Clock size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />;
 }
 
+/** Loads PR info and checks with a stale-response / unmount guard. */
+export async function loadChecksWithGuard(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+  guard: LatestRequestGuard,
+  apply: {
+    setLoading: (v: boolean) => void;
+    setError: (v: string | null) => void;
+    setPr: (v: PrInfo | null) => void;
+    setChecks: (v: PrCheck[]) => void;
+  },
+): Promise<void> {
+  const reqId = guard.next();
+  apply.setLoading(true);
+  apply.setError(null);
+  try {
+    const nextPr = await getPrInfo(client, workspaceId);
+    if (!guard.isCurrent(reqId)) return;
+    apply.setPr(nextPr);
+    if (nextPr) {
+      const nextChecks = await getPrChecks(client, workspaceId);
+      if (!guard.isCurrent(reqId)) return;
+      apply.setChecks(nextChecks);
+    } else {
+      apply.setChecks([]);
+    }
+  } catch (err) {
+    if (!guard.isCurrent(reqId)) return;
+    apply.setError(toGitReviewError(err).message);
+  } finally {
+    if (guard.isCurrent(reqId)) {
+      apply.setLoading(false);
+    }
+  }
+}
+
 /** Checks tab inside `RightPanel`: PR summary, check list, and "Fix with agent" (§7). */
 export function ChecksTab({
   workspaceId,
   client = DEFAULT_CLIENT,
-  onSendToAgent,
+  focusedSessionId,
+  onOpenSession,
   initialSnapshot,
 }: ChecksTabProps) {
   const [pr, setPr] = useState<PrInfo | null>(initialSnapshot?.pr ?? null);
@@ -86,24 +128,25 @@ export function ChecksTab({
         !initialSnapshot?.error),
   );
   const [error, setError] = useState<string | null>(initialSnapshot?.error ?? null);
+  const [fixing, setFixing] = useState<boolean>(initialSnapshot?.fixing ?? false);
+  const [fixError, setFixError] = useState<string | null>(initialSnapshot?.fixError ?? null);
+  const guardRef = useRef<LatestRequestGuard>(createLatestRequestGuard());
+
+  useEffect(() => {
+    const guard = createLatestRequestGuard();
+    guardRef.current = guard;
+    return () => {
+      guard.unmount();
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const nextPr = await getPrInfo(client, workspaceId);
-      setPr(nextPr);
-      if (nextPr) {
-        const nextChecks = await getPrChecks(client, workspaceId);
-        setChecks(nextChecks);
-      } else {
-        setChecks([]);
-      }
-    } catch (err) {
-      setError(toGitReviewError(err).message);
-    } finally {
-      setLoading(false);
-    }
+    await loadChecksWithGuard(client, workspaceId, guardRef.current, {
+      setLoading,
+      setError,
+      setPr,
+      setChecks,
+    });
   }, [client, workspaceId]);
 
   useEffect(() => {
@@ -121,6 +164,29 @@ export function ChecksTab({
     () => checks.filter((c) => classifyCheckOutcome(c) === 'fail'),
     [checks],
   );
+
+  const handleFixWithAgent = async () => {
+    if (fixing) return;
+    setFixing(true);
+    setFixError(null);
+    try {
+      const res = await fixPrChecks(
+        client,
+        workspaceId,
+        focusedSessionId ? { session_id: focusedSessionId } : {},
+      );
+      if (!guardRef.current.isMounted()) return;
+      onOpenSession?.(res.session_id);
+    } catch (err) {
+      if (guardRef.current.isMounted()) {
+        setFixError(toGitReviewError(err).message);
+      }
+    } finally {
+      if (guardRef.current.isMounted()) {
+        setFixing(false);
+      }
+    }
+  };
 
   if (loading && !pr && checks.length === 0) {
     return (
@@ -237,14 +303,23 @@ export function ChecksTab({
 
       {failingChecks.length > 0 ? (
         <div className="shrink-0 border-t border-neutral-200 p-2.5 dark:border-white/[0.07]">
+          {fixError ? (
+            <div
+              role="alert"
+              data-testid="checks-fix-error"
+              className="mb-2 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 text-[12px] text-red-700 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+            >
+              {fixError}
+            </div>
+          ) : null}
           <button
             type="button"
-            disabled={!onSendToAgent}
-            onClick={() => onSendToAgent?.(formatFixChecksPrompt(pr, failingChecks))}
+            disabled={fixing}
+            onClick={() => void handleFixWithAgent()}
             className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Sparkles size={13} />
-            <span>Fix with agent</span>
+            <span>{fixing ? 'Starting agent…' : 'Fix with agent'}</span>
           </button>
         </div>
       ) : null}

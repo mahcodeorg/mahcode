@@ -7,6 +7,8 @@ import { gitReviewRoutes } from './gitReview';
 import type {
   CreatePrRequest,
   CreateReviewNoteRequest,
+  FixChecksRequest,
+  FixChecksResponse,
   GitCommitMessageResponse,
   GitCommitRequest,
   GitCommitResponse,
@@ -20,6 +22,8 @@ import type {
   PrInfo,
   PrInfoResponse,
   ReviewNote,
+  SendReviewNotesRequest,
+  SendReviewNotesResponse,
   UpdateReviewNoteRequest,
 } from './gitReview';
 import type { HttpMethod, WorkspaceHttpClient } from './workspacesHttp';
@@ -268,4 +272,22 @@ export function deleteReviewNote(
   noteId: string,
 ): Promise<{ deleted: boolean }> {
   return call<{ deleted: boolean }>(client, 'DELETE', gitReviewRoutes.note(noteId));
+}
+
+/** `POST /api/workspaces/{id}/notes/send` */
+export function sendReviewNotes(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+  body: SendReviewNotesRequest,
+): Promise<SendReviewNotesResponse> {
+  return call<SendReviewNotesResponse>(client, 'POST', gitReviewRoutes.notesSend(workspaceId), body);
+}
+
+/** `POST /api/workspaces/{id}/git/checks/fix` */
+export function fixPrChecks(
+  client: WorkspaceHttpClient,
+  workspaceId: string,
+  body: FixChecksRequest = {},
+): Promise<FixChecksResponse> {
+  return call<FixChecksResponse>(client, 'POST', gitReviewRoutes.checksFix(workspaceId), body);
 }

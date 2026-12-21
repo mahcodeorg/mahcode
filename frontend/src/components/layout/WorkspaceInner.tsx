@@ -313,6 +313,8 @@ export function WorkspaceInner({
               baseBranch={activeWorkspace?.base_ref ?? undefined}
               initialTab={panels.right_panel_tab}
               onClose={toggleRightPanel}
+              focusedSessionId={activeId}
+              onOpenSession={(id) => actions.openSession(id, activeWorkspaceId)}
               onSendToAgent={active ? actions.sendToAgent : undefined}
             />
           ) : null

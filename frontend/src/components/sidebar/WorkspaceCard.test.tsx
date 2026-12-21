@@ -188,4 +188,24 @@ describe('WorkspaceCard & SessionMiniRow (§5.2)', () => {
     expect(onOpenInSplit).toHaveBeenCalledWith('s-new');
     expect(onSelectWorkspace).not.toHaveBeenCalled();
   });
+
+  it('keeps workspace actions and split action buttons keyboard-accessible (no display:none)', () => {
+    const child = makeChildNode([{ ...session('s-child', 'Worker task'), workspace_id: 'w-child' }]);
+    const html = renderToStaticMarkup(
+      <WorkspaceCard
+        workspace={workspace}
+        sessions={[]}
+        state="working"
+        childWorkspaces={[child]}
+        onOpenWorkspaceMenu={() => undefined}
+        onOpenInSplit={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="Actions for EU Promo Checkout"');
+    expect(html).toContain('group-focus-within/card:opacity-100');
+    expect(html).toContain('group-focus-within/child:opacity-100');
+    expect(html).toContain('focus-visible:opacity-100');
+    expect(html).not.toContain('group-hover/card:flex');
+    expect(html).not.toContain('group-hover/child:flex');
+  });
 });

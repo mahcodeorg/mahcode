@@ -115,3 +115,21 @@ export function toFileDiffModels(diffText: string, fallbackPath = ''): FileDiffM
 export function canSubmitCommit(message: string, stagedCount: number, busy: boolean): boolean {
   return !busy && stagedCount > 0 && message.trim().length > 0;
 }
+
+/** Resolves where a previously selected file lives after a stage/unstage/discard status update. */
+export function resolveSelectedAfterStatus<T extends { path: string; scope: ChangeScope }>(
+  selected: T,
+  files: readonly { path: string; x: string; y: string; renamed_from?: string }[],
+): { path: string; scope: ChangeScope } | null {
+  const { staged, unstaged } = partitionStatusFiles(files);
+  const currentList = selected.scope === 'staged' ? staged : unstaged;
+  if (currentList.some((e) => e.path === selected.path)) {
+    return { path: selected.path, scope: selected.scope };
+  }
+  const otherScope: ChangeScope = selected.scope === 'staged' ? 'unstaged' : 'staged';
+  const otherList = otherScope === 'staged' ? staged : unstaged;
+  if (otherList.some((e) => e.path === selected.path)) {
+    return { path: selected.path, scope: otherScope };
+  }
+  return null;
+}

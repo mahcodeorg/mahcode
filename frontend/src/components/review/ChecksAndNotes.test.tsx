@@ -1,14 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import checksFixture from '../../test/fixtures/gitReview/checks.json';
 import diffFixture from '../../test/fixtures/gitReview/diff.json';
 import notesFixture from '../../test/fixtures/gitReview/notes.json';
 import prFixture from '../../test/fixtures/gitReview/pr.json';
 import statusFixture from '../../test/fixtures/gitReview/status.json';
-import type { ReviewNote } from '../../api/gitReview';
+import type { PrCheck, PrInfo, ReviewNote } from '../../api/gitReview';
+import type { WorkspaceHttpClient } from '../../api/workspacesHttp';
+import { createLatestRequestGuard } from './asyncGuard';
 import { ChangesTab } from './ChangesTab';
-import { ChecksTab, classifyCheckOutcome, formatFixChecksPrompt } from './ChecksTab';
-import { NotesTab, formatNoteLineRange, formatNotesForAgent } from './NotesTab';
+import { ChecksTab, classifyCheckOutcome, formatFixChecksPrompt, loadChecksWithGuard } from './ChecksTab';
+import { NotesTab, formatNoteLineRange, formatNotesForAgent, loadNotesWithGuard } from './NotesTab';
 
 const NOTES = notesFixture as ReviewNote[];
 
@@ -23,11 +25,10 @@ describe('ChecksTab', () => {
     expect(prompt).toContain('frontend vitest (FAILURE)');
   });
 
-  it('renders PR summary, check list, and Fix with agent button', () => {
+  it('renders PR summary, check list, and Fix with agent button (enabled even without focused session)', () => {
     const html = renderToStaticMarkup(
       <ChecksTab
         workspaceId="ws-1"
-        onSendToAgent={() => undefined}
         initialSnapshot={{ pr: prFixture, checks: checksFixture }}
       />,
     );
@@ -38,6 +39,21 @@ describe('ChecksTab', () => {
     expect(html).toContain('frontend vitest');
     expect(html).toContain('clippy');
     expect(html).toContain('Fix with agent');
+    expect(html).not.toContain('disabled=""');
+
+    const fixErrHtml = renderToStaticMarkup(
+      <ChecksTab
+        workspaceId="ws-1"
+        initialSnapshot={{
+          pr: prFixture,
+          checks: checksFixture,
+          fixError: 'Session not found.',
+        }}
+      />,
+    );
+    expect(fixErrHtml).toContain('data-testid="checks-fix-error"');
+    expect(fixErrHtml).toContain('Session not found.');
+    expect(fixErrHtml).toContain('Fix with agent');
   });
 
   it('renders empty state when no PR exists and 412 error state when gh is missing', () => {
@@ -69,11 +85,10 @@ describe('NotesTab', () => {
     expect(formatted).toContain('VAT must be applied after the promo discount.');
   });
 
-  it('renders notes list with delete buttons and Send N notes to agent', () => {
+  it('renders notes list with delete buttons and Send N notes to agent (enabled even without focused session)', () => {
     const html = renderToStaticMarkup(
       <NotesTab
         workspaceId="ws-1"
-        onSendToAgent={() => undefined}
         initialSnapshot={{ notes: NOTES }}
       />,
     );
@@ -83,6 +98,91 @@ describe('NotesTab', () => {
     expect(html).toContain('Sent');
     expect(html).toContain('Delete note note-1');
     expect(html).toContain('Send 1 note to agent');
+    expect(html).not.toMatch(/Send 1 note to agent<\/span><\/button>.*disabled/);
+  });
+
+  it('ignores stale NotesTab and ChecksTab loader responses (A slow, B fast -> B shown)', async () => {
+    let resolveNotesA!: (v: ReviewNote[]) => void;
+    let resolveNotesB!: (v: ReviewNote[]) => void;
+    let notesCall = 0;
+    const notesClient: WorkspaceHttpClient = {
+      request: vi.fn(() => {
+        notesCall += 1;
+        return new Promise<ReviewNote[]>((r) => {
+          if (notesCall === 1) resolveNotesA = r;
+          else resolveNotesB = r;
+        });
+      }) as WorkspaceHttpClient['request'],
+    };
+
+    const notesGuard = createLatestRequestGuard();
+    let appliedNotes: ReviewNote[] = [];
+    const pNotesA = loadNotesWithGuard(notesClient, 'ws-1', notesGuard, {
+      setLoading: vi.fn(),
+      setError: vi.fn(),
+      setNotes: (n) => {
+        appliedNotes = n;
+      },
+    });
+    const pNotesB = loadNotesWithGuard(notesClient, 'ws-1', notesGuard, {
+      setLoading: vi.fn(),
+      setError: vi.fn(),
+      setNotes: (n) => {
+        appliedNotes = n;
+      },
+    });
+
+    resolveNotesB([NOTES[1]!]);
+    await pNotesB;
+    expect(appliedNotes.map((n) => n.id)).toEqual(['note-2']);
+
+    resolveNotesA([NOTES[0]!]);
+    await pNotesA;
+    expect(appliedNotes.map((n) => n.id)).toEqual(['note-2']);
+
+    let resolvePrA!: (v: PrInfo | null) => void;
+    let resolvePrB!: (v: PrInfo | null) => void;
+    let prCall = 0;
+    const checksClient: WorkspaceHttpClient = {
+      request: vi.fn((_m, path: string) => {
+        if (path.endsWith('/pr')) {
+          prCall += 1;
+          return new Promise<PrInfo | null>((r) => {
+            if (prCall === 1) resolvePrA = r;
+            else resolvePrB = r;
+          });
+        }
+        return Promise.resolve(checksFixture as PrCheck[]);
+      }) as WorkspaceHttpClient['request'],
+    };
+
+    const checksGuard = createLatestRequestGuard();
+    let appliedPr = null as PrInfo | null;
+    const pChecksA = loadChecksWithGuard(checksClient, 'ws-1', checksGuard, {
+      setLoading: vi.fn(),
+      setError: vi.fn(),
+      setPr: (p) => {
+        appliedPr = p;
+      },
+      setChecks: vi.fn(),
+    });
+    const pChecksB = loadChecksWithGuard(checksClient, 'ws-1', checksGuard, {
+      setLoading: vi.fn(),
+      setError: vi.fn(),
+      setPr: (p) => {
+        appliedPr = p;
+      },
+      setChecks: vi.fn(),
+    });
+
+    const prB: PrInfo = { ...prFixture, number: 999 };
+    resolvePrB(prB);
+    await pChecksB;
+    expect(appliedPr?.number).toBe(999);
+
+    resolvePrA(prFixture);
+    await pChecksA;
+    expect(appliedPr?.number).toBe(999);
   });
 
   it('renders empty state when there are no notes', () => {

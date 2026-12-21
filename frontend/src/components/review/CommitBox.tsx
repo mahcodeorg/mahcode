@@ -51,7 +51,7 @@ export function CommitBox({
       <textarea
         rows={3}
         value={message}
-        disabled={committing}
+        disabled={committing || drafting}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={stagedCount > 0 ? 'Commit message (⌘Enter to commit)' : 'Stage changes to commit'}

@@ -8,6 +8,11 @@ export interface SelectedChange {
   scope: ChangeScope;
 }
 
+/** Returns the repo-relative paths needed to unstage an entry (including `renamedFrom` for renames). */
+export function unstagePathsForEntry(entry: Pick<ChangeEntry, 'path' | 'renamedFrom'>): string[] {
+  return entry.renamedFrom ? [entry.path, entry.renamedFrom] : [entry.path];
+}
+
 export interface ChangesFileListProps {
   staged: ChangeEntry[];
   unstaged: ChangeEntry[];
@@ -127,7 +132,7 @@ function ChangeSection({
                       disabled={busy}
                       title={`Unstage ${entry.path}`}
                       aria-label={`Unstage ${entry.path}`}
-                      onClick={() => onUnstage([entry.path])}
+                      onClick={() => onUnstage(unstagePathsForEntry(entry))}
                       className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-600 hover:bg-neutral-200/80 hover:text-neutral-900 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
                     >
                       <Minus size={13} />
@@ -186,7 +191,7 @@ export function ChangesFileList({
         selected={selected}
         busy={busy}
         onSelect={onSelect}
-        onBulkAction={() => onUnstage(staged.map((e) => e.path))}
+        onBulkAction={() => onUnstage(staged.flatMap(unstagePathsForEntry))}
         bulkLabel="Unstage all"
         onStage={onStage}
         onUnstage={onUnstage}

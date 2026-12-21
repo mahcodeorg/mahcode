@@ -13,6 +13,7 @@ import {
   deleteReviewNote,
   discardGitPaths,
   draftCommitMessage,
+  fixPrChecks,
   formatGitReviewError,
   getGitDiff,
   getGitStatus,
@@ -20,6 +21,7 @@ import {
   getPrInfo,
   listReviewNotes,
   pushGit,
+  sendReviewNotes,
   stageGitPaths,
   unstageGitPaths,
   updateReviewNote,
@@ -170,6 +172,50 @@ describe('gitReviewHttp', () => {
     expect(fetchMock).toHaveBeenLastCalledWith(
       'http://127.0.0.1:4040/api/notes/note-1',
       expect.objectContaining({ method: 'DELETE' }),
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { session_id: 's-1', sent_count: 1 }));
+    const sent = await sendReviewNotes(client, 'ws-1', { session_id: 's-1' });
+    expect(sent).toEqual({ session_id: 's-1', sent_count: 1 });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/workspaces/ws-1/notes/send',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ session_id: 's-1' }),
+      }),
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { session_id: 's-new', sent_count: 2 }));
+    const sentNew = await sendReviewNotes(client, 'ws-1', { new_session: {} });
+    expect(sentNew).toEqual({ session_id: 's-new', sent_count: 2 });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/workspaces/ws-1/notes/send',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ new_session: {} }),
+      }),
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { session_id: 's-fix' }));
+    const fixed = await fixPrChecks(client, 'ws-1', { session_id: 's-fix' });
+    expect(fixed).toEqual({ session_id: 's-fix' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/workspaces/ws-1/git/checks/fix',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ session_id: 's-fix' }),
+      }),
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { session_id: 's-fix-new' }));
+    const fixedNew = await fixPrChecks(client, 'ws-1', {});
+    expect(fixedNew).toEqual({ session_id: 's-fix-new' });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4040/api/workspaces/ws-1/git/checks/fix',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
     );
   });
 

@@ -63,7 +63,7 @@ function findTopLevelParent(
   let topParent: WorkspaceNode | null = null;
   while (current.workspace.parent_workspace_id) {
     const parentId = current.workspace.parent_workspace_id;
-    if (visited.has(parentId)) break;
+    if (visited.has(parentId)) return null;
     const parent = nodeById.get(parentId);
     if (
       !parent ||

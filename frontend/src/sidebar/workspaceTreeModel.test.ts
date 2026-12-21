@@ -253,4 +253,75 @@ describe('buildSidebarTree (§5.2)', () => {
       'w2',
     ]);
   });
+
+  it('keeps 2-cycle members top-level without dropping any node', () => {
+    const cycA: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'cyc-a',
+      name: 'cyc-a',
+      display_name: 'Cycle A',
+      parent_workspace_id: 'cyc-b',
+    };
+    const cycB: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'cyc-b',
+      name: 'cyc-b',
+      display_name: 'Cycle B',
+      parent_workspace_id: 'cyc-a',
+    };
+    const groups = buildSidebarTree(
+      projects,
+      [cycA, cycB],
+      [],
+      { ...DEFAULT_UI_PREFS.sidebar, sort: 'name' },
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual(['cyc-a', 'cyc-b']);
+    expect(groups[0]!.workspaces.every((w) => w.children.length === 0)).toBe(true);
+  });
+
+  it('keeps 3-cycle members and a child hanging off the cycle top-level without dropping any node', () => {
+    const c1: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'c1',
+      name: 'c1',
+      display_name: 'C1',
+      parent_workspace_id: 'c3',
+    };
+    const c2: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'c2',
+      name: 'c2',
+      display_name: 'C2',
+      parent_workspace_id: 'c1',
+    };
+    const c3: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'c3',
+      name: 'c3',
+      display_name: 'C3',
+      parent_workspace_id: 'c2',
+    };
+    const hanging: WorkspaceRecord = {
+      ...workspaces[1]!,
+      id: 'c-child',
+      name: 'c-child',
+      display_name: 'C-Child',
+      parent_workspace_id: 'c2',
+    };
+    const groups = buildSidebarTree(
+      projects,
+      [hanging, c1, c2, c3],
+      [],
+      { ...DEFAULT_UI_PREFS.sidebar, sort: 'name' },
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.workspaces.map((w) => w.workspace.id)).toEqual([
+      'c-child',
+      'c1',
+      'c2',
+      'c3',
+    ]);
+    expect(groups[0]!.workspaces.every((w) => w.children.length === 0)).toBe(true);
+  });
 });

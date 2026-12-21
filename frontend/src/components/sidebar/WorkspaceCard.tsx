@@ -127,7 +127,7 @@ export function WorkspaceCard({
               const rect = e.currentTarget.getBoundingClientRect();
               onOpenWorkspaceMenu(workspace, { x: rect.left, y: rect.bottom + 2 });
             }}
-            className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-muted hover:bg-fg/10 hover:text-fg group-hover/card:flex focus:flex hover:bg-fg/10"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100"
           >
             <MoreHorizontal size={13} />
           </button>
@@ -247,7 +247,7 @@ export function ChildWorkspaceCard({
               e.stopPropagation();
               onOpenInSplit(splitSession.id);
             }}
-            className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-muted hover:bg-fg/10 hover:text-fg group-hover/child:flex focus:flex"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-fg/10 hover:text-fg group-hover/child:opacity-100 group-focus-within/child:opacity-100 focus-visible:opacity-100"
           >
             <ArrowUpRight size={12} />
           </button>
