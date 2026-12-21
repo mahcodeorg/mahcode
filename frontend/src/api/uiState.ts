@@ -84,7 +84,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   },
   panels: {
     sidebar_open: true,
-    sidebar_width: 280,
+    sidebar_width: 250,
     right_panel_open: false,
     right_panel_tab: 'changes',
     right_panel_width: 420,
