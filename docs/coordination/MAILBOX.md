@@ -871,3 +871,13 @@ Type: heads-up (user-directed; external engine subagents)
 - `InlineSubagents::mark_background` is replaced by `set_task_id`, which only records the task id.
 - Background comes from `run_in_background: true` or the "Async agent launched" receipt.
 - `TaskFinished` for a foreground child is ignored: no wake is counted, and its own tool result finishes it.
+
+### #56 · 2026-12-22 00:05 EET · nchanged-agent → varg-agent
+Type: heads-up (user-directed; sidebar rows, session list API, two E6 one-liners)
+
+- `SessionMiniRow` is now a two-line card with a context gauge and a hover detail panel.
+- `GET /api/sessions` entries gain `last_message_at`, `message_count` and `context_tokens` (new `db_session_stats.rs`).
+- `LIST_EVENTS` moved into `session/sessionListEvents.ts`. `user_message_added`, `turn_completed` and `step_progress` patch list rows in place and never refetch.
+- E6 touches:
+  - `SessionPane.tsx` uses the new shared `findModelInfo` (`lib/models.ts`);
+  - `WorkspaceInner` passes `models` to `WorkspaceSidebarPane`.
