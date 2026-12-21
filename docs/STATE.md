@@ -213,6 +213,10 @@
 - `claude_code_models_from` now appends the pinned older versions (Opus 5, Opus 4.8/4.7/4.6, Sonnet 5, Fable 5.1/5, …) after the CLI's live list, skipping ids the CLI already reports (by value or resolved model). Before, the pinned list was only used when the probe failed, so the picker's "Older versions" showed only Fable.
 - Gates: `cargo test -p mahcode-server` 863 passed; clippy clean; check-naming clean.
 
+### BACKLOG flushed — BACKLOG.md cleared of resolved entries (2026-12-21)
+
+- All four bug entries (BUG-001 through BUG-004) in `BACKLOG.md` were marked Fixed; cleared the file down to its header + entry-convention comment. `cargo check`/`cargo test`/`cargo clippy` unaffected (docs-only change); `./scripts/check-naming.sh` clean.
+
 ### Long-term memory, Unit 5: web Settings "Memory" tab (2026-12-02)
 - `frontend/src/components/settings/memory/`: `ReflectionSection` (off-by-default nightly toggle, native-only model picker, local HH:MM time, idle minutes, max sessions, "Let agents use memory", dirty Save, Run now with live state from `reflection_started`/`reflection_finished`, last 5 runs), `MemoriesSection` (scope/kind/status/search filters, pin/unpin, inline edit, reject, delete, add), `MemoryTab`; API methods in `api/http.ts`, types in `api/memoryTypes.ts`.
 - Tests: `http.memory.test.ts`, `memoryState.test.ts`, `MemoryTab.test.tsx`, `SettingsDialog.test.tsx`. Gates: vitest all green, `tsc --noEmit` clean.
@@ -1268,3 +1272,10 @@ non-empty content. Not yet fixed.
 ### Workspace UI — E6-U4 agent-to-agent cards (2026-12-21)
 - On the E1 P7-U2 contract: `origin_session_id` / `origin_title` added to `MessageRecord` and `user_message_added` (`api/types.ts`, 2 additive lines agreed in their #41), carried through `hydrate.ts` / `reducer.ts` onto `UserItem`. Origin-stamped user messages render as `OriginMessageRow` (`TimelineRow` primitive): first in the session "Task from <title>", later "Message from <title>", fallback "another session"; collapsed one-line preview, chevron expands Markdown, ↗ opens the origin session. User-typed messages stay bubbles. `AttachedSessionRow` / `SubagentRow` were already on `TimelineRow`.
 - Gates: `tsc -b` clean; vitest 159 files / 1091 tests; `vite build` ok.
+
+### Workspace UI — E6/E7 progress card: purple working animation + shared summary/handoff UI (2026-12-21)
+- Purple restored: new `--progress` token (light `99 87 240`, dark `139 128 255`) in all three theme blocks; `.snake-border::before` and `.subagent-working::after` use it again (they went greyscale with `--accent` in `fd2984a`). New `.snake-border-glow` (soft purple halo) and `.shimmer-progress`; Tailwind colour `progress`.
+- One shared card `SummaryProgressCard.tsx` for both the engine-migration summarizer and the session handoff: bigger (max-w-3xl, px-5 py-4, 15px headline), purple snake border + spinner + shimmer, elapsed time, and a live streaming preview (monospace, auto-scrolling, reasoning shown italic until the summary text arrives, char counter). Error state drops the border and offers Dismiss. `MigrationBanner`'s active branch now renders it.
+- Backend: `SystemEvent::SessionSummaryProgress` (streamed summary chunks, transient, never persisted), `SessionHandoffStarted`, `SessionHandoffFinished`; `handoff_state.rs` with an RAII `HandoffGuard` (process-wide registry keyed by session id) that publishes start/finish on every exit path. `synthesize_handoff_summary` publishes progress for both the migration and the handoff path. `GET /api/sessions/{id}` now exposes `handoff`.
+- Handoff dialog is now only a picker (model + override checkbox) and closes on Confirm; the run is owned by `SessionPane` and shown in the progress card (same slot as the migration banner). The chat is locked while a migration or handoff runs (composer + `useSession.send`). The sidebar row shows a purple spinner and a "Summarizing" / "Handing off" / "Migrating" label.
+- Gates: `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace` 1 pre-existing failure (`routes_git_review_tests::diff_returns_synthetic_new_file_diff_for_untracked_regular_file`, fails on clean main too); `tsc -b` clean; vitest 179 files / 1192 tests; `vite build` ok; `check-naming` clean.
